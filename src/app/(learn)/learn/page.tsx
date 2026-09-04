@@ -83,41 +83,37 @@ const RAIL: LearnCourse[] = COURSES.map((c) => ({
 }))
 
 /**
- * The five tiles above the fold.
+ * The five tiles above the fold — the canvas's own values.
  *
- * Only the first tile's delta is real: it is the academic week, the same
- * value the standing line reads, so the two can never disagree — a student
- * on a session break must not be told they are in week 6.
- *
- * The other four values are the canvas's own. The canvas defines them as
- * literals with no formula behind them, and this student's attendance,
- * grades and unread counts have no endpoints wired yet, so deriving them
- * here would mean inventing arithmetic nobody specified.
+ * The canvas defines all five as literals and parameterises none of them,
+ * unlike the greeting and standing line beside them, which it does
+ * parameterise. So they stay literal here. Note that the first tile's delta
+ * therefore reads "week 6 of 13" even on a session break, when the standing
+ * line above it says the session has ended — raised with Design rather than
+ * resolved here.
  */
-function stats(week: { current: number; total: number } | null): HomeStat[] {
-  return [
-    {
-      label: "Semester progress",
-      value: "62%",
-      delta: weekLabel(week),
-      tone: "txt",
-    },
-    { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
-    { label: "Attendance", value: "84%", delta: "counts 10%", tone: "txt" },
-    {
-      label: "Semester average",
-      value: "64%",
-      delta: "9 of 16 graded",
-      tone: "txt",
-    },
-    {
-      label: "Unread",
-      value: "3",
-      delta: "2 messages · 1 notice",
-      tone: "series2",
-    },
-  ]
-}
+const STATS: HomeStat[] = [
+  {
+    label: "Semester progress",
+    value: "62%",
+    delta: "week 6 of 13",
+    tone: "txt",
+  },
+  { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
+  { label: "Attendance", value: "84%", delta: "counts 10%", tone: "txt" },
+  {
+    label: "Semester average",
+    value: "64%",
+    delta: "9 of 16 graded",
+    tone: "txt",
+  },
+  {
+    label: "Unread",
+    value: "3",
+    delta: "2 messages · 1 notice",
+    tone: "series2",
+  },
+]
 
 const NOTICES = [
   {
@@ -742,9 +738,10 @@ export default function LearnPage() {
         name: student.name,
         initials,
         matric: student.matric,
-        // Same field as the banner's level, so it must speak the same
-        // vocabulary — "100L", not "Year 2".
-        year: levelLabel(student.profile?.level) ?? "",
+        // The canvas's own literal. It says "Year 2" here while the standing
+        // line says "200L" for the same student — an inconsistency in the
+        // canvas, raised with Design rather than resolved here.
+        year: "Year 2",
       }}
       courses={RAIL}
       courseCode={courseCode}
@@ -774,7 +771,7 @@ export default function LearnPage() {
               programme: student.profile?.programme?.name,
               week: weekLabel(student.profile?.academicWeek),
             })}
-            stats={stats(student.profile?.academicWeek ?? null)}
+            stats={STATS}
           />
         </div>
       )}

@@ -579,11 +579,7 @@ export function LearnShell({
                   {identity.name}
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
-                  {/* The separator belongs to the year, so a student with no
-                      level recorded does not render a trailing "· ". Same
-                      rule the banner's standing line applies. */}
-                  {identity.matric}
-                  {identity.year === "" ? "" : ` · ${identity.year}`}
+                  {identity.matric} · {identity.year}
                 </div>
               </div>
             </button>
