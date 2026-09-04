@@ -692,6 +692,15 @@ export default function LearnPage() {
     )
   }
 
+  // The header chip and the home banner both name the signed-in student, so
+  // they derive their initials from one place rather than two.
+  const initials = student.name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+
   return (
     <LearnShell
       view={view}
@@ -708,12 +717,7 @@ export default function LearnPage() {
         host: "lms.learn.unilag.edu.ng",
         schoolInitials: "UL",
         name: student.name,
-        initials: student.name
-          .split(" ")
-          .map((p) => p[0])
-          .join("")
-          .slice(0, 2)
-          .toUpperCase(),
+        initials,
         matric: student.matric,
         year: "Year 2",
       }}
@@ -735,9 +739,9 @@ export default function LearnPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <HomeBanner
             greeting="Good morning"
-            name="Adaeze Okafor"
-            initials="AO"
-            matric="UNILAG/2023/41207"
+            name={student.name}
+            initials={initials}
+            matric={student.matric}
             standing="Year 2 · Computer Science · Monday, Aug 31 · week 6 of 13"
             stats={STATS}
           />
