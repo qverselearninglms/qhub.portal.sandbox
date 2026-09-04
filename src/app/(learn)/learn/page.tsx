@@ -83,37 +83,55 @@ const RAIL: LearnCourse[] = COURSES.map((c) => ({
 }))
 
 /**
- * The five tiles above the fold — the canvas's own values.
+ * The five tiles above the fold.
  *
- * The canvas defines all five as literals and parameterises none of them,
- * unlike the greeting and standing line beside them, which it does
- * parameterise. So they stay literal here. Note that the first tile's delta
- * therefore reads "week 6 of 13" even on a session break, when the standing
- * line above it says the session has ended — raised with Design rather than
- * resolved here.
+ * Labels, tones and order are the canvas's and do not vary. The figures come
+ * from the student's own record where the institution has recorded enough to
+ * compute them, and fall back to the canvas's value where it has not — a
+ * fallback rather than an empty state, because the canvas designs no empty
+ * state for a tile and one should not be invented here.
+ *
+ * "Due this week" stays literal throughout: assessments live in the Moodle
+ * sync tables, and nothing has synced for this institution.
  */
-const STATS: HomeStat[] = [
-  {
-    label: "Semester progress",
-    value: "62%",
-    delta: "week 6 of 13",
-    tone: "txt",
-  },
-  { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
-  { label: "Attendance", value: "84%", delta: "counts 10%", tone: "txt" },
-  {
-    label: "Semester average",
-    value: "64%",
-    delta: "9 of 16 graded",
-    tone: "txt",
-  },
-  {
-    label: "Unread",
-    value: "3",
-    delta: "2 messages · 1 notice",
-    tone: "series2",
-  },
-]
+function stats(profile: BackendStudentProfile | null): HomeStat[] {
+  const s = profile?.homeStats
+
+  return [
+    {
+      label: "Semester progress",
+      value: s?.semesterProgress == null ? "62%" : `${s.semesterProgress}%`,
+      delta: weekLabel(profile?.academicWeek),
+      tone: "txt",
+    },
+    { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
+    {
+      label: "Attendance",
+      value: s?.attendance == null ? "84%" : `${s.attendance.percent}%`,
+      // The 10% weighting is a rule, not a figure — it does not vary.
+      delta: "counts 10%",
+      tone: "txt",
+    },
+    {
+      label: "Semester average",
+      value:
+        s?.semesterAverage == null ? "64%" : `${s.semesterAverage.percent}%`,
+      delta:
+        s?.semesterAverage == null
+          ? "9 of 16 graded"
+          : `${s.semesterAverage.graded} of ${s.semesterAverage.of} graded`,
+      tone: "txt",
+    },
+    {
+      label: "Unread",
+      value: s?.unread == null ? "3" : String(s.unread),
+      // The messages/notices split has no source: notifications carry a
+      // channel and a template, not a type. Raised with Design.
+      delta: "2 messages · 1 notice",
+      tone: "series2",
+    },
+  ]
+}
 
 const NOTICES = [
   {
@@ -771,7 +789,7 @@ export default function LearnPage() {
               programme: student.profile?.programme?.name,
               week: weekLabel(student.profile?.academicWeek),
             })}
-            stats={STATS}
+            stats={stats(student.profile)}
           />
         </div>
       )}

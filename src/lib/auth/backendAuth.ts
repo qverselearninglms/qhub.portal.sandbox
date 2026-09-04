@@ -75,12 +75,21 @@ export type BackendRefreshResponse = BackendAuthTokens & {
  * level recorded yet, or no active semester — and each null is a state the UI
  * words for itself.
  */
+export type BackendStudentHomeStats = {
+  attendance: { percent: number; attended: number; of: number } | null
+  semesterAverage: { percent: number; graded: number; of: number } | null
+  unread: number | null
+  semesterProgress: number | null
+}
+
 export type BackendStudentProfile = {
+  id: number
   matricNumber: string
   status: string
   level: { name: string; numericValue: number } | null
   programme: { name: string; code: string } | null
   academicWeek: { current: number; total: number } | null
+  homeStats: BackendStudentHomeStats
 }
 
 export type NormalizedBackendAuthUser = {
