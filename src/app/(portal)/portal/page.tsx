@@ -238,7 +238,10 @@ export default function PortalPage() {
       }}
       notices={bell}
       badges={{
-        support: tickets.filter((t) => t.status === "OPEN").length,
+        // Same list the Support surface and the session panel count — the
+        // canvas derives all three from one ticket list, so a badge cannot
+        // disagree with the page it points at.
+        support: supportTickets.filter((t) => t.status === "OPEN").length,
         ...(admin ? {} : { msgs: 2 }),
       }}
       onSignOut={() => {
@@ -267,8 +270,17 @@ export default function PortalPage() {
                   },
                   {
                     label: "Teaching staff",
+                    // The value stays the canvas's own: it draws
+                    // lectAll.length * 569, a demo multiplier with no
+                    // derivation behind it. Raised with Design.
                     value: "3,414",
-                    delta: "invites pending",
+                    // The delta is the canvas's expression, over the real
+                    // list rather than the seed one.
+                    delta: [...invited, ...staff].some(
+                      (l) => l.status === "INVITED"
+                    )
+                      ? "invites pending"
+                      : "all active",
                   },
                   {
                     label: "Media storage",
@@ -311,8 +323,10 @@ export default function PortalPage() {
                   { k: "Courses in catalogue", v: "4,182" },
                   {
                     k: "Open support tickets",
+                    // The canvas counts its own ticket list; ours is the
+                    // server's now, so this counts the real queue.
                     v: String(
-                      tickets.filter((t) => t.status === "OPEN").length
+                      supportTickets.filter((t) => t.status === "OPEN").length
                     ),
                     tone: "accent",
                   },
