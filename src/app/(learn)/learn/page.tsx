@@ -82,28 +82,42 @@ const RAIL: LearnCourse[] = COURSES.map((c) => ({
   dot: c.dot,
 }))
 
-const STATS: HomeStat[] = [
-  {
-    label: "Semester progress",
-    value: "62%",
-    delta: "week 6 of 13",
-    tone: "txt",
-  },
-  { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
-  { label: "Attendance", value: "84%", delta: "counts 10%", tone: "txt" },
-  {
-    label: "Semester average",
-    value: "64%",
-    delta: "9 of 16 graded",
-    tone: "txt",
-  },
-  {
-    label: "Unread",
-    value: "3",
-    delta: "2 messages · 1 notice",
-    tone: "series2",
-  },
-]
+/**
+ * The five tiles above the fold.
+ *
+ * Only the first tile's delta is real: it is the academic week, the same
+ * value the standing line reads, so the two can never disagree — a student
+ * on a session break must not be told they are in week 6.
+ *
+ * The other four values are the canvas's own. The canvas defines them as
+ * literals with no formula behind them, and this student's attendance,
+ * grades and unread counts have no endpoints wired yet, so deriving them
+ * here would mean inventing arithmetic nobody specified.
+ */
+function stats(week: { current: number; total: number } | null): HomeStat[] {
+  return [
+    {
+      label: "Semester progress",
+      value: "62%",
+      delta: weekLabel(week),
+      tone: "txt",
+    },
+    { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
+    { label: "Attendance", value: "84%", delta: "counts 10%", tone: "txt" },
+    {
+      label: "Semester average",
+      value: "64%",
+      delta: "9 of 16 graded",
+      tone: "txt",
+    },
+    {
+      label: "Unread",
+      value: "3",
+      delta: "2 messages · 1 notice",
+      tone: "series2",
+    },
+  ]
+}
 
 const NOTICES = [
   {
@@ -760,7 +774,7 @@ export default function LearnPage() {
               programme: student.profile?.programme?.name,
               week: weekLabel(student.profile?.academicWeek),
             })}
-            stats={STATS}
+            stats={stats(student.profile?.academicWeek ?? null)}
           />
         </div>
       )}
