@@ -1,5 +1,11 @@
 "use client"
 
+import {
+  type BillingInvoice,
+  type BillingStat,
+} from "@/modules/portal/data/billing"
+import { useDelayed } from "@/modules/portal/useDelayed"
+
 /**
  * What the institution owes Qverse, lifted from the bundle 25 canvas.
  *
@@ -12,42 +18,18 @@
 
 const GRID = "130px minmax(0,1.6fr) 130px 110px 110px 110px"
 
-const STATS = [
-  { label: "Outstanding", value: "₦184.2M", delta: "1 invoice" },
-  // Zero overdue is worth its own tile: the absence is the reassurance.
-  { label: "Overdue", value: "₦0", delta: "—" },
-  { label: "Paid this session", value: "₦178.9M", delta: "1 invoice" },
-  { label: "Negotiated rate", value: "₦1,000", delta: "per student · session" },
-]
+export function Billing({
+  stats,
+  invoices,
+  loading = false,
+}: {
+  stats: BillingStat[]
+  invoices: BillingInvoice[]
+  /** True while the ledger request is in flight — see useDelayed. */
+  loading?: boolean
+}) {
+  const slowLoad = useDelayed(loading)
 
-const INVOICES = [
-  {
-    ref: "INV-2027-001",
-    desc: "2026/2027 session · 184,206 students @ ₦1,000",
-    amount: "₦184,206,000",
-    issued: "Aug 20",
-    due: "Sep 19",
-    status: "UNPAID" as const,
-  },
-  {
-    ref: "INV-2026-014",
-    desc: "2025/2026 session · 178,911 students @ ₦1,000",
-    amount: "₦178,911,000",
-    issued: "Oct 2, 2025",
-    due: "Paid Oct 28",
-    status: "PAID" as const,
-  },
-  {
-    ref: "INV-2026-002",
-    desc: "Storage quota extension · one-off",
-    amount: "₦450,000",
-    issued: "Aug 21",
-    due: "Paid Aug 23",
-    status: "PAID" as const,
-  },
-]
-
-export function Billing() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div
@@ -60,13 +42,13 @@ export function Billing() {
           gridTemplateColumns: "repeat(4, 1fr)",
         }}
       >
-        {STATS.map((k, i) => (
+        {stats.map((k, i) => (
           <div
             key={k.label}
             style={{
               padding: "18px 20px",
               borderRight:
-                i === STATS.length - 1 ? "none" : "1px solid var(--line)",
+                i === stats.length - 1 ? "none" : "1px solid var(--line)",
             }}
           >
             <div
@@ -130,7 +112,20 @@ export function Billing() {
           <div style={{ textAlign: "right" }}>STATUS</div>
         </div>
 
-        {INVOICES.map((b) => {
+        {slowLoad && (
+          <div
+            style={{
+              padding: "26px 4px",
+              fontSize: 13,
+              color: "var(--txt4)",
+              textAlign: "center",
+            }}
+          >
+            Loading…
+          </div>
+        )}
+
+        {invoices.map((b) => {
           const paid = b.status === "PAID"
 
           return (

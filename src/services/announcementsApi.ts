@@ -1,0 +1,206 @@
+import apiClient from "@/lib/clients/apiClient"
+
+/**
+ * Announcements, in both directions.
+ *
+ * The word means two opposite things on an institution's host, and the backend
+ * says so itself: `/announcements` is the institution announcing to its own
+ * students, and `/platform-notices` is Qverse announcing to the institution.
+ * They are different tables in different databases with different vocabularies,
+ * and the canvas draws them in one list — so both live here, kept apart by
+ * name rather than merged into a single wire type.
+ *
+ * `/announcements` (index) is the one endpoint here the backend leaves
+ * unauthenticated. It is still requested with the bearer: the portal reads it
+ * as a signed-in institution, and the other five routes on that prefix are
+ * behind `auth:api` plus the `announcements.manage` permission.
+ */
+
+/**
+ * The tenant table's four, LOWERCASE.
+ *
+ * Deliberately not reusing TicketPriority, which is the same four words
+ * UPPERCASE — `Ticket::PRIORITIES` is ['LOW','NORMAL','HIGH','URGENT'] while
+ * CreateAnnouncementRequest validates `in:low,normal,high,urgent`. Sending
+ * "NORMAL" here fails validation; sending "normal" to the ticket endpoints
+ * fails there. The two lists are typed separately so neither can be passed
+ * where the other belongs.
+ */
+export const ANNOUNCEMENT_PRIORITIES = [
+  "low",
+  "normal",
+  "high",
+  "urgent",
+] as const
+
+export type AnnouncementPriority = (typeof ANNOUNCEMENT_PRIORITIES)[number]
+
+/** PlatformAnnouncement::SEVERITIES — how loudly the portal shows a notice. */
+export type NoticeSeverity = "INFO" | "WARNING" | "CRITICAL"
+
+/**
+ * PlatformAnnouncement::TYPES — the type chips, and what the canvas's pill
+ * names. INCIDENT is the backend's fourth; the canvas draws three.
+ */
+export type NoticeType = "GENERAL" | "MAINTENANCE" | "INCIDENT" | "FEATURE"
+
+/**
+ * A notice from Qverse, as an institution sees it.
+ *
+ * `type` is optional because the tenant-facing presenter does not send it
+ * today: `platform_announcements.type` exists and is populated, but
+ * AnnouncementService::presentForInstitution() serialises severity and not
+ * type, so the field the pill is named after never reaches this host. The
+ * shape is typed for the value arriving because the mapper's fallback is the
+ * column's own default rather than a guess.
+ */
+export type WirePlatformNotice = {
+  id: number
+  title: string
+  body: string
+  severity: NoticeSeverity
+  publishedAt: string | null
+  expiresAt: string | null
+  /** Whether this reader has already dismissed it. */
+  dismissed: boolean
+  type?: NoticeType
+}
+
+/**
+ * One of the institution's own announcements.
+ *
+ * The body field is `content`, not `body` — the platform notice above uses
+ * `body`, and the two shapes sit next to each other in the same list.
+ * `publishedBy` is a user id, not a name.
+ */
+export type WireAnnouncement = {
+  id: number
+  title: string
+  content: string
+  /** Free-form, max 30 chars. Not an enum, and not the canvas's pill. */
+  category: string
+  priority: AnnouncementPriority
+  publishedBy: number
+  isPublished: boolean
+  publishedAt: string | null
+  expiresAt: string | null
+  createdAt: string | null
+}
+
+/** Both announcement listings paginate; the notices listing does not. */
+export type WireAnnouncementPage = {
+  data: WireAnnouncement[]
+  meta: { total: number; page: number; limit: number }
+}
+
+export type AnnouncementListParams = {
+  limit?: number
+  category?: string
+  priority?: AnnouncementPriority
+}
+
+/**
+ * What the backend accepts when the composer sends.
+ *
+ * Note what is absent: the composer picks an audience, and the tenant
+ * `announcements` table has no audience column of any kind. There is nowhere
+ * to put the levels or course codes a sender chose.
+ */
+export type CreateAnnouncement = {
+  title: string
+  content: string
+  category: string
+  priority?: AnnouncementPriority
+  expiresAt?: string | null
+  isPublished?: boolean
+}
+
+export type UpdateAnnouncement = Partial<
+  Omit<CreateAnnouncement, "isPublished">
+>
+
+/** Every one of these is authenticated; apiClient attaches the bearer only
+ *  for requests that ask for it. */
+const AUTH = { access_token: true } as const
+
+export const announcementsApi = {
+  /** Live notices from Qverse, for any signed-in user of the institution. */
+  notices: () =>
+    apiClient
+      .get<{ data: WirePlatformNotice[] }>("/platform-notices", AUTH)
+      .then((r) => r.data ?? []),
+
+  /** 204, no body. */
+  dismissNotice: (id: number) =>
+    apiClient.post<void>(`/platform-notices/${id}/read`, undefined, AUTH),
+
+  /** Published and unexpired only, priority-ordered then newest first. */
+  list: (params: AnnouncementListParams = {}) =>
+    apiClient.get<WireAnnouncementPage>("/announcements", { ...AUTH, params }),
+
+  /** Drafts and expired ones too. Needs `announcements.manage`. */
+  all: (params: AnnouncementListParams = {}) =>
+    apiClient.get<WireAnnouncementPage>("/announcements/all", {
+      ...AUTH,
+      params,
+    }),
+
+  show: (id: number) =>
+    apiClient
+      .get<{ data: WireAnnouncement }>(`/announcements/${id}`, AUTH)
+      .then((r) => r.data),
+
+  // The writes below return the announcement at the top level, NOT under a
+  // `data` key — only index, all and show wrap. Reaching for `.data` on any of
+  // these gets undefined rather than an error.
+  create: (payload: CreateAnnouncement) =>
+    apiClient.post<WireAnnouncement, CreateAnnouncement>(
+      "/announcements",
+      payload,
+      AUTH
+    ),
+
+  update: (id: number, payload: UpdateAnnouncement) =>
+    apiClient.patch<WireAnnouncement, UpdateAnnouncement>(
+      `/announcements/${id}`,
+      payload,
+      AUTH
+    ),
+
+  /** Returns only the three fields it changed, not the whole announcement. */
+  publish: (id: number) =>
+    apiClient.patch<{
+      id: number
+      isPublished: boolean
+      publishedAt: string | null
+    }>(`/announcements/${id}/publish`, undefined, AUTH),
+
+  unpublish: (id: number) =>
+    apiClient.patch<WireAnnouncement>(
+      `/announcements/${id}/unpublish`,
+      undefined,
+      AUTH
+    ),
+
+  /** 204, no body. Needs `announcements.manage`. */
+  remove: (id: number) => apiClient.delete<void>(`/announcements/${id}`, AUTH),
+}
+
+export const announcementsQueryOptions = {
+  notices: () => ({
+    queryKey: ["platform-notices"] as const,
+    queryFn: () => announcementsApi.notices(),
+  }),
+  ours: (params: AnnouncementListParams = {}) => ({
+    queryKey: ["announcements", params] as const,
+    queryFn: () => announcementsApi.list(params),
+  }),
+  all: (params: AnnouncementListParams = {}) => ({
+    queryKey: ["announcements", "all", params] as const,
+    queryFn: () => announcementsApi.all(params),
+  }),
+  announcement: (id: number) => ({
+    queryKey: ["announcements", id] as const,
+    queryFn: () => announcementsApi.show(id),
+  }),
+}

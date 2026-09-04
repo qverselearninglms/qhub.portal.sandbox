@@ -16,10 +16,14 @@ import {
   rollFigure,
   storageFigure,
 } from "@/modules/portal/data/overview"
+import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
+import { toInvoice, toStats } from "@/modules/portal/data/billing"
 import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
+import { announcementsQueryOptions } from "@/services/announcementsApi"
+import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
@@ -53,8 +57,6 @@ import {
   MEDIA,
   MESSAGE_THREADS,
   MY_CODES,
-  OUR_ANNOUNCEMENTS,
-  PLATFORM_ANNOUNCEMENTS,
   TICKETS,
   type Lecturer,
   type Announcement,
@@ -88,7 +90,7 @@ const NOTICE =
 
 const BELL = [
   {
-    text: "Qverse delivered new media to CSC 201 — visible to Year 2 now",
+    text: "Qverse delivered new media to CSC 201 — visible to 200L now",
     when: "Today 09:12",
   },
   {
@@ -152,6 +154,43 @@ export default function PortalPage() {
     enabled: role !== null,
   })
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
+
+  // Two lists, opposite directions: what Qverse has told this institution,
+  // and what the institution has told its students. The canvas shows them in
+  // one feed with the notices first.
+  const noticesQuery = useQuery({
+    ...announcementsQueryOptions.notices(),
+    enabled: role !== null,
+  })
+  // An admin reads the whole record including unpublished rows; a lecturer
+  // sees only what has actually gone out. Two queries rather than one with a
+  // switched key, so each keeps its own cache entry and neither serves the
+  // other's rows after a role change.
+  const allAnnouncementsQuery = useQuery({
+    ...announcementsQueryOptions.all({ limit: 50 }),
+    enabled: role !== null && admin,
+  })
+  const publishedAnnouncementsQuery = useQuery({
+    ...announcementsQueryOptions.ours({ limit: 50 }),
+    enabled: role !== null && !admin,
+  })
+
+  const announcementFeed = toAnnouncementFeed(
+    noticesQuery.data ?? [],
+    (admin ? allAnnouncementsQuery.data : publishedAnnouncementsQuery.data)
+      ?.data ?? []
+  )
+
+  // The platform's ledger for this institution. Admin-only.
+  const billingQuery = useQuery({
+    ...institutionBillingQueryOptions.ledger(),
+    enabled: role !== null && admin,
+  })
+  const billingStats =
+    billingQuery.data === undefined ? [] : toStats(billingQuery.data)
+  const billingInvoices = (billingQuery.data?.invoices ?? []).map((i) =>
+    toInvoice(i)
+  )
 
   // The dashboard's own figures. Admin-only, like the surfaces it summarises.
   const overviewQuery = useQuery({
@@ -489,7 +528,13 @@ export default function PortalPage() {
         />
       )}
 
-      {view === "billing" && admin && <Billing />}
+      {view === "billing" && admin && (
+        <Billing
+          stats={billingStats}
+          invoices={billingInvoices}
+          loading={billingQuery.isPending}
+        />
+      )}
 
       {view === "settings" && admin && (
         // Postgraduate is a level for targeting but not a year of study, so
@@ -689,12 +734,10 @@ export default function PortalPage() {
         <Announcements
           // A lecturer sees the platform notices and a shorter tail of what
           // has gone out; an admin sees the institution's whole record.
+          // Sent-this-session rows sit above the server's, per the README's
+          // merge rule: list = user-writes ∪ server rows.
           items={(() => {
-            const all = [
-              ...PLATFORM_ANNOUNCEMENTS,
-              ...sent,
-              ...OUR_ANNOUNCEMENTS,
-            ]
+            const all = [...sent, ...announcementFeed]
             return admin ? all : all.slice(0, 4)
           })()}
           sub={

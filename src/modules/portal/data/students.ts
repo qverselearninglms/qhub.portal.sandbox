@@ -7,11 +7,11 @@ import type { Student } from "@/modules/portal/seed"
  * Three things did not survive contact with the backend, and each is a
  * decision rather than a translation. All three are raised with Design.
  *
- * LEVELS. The canvas filters by "Year 1"…"Year 4"; the institution's own
- * vocabulary is 100, 200, 300 — the rest of this product renders "100L", and
- * so does the registry. Hardcoded year chips would match no real student at
- * all, so the label follows the backend and the chips are derived from the
- * rows actually present rather than assumed.
+ * LEVELS. Settled in bundle 28: the canvas now writes "100L"…"400L"
+ * throughout and "Year N" is gone from it entirely. The chips are still
+ * derived from the rows actually present rather than hardcoded, because a
+ * fixed set matches no real roll — an institution with only first years
+ * should not be offered three empty filters.
  *
  * STATUSES. The canvas designs three — ACTIVE, SUSPENDED, WITHDRAWN. The
  * backend has six: GRADUATED, RUSTICATED and DEFERRED have no treatment. They

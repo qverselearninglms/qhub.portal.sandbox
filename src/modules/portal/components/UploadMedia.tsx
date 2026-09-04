@@ -9,7 +9,7 @@ import type { Course, MediaItem } from "@/modules/portal/seed"
  * Uploading media, lifted from the bundle 25 canvas.
  *
  * The course is chosen, never the audience: targeting follows the course's own
- * level, which is what stops a Year 2 recording being published to Year 1 by a
+ * level, which is what stops a 200L recording being published to 100L by a
  * slip of a dropdown. The modal says so rather than leaving it implicit.
  *
  * The file pick and the progress bar are the canvas's simulation — there is no

@@ -9,7 +9,7 @@
 
 /**
  * The canvas's seeded draw, with two corrections agreed with the user after
- * the student roll came out 95-of-96 at Year 1 with no suspended or withdrawn
+ * the student roll came out 95-of-96 at 100L with no suspended or withdrawn
  * students.
  *
  * `h * 1103515245` passes 2^53 on the first iteration, so the product stops
@@ -53,7 +53,10 @@ export type Lecturer = {
   last: string
 }
 
-export const LEVELS = ["Year 1", "Year 2", "Year 3", "Year 4"]
+// Bundle 28 settled the vocabulary: "Year N" is gone from the canvas
+// entirely, here and in the roll's filter chips, the media targets and the
+// announcement audiences.
+export const LEVELS = ["100L", "200L", "300L", "400L"]
 
 const FN = [
   "Adaeze",
@@ -252,7 +255,7 @@ export const COURSES: Course[] = [
     code: "CSC 201",
     title: "Data structures and algorithms",
     dept: "Computer Science",
-    level: "Year 2",
+    level: "200L",
     lect: "Dr. F. Adeyemi",
     students: 1180,
     media: 3,
@@ -261,7 +264,7 @@ export const COURSES: Course[] = [
     code: "CSC 305",
     title: "Operating systems",
     dept: "Computer Science",
-    level: "Year 3",
+    level: "300L",
     lect: "Dr. F. Adeyemi",
     students: 960,
     media: 1,
@@ -270,7 +273,7 @@ export const COURSES: Course[] = [
     code: "GST 103",
     title: "Logic and critical thinking",
     dept: "General Studies",
-    level: "Year 1",
+    level: "100L",
     lect: "Prof. C. Okonkwo",
     students: 8320,
     media: 2,
@@ -279,7 +282,7 @@ export const COURSES: Course[] = [
     code: "MTH 110",
     title: "Calculus I — limits and continuity",
     dept: "Mathematics",
-    level: "Year 1",
+    level: "100L",
     lect: "Dr. B. Lawal",
     students: 2210,
     media: 1,
@@ -288,7 +291,7 @@ export const COURSES: Course[] = [
     code: "ECO 101",
     title: "Principles of economics",
     dept: "Economics",
-    level: "Year 1",
+    level: "100L",
     lect: "Dr. B. Lawal",
     students: 950,
     media: 0,
@@ -297,7 +300,7 @@ export const COURSES: Course[] = [
     code: "EEE 305",
     title: "Control systems engineering",
     dept: "Electrical Engineering",
-    level: "Year 3",
+    level: "300L",
     lect: "Engr. S. Danladi",
     students: 940,
     media: 1,
@@ -306,7 +309,7 @@ export const COURSES: Course[] = [
     code: "LAW 401",
     title: "Law of evidence",
     dept: "Law",
-    level: "Year 4",
+    level: "400L",
     lect: "Prof. H. Yusuf",
     students: 1210,
     media: 1,
@@ -315,7 +318,7 @@ export const COURSES: Course[] = [
     code: "BIO 102",
     title: "Cell biology",
     dept: "Biochemistry",
-    level: "Year 1",
+    level: "100L",
     lect: "Dr. E. Nwachukwu",
     students: 2870,
     media: 2,
@@ -366,7 +369,7 @@ export const MEDIA: MediaItem[] = [
     title: "CSC 201 — Data structures: trees and heaps",
     by: "Dr. F. Adeyemi",
     course: "CSC 201",
-    target: "Year 2",
+    target: "200L",
     sizeLen: "1.8 GB · 1h 42m",
     when: "Aug 24",
     src: "PLATFORM",
@@ -377,7 +380,7 @@ export const MEDIA: MediaItem[] = [
     title: "GST 103 — Logic and critical thinking, week 4",
     by: "Prof. C. Okonkwo",
     course: "GST 103",
-    target: "Year 1",
+    target: "100L",
     sizeLen: "940 MB · 58m",
     when: "Aug 22",
     src: "PLATFORM",
@@ -388,7 +391,7 @@ export const MEDIA: MediaItem[] = [
     title: "BIO 102 — Cell biology practical briefing",
     by: "Dr. E. Nwachukwu",
     course: "BIO 102",
-    target: "Year 1",
+    target: "100L",
     sizeLen: "8.2 MB · 34 pages",
     when: "Aug 15",
     src: "PLATFORM",
@@ -399,7 +402,7 @@ export const MEDIA: MediaItem[] = [
     title: "LAW 401 — Evidence: burden of proof, recap",
     by: "Prof. H. Yusuf",
     course: "LAW 401",
-    target: "Year 4",
+    target: "400L",
     sizeLen: "88 MB · 1h 02m",
     when: "Aug 12",
     src: "PORTAL",
@@ -410,7 +413,7 @@ export const MEDIA: MediaItem[] = [
     title: "CSC 305 — Scheduling algorithms walkthrough",
     by: "Dr. F. Adeyemi",
     course: "CSC 305",
-    target: "Year 3",
+    target: "300L",
     sizeLen: "1.2 GB · 1h 10m",
     when: "Aug 9",
     src: "PORTAL",
@@ -421,7 +424,7 @@ export const MEDIA: MediaItem[] = [
     title: "MTH 110 — Limits and continuity",
     by: "Dr. B. Lawal",
     course: "MTH 110",
-    target: "Year 1",
+    target: "100L",
     sizeLen: "1.2 GB · 1h 15m",
     when: "Aug 21",
     src: "PLATFORM",
@@ -462,7 +465,7 @@ export const OUR_ANNOUNCEMENTS: Announcement[] = [
     title: "Second-semester registration closes Friday",
     when: "Aug 25",
     body: "Students who have not completed course registration lose portal access until the add/drop window.",
-    meta: "Sent by R. Osei · Year 1, Year 2 · read by 64%",
+    meta: "Sent by R. Osei · 100L, 200L · read by 64%",
   },
 ]
 
@@ -758,7 +761,7 @@ export const DISCUSSIONS: Discussion[] = [
         name: "Chioma Obi",
         matric: "UNILAG/2024/50441",
         meta: "posted Aug 12",
-        text: "Chioma, Year 2. A hand-me-down ThinkPad on Ubuntu, VS Code, and a lot of patience for NEPA.",
+        text: "Chioma, 200L. A hand-me-down ThinkPad on Ubuntu, VS Code, and a lot of patience for NEPA.",
       },
     ],
   },

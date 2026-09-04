@@ -1,0 +1,217 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  announcementWhen,
+  ourMeta,
+  PLATFORM_META,
+  toAnnouncementFeed,
+  toNotice,
+  toOurAnnouncement,
+} from "@/modules/portal/data/announcements"
+import {
+  ANNOUNCEMENT_PRIORITIES,
+  type WireAnnouncement,
+  type WirePlatformNotice,
+} from "@/services/announcementsApi"
+
+/**
+ * Timestamps are written without an offset throughout, so they parse as local
+ * time and the suite reads the same in every timezone.
+ */
+
+const notice = (
+  over: Partial<WirePlatformNotice> = {}
+): WirePlatformNotice => ({
+  id: 7,
+  title: "Scheduled maintenance — Sunday 02:00–04:00 WAT",
+  body: "The platform pauses for up to two hours. Nothing is lost; sessions resume where they stopped.",
+  severity: "WARNING",
+  publishedAt: "2026-08-28T09:00:00",
+  expiresAt: null,
+  dismissed: false,
+  ...over,
+})
+
+const ours = (over: Partial<WireAnnouncement> = {}): WireAnnouncement => ({
+  id: 41,
+  title: "Second-semester registration closes Friday",
+  content:
+    "Students who have not completed course registration lose portal access until the add/drop window.",
+  category: "registration",
+  priority: "normal",
+  publishedBy: 3,
+  isPublished: true,
+  publishedAt: "2026-08-25T11:30:00",
+  expiresAt: null,
+  createdAt: "2026-08-25T11:28:00",
+  ...over,
+})
+
+describe("announcementWhen", () => {
+  it("writes a bare month and day, the way the canvas dates a row", () => {
+    expect(announcementWhen("2026-08-28T09:00:00")).toBe("Aug 28")
+  })
+
+  it("abbreviates September the canvas's way, not en-GB's", () => {
+    // en-GB's short month for September is "Sept". Every other surface in the
+    // portal writes "Sep", so this is asserted rather than left to a locale.
+    expect(announcementWhen("2026-09-04T10:00:00")).toBe("Sep 4")
+    expect(announcementWhen("2026-09-04T10:00:00")).not.toContain("Sept")
+  })
+
+  it("does not time an announcement, unlike a ticket thread", () => {
+    expect(announcementWhen("2026-08-28T09:00:00")).not.toMatch(/\d{2}:\d{2}/)
+  })
+
+  it("leaves an unpublished draft blank rather than dating it", () => {
+    expect(announcementWhen(null)).toBe("")
+  })
+})
+
+describe("toNotice", () => {
+  it("reads the notice's own text field, which is `body`", () => {
+    const n = toNotice(notice())
+
+    expect(n.title).toBe("Scheduled maintenance — Sunday 02:00–04:00 WAT")
+    expect(n.body).toContain("The platform pauses")
+    expect(n.when).toBe("Aug 28")
+  })
+
+  it("states the audience rule verbatim, as the canvas writes it", () => {
+    expect(toNotice(notice()).meta).toBe(PLATFORM_META)
+    expect(PLATFORM_META).toBe("From Qverse · shown to staff only")
+  })
+
+  it("falls back to the column's own default when no type is sent", () => {
+    // Today's tenant-facing presenter serialises severity and not type, so
+    // every notice arrives without one. GENERAL is
+    // `platform_announcements.type`'s database default, not a guess — and
+    // notably NOT derived from severity: WARNING is how loudly to show a
+    // notice, MAINTENANCE is what kind it is, and reading one as the other
+    // would label an incident a maintenance window.
+    expect(toNotice(notice({ severity: "WARNING" })).kind).toBe("GENERAL")
+    expect(toNotice(notice({ severity: "CRITICAL" })).kind).toBe("GENERAL")
+  })
+
+  it("uses the type once the wire carries it", () => {
+    // PlatformAnnouncement::TYPES, uppercase. A near-miss — "Maintenance",
+    // say — would silently fall through to GENERAL and lose the warn tone
+    // with no error anywhere, which is why the exact constants are asserted.
+    expect(toNotice(notice({ type: "MAINTENANCE" })).kind).toBe("MAINTENANCE")
+    expect(toNotice(notice({ type: "FEATURE" })).kind).toBe("FEATURE")
+    expect(toNotice(notice({ type: "GENERAL" })).kind).toBe("GENERAL")
+  })
+
+  it("collapses INCIDENT, which the component has no tone for", () => {
+    // A real backend type with nothing to draw it. Collapsing keeps the row
+    // renderable and loses the distinction; it needs a design treatment
+    // before an incident can be told apart from a general notice.
+    expect(toNotice(notice({ type: "INCIDENT" })).kind).toBe("GENERAL")
+  })
+})
+
+describe("toOurAnnouncement", () => {
+  it("reads `content`, which is this shape's text field", () => {
+    // The two shapes sit next to each other in one list and disagree on the
+    // name: a platform notice has `body`, an institution's own has `content`.
+    // Reaching for `body` here yields undefined rather than an error, so a
+    // stray one is proven to be ignored.
+    const strayBody: WireAnnouncement & { body: string } = {
+      ...ours(),
+      body: "the platform notice's field name",
+    }
+
+    expect(toOurAnnouncement(ours()).body).toContain(
+      "Students who have not completed"
+    )
+    expect(toOurAnnouncement(strayBody).body).not.toContain(
+      "the platform notice's field name"
+    )
+  })
+
+  it("draws every one the institution sent as GENERAL", () => {
+    // `category` is free-form text on a different axis from the pill. Reading
+    // it into the kind would put arbitrary strings where a tone is looked up.
+    expect(toOurAnnouncement(ours()).kind).toBe("GENERAL")
+    expect(toOurAnnouncement(ours({ category: "MAINTENANCE" })).kind).toBe(
+      "GENERAL"
+    )
+  })
+
+  it("keeps the id for addressing publish and delete", () => {
+    expect(toOurAnnouncement(ours()).id).toBe(41)
+  })
+
+  it("leaves a draft's date blank rather than borrowing its creation time", () => {
+    const draft = toOurAnnouncement(
+      ours({ isPublished: false, publishedAt: null })
+    )
+
+    expect(draft.when).toBe("")
+  })
+})
+
+describe("ourMeta", () => {
+  it("writes the canvas's line when everything is known", () => {
+    expect(
+      ourMeta({
+        sentBy: "R. Osei",
+        audience: ["100L", "200L"],
+        readPercent: 64,
+      })
+    ).toBe("Sent by R. Osei · 100L, 200L · read by 64%")
+  })
+
+  it("keeps nobody-counted and nobody-read apart", () => {
+    // Zero is an answer: it was counted and nobody has opened it. Null is the
+    // absence of an answer, and printing "read by 0%" for it would assert a
+    // measurement that was never taken.
+    expect(ourMeta({ sentBy: "R. Osei", readPercent: 0 })).toBe(
+      "Sent by R. Osei · read by 0%"
+    )
+    expect(ourMeta({ sentBy: "R. Osei", readPercent: null })).toBe(
+      "Sent by R. Osei"
+    )
+  })
+
+  it("drops an empty audience rather than writing a dangling separator", () => {
+    expect(ourMeta({ sentBy: "R. Osei", audience: [] })).toBe("Sent by R. Osei")
+  })
+
+  it("says nothing at all when the wire records none of it", () => {
+    // Which is every announcement today: the tenant table has no author name,
+    // no audience column and no read tracking.
+    expect(ourMeta({})).toBe("")
+    expect(toOurAnnouncement(ours()).meta).toBe("")
+  })
+})
+
+describe("toAnnouncementFeed", () => {
+  it("puts Qverse's notices first, then the institution's own", () => {
+    const feed = toAnnouncementFeed([notice()], [ours()])
+
+    expect(feed).toHaveLength(2)
+    expect(feed[0]?.meta).toBe(PLATFORM_META)
+    expect(feed[1]?.title).toBe("Second-semester registration closes Friday")
+  })
+
+  it("preserves the order the server sent each source in", () => {
+    const feed = toAnnouncementFeed(
+      [notice({ id: 1, title: "First" }), notice({ id: 2, title: "Second" })],
+      []
+    )
+
+    expect(feed.map((a) => a.title)).toEqual(["First", "Second"])
+  })
+})
+
+describe("ANNOUNCEMENT_PRIORITIES", () => {
+  it("is lowercase, unlike the ticket priorities of the same four words", () => {
+    // CreateAnnouncementRequest validates `in:low,normal,high,urgent` while
+    // Ticket::PRIORITIES is ['LOW','NORMAL','HIGH','URGENT']. Both surfaces
+    // live in this portal, and sending one casing to the other's endpoint is
+    // a 422 with no clue in it.
+    expect(ANNOUNCEMENT_PRIORITIES).toEqual(["low", "normal", "high", "urgent"])
+    ANNOUNCEMENT_PRIORITIES.forEach((p) => expect(p).toBe(p.toLowerCase()))
+  })
+})
