@@ -45,6 +45,7 @@ import {
   type BackendStudentProfile,
 } from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
+import { semesterProgressPercent } from "@/modules/learn/progress"
 import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import {
@@ -100,7 +101,10 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
   return [
     {
       label: "Semester progress",
-      value: s?.semesterProgress == null ? "62%" : `${s.semesterProgress}%`,
+      // Bundle 28 states the derivation on the tile: the mean of course
+      // completion, not the calendar. The delta is the academic week, and
+      // the canvas requires it to be the same value the standing line uses.
+      value: `${semesterProgressPercent(RAIL) ?? 0}%`,
       delta: weekLabel(profile?.academicWeek),
       tone: "txt",
     },
@@ -756,10 +760,9 @@ export default function LearnPage() {
         name: student.name,
         initials,
         matric: student.matric,
-        // The canvas's own literal. It says "Year 2" here while the standing
-        // line says "200L" for the same student — an inconsistency in the
-        // canvas, raised with Design rather than resolved here.
-        year: "Year 2",
+        // Bundle 28 settles the vocabulary: the chip reads "200L", and
+        // "Year N" is gone from the canvas entirely.
+        year: levelLabel(student.profile?.level) ?? "",
       }}
       courses={RAIL}
       courseCode={courseCode}

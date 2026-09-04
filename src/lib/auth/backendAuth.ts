@@ -79,7 +79,6 @@ export type BackendStudentHomeStats = {
   attendance: { percent: number; attended: number; of: number } | null
   semesterAverage: { percent: number; graded: number; of: number } | null
   unread: number | null
-  semesterProgress: number | null
 }
 
 export type BackendStudentProfile = {
