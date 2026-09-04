@@ -42,6 +42,7 @@ import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import { loginWithBackend } from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
+import { standingLine } from "@/modules/learn/standing"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import {
   Discussions,
@@ -745,7 +746,13 @@ export default function LearnPage() {
             name={student.name}
             initials={initials}
             matric={student.matric}
-            standing="Year 2 · Computer Science · Monday, Aug 31 · week 6 of 13"
+            // Level, programme and academic week are the canvas's own values
+            // until the backend supplies them per student; the date is real.
+            standing={standingLine({
+              level: "200L",
+              programme: "Computer Science",
+              week: "week 6 of 13",
+            })}
             stats={STATS}
           />
         </div>

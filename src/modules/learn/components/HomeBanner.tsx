@@ -36,7 +36,11 @@ export function HomeBanner({
   name: string
   initials: string
   matric: string
-  /** "Year 2 · Computer Science · Monday, Aug 31 · week 6 of 13" */
+  /**
+   * " · 200L · Computer Science · Friday, Sep 4 · week 6 of 13" — built by
+   * standingLine(), and carrying its own leading separator because the matric
+   * number is rendered before it. See that function for why.
+   */
   standing: string
   stats: HomeStat[]
 }) {
@@ -101,8 +105,8 @@ export function HomeBanner({
           >
             <span className="learn-mono" style={{ fontSize: 11.5 }}>
               {matric}
-            </span>{" "}
-            · {standing}
+            </span>
+            {standing}
           </div>
         </div>
       </div>
