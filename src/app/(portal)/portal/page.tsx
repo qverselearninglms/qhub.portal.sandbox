@@ -10,10 +10,17 @@ import { Support } from "@/modules/portal/components/Support"
 import { Settings } from "@/modules/portal/components/Settings"
 import { Billing } from "@/modules/portal/components/Billing"
 import { toCatalogueRow } from "@/modules/portal/data/courses"
+import {
+  activeThisWeekFigure,
+  registrationLabel,
+  rollFigure,
+  storageFigure,
+} from "@/modules/portal/data/overview"
 import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
+import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
 import { useQuery } from "@tanstack/react-query"
@@ -146,6 +153,27 @@ export default function PortalPage() {
   })
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
 
+  // The dashboard's own figures. Admin-only, like the surfaces it summarises.
+  const overviewQuery = useQuery({
+    ...institutionOverviewQueryOptions.figures(),
+    enabled: role !== null && admin,
+  })
+
+  /**
+   * Everything unanswerable until the request lands, which is what the tiles
+   * render for a figure with no source anyway — so a dashboard mid-fetch says
+   * "not measured yet" rather than a number it is about to replace.
+   */
+  const figures = overviewQuery.data ?? {
+    roll: { count: 0, joinedThisSession: null },
+    teachingStaff: 0,
+    coursesInCatalogue: null,
+    activeThisWeek: null,
+    mediaStorage: null,
+    registrationCloses: null,
+    academicSession: null,
+  }
+
   // Support is admin-only on the backend, so the request is not made at all
   // for a lecturer rather than made and refused.
   const ticketsQuery = useQuery({
@@ -259,35 +287,25 @@ export default function PortalPage() {
               ? [
                   {
                     label: "Students on the roll",
-                    value: "184,206",
-                    delta: "+1,240 this session",
+                    ...rollFigure(figures),
                     deltaTone: "accent",
                   },
                   {
                     label: "Active this week",
-                    value: "121,884",
-                    delta: "66% of roll",
+                    ...activeThisWeekFigure(figures),
                   },
                   {
                     label: "Teaching staff",
-                    // The value stays the canvas's own: it draws
-                    // lectAll.length * 569, a demo multiplier with no
-                    // derivation behind it. Raised with Design.
-                    value: "3,414",
-                    // The delta is the canvas's expression, over the real
-                    // list rather than the seed one.
+                    // Bundle 34: the lecturer row count. The canvas drew this
+                    // count × 569, which it names as a demo device.
+                    value: figures.teachingStaff.toLocaleString(),
                     delta: [...invited, ...staff].some(
                       (l) => l.status === "INVITED"
                     )
                       ? "invites pending"
                       : "all active",
                   },
-                  {
-                    label: "Media storage",
-                    value: "9.3 GB",
-                    delta: "of 15 GB · 62%",
-                    tone: "warn",
-                  },
+                  { label: "Media storage", ...storageFigure(figures) },
                 ]
               : [
                   {
@@ -310,17 +328,44 @@ export default function PortalPage() {
                 ]
           }
           chartTitle={admin ? "Institution activity" : "My courses — activity"}
-          chartSeed={admin ? [41, 63] : [77, 88]}
+          // No measured series exists on either side yet, so neither draws
+          // one. Bundle 34: real sign-ins and activity events when wired.
+          chartSeed={null}
           sideTitle={admin ? "This session" : "My teaching"}
           sideRows={
             admin
               ? [
-                  {
-                    k: "Academic session",
-                    v: "2026/2027 · 1st semester",
-                  },
-                  { k: "Registration closes", v: "Friday", tone: "warn" },
-                  { k: "Courses in catalogue", v: "4,182" },
+                  // Bundle 34: rows the institution cannot answer are OMITTED
+                  // rather than dashed. A session panel is a list of facts, so
+                  // a fact that does not exist has no row — unlike a tile,
+                  // which holds its place in a fixed grid of four.
+                  ...(figures.academicSession === null
+                    ? []
+                    : [
+                        {
+                          k: "Academic session",
+                          v: figures.academicSession,
+                        },
+                      ]),
+                  // Omitted outside a registration window: a past deadline is
+                  // a fact about the past dressed as one about the future.
+                  ...(figures.registrationCloses === null
+                    ? []
+                    : [
+                        {
+                          k: "Registration closes",
+                          v: registrationLabel(figures.registrationCloses),
+                          tone: "warn" as const,
+                        },
+                      ]),
+                  ...(figures.coursesInCatalogue === null
+                    ? []
+                    : [
+                        {
+                          k: "Courses in catalogue",
+                          v: figures.coursesInCatalogue.toLocaleString(),
+                        },
+                      ]),
                   {
                     k: "Open support tickets",
                     // The canvas counts its own ticket list; ours is the
@@ -328,9 +373,11 @@ export default function PortalPage() {
                     v: String(
                       supportTickets.filter((t) => t.status === "OPEN").length
                     ),
-                    tone: "accent",
+                    tone: "accent" as const,
                   },
-                  { k: "Platform health", v: "Degraded — video", tone: "warn" },
+                  // Platform health is omitted until the console exposes it —
+                  // bundle 34. We have no source, and inventing a health state
+                  // on a dashboard is the worst place to invent one.
                 ]
               : [
                   { k: "CSC 201 · engagement", v: "78%", tone: "accent" },
@@ -384,35 +431,13 @@ export default function PortalPage() {
           }
           engagement={
             admin
-              ? [
-                  {
-                    title: "Live class attendance",
-                    sub: "214 classes this week · fleet-wide",
-                    rows: [
-                      { k: "Faculty of Engineering", v: "76%", pct: 76 },
-                      { k: "Faculty of Physical Sciences", v: "71%", pct: 71 },
-                      { k: "Faculty of Arts", v: "63%", pct: 63 },
-                    ],
-                  },
-                  {
-                    title: "Discussion involvement",
-                    sub: "1,428 open discussions",
-                    rows: [
-                      { k: "Graded discussions", v: "58%", pct: 58 },
-                      { k: "Ungraded discussions", v: "41%", pct: 41 },
-                      { k: "Posts this week", v: "88.4k", pct: 100 },
-                    ],
-                  },
-                  {
-                    title: "Assessments in flight",
-                    sub: "96 scheduled · 12 grading",
-                    rows: [
-                      { k: "Quizzes this week", v: "71", pct: 74 },
-                      { k: "Exams scheduled", v: "25", pct: 26 },
-                      { k: "Awaiting manual grading", v: "312", pct: 12 },
-                    ],
-                  },
-                ]
+              ? // Bundle 34 drops the admin engagement row until it is
+                // measured. Every figure in it was a literal — attendance
+                // by faculty, discussion involvement, assessments in
+                // flight — and a dashboard is the worst place to keep
+                // invented numbers. The lecturer cards below stay: theirs
+                // are real.
+                []
               : [
                   {
                     title: "Live class attendance",

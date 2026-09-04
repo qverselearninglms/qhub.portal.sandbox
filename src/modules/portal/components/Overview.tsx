@@ -45,15 +45,25 @@ export function Overview({
   onDismissNotice: () => void
   stats: OverviewStat[]
   chartTitle: string
-  /** [sign-ins, activity] — seeds, so the line is stable across renders. */
-  chartSeed: [number, number]
+  /**
+   * [sign-ins, activity] seeds for the plotted walk, or null.
+   *
+   * Null when there is no measured series. Bundle 34 forbids presenting a
+   * seeded walk as data, so the card keeps its heading and says the figure is
+   * not measured rather than drawing a shape nobody recorded.
+   */
+  chartSeed: [number, number] | null
   sideTitle: string
   sideRows: SideRow[]
   quickActions: QuickAction[]
   engagement: EngagementCard[]
 }) {
-  const signIns = walkPoints(chartSeed[0], 12, 2.2, 96)
-  const activity = walkPoints(chartSeed[1], 12, 1.8, 128)
+  // Only read inside the guarded branch below, so the empty string is never
+  // rendered — it exists so the walk is not computed for a chart nobody draws.
+  const signIns =
+    chartSeed === null ? "" : walkPoints(chartSeed[0], 12, 2.2, 96)
+  const activity =
+    chartSeed === null ? "" : walkPoints(chartSeed[1], 12, 1.8, 128)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -197,36 +207,52 @@ export function Overview({
             </div>
           </div>
 
-          <svg
-            viewBox="0 0 640 200"
-            style={{ width: "100%", display: "block" }}
-          >
-            {[50, 100, 150].map((y) => (
-              <line
-                key={y}
-                x1="0"
-                y1={y}
-                x2="640"
-                y2={y}
-                stroke="var(--grid-line)"
-                strokeWidth={1}
+          {chartSeed === null ? (
+            /* Bundle 34: real sign-ins and activity events when wired, and
+               never a seeded walk presented as data. Until there is a series
+               to plot, the card says so in the same words the tiles use. */
+            <div
+              style={{
+                padding: "48px 4px",
+                fontSize: 13,
+                color: "var(--txt4)",
+                textAlign: "center",
+              }}
+            >
+              Not measured yet
+            </div>
+          ) : (
+            <svg
+              viewBox="0 0 640 200"
+              style={{ width: "100%", display: "block" }}
+            >
+              {[50, 100, 150].map((y) => (
+                <line
+                  key={y}
+                  x1="0"
+                  y1={y}
+                  x2="640"
+                  y2={y}
+                  stroke="var(--grid-line)"
+                  strokeWidth={1}
+                />
+              ))}
+              <polyline
+                points={signIns}
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
               />
-            ))}
-            <polyline
-              points={signIns}
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth={2.5}
-              strokeLinejoin="round"
-            />
-            <polyline
-              points={activity}
-              fill="none"
-              stroke="var(--series2)"
-              strokeWidth={2}
-              strokeLinejoin="round"
-            />
-          </svg>
+              <polyline
+                points={activity}
+                fill="none"
+                stroke="var(--series2)"
+                strokeWidth={2}
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
 
           <div
             style={{
