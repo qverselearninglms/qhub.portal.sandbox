@@ -58,7 +58,6 @@ import {
   type PendingGrade,
   type Lesson,
   type LiveClass,
-  type Ticket,
 } from "@/modules/portal/seed"
 import {
   portalRoleFor,
@@ -107,7 +106,9 @@ export default function PortalPage() {
   const [uploaded, setUploaded] = useState<MediaItem[]>([])
   const [sent, setSent] = useState<Announcement[]>([])
   const [raising, setRaising] = useState(false)
-  const [tickets, setTickets] = useState<Ticket[]>(TICKETS)
+  // Seed only, and only for a lecturer — support is admin-only on the
+  // backend, so their request is never made. An admin sees server rows.
+  const tickets = TICKETS
   const [scheduling, setScheduling] = useState(false)
   const [classes, setClasses] = useState<LiveClass[]>(LIVE_CLASSES)
   const [creating, setCreating] = useState(false)
@@ -156,8 +157,6 @@ export default function PortalPage() {
   // is opened. Until then the row renders without one, which is what the
   // canvas draws for a collapsed ticket anyway.
   const [openTicket, setOpenTicket] = useState<number | null>(null)
-  /** Raised this session and not yet on the server — see supportTickets. */
-  const [raised, setRaised] = useState<Ticket[]>([])
   const openTicketQuery = useQuery({
     ...supportQueryOptions.ticket(openTicket ?? 0),
     enabled: openTicket !== null,
@@ -174,13 +173,12 @@ export default function PortalPage() {
   })
 
   /**
-   * The README's merge rule: list = user-writes ∪ server rows.
-   *
-   * Tickets raised this session are local only — the institution-side raise
-   * endpoint does not accept a priority, so wiring the composer would ship a
-   * chip set the backend silently ignores. Raised with Design and the backend.
+   * Every ticket is a server row now that raising one is a real request, so
+   * there are no user-writes to merge over them. A lecturer sees the seed,
+   * since support is admin-only on the backend and their request is never
+   * made.
    */
-  const supportTickets = admin ? [...raised, ...serverTickets] : tickets
+  const supportTickets = admin ? serverTickets : tickets
 
   if (role === null) {
     return (
@@ -613,28 +611,7 @@ export default function PortalPage() {
           onReply={async (ref, text) => {
             const id = serverTickets.find((t) => t.ref === ref)?.id
 
-            if (id === undefined) {
-              // A ticket raised this session and not yet on the server. The
-              // reply stays local, as the whole ticket does.
-              setTickets((all) =>
-                all.map((t) =>
-                  t.ref === ref
-                    ? {
-                        ...t,
-                        thread: [
-                          ...t.thread,
-                          {
-                            who: `${admin ? "R. Osei" : "Dr. F. Adeyemi"} (you)`,
-                            when: "Just now",
-                            text,
-                          },
-                        ],
-                      }
-                    : t
-                )
-              )
-              return
-            }
+            if (id === undefined) return
 
             await supportApi.reply(id, text)
             await Promise.all([
@@ -648,34 +625,17 @@ export default function PortalPage() {
       {raising && (
         <NewTicket
           onClose={() => setRaising(false)}
-          onRaise={({ subject, pri, body }) => {
-            // The canvas derives the reference from how many have been
-            // raised this session, so it stays stable per ticket.
-            const ref = `TKT-${5200 + ((raised.length * 7) % 90)}`
-            // Local only. The institution-side raise endpoint does not accept
-            // a priority — it hardcodes NORMAL, deliberately, because
-            // "everyone marks their own issue urgent" — so posting this would
-            // discard the chip the composer just made the user choose.
-            // Raised with Design and the backend before wiring it.
-            setRaised((all) => [
-              {
-                ref,
-                pri,
-                subject,
-                status: "OPEN",
-                thread: [
-                  {
-                    who: `${admin ? "R. Osei" : "Dr. F. Adeyemi"} (you)`,
-                    when: "Just now",
-                    text: body,
-                  },
-                ],
-              },
-              ...all,
-            ])
+          onRaise={async ({ subject, body }) => {
+            // Bundle 30 removed the priority chips: the platform team sets
+            // priority when they pick a ticket up, which is what the endpoint
+            // already did. With nothing left for it to discard, raising a
+            // ticket is a real request rather than a session-local one.
+            const created = await supportApi.raise({ subject, body })
+            await ticketsQuery.refetch()
+
             setBell((n) => [
               {
-                text: `Ticket ${ref} raised — ${pri} · the platform team has it and the SLA clock is running`,
+                text: `Ticket ${created.reference} raised — the platform team has it and will set its priority`,
                 when: "Just now",
               },
               ...n,

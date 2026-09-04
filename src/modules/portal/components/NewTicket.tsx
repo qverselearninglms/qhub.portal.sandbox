@@ -3,32 +3,23 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
-import type { TicketPriority } from "@/modules/portal/seed"
 
 /**
  * Raising a support ticket, lifted from the bundle 25 canvas.
  *
- * The priority chips name their own consequence — outage, degraded, question —
- * rather than leaving the bare level to be guessed at, and the subtitle says the SLA
- * clock starts on submit. Both facts belong before the button, not after it.
+ * Bundle 30 removed the priority chips. The requester does not set priority —
+ * the platform team does when they pick the ticket up — so the composer says
+ * so plainly instead of offering a control the backend would discard.
  */
-
-const PRIORITIES: { key: TicketPriority; label: string }[] = [
-  { key: "URGENT", label: "URGENT — outage" },
-  { key: "HIGH", label: "HIGH — degraded" },
-  { key: "NORMAL", label: "NORMAL — question" },
-  { key: "LOW", label: "LOW — request" },
-]
 
 export function NewTicket({
   onClose,
   onRaise,
 }: {
   onClose: () => void
-  onRaise: (t: { subject: string; pri: TicketPriority; body: string }) => void
+  onRaise: (t: { subject: string; body: string }) => void
 }) {
   const [subject, setSubject] = useState("")
-  const [pri, setPri] = useState<TicketPriority>("NORMAL")
   const [body, setBody] = useState("")
 
   const ready = subject.trim().length > 2 && body.trim().length > 5
@@ -43,7 +34,8 @@ export function NewTicket({
           margin: "4px 0 18px",
         }}
       >
-        Goes straight to the Qverse platform queue — the SLA clock starts now.
+        Goes straight to the Qverse platform queue — the SLA clock starts when
+        the platform team sets its priority.
       </div>
 
       <input
@@ -53,33 +45,15 @@ export function NewTicket({
         style={{ ...FIELD, marginBottom: 12 }}
       />
 
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {PRIORITIES.map((p) => {
-          const on = pri === p.key
-
-          return (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setPri(p.key)}
-              style={{
-                fontSize: 12,
-                fontWeight: 500,
-                padding: "7px 12px",
-                borderRadius: 9,
-                cursor: "pointer",
-                color: on ? "var(--accent)" : "var(--txt2)",
-                background: on ? "var(--accent-soft)" : "transparent",
-                border: `1px solid ${
-                  on ? "var(--accent-brd)" : "var(--line-strong)"
-                }`,
-                fontFamily: "inherit",
-              }}
-            >
-              {p.label}
-            </button>
-          )
-        })}
+      <div
+        style={{
+          fontSize: 11.5,
+          color: "var(--txt4)",
+          marginBottom: 12,
+        }}
+      >
+        Priority is set by the platform team when they pick it up — describe the
+        impact below and triage follows from it.
       </div>
 
       {/* The placeholder asks for the three things the platform team will
@@ -113,7 +87,7 @@ export function NewTicket({
           disabled={!ready}
           onClick={() => {
             if (!ready) return
-            onRaise({ subject: subject.trim(), pri, body: body.trim() })
+            onRaise({ subject: subject.trim(), body: body.trim() })
           }}
           style={{
             marginLeft: "auto",

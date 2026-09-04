@@ -118,7 +118,13 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
       delta: weekLabel(profile?.academicWeek),
       tone: "txt",
     },
-    { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
+    // No assessment source until Moodle is connected — bundle 30's wording.
+    {
+      label: "Due this week",
+      value: EMPTY,
+      delta: "nothing scheduled yet",
+      tone: "txt4",
+    },
     s?.attendance == null
       ? {
           label: "Attendance",
@@ -137,7 +143,7 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
       ? {
           label: "Semester average",
           value: EMPTY,
-          delta: "nothing graded yet",
+          delta: "no marks released yet",
           tone: "txt4",
         }
       : {

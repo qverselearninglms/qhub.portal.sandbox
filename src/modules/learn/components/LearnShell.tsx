@@ -579,7 +579,12 @@ export function LearnShell({
                   {identity.name}
                 </div>
                 <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
-                  {identity.matric} · {identity.year}
+                  {/* Bundle 30: the same rule as the standing line — each part
+                      carries its own separator, empties filtered before the
+                      join, so a student with no level shows no trailing "·". */}
+                  {[identity.matric, identity.year]
+                    .filter((part) => part !== "")
+                    .join(" · ")}
                 </div>
               </div>
             </button>
