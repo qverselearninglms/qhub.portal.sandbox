@@ -32,6 +32,11 @@ interface WireCourse {
   level?: { id: number; name: string; numericValue: number } | null
   owningDepartmentId: number | null
   owningDepartment?: { id: number; name: string } | null
+  // Batched aggregates from the list endpoint. Null means not computed —
+  // distinct from 0, which means computed and none.
+  lecturer?: string | null
+  studentsEnrolled?: number | null
+  mediaCount?: number | null
   syllabus: string | null
   curriculumSemester: number | null
   isActive: boolean
@@ -51,6 +56,9 @@ const mapCourse = (c: WireCourse): Course => ({
   level_name: c.level?.name ?? null,
   owning_department_id: c.owningDepartmentId,
   owning_department_name: c.owningDepartment?.name ?? null,
+  lecturer: c.lecturer ?? null,
+  studentsEnrolled: c.studentsEnrolled ?? null,
+  mediaCount: c.mediaCount ?? null,
   syllabus: c.syllabus,
   curriculum_semester: c.curriculumSemester,
   is_active: c.isActive,

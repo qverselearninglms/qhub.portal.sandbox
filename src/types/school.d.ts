@@ -277,6 +277,14 @@ export interface Course {
   level_name: string | null
   owning_department_id: number | null
   owning_department_name: string | null
+  /**
+   * Batched aggregates from the list endpoint. Null means the aggregate was
+   * not computed — distinct from 0, which means it was and the answer is
+   * none. `lecturer` is null when nobody is assigned.
+   */
+  lecturer?: string | null
+  studentsEnrolled?: number | null
+  mediaCount?: number | null
   syllabus: string | null
   curriculum_semester: number | null
   is_active: boolean
