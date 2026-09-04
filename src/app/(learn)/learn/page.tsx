@@ -95,6 +95,15 @@ const RAIL: LearnCourse[] = COURSES.map((c) => ({
  * "Due this week" stays literal throughout: assessments live in the Moodle
  * sync tables, and nothing has synced for this institution.
  */
+/**
+ * The em dash a tile shows when its figure cannot be computed.
+ *
+ * Bundle 29 makes this a rule rather than a choice: never a placeholder
+ * number, never a hidden tile — a dash in --txt4, with the delta saying why
+ * in words.
+ */
+const EMPTY = "\u2014"
+
 function stats(profile: BackendStudentProfile | null): HomeStat[] {
   const s = profile?.homeStats
 
@@ -109,30 +118,41 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
       tone: "txt",
     },
     { label: "Due this week", value: "3", delta: "1 today", tone: "neg" },
-    {
-      label: "Attendance",
-      value: s?.attendance == null ? "84%" : `${s.attendance.percent}%`,
-      // The 10% weighting is a rule, not a figure — it does not vary.
-      delta: "counts 10%",
-      tone: "txt",
-    },
-    {
-      label: "Semester average",
-      value:
-        s?.semesterAverage == null ? "64%" : `${s.semesterAverage.percent}%`,
-      delta:
-        s?.semesterAverage == null
-          ? "9 of 16 graded"
-          : `${s.semesterAverage.graded} of ${s.semesterAverage.of} graded`,
-      tone: "txt",
-    },
+    s?.attendance == null
+      ? {
+          label: "Attendance",
+          value: EMPTY,
+          delta: "no register taken yet",
+          tone: "txt4",
+        }
+      : {
+          label: "Attendance",
+          value: `${s.attendance.percent}%`,
+          // The 10% weighting is a rule, not a figure — it does not vary.
+          delta: "counts 10%",
+          tone: "txt",
+        },
+    s?.semesterAverage == null
+      ? {
+          label: "Semester average",
+          value: EMPTY,
+          delta: "nothing graded yet",
+          tone: "txt4",
+        }
+      : {
+          label: "Semester average",
+          value: `${s.semesterAverage.percent}%`,
+          // Bundle 29 took the schema's shape: courses, not components.
+          delta: `${s.semesterAverage.graded} of ${s.semesterAverage.of} courses graded`,
+          tone: "txt",
+        },
     {
       label: "Unread",
-      value: s?.unread == null ? "3" : String(s.unread),
-      // The messages/notices split has no source: notifications carry a
-      // channel and a template, not a type. Raised with Design.
-      delta: "2 messages · 1 notice",
-      tone: "series2",
+      value: s?.unread == null ? EMPTY : String(s.unread),
+      // Bundle 29 dropped the messages/notices split — notifications carry a
+      // channel and a template, not a type, so there was nothing to split on.
+      delta: "unread",
+      tone: s?.unread == null ? "txt4" : "series2",
     },
   ]
 }

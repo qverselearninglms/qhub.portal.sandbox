@@ -14,14 +14,21 @@ export type HomeStat = {
   value: string
   /** The line under the number: what it is measured against. */
   delta: string
-  /** A token name. Colour carries meaning here, so it comes from the data. */
-  tone: "txt" | "neg" | "series2"
+  /**
+   * A token name. Colour carries meaning here, so it comes from the data.
+   *
+   * "txt4" is the empty state: bundle 29 makes it a rule that a figure which
+   * cannot be computed shows an em dash in --txt4 with the reason spelled out
+   * in the delta — never a placeholder number, never a hidden tile.
+   */
+  tone: "txt" | "neg" | "series2" | "txt4"
 }
 
 const TONE: Record<HomeStat["tone"], string> = {
   txt: "var(--txt)",
   neg: "var(--neg)",
   series2: "var(--series2)",
+  txt4: "var(--txt4)",
 }
 
 export function HomeBanner({
