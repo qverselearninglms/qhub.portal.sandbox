@@ -3,19 +3,21 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
+import type { TicketPriority } from "@/modules/portal/seed"
 
 /**
  * Raising a support ticket, lifted from the bundle 25 canvas.
  *
  * The priority chips name their own consequence — outage, degraded, question —
- * rather than leaving P1/P2/P3 to be guessed at, and the subtitle says the SLA
+ * rather than leaving the bare level to be guessed at, and the subtitle says the SLA
  * clock starts on submit. Both facts belong before the button, not after it.
  */
 
-const PRIORITIES = [
-  { key: "P1", label: "P1 — outage" },
-  { key: "P2", label: "P2 — degraded" },
-  { key: "P3", label: "P3 — question" },
+const PRIORITIES: { key: TicketPriority; label: string }[] = [
+  { key: "URGENT", label: "URGENT — outage" },
+  { key: "HIGH", label: "HIGH — degraded" },
+  { key: "NORMAL", label: "NORMAL — question" },
+  { key: "LOW", label: "LOW — request" },
 ]
 
 export function NewTicket({
@@ -23,10 +25,10 @@ export function NewTicket({
   onRaise,
 }: {
   onClose: () => void
-  onRaise: (t: { subject: string; pri: string; body: string }) => void
+  onRaise: (t: { subject: string; pri: TicketPriority; body: string }) => void
 }) {
   const [subject, setSubject] = useState("")
-  const [pri, setPri] = useState("P3")
+  const [pri, setPri] = useState<TicketPriority>("NORMAL")
   const [body, setBody] = useState("")
 
   const ready = subject.trim().length > 2 && body.trim().length > 5

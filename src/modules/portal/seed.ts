@@ -468,18 +468,23 @@ export const OUR_ANNOUNCEMENTS: Announcement[] = [
 
 export type TicketMessage = { who: string; when: string; text: string }
 
+/** The backend's four, which bundle 28 adopted in place of P1/P2/P3. */
+export type TicketPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT"
+
+export type TicketStatus = "OPEN" | "PENDING" | "RESOLVED" | "CLOSED"
+
 export type Ticket = {
   ref: string
-  pri: string
+  pri: TicketPriority
   subject: string
-  status: "OPEN" | "RESOLVED"
+  status: TicketStatus
   thread: TicketMessage[]
 }
 
 export const TICKETS: Ticket[] = [
   {
     ref: "TKT-5102",
-    pri: "P2",
+    pri: "HIGH",
     subject: "Result upload validation rejecting a whole faculty",
     status: "OPEN",
     thread: [
@@ -497,7 +502,7 @@ export const TICKETS: Ticket[] = [
   },
   {
     ref: "TKT-5079",
-    pri: "P3",
+    pri: "NORMAL",
     subject: "Request: extend media storage quota",
     status: "RESOLVED",
     thread: [

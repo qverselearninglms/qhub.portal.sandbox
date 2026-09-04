@@ -42,6 +42,7 @@ import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import {
   loginWithBackend,
+  storeAuthTokens,
   type BackendStudentProfile,
 } from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
@@ -734,6 +735,14 @@ export default function LearnPage() {
               // same sentence at the moment it becomes relevant.
               return "That account is not a student account. Staff sign in on the institution portal."
             }
+
+            // Without this the bearer never reaches apiClient and every
+            // authenticated request that follows answers 401 — silently, as an
+            // empty list rather than an error.
+            storeAuthTokens({
+              accessToken: user.accessToken,
+              refreshToken: user.refreshToken,
+            })
 
             setStudent({
               name: user.name.trim() !== "" ? user.name : matric,

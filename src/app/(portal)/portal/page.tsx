@@ -10,9 +10,11 @@ import { Support } from "@/modules/portal/components/Support"
 import { Settings } from "@/modules/portal/components/Settings"
 import { Billing } from "@/modules/portal/components/Billing"
 import { toCatalogueRow } from "@/modules/portal/data/courses"
+import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
+import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
 import { useQuery } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
@@ -63,7 +65,7 @@ import {
   type PortalRole,
   type PortalView,
 } from "@/modules/portal/types"
-import { loginWithBackend } from "@/lib/auth/backendAuth"
+import { loginWithBackend, storeAuthTokens } from "@/lib/auth/backendAuth"
 
 /**
  * The institution portal, from the bundle 25 canvas.
@@ -143,6 +145,43 @@ export default function PortalPage() {
   })
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
 
+  // Support is admin-only on the backend, so the request is not made at all
+  // for a lecturer rather than made and refused.
+  const ticketsQuery = useQuery({
+    ...supportQueryOptions.tickets(),
+    enabled: role !== null && admin,
+  })
+
+  // The list endpoint strips messages, so a thread arrives only when a ticket
+  // is opened. Until then the row renders without one, which is what the
+  // canvas draws for a collapsed ticket anyway.
+  const [openTicket, setOpenTicket] = useState<number | null>(null)
+  /** Raised this session and not yet on the server — see supportTickets. */
+  const [raised, setRaised] = useState<Ticket[]>([])
+  const openTicketQuery = useQuery({
+    ...supportQueryOptions.ticket(openTicket ?? 0),
+    enabled: openTicket !== null,
+  })
+
+  const serverTickets = (ticketsQuery.data ?? []).map((t) => {
+    const row = toTicket(t)
+
+    // Merge the opened ticket's thread over its list row rather than keeping
+    // two sources for the same ticket.
+    return openTicketQuery.data?.id === row.id
+      ? toTicket(openTicketQuery.data)
+      : row
+  })
+
+  /**
+   * The README's merge rule: list = user-writes ∪ server rows.
+   *
+   * Tickets raised this session are local only — the institution-side raise
+   * endpoint does not accept a priority, so wiring the composer would ship a
+   * chip set the backend silently ignores. Raised with Design and the backend.
+   */
+  const supportTickets = admin ? [...raised, ...serverTickets] : tickets
+
   if (role === null) {
     return (
       <PortalSignIn
@@ -166,6 +205,14 @@ export default function PortalPage() {
               // with valid credentials still has no portal.
               return "This account does not have portal access. Students use the student app."
             }
+
+            // Without this the bearer never reaches apiClient and every
+            // authenticated request that follows answers 401 — silently, as an
+            // empty list rather than an error.
+            storeAuthTokens({
+              accessToken: user.accessToken,
+              refreshToken: user.refreshToken,
+            })
 
             setMe(user.name.trim() !== "" ? user.name : email)
             setRole(portalRole)
@@ -558,27 +605,43 @@ export default function PortalPage() {
 
       {view === "support" && (
         <Support
-          tickets={tickets}
-          onNew={() => setRaising(true)}
-          onReply={(ref, text) =>
-            setTickets((all) =>
-              all.map((t) =>
-                t.ref === ref
-                  ? {
-                      ...t,
-                      thread: [
-                        ...t.thread,
-                        {
-                          who: `${admin ? "R. Osei" : "Dr. F. Adeyemi"} (you)`,
-                          when: "Just now",
-                          text,
-                        },
-                      ],
-                    }
-                  : t
-              )
-            )
+          tickets={supportTickets}
+          onOpen={(ref) =>
+            setOpenTicket(serverTickets.find((t) => t.ref === ref)?.id ?? null)
           }
+          onNew={() => setRaising(true)}
+          onReply={async (ref, text) => {
+            const id = serverTickets.find((t) => t.ref === ref)?.id
+
+            if (id === undefined) {
+              // A ticket raised this session and not yet on the server. The
+              // reply stays local, as the whole ticket does.
+              setTickets((all) =>
+                all.map((t) =>
+                  t.ref === ref
+                    ? {
+                        ...t,
+                        thread: [
+                          ...t.thread,
+                          {
+                            who: `${admin ? "R. Osei" : "Dr. F. Adeyemi"} (you)`,
+                            when: "Just now",
+                            text,
+                          },
+                        ],
+                      }
+                    : t
+                )
+              )
+              return
+            }
+
+            await supportApi.reply(id, text)
+            await Promise.all([
+              ticketsQuery.refetch(),
+              openTicketQuery.refetch(),
+            ])
+          }}
         />
       )}
 
@@ -588,8 +651,13 @@ export default function PortalPage() {
           onRaise={({ subject, pri, body }) => {
             // The canvas derives the reference from how many have been
             // raised this session, so it stays stable per ticket.
-            const ref = `TKT-${5200 + (((tickets.length - TICKETS.length) * 7) % 90)}`
-            setTickets((all) => [
+            const ref = `TKT-${5200 + ((raised.length * 7) % 90)}`
+            // Local only. The institution-side raise endpoint does not accept
+            // a priority — it hardcodes NORMAL, deliberately, because
+            // "everyone marks their own issue urgent" — so posting this would
+            // discard the chip the composer just made the user choose.
+            // Raised with Design and the backend before wiring it.
+            setRaised((all) => [
               {
                 ref,
                 pri,

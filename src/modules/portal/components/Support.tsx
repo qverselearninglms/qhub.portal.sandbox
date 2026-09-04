@@ -13,19 +13,41 @@ import type { Ticket, TicketMessage } from "@/modules/portal/seed"
  * choose, not after.
  */
 
+/**
+ * Bundle 28 moved these to the backend's four. Only URGENT and HIGH carry a
+ * tone of their own; NORMAL and LOW share the quiet one, as the canvas has it.
+ */
 const PRIORITY: Record<string, [string, string]> = {
-  P1: ["var(--neg)", "var(--neg-bg)"],
-  P2: ["var(--warn)", "var(--warn-bg)"],
-  P3: ["var(--txt3)", "var(--panel)"],
+  URGENT: ["var(--neg)", "var(--neg-bg)"],
+  HIGH: ["var(--warn)", "var(--warn-bg)"],
+  NORMAL: ["var(--txt3)", "var(--panel)"],
+  LOW: ["var(--txt3)", "var(--panel)"],
+}
+
+/**
+ * Bundle 29 names the tones for all four backend statuses:
+ * OPEN=warn · PENDING=muted · RESOLVED=accent · CLOSED=muted.
+ */
+const STATUS: Record<string, [string, string]> = {
+  OPEN: ["var(--warn)", "var(--warn-bg)"],
+  PENDING: ["var(--txt3)", "var(--panel)"],
+  RESOLVED: ["var(--accent)", "var(--accent-soft)"],
+  CLOSED: ["var(--txt3)", "var(--panel)"],
 }
 
 export function Support({
   tickets,
   onNew,
+  onOpen,
   onReply,
 }: {
   tickets: Ticket[]
   onNew: () => void
+  /**
+   * Called when a ticket is expanded. The list endpoint strips messages, so
+   * the thread is fetched at this point rather than with the list.
+   */
+  onOpen?: (ref: string) => void
   onReply: (ref: string, text: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
@@ -51,7 +73,7 @@ export function Support({
         <div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>Support</div>
           <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-            Tickets go to the Qverse platform team · P1 pages the on-call
+            Tickets go to the Qverse platform team · URGENT pages the on-call
             engineer
           </div>
         </div>
@@ -77,8 +99,8 @@ export function Support({
 
       {tickets.map((t) => {
         const isOpen = open === t.ref
-        const [pTone, pBg] = PRIORITY[t.pri] ?? PRIORITY.P3!
-        const live = t.status === "OPEN"
+        const [pTone, pBg] = PRIORITY[t.pri] ?? PRIORITY.NORMAL!
+        const [sTone, sBg] = STATUS[t.status] ?? STATUS.PENDING!
 
         return (
           <div
@@ -92,11 +114,15 @@ export function Support({
               role="button"
               tabIndex={0}
               aria-expanded={isOpen}
-              onClick={() => setOpen(isOpen ? null : t.ref)}
+              onClick={() => {
+                setOpen(isOpen ? null : t.ref)
+                if (!isOpen) onOpen?.(t.ref)
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
                   setOpen(isOpen ? null : t.ref)
+                  if (!isOpen) onOpen?.(t.ref)
                 }
               }}
               style={{
@@ -134,8 +160,8 @@ export function Support({
                   letterSpacing: ".07em",
                   padding: "3px 9px",
                   borderRadius: 999,
-                  color: live ? "var(--warn)" : "var(--accent)",
-                  background: live ? "var(--warn-bg)" : "var(--accent-soft)",
+                  color: sTone,
+                  background: sBg,
                 }}
               >
                 {t.status}
