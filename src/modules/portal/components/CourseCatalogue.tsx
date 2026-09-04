@@ -144,6 +144,21 @@ export function CourseCatalogue({
         <div>MEDIA</div>
       </div>
 
+      {shown.length === 0 && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          {q === ""
+            ? "The catalogue fills from the SIS sync or a bulk import — nothing is typed in by hand."
+            : "No courses match your search."}
+        </div>
+      )}
+
       {shown.map((c) => {
         const mine = myCodes.includes(c.code)
         const expandable = !isAdmin && mine

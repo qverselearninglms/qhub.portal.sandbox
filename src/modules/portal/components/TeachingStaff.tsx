@@ -123,6 +123,21 @@ export function TeachingStaff({
         <div>LAST ACTIVE</div>
       </div>
 
+      {shown.length === 0 && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          {q === ""
+            ? "No teaching staff yet — invite a lecturer to begin."
+            : "No staff match your search."}
+        </div>
+      )}
+
       {shown.map((l) => {
         const active = l.status === "ACTIVE"
 
