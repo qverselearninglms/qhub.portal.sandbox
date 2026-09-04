@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { initialsOf, type Student } from "@/modules/portal/seed"
+import { useDelayed } from "@/modules/portal/useDelayed"
 
 /**
  * The student roll, lifted from the bundle 25 canvas.
@@ -35,6 +36,8 @@ export function StudentRoll({
   levels: string[]
   loading?: boolean
 }) {
+  const slowLoad = useDelayed(loading)
+
   const [query, setQuery] = useState("")
   const [level, setLevel] = useState("All")
   const [page, setPage] = useState(0)
@@ -265,11 +268,23 @@ export function StudentRoll({
         )
       })}
 
-      {/* Nothing is drawn while loading. The canvas has no loading treatment
-          for any table — one is requested from Design — and rather than
-          invent copy, the rows simply are not there yet. What must not happen
-          is the empty state showing during a fetch: "no students match" is a
-          different and wrong statement from "not loaded yet". */}
+      {slowLoad && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          Loading…
+        </div>
+      )}
+
+      {/* Bundle 33's rule: the empty sentence may appear only once the
+          response has confirmed emptiness. "No students match these filters"
+          during a fetch is a different and wrong statement from "not loaded
+          yet". */}
       {!loading && shown.length === 0 && (
         <div
           style={{

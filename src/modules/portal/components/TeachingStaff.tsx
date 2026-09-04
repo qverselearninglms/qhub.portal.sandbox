@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { useDelayed } from "@/modules/portal/useDelayed"
+
 import { FACULTY, initialsOf, type Lecturer } from "@/modules/portal/seed"
 
 /**
@@ -19,11 +21,16 @@ const GRID = "minmax(0,1.5fr) minmax(0,1.2fr) minmax(0,1.2fr) 110px 100px 120px"
 export function TeachingStaff({
   lecturers,
   onInvite,
+  loading = false,
 }: {
   /** `faculty` overrides the department lookup when the API supplies it. */
   lecturers: (Lecturer & { faculty?: string })[]
   onInvite: () => void
+  /** True while the list request is in flight — see useDelayed. */
+  loading?: boolean
 }) {
+  const slowLoad = useDelayed(loading)
+
   const [query, setQuery] = useState("")
 
   const q = query.trim().toLowerCase()
@@ -123,7 +130,20 @@ export function TeachingStaff({
         <div>LAST ACTIVE</div>
       </div>
 
-      {shown.length === 0 && (
+      {slowLoad && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          Loading…
+        </div>
+      )}
+
+      {!loading && shown.length === 0 && (
         <div
           style={{
             padding: "26px 4px",

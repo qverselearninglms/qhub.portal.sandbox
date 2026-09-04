@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { useDelayed } from "@/modules/portal/useDelayed"
+
 import type { Course } from "@/modules/portal/seed"
 
 /**
@@ -31,8 +33,11 @@ export function CourseCatalogue({
   myCodes,
   onImport,
   actionsFor,
+  loading = false,
 }: {
   courses: Course[]
+  /** True while the list request is in flight — see useDelayed. */
+  loading?: boolean
   title: string
   sub: string
   footer: string
@@ -42,6 +47,8 @@ export function CourseCatalogue({
   onImport: () => void
   actionsFor: (course: Course) => CourseAction[]
 }) {
+  const slowLoad = useDelayed(loading)
+
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
 
@@ -144,7 +151,20 @@ export function CourseCatalogue({
         <div>MEDIA</div>
       </div>
 
-      {shown.length === 0 && (
+      {slowLoad && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          Loading…
+        </div>
+      )}
+
+      {!loading && shown.length === 0 && (
         <div
           style={{
             padding: "26px 4px",

@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { useDelayed } from "@/modules/portal/useDelayed"
+
 import type { Ticket, TicketMessage } from "@/modules/portal/seed"
 
 /**
@@ -40,6 +42,7 @@ export function Support({
   onNew,
   onOpen,
   onReply,
+  loading = false,
 }: {
   tickets: Ticket[]
   onNew: () => void
@@ -49,7 +52,11 @@ export function Support({
    */
   onOpen?: (ref: string) => void
   onReply: (ref: string, text: string) => void
+  /** True while the ticket list is in flight — see useDelayed. */
+  loading?: boolean
 }) {
+  const slowLoad = useDelayed(loading)
+
   const [open, setOpen] = useState<string | null>(null)
   const [reply, setReply] = useState("")
 
@@ -96,6 +103,19 @@ export function Support({
           New ticket
         </button>
       </div>
+
+      {slowLoad && (
+        <div
+          style={{
+            padding: "26px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          Loading…
+        </div>
+      )}
 
       {tickets.map((t) => {
         const isOpen = open === t.ref
