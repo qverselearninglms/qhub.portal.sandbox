@@ -33,11 +33,14 @@ export function LiveClasses({
   classes,
   attendancePercent,
   attendanceNote,
+  onWatchRecording,
 }: {
   classes: LiveClass[]
   attendancePercent: number
   /** "9 of 11 classes · counts 10% of your grade" */
   attendanceNote: string
+  /** Bundle 31: opens the media library, and the open is logged. */
+  onWatchRecording: (title: string) => void
 }) {
   const [joining, setJoining] = useState<string | null>(null)
 
@@ -152,12 +155,12 @@ export function LiveClasses({
                   </div>
                 ))}
 
-              {/* Drawn as clickable in the canvas and wired to nothing, like
-                  the lesson viewer's PDF control. Rendered as drawn rather
-                  than as a button that announces an action it cannot take.
-                  Raised with Design. */}
+              {/* Bundle 31 gave this an action, so it is a real button now:
+                  it opens the media library, and the open is logged. */}
               {l.recording === true && (
-                <div
+                <button
+                  type="button"
+                  onClick={() => onWatchRecording(l.title)}
                   style={{
                     border: "1px solid var(--line-strong)",
                     color: "var(--txt2)",
@@ -166,10 +169,12 @@ export function LiveClasses({
                     padding: "8px 15px",
                     borderRadius: 9,
                     cursor: "pointer",
+                    background: "transparent",
+                    fontFamily: "inherit",
                   }}
                 >
                   Watch recording
-                </div>
+                </button>
               )}
 
               <span

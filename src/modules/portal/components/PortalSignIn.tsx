@@ -77,7 +77,7 @@ export function PortalSignIn({
     }
 
     if (password.length < 4) {
-      setError("Enter your password.")
+      setError("Enter your password to continue.")
       return
     }
 

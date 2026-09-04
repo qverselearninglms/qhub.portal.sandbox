@@ -28,6 +28,7 @@ export function LessonViewer({
   pages,
   onBack,
   onComplete,
+  onDownloadPdf,
 }: {
   title: string
   /** "CSC 201 · Module 2" — the course and module this lesson sits in. */
@@ -35,6 +36,8 @@ export function LessonViewer({
   pages: LessonPage[]
   onBack: () => void
   onComplete: () => void
+  /** Bundle 31: streams the stored file, and the download is logged. */
+  onDownloadPdf: () => void
 }) {
   const [page, setPage] = useState(0)
   // The first page is read by arriving on it.
@@ -252,13 +255,12 @@ export function LessonViewer({
             </div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>{current.label}</div>
 
-            {/* The canvas draws this with cursor:pointer and wires nothing to
-                it, so nothing is wired here either — an action nobody designed
-                would be an invention. It is not a <button>, though, because a
-                button announces an action to assistive tech that does not
-                exist. Raised with Design as a dead control. */}
+            {/* Bundle 31 gave this an action, so it is a real button now:
+                it streams the stored file, and the download is logged. */}
             {current.kind === "pdf" && (
-              <div
+              <button
+                type="button"
+                onClick={onDownloadPdf}
                 style={{
                   marginLeft: "auto",
                   border: "1px solid var(--line-strong)",
@@ -268,10 +270,12 @@ export function LessonViewer({
                   padding: "7px 14px",
                   borderRadius: 9,
                   cursor: "pointer",
+                  background: "transparent",
+                  fontFamily: "inherit",
                 }}
               >
                 Download PDF
-              </div>
+              </button>
             )}
           </div>
 

@@ -887,6 +887,15 @@ export default function LearnPage() {
           }
           onBack={() => setLesson(null)}
           onComplete={() => finishLesson(lesson)}
+          onDownloadPdf={() =>
+            setNotices((all) => [
+              {
+                text: "PDF download started — Worked examples, AVL rotations · logged",
+                when: "Just now",
+              },
+              ...all,
+            ])
+          }
         />
       )}
 
@@ -927,6 +936,18 @@ export default function LearnPage() {
           classes={LIVE}
           attendancePercent={82}
           attendanceNote="9 of 11 classes · counts 10% of your grade"
+          onWatchRecording={(title) => {
+            // The canvas sends the student to the media library and logs the
+            // open — the recording lives there, not behind its own player.
+            setView("medialib")
+            setNotices((all) => [
+              {
+                text: `Opened the recording — ${title} · the open is logged`,
+                when: "Just now",
+              },
+              ...all,
+            ])
+          }}
         />
       )}
 
