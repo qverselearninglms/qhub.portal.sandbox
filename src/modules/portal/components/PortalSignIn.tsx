@@ -48,15 +48,10 @@ export function PortalSignIn({
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
-  // Derived from what was typed, so it discloses nothing.
-  const local = email.split("@")[0] ?? ""
-  const initials = local
-    .split(/[.\-_]/)
-    .filter(Boolean)
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase()
+  // Bundle 32: the first character of what was typed, and nothing more.
+  // Splitting the local part into initials would infer a name from an
+  // address, which is a shape of disclosure even when it discloses no fact.
+  const initials = (email.trim()[0] ?? "?").toUpperCase()
 
   const submit = async () => {
     if (busy) return
@@ -247,7 +242,8 @@ export function PortalSignIn({
                 <div style={{ minWidth: 0 }}>
                   {/* An echo of the address, not a greeting by name: the
                       card must read the same for an account that does not
-                      exist. */}
+                      exist. Name and role come from the session after auth
+                      succeeds — never before. */}
                   <div
                     style={{
                       fontSize: 13,
@@ -260,7 +256,7 @@ export function PortalSignIn({
                     {email}
                   </div>
                   <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
-                    Enter your password to continue
+                    Enter the password for this account to continue.
                   </div>
                 </div>
                 <button
