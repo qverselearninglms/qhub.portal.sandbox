@@ -67,6 +67,22 @@ export type BackendRefreshResponse = BackendAuthTokens & {
   message?: string
 }
 
+/**
+ * The signed-in user's own student record, as /auth/me returns it.
+ *
+ * Facts, not copy: the level's number rather than "200L", a week count rather
+ * than "week 6 of 13". Null throughout is meaningful — no student record, no
+ * level recorded yet, or no active semester — and each null is a state the UI
+ * words for itself.
+ */
+export type BackendStudentProfile = {
+  matricNumber: string
+  status: string
+  level: { name: string; numericValue: number } | null
+  programme: { name: string; code: string } | null
+  academicWeek: { current: number; total: number } | null
+}
+
 export type NormalizedBackendAuthUser = {
   id: string
   email: string
@@ -212,25 +228,36 @@ export const normalizeBackendAuthUser = (
 // active, so a multi-role user (e.g. TUTOR + HOD) sees the union of both
 // regardless of which role they're switched to. That's a backend modeling
 // choice, not something the frontend works around.
-const fetchMyPermissions = async (
+const fetchMe = async (
   accessToken: string,
   apiBaseUrl?: string
-): Promise<string[]> => {
+): Promise<{
+  permissions: string[]
+  student: BackendStudentProfile | null
+}> => {
   try {
-    const me = await apiClient.get<{ permissions?: string[] }>("/auth/me", {
+    const me = await apiClient.get<{
+      permissions?: string[]
+      student?: BackendStudentProfile | null
+    }>("/auth/me", {
       headers: { Authorization: `Bearer ${accessToken}` },
       ...(apiBaseUrl ? { baseURL: apiBaseUrl } : {}),
     })
-    return me.permissions ?? []
+
+    return { permissions: me.permissions ?? [], student: me.student ?? null }
   } catch {
-    return []
+    return { permissions: [], student: null }
   }
 }
 
 export const loginWithBackend = async (
   payload: BackendLoginPayload
 ): Promise<
-  NormalizedBackendAuthUser & { accessToken: string; refreshToken: string }
+  NormalizedBackendAuthUser & {
+    accessToken: string
+    refreshToken: string
+    student: BackendStudentProfile | null
+  }
 > => {
   const response = await apiClient.post<BackendAuthResponse>(
     "/auth/login",
@@ -249,11 +276,15 @@ export const loginWithBackend = async (
     throw new Error("Invalid authentication response from backend.")
   }
 
-  const permissions = await fetchMyPermissions(accessToken, payload.apiBaseUrl)
+  const { permissions, student } = await fetchMe(
+    accessToken,
+    payload.apiBaseUrl
+  )
 
   return {
     ...normalizedUser,
     permissions,
+    student,
     accessToken,
     refreshToken,
   }

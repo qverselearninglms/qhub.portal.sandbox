@@ -40,9 +40,12 @@ import {
 } from "@/modules/learn/components/MediaLibrary"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
-import { loginWithBackend } from "@/lib/auth/backendAuth"
+import {
+  loginWithBackend,
+  type BackendStudentProfile,
+} from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
-import { standingLine } from "@/modules/learn/standing"
+import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import {
   Discussions,
@@ -601,6 +604,7 @@ export default function LearnPage() {
   const [student, setStudent] = useState<{
     name: string
     matric: string
+    profile: BackendStudentProfile | null
   } | null>(null)
   const [courseCode, setCourseCode] = useState<string | null>(null)
   const [quizOpen, setQuizOpen] = useState(false)
@@ -682,6 +686,7 @@ export default function LearnPage() {
             setStudent({
               name: user.name.trim() !== "" ? user.name : matric,
               matric,
+              profile: user.student,
             })
             return null
           } catch {
@@ -723,7 +728,9 @@ export default function LearnPage() {
         name: student.name,
         initials,
         matric: student.matric,
-        year: "Year 2",
+        // Same field as the banner's level, so it must speak the same
+        // vocabulary — "100L", not "Year 2".
+        year: levelLabel(student.profile?.level) ?? "",
       }}
       courses={RAIL}
       courseCode={courseCode}
@@ -749,9 +756,9 @@ export default function LearnPage() {
             // Level, programme and academic week are the canvas's own values
             // until the backend supplies them per student; the date is real.
             standing={standingLine({
-              level: "200L",
-              programme: "Computer Science",
-              week: "week 6 of 13",
+              level: levelLabel(student.profile?.level),
+              programme: student.profile?.programme?.name,
+              week: weekLabel(student.profile?.academicWeek),
             })}
             stats={STATS}
           />

@@ -1,6 +1,37 @@
 import { describe, expect, it } from "vitest"
 
-import { standingDate, standingLine } from "@/modules/learn/standing"
+import {
+  levelLabel,
+  standingDate,
+  standingLine,
+  weekLabel,
+} from "@/modules/learn/standing"
+
+describe("levelLabel", () => {
+  it("renders the institution's vocabulary, not the canvas's first draft", () => {
+    expect(levelLabel({ numericValue: 100 })).toBe("100L")
+    expect(levelLabel({ numericValue: 200 })).toBe("200L")
+  })
+
+  it("is dropped rather than guessed when there is no level", () => {
+    // undefined, so standingLine filters it out along with its separator.
+    expect(levelLabel(null)).toBeUndefined()
+    expect(levelLabel(undefined)).toBeUndefined()
+  })
+})
+
+describe("weekLabel", () => {
+  it("counts the week within the semester", () => {
+    expect(weekLabel({ current: 6, total: 13 })).toBe("week 6 of 13")
+  })
+
+  it("says 'session break' rather than inventing a week", () => {
+    // The backend returns null between semesters; a week number there would
+    // be a fiction.
+    expect(weekLabel(null)).toBe("session break")
+    expect(weekLabel(undefined)).toBe("session break")
+  })
+})
 
 const FRI_4_SEP = new Date(2026, 8, 4)
 

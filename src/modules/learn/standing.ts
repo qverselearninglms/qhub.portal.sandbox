@@ -40,6 +40,29 @@ export function standingDate(date: Date): string {
   return `${DAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}`
 }
 
+/**
+ * "100L" — the institution's vocabulary, which the canvas uses in place of
+ * the "Year 2" its earlier draft had. A level with no number recorded is
+ * dropped from the line rather than guessed at.
+ */
+export function levelLabel(
+  level: { numericValue: number } | null | undefined
+): string | undefined {
+  return level ? `${level.numericValue}L` : undefined
+}
+
+/**
+ * "week 6 of 13", or "session break" when there is no active semester.
+ *
+ * The canvas names that second state in a comment; it is the honest answer
+ * between sessions, where a week number would be a fiction.
+ */
+export function weekLabel(
+  week: { current: number; total: number } | null | undefined
+): string {
+  return week ? `week ${week.current} of ${week.total}` : "session break"
+}
+
 export function standingLine({
   level,
   programme,
