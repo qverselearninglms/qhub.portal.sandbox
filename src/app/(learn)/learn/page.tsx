@@ -41,6 +41,7 @@ import {
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import { loginWithBackend } from "@/lib/auth/backendAuth"
+import { greetingFor } from "@/modules/learn/greeting"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import {
   Discussions,
@@ -692,6 +693,8 @@ export default function LearnPage() {
     )
   }
 
+  const greeting = greetingFor()
+
   // The header chip and the home banner both name the signed-in student, so
   // they derive their initials from one place rather than two.
   const initials = student.name
@@ -738,7 +741,7 @@ export default function LearnPage() {
       {overlay === null && view === "home" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <HomeBanner
-            greeting="Good morning"
+            greeting={greeting}
             name={student.name}
             initials={initials}
             matric={student.matric}
