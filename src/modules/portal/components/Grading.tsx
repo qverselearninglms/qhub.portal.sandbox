@@ -5,39 +5,60 @@ import { useState } from "react"
 import { useDelayed } from "@/modules/portal/useDelayed"
 import {
   GRADE_SCALE,
-  GRADE_WEIGHTS,
   initialsOf,
   type GradebookRow,
-  type PendingGrade,
+  type GradeStatus,
+  type GradeTone,
 } from "@/modules/portal/seed"
 
 /**
- * Grading, lifted from the bundle 25 canvas.
+ * Grading, lifted from the bundle 35 canvas.
  *
- * Two sentences carry the screen. A grade only exists once every component
- * does — so a student who has not sat the exam shows an em-dash and not a
- * partial average somebody could mistake for a fail. And grades reach students
- * only when released, deliberately and logged, never automatically.
+ * Seven columns. Attendance, discussions and quizzes came out when Design
+ * ruled on them: the schema keeps one combined CA figure, so the three-way
+ * split was a division nobody recorded.
  *
- * The manual queue sits above the gradebook because it is work, not reference,
- * and the auto-marker's suggestion is labelled as a suggestion: it says verify
- * before it lands, next to the button that lands it.
+ * Two sentences carry the screen. Marks are continuous assessment plus exam,
+ * bounded by the programme's scheme — the weights are caps, not multipliers,
+ * so CA and exam show their denominators and the total is their plain sum.
+ * And the release is the registry's, once a semester: the lecturer enters and
+ * submits, the head of department approves.
+ *
+ * The manual-grading queue this card used to carry was withdrawn in bundle 35
+ * — there is no assessment subsystem behind it, and Design chose no
+ * placeholder over a card about work nobody is doing.
  */
 
-const GRID = "minmax(0,1.6fr) 90px 100px 100px 90px 80px 80px 70px 100px"
+const GRID = "minmax(0,1.6fr) 90px 100px 100px 80px 70px 120px"
+
+/** Tones by the band's position in its own scale, never by its letter. */
+const GRADE_TONE: Record<GradeTone, { color: string; background: string }> = {
+  top: { color: "var(--accent)", background: "var(--accent-soft)" },
+  fail: { color: "var(--neg)", background: "var(--neg-bg)" },
+  plain: { color: "var(--txt2)", background: "var(--panel)" },
+  none: { color: "var(--txt4)", background: "var(--panel)" },
+}
+
+const STATUS_TONE: Record<GradeStatus, { color: string; background: string }> =
+  {
+    PUBLISHED: { color: "var(--accent)", background: "var(--accent-soft)" },
+    APPROVED: { color: "var(--accent)", background: "var(--good-bg)" },
+    RETURNED: { color: "var(--neg)", background: "var(--neg-bg)" },
+    SUBMITTED: { color: "var(--warn)", background: "var(--warn-bg)" },
+    DRAFT: { color: "var(--txt4)", background: "var(--panel)" },
+  }
 
 export function Grading({
-  pending,
   gradebook,
   courses,
-  onAccept,
+  caps,
   loading = false,
 }: {
-  pending: PendingGrade[]
   gradebook: GradebookRow[]
   /** The courses actually present, so a chip never matches nothing. */
   courses: string[]
-  onAccept: (g: PendingGrade) => void
+  /** The scheme's own caps, empty when the page mixes schemes. */
+  caps: { k: string; v: string }[]
   loading?: boolean
 }) {
   const slowLoad = useDelayed(loading)
@@ -84,8 +105,9 @@ export function Grading({
           })}
         </div>
 
-        {/* The weights and the scale, in the header — the arithmetic behind
-            every number below is stated rather than implied. */}
+        {/* The scheme's caps and its band rule. The caps are this
+            institution's own numbers rather than a constant, because a cap is
+            what each component is entered out of. */}
         <div
           style={{
             marginLeft: "auto",
@@ -94,7 +116,7 @@ export function Grading({
             alignItems: "center",
           }}
         >
-          {GRADE_WEIGHTS.map((w) => (
+          {caps.map((w) => (
             <div key={w.k} style={{ fontSize: 12, color: "var(--txt3)" }}>
               {w.k}{" "}
               <span style={{ fontWeight: 600, color: "var(--txt)" }}>
@@ -111,81 +133,6 @@ export function Grading({
         </div>
       </div>
 
-      {pending.length > 0 && (
-        <div
-          style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            padding: "18px 22px",
-            borderLeft: "3px solid var(--series2)",
-          }}
-        >
-          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>
-            {pending.length} submissions await manual grading
-          </div>
-
-          {pending.map((g) => (
-            <div
-              key={g.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 14,
-                padding: "10px 0",
-                borderBottom: "1px solid var(--line)",
-                fontSize: 12.5,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 500 }}>
-                  {g.student}{" "}
-                  <span
-                    className="portal-mono"
-                    style={{ fontSize: 10.5, color: "var(--txt4)" }}
-                  >
-                    {g.matric}
-                  </span>
-                </div>
-                <div style={{ color: "var(--txt3)", marginTop: 2 }}>
-                  {g.assess} · submitted {g.submitted}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  marginLeft: "auto",
-                  fontSize: 11.5,
-                  color: "var(--txt4)",
-                }}
-              >
-                Suggested {g.suggested}/{g.max} — auto-marker, verify before it
-                lands
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onAccept(g)}
-                style={{
-                  background: "var(--accent)",
-                  color: "#fff",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  padding: "8px 14px",
-                  borderRadius: 9,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  border: "none",
-                  fontFamily: "inherit",
-                }}
-              >
-                Accept &amp; write to gradebook
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
       <div
         style={{
           background: "var(--card)",
@@ -198,8 +145,8 @@ export function Grading({
           Gradebook
         </div>
         <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 14 }}>
-          Composite of attendance, discussions, quizzes and the exam · a grade
-          only exists once every component does
+          Continuous assessment plus exam, bounded by the programme&apos;s
+          grading scheme — the letter derives from the total
         </div>
 
         <div
@@ -217,9 +164,7 @@ export function Grading({
         >
           <div>STUDENT</div>
           <div>COURSE</div>
-          <div>ATTENDANCE</div>
-          <div>DISCUSSIONS</div>
-          <div>QUIZZES</div>
+          <div>CA</div>
           <div>EXAM</div>
           <div>TOTAL</div>
           <div>GRADE</div>
@@ -241,140 +186,123 @@ export function Grading({
           </div>
         )}
 
-        {shown.map((g, i) => {
-          const graded = g.status === "GRADED"
-
-          return (
+        {shown.map((g, i) => (
+          <div
+            key={`${g.matric}-${i}`}
+            style={{
+              display: "grid",
+              gridTemplateColumns: GRID,
+              columnGap: 12,
+              alignItems: "center",
+              padding: "11px 4px",
+              fontSize: 13,
+              borderBottom: "1px solid var(--line)",
+            }}
+          >
             <div
-              key={`${g.matric}-${i}`}
               style={{
-                display: "grid",
-                gridTemplateColumns: GRID,
-                columnGap: 12,
+                display: "flex",
                 alignItems: "center",
-                padding: "11px 4px",
-                fontSize: 13,
-                borderBottom: "1px solid var(--line)",
+                gap: 9,
+                minWidth: 0,
               }}
             >
               <div
                 style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 999,
+                  background: "var(--accent-soft)",
+                  color: "var(--accent)",
                   display: "flex",
                   alignItems: "center",
-                  gap: 9,
-                  minWidth: 0,
+                  justifyContent: "center",
+                  fontSize: 10,
+                  fontWeight: 600,
+                  flex: "0 0 26px",
                 }}
               >
+                {initialsOf(g.name)}
+              </div>
+              <div style={{ minWidth: 0 }}>
                 <div
                   style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 999,
-                    background: "var(--accent-soft)",
-                    color: "var(--accent)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 10,
-                    fontWeight: 600,
-                    flex: "0 0 26px",
-                  }}
-                >
-                  {initialsOf(g.name)}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 500,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {g.name}
-                  </div>
-                  <div
-                    className="portal-mono"
-                    style={{ fontSize: 10, color: "var(--txt4)" }}
-                  >
-                    {g.matric}
-                  </div>
-                </div>
-              </div>
-
-              <div className="portal-mono" style={{ fontSize: 11.5 }}>
-                {g.course}
-              </div>
-              {/* The same em dash the exam column uses, for the same reason:
-                  a component nobody recorded is not a zero. */}
-              <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.att === null ? "—" : `${g.att}%`}
-              </div>
-              <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.disc === null ? "—" : `${g.disc}/15`}
-              </div>
-              <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.quiz === null ? "—" : `${g.quiz}%`}
-              </div>
-              <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.exam === null ? "—" : `${g.exam}%`}
-              </div>
-              {/* The canvas waits on the exam before showing a total, and a
-                  total that was never computed has nothing to show either. */}
-              <div style={{ fontSize: 12.5, fontWeight: 600 }}>
-                {g.exam === null || g.total === null ? "—" : `${g.total}%`}
-              </div>
-              <div>
-                <span
-                  className="portal-mono"
-                  style={{
-                    fontSize: 10.5,
                     fontWeight: 500,
-                    padding: "3px 10px",
-                    borderRadius: 999,
-                    color:
-                      g.grade === "A"
-                        ? "var(--accent)"
-                        : g.grade === "F"
-                          ? "var(--neg)"
-                          : g.grade === "—"
-                            ? "var(--txt4)"
-                            : "var(--txt2)",
-                    background:
-                      g.grade === "A"
-                        ? "var(--accent-soft)"
-                        : g.grade === "F"
-                          ? "var(--neg-bg)"
-                          : "var(--panel)",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
-                  {g.grade}
-                </span>
-              </div>
-              <div>
-                <span
+                  {g.name}
+                </div>
+                <div
                   className="portal-mono"
-                  style={{
-                    fontSize: 9,
-                    letterSpacing: ".07em",
-                    padding: "3px 8px",
-                    borderRadius: 999,
-                    color: graded ? "var(--accent)" : "var(--warn)",
-                    background: graded
-                      ? "var(--accent-soft)"
-                      : "var(--warn-bg)",
-                  }}
+                  style={{ fontSize: 10, color: "var(--txt4)" }}
                 >
-                  {g.status}
-                </span>
+                  {g.matric}
+                </div>
               </div>
             </div>
-          )
-        })}
+
+            <div className="portal-mono" style={{ fontSize: 11.5 }}>
+              {g.course}
+            </div>
+            <div
+              className="portal-mono"
+              style={{ fontSize: 12, color: "var(--txt3)" }}
+            >
+              {g.ca}
+            </div>
+            <div
+              className="portal-mono"
+              style={{ fontSize: 12, color: "var(--txt3)" }}
+            >
+              {g.exam}
+            </div>
+            <div
+              className="portal-mono"
+              style={{ fontSize: 12.5, fontWeight: 600 }}
+            >
+              {g.total}
+            </div>
+            <div>
+              <span
+                className="portal-mono"
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 500,
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  ...GRADE_TONE[g.tone],
+                }}
+              >
+                {g.grade}
+              </span>
+            </div>
+            <div>
+              {/* The reason travels with the pill: a returned mark that does
+                  not say why is the same dead end as no pill at all. */}
+              <span
+                className="portal-mono"
+                title={g.remarks ?? undefined}
+                style={{
+                  fontSize: 9,
+                  letterSpacing: ".07em",
+                  padding: "3px 8px",
+                  borderRadius: 999,
+                  ...STATUS_TONE[g.status],
+                }}
+              >
+                {g.status}
+              </span>
+            </div>
+          </div>
+        ))}
 
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
-          Grades publish to students only when you release them — releasing is
-          deliberate and logged, never automatic.
+          You enter and submit marks; the head of department approves; the
+          registry releases the semester&apos;s results — every step is logged,
+          none is automatic.
         </div>
       </div>
     </div>

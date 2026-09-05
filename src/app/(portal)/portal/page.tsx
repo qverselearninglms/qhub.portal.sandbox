@@ -18,7 +18,12 @@ import {
 } from "@/modules/portal/data/overview"
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
-import { coursesPresent, toGradebookRow } from "@/modules/portal/data/gradebook"
+import {
+  coursesPresent,
+  marksByStatus,
+  schemeCaps,
+  toGradebookRow,
+} from "@/modules/portal/data/gradebook"
 import { toMediaItem } from "@/modules/portal/data/media"
 import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
@@ -54,7 +59,6 @@ import {
   ASSESSMENTS,
   DISCUSSIONS,
   LESSONS,
-  PENDING_GRADES,
   LEVELS,
   LIVE_CLASSES,
   MESSAGE_THREADS,
@@ -66,7 +70,6 @@ import {
   type Assessment,
   type BuilderQuestion,
   type Discussion,
-  type PendingGrade,
   type Lesson,
   type LiveClass,
 } from "@/modules/portal/seed"
@@ -131,7 +134,6 @@ export default function PortalPage() {
   const [ocrOpen, setOcrOpen] = useState(false)
   // Questions handed from an OCR pass into the builder it opens.
   const [fromOcr, setFromOcr] = useState<BuilderQuestion[]>([])
-  const [pending, setPending] = useState<PendingGrade[]>(PENDING_GRADES)
   const [bell, setBell] = useState(BELL)
 
   const admin = role === "admin"
@@ -203,7 +205,10 @@ export default function PortalPage() {
     ...gradebookQueryOptions.show(),
     enabled: role !== null && !admin,
   })
-  const gradebookRows = (gradebookQuery.data?.rows ?? []).map(toGradebookRow)
+  const gradebookSchemes = gradebookQuery.data?.schemes ?? {}
+  const gradebookRows = (gradebookQuery.data?.rows ?? []).map((r) =>
+    toGradebookRow(r, gradebookSchemes)
+  )
 
   // The platform's ledger for this institution. Admin-only.
   const billingQuery = useQuery({
@@ -521,17 +526,9 @@ export default function PortalPage() {
                     ],
                   },
                   {
-                    title: "Grading queue",
-                    sub: "3 submissions await manual grading",
-                    rows: [
-                      {
-                        k: "Week 4 quiz — short answers",
-                        v: "3",
-                        pct: 90,
-                      },
-                      { k: "Mid-semester exam", v: "draft", pct: 0 },
-                      { k: "Auto-graded this week", v: "1,104", pct: 100 },
-                    ],
+                    title: "Marks by status",
+                    sub: "your grade rows this term",
+                    rows: marksByStatus(gradebookRows),
                   },
                 ]
           }
@@ -583,20 +580,10 @@ export default function PortalPage() {
 
       {view === "grades" && !admin && (
         <Grading
-          pending={pending}
           gradebook={gradebookRows}
           courses={coursesPresent(gradebookRows)}
+          caps={schemeCaps(gradebookSchemes)}
           loading={gradebookQuery.isPending}
-          onAccept={(g) => {
-            setPending((all) => all.filter((x) => x.id !== g.id))
-            setBell((n) => [
-              {
-                text: `${g.student} — ${g.assess} graded ${g.suggested}/${g.max} · written to the gradebook`,
-                when: "Just now",
-              },
-              ...n,
-            ])
-          }}
         />
       )}
 

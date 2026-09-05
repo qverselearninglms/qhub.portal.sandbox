@@ -1,12 +1,17 @@
 "use client"
 
 /**
- * The gradebook as the student sees it, lifted from the bundle 25 canvas.
+ * The gradebook as the student sees it, lifted from the bundle 35 canvas.
  *
- * A course grade appears only once every component is graded. Until then the
- * total is an em-dash, not a running average — a partial average read as a
- * final mark is how somebody concludes they have failed a course they have
- * not sat the exam for.
+ * The lecturer's mirror: four columns, not six. Attendance, discussions and
+ * quizzes came out — the schema keeps one combined CA figure, so the split was
+ * a division nobody recorded. CA and exam carry their scheme's denominators
+ * because they are marks out of a cap, not percentages.
+ *
+ * The total is an em-dash until it exists, not a running average — a partial
+ * average read as a final mark is how somebody concludes they have failed a
+ * course they have not sat the exam for. Marks appear when the registry
+ * publishes the semester, which is the only moment anything is released.
  */
 
 export type GradeStat = {
@@ -16,19 +21,29 @@ export type GradeStat = {
   tone: "txt" | "warn"
 }
 
+/** Tone by the band's position in its own scale, never by its letter. */
+export type GradeTone = "top" | "fail" | "plain" | "none"
+
 export type GradeRow = {
   code: string
   title: string
-  attendance: string
-  discussions: string
-  quizzes: string
+  /** "22/30" — a mark out of the scheme's cap, not a percentage. */
+  ca: string
   /** An em-dash until it exists. */
   exam: string
   total: string
   grade: string
+  tone: GradeTone
 }
 
-const GRID = "90px minmax(0,1.6fr) 110px 110px 90px 80px 80px 70px"
+const GRADE_TONE: Record<GradeTone, { color: string; background: string }> = {
+  top: { color: "var(--accent)", background: "var(--accent-soft)" },
+  fail: { color: "var(--neg)", background: "var(--neg-bg)" },
+  plain: { color: "var(--txt2)", background: "var(--panel)" },
+  none: { color: "var(--txt4)", background: "var(--panel)" },
+}
+
+const GRID = "90px minmax(0,1.6fr) 100px 100px 80px 70px"
 
 export function Grades({
   stats,
@@ -100,8 +115,9 @@ export function Grades({
         <div style={{ fontSize: 15, fontWeight: 600 }}>{term}</div>
         {/* The weights and the rule, above the table rather than under it. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 3 }}>
-          Attendance 10% · Discussions 15% · Quizzes 25% · Exam 50% · a course
-          grade appears only when every component is graded
+          Continuous assessment plus exam, weighted by your programme&apos;s
+          grading scheme — marks appear when the registry publishes the
+          semester&apos;s results
         </div>
 
         <div
@@ -117,9 +133,7 @@ export function Grades({
         >
           <div>CODE</div>
           <div>COURSE</div>
-          <div>ATTENDANCE</div>
-          <div>DISCUSSIONS</div>
-          <div>QUIZZES</div>
+          <div>CA</div>
           <div>EXAM</div>
           <div>TOTAL</div>
           <div>GRADE</div>
@@ -153,11 +167,18 @@ export function Grades({
               >
                 {r.title}
               </div>
-              <div style={{ color: "var(--txt2)" }}>{r.attendance}</div>
-              <div style={{ color: "var(--txt2)" }}>{r.discussions}</div>
-              <div style={{ color: "var(--txt2)" }}>{r.quizzes}</div>
-              <div style={{ color: "var(--txt2)" }}>{r.exam}</div>
-              <div style={{ fontWeight: complete ? 600 : 400 }}>{r.total}</div>
+              <div className="learn-mono" style={{ color: "var(--txt2)" }}>
+                {r.ca}
+              </div>
+              <div className="learn-mono" style={{ color: "var(--txt2)" }}>
+                {r.exam}
+              </div>
+              <div
+                className="learn-mono"
+                style={{ fontWeight: complete ? 600 : 400 }}
+              >
+                {r.total}
+              </div>
               <div>
                 <span
                   className="learn-mono"
@@ -166,10 +187,7 @@ export function Grades({
                     letterSpacing: ".05em",
                     padding: "4px 9px",
                     borderRadius: 999,
-                    color: complete ? "var(--accent)" : "var(--txt4)",
-                    background: complete
-                      ? "var(--accent-soft)"
-                      : "var(--panel)",
+                    ...GRADE_TONE[r.tone],
                   }}
                 >
                   {r.grade}

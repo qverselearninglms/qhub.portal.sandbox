@@ -879,113 +879,40 @@ export function missingKey(q: BuilderQuestion): boolean {
   return choice && Object.values(q.correct).filter(Boolean).length === 0
 }
 
-export type PendingGrade = {
-  id: string
-  student: string
-  matric: string
-  assess: string
-  submitted: string
-  suggested: number
-  max: number
-}
+export type GradeStatus =
+  | "DRAFT"
+  | "SUBMITTED"
+  | "APPROVED"
+  | "PUBLISHED"
+  | "RETURNED"
 
-export const PENDING_GRADES: PendingGrade[] = [
-  {
-    id: "gp1",
-    student: "Adaeze Okafor",
-    matric: "UNILAG/2023/41207",
-    assess: "Week 4 quiz · Q9 — short answer",
-    submitted: "Aug 22",
-    suggested: 8,
-    max: 10,
-  },
-  {
-    id: "gp2",
-    student: "Ibrahim Lawal",
-    matric: "UNILAG/2024/50331",
-    assess: "Week 4 quiz · Q9 — short answer",
-    submitted: "Aug 22",
-    suggested: 6,
-    max: 10,
-  },
-]
+/** How a band is toned: by its position in its own scale, never by its letter. */
+export type GradeTone = "top" | "fail" | "plain" | "none"
 
+/**
+ * A gradebook row as bundle 35 draws it — seven columns.
+ *
+ * Attendance, discussions and quizzes came out: the schema keeps one combined
+ * CA figure, so the three-way split was a division nobody recorded. CA and
+ * exam arrive pre-formatted with their scheme's denominators ("22/30"),
+ * because they are marks out of a cap rather than percentages.
+ */
 export type GradebookRow = {
   name: string
   matric: string
   course: string
-  /**
-   * The three components of continuous assessment.
-   *
-   * Null where the institution has not recorded them separately — the schema
-   * keeps one combined ca_score, so a split would be a division nobody made.
-   * Rendered with the same em dash the exam column already uses.
-   */
-  att: number | null
-  disc: number | null
-  quiz: number | null
-  /** Null until the exam is sat — the total and grade wait on it. */
-  exam: number | null
-  /** Null when no total has been computed, independently of the exam. */
-  total: number | null
+  ca: string
+  exam: string
+  total: string
   grade: string
-  status: "GRADED" | "PENDING"
+  tone: GradeTone
+  status: GradeStatus
+  /** The approver's reason, on a row the head of department sent back. */
+  remarks: string | null
 }
-
-/** The grade boundaries, stated on the screen as well as applied here. */
-function gradeOf(total: number): string {
-  if (total >= 70) return "A"
-  if (total >= 60) return "B"
-  if (total >= 50) return "C"
-  if (total >= 45) return "D"
-  if (total >= 40) return "E"
-  return "F"
-}
-
-export const GRADEBOOK: GradebookRow[] = (() => {
-  const rnd = seededDraw(313)
-  const out: GradebookRow[] = []
-
-  for (let i = 0; i < 9; i++) {
-    const att = 55 + rnd(45)
-    const disc = 4 + rnd(12)
-    const quiz = 40 + rnd(58)
-    // Every third student has not sat the exam, so the screen always shows
-    // the incomplete case rather than only the tidy one.
-    const exam = i % 3 === 2 ? null : 35 + rnd(60)
-    const total = Math.round(
-      att * 0.1 +
-        (disc / 15) * 100 * 0.15 +
-        quiz * 0.25 +
-        (exam === null ? 0 : exam * 0.5)
-    )
-
-    out.push({
-      name: `${FN[rnd(20)]} ${LN[rnd(20)]}`,
-      matric: `UNILAG/202${3 + rnd(2)}/${40000 + rnd(19999)}`,
-      course: i % 2 === 0 ? "CSC 201" : "CSC 305",
-      att,
-      disc,
-      quiz,
-      exam,
-      total,
-      grade: exam === null ? "—" : gradeOf(total),
-      status: exam === null ? "PENDING" : "GRADED",
-    })
-  }
-
-  return out
-})()
-
-export const GRADE_WEIGHTS = [
-  { k: "Attendance", v: "10%" },
-  { k: "Discussions", v: "15%" },
-  { k: "Quizzes", v: "25%" },
-  { k: "Exam", v: "50%" },
-]
 
 export const GRADE_SCALE =
-  "A ≥70 · B 60–69 · C 50–59 · D 45–49 · E 40–44 · F <40"
+  "Bands and letters follow each programme's grading scheme"
 
 export type StudentMessage = { who: "them" | "me"; when: string; text: string }
 
