@@ -1,6 +1,19 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+
+import { useInstitutionName } from "@/lib/tenant/tenant-context"
+import { studentGradesQueryOptions } from "@/services/studentGradesApi"
+import { announcementsQueryOptions } from "@/services/announcementsApi"
+import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
+import { toGradeRow } from "@/modules/learn/data/grades"
+import {
+  isWatchable,
+  toStudentAnnouncement,
+  toStudentMedia,
+  toStudentNotice,
+} from "@/modules/learn/data/shelf"
 
 import {
   HomeBanner,
@@ -10,10 +23,7 @@ import {
   Assessments,
   type Assessment,
 } from "@/modules/learn/components/Assessments"
-import {
-  Announcements,
-  type Announcement,
-} from "@/modules/learn/components/Announcements"
+import { Announcements } from "@/modules/learn/components/Announcements"
 import {
   CourseHeader,
   type CourseTab,
@@ -29,15 +39,8 @@ import {
   type MessageThread,
   type Recipient,
 } from "@/modules/learn/components/Messages"
-import {
-  Grades,
-  type GradeRow,
-  type GradeStat,
-} from "@/modules/learn/components/Grades"
-import {
-  MediaLibrary,
-  type MediaItem,
-} from "@/modules/learn/components/MediaLibrary"
+import { Grades, type GradeStat } from "@/modules/learn/components/Grades"
+import { MediaLibrary } from "@/modules/learn/components/MediaLibrary"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import {
@@ -372,164 +375,6 @@ const QUIZ_QUESTIONS = Array.from({ length: 12 }, (_, i) => ({
   points: 2,
 }))
 
-const MEDIA: MediaItem[] = [
-  {
-    kind: "video",
-    type: "Video",
-    course: "CSC 201",
-    title: "Trees and heaps — lecture recording",
-    meta: "1h 42m · Dr. F. Adeyemi · Week 6",
-    progress: "watched to 48:20",
-    when: "Aug 24",
-  },
-  {
-    kind: "video",
-    type: "Video",
-    course: "CSC 201",
-    title: "Scheduling algorithms walkthrough",
-    meta: "1h 10m · Dr. F. Adeyemi",
-    progress: "not started",
-    when: "Aug 9",
-  },
-  {
-    kind: "audio",
-    type: "Audio",
-    course: "CSC 201",
-    title: "Recursion clinic — audio recap",
-    meta: "41m · plays inline",
-    progress: "played",
-    when: "Aug 27",
-  },
-  {
-    kind: "pdf",
-    type: "PDF",
-    course: "CSC 201",
-    title: "Worked examples — AVL rotations",
-    meta: "12 pages · downloadable",
-    progress: "page 12 of 12",
-    when: "Aug 20",
-  },
-  {
-    kind: "video",
-    type: "Video",
-    course: "GST 103",
-    title: "Logic and critical thinking, week 4",
-    meta: "58m · Prof. C. Okonkwo",
-    progress: "watched",
-    when: "Aug 22",
-  },
-  {
-    kind: "video",
-    type: "Video",
-    course: "MTH 110",
-    title: "Limits and continuity",
-    meta: "1h 15m · Dr. B. Lawal",
-    progress: "watched to 22:05",
-    when: "Aug 21",
-  },
-  {
-    kind: "pdf",
-    type: "PDF",
-    course: "BIO 102",
-    title: "Cell biology practical briefing",
-    meta: "34 pages · downloadable",
-    progress: "page 21 of 34",
-    when: "Aug 15",
-  },
-  {
-    kind: "audio",
-    type: "Audio",
-    course: "GST 103",
-    title: "Week 5 reflection prompts",
-    meta: "24m · plays inline",
-    progress: "not started",
-    when: "Aug 25",
-  },
-]
-
-const GRADE_STATS: GradeStat[] = [
-  { label: "Semester average", value: "64%", delta: "so far", tone: "txt" },
-  { label: "Courses graded", value: "3", delta: "of 4", tone: "txt" },
-  {
-    label: "Attendance overall",
-    value: "84%",
-    delta: "live classes this term",
-    tone: "txt",
-  },
-  {
-    label: "Awaiting release",
-    value: "2",
-    delta: "published each semester",
-    tone: "warn",
-  },
-]
-
-const GRADE_ROWS: GradeRow[] = [
-  {
-    code: "CSC 201",
-    title: "Data structures and algorithms",
-    ca: "22/30",
-    exam: "—",
-    total: "—",
-    grade: "—",
-    tone: "none",
-  },
-  {
-    code: "GST 103",
-    title: "Logic and critical thinking",
-    ca: "26/30",
-    exam: "48/70",
-    total: "74",
-    grade: "A",
-    tone: "top",
-  },
-  {
-    code: "MTH 110",
-    title: "Calculus I — limits and continuity",
-    ca: "17/30",
-    exam: "36/70",
-    total: "53",
-    grade: "C",
-    tone: "plain",
-  },
-  {
-    code: "BIO 102",
-    title: "Cell biology",
-    ca: "21/30",
-    exam: "—",
-    total: "—",
-    grade: "—",
-    tone: "none",
-  },
-]
-
-const ANNOUNCEMENTS: Announcement[] = [
-  {
-    kind: "GENERAL",
-    title: "Second-semester registration closes Friday",
-    when: "Aug 25",
-    from: "Registry · University of Lagos · to Year 1, Year 2",
-    body: "Students who have not completed course registration lose portal access until the add/drop window. Complete it on the student portal before Friday 16:00.",
-    more: "If you registered but a course still shows as pending, the registry's help desk at the Senate building handles corrections until Friday 16:00 — bring your course form. Nothing is lost if you miss the window, but portal access pauses until add/drop.",
-  },
-  {
-    kind: "MAINTENANCE",
-    title: "Planned maintenance — Sunday 02:00–04:00 WAT",
-    when: "Aug 28",
-    from: "Qverse platform",
-    body: "The platform pauses for up to two hours. Nothing is lost — quiz attempts in progress resume where they stopped, and no deadline falls inside the window.",
-    more: "During the window the mobile app shows cached content read-only. Anything you submit in the final minutes before 02:00 is safe — submissions are acknowledged before the pause begins.",
-  },
-  {
-    kind: "COURSE",
-    title: "Week 6 slide corrected — AVL rotation",
-    when: "Yesterday",
-    from: "Dr. F. Adeyemi · CSC 201",
-    body: "The week 6 slide showed a right rotation where the video (correctly) rotates left. The slide is replaced — for the exam: rotate left on a right-heavy imbalance.",
-    more: "The corrected slide is already in the Week 6 lesson — if you downloaded the old deck, replace page 14. The quiz uses the corrected convention.",
-  },
-]
-
 const THREADS_MSG: MessageThread[] = [
   {
     id: "th1",
@@ -662,6 +507,102 @@ export default function LearnPage() {
     profile: BackendStudentProfile | null
   } | null>(null)
   const [courseCode, setCourseCode] = useState<string | null>(null)
+
+  // The three shelves a student reads. Every query waits on a session: nothing
+  // about a student renders before they have signed in, and an unauthenticated
+  // request would 401 rather than merely return nothing.
+  const institutionName = useInstitutionName("Your institution")
+  const signedIn = student !== null
+  const studentId = student?.profile?.id ?? null
+
+  const gradesQuery = useQuery({
+    ...studentGradesQueryOptions.mine(studentId ?? 0),
+    enabled: studentId !== null,
+  })
+
+  const noticesQuery = useQuery({
+    ...announcementsQueryOptions.notices(),
+    enabled: signedIn,
+  })
+
+  const ourAnnouncementsQuery = useQuery({
+    ...announcementsQueryOptions.ours({ limit: 50 }),
+    enabled: signedIn,
+  })
+
+  const shelfQuery = useQuery({
+    ...institutionMediaQueryOptions.list(),
+    enabled: signedIn,
+  })
+
+  // Released marks only — the endpoint refuses to hand a student anything
+  // else, so this list is what the registry has actually let out.
+  const gradeRows = (gradesQuery.data ?? []).map(toGradeRow)
+
+  /**
+   * The four tiles, from what the server actually knows.
+   *
+   * homeStats is computed on the backend and already scoped to the active
+   * semester. Its parts are nullable on purpose: null means the figure could
+   * not be computed at all, which is a different fact from a zero, and bundle
+   * 29 makes the em dash the answer to it rather than a placeholder number.
+   *
+   * "Awaiting release" is the difference between the courses a student is
+   * graded on and the marks they can actually see — the ones still moving
+   * through approval, which they should not be shown.
+   */
+  const homeStats = student?.profile?.homeStats ?? null
+  const average = homeStats?.semesterAverage ?? null
+  const attendance = homeStats?.attendance ?? null
+
+  const gradeStats: GradeStat[] = [
+    {
+      label: "Semester average",
+      value: average === null ? EMPTY : `${average.percent}%`,
+      delta: average === null ? "no released marks yet" : "so far",
+      tone: "txt",
+    },
+    {
+      label: "Courses graded",
+      value: average === null ? EMPTY : String(average.graded),
+      delta: average === null ? "nothing graded yet" : `of ${average.of}`,
+      tone: "txt",
+    },
+    {
+      label: "Attendance overall",
+      value: attendance === null ? EMPTY : `${attendance.percent}%`,
+      delta:
+        attendance === null
+          ? "no register taken yet"
+          : "live classes this term",
+      tone: "txt",
+    },
+    {
+      label: "Awaiting release",
+      value:
+        average === null
+          ? EMPTY
+          : String(Math.max(0, average.of - gradeRows.length)),
+      delta: "published each semester",
+      tone: "warn",
+    },
+  ]
+
+  // Qverse first, then the institution's own, which is the order both the
+  // portal feed and the canvas use.
+  const announcementFeed = [
+    ...(noticesQuery.data ?? []).map(toStudentNotice),
+    ...(ourAnnouncementsQuery.data?.data ?? []).map((a) =>
+      toStudentAnnouncement(a, institutionName)
+    ),
+  ]
+
+  // Only what is watchable. A recording still transcoding or one that failed
+  // is the institution's problem to see, not a row a student can open.
+  const shelf = (shelfQuery.data ?? []).filter(isWatchable).map(toStudentMedia)
+  const shelfCourses = [
+    ...new Set(shelf.map((m) => m.course).filter((c) => c !== "")),
+  ].sort()
   const [quizOpen, setQuizOpen] = useState(false)
   const [quizDone, setQuizDone] = useState(false)
   // Survives the confirmation being dismissed — the assessments row is the
@@ -856,14 +797,14 @@ export default function LearnPage() {
 
       {overlay === null && view === "course" && courseTab === "grades" && (
         <Grades
-          stats={GRADE_STATS}
-          rows={GRADE_ROWS}
+          stats={gradeStats}
+          rows={gradeRows}
           term="Grades — 2026/2027 · 1st semester"
         />
       )}
 
       {overlay === null && view === "course" && courseTab === "media" && (
-        <MediaLibrary items={MEDIA} courses={COURSES.map((c) => c.code)} />
+        <MediaLibrary items={shelf} courses={shelfCourses} />
       )}
 
       {overlay === null && view === "lessons" && lesson !== null && (
@@ -950,7 +891,7 @@ export default function LearnPage() {
       {overlay === null && view === "disc" && <Discussions threads={THREADS} />}
 
       {overlay === null && view === "announce" && (
-        <Announcements items={ANNOUNCEMENTS} />
+        <Announcements items={announcementFeed} />
       )}
 
       {overlay === null && view === "msgs" && (
@@ -959,14 +900,14 @@ export default function LearnPage() {
 
       {overlay === null && view === "grades" && (
         <Grades
-          stats={GRADE_STATS}
-          rows={GRADE_ROWS}
+          stats={gradeStats}
+          rows={gradeRows}
           term="Grades — 2026/2027 · 1st semester"
         />
       )}
 
       {overlay === null && view === "medialib" && (
-        <MediaLibrary items={MEDIA} courses={COURSES.map((c) => c.code)} />
+        <MediaLibrary items={shelf} courses={shelfCourses} />
       )}
 
       {overlay === null && view === "assess" && (

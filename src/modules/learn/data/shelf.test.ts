@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  duration,
+  isWatchable,
+  mediaMeta,
+  shortDate,
+  toStudentAnnouncement,
+  toStudentMedia,
+  toStudentNotice,
+} from "@/modules/learn/data/shelf"
+import type { WireMediaItem } from "@/services/institutionMediaApi"
+import type {
+  WireAnnouncement,
+  WirePlatformNotice,
+} from "@/services/announcementsApi"
+
+const media = (over: Partial<WireMediaItem> = {}): WireMediaItem => ({
+  id: 1,
+  title: "Trees and heaps",
+  kind: "VIDEO",
+  status: "READY",
+  levels: ["100L"],
+  courseId: 1,
+  courseLabel: "CSC101",
+  tutor: "Dr. Folake Adeyemi",
+  bytes: 1_800_000_000,
+  durationSeconds: 6120,
+  estateWide: false,
+  failedReason: null,
+  readyAt: "2026-09-04T09:00:00",
+  createdAt: "2026-09-04T09:00:00",
+  ...over,
+})
+
+describe("shortDate", () => {
+  it("uses the canvas's month names, not the locale's", () => {
+    // en-GB renders September as "Sept"; the canvas writes "Sep".
+    expect(shortDate("2026-09-04T09:00:00")).toBe("Sep 4")
+  })
+
+  it("has nothing to say about a missing date", () => {
+    expect(shortDate(null)).toBe("")
+  })
+})
+
+describe("duration", () => {
+  it("pads minutes only when hours precede them", () => {
+    expect(duration(6120)).toBe("1h 42m")
+    expect(duration(3480)).toBe("58m")
+  })
+})
+
+describe("mediaMeta", () => {
+  it("drops a segment it has no source for rather than inventing it", () => {
+    // The canvas's form is "1h 42m · Dr. F. Adeyemi · Week 6" and nothing
+    // records which teaching week a recording belongs to.
+    expect(mediaMeta(media())).toBe("1h 42m · Dr. Folake Adeyemi")
+  })
+
+  it("says only the tutor when there is no duration", () => {
+    expect(mediaMeta(media({ durationSeconds: null }))).toBe(
+      "Dr. Folake Adeyemi"
+    )
+  })
+})
+
+describe("isWatchable", () => {
+  it("keeps only what a student can actually open", () => {
+    // A recording still transcoding, or one that failed, is the institution's
+    // problem to see — not a row a student should be offered.
+    expect(isWatchable(media())).toBe(true)
+    expect(isWatchable(media({ status: "PROCESSING" }))).toBe(false)
+    expect(isWatchable(media({ status: "FAILED" }))).toBe(false)
+  })
+})
+
+describe("toStudentMedia", () => {
+  it("leaves progress empty rather than guessing at it", () => {
+    // Nothing in either database records what a student has opened, let alone
+    // where they got to.
+    expect(toStudentMedia(media()).progress).toBe("")
+  })
+
+  it("title-cases the kind for the student's filter", () => {
+    expect(toStudentMedia(media()).type).toBe("Video")
+    expect(toStudentMedia(media({ kind: "PDF" })).type).toBe("PDF")
+  })
+})
+
+describe("toStudentAnnouncement", () => {
+  const ours = (audience: string[] | null): WireAnnouncement => ({
+    id: 1,
+    title: "Library closes early",
+    content: "Body.",
+    category: "general",
+    audience,
+    priority: "normal",
+    publishedBy: 1,
+    isPublished: true,
+    publishedAt: "2026-09-05T10:00:00",
+    expiresAt: null,
+    createdAt: "2026-09-05T10:00:00",
+  })
+
+  it("names who it was addressed to", () => {
+    expect(
+      toStudentAnnouncement(ours(["100L"]), "University of Lagos").from
+    ).toBe("University of Lagos · to 100L")
+  })
+
+  it("says nothing about an audience when it went to everybody", () => {
+    // Null is "everybody", and "to everybody" would be a phrase the canvas
+    // never uses.
+    expect(toStudentAnnouncement(ours(null), "University of Lagos").from).toBe(
+      "University of Lagos"
+    )
+  })
+})
+
+describe("toStudentNotice", () => {
+  const notice = (type: WirePlatformNotice["type"]): WirePlatformNotice => ({
+    id: 1,
+    title: "Scheduled maintenance",
+    body: "Body.",
+    type,
+    severity: "INFO",
+    dismissed: false,
+    publishedAt: "2026-09-05T10:00:00",
+    expiresAt: null,
+  })
+
+  it("keeps maintenance apart and lets everything else be general", () => {
+    expect(toStudentNotice(notice("MAINTENANCE")).kind).toBe("MAINTENANCE")
+    expect(toStudentNotice(notice("GENERAL")).kind).toBe("GENERAL")
+  })
+
+  it("attributes a platform notice to the platform", () => {
+    expect(toStudentNotice(notice("GENERAL")).from).toBe("Qverse platform")
+  })
+})

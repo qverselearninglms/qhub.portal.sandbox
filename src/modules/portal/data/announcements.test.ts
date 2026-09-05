@@ -40,6 +40,7 @@ const ours = (over: Partial<WireAnnouncement> = {}): WireAnnouncement => ({
     "Students who have not completed course registration lose portal access until the add/drop window.",
   category: "registration",
   priority: "normal",
+  audience: null,
   publishedBy: 3,
   isPublished: true,
   publishedAt: "2026-08-25T11:30:00",

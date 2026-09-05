@@ -79,6 +79,12 @@ export type WireAnnouncement = {
   content: string
   /** Free-form, max 30 chars. Not an enum, and not the canvas's pill. */
   category: string
+  /**
+   * Who it was addressed to — levels for an admin, course codes for a
+   * lecturer. Null means everybody, which is what every row posted before
+   * targeting existed did.
+   */
+  audience: string[] | null
   priority: AnnouncementPriority
   publishedBy: number
   isPublished: boolean
@@ -99,13 +105,7 @@ export type AnnouncementListParams = {
   priority?: AnnouncementPriority
 }
 
-/**
- * What the backend accepts when the composer sends.
- *
- * Note what is absent: the composer picks an audience, and the tenant
- * `announcements` table has no audience column of any kind. There is nowhere
- * to put the levels or course codes a sender chose.
- */
+/** What the backend accepts when the composer sends. */
 export type CreateAnnouncement = {
   title: string
   content: string
