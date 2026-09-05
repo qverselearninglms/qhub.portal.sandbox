@@ -36,6 +36,17 @@ export const institutionMediaApi = {
     apiClient
       .get<{ data: WireMediaItem[] }>("/institution/media", AUTH)
       .then((r) => r.data ?? []),
+
+  /**
+   * Clear a failed upload off the shelf.
+   *
+   * Failed items only, and the institution's own only — both refused
+   * server-side. Returns the title so the notice can name what went.
+   */
+  remove: (id: string) =>
+    apiClient
+      .delete<{ data: { title: string } }>(`/institution/media/${id}`, AUTH)
+      .then((r) => r.data),
 }
 
 export const institutionMediaQueryOptions = {

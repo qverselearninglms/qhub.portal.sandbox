@@ -24,6 +24,7 @@ export function MediaLibrary({
   title,
   sub,
   onUpload,
+  onRemove,
 }: {
   items: MediaItem[]
   title: string
@@ -33,6 +34,11 @@ export function MediaLibrary({
    * disabled — a control that cannot work should not occupy the slot.
    */
   onUpload?: () => void
+  /**
+   * Clears a failed upload. Absent for a reader who may not — removing is a
+   * write and reading the shelf is not.
+   */
+  onRemove?: (m: MediaItem) => void
 }) {
   const [type, setType] = useState<(typeof TYPES)[number]>("All")
 
@@ -202,6 +208,27 @@ export function MediaLibrary({
                   >
                     {m.failedReason}
                   </div>
+                )}
+                {/* No confirm: a failed upload published nothing, so there is
+                    nothing to lose. Try again is a different act and has no
+                    endpoint yet, so it is not drawn. */}
+                {m.status === "FAILED" && onRemove !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove(m)}
+                    style={{
+                      marginTop: 4,
+                      fontSize: 11,
+                      color: "var(--neg)",
+                      background: "transparent",
+                      border: "none",
+                      padding: 0,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Remove
+                  </button>
                 )}
               </div>
             </div>

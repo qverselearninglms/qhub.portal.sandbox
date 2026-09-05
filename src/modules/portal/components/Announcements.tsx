@@ -83,6 +83,24 @@ export function Announcements({
           {sub}
         </div>
 
+        {/* Q56: one sentence for an empty feed, whichever source is silent.
+            The feed merges Qverse's notices with the institution's own, and a
+            feed with rows in it needs no apology about which source they came
+            from — so there is no partial-emptiness message. */}
+        {items.length === 0 && (
+          <div
+            style={{
+              padding: "30px 4px",
+              fontSize: 13,
+              color: "var(--txt4)",
+              textAlign: "center",
+            }}
+          >
+            No announcements yet — what you post here goes to your students;
+            notices from Qverse also appear in this feed.
+          </div>
+        )}
+
         {items.map((a, i) => {
           const [tone, background] = KIND_TONE[a.kind]
 

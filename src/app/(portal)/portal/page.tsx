@@ -36,7 +36,10 @@ import {
   gradebookWriteApi,
 } from "@/services/gradebookApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
-import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
+import {
+  institutionMediaApi,
+  institutionMediaQueryOptions,
+} from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
@@ -241,6 +244,23 @@ export default function PortalPage() {
   const gradeRowsShown = gradebookRows.filter(
     (r) => gradeCourse === "All" || r.course === gradeCourse
   )
+  // Clearing a failed upload. Admin-only server-side, so the control is only
+  // handed to an admin here — a lecturer sees the failure and its reason but
+  // does not clear it.
+  const removeMedia = useMutation({
+    mutationFn: institutionMediaApi.remove,
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["institution", "media"] })
+      setBell((n) => [
+        {
+          text: `Removed failed upload — “${r.title}” · nothing was published`,
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+  })
+
   const saveMark = useMutation({
     mutationFn: gradebookWriteApi.mark,
     onSuccess: () => {
@@ -888,6 +908,7 @@ export default function PortalPage() {
               : `Media for ${courseList(myCodes)} — uploads are credited to you`
           }
           onUpload={UPLOAD_AVAILABLE ? () => setUploading(true) : undefined}
+          onRemove={admin ? (m) => removeMedia.mutate(m.id) : undefined}
         />
       )}
 
