@@ -4,6 +4,7 @@ import { useState } from "react"
 
 import {
   columnHead,
+  courseChips,
   departedLabel,
   statusLabel,
 } from "@/modules/portal/data/gradebook"
@@ -15,7 +16,7 @@ import {
   type GradeStatus,
   type GradeTone,
 } from "@/modules/portal/seed"
-import type { WireTerm } from "@/services/gradebookApi"
+import type { WireCourseAggregate, WireTerm } from "@/services/gradebookApi"
 
 /**
  * Grading, lifted from the bundle 37 canvas.
@@ -94,7 +95,8 @@ export function Grading({
   loading = false,
 }: {
   rows: GradebookRow[]
-  courses: string[]
+  /** Per course, over the whole term — never the page and never the search. */
+  courses: WireCourseAggregate[]
   caps: { k: string; v: string }[]
   terms: WireTerm[]
   termLabel: string
@@ -160,16 +162,19 @@ export function Grading({
     )
   })
 
-  // Q49: the submit is per course and ignores the search, so it is offered
-  // only once a course is chosen. Its count is the course's own — the confirm
-  // says how many the search is hiding rather than flipping only what is shown.
+  // Q49: the submit is per course and IGNORES the search, so its numbers come
+  // from the server's course aggregate rather than from the rows on screen.
+  // Counting what is displayed would offer to submit four while flipping
+  // forty — the whole reason the confirm has to name the true scope.
   const forSubmit = course === "All" ? null : course
-  const draftRows = rows.filter(
+  const aggregate = courses.find((c) => c.courseCode === forSubmit)
+  const submitCount = aggregate?.draftCount ?? 0
+  const skipped = aggregate?.departedDraftCount ?? 0
+  const visibleDrafts = rows.filter(
     (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus === "ENROLLED"
   )
-  const skipped = rows.filter(
-    (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus !== "ENROLLED"
-  ).length
+  const hidden = Math.max(0, submitCount - visibleDrafts.length)
+  const draftRows = visibleDrafts
 
   const chip = (c: string) => {
     const on = course === c
@@ -216,7 +221,7 @@ export function Grading({
             padding: 3,
           }}
         >
-          {["All", ...courses].map(chip)}
+          {["All", ...courseChips(courses)].map(chip)}
         </div>
 
         {/* Q51: the active term plus the ended ones. A term that has not
@@ -385,14 +390,14 @@ export function Grading({
             </div>
           </div>
 
-          {!termReadOnly && forSubmit !== null && draftRows.length > 0 && (
+          {!termReadOnly && forSubmit !== null && submitCount > 0 && (
             <button
               type="button"
               onClick={() =>
                 setConfirm({
                   course: forSubmit,
-                  n: draftRows.length,
-                  hidden: 0,
+                  n: submitCount,
+                  hidden,
                   skipped,
                 })
               }

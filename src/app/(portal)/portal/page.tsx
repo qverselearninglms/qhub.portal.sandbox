@@ -19,7 +19,6 @@ import {
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
 import {
-  courseChips,
   marksByStatus,
   schemeCaps,
   toGradebookRow,
@@ -599,7 +598,7 @@ export default function PortalPage() {
       {view === "grades" && !admin && (
         <Grading
           rows={gradeRowsShown}
-          courses={courseChips(gradebook?.courses ?? [])}
+          courses={gradebook?.courses ?? []}
           caps={schemeCaps(gradebookSchemes)}
           terms={gradebook?.terms ?? []}
           termLabel={gradeTermLabel}
