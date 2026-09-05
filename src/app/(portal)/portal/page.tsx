@@ -29,13 +29,16 @@ import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
-import { gradebookQueryOptions } from "@/services/gradebookApi"
+import {
+  gradebookQueryOptions,
+  gradebookWriteApi,
+} from "@/services/gradebookApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import { Grading } from "@/modules/portal/components/Grading"
 import { AssessmentBuilder } from "@/modules/portal/components/AssessmentBuilder"
@@ -212,6 +215,7 @@ export default function PortalPage() {
   // Staff-only on the backend, where a student is refused: grades.read is
   // granted to the student role as well, so the permission alone would let
   // one student read the whole roster.
+  const qc = useQueryClient()
   const [gradeTerm, setGradeTerm] = useState<number | undefined>(undefined)
   const [gradeCourse, setGradeCourse] = useState("All")
   const [gradeSearch, setGradeSearch] = useState("")
@@ -236,6 +240,33 @@ export default function PortalPage() {
   const gradeRowsShown = gradebookRows.filter(
     (r) => gradeCourse === "All" || r.course === gradeCourse
   )
+  const saveMark = useMutation({
+    mutationFn: gradebookWriteApi.mark,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["results", "gradebook"] })
+    },
+  })
+
+  const submitCourse = useMutation({
+    mutationFn: gradebookWriteApi.submitCourse,
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["results", "gradebook"] })
+      setBell((n) => [
+        {
+          // What the server actually did, not what was asked for — the
+          // skipped count is the departed students it left alone.
+          text: `${r.submitted} mark${r.submitted === 1 ? "" : "s"} submitted for approval${
+            r.skipped > 0
+              ? ` · ${r.skipped} departed-student draft${r.skipped === 1 ? "" : "s"} skipped`
+              : ""
+          }`,
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+  })
+
   const gradeTermLabel =
     gradebook?.semester === null || gradebook?.semester === undefined
       ? ""
@@ -608,6 +639,21 @@ export default function PortalPage() {
           course={gradeCourse}
           onCourse={setGradeCourse}
           onTerm={setGradeTerm}
+          onMark={(row, field, value) =>
+            saveMark.mutate({
+              studentId: row.studentId,
+              courseId: row.courseId,
+              semesterId: row.semesterId,
+              ...(field === "ca" ? { caScore: value } : { examScore: value }),
+            })
+          }
+          onSubmitCourse={(courseId) =>
+            submitCourse.mutate({
+              courseId,
+              semesterId: gradebook?.semester?.id ?? 0,
+            })
+          }
+          saving={saveMark.isPending || submitCourse.isPending}
           loading={gradebookQuery.isPending}
         />
       )}

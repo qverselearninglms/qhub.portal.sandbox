@@ -131,6 +131,46 @@ export const gradebookApi = {
   },
 }
 
+export type MarkPayload = {
+  studentId: number
+  courseId: number
+  semesterId: number
+  caScore?: number | null
+  examScore?: number | null
+}
+
+export type WireMarkResult = {
+  gradeId: number
+  caScore: number | null
+  examScore: number | null
+  totalScore: number | null
+  grade: string | null
+  status: WireGradeStatus
+  remarks: string | null
+}
+
+/** What a per-course submit actually did, so the notice can say it. */
+export type WireSubmitResult = { submitted: number; skipped: number }
+
+export const gradebookWriteApi = {
+  /**
+   * One cell. Create-or-update is the server's call: the roster's first
+   * keystroke lands on a row with no grade behind it, so the write that ends
+   * NOT_ENTERED is a create.
+   */
+  mark: (body: MarkPayload) =>
+    apiClient
+      .put<{ data: WireMarkResult }>("/results/gradebook/mark", body, AUTH)
+      .then((r) => r.data),
+
+  submitCourse: (body: { courseId: number; semesterId: number }) =>
+    apiClient
+      .post<{
+        data: WireSubmitResult
+      }>("/results/gradebook/submit-course", body, AUTH)
+      .then((r) => r.data),
+}
+
 export const gradebookQueryOptions = {
   show: (q: GradebookQuery = {}) => ({
     queryKey: ["results", "gradebook", q] as const,

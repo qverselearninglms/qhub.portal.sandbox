@@ -92,6 +92,9 @@ export function Grading({
   course,
   onCourse,
   onTerm,
+  onMark,
+  onSubmitCourse,
+  saving = false,
   loading = false,
 }: {
   rows: GradebookRow[]
@@ -106,13 +109,21 @@ export function Grading({
   course: string
   onCourse: (c: string) => void
   onTerm: (id: number) => void
+  /** Persists one cell. The row's status comes back from the server. */
+  onMark: (
+    row: GradebookRow,
+    field: "ca" | "exam",
+    value: number | null
+  ) => void
+  /** Sends a whole course's drafts, and reports what it skipped. */
+  onSubmitCourse: (courseId: number) => void
+  saving?: boolean
   loading?: boolean
 }) {
   const slowLoad = useDelayed(loading)
 
   const [termOpen, setTermOpen] = useState(false)
   const [edits, setEdits] = useState<Record<number, Edit>>({})
-  const [submitted, setSubmitted] = useState<Record<number, true>>({})
   const [confirm, setConfirm] = useState<{
     course: string
     n: number
@@ -132,10 +143,14 @@ export function Grading({
     return k === "ca" ? r.caScore : r.examScore
   }
 
-  /** A row becomes DRAFT the moment a mark is typed. */
+  /**
+   * A row becomes DRAFT the moment a mark is typed.
+   *
+   * Optimistic only until the write lands — the server owns the status, and a
+   * refetch replaces this. Submitting is not guessed at here at all: the
+   * server says how many it took and how many it skipped.
+   */
   const statusOf = (r: GradebookRow): GradeStatus => {
-    if (submitted[r.enrollmentId] !== undefined) return "SUBMITTED"
-
     const e = edits[r.enrollmentId]
     const touched =
       e !== undefined && (e.ca !== undefined || e.exam !== undefined)
@@ -174,7 +189,6 @@ export function Grading({
     (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus === "ENROLLED"
   )
   const hidden = Math.max(0, submitCount - visibleDrafts.length)
-  const draftRows = visibleDrafts
 
   const chip = (c: string) => {
     const on = course === c
@@ -623,6 +637,12 @@ export function Grading({
                                 },
                               }))
                             }
+                            // Committed on blur rather than per keystroke: a
+                            // mark is one act, and a request per digit would
+                            // write "2" on the way to "25".
+                            onBlur={(e) =>
+                              onMark(r, k, clamp(e.target.value, capOf(r, k)))
+                            }
                             style={INPUT}
                           />
                         ) : (
@@ -802,13 +822,14 @@ export function Grading({
               </button>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => {
-                  setSubmitted((all) => ({
-                    ...all,
-                    ...Object.fromEntries(
-                      draftRows.map((r) => [r.enrollmentId, true as const])
-                    ),
-                  }))
+                  const target = courses.find(
+                    (c) => c.courseCode === confirm.course
+                  )
+
+                  if (target !== undefined) onSubmitCourse(target.courseId)
+
                   setConfirm(null)
                 }}
                 style={{
