@@ -110,6 +110,11 @@ export type CreateAnnouncement = {
   title: string
   content: string
   category: string
+  /**
+   * Levels for an admin, course codes for a lecturer — two vocabularies, one
+   * field. Omitted means everybody, which is not the same as an empty list.
+   */
+  audience?: string[]
   priority?: AnnouncementPriority
   expiresAt?: string | null
   isPublished?: boolean
@@ -136,18 +141,21 @@ export const announcementsApi = {
 
   /** Published and unexpired only, priority-ordered then newest first. */
   list: (params: AnnouncementListParams = {}) =>
-    apiClient.get<WireAnnouncementPage>("/announcements", { ...AUTH, params }),
+    apiClient.get<WireAnnouncementPage>("/content/announcements", {
+      ...AUTH,
+      params,
+    }),
 
   /** Drafts and expired ones too. Needs `announcements.manage`. */
   all: (params: AnnouncementListParams = {}) =>
-    apiClient.get<WireAnnouncementPage>("/announcements/all", {
+    apiClient.get<WireAnnouncementPage>("/content/announcements/all", {
       ...AUTH,
       params,
     }),
 
   show: (id: number) =>
     apiClient
-      .get<{ data: WireAnnouncement }>(`/announcements/${id}`, AUTH)
+      .get<{ data: WireAnnouncement }>(`/content/announcements/${id}`, AUTH)
       .then((r) => r.data),
 
   // The writes below return the announcement at the top level, NOT under a
@@ -155,14 +163,14 @@ export const announcementsApi = {
   // these gets undefined rather than an error.
   create: (payload: CreateAnnouncement) =>
     apiClient.post<WireAnnouncement, CreateAnnouncement>(
-      "/announcements",
+      "/content/announcements",
       payload,
       AUTH
     ),
 
   update: (id: number, payload: UpdateAnnouncement) =>
     apiClient.patch<WireAnnouncement, UpdateAnnouncement>(
-      `/announcements/${id}`,
+      `/content/announcements/${id}`,
       payload,
       AUTH
     ),
@@ -173,17 +181,18 @@ export const announcementsApi = {
       id: number
       isPublished: boolean
       publishedAt: string | null
-    }>(`/announcements/${id}/publish`, undefined, AUTH),
+    }>(`/content/announcements/${id}/publish`, undefined, AUTH),
 
   unpublish: (id: number) =>
     apiClient.patch<WireAnnouncement>(
-      `/announcements/${id}/unpublish`,
+      `/content/announcements/${id}/unpublish`,
       undefined,
       AUTH
     ),
 
   /** 204, no body. Needs `announcements.manage`. */
-  remove: (id: number) => apiClient.delete<void>(`/announcements/${id}`, AUTH),
+  remove: (id: number) =>
+    apiClient.delete<void>(`/content/announcements/${id}`, AUTH),
 }
 
 export const announcementsQueryOptions = {

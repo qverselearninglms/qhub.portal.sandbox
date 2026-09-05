@@ -30,7 +30,10 @@ import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
-import { announcementsQueryOptions } from "@/services/announcementsApi"
+import {
+  announcementsApi,
+  announcementsQueryOptions,
+} from "@/services/announcementsApi"
 import {
   gradebookQueryOptions,
   gradebookWriteApi,
@@ -71,7 +74,6 @@ import {
   MESSAGE_THREADS,
   TICKETS,
   type Lecturer,
-  type Announcement,
   type MediaItem,
   type Assessment,
   type BuilderQuestion,
@@ -136,7 +138,6 @@ export default function PortalPage() {
   const [invited, setInvited] = useState<Lecturer[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploaded, setUploaded] = useState<MediaItem[]>([])
-  const [sent, setSent] = useState<Announcement[]>([])
   const [raising, setRaising] = useState(false)
   // Seed only, and only for a lecturer — support is admin-only on the
   // backend, so their request is never made. An admin sees server rows.
@@ -244,6 +245,32 @@ export default function PortalPage() {
   const gradeRowsShown = gradebookRows.filter(
     (r) => gradeCourse === "All" || r.course === gradeCourse
   )
+  // Posting an announcement. Created and published in one act, because the
+  // composer's only control is "Send now" — a draft it cannot reach again
+  // would be a row nobody could finish.
+  const sendAnnouncement = useMutation({
+    mutationFn: (a: { title: string; body: string; audience: string[] }) =>
+      announcementsApi
+        .create({
+          title: a.title,
+          content: a.body,
+          category: "general",
+          audience: a.audience,
+          isPublished: true,
+        })
+        .then((created) => ({ created, audience: a.audience })),
+    onSuccess: ({ audience }) => {
+      void qc.invalidateQueries({ queryKey: ["announcements"] })
+      setBell((n) => [
+        {
+          text: `Announcement sent to ${courseList(audience)}`,
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+  })
+
   // Clearing a failed upload. Admin-only server-side, so the control is only
   // handed to an admin here — a lecturer sees the failure and its reason but
   // does not clear it.
@@ -855,12 +882,11 @@ export default function PortalPage() {
         <Announcements
           // A lecturer sees the platform notices and a shorter tail of what
           // has gone out; an admin sees the institution's whole record.
-          // Sent-this-session rows sit above the server's, per the README's
-          // merge rule: list = user-writes ∪ server rows.
-          items={(() => {
-            const all = [...sent, ...announcementFeed]
-            return admin ? all : all.slice(0, 4)
-          })()}
+          //
+          // No sent-this-session list any more: posting refetches, so the
+          // server's own rows are the record. Keeping a local copy beside them
+          // would mean a row could appear twice, or linger after a failure.
+          items={admin ? announcementFeed : announcementFeed.slice(0, 4)}
           sub={
             admin
               ? "Platform notices first, then yours — students see only what you send"
@@ -872,23 +898,10 @@ export default function PortalPage() {
               : `Only your own students — ${courseList(myCodes)} cohorts`
           }
           audiences={admin ? LEVELS : myCodes}
-          onSend={({ title, body, audience }) => {
-            const aud = audience.join(", ")
-            setSent((v) => [
-              {
-                kind: "GENERAL",
-                title,
-                when: "Just now",
-                body,
-                meta: `Sent by ${admin ? "R. Osei" : "Dr. F. Adeyemi"} · ${aud} · delivering`,
-              },
-              ...v,
-            ])
-            setBell((n) => [
-              { text: `Announcement sent to ${aud}`, when: "Just now" },
-              ...n,
-            ])
-          }}
+          composerAvailable
+          onSend={({ title, body, audience }) =>
+            sendAnnouncement.mutate({ title, body, audience })
+          }
         />
       )}
 
