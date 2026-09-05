@@ -18,12 +18,14 @@ import {
 } from "@/modules/portal/data/overview"
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
+import { coursesPresent, toGradebookRow } from "@/modules/portal/data/gradebook"
 import { toMediaItem } from "@/modules/portal/data/media"
 import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
+import { gradebookQueryOptions } from "@/services/gradebookApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
@@ -51,7 +53,6 @@ import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
   ASSESSMENTS,
   DISCUSSIONS,
-  GRADEBOOK,
   LESSONS,
   PENDING_GRADES,
   LEVELS,
@@ -189,6 +190,20 @@ export default function PortalPage() {
     enabled: role !== null,
   })
   const mediaItems = (mediaQuery.data ?? []).map(toMediaItem)
+
+  // The gradebook. Enabled for the role that actually sees it: Grading is
+  // drawn for a lecturer, not an admin (`view === "grades" && !admin`), so
+  // gating this on admin would fetch for the one person who never opens it
+  // and never fetch for the one who does.
+  //
+  // Staff-only on the backend, where a student is refused: grades.read is
+  // granted to the student role as well, so the permission alone would let
+  // one student read the whole roster.
+  const gradebookQuery = useQuery({
+    ...gradebookQueryOptions.show(),
+    enabled: role !== null && !admin,
+  })
+  const gradebookRows = (gradebookQuery.data?.rows ?? []).map(toGradebookRow)
 
   // The platform's ledger for this institution. Admin-only.
   const billingQuery = useQuery({
@@ -569,7 +584,9 @@ export default function PortalPage() {
       {view === "grades" && !admin && (
         <Grading
           pending={pending}
-          gradebook={GRADEBOOK}
+          gradebook={gradebookRows}
+          courses={coursesPresent(gradebookRows)}
+          loading={gradebookQuery.isPending}
           onAccept={(g) => {
             setPending((all) => all.filter((x) => x.id !== g.id))
             setBell((n) => [

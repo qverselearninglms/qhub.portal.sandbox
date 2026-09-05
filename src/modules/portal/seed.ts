@@ -914,12 +914,20 @@ export type GradebookRow = {
   name: string
   matric: string
   course: string
-  att: number
-  disc: number
-  quiz: number
+  /**
+   * The three components of continuous assessment.
+   *
+   * Null where the institution has not recorded them separately — the schema
+   * keeps one combined ca_score, so a split would be a division nobody made.
+   * Rendered with the same em dash the exam column already uses.
+   */
+  att: number | null
+  disc: number | null
+  quiz: number | null
   /** Null until the exam is sat — the total and grade wait on it. */
   exam: number | null
-  total: number
+  /** Null when no total has been computed, independently of the exam. */
+  total: number | null
   grade: string
   status: "GRADED" | "PENDING"
 }

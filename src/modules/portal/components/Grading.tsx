@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { useDelayed } from "@/modules/portal/useDelayed"
 import {
   GRADE_SCALE,
   GRADE_WEIGHTS,
@@ -28,12 +29,19 @@ const GRID = "minmax(0,1.6fr) 90px 100px 100px 90px 80px 80px 70px 100px"
 export function Grading({
   pending,
   gradebook,
+  courses,
   onAccept,
+  loading = false,
 }: {
   pending: PendingGrade[]
   gradebook: GradebookRow[]
+  /** The courses actually present, so a chip never matches nothing. */
+  courses: string[]
   onAccept: (g: PendingGrade) => void
+  loading?: boolean
 }) {
+  const slowLoad = useDelayed(loading)
+
   const [course, setCourse] = useState("All")
 
   const shown = gradebook.filter((g) => course === "All" || g.course === course)
@@ -49,7 +57,7 @@ export function Grading({
             padding: 3,
           }}
         >
-          {["All", "CSC 201", "CSC 305"].map((c) => {
+          {["All", ...courses].map((c) => {
             const on = course === c
 
             return (
@@ -218,6 +226,21 @@ export function Grading({
           <div>STATUS</div>
         </div>
 
+        {/* Bundle 33's rule: blank while the request is in flight, and a
+            single centred "Loading…" once it passes the threshold. */}
+        {slowLoad && (
+          <div
+            style={{
+              padding: "26px 4px",
+              fontSize: 13,
+              color: "var(--txt4)",
+              textAlign: "center",
+            }}
+          >
+            Loading…
+          </div>
+        )}
+
         {shown.map((g, i) => {
           const graded = g.status === "GRADED"
 
@@ -282,20 +305,24 @@ export function Grading({
               <div className="portal-mono" style={{ fontSize: 11.5 }}>
                 {g.course}
               </div>
+              {/* The same em dash the exam column uses, for the same reason:
+                  a component nobody recorded is not a zero. */}
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.att}%
+                {g.att === null ? "—" : `${g.att}%`}
               </div>
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.disc}/15
+                {g.disc === null ? "—" : `${g.disc}/15`}
               </div>
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                {g.quiz}%
+                {g.quiz === null ? "—" : `${g.quiz}%`}
               </div>
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
                 {g.exam === null ? "—" : `${g.exam}%`}
               </div>
+              {/* The canvas waits on the exam before showing a total, and a
+                  total that was never computed has nothing to show either. */}
               <div style={{ fontSize: 12.5, fontWeight: 600 }}>
-                {g.exam === null ? "—" : `${g.total}%`}
+                {g.exam === null || g.total === null ? "—" : `${g.total}%`}
               </div>
               <div>
                 <span
