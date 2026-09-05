@@ -764,6 +764,7 @@ export default function PortalPage() {
           rows={gradebookRows}
           counts={gradebook?.statusCounts ?? {}}
           termLabel={gradeTermLabel}
+          releasedAt={gradebook?.semester?.resultsReleasedAt ?? null}
           onApprove={(r) => {
             if (r.gradeId !== null) approveMark.mutate(r.gradeId)
           }}

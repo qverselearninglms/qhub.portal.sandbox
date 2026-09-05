@@ -80,7 +80,17 @@ export type WireCourseAggregate = {
 
 export type WireGradebook = {
   /** Null when no term is running — different from nobody being enrolled. */
-  semester: { id: number; name: string; sessionName: string | null } | null
+  semester: {
+    id: number
+    name: string
+    sessionName: string | null
+    /**
+     * When this term's results were first released. Null means never.
+     * Releasing repeats — later marks go out in a top-up — so this is the
+     * fact that results are out, which the status counts cannot tell you.
+     */
+    resultsReleasedAt: string | null
+  } | null
   /** The active term plus the ended ones. Upcoming terms are not listed. */
   terms: WireTerm[]
   termReadOnly: boolean

@@ -26,6 +26,7 @@ export function Results({
   rows,
   counts,
   termLabel,
+  releasedAt,
   onApprove,
   onReturn,
   onRelease,
@@ -35,6 +36,8 @@ export function Results({
   rows: GradebookRow[]
   counts: Record<string, number>
   termLabel: string
+  /** When this term's results were first released; null means never. */
+  releasedAt: string | null
   onApprove: (row: GradebookRow) => void
   onReturn: (row: GradebookRow, reason: string) => void
   onRelease: () => void
@@ -43,16 +46,6 @@ export function Results({
   const [returning, setReturning] = useState<GradebookRow | null>(null)
   const [reason, setReason] = useState("")
   const [confirming, setConfirming] = useState(false)
-  /**
-   * Whether a release has just happened, here, in this session.
-   *
-   * NOT whether the term has been released — nothing records that. Publishing
-   * is an event that can run again whenever more marks are approved, so a term
-   * with published marks in it may be one that was released last week or one
-   * a seeder filled. Deriving "RELEASED" from the counts said so about a term
-   * that still had a mark awaiting approval. Raised with Design.
-   */
-  const [justReleased, setJustReleased] = useState(false)
 
   const n = (...keys: string[]) =>
     keys.reduce((total, k) => total + (counts[k] ?? 0), 0)
@@ -296,7 +289,7 @@ export function Results({
             </div>
           </div>
 
-          {approved === 0 && !justReleased && (
+          {approved === 0 && releasedAt === null && (
             <div
               style={{
                 marginLeft: "auto",
@@ -332,7 +325,10 @@ export function Results({
             </button>
           )}
 
-          {justReleased && approved === 0 && (
+          {/* A recorded fact now, not a guess from the counts: a term with
+              published marks in it may have been released last week or filled
+              by a fixture, and only this can tell them apart. */}
+          {releasedAt !== null && approved === 0 && (
             <span
               className="portal-mono"
               style={{
@@ -544,7 +540,6 @@ export function Results({
                 disabled={busy}
                 onClick={() => {
                   onRelease()
-                  setJustReleased(true)
                   setConfirming(false)
                 }}
                 style={{
