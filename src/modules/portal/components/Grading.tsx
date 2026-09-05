@@ -458,6 +458,24 @@ export function Grading({
           </div>
         </div>
 
+        {/* Q48/Q53: a programme with no grading scheme has no cap to bound a
+            mark by, so those rows take none — and the absence is stated in
+            words rather than left as a silent blank. Above the table while it
+            applies to every row shown; it moves onto the course separator once
+            separators land. */}
+        {!loading && rows.length > 0 && rows.every((r) => r.caCap === null) && (
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt4)",
+              margin: "8px 0 4px",
+            }}
+          >
+            No grading scheme is attached to these students&apos; programmes ·
+            marks cannot be entered until the registry sets one
+          </div>
+        )}
+
         {/* Bundle 33's rule: blank while the request is in flight, and a
             single centred "Loading…" once it passes the threshold. */}
         {slowLoad && (
@@ -709,7 +727,8 @@ export function Grading({
                   side, so a server total would say four above one row — the
                   same disagreement the Overview badge was fixed for. */}
               <div style={{ fontSize: 12, color: "var(--txt4)" }}>
-                {rows.length} rows · sorted by surname ·{" "}
+                {rows.length} row{rows.length === 1 ? "" : "s"} · sorted by
+                surname ·{" "}
                 {termReadOnly ? "read-only — past term" : "current term"}
               </div>
               {capBreached && (
