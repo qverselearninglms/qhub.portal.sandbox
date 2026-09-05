@@ -18,12 +18,14 @@ import {
 } from "@/modules/portal/data/overview"
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
+import { toMediaItem } from "@/modules/portal/data/media"
 import { toTicket } from "@/modules/portal/data/tickets"
 import { toStaffRow } from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
+import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import { usersQueryOptions } from "@/services/usersApi"
@@ -54,7 +56,6 @@ import {
   PENDING_GRADES,
   LEVELS,
   LIVE_CLASSES,
-  MEDIA,
   MESSAGE_THREADS,
   MY_CODES,
   TICKETS,
@@ -180,6 +181,14 @@ export default function PortalPage() {
     (admin ? allAnnouncementsQuery.data : publishedAnnouncementsQuery.data)
       ?.data ?? []
   )
+
+  // Media the institution can see. Any signed-in member may read it — a
+  // lecturer's list is this same data narrowed by course, below.
+  const mediaQuery = useQuery({
+    ...institutionMediaQueryOptions.list(),
+    enabled: role !== null,
+  })
+  const mediaItems = (mediaQuery.data ?? []).map(toMediaItem)
 
   // The platform's ledger for this institution. Admin-only.
   const billingQuery = useQuery({
@@ -773,7 +782,11 @@ export default function PortalPage() {
 
       {view === "media" && (
         <MediaLibrary
-          items={[...uploaded, ...MEDIA].filter(
+          // Uploaded-this-session first, then the server's, per the README's
+          // merge rule. The lecturer narrowing is the canvas's own and stays
+          // on the client: a server-side "own courses" scope would drop every
+          // estate-wide item, which is the defect this surface just fixed.
+          items={[...uploaded, ...mediaItems].filter(
             (m) => admin || MY_CODES.includes(m.course)
           )}
           title={admin ? "Media library" : "My media"}
