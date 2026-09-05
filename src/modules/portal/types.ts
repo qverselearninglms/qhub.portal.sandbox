@@ -12,6 +12,7 @@ export type PortalView =
   | "disc"
   | "assess"
   | "grades"
+  | "results"
   | "media"
   | "msgs"
   | "announce"
@@ -42,6 +43,11 @@ export const NAV_ADMIN: NavEntry[] = [
     view: "courses",
     label: "Courses",
     d: "M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5v15z",
+  },
+  {
+    view: "results",
+    label: "Results",
+    d: "M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11",
   },
   { view: "media", label: "Media", d: "M3 5h18v14H3zM10 9.5l5 2.5-5 2.5z" },
   {

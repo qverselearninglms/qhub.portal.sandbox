@@ -49,6 +49,7 @@ import { usersQueryOptions } from "@/services/usersApi"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import { Grading } from "@/modules/portal/components/Grading"
+import { Results } from "@/modules/portal/components/Results"
 import { AssessmentBuilder } from "@/modules/portal/components/AssessmentBuilder"
 import { Assessments } from "@/modules/portal/components/Assessments"
 import { OcrQuestions } from "@/modules/portal/components/OcrQuestions"
@@ -231,7 +232,10 @@ export default function PortalPage() {
       search: gradeSearch,
       limit: 100,
     }),
-    enabled: role !== null && !admin,
+    // Both surfaces read it: Grading for a lecturer, Results for an admin.
+    // One status derivation feeds both, so approving on Results is what turns
+    // the lecturer's row APPROVED rather than a second source of truth.
+    enabled: role !== null,
   })
 
   const gradebook = gradebookQuery.data?.data
@@ -248,6 +252,34 @@ export default function PortalPage() {
   // Posting an announcement. Created and published in one act, because the
   // composer's only control is "Send now" — a draft it cannot reach again
   // would be a row nobody could finish.
+  const invalidateGradebook = () =>
+    void qc.invalidateQueries({ queryKey: ["results", "gradebook"] })
+
+  const approveMark = useMutation({
+    mutationFn: gradebookWriteApi.approve,
+    onSuccess: () => invalidateGradebook(),
+  })
+
+  const returnMark = useMutation({
+    mutationFn: ({ gradeId, remarks }: { gradeId: number; remarks: string }) =>
+      gradebookWriteApi.returnToLecturer(gradeId, remarks),
+    onSuccess: () => invalidateGradebook(),
+  })
+
+  const releaseSemester = useMutation({
+    mutationFn: gradebookWriteApi.releaseSemester,
+    onSuccess: () => {
+      invalidateGradebook()
+      setBell((n) => [
+        {
+          text: "Semester results released — every approved mark is now visible to its student · each student is notified once",
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+  })
+
   const sendAnnouncement = useMutation({
     mutationFn: (a: { title: string; body: string; audience: string[] }) =>
       announcementsApi
@@ -464,7 +496,12 @@ export default function PortalPage() {
         // canvas derives all three from one ticket list, so a badge cannot
         // disagree with the page it points at.
         support: supportTickets.filter((t) => t.status === "OPEN").length,
-        ...(admin ? {} : { msgs: 2 }),
+        // Marks waiting on the head of department, from the same whole-set
+        // tallies the Results pipeline reads — a badge that counted one page
+        // would understate the queue it points at.
+        ...(admin
+          ? { results: gradebook?.statusCounts?.SUBMITTED ?? 0 }
+          : { msgs: 2 }),
       }}
       onSignOut={() => {
         setRole(null)
@@ -719,6 +756,32 @@ export default function PortalPage() {
           }
           saving={saveMark.isPending || submitCourse.isPending}
           loading={gradebookQuery.isPending}
+        />
+      )}
+
+      {view === "results" && admin && (
+        <Results
+          rows={gradebookRows}
+          counts={gradebook?.statusCounts ?? {}}
+          termLabel={gradeTermLabel}
+          onApprove={(r) => {
+            if (r.gradeId !== null) approveMark.mutate(r.gradeId)
+          }}
+          onReturn={(r, reason) => {
+            if (r.gradeId !== null) {
+              returnMark.mutate({ gradeId: r.gradeId, remarks: reason })
+            }
+          }}
+          onRelease={() => {
+            const id = gradebook?.semester?.id
+
+            if (id !== undefined) releaseSemester.mutate(id)
+          }}
+          busy={
+            approveMark.isPending ||
+            returnMark.isPending ||
+            releaseSemester.isPending
+          }
         />
       )}
 

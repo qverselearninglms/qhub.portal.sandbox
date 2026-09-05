@@ -163,6 +163,35 @@ export const gradebookWriteApi = {
       .put<{ data: WireMarkResult }>("/results/gradebook/mark", body, AUTH)
       .then((r) => r.data),
 
+  /** The head of department passes a mark to the registry's release. */
+  approve: (gradeId: number) =>
+    apiClient.patch<{ data: unknown }>(
+      `/results/grades/${gradeId}/approve`,
+      undefined,
+      AUTH
+    ),
+
+  /**
+   * Sent back to the lecturer with the reason attached.
+   *
+   * The reason is not optional here even though the endpoint allows it: the
+   * lecturer reads it verbatim on their row and has nothing else to go on.
+   */
+  returnToLecturer: (gradeId: number, remarks: string) =>
+    apiClient.patch<{ data: unknown }, { remarks: string }>(
+      `/results/grades/${gradeId}/reject`,
+      { remarks },
+      AUTH
+    ),
+
+  /** Every approved mark in the term, released to its student at once. */
+  releaseSemester: (semesterId: number) =>
+    apiClient.post<{ data: unknown }>(
+      `/results/grades/publish/${semesterId}`,
+      undefined,
+      AUTH
+    ),
+
   submitCourse: (body: { courseId: number; semesterId: number }) =>
     apiClient
       .post<{
