@@ -1,36 +1,34 @@
 import type {
+  EnrollmentStatus,
   GradebookRow,
   GradeStatus,
   GradeTone,
 } from "@/modules/portal/seed"
 import type {
+  WireCourseAggregate,
   WireGradebookRow,
   WireGradingScheme,
 } from "@/services/gradebookApi"
 
 /**
- * The gradebook, wire shape to the shape bundle 35 draws.
+ * The roster, wire shape to the shape bundle 37 draws.
  *
- * Seven columns, not nine. Attendance, discussions and quizzes came out when
- * Design ruled on them: the schema keeps one combined CA figure, so the
- * three-way split was a division nobody recorded.
- *
- * CA and exam carry their denominators because they are marks out of the
- * scheme's caps, not percentages — "the weights BOUND the components, they do
- * not multiply them", so 48 is 48 out of 70 and printing "48%" was wrong. The
- * caps come from the row's own scheme, since the scheme is the programme's and
- * one table can hold several.
+ * One row per enrolment, with a grade attached where one exists. CA and exam
+ * carry their scheme's denominators because they are marks out of a cap, not
+ * percentages — "the weights BOUND the components, they do not multiply them".
+ * The caps come from the row's own scheme, since the scheme is the programme's
+ * and one table can hold several.
  */
 
 /** "22/30", or the canvas's em dash when nothing is recorded. */
 export function component(
   score: number | null,
-  cap: number | undefined
+  cap: number | null | undefined
 ): string {
   if (score === null) return "—"
   // Without a scheme the denominator is unknown, and inventing one would state
   // a cap the institution never set.
-  if (cap === undefined) return String(score)
+  if (cap === undefined || cap === null) return String(score)
 
   return `${score}/${cap}`
 }
@@ -38,10 +36,10 @@ export function component(
 /**
  * The grade pill's tone, by the band's POSITION in its own scale.
  *
- * Design's rule, and it has to be position rather than the literals "A" and
- * "F": a 9-point scheme's bands are A1…F9 and a pass/fail scheme's are P and
- * F, so matching letters tones every WAEC row neutral — excellent and failing
- * alike.
+ * Design's ratified rule, and it has to be position rather than the literals
+ * "A" and "F": a 9-point scheme's bands are A1…F9 and a pass/fail scheme's are
+ * P and F, so matching letters tones every WAEC row neutral — excellent and
+ * failing alike.
  */
 export function gradeTone(
   grade: string | null,
@@ -58,6 +56,11 @@ export function gradeTone(
   return "plain"
 }
 
+/** "NOT ENTERED" on screen, NOT_ENTERED on the wire. */
+export function statusLabel(status: GradeStatus): string {
+  return status === "NOT_ENTERED" ? "NOT ENTERED" : status
+}
+
 export function toGradebookRow(
   r: WireGradebookRow,
   schemes: Record<string, WireGradingScheme>
@@ -65,12 +68,19 @@ export function toGradebookRow(
   const scheme = r.schemeId === null ? undefined : schemes[String(r.schemeId)]
 
   return {
-    // A row whose student record is missing still has a grade id behind it;
+    enrollmentId: r.enrollmentId,
+    gradeId: r.gradeId,
+    studentId: r.studentId,
+    courseId: r.courseId,
+    semesterId: r.semesterId,
+    // A row whose student record is missing still has an enrolment behind it;
     // an empty name is truthful where "Unknown" would be a label the canvas
     // never uses.
     name: r.studentName ?? "",
     matric: r.matricNumber ?? "",
     course: r.courseCode ?? "",
+    caScore: r.caScore,
+    examScore: r.examScore,
     ca: component(r.caScore, scheme?.caWeight),
     exam: component(r.examScore, scheme?.examWeight),
     // A bare number: the total is a plain sum of two capped components, so it
@@ -81,31 +91,32 @@ export function toGradebookRow(
     grade: r.grade ?? "—",
     tone: gradeTone(r.grade, r.totalScore, scheme),
     status: r.status,
-    // Only an approver writes remarks, so on a RETURNED row this is the reason
-    // it came back.
     remarks: r.remarks,
+    enrollmentStatus: r.enrollmentStatus,
+    caCap: scheme?.caWeight ?? null,
+    examCap: scheme?.examWeight ?? null,
+    editable: r.editable,
   }
 }
 
 /**
- * The course chips, from the rows present rather than a fixed pair.
+ * The course chips, from the whole readable set rather than the page.
  *
- * The canvas hardcodes "CSC 201" and "CSC 305" because its fixture does; a
- * real gradebook carries whatever this institution teaches, and a chip that
- * matches no row empties the table when you press it.
+ * Deriving them from the rows would lose a chip the moment paging or a search
+ * pushed that course off the page — and pressing a chip would then remove
+ * every other chip, since the course filter is one of the query's own.
  */
-export function coursesPresent(rows: GradebookRow[]): string[] {
-  return [...new Set(rows.map((r) => r.course))].filter((c) => c !== "").sort()
+export function courseChips(courses: WireCourseAggregate[]): string[] {
+  return courses.map((c) => c.courseCode ?? "").filter((c) => c !== "")
 }
 
 /**
- * The header's weights strip, from the schemes actually on the page.
+ * The header's caps, from the schemes actually on the page.
  *
  * Design's ruling is "scheme caps, not multipliers", so these are this
  * institution's own numbers rather than the canvas's 30 and 70. Where the page
- * mixes schemes the caps genuinely differ row to row and one strip cannot
- * describe them — that case is left empty and raised with Design rather than
- * stating one programme's caps over another's rows.
+ * mixes schemes one strip cannot describe them; that case is left to the
+ * per-course note rather than stating one programme's caps over another's rows.
  */
 export function schemeCaps(
   schemes: Record<string, WireGradingScheme>
@@ -120,18 +131,34 @@ export function schemeCaps(
   ]
 }
 
+/** "CA / 30" in the column head, or plain "CA" when the caps differ. */
+export function columnHead(label: string, cap: number | undefined): string {
+  return cap === undefined ? label : `${label} / ${cap}`
+}
+
+export function caps(schemes: Record<string, WireGradingScheme>): {
+  ca?: number
+  exam?: number
+} {
+  const all = Object.values(schemes)
+
+  return all.length === 1
+    ? { ca: all[0].caWeight, exam: all[0].examWeight }
+    : {}
+}
+
 /**
- * The Overview tile, from the same rows the Grading screen draws.
+ * The Overview tile, from the whole-set tallies rather than the page.
  *
  * The tile used to be hardcoded and said three where the screen said two —
- * "a badge that disagrees with the page it opens is worse than no badge".
- * Deriving it from the gradebook is what the canvas itself does.
+ * "a badge that disagrees with the page it opens is worse than no badge". It
+ * cannot be counted from `rows` either, now that rows are one page of a roster.
  */
 export function marksByStatus(
-  rows: GradebookRow[]
+  counts: Record<string, number>
 ): { k: string; v: string; pct: number }[] {
-  const count = (of: GradeStatus[]) =>
-    rows.filter((r) => of.includes(r.status)).length
+  const of = (...keys: GradeStatus[]) =>
+    keys.reduce((n, k) => n + (counts[k] ?? 0), 0)
 
   const groups: [string, GradeStatus[]][] = [
     ["Published", ["PUBLISHED"]],
@@ -139,15 +166,22 @@ export function marksByStatus(
     ["Draft · returned", ["DRAFT", "RETURNED"]],
   ]
 
-  return groups.map(([k, of]) => {
-    const n = count(of)
+  const total = Object.values(counts).reduce((n, v) => n + v, 0)
+
+  return groups.map(([k, keys]) => {
+    const n = of(...keys)
 
     return {
       k,
       v: String(n),
       // A share of the term's rows, so the bars read against each other. No
       // rows means no share rather than a full bar.
-      pct: rows.length === 0 ? 0 : Math.round((n / rows.length) * 100),
+      pct: total === 0 ? 0 : Math.round((n / total) * 100),
     }
   })
+}
+
+/** A departed student stays on the roster, muted and labelled. */
+export function departedLabel(status: EnrollmentStatus): string | null {
+  return status === "ENROLLED" ? null : status
 }

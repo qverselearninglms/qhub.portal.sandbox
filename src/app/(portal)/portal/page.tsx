@@ -19,7 +19,7 @@ import {
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
 import {
-  coursesPresent,
+  courseChips,
   marksByStatus,
   schemeCaps,
   toGradebookRow,
@@ -213,14 +213,34 @@ export default function PortalPage() {
   // Staff-only on the backend, where a student is refused: grades.read is
   // granted to the student role as well, so the permission alone would let
   // one student read the whole roster.
+  const [gradeTerm, setGradeTerm] = useState<number | undefined>(undefined)
+  const [gradeCourse, setGradeCourse] = useState("All")
+  const [gradeSearch, setGradeSearch] = useState("")
+
   const gradebookQuery = useQuery({
-    ...gradebookQueryOptions.show(),
+    ...gradebookQueryOptions.show({
+      semesterId: gradeTerm,
+      search: gradeSearch,
+      limit: 100,
+    }),
     enabled: role !== null && !admin,
   })
-  const gradebookSchemes = gradebookQuery.data?.schemes ?? {}
-  const gradebookRows = (gradebookQuery.data?.rows ?? []).map((r) =>
+
+  const gradebook = gradebookQuery.data?.data
+  const gradebookSchemes = gradebook?.schemes ?? {}
+  const gradebookRows = (gradebook?.rows ?? []).map((r) =>
     toGradebookRow(r, gradebookSchemes)
   )
+  // The course filter stays client-side: the whole term is fetched in one page
+  // and the chips come from the server's own course list, so pressing one
+  // cannot remove the others the way a server-side course filter would.
+  const gradeRowsShown = gradebookRows.filter(
+    (r) => gradeCourse === "All" || r.course === gradeCourse
+  )
+  const gradeTermLabel =
+    gradebook?.semester === null || gradebook?.semester === undefined
+      ? ""
+      : `${gradebook.semester.sessionName ?? ""} · ${gradebook.semester.name}`.trim()
 
   // The platform's ledger for this institution. Admin-only.
   const billingQuery = useQuery({
@@ -526,7 +546,7 @@ export default function PortalPage() {
                   {
                     title: "Marks by status",
                     sub: "your grade rows this term",
-                    rows: marksByStatus(gradebookRows),
+                    rows: marksByStatus(gradebook?.statusCounts ?? {}),
                   },
                 ]
           }
@@ -578,9 +598,17 @@ export default function PortalPage() {
 
       {view === "grades" && !admin && (
         <Grading
-          gradebook={gradebookRows}
-          courses={coursesPresent(gradebookRows)}
+          rows={gradeRowsShown}
+          courses={courseChips(gradebook?.courses ?? [])}
           caps={schemeCaps(gradebookSchemes)}
+          terms={gradebook?.terms ?? []}
+          termLabel={gradeTermLabel}
+          termReadOnly={gradebook?.termReadOnly ?? false}
+          search={gradeSearch}
+          onSearch={setGradeSearch}
+          course={gradeCourse}
+          onCourse={setGradeCourse}
+          onTerm={setGradeTerm}
           loading={gradebookQuery.isPending}
         />
       )}

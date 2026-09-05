@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  columnHead,
   component,
-  coursesPresent,
+  courseChips,
+  departedLabel,
   gradeTone,
   marksByStatus,
   schemeCaps,
+  statusLabel,
   toGradebookRow,
 } from "@/modules/portal/data/gradebook"
 import type {
+  WireCourseAggregate,
   WireGradebookRow,
   WireGradingScheme,
 } from "@/services/gradebookApi"
@@ -25,11 +29,16 @@ const WAEC: WireGradingScheme = {
 const SCHEMES = { "2": WAEC }
 
 const wire = (over: Partial<WireGradebookRow> = {}): WireGradebookRow => ({
-  id: 2,
+  enrollmentId: 7,
+  gradeId: 2,
+  studentId: 1,
+  courseId: 1,
+  semesterId: 1,
+  courseCode: "CSC101",
   studentName: "Amaka Obi",
   matricNumber: "UNILAG/2023/41207",
-  courseId: 1,
-  courseCode: "CSC101",
+  studentStatus: "ACTIVE",
+  enrollmentStatus: "ENROLLED",
   caScore: 20,
   examScore: 38,
   totalScore: 58,
@@ -38,6 +47,7 @@ const wire = (over: Partial<WireGradebookRow> = {}): WireGradebookRow => ({
   status: "PUBLISHED",
   remarks: null,
   schemeId: 2,
+  editable: false,
   ...over,
 })
 
@@ -53,16 +63,17 @@ describe("component", () => {
   })
 
   it("omits a denominator it does not know rather than inventing one", () => {
-    // A row whose programme has no scheme has no cap; "38/100" would state a
-    // bound the institution never set.
+    // programs.grading_scheme_id is nullable with no foreign key, so a row can
+    // genuinely have no cap. "38/100" would state a bound nobody set.
+    expect(component(38, null)).toBe("38")
     expect(component(38, undefined)).toBe("38")
   })
 })
 
 describe("gradeTone", () => {
   it("tones the scheme's own top band, not the letter A", () => {
-    // The whole point of the rule: under WAEC the top band is A1, and keying
-    // on "A" tones every row on this scheme neutral.
+    // Under WAEC the top band is A1, and keying on "A" tones every row on this
+    // scheme neutral — the top band and a fail alike.
     expect(gradeTone("A1", 82, WAEC)).toBe("top")
     expect(gradeTone("A", 82, WAEC)).toBe("plain")
   })
@@ -81,13 +92,31 @@ describe("gradeTone", () => {
   })
 })
 
-describe("toGradebookRow", () => {
-  it("carries the identity columns through", () => {
-    const row = toGradebookRow(wire(), SCHEMES)
+describe("statusLabel", () => {
+  it("writes the display state with a space, not the wire's underscore", () => {
+    expect(statusLabel("NOT_ENTERED")).toBe("NOT ENTERED")
+    expect(statusLabel("RETURNED")).toBe("RETURNED")
+  })
+})
 
-    expect(row.name).toBe("Amaka Obi")
-    expect(row.matric).toBe("UNILAG/2023/41207")
-    expect(row.course).toBe("CSC101")
+describe("toGradebookRow", () => {
+  it("is keyed on the enrolment, never the grade", () => {
+    // The grade id is null on an unmarked row, so it cannot be the identity —
+    // and a React key that changes under a re-sort loses in-flight edits.
+    const row = toGradebookRow(wire({ gradeId: null }), SCHEMES)
+
+    expect(row.enrollmentId).toBe(7)
+    expect(row.gradeId).toBeNull()
+  })
+
+  it("carries the ids a first mark needs", () => {
+    // A NOT_ENTERED row has no grade to update, so creating one needs the
+    // student, the course and the term named on the row itself.
+    const row = toGradebookRow(wire({ gradeId: null }), SCHEMES)
+
+    expect(row.studentId).toBe(1)
+    expect(row.courseId).toBe(1)
+    expect(row.semesterId).toBe(1)
   })
 
   it("formats CA and exam against the row's own scheme", () => {
@@ -95,11 +124,11 @@ describe("toGradebookRow", () => {
 
     expect(row.ca).toBe("20/30")
     expect(row.exam).toBe("38/70")
+    expect(row.caCap).toBe(30)
+    expect(row.examCap).toBe(70)
   })
 
   it("shows the total bare — no denominator and no percent", () => {
-    // The total is a plain sum of two capped components, so it is already out
-    // of 100 and says so by carrying nothing.
     expect(toGradebookRow(wire(), SCHEMES).total).toBe("58")
   })
 
@@ -113,10 +142,6 @@ describe("toGradebookRow", () => {
     expect(row.total).toBe("—")
   })
 
-  it("uses the canvas's em dash for a grade with no scale attached", () => {
-    expect(toGradebookRow(wire({ grade: null }), SCHEMES).grade).toBe("—")
-  })
-
   it("carries the approver's reason on a returned row", () => {
     const row = toGradebookRow(
       wire({ status: "RETURNED", remarks: "Exam mark missing." }),
@@ -127,6 +152,13 @@ describe("toGradebookRow", () => {
     expect(row.remarks).toBe("Exam mark missing.")
   })
 
+  it("leaves a row with no scheme uncapped", () => {
+    const row = toGradebookRow(wire({ schemeId: null }), SCHEMES)
+
+    expect(row.caCap).toBeNull()
+    expect(row.examCap).toBeNull()
+  })
+
   it("does not label a student whose record is missing", () => {
     const row = toGradebookRow(
       wire({ studentName: null, matricNumber: null }),
@@ -135,6 +167,25 @@ describe("toGradebookRow", () => {
 
     expect(row.name).toBe("")
     expect(row.matric).toBe("")
+  })
+})
+
+describe("departedLabel", () => {
+  it("labels a student who left and says nothing about one who has not", () => {
+    expect(departedLabel("DROPPED")).toBe("DROPPED")
+    expect(departedLabel("WITHDRAWN")).toBe("WITHDRAWN")
+    expect(departedLabel("ENROLLED")).toBeNull()
+  })
+})
+
+describe("columnHead", () => {
+  it("puts the cap in the column head when there is one to put", () => {
+    expect(columnHead("CA", 30)).toBe("CA / 30")
+    expect(columnHead("EXAM", 70)).toBe("EXAM / 70")
+  })
+
+  it("says the bare label when the page mixes schemes", () => {
+    expect(columnHead("CA", undefined)).toBe("CA")
   })
 })
 
@@ -149,67 +200,65 @@ describe("schemeCaps", () => {
   })
 
   it("says nothing when the page mixes schemes", () => {
-    // One strip cannot describe two sets of caps, and stating one programme's
-    // over another's rows is the failure this whole column set came from.
     expect(
       schemeCaps({ "2": WAEC, "3": { ...WAEC, id: 3, caWeight: 50 } })
     ).toEqual([])
   })
-
-  it("says nothing when no scheme is known", () => {
-    expect(schemeCaps({})).toEqual([])
-  })
 })
 
-describe("coursesPresent", () => {
-  it("offers a chip only for courses the table actually holds", () => {
-    const rows = [
-      wire({ courseCode: "GST101" }),
-      wire({ courseCode: "CSC101" }),
+describe("courseChips", () => {
+  it("comes from the server's course list, not the rows on this page", () => {
+    // Rows are one page of a roster, so chips derived from them would vanish
+    // as soon as paging or a search pushed a course off the page.
+    const courses: WireCourseAggregate[] = [
+      {
+        courseId: 1,
+        courseCode: "CSC101",
+        rowCount: 40,
+        enrolledCount: 39,
+        draftCount: 12,
+        departedDraftCount: 1,
+        schemeId: 2,
+        mixedSchemes: false,
+      },
+      {
+        courseId: 2,
+        courseCode: null,
+        rowCount: 1,
+        enrolledCount: 1,
+        draftCount: 0,
+        departedDraftCount: 0,
+        schemeId: null,
+        mixedSchemes: false,
+      },
     ]
 
-    expect(coursesPresent(rows.map((r) => toGradebookRow(r, SCHEMES)))).toEqual(
-      ["CSC101", "GST101"]
-    )
-  })
-
-  it("lists a course once however many students sat it", () => {
-    const rows = [wire(), wire({ id: 3, studentName: "Ibrahim Lawal" })]
-
-    expect(coursesPresent(rows.map((r) => toGradebookRow(r, SCHEMES)))).toEqual(
-      ["CSC101"]
-    )
-  })
-
-  it("offers no chip for a row whose course went missing", () => {
-    expect(
-      coursesPresent([toGradebookRow(wire({ courseCode: null }), SCHEMES)])
-    ).toEqual([])
+    expect(courseChips(courses)).toEqual(["CSC101"])
   })
 })
 
 describe("marksByStatus", () => {
-  it("groups the five states the way the tile names them", () => {
-    const rows = (
-      [
-        "PUBLISHED",
-        "PUBLISHED",
-        "APPROVED",
-        "SUBMITTED",
-        "DRAFT",
-        "RETURNED",
-      ] as const
-    ).map((status) => toGradebookRow(wire({ status }), SCHEMES))
-
-    expect(marksByStatus(rows)).toEqual([
-      { k: "Published", v: "2", pct: 33 },
-      { k: "Awaiting approval", v: "2", pct: 33 },
-      { k: "Draft · returned", v: "2", pct: 33 },
+  it("reads the whole-set tallies, not the page", () => {
+    // Once rows are paginated, counting them would report a 15-row page as the
+    // lecturer's whole term.
+    expect(
+      marksByStatus({
+        NOT_ENTERED: 2,
+        DRAFT: 1,
+        SUBMITTED: 1,
+        APPROVED: 1,
+        PUBLISHED: 4,
+        RETURNED: 1,
+      })
+    ).toEqual([
+      { k: "Published", v: "4", pct: 40 },
+      { k: "Awaiting approval", v: "2", pct: 20 },
+      { k: "Draft · returned", v: "2", pct: 20 },
     ])
   })
 
   it("reports no share rather than a full bar when there is nothing", () => {
-    expect(marksByStatus([])).toEqual([
+    expect(marksByStatus({})).toEqual([
       { k: "Published", v: "0", pct: 0 },
       { k: "Awaiting approval", v: "0", pct: 0 },
       { k: "Draft · returned", v: "0", pct: 0 },

@@ -880,35 +880,52 @@ export function missingKey(q: BuilderQuestion): boolean {
 }
 
 export type GradeStatus =
+  | "NOT_ENTERED"
   | "DRAFT"
   | "SUBMITTED"
   | "APPROVED"
   | "PUBLISHED"
   | "RETURNED"
 
+export type EnrollmentStatus = "ENROLLED" | "DROPPED" | "WITHDRAWN"
+
 /** How a band is toned: by its position in its own scale, never by its letter. */
 export type GradeTone = "top" | "fail" | "plain" | "none"
 
 /**
- * A gradebook row as bundle 35 draws it — seven columns.
+ * A roster row as bundle 37 draws it.
  *
- * Attendance, discussions and quizzes came out: the schema keeps one combined
- * CA figure, so the three-way split was a division nobody recorded. CA and
- * exam arrive pre-formatted with their scheme's denominators ("22/30"),
- * because they are marks out of a cap rather than percentages.
+ * One enrolment, with a grade attached where one exists. NOT_ENTERED is what
+ * an absent grade row looks like — a display state, not a stored one — and the
+ * first mark typed into a cell is what creates the draft behind it.
  */
 export type GradebookRow = {
+  /** The row's identity. Never the grade id, which is null when unmarked. */
+  enrollmentId: number
+  gradeId: number | null
+  studentId: number
+  courseId: number
+  semesterId: number
   name: string
   matric: string
   course: string
+  /** The raw marks, so a cell can be typed into and clamped. */
+  caScore: number | null
+  examScore: number | null
+  /** Pre-formatted for the read-only cell: "22/30", or the canvas's em dash. */
   ca: string
   exam: string
   total: string
   grade: string
   tone: GradeTone
   status: GradeStatus
-  /** The approver's reason, on a row the head of department sent back. */
+  /** The approver's reason, shown under the student on a returned row. */
   remarks: string | null
+  enrollmentStatus: EnrollmentStatus
+  /** The caps this row's marks are bounded by, null when it has no scheme. */
+  caCap: number | null
+  examCap: number | null
+  editable: boolean
 }
 
 export const GRADE_SCALE =

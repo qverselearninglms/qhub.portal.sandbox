@@ -2,6 +2,11 @@
 
 import { useState } from "react"
 
+import {
+  columnHead,
+  departedLabel,
+  statusLabel,
+} from "@/modules/portal/data/gradebook"
 import { useDelayed } from "@/modules/portal/useDelayed"
 import {
   GRADE_SCALE,
@@ -10,27 +15,27 @@ import {
   type GradeStatus,
   type GradeTone,
 } from "@/modules/portal/seed"
+import type { WireTerm } from "@/services/gradebookApi"
 
 /**
- * Grading, lifted from the bundle 35 canvas and its bundle 36 follow-on.
+ * Grading, lifted from the bundle 37 canvas.
  *
- * Seven columns. Attendance, discussions and quizzes came out when Design
- * ruled on them: the schema keeps one combined CA figure, so the three-way
- * split was a division nobody recorded.
+ * A roster: one row per enrolment, so a lecturer opening a fresh course sees
+ * their whole class rather than an empty table. NOT ENTERED is what an absent
+ * grade looks like, and the first mark typed into a cell is what creates the
+ * draft behind it — no ceremony, and no row created from a stray click.
  *
- * Two sentences carry the screen. Marks are continuous assessment plus exam,
- * bounded by the programme's scheme — the weights are caps, not multipliers,
- * so CA and exam show their denominators and the total is their plain sum.
- * And the release is the registry's, once a semester. The lecturer's own half
- * — entering a mark and submitting it — has no control on this screen yet, so
- * the footer says so rather than claiming it.
+ * Marks are continuous assessment plus exam, bounded by the programme's
+ * scheme: the weights are caps rather than multipliers, so the cells clamp to
+ * them and the total is their plain sum. The release is the registry's, once a
+ * semester; the lecturer enters and submits, the head of department approves.
  *
- * The manual-grading queue this card used to carry was withdrawn in bundle 35
- * — there is no assessment subsystem behind it, and Design chose no
- * placeholder over a card about work nobody is doing.
+ * EDITS DO NOT PERSIST YET. There is no endpoint behind a cell or behind the
+ * submit, so everything below is local state — lifted ahead of the write path
+ * deliberately, and not fit to put in front of a lecturer until it lands.
  */
 
-const GRID = "minmax(0,1.6fr) 90px 100px 100px 80px 70px 120px"
+const GRID = "minmax(0,1.6fr) 90px 110px 110px 80px 70px 130px"
 
 /** Tones by the band's position in its own scale, never by its letter. */
 const GRADE_TONE: Record<GradeTone, { color: string; background: string }> = {
@@ -46,34 +51,162 @@ const STATUS_TONE: Record<GradeStatus, { color: string; background: string }> =
     APPROVED: { color: "var(--accent)", background: "var(--good-bg)" },
     RETURNED: { color: "var(--neg)", background: "var(--neg-bg)" },
     SUBMITTED: { color: "var(--warn)", background: "var(--warn-bg)" },
-    DRAFT: { color: "var(--txt4)", background: "var(--panel)" },
+    DRAFT: { color: "var(--txt3)", background: "var(--panel)" },
+    NOT_ENTERED: { color: "var(--txt4)", background: "var(--panel)" },
   }
 
+const INPUT: React.CSSProperties = {
+  width: 64,
+  background: "var(--panel)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 8,
+  padding: "6px 9px",
+  fontSize: 12,
+  color: "var(--txt)",
+  outline: "none",
+}
+
+type Edit = { ca?: number | null; exam?: number | null }
+
+/** Digits only, clamped to the cap — a mark above its bound cannot be saved. */
+function clamp(raw: string, cap: number | null): number | null {
+  const digits = raw.replace(/[^0-9]/g, "").slice(0, 3)
+
+  if (digits === "") return null
+
+  const n = Number(digits)
+
+  return cap === null ? n : Math.min(cap, n)
+}
+
 export function Grading({
-  gradebook,
+  rows,
   courses,
   caps,
+  terms,
+  termLabel,
+  termReadOnly,
+  search,
+  onSearch,
+  course,
+  onCourse,
+  onTerm,
   loading = false,
 }: {
-  gradebook: GradebookRow[]
-  /** The courses actually present, so a chip never matches nothing. */
+  rows: GradebookRow[]
   courses: string[]
-  /** The scheme's own caps, empty when the page mixes schemes. */
   caps: { k: string; v: string }[]
+  terms: WireTerm[]
+  termLabel: string
+  termReadOnly: boolean
+  search: string
+  onSearch: (q: string) => void
+  course: string
+  onCourse: (c: string) => void
+  onTerm: (id: number) => void
   loading?: boolean
 }) {
   const slowLoad = useDelayed(loading)
 
-  const [course, setCourse] = useState("All")
+  const [termOpen, setTermOpen] = useState(false)
+  const [edits, setEdits] = useState<Record<number, Edit>>({})
+  const [submitted, setSubmitted] = useState<Record<number, true>>({})
+  const [confirm, setConfirm] = useState<{
+    course: string
+    n: number
+    hidden: number
+    skipped: number
+  } | null>(null)
 
-  const shown = gradebook.filter((g) => course === "All" || g.course === course)
+  const capOf = (r: GradebookRow, k: "ca" | "exam") =>
+    k === "ca" ? r.caCap : r.examCap
+
+  const valueOf = (r: GradebookRow, k: "ca" | "exam") => {
+    const e = edits[r.enrollmentId]
+    const edited = k === "ca" ? e?.ca : e?.exam
+
+    if (edited !== undefined) return edited
+
+    return k === "ca" ? r.caScore : r.examScore
+  }
+
+  /** A row becomes DRAFT the moment a mark is typed. */
+  const statusOf = (r: GradebookRow): GradeStatus => {
+    if (submitted[r.enrollmentId] !== undefined) return "SUBMITTED"
+
+    const e = edits[r.enrollmentId]
+    const touched =
+      e !== undefined && (e.ca !== undefined || e.exam !== undefined)
+
+    return touched && (r.status === "NOT_ENTERED" || r.status === "RETURNED")
+      ? "DRAFT"
+      : r.status
+  }
+
+  const totalOf = (r: GradebookRow) => {
+    const ca = valueOf(r, "ca")
+    const exam = valueOf(r, "exam")
+
+    return ca === null || exam === null ? null : ca + exam
+  }
+
+  const capBreached = rows.some((r) => {
+    const ca = valueOf(r, "ca")
+    const exam = valueOf(r, "exam")
+
+    return (
+      (ca !== null && r.caCap !== null && ca > r.caCap) ||
+      (exam !== null && r.examCap !== null && exam > r.examCap)
+    )
+  })
+
+  // Q49: the submit is per course and ignores the search, so it is offered
+  // only once a course is chosen. Its count is the course's own — the confirm
+  // says how many the search is hiding rather than flipping only what is shown.
+  const forSubmit = course === "All" ? null : course
+  const draftRows = rows.filter(
+    (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus === "ENROLLED"
+  )
+  const skipped = rows.filter(
+    (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus !== "ENROLLED"
+  ).length
+
+  const chip = (c: string) => {
+    const on = course === c
+
+    return (
+      <button
+        key={c}
+        type="button"
+        onClick={() => onCourse(c)}
+        style={{
+          fontSize: 12,
+          fontWeight: on ? 600 : 400,
+          color: on ? "var(--txt)" : "var(--txt3)",
+          background: on ? "var(--card)" : "transparent",
+          boxShadow: on ? "var(--shadow-sm)" : "none",
+          padding: "6px 12px",
+          borderRadius: 8,
+          cursor: "pointer",
+          border: "none",
+          fontFamily: "inherit",
+        }}
+      >
+        {c}
+      </button>
+    )
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Q28: the strip wraps rather than sharing a row with the chips. It
-          was drawn for three chips, and chips now come from the rows present —
-          a lecturer on eight offerings gets nine and used to overrun. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
         <div
           style={{
             display: "flex",
@@ -81,34 +214,148 @@ export function Grading({
             background: "var(--panel)",
             borderRadius: 10,
             padding: 3,
-            gap: 2,
           }}
         >
-          {["All", ...courses].map((c) => {
-            const on = course === c
+          {["All", ...courses].map(chip)}
+        </div>
 
-            return (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCourse(c)}
+        {/* Q51: the active term plus the ended ones. A term that has not
+            started is not listed — a gradebook for a term that has not
+            happened is fiction. */}
+        <div style={{ position: "relative" }}>
+          <button
+            type="button"
+            onClick={() => setTermOpen((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              background: "var(--card)",
+              boxShadow: "var(--shadow-sm)",
+              borderRadius: 10,
+              padding: "8px 13px",
+              fontSize: 12.5,
+              color: "var(--txt2)",
+              cursor: "pointer",
+              border: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            <span className="portal-mono" style={{ fontSize: 11.5 }}>
+              {termLabel}
+            </span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M6 9l6 6 6-6"
+                stroke="var(--txt4)"
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+
+          {termOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                left: 0,
+                zIndex: 55,
+                width: 250,
+                background: "var(--surface-solid)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 13,
+                boxShadow: "var(--shadow-pop)",
+                padding: 6,
+              }}
+            >
+              {terms.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTermOpen(false)
+                    onTerm(t.id)
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 9,
+                    width: "100%",
+                    fontSize: 12.5,
+                    color: "var(--txt2)",
+                    padding: "9px 11px",
+                    borderRadius: 9,
+                    cursor: "pointer",
+                    background: "transparent",
+                    border: "none",
+                    fontFamily: "inherit",
+                    textAlign: "left",
+                  }}
+                >
+                  {t.sessionName === null
+                    ? t.name
+                    : `${t.sessionName} · ${t.name}`}
+                  {t.readOnly && (
+                    <span
+                      className="portal-mono"
+                      style={{
+                        marginLeft: "auto",
+                        fontSize: 9,
+                        letterSpacing: ".07em",
+                        color: "var(--txt4)",
+                        background: "var(--panel)",
+                        padding: "2px 7px",
+                        borderRadius: 999,
+                      }}
+                    >
+                      READ-ONLY
+                    </span>
+                  )}
+                </button>
+              ))}
+              <div
                 style={{
-                  fontSize: 12,
-                  fontWeight: on ? 600 : 400,
-                  color: on ? "var(--txt)" : "var(--txt3)",
-                  background: on ? "var(--card)" : "transparent",
-                  boxShadow: on ? "var(--shadow-sm)" : "none",
-                  padding: "6px 12px",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  border: "none",
-                  fontFamily: "inherit",
+                  fontSize: 10.5,
+                  color: "var(--txt4)",
+                  padding: "7px 11px 6px",
+                  borderTop: "1px solid var(--line)",
+                  marginTop: 4,
                 }}
               >
-                {c}
-              </button>
-            )
-          })}
+                Past terms are read-only · terms that have not started are not
+                listed
+              </div>
+            </div>
+          )}
+        </div>
+
+        <input
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder="Search name or matric no…"
+          style={{
+            width: 220,
+            background: "var(--panel)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 10,
+            padding: "8px 12px",
+            fontSize: 12.5,
+            color: "var(--txt)",
+            fontFamily: "inherit",
+            outline: "none",
+          }}
+        />
+
+        <div
+          className="portal-mono"
+          style={{
+            marginLeft: "auto",
+            fontSize: 10.5,
+            color: "var(--txt4)",
+          }}
+        >
+          {GRADE_SCALE}
         </div>
       </div>
 
@@ -120,70 +367,76 @@ export function Grading({
           padding: "20px 22px",
         }}
       >
-        {/* Q28: the caps and band rule live in the card header now. The caps
-            are this institution's own numbers rather than a constant, because
-            a cap is what each component is entered out of. */}
         <div
           style={{
             display: "flex",
-            alignItems: "baseline",
-            gap: 16,
-            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 2,
           }}
         >
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 2 }}>
-            Gradebook
-          </div>
-          <div
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              gap: 16,
-              alignItems: "baseline",
-              flexWrap: "wrap",
-            }}
-          >
-            {caps.map((w) => (
-              <div key={w.k} style={{ fontSize: 12, color: "var(--txt3)" }}>
-                {w.k}{" "}
-                <span style={{ fontWeight: 600, color: "var(--txt)" }}>
-                  {w.v}
-                </span>
-              </div>
-            ))}
-            <div
-              className="portal-mono"
-              style={{ fontSize: 10.5, color: "var(--txt4)" }}
-            >
-              {GRADE_SCALE}
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>
+              Gradebook — {termLabel}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+              Continuous assessment plus exam, bounded by the programme&apos;s
+              grading scheme — the letter derives from the total
             </div>
           </div>
-        </div>
-        <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 14 }}>
-          Continuous assessment plus exam, bounded by the programme&apos;s
-          grading scheme — the letter derives from the total
+
+          {!termReadOnly && forSubmit !== null && draftRows.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setConfirm({
+                  course: forSubmit,
+                  n: draftRows.length,
+                  hidden: 0,
+                  skipped,
+                })
+              }
+              style={{
+                marginLeft: "auto",
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "9px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Submit {forSubmit} for approval
+            </button>
+          )}
         </div>
 
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: GRID,
-            columnGap: 12,
-            padding: "8px 4px",
-            borderBottom: "1px solid var(--line-strong)",
-            fontSize: 10.5,
-            letterSpacing: ".09em",
-            color: "var(--txt4)",
-            fontWeight: 600,
+            fontSize: 12,
+            color: "var(--txt3)",
+            margin: "8px 0 12px",
+            display: "flex",
+            gap: 16,
+            flexWrap: "wrap",
           }}
         >
-          <div>STUDENT</div>
-          <div>COURSE</div>
-          <div>CA</div>
-          <div>EXAM</div>
-          <div>TOTAL</div>
-          <div>GRADE</div>
-          <div>STATUS</div>
+          {caps.map((w) => (
+            <div key={w.k}>
+              {w.k}{" "}
+              <span style={{ fontWeight: 600, color: "var(--txt)" }}>
+                {w.v}
+              </span>
+            </div>
+          ))}
+          <div style={{ color: "var(--txt4)" }}>
+            A row becomes DRAFT the moment a mark is typed — cells are editable
+            while DRAFT or RETURNED
+          </div>
         </div>
 
         {/* Bundle 33's rule: blank while the request is in flight, and a
@@ -201,129 +454,377 @@ export function Grading({
           </div>
         )}
 
-        {shown.map((g, i) => (
+        {!loading && rows.length === 0 && (
           <div
-            key={`${g.matric}-${i}`}
             style={{
-              display: "grid",
-              gridTemplateColumns: GRID,
-              columnGap: 12,
-              alignItems: "center",
-              padding: "11px 4px",
+              padding: "30px 4px",
               fontSize: 13,
-              borderBottom: "1px solid var(--line)",
+              color: "var(--txt4)",
+              textAlign: "center",
             }}
           >
+            {course === "All"
+              ? "You hold no course offerings this term."
+              : "No rows for this course yet."}
+          </div>
+        )}
+
+        {rows.length > 0 && (
+          <>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: GRID,
+                columnGap: 12,
+                padding: "8px 4px",
+                borderBottom: "1px solid var(--line-strong)",
+                fontSize: 10.5,
+                letterSpacing: ".09em",
+                color: "var(--txt4)",
+                fontWeight: 600,
+              }}
+            >
+              <div>STUDENT</div>
+              <div>COURSE</div>
+              <div>{columnHead("CA", rows[0]?.caCap ?? undefined)}</div>
+              <div>{columnHead("EXAM", rows[0]?.examCap ?? undefined)}</div>
+              <div>TOTAL</div>
+              <div>GRADE</div>
+              <div>STATUS</div>
+            </div>
+
+            {rows.map((r) => {
+              const status = statusOf(r)
+              const sum = totalOf(r)
+              const left = departedLabel(r.enrollmentStatus)
+              const editing = r.editable && !termReadOnly
+
+              return (
+                <div
+                  key={r.enrollmentId}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: GRID,
+                    columnGap: 12,
+                    alignItems: "center",
+                    padding: "9px 4px",
+                    fontSize: 13,
+                    borderBottom: "1px solid var(--line)",
+                    // A departed student stays on the roster, muted.
+                    opacity: left === null ? 1 : 0.55,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 9,
+                      minWidth: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: 999,
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        flex: "0 0 26px",
+                      }}
+                    >
+                      {initialsOf(r.name)}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 7,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontWeight: 500,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {r.name}
+                        </div>
+                        {left !== null && (
+                          <span
+                            className="portal-mono"
+                            style={{
+                              fontSize: 8.5,
+                              letterSpacing: ".07em",
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                              color: "var(--txt4)",
+                              background: "var(--panel)",
+                            }}
+                          >
+                            {left}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="portal-mono"
+                        style={{ fontSize: 10, color: "var(--txt4)" }}
+                      >
+                        {r.matric}
+                      </div>
+                      {/* The reason travels with the row: a returned mark that
+                          does not say why is a dead end. */}
+                      {status === "RETURNED" && r.remarks !== null && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: "var(--txt4)",
+                            marginTop: 2,
+                          }}
+                        >
+                          Returned: {r.remarks}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="portal-mono" style={{ fontSize: 11.5 }}>
+                    {r.course}
+                  </div>
+
+                  {(["ca", "exam"] as const).map((k) => {
+                    const v = valueOf(r, k)
+
+                    return (
+                      <div key={k}>
+                        {editing ? (
+                          <input
+                            className="portal-mono"
+                            value={v === null ? "" : String(v)}
+                            placeholder="—"
+                            onChange={(e) =>
+                              setEdits((all) => ({
+                                ...all,
+                                [r.enrollmentId]: {
+                                  ...all[r.enrollmentId],
+                                  [k]: clamp(e.target.value, capOf(r, k)),
+                                },
+                              }))
+                            }
+                            style={INPUT}
+                          />
+                        ) : (
+                          <div
+                            className="portal-mono"
+                            style={{ fontSize: 12, color: "var(--txt3)" }}
+                          >
+                            {k === "ca" ? r.ca : r.exam}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+
+                  <div
+                    className="portal-mono"
+                    style={{ fontSize: 12.5, fontWeight: 600 }}
+                  >
+                    {sum === null ? "—" : String(sum)}
+                  </div>
+
+                  <div>
+                    <span
+                      className="portal-mono"
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 500,
+                        padding: "3px 10px",
+                        borderRadius: 999,
+                        ...GRADE_TONE[r.tone],
+                      }}
+                    >
+                      {r.grade}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span
+                      className="portal-mono"
+                      style={{
+                        fontSize: 9,
+                        letterSpacing: ".07em",
+                        padding: "3px 8px",
+                        borderRadius: 999,
+                        ...STATUS_TONE[status],
+                      }}
+                    >
+                      {statusLabel(status)}
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+
             <div
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 9,
-                minWidth: 0,
+                gap: 14,
+                paddingTop: 12,
               }}
             >
-              <div
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 999,
-                  background: "var(--accent-soft)",
-                  color: "var(--accent)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 10,
-                  fontWeight: 600,
-                  flex: "0 0 26px",
-                }}
-              >
-                {initialsOf(g.name)}
+              {/* The rows actually shown. The course chip narrows client
+                  side, so a server total would say four above one row — the
+                  same disagreement the Overview badge was fixed for. */}
+              <div style={{ fontSize: 12, color: "var(--txt4)" }}>
+                {rows.length} rows · sorted by surname ·{" "}
+                {termReadOnly ? "read-only — past term" : "current term"}
               </div>
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 500,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {g.name}
+              {capBreached && (
+                <div style={{ fontSize: 12, color: "var(--neg)" }}>
+                  A mark exceeds its scheme cap — it cannot be saved above the
+                  bound.
                 </div>
-                <div
-                  className="portal-mono"
-                  style={{ fontSize: 10, color: "var(--txt4)" }}
-                >
-                  {g.matric}
-                </div>
-              </div>
+              )}
             </div>
+          </>
+        )}
 
-            <div className="portal-mono" style={{ fontSize: 11.5 }}>
-              {g.course}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12, color: "var(--txt3)" }}
-            >
-              {g.ca}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12, color: "var(--txt3)" }}
-            >
-              {g.exam}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12.5, fontWeight: 600 }}
-            >
-              {g.total}
-            </div>
-            <div>
-              <span
-                className="portal-mono"
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: 500,
-                  padding: "3px 10px",
-                  borderRadius: 999,
-                  ...GRADE_TONE[g.tone],
-                }}
-              >
-                {g.grade}
-              </span>
-            </div>
-            <div>
-              {/* The reason travels with the pill: a returned mark that does
-                  not say why is the same dead end as no pill at all. */}
-              <span
-                className="portal-mono"
-                title={g.remarks ?? undefined}
-                style={{
-                  fontSize: 9,
-                  letterSpacing: ".07em",
-                  padding: "3px 8px",
-                  borderRadius: 999,
-                  ...STATUS_TONE[g.status],
-                }}
-              >
-                {g.status}
-              </span>
-            </div>
-          </div>
-        ))}
-
-        {/* Design's interim wording for Q44: the canvas footer says "You enter
-            and submit marks", and no cell on this screen enters one yet. Until
-            the editable CA/EXAM cells and the per-course submit action ship,
-            this sentence must not describe a capability the surface lacks. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
           Marks enter through the registry; the head of department approves; the
           registry releases the semester&apos;s results — every step is logged,
           none is automatic.
         </div>
       </div>
+
+      {confirm !== null && (
+        <div
+          role="presentation"
+          onClick={() => setConfirm(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 70,
+            background: "rgba(10,14,20,.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            role="presentation"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 460,
+              background: "var(--surface-solid)",
+              borderRadius: 20,
+              boxShadow: "var(--shadow-pop)",
+              padding: "26px 28px",
+              color: "var(--txt)",
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 600 }}>
+              Submit {confirm.course} for approval
+            </div>
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt2)",
+                margin: "10px 0 4px",
+                lineHeight: 1.6,
+              }}
+            >
+              {confirm.n} draft mark{confirm.n === 1 ? "" : "s"} will go to the
+              head of department
+              {confirm.hidden > 0
+                ? `, including ${confirm.hidden} not shown by your current search`
+                : ""}
+              .
+            </div>
+            {confirm.skipped > 0 && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt4)",
+                  lineHeight: 1.55,
+                }}
+              >
+                {confirm.skipped} row{confirm.skipped === 1 ? "" : "s"} for
+                students who left the course{" "}
+                {confirm.skipped === 1 ? "is" : "are"} not included — their
+                drafts stay as they are.
+              </div>
+            )}
+            <div
+              style={{
+                fontSize: 11.5,
+                color: "var(--txt4)",
+                marginTop: 10,
+              }}
+            >
+              Submitted marks lock until the head of department approves or
+              returns them.
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 18,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setConfirm(null)}
+                style={{
+                  fontSize: 13,
+                  color: "var(--txt2)",
+                  padding: "10px 6px",
+                  cursor: "pointer",
+                  background: "transparent",
+                  border: "none",
+                  fontFamily: "inherit",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted((all) => ({
+                    ...all,
+                    ...Object.fromEntries(
+                      draftRows.map((r) => [r.enrollmentId, true as const])
+                    ),
+                  }))
+                  setConfirm(null)
+                }}
+                style={{
+                  marginLeft: "auto",
+                  background: "var(--accent)",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  padding: "11px 20px",
+                  borderRadius: 11,
+                  cursor: "pointer",
+                  border: "none",
+                  fontFamily: "inherit",
+                }}
+              >
+                Submit {confirm.n} marks
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

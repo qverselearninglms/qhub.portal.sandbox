@@ -13,11 +13,10 @@ import apiClient from "@/lib/clients/apiClient"
  */
 
 export type WireGradeStatus =
-  | "DRAFT"
-  | "SUBMITTED"
-  | "APPROVED"
-  | "PUBLISHED"
-  | "RETURNED"
+  /** No grade row exists. A display state, not a stored one. */
+  "NOT_ENTERED" | "DRAFT" | "SUBMITTED" | "APPROVED" | "PUBLISHED" | "RETURNED"
+
+export type WireEnrollmentStatus = "ENROLLED" | "DROPPED" | "WITHDRAWN"
 
 export type WireGradingScheme = {
   id: number
@@ -31,12 +30,20 @@ export type WireGradingScheme = {
   topGrade: string | null
 }
 
+/** One enrolment, with a grade attached where one exists. */
 export type WireGradebookRow = {
-  id: number
+  enrollmentId: number
+  /** Null exactly when nothing is entered — the create-or-update discriminator. */
+  gradeId: number | null
+  studentId: number
+  courseId: number
+  /** A row with no grade has no other way to name its term. */
+  semesterId: number
+  courseCode: string | null
   studentName: string | null
   matricNumber: string | null
-  courseId: number | null
-  courseCode: string | null
+  studentStatus: string | null
+  enrollmentStatus: WireEnrollmentStatus
   caScore: number | null
   examScore: number | null
   totalScore: number | null
@@ -47,28 +54,86 @@ export type WireGradebookRow = {
   remarks: string | null
   /** Which scheme governs this row — the student's programme's. */
   schemeId: number | null
+  /** Decided server-side: every clause is a fact about the record. */
+  editable: boolean
+}
+
+export type WireTerm = {
+  id: number
+  name: string
+  sessionName: string | null
+  isActive: boolean
+  readOnly: boolean
+}
+
+/** Per course, over the whole readable set — never the page, never the search. */
+export type WireCourseAggregate = {
+  courseId: number
+  courseCode: string | null
+  rowCount: number
+  enrolledCount: number
+  draftCount: number
+  departedDraftCount: number
+  schemeId: number | null
+  mixedSchemes: boolean
 }
 
 export type WireGradebook = {
-  /** Null when no term is running — different from nobody being graded. */
-  semester: { id: number; name: string } | null
+  /** Null when no term is running — different from nobody being enrolled. */
+  semester: { id: number; name: string; sessionName: string | null } | null
+  /** The active term plus the ended ones. Upcoming terms are not listed. */
+  terms: WireTerm[]
+  termReadOnly: boolean
   /** Keyed by id; a table can mix programmes and so can mix schemes. */
   schemes: Record<string, WireGradingScheme>
+  courses: WireCourseAggregate[]
+  /** Whole-set tallies, so a tile is not a report of one page. */
+  statusCounts: Record<string, number>
   rows: WireGradebookRow[]
+}
+
+export type WireGradebookMeta = { total: number; page: number; limit: number }
+
+export type GradebookQuery = {
+  semesterId?: number
+  courseId?: number
+  search?: string
+  page?: number
+  limit?: number
 }
 
 const AUTH = { access_token: true } as const
 
+/**
+ * The whole body, not just `data`.
+ *
+ * `meta` is a sibling of `data`, so unwrapping to `r.data` would drop the row
+ * count and the page the client needs to page with.
+ */
 export const gradebookApi = {
-  show: () =>
-    apiClient
-      .get<{ data: WireGradebook }>("/results/gradebook", AUTH)
-      .then((r) => r.data),
+  show: (q: GradebookQuery = {}) => {
+    const params = new URLSearchParams()
+
+    if (q.semesterId !== undefined)
+      params.set("semesterId", String(q.semesterId))
+    if (q.courseId !== undefined) params.set("courseId", String(q.courseId))
+    if (q.search !== undefined && q.search !== "")
+      params.set("search", q.search)
+    if (q.page !== undefined) params.set("page", String(q.page))
+    if (q.limit !== undefined) params.set("limit", String(q.limit))
+
+    const query = params.toString()
+
+    return apiClient.get<{ data: WireGradebook; meta: WireGradebookMeta }>(
+      `/results/gradebook${query === "" ? "" : `?${query}`}`,
+      AUTH
+    )
+  },
 }
 
 export const gradebookQueryOptions = {
-  show: () => ({
-    queryKey: ["results", "gradebook"] as const,
-    queryFn: () => gradebookApi.show(),
+  show: (q: GradebookQuery = {}) => ({
+    queryKey: ["results", "gradebook", q] as const,
+    queryFn: () => gradebookApi.show(q),
   }),
 }
