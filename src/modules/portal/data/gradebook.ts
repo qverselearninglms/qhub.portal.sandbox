@@ -185,3 +185,17 @@ export function marksByStatus(
 export function departedLabel(status: EnrollmentStatus): string | null {
   return status === "ENROLLED" ? null : status
 }
+
+/**
+ * "CSC101, CSC102 and GST101" — the canvas's own two-item form, generalised.
+ *
+ * The copy was written against a fixture where a lecturer taught exactly two
+ * courses, so "X and Y" was the whole shape. A real teaching load of four
+ * reads as "A and B and C and D" if that form is simply repeated.
+ */
+export function courseList(codes: string[]): string {
+  if (codes.length === 0) return ""
+  if (codes.length === 1) return codes[0]
+
+  return `${codes.slice(0, -1).join(", ")} and ${codes[codes.length - 1]}`
+}

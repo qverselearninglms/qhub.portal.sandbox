@@ -95,6 +95,28 @@ describe("toMediaItem", () => {
     )
   })
 
+  it("carries the transcode state through rather than dropping it", () => {
+    // The mapper used to discard status and failedReason entirely, so a
+    // failed upload was pixel-identical to a ready one on the shelf.
+    expect(toMediaItem(wire()).status).toBe("READY")
+    expect(toMediaItem(wire({ status: "PROCESSING" })).status).toBe(
+      "PROCESSING"
+    )
+  })
+
+  it("carries a failure reason verbatim", () => {
+    // Paraphrasing a transcoder's reason gives a lecturer nothing to act on.
+    const reason = "Unsupported audio codec (ac-3) in stream 1"
+    const item = toMediaItem(wire({ status: "FAILED", failedReason: reason }))
+
+    expect(item.status).toBe("FAILED")
+    expect(item.failedReason).toBe(reason)
+  })
+
+  it("has no reason to give when nothing failed", () => {
+    expect(toMediaItem(wire()).failedReason).toBeNull()
+  })
+
   it("survives a row whose course was deleted from the catalogue", () => {
     // course_id carries no foreign key by design, so a label can go missing
     // while the id remains.

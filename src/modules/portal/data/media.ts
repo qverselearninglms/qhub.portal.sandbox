@@ -100,5 +100,9 @@ export function toMediaItem(m: WireMediaItem): MediaItem {
     when: mediaWhen(m.createdAt),
     // Estate-wide means Qverse delivered it; anything else was uploaded here.
     src: m.estateWide ? "PLATFORM" : "PORTAL",
+    status: m.status,
+    // Verbatim from the transcoder — a reason paraphrased is a reason nobody
+    // can act on.
+    failedReason: m.failedReason,
   }
 }

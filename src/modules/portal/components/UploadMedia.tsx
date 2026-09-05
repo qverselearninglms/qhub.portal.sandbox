@@ -104,6 +104,11 @@ export function UploadMedia({
           by: isAdmin ? "Uploaded by registry" : "Dr. F. Adeyemi",
           course: c!,
           target: level,
+          // A freshly accepted upload has not been transcoded yet, which is
+          // what PROCESSING is for. (Moot while upload is withheld — there is
+          // no endpoint behind this modal.)
+          status: "PROCESSING",
+          failedReason: null,
           // Honest about what it is right now: the file has landed, but
           // nobody can watch it until transcoding finishes.
           sizeLen: `${f!.size} · transcoding`,

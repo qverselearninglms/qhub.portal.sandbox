@@ -4,6 +4,7 @@ import {
   columnHead,
   component,
   courseChips,
+  courseList,
   departedLabel,
   gradeTone,
   marksByStatus,
@@ -263,5 +264,24 @@ describe("marksByStatus", () => {
       { k: "Awaiting approval", v: "0", pct: 0 },
       { k: "Draft · returned", v: "0", pct: 0 },
     ])
+  })
+})
+
+describe("courseList", () => {
+  it("keeps the canvas's two-item form", () => {
+    expect(courseList(["CSC101", "CSC305"])).toBe("CSC101 and CSC305")
+  })
+
+  it("reads as a list once a lecturer teaches more than two", () => {
+    // The copy was written against a fixture of exactly two courses, so
+    // repeating "X and Y" gave "A and B and C and D" on a real teaching load.
+    expect(courseList(["CSC101", "CSC102", "ENG101", "GST101"])).toBe(
+      "CSC101, CSC102, ENG101 and GST101"
+    )
+  })
+
+  it("says one course plainly, and nothing for none", () => {
+    expect(courseList(["CSC101"])).toBe("CSC101")
+    expect(courseList([])).toBe("")
   })
 })

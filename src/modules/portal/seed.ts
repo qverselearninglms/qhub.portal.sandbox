@@ -339,6 +339,13 @@ export type MediaItem = {
   when: string
   /** PLATFORM was delivered by Qverse; PORTAL was uploaded here. */
   src: "PLATFORM" | "PORTAL"
+  /**
+   * Where the transcode got to. A failed upload used to be pixel-identical to
+   * a ready one on the shelf, because the mapper dropped this entirely.
+   */
+  status: "PROCESSING" | "READY" | "FAILED"
+  /** Why it failed, verbatim from the transcoder. Null unless FAILED. */
+  failedReason: string | null
 }
 
 export const TYPE_META: Record<
@@ -373,6 +380,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "1.8 GB · 1h 42m",
     when: "Aug 24",
     src: "PLATFORM",
+    status: "READY",
+    failedReason: null,
   },
   {
     id: "m2",
@@ -384,6 +393,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "940 MB · 58m",
     when: "Aug 22",
     src: "PLATFORM",
+    status: "READY",
+    failedReason: null,
   },
   {
     id: "m3",
@@ -395,6 +406,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "8.2 MB · 34 pages",
     when: "Aug 15",
     src: "PLATFORM",
+    status: "READY",
+    failedReason: null,
   },
   {
     id: "m4",
@@ -406,6 +419,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "88 MB · 1h 02m",
     when: "Aug 12",
     src: "PORTAL",
+    status: "READY",
+    failedReason: null,
   },
   {
     id: "m5",
@@ -417,6 +432,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "1.2 GB · 1h 10m",
     when: "Aug 9",
     src: "PORTAL",
+    status: "READY",
+    failedReason: null,
   },
   {
     id: "m6",
@@ -428,6 +445,8 @@ export const MEDIA: MediaItem[] = [
     sizeLen: "1.2 GB · 1h 15m",
     when: "Aug 21",
     src: "PLATFORM",
+    status: "READY",
+    failedReason: null,
   },
 ]
 

@@ -19,6 +19,8 @@ import {
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
 import { toInvoice, toStats } from "@/modules/portal/data/billing"
 import {
+  courseChips,
+  courseList,
   marksByStatus,
   schemeCaps,
   toGradebookRow,
@@ -64,7 +66,6 @@ import {
   LEVELS,
   LIVE_CLASSES,
   MESSAGE_THREADS,
-  MY_CODES,
   TICKETS,
   type Lecturer,
   type Announcement,
@@ -266,6 +267,22 @@ export default function PortalPage() {
       ])
     },
   })
+
+  /**
+   * The courses this lecturer actually teaches this term.
+   *
+   * MY_CODES was the canvas fixture's pair — "CSC 201", "CSC 305" — and this
+   * institution's codes are CSC101, CSC102, GST101. Every lecturer surface
+   * that narrowed by it narrowed to nothing on real data: the media shelf
+   * rendered "No media of this type yet." over six items the API had just
+   * returned. Q29 settled that codes are verbatim from the database, so the
+   * narrowing has to read them from there too.
+   *
+   * The gradebook's course aggregate is that list — the offerings this reader
+   * is on, for the selected term — and it is already fetched for exactly the
+   * non-admin case these surfaces are drawn for.
+   */
+  const myCodes = admin ? [] : courseChips(gradebook?.courses ?? [])
 
   const gradeTermLabel =
     gradebook?.semester === null || gradebook?.semester === undefined
@@ -592,7 +609,7 @@ export default function PortalPage() {
           sub={
             admin
               ? "The register of record — status is derived from enrolment, never set by hand"
-              : "Students enrolled in CSC 201 and CSC 305"
+              : `Students enrolled in ${courseList(myCodes)}`
           }
         />
       )}
@@ -683,7 +700,7 @@ export default function PortalPage() {
 
       {building && (
         <AssessmentBuilder
-          courses={MY_CODES}
+          courses={myCodes}
           initialQuestions={fromOcr}
           onClose={() => setBuilding(false)}
           onSave={(a, text) => {
@@ -713,7 +730,7 @@ export default function PortalPage() {
 
       {starting && (
         <StartDiscussion
-          courses={MY_CODES}
+          courses={myCodes}
           onClose={() => setStarting(false)}
           onStart={(d, text) => {
             setDiscussions((all) => [d, ...all])
@@ -726,14 +743,14 @@ export default function PortalPage() {
       {view === "lessons" && !admin && (
         <LessonContent
           lessons={lessons}
-          courses={MY_CODES}
+          courses={myCodes}
           onCreate={() => setCreating(true)}
         />
       )}
 
       {creating && (
         <CreateLesson
-          courses={MY_CODES}
+          courses={myCodes}
           onClose={() => setCreating(false)}
           onPublish={(lesson, text) => {
             setLessons((all) => [lesson, ...all])
@@ -749,7 +766,7 @@ export default function PortalPage() {
 
       {scheduling && (
         <ScheduleLiveClass
-          courses={MY_CODES}
+          courses={myCodes}
           host="Dr. F. Adeyemi"
           onClose={() => setScheduling(false)}
           onSchedule={(c) => {
@@ -832,9 +849,9 @@ export default function PortalPage() {
           composeSub={
             admin
               ? "To students, by level — delivered in-app; no student email leaves the platform"
-              : "Only your own students — CSC 201 and CSC 305 cohorts"
+              : `Only your own students — ${courseList(myCodes)} cohorts`
           }
-          audiences={admin ? LEVELS : MY_CODES}
+          audiences={admin ? LEVELS : myCodes}
           onSend={({ title, body, audience }) => {
             const aud = audience.join(", ")
             setSent((v) => [
@@ -862,13 +879,13 @@ export default function PortalPage() {
           // on the client: a server-side "own courses" scope would drop every
           // estate-wide item, which is the defect this surface just fixed.
           items={[...uploaded, ...mediaItems].filter(
-            (m) => admin || MY_CODES.includes(m.course)
+            (m) => admin || myCodes.includes(m.course)
           )}
           title={admin ? "Media library" : "My media"}
           sub={
             admin
               ? "Everything delivered to your students — by the platform on your behalf, or uploaded here"
-              : "Media for CSC 201 and CSC 305 — uploads are credited to you"
+              : `Media for ${courseList(myCodes)} — uploads are credited to you`
           }
           onUpload={UPLOAD_AVAILABLE ? () => setUploading(true) : undefined}
         />
@@ -879,7 +896,7 @@ export default function PortalPage() {
           courses={
             admin
               ? catalogue
-              : catalogue.filter((c) => MY_CODES.includes(c.code))
+              : catalogue.filter((c) => myCodes.includes(c.code))
           }
           isAdmin={admin}
           onClose={() => setUploading(false)}
@@ -895,7 +912,7 @@ export default function PortalPage() {
           courses={
             admin
               ? catalogue
-              : catalogue.filter((c) => MY_CODES.includes(c.code))
+              : catalogue.filter((c) => myCodes.includes(c.code))
           }
           loading={coursesQuery.isPending}
           title={admin ? "Course catalogue" : "My courses"}
@@ -910,7 +927,7 @@ export default function PortalPage() {
               : "Course assignment is managed by your registry — raise it with them if a course is missing."
           }
           isAdmin={admin}
-          myCodes={admin ? [] : MY_CODES}
+          myCodes={myCodes}
           onImport={() =>
             setBell((n) => [
               {

@@ -137,6 +137,9 @@ export function MediaLibrary({
               padding: "12px 4px",
               fontSize: 13,
               borderBottom: "1px solid var(--line)",
+              // A lecture still transcoding is on the shelf but not yet
+              // watchable, and reads as half-there rather than absent.
+              opacity: m.status === "PROCESSING" ? 0.5 : 1,
             }}
           >
             <div
@@ -187,14 +190,50 @@ export function MediaLibrary({
                 <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
                   {m.by}
                 </div>
+                {/* Verbatim from the transcoder. A failed upload used to be
+                    pixel-identical to a ready one on the shelf. */}
+                {m.status === "FAILED" && m.failedReason !== null && (
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--txt4)",
+                      marginTop: 2,
+                    }}
+                  >
+                    {m.failedReason}
+                  </div>
+                )}
               </div>
             </div>
 
             <div
               className="portal-mono"
-              style={{ fontSize: 11, color: meta.tone }}
+              style={{
+                fontSize: 11,
+                color: meta.tone,
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+              }}
             >
               {m.type}
+              {m.status !== "READY" && (
+                <span
+                  style={{
+                    fontSize: 9,
+                    letterSpacing: ".07em",
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    color: m.status === "FAILED" ? "var(--neg)" : "var(--warn)",
+                    background:
+                      m.status === "FAILED"
+                        ? "var(--neg-bg)"
+                        : "var(--warn-bg)",
+                  }}
+                >
+                  {m.status}
+                </span>
+              )}
             </div>
 
             <div
