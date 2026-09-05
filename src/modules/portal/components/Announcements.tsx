@@ -15,6 +15,7 @@ import type { Announcement } from "@/modules/portal/seed"
 
 const KIND_TONE: Record<Announcement["kind"], [string, string]> = {
   MAINTENANCE: ["var(--warn)", "var(--warn-bg)"],
+  INCIDENT: ["var(--neg)", "var(--neg-bg)"],
   FEATURE: ["var(--accent)", "var(--accent-soft)"],
   GENERAL: ["var(--accent)", "var(--accent-soft)"],
 }

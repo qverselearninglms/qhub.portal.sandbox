@@ -10,6 +10,7 @@ import {
 } from "@/modules/portal/data/announcements"
 import {
   ANNOUNCEMENT_PRIORITIES,
+  type NoticeType,
   type WireAnnouncement,
   type WirePlatformNotice,
 } from "@/services/announcementsApi"
@@ -102,11 +103,22 @@ describe("toNotice", () => {
     expect(toNotice(notice({ type: "GENERAL" })).kind).toBe("GENERAL")
   })
 
-  it("collapses INCIDENT, which the component has no tone for", () => {
-    // A real backend type with nothing to draw it. Collapsing keeps the row
-    // renderable and loses the distinction; it needs a design treatment
-    // before an incident can be told apart from a general notice.
-    expect(toNotice(notice({ type: "INCIDENT" })).kind).toBe("GENERAL")
+  it("draws INCIDENT as itself now that it has a tone", () => {
+    // It used to collapse into GENERAL for want of a treatment, which meant an
+    // incident notice read exactly like an ordinary one. Design gave it --neg
+    // on --neg-bg, so the distinction survives the mapping.
+    expect(toNotice(notice({ type: "INCIDENT" })).kind).toBe("INCIDENT")
+  })
+
+  it("still falls back to GENERAL for a type it cannot draw", () => {
+    // Every notice today, in fact: the tenant-facing presenter sends severity
+    // and not type. GENERAL is the column's own default, not a choice made
+    // here. The cast stands in for a server sending a type this client's
+    // union does not know yet — the case the fallback exists for.
+    expect(toNotice(notice({ type: undefined })).kind).toBe("GENERAL")
+    expect(toNotice(notice({ type: "SOMETHING_NEW" as NoticeType })).kind).toBe(
+      "GENERAL"
+    )
   })
 })
 
@@ -178,11 +190,23 @@ describe("ourMeta", () => {
     expect(ourMeta({ sentBy: "R. Osei", audience: [] })).toBe("Sent by R. Osei")
   })
 
-  it("says nothing at all when the wire records none of it", () => {
+  it("still carries the date when the wire records none of the rest", () => {
     // Which is every announcement today: the tenant table has no author name,
-    // no audience column and no read tracking.
+    // no audience column and no read tracking. Design's rule is that parts
+    // drop with their separators but the date is always there, so the line is
+    // never empty on a row that was sent.
+    expect(ourMeta({}, "Aug 25")).toBe("Aug 25")
+    expect(toOurAnnouncement(ours()).meta).toBe("Aug 25")
+  })
+
+  it("says nothing when there is not even a date", () => {
     expect(ourMeta({})).toBe("")
-    expect(toOurAnnouncement(ours()).meta).toBe("")
+  })
+
+  it("puts the date first, ahead of everything known about the send", () => {
+    expect(ourMeta({ sentBy: "R. Osei", readPercent: 64 }, "Aug 25")).toBe(
+      "Aug 25 · Sent by R. Osei · read by 64%"
+    )
   })
 })
 

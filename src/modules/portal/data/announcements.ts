@@ -68,21 +68,20 @@ export const PLATFORM_META = "From Qverse · shown to staff only"
 const DRAWN_KINDS: readonly Announcement["kind"][] = [
   "MAINTENANCE",
   "FEATURE",
+  "INCIDENT",
   "GENERAL",
 ]
 
 /**
  * A backend type narrowed to a kind the component can draw.
  *
- * Two things fall through to GENERAL, and it is the same fallback for a
- * reason: GENERAL is the `platform_announcements.type` column's own default,
- * not a choice made here.
- *
- *  - A notice with no type at all, which is every notice today — the
- *    tenant-facing presenter sends severity and not type.
- *  - INCIDENT, which is a real backend type with no tone in the component.
- *    Collapsing it loses the distinction; it needs a treatment before an
- *    incident notice can be told apart from a general one.
+ * One thing falls through to GENERAL, and GENERAL is the
+ * `platform_announcements.type` column's own default rather than a choice
+ * made here: a notice with no type at all, which is every notice today — the
+ * tenant-facing presenter sends severity and not type.
+ * INCIDENT is no longer one of them: Design gave it --neg on --neg-bg, so an
+ * incident notice can be told apart from a general one rather than collapsing
+ * into it.
  */
 function drawnKind(type: string | undefined): Announcement["kind"] {
   return DRAWN_KINDS.find((k) => k === type) ?? "GENERAL"
@@ -120,10 +119,21 @@ export type Provenance = {
   readPercent?: number | null
 }
 
-/** "Sent by R. Osei · 100L, 200L · read by 64%", minus whatever is unknown. */
-export function ourMeta({ sentBy, audience, readPercent }: Provenance): string {
+/**
+ * "Sent by R. Osei · 100L, 200L · read by 64%", minus whatever is unknown.
+ *
+ * Design's rule: parts drop with their separators, and the date is always
+ * there. So a row whose sender, audience and read count are all unrecorded —
+ * which is every row the server sends today — still says when it went out
+ * rather than rendering an empty line.
+ */
+export function ourMeta(
+  { sentBy, audience, readPercent }: Provenance,
+  when?: string
+): string {
   const segments: string[] = []
 
+  if (when !== undefined && when !== "") segments.push(when)
   if (sentBy !== undefined && sentBy !== "") segments.push(`Sent by ${sentBy}`)
   if (audience !== undefined && audience.length > 0) {
     segments.push(audience.join(", "))
@@ -156,7 +166,7 @@ export function toOurAnnouncement(
     when: announcementWhen(a.publishedAt),
     // `content` on this shape, `body` on a platform notice.
     body: a.content,
-    meta: ourMeta(provenance),
+    meta: ourMeta(provenance, announcementWhen(a.publishedAt)),
   }
 }
 

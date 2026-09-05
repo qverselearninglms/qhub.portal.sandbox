@@ -432,7 +432,7 @@ export const MEDIA: MediaItem[] = [
 ]
 
 export type Announcement = {
-  kind: "MAINTENANCE" | "FEATURE" | "GENERAL"
+  kind: "MAINTENANCE" | "FEATURE" | "INCIDENT" | "GENERAL"
   title: string
   when: string
   body: string

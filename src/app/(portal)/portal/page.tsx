@@ -105,6 +105,18 @@ const BELL = [
   { text: "Ticket TKT-5102 — Qverse support replied", when: "Yesterday 16:05" },
 ]
 
+/**
+ * Upload is withheld, not disabled (Q39).
+ *
+ * The canvas draws a file pick and a progress bar that runs to completion,
+ * and there is no upload endpoint behind either — a bar that reaches 100%
+ * with nothing uploaded is the same false completion as a button that says it
+ * wrote a mark. Design chose withheld over disabled: the control does not
+ * occupy the slot until the transport exists. Flip this and pass onUpload
+ * again when it does.
+ */
+const UPLOAD_AVAILABLE = false
+
 export default function PortalPage() {
   // Null until a session exists. The role comes from that session's roles —
   // never from the address typed at sign-in.
@@ -462,13 +474,6 @@ export default function PortalPage() {
                     onClick: () => setView("lect"),
                   },
                   {
-                    label: "Upload media",
-                    onClick: () => {
-                      setView("media")
-                      setUploading(true)
-                    },
-                  },
-                  {
                     label: "Raise a support ticket",
                     onClick: () => {
                       setView("support")
@@ -477,13 +482,6 @@ export default function PortalPage() {
                   },
                 ]
               : [
-                  {
-                    label: "Upload media to my course",
-                    onClick: () => {
-                      setView("media")
-                      setUploading(true)
-                    },
-                  },
                   {
                     label: "Announce to my students",
                     onClick: () => setView("announce"),
@@ -799,7 +797,7 @@ export default function PortalPage() {
               ? "Everything delivered to your students — by the platform on your behalf, or uploaded here"
               : "Media for CSC 201 and CSC 305 — uploads are credited to you"
           }
-          onUpload={() => setUploading(true)}
+          onUpload={UPLOAD_AVAILABLE ? () => setUploading(true) : undefined}
         />
       )}
 

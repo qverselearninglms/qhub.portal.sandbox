@@ -28,7 +28,11 @@ export function MediaLibrary({
   items: MediaItem[]
   title: string
   sub: string
-  onUpload: () => void
+  /**
+   * Absent while there is no upload endpoint. Design chose withheld over
+   * disabled — a control that cannot work should not occupy the slot.
+   */
+  onUpload?: () => void
 }) {
   const [type, setType] = useState<(typeof TYPES)[number]>("All")
 
@@ -95,24 +99,26 @@ export function MediaLibrary({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={onUpload}
-            style={{
-              background: "var(--accent)",
-              color: "#fff",
-              fontSize: 12.5,
-              fontWeight: 500,
-              padding: "9px 16px",
-              borderRadius: 10,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              border: "none",
-              fontFamily: "inherit",
-            }}
-          >
-            Upload media
-          </button>
+          {onUpload !== undefined && (
+            <button
+              type="button"
+              onClick={onUpload}
+              style={{
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "9px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Upload media
+            </button>
+          )}
         </div>
       </div>
 
