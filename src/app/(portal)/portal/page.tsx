@@ -631,7 +631,7 @@ export default function PortalPage() {
           onPublish={(title, course, scored) =>
             setBell((n) => [
               {
-                text: `Discussion scores published — “${title}” · ${scored} students · written to the ${course} gradebook`,
+                text: `Scores recorded — “${title}” · ${scored} students · each sees their own score on the discussion`,
                 when: "Just now",
               },
               ...n,

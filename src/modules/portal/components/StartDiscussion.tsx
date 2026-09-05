@@ -179,7 +179,7 @@ export function StartDiscussion({
 
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginBottom: 16 }}>
         {isGraded
-          ? `Counts ${pts} pts toward the discussion component of the grade — posts are auto-collected at the deadline`
+          ? `Scored out of ${pts} pts — recorded against the discussion itself; posts are collected at the deadline`
           : "Participation is tracked but nothing lands in the gradebook"}
       </div>
 

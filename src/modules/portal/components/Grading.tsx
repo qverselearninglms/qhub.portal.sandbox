@@ -12,7 +12,7 @@ import {
 } from "@/modules/portal/seed"
 
 /**
- * Grading, lifted from the bundle 35 canvas.
+ * Grading, lifted from the bundle 35 canvas and its bundle 36 follow-on.
  *
  * Seven columns. Attendance, discussions and quizzes came out when Design
  * ruled on them: the schema keeps one combined CA figure, so the three-way
@@ -21,8 +21,9 @@ import {
  * Two sentences carry the screen. Marks are continuous assessment plus exam,
  * bounded by the programme's scheme — the weights are caps, not multipliers,
  * so CA and exam show their denominators and the total is their plain sum.
- * And the release is the registry's, once a semester: the lecturer enters and
- * submits, the head of department approves.
+ * And the release is the registry's, once a semester. The lecturer's own half
+ * — entering a mark and submitting it — has no control on this screen yet, so
+ * the footer says so rather than claiming it.
  *
  * The manual-grading queue this card used to carry was withdrawn in bundle 35
  * — there is no assessment subsystem behind it, and Design chose no
@@ -69,13 +70,18 @@ export function Grading({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Q28: the strip wraps rather than sharing a row with the chips. It
+          was drawn for three chips, and chips now come from the rows present —
+          a lecturer on eight offerings gets nine and used to overrun. */}
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             background: "var(--panel)",
             borderRadius: 10,
             padding: 3,
+            gap: 2,
           }}
         >
           {["All", ...courses].map((c) => {
@@ -104,33 +110,6 @@ export function Grading({
             )
           })}
         </div>
-
-        {/* The scheme's caps and its band rule. The caps are this
-            institution's own numbers rather than a constant, because a cap is
-            what each component is entered out of. */}
-        <div
-          style={{
-            marginLeft: "auto",
-            display: "flex",
-            gap: 16,
-            alignItems: "center",
-          }}
-        >
-          {caps.map((w) => (
-            <div key={w.k} style={{ fontSize: 12, color: "var(--txt3)" }}>
-              {w.k}{" "}
-              <span style={{ fontWeight: 600, color: "var(--txt)" }}>
-                {w.v}
-              </span>
-            </div>
-          ))}
-          <div
-            className="portal-mono"
-            style={{ fontSize: 10.5, color: "var(--txt4)" }}
-          >
-            {GRADE_SCALE}
-          </div>
-        </div>
       </div>
 
       <div
@@ -141,8 +120,44 @@ export function Grading({
           padding: "20px 22px",
         }}
       >
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 2 }}>
-          Gradebook
+        {/* Q28: the caps and band rule live in the card header now. The caps
+            are this institution's own numbers rather than a constant, because
+            a cap is what each component is entered out of. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 2 }}>
+            Gradebook
+          </div>
+          <div
+            style={{
+              marginLeft: "auto",
+              display: "flex",
+              gap: 16,
+              alignItems: "baseline",
+              flexWrap: "wrap",
+            }}
+          >
+            {caps.map((w) => (
+              <div key={w.k} style={{ fontSize: 12, color: "var(--txt3)" }}>
+                {w.k}{" "}
+                <span style={{ fontWeight: 600, color: "var(--txt)" }}>
+                  {w.v}
+                </span>
+              </div>
+            ))}
+            <div
+              className="portal-mono"
+              style={{ fontSize: 10.5, color: "var(--txt4)" }}
+            >
+              {GRADE_SCALE}
+            </div>
+          </div>
         </div>
         <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 14 }}>
           Continuous assessment plus exam, bounded by the programme&apos;s
@@ -299,8 +314,12 @@ export function Grading({
           </div>
         ))}
 
+        {/* Design's interim wording for Q44: the canvas footer says "You enter
+            and submit marks", and no cell on this screen enters one yet. Until
+            the editable CA/EXAM cells and the per-course submit action ship,
+            this sentence must not describe a capability the surface lacks. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
-          You enter and submit marks; the head of department approves; the
+          Marks enter through the registry; the head of department approves; the
           registry releases the semester&apos;s results — every step is logged,
           none is automatic.
         </div>

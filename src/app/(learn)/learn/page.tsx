@@ -453,7 +453,7 @@ const GRADE_STATS: GradeStat[] = [
   {
     label: "Attendance overall",
     value: "84%",
-    delta: "counts 10%",
+    delta: "live classes this term",
     tone: "txt",
   },
   {

@@ -372,7 +372,7 @@ export function Discussions({
                   >
                     <div style={{ fontSize: 12, color: "var(--txt3)" }}>
                       {done
-                        ? "Published — scores are in the gradebook's discussion component"
+                        ? "Recorded — scores are saved against this discussion and visible to each student"
                         : `${scored} of ${posts.length} posters scored · out of ${d.pts} pts · unscored posters get 0 unless you score them`}
                     </div>
                     <button
@@ -401,7 +401,7 @@ export function Discussions({
                         whiteSpace: "nowrap",
                       }}
                     >
-                      Publish scores to gradebook
+                      Record scores
                     </button>
                   </div>
                 ) : (
