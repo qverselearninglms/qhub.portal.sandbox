@@ -156,9 +156,21 @@ export function MediaLibrary({
         </div>
       </div>
 
-      {/* No empty state is designed for the student media library — the
-          Institution Portal's has one, this does not — so none is invented
-          here. Requested from Design. */}
+      {/* A student's shelf fills as their lecturers publish, so an empty one
+          is an ordinary early-term state rather than a fault. */}
+      {shown.length === 0 && (
+        <div
+          style={{
+            padding: "30px 4px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          Nothing in the library yet — materials appear as your lecturers
+          publish them.
+        </div>
+      )}
 
       {!grid &&
         shown.map((m, i) => {

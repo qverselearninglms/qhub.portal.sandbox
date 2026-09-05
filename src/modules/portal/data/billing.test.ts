@@ -142,4 +142,16 @@ describe("toInvoice", () => {
     expect(row.ref).toBe("INV-2027-001")
     expect(row.desc).toBe("—")
   })
+  it("shows a cancelled invoice as VOID, owed by nobody", () => {
+    // It used to be withheld entirely, so an institution could not tell an
+    // invoice had been withdrawn at all.
+    const row = toInvoice(invoice({ status: "VOID" }))
+
+    expect(row.status).toBe("VOID")
+  })
+
+  it("gives a cancelled invoice no due date", () => {
+    // Nothing is owed on it, so a date there would read as a deadline.
+    expect(toInvoice(invoice({ status: "VOID" })).due).toBe("—")
+  })
 })

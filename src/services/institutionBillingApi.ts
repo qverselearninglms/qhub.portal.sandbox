@@ -20,7 +20,8 @@ export type WireInstitutionInvoice = {
    * a voided row would take the unpaid treatment and claim a debt that was
    * withdrawn.
    */
-  status: "ISSUED" | "PAID"
+  /** VOID is a cancelled invoice: shown, but owed by nobody. */
+  status: "ISSUED" | "PAID" | "VOID"
   /** Derived, not stored — an issued invoice past its due date. */
   isOverdue: boolean
   issuedOn: string | null

@@ -383,6 +383,21 @@ export function PortalShell({
                     padding: 8,
                   }}
                 >
+                  {/* An empty bell is the ordinary state, not a fault — and a
+                      dropdown that opens onto nothing reads as broken. */}
+                  {notices.length === 0 && (
+                    <div
+                      style={{
+                        padding: "22px 12px",
+                        fontSize: 12.5,
+                        color: "var(--txt4)",
+                        textAlign: "center",
+                      }}
+                    >
+                      You&apos;re all caught up.
+                    </div>
+                  )}
+
                   {notices.slice(0, 6).map((b, i) => (
                     <div
                       key={i}

@@ -127,6 +127,9 @@ export function Billing({
 
         {invoices.map((b) => {
           const paid = b.status === "PAID"
+          // A cancelled invoice: shown so an institution can tell it was
+          // withdrawn, but owed by nobody and settled by nobody.
+          const cancelled = b.status === "VOID"
 
           return (
             <div
@@ -159,7 +162,14 @@ export function Billing({
               </div>
               <div
                 className="portal-mono"
-                style={{ fontSize: 12.5, fontWeight: 500 }}
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  // Struck through: the figure is what the invoice said, not
+                  // what anybody owes.
+                  textDecoration: cancelled ? "line-through" : "none",
+                  color: cancelled ? "var(--txt4)" : "var(--txt)",
+                }}
               >
                 {b.amount}
               </div>
@@ -184,8 +194,16 @@ export function Billing({
                     letterSpacing: ".07em",
                     padding: "3px 9px",
                     borderRadius: 999,
-                    color: paid ? "var(--accent)" : "var(--warn)",
-                    background: paid ? "var(--accent-soft)" : "var(--warn-bg)",
+                    color: cancelled
+                      ? "var(--txt4)"
+                      : paid
+                        ? "var(--accent)"
+                        : "var(--warn)",
+                    background: cancelled
+                      ? "var(--panel)"
+                      : paid
+                        ? "var(--accent-soft)"
+                        : "var(--warn-bg)",
                   }}
                 >
                   {b.status}

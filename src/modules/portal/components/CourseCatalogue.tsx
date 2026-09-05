@@ -368,8 +368,6 @@ export function CourseCatalogue({
         )
       })}
 
-      {/* No empty or loading state is designed for this table, and none is
-          invented. Both are requested from Design. */}
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
         {footer}
       </div>

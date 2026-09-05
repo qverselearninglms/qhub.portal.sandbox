@@ -36,7 +36,7 @@ export type BillingInvoice = {
   amount: string
   issued: string
   due: string
-  status: "UNPAID" | "PAID"
+  status: "UNPAID" | "PAID" | "VOID"
 }
 
 function symbolFor(currency: string | null): string {
@@ -143,8 +143,11 @@ export function toInvoice(
     desc: i.description ?? "—",
     amount: formatFull(i.totalMinor, i.currency),
     issued: formatDate(i.issuedOn, now),
-    due: dueLabel(i, now),
+    // A cancelled invoice has no due date to state — nothing is owed on it,
+    // so a date would read as a deadline.
+    due: i.status === "VOID" ? "—" : dueLabel(i, now),
     // The canvas draws UNPAID; the backend calls it ISSUED.
-    status: i.status === "ISSUED" ? "UNPAID" : "PAID",
+    status:
+      i.status === "VOID" ? "VOID" : i.status === "ISSUED" ? "UNPAID" : "PAID",
   }
 }

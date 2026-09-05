@@ -26,6 +26,7 @@ export function Announcements({
   composeSub,
   audiences,
   onSend,
+  composerAvailable = false,
 }: {
   items: Announcement[]
   sub: string
@@ -33,6 +34,13 @@ export function Announcements({
   /** Levels for an admin, course codes for a lecturer. */
   audiences: string[]
   onSend: (a: { title: string; body: string; audience: string[] }) => void
+  /**
+   * Absent while there is no audience column and no send endpoint. Design
+   * chose withheld over disabled, the same rule as upload — the picker stays
+   * drawn on the canvas as the target, and does not occupy the slot here
+   * until it can do what it says.
+   */
+  composerAvailable?: boolean
 }) {
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
@@ -138,110 +146,114 @@ export function Announcements({
         })}
       </div>
 
-      <div
-        style={{
-          background: "var(--card)",
-          borderRadius: 20,
-          boxShadow: "var(--shadow-card)",
-          padding: "20px 22px",
-        }}
-      >
-        <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 2 }}>
-          New announcement
-        </div>
-        <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 14 }}>
-          {composeSub}
-        </div>
-
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Title"
-          style={{ ...FIELD, marginBottom: 10 }}
-        />
-        <textarea
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Message — students see this exactly as written"
-          rows={4}
-          style={{ ...FIELD, resize: "vertical", marginBottom: 12 }}
-        />
-
-        <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
-          Audience
-        </div>
+      {composerAvailable && (
         <div
           style={{
-            display: "flex",
-            gap: 6,
-            flexWrap: "wrap",
-            marginBottom: 10,
+            background: "var(--card)",
+            borderRadius: 20,
+            boxShadow: "var(--shadow-card)",
+            padding: "20px 22px",
           }}
         >
-          {audiences.map((a) => {
-            const active = picked[a] === true
+          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 2 }}>
+            New announcement
+          </div>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 14 }}>
+            {composeSub}
+          </div>
 
-            return (
-              <button
-                key={a}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setPicked((v) => ({ ...v, [a]: v[a] !== true }))}
-                style={{
-                  fontSize: 12,
-                  fontWeight: 500,
-                  padding: "7px 12px",
-                  borderRadius: 9,
-                  cursor: "pointer",
-                  color: active ? "var(--accent)" : "var(--txt2)",
-                  background: active ? "var(--accent-soft)" : "transparent",
-                  border: `1px solid ${
-                    active ? "var(--accent-brd)" : "var(--line-strong)"
-                  }`,
-                  fontFamily: "inherit",
-                }}
-              >
-                {a}
-              </button>
-            )
-          })}
-        </div>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title"
+            style={{ ...FIELD, marginBottom: 10 }}
+          />
+          <textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Message — students see this exactly as written"
+            rows={4}
+            style={{ ...FIELD, resize: "vertical", marginBottom: 12 }}
+          />
 
-        {/* The audience line reads back what was chosen, so the send is made
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
+            Audience
+          </div>
+          <div
+            style={{
+              display: "flex",
+              gap: 6,
+              flexWrap: "wrap",
+              marginBottom: 10,
+            }}
+          >
+            {audiences.map((a) => {
+              const active = picked[a] === true
+
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setPicked((v) => ({ ...v, [a]: v[a] !== true }))
+                  }
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 500,
+                    padding: "7px 12px",
+                    borderRadius: 9,
+                    cursor: "pointer",
+                    color: active ? "var(--accent)" : "var(--txt2)",
+                    background: active ? "var(--accent-soft)" : "transparent",
+                    border: `1px solid ${
+                      active ? "var(--accent-brd)" : "var(--line-strong)"
+                    }`,
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {a}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* The audience line reads back what was chosen, so the send is made
             against a sentence rather than against a row of chips. */}
-        <div
-          style={{
-            fontSize: 11.5,
-            color: "var(--txt4)",
-            marginBottom: 14,
-          }}
-        >
-          {on.length === 0
-            ? "Pick at least one — nothing goes institution-wide by accident"
-            : `Goes to ${on.join(", ")} · delivery is logged`}
-        </div>
+          <div
+            style={{
+              fontSize: 11.5,
+              color: "var(--txt4)",
+              marginBottom: 14,
+            }}
+          >
+            {on.length === 0
+              ? "Pick at least one — nothing goes institution-wide by accident"
+              : `Goes to ${on.join(", ")} · delivery is logged`}
+          </div>
 
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={send}
-          style={{
-            width: "100%",
-            background: ready ? "var(--accent)" : "var(--line-strong)",
-            color: ready ? "#fff" : "var(--txt4)",
-            textAlign: "center",
-            fontSize: 13,
-            fontWeight: 500,
-            padding: "11px 0",
-            borderRadius: 10,
-            cursor: ready ? "pointer" : "default",
-            border: "none",
-            fontFamily: "inherit",
-          }}
-        >
-          Send now
-        </button>
-      </div>
+          <button
+            type="button"
+            disabled={!ready}
+            onClick={send}
+            style={{
+              width: "100%",
+              background: ready ? "var(--accent)" : "var(--line-strong)",
+              color: ready ? "#fff" : "var(--txt4)",
+              textAlign: "center",
+              fontSize: 13,
+              fontWeight: 500,
+              padding: "11px 0",
+              borderRadius: 10,
+              cursor: ready ? "pointer" : "default",
+              border: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            Send now
+          </button>
+        </div>
+      )}
     </div>
   )
 }

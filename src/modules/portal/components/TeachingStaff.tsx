@@ -281,8 +281,6 @@ export function TeachingStaff({
         )
       })}
 
-      {/* The canvas designs no empty or loading state for this table, and
-          neither is invented here. Both are requested from Design. */}
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
         Removing a lecturer keeps their courses and media — ownership transfers
         to the department, nothing students rely on disappears.
