@@ -66,6 +66,20 @@ export const liveApi = {
       }>(`/live/sessions/${id}/join`, undefined, AUTH)
       .then((r) => r.data),
 
+  /**
+   * The room would not open for this student.
+   *
+   * The student has already been told their lecturer knows; this is what
+   * makes that true. Deliberately fire-and-forget — it is called from a
+   * failure path, and a failure to report a failure is not something the
+   * student can act on. The server throttles and de-duplicates, so a class
+   * that cannot open reaches the lecturer once rather than once per student.
+   */
+  reportUnreachable: (id: string) =>
+    apiClient
+      .post(`/live/sessions/${id}/unreachable`, undefined, AUTH)
+      .catch(() => undefined),
+
   /** The host's end control. Takes the register on the way. */
   end: (id: string) =>
     apiClient.post<{ data: { id: string; status: string } }>(

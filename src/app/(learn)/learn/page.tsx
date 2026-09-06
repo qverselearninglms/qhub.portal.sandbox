@@ -26,6 +26,9 @@ import {
   type HomeStat,
 } from "@/modules/learn/components/HomeBanner"
 import { Assessments } from "@/modules/learn/components/Assessments"
+import { ThisWeek } from "@/modules/learn/components/ThisWeek"
+import { isShown, toAssessment } from "@/modules/learn/data/assessments"
+import { toWeekRow } from "@/modules/learn/data/week"
 import { Announcements } from "@/modules/learn/components/Announcements"
 import {
   CourseHeader,
@@ -468,6 +471,13 @@ export default function LearnPage() {
     enabled: signedIn,
   })
 
+  // Q106: the "This week" card's source. The endpoint existed and nothing
+  // called it — which is why the calendar's empty copy had nowhere to live.
+  const eventsQuery = useQuery({
+    ...studentScheduleQueryOptions.events(),
+    enabled: signedIn,
+  })
+
   // What this student is actually registered for. The rail used to be a
   // hardcoded list of four course codes, which meant every student at every
   // institution was shown the same four.
@@ -738,7 +748,14 @@ export default function LearnPage() {
       // announcements. They were one number until the fan-out started saying
       // what it was about — the two agreed only because announcements were
       // the only producer, and the first other one would have broken it
-      // silently. Assessments and messages have no source at all.
+      // silently. Messages have no source at all.
+      //
+      // Assessments now has a LIST source and still no completion source: the
+      // canvas turns this badge on for a quiz that is not done, and nothing
+      // records that a student did one. Counting every quiz would badge the
+      // work rather than the outstanding work, which is a different number
+      // wearing the same red.
+      //
       // Q102: the bell counts notifications, this counts announcements.
       // Hidden at zero, literal to nine, "9+" past it.
       badges={{
@@ -766,6 +783,15 @@ export default function LearnPage() {
               week: weekLabel(student.profile?.academicWeek),
             })}
             stats={stats(student.profile)}
+          />
+
+          <ThisWeek
+            rows={(eventsQuery.data ?? [])
+              .filter((e) => e.isVisible)
+              .map((e) => toWeekRow(e))}
+            loading={eventsQuery.isLoading}
+            failed={eventsQuery.isError}
+            onRetry={() => void eventsQuery.refetch()}
           />
         </div>
       )}
@@ -888,12 +914,9 @@ export default function LearnPage() {
               ...all,
             ])
           }
-          onLeft={(minutes) =>
+          onLeft={(receipt) =>
             setLocalNotices((all) => [
-              {
-                text: `Left the class — ${minutes} minutes in the room recorded · attendance counted`,
-                when: "Just now",
-              },
+              { text: receipt, when: "Just now" },
               ...all,
             ])
           }
@@ -942,15 +965,14 @@ export default function LearnPage() {
 
       {overlay === null && view === "assess" && (
         <Assessments
-          // Nothing is mapped from the wire into a row yet. An assessment
-          // arrives with a name, a due date and a max grade, and the row this
-          // screen draws also wants a kind, attempts used and a mark — none of
-          // which the wire carries, and `assessmentType` is free text that is
-          // always "assignment", never QUIZ or EXAM. Rendering a row would
-          // mean inventing four of its six fields, so until Design says what
-          // an unknown-kind row shows, the list is the empty state it would
-          // be anyway: no institution has Moodle configured.
-          rows={[]}
+          // Q104 unblocked this. The row wanted a kind, a mark and an attempt
+          // count that the wire does not carry, and the ruling answered all
+          // three by removal: no EXAM pill, an em dash for the mark, no
+          // attempts line at all. The kind became answerable at the same time
+          // — the sync had hardcoded every row as an assignment and now pulls
+          // Moodle's quiz module too, so "is this a quiz" is a real question
+          // with a real answer instead of a constant.
+          rows={(assessmentsQuery.data ?? []).filter(isShown).map(toAssessment)}
           onStart={() => setQuizOpen(true)}
           loading={assessmentsQuery.isLoading}
           failed={assessmentsQuery.isError}

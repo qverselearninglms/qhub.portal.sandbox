@@ -5,7 +5,14 @@
  *
  * Attempts are stated per row — "1 of 2 attempts used · best kept" — because
  * how many tries remain, and which one counts, is the question somebody asks
- * before starting, not after.
+ * before starting, not after. Q104: when nothing counts attempts, the line is
+ * absent rather than zeroed. "0 of 0 attempts used" is a claim; a missing line
+ * is the truth.
+ *
+ * The EXAM pill came off in Q104. It was drawn for a kind nothing produces —
+ * Moodle has an assignment module and a quiz module and no exam module — so
+ * the tone existed to describe rows that could not arrive. It comes back when
+ * a source does.
  */
 
 import {
@@ -15,12 +22,15 @@ import {
 } from "@/modules/learn/components/TableStates"
 
 export type Assessment = {
-  kind: "QUIZ" | "EXAM"
+  kind: "QUIZ"
   title: string
   meta: string
-  /** "1 of 2 attempts used · best kept" */
-  attempts: string
-  /** "13/20 · 65%", or an em-dash when nothing is marked yet. */
+  /**
+   * "1 of 2 attempts used · best kept". Absent when nothing counts attempts —
+   * the column disappears with it rather than rendering a zero.
+   */
+  attempts?: string
+  /** "13/20 · 65%", or an em dash when nothing is marked yet. */
   mark: string
   marked: boolean
   /** Present only when the attempt can actually be started now. */
@@ -72,8 +82,6 @@ export function Assessments({
               borderBottom: "1px solid var(--line)",
             }}
           >
-            {/* An exam is marked in the negative tone, not because it is bad but
-              because it is the one you cannot retake. */}
             <span
               className="learn-mono"
               style={{
@@ -82,9 +90,8 @@ export function Assessments({
                 padding: "4px 9px",
                 borderRadius: 999,
                 flex: "0 0 auto",
-                color: a.kind === "EXAM" ? "var(--neg)" : "var(--accent)",
-                background:
-                  a.kind === "EXAM" ? "var(--neg-bg)" : "var(--accent-soft)",
+                color: "var(--accent)",
+                background: "var(--accent-soft)",
               }}
             >
               {a.kind}
@@ -99,12 +106,18 @@ export function Assessments({
               </div>
             </div>
 
-            <div
-              className="learn-mono"
-              style={{ fontSize: 10.5, color: "var(--txt3)", flex: "0 0 auto" }}
-            >
-              {a.attempts}
-            </div>
+            {a.attempts !== undefined && (
+              <div
+                className="learn-mono"
+                style={{
+                  fontSize: 10.5,
+                  color: "var(--txt3)",
+                  flex: "0 0 auto",
+                }}
+              >
+                {a.attempts}
+              </div>
+            )}
 
             <div
               className="learn-mono"

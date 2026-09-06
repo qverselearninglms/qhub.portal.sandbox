@@ -2,7 +2,10 @@
 
 import { useState } from "react"
 
-import { JoinLiveClass } from "@/modules/learn/components/JoinLiveClass"
+import {
+  JoinLiveClass,
+  ROOM_FAILED,
+} from "@/modules/learn/components/JoinLiveClass"
 import { LiveRoom } from "@/modules/learn/components/LiveRoom"
 import { useLiveRoom } from "@/modules/learn/useLiveRoom"
 import { KIND_ICON, KIND_TONE } from "@/modules/learn/types"
@@ -57,14 +60,21 @@ export function LiveClasses({
   onWatchRecording: (title: string) => void
   /** The identity the room shows. Not editable — that is the whole point. */
   matric: string
-  /** Called on leaving with the minutes in the room, for the bell receipt. */
-  onLeft: (minutes: number) => void
-  /** Called when the room refused to open, with the reason the server gave. */
+  /**
+   * Called on leaving, for the bell receipt. Q107 took the minutes off it:
+   * the figure this side holds is the browser's, and a receipt is exactly
+   * where a number gets believed.
+   */
+  onLeft: (receipt: string) => void
+  /** Called when the room refused to open, with the sentence to show. */
   onRoomUnavailable: (reason: string) => void
 }) {
   // The title of the class whose join dialog is open. The room itself is the
   // hook's business — it owns the connection, so it owns the stage.
   const [joining, setJoining] = useState<string | null>(null)
+  // Q103: the dialog stays up and says so, rather than closing on a student
+  // who pressed Continue and watched nothing happen.
+  const [failed, setFailed] = useState(false)
   const room = useLiveRoom()
 
   const joined = classes.find((c) => c.title === joining) ?? null
@@ -92,6 +102,22 @@ export function LiveClasses({
           Runs here in Qverse · the room opens 15 minutes before · you count
           present after 10 minutes in the room
         </div>
+
+        {/* Q105. The header, the two rules and the attendance strip all stay:
+            what is missing is the schedule, not the page. */}
+        {classes.length === 0 && (
+          <div
+            style={{
+              padding: "24px 4px",
+              textAlign: "center",
+              fontSize: 13,
+              color: "var(--txt4)",
+            }}
+          >
+            No classes are scheduled — when a lecturer schedules one, it appears
+            here and the room opens 15 minutes before it starts.
+          </div>
+        )}
 
         {classes.map((l, i) => {
           const [tone, background] = BADGE_TONE[l.badge]
@@ -257,6 +283,7 @@ export function LiveClasses({
       {joining !== null && room.stage === null && (
         <JoinLiveClass
           title={joining}
+          failed={failed}
           onContinue={() => {
             // The row carries the session's id; without one there is no room
             // to enter, and the dialog simply closes rather than opening an
@@ -267,22 +294,31 @@ export function LiveClasses({
               return
             }
 
+            setFailed(false)
+
             void room.enter(joined.sessionId).then(() => {
-              // A room that could not be opened must SAY so. Tapping Continue
-              // and having nothing happen is the worst of the three outcomes,
-              // and it is exactly what a silent failure looks like from a
-              // chair.
+              // Q103. The dialog holds and shows the panel — the student is
+              // told inside the surface they are already looking at, and
+              // Continue becomes the retry the copy asks them to make. The
+              // bell gets the same sentence, so the answer survives closing
+              // the dialog.
               //
-              // The bell rather than a new surface: it is drawn, the student
-              // already reads it, and the room's own failure state is not
-              // designed. Reported to Design rather than invented here.
+              // The server's own reason is deliberately not shown. It is
+              // either an SDK error code or a 503 body, and neither belongs
+              // in front of a student who cannot act on it.
               if (room.errorRef.current !== null) {
-                setJoining(null)
-                onRoomUnavailable(room.errorRef.current)
+                // The bell gets the sentence once. Retrying a room that is
+                // still broken is the copy's own instruction, and it must not
+                // cost a line in the bell each time.
+                if (!failed) onRoomUnavailable(ROOM_FAILED)
+                setFailed(true)
               }
             })
           }}
-          onClose={() => setJoining(null)}
+          onClose={() => {
+            setJoining(null)
+            setFailed(false)
+          }}
         />
       )}
 
@@ -295,11 +331,16 @@ export function LiveClasses({
           presenter={presenter}
           minutes={room.minutes}
           onLeave={() => {
-            void room.leave().then((held) => {
+            void room.leave().then(() => {
               setJoining(null)
-              // The receipt names the minutes, because the whole reason the
-              // class runs here is that the minutes are ours to name.
-              onLeft(held)
+              // Q107: no browser minutes on the receipt. The ledger closes
+              // the interval from the server's own clock and the sweep
+              // decides what it was worth, so the receipt says that is
+              // happening rather than quoting a figure that may not survive
+              // it.
+              onLeft(
+                "Left the class — your attendance is being finalised from the register."
+              )
             })
           }}
         />

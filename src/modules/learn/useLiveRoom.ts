@@ -59,8 +59,6 @@ export function useLiveRoom() {
   }, [stage])
 
   const leave = useCallback(async () => {
-    const held = minutes
-
     try {
       await client.current?.leave()
     } catch {
@@ -74,19 +72,20 @@ export function useLiveRoom() {
     setSessionId(null)
     setStage(null)
     setMinutes(0)
-
-    return held
-  }, [minutes])
+  }, [])
 
   const enter = useCallback(async (id: string) => {
     setError(null)
     errorRef.current = null
     setSessionId(id)
-    setStage("wait")
 
     try {
       const ticket = await liveApi.join(id)
       hostIdentity.current = ticket.hostIdentity
+
+      // Only now. Until the server has admitted us there is no room to be
+      // waiting in, and the waiting copy promises a lecturer who is coming.
+      setStage("wait")
 
       // Browser-only, and only once somebody actually enters a room: the
       // package is megabytes and must not sit in the bundle every student
@@ -150,6 +149,12 @@ export function useLiveRoom() {
       setError(reason)
       setSessionId(null)
       setStage(null)
+
+      // Q103 promises the student that their lecturer has been told. This is
+      // the only thing that makes that sentence true — the failure is
+      // invisible from the lecturer's side, who is sitting in a room that
+      // works, unable to tell a broken room from an empty class.
+      void liveApi.reportUnreachable(id)
     }
   }, [])
 

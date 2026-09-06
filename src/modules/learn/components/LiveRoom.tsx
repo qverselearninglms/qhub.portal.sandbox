@@ -188,8 +188,14 @@ export function LiveRoom({
                   background: "#4C9F70",
                 }}
               />
-              Attendance is being recorded · {minutes} min in the room · counts
-              once you pass 10 minutes
+              {/* Q107: "about", because this figure is the browser's own
+                  clock — it starts when the SDK admitted us, not when the
+                  server opened our interval, and it keeps counting through a
+                  reconnect the ledger will discount. Naming the register in
+                  the same breath is what makes the approximation honest. */}
+              Attendance is being recorded · about {minutes} min in the room ·
+              counts once you pass 10 minutes · the register keeps the official
+              time
             </div>
           </div>
         )}
@@ -214,9 +220,14 @@ export function LiveRoom({
             <div style={{ fontSize: 15, fontWeight: 600 }}>
               The class has ended
             </div>
+            {/* Q107: the ended screen quotes no browser minutes. The number
+                this side holds is an estimate that has just stopped being
+                updatable, and the register's own figure is not back yet — so
+                the honest thing to say is that it is being worked out, not a
+                number that may not survive the sweep. */}
             <div style={BODY}>
-              You were in the room {minutes} minutes — your attendance is
-              recorded. The recording lands in Media once it&apos;s processed.
+              The class has ended — your attendance is being finalised from the
+              register. The recording lands in Media once it&apos;s processed.
             </div>
             <button
               type="button"

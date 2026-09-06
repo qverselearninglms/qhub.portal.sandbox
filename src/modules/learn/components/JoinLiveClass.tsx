@@ -9,12 +9,31 @@
  * ten minutes is counted from inside the room. Neither is recoverable once the
  * class has ended, which is why they are said before rather than after.
  */
+/**
+ * Q103: the one sentence the room is allowed to say about its own failure.
+ *
+ * It is fixed rather than the server's message on purpose. The two things a
+ * student needs are that this is not theirs to fix and that somebody who can
+ * fix it knows — and neither of those is in a stack trace, a 503 body, or an
+ * SDK error code. It is exported because the bell receipt is the same
+ * sentence, and two copies of a sentence drift.
+ */
+export const ROOM_FAILED =
+  "The room couldn't open — this isn't about your connection or your account. " +
+  "Your lecturer has been told; check back in a few minutes."
+
 export function JoinLiveClass({
   title,
+  failed = false,
   onContinue,
   onClose,
 }: {
   title: string
+  /**
+   * The room refused to open. The dialog stays up and says so rather than
+   * closing on a student who pressed Continue and watched nothing happen.
+   */
+  failed?: boolean
   /** Enters the room. It used to hand off to the Zoom client. */
   onContinue: () => void
   onClose: () => void
@@ -88,6 +107,27 @@ export function JoinLiveClass({
           appear under your matric number. Attendance counts after{" "}
           <b>10 minutes in the room</b> and is recorded automatically.
         </div>
+
+        {/* The canvas keeps Continue below this panel rather than removing
+            it, and that is the right shape: "check back in a few minutes" is
+            an instruction to try again, and a dialog whose only exit is the
+            backdrop is a dead end. */}
+        {failed && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 14,
+              padding: "12px 16px",
+              borderRadius: 11,
+              background: "var(--neg-bg)",
+              fontSize: 12.5,
+              color: "var(--neg)",
+              lineHeight: 1.55,
+            }}
+          >
+            {ROOM_FAILED}
+          </div>
+        )}
 
         <button
           type="button"
