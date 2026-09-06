@@ -25,6 +25,7 @@ export function Announcements({
   sub,
   composeSub,
   audiences,
+  offices,
   onSend,
   composerAvailable = false,
 }: {
@@ -33,7 +34,19 @@ export function Announcements({
   composeSub: string
   /** Levels for an admin, course codes for a lecturer. */
   audiences: string[]
-  onSend: (a: { title: string; body: string; audience: string[] }) => void
+  /**
+   * The offices this sender may send on behalf of, from the server — never a
+   * list assembled here. An empty list draws no row: there is nothing to
+   * choose between, and an office nobody holds must not be offerable.
+   */
+  offices: string[]
+  onSend: (a: {
+    title: string
+    body: string
+    audience: string[]
+    /** Null is unattributed, which drops the byline's first segment. */
+    sentAs: string | null
+  }) => void
   /**
    * Absent while there is no audience column and no send endpoint. Design
    * chose withheld over disabled, the same rule as upload — the picker stays
@@ -45,6 +58,12 @@ export function Announcements({
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
   const [picked, setPicked] = useState<Record<string, boolean>>({})
+  // Nothing preselected. Design asked for the sender's primary role, and
+  // there is no such thing to read: user_roles carries no ordering and no
+  // primary flag, so a default here would be whichever row the database
+  // happened to return first — an office picked for someone by an accident of
+  // insertion order, printed under their institution's name.
+  const [sentAs, setSentAs] = useState<string | null>(null)
 
   const on = audiences.filter((a) => picked[a] === true)
   const ready =
@@ -53,10 +72,11 @@ export function Announcements({
   const send = () => {
     if (!ready) return
 
-    onSend({ title: title.trim(), body: body.trim(), audience: on })
+    onSend({ title: title.trim(), body: body.trim(), audience: on, sentAs })
     setTitle("")
     setBody("")
     setPicked({})
+    setSentAs(null)
   }
 
   return (
@@ -193,6 +213,58 @@ export function Announcements({
             rows={4}
             style={{ ...FIELD, resize: "vertical", marginBottom: 12 }}
           />
+
+          {offices.length > 0 && (
+            <>
+              <div
+                style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}
+              >
+                Sent as
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  flexWrap: "wrap",
+                  marginBottom: 10,
+                }}
+              >
+                {offices.map((office) => {
+                  const active = sentAs === office
+
+                  return (
+                    <button
+                      key={office}
+                      type="button"
+                      aria-pressed={active}
+                      // One office at a time, and picking the chosen one again
+                      // clears it — an announcement can go out unattributed,
+                      // and a picker that cannot be emptied would make that
+                      // unreachable once anything was touched.
+                      onClick={() => setSentAs(active ? null : office)}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 500,
+                        padding: "7px 12px",
+                        borderRadius: 9,
+                        cursor: "pointer",
+                        color: active ? "var(--accent)" : "var(--txt2)",
+                        background: active
+                          ? "var(--accent-soft)"
+                          : "transparent",
+                        border: `1px solid ${
+                          active ? "var(--accent-brd)" : "var(--line-strong)"
+                        }`,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {office}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
 
           <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
             Audience

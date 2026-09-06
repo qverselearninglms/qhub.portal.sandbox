@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { excerpt } from "@/modules/learn/excerpt"
+
 /**
  * Announcements reaching this student, lifted from the bundle 25 canvas.
  *
@@ -14,12 +16,21 @@ export type Announcement = {
   kind: "GENERAL" | "MAINTENANCE" | "COURSE"
   title: string
   when: string
-  /** "Registry · University of Lagos · to Year 1, Year 2" */
+  /**
+   * "Registry · University of Lagos · to 100L" — the office it went out
+   * under, the institution, and who it was addressed to. Levels are written
+   * the institution's way; the canvas's "Year 1" is not a token anything
+   * produces.
+   */
   from: string
-  /** The line shown in the list. */
+  /**
+   * The whole announcement, as one field.
+   *
+   * The row shows an excerpt of it and the modal shows all of it — the split
+   * happens here rather than being two columns a sender could get out of
+   * step with each other.
+   */
   body: string
-  /** The rest, shown when opened. */
-  more: string
 }
 
 const TONE: Record<Announcement["kind"], [string, string]> = {
@@ -43,12 +54,21 @@ export function Announcements({ items }: { items: Announcement[] }) {
       >
         {items.map((a, i) => {
           const [tone, background] = TONE[a.kind]
+          const { text, expandable } = excerpt(a.body)
+
+          // A row with nothing further to show is not a control. Same row,
+          // same rule the rest of the product follows: an affordance that
+          // opens onto what the reader is already looking at is worse than
+          // no affordance, so the element stops being a button and stops
+          // claiming a pointer.
+          const Row = expandable ? "button" : "div"
 
           return (
-            <button
+            <Row
               key={i}
-              type="button"
-              onClick={() => setOpen(i)}
+              {...(expandable
+                ? { type: "button" as const, onClick: () => setOpen(i) }
+                : {})}
               style={{
                 display: "flex",
                 alignItems: "flex-start",
@@ -63,7 +83,7 @@ export function Announcements({ items }: { items: Announcement[] }) {
                 background: "transparent",
                 textAlign: "left",
                 fontFamily: "inherit",
-                cursor: "pointer",
+                cursor: expandable ? "pointer" : "default",
               }}
             >
               <span
@@ -101,7 +121,7 @@ export function Announcements({ items }: { items: Announcement[] }) {
                     marginTop: 6,
                   }}
                 >
-                  {a.body}
+                  {text}
                 </div>
               </div>
 
@@ -114,7 +134,7 @@ export function Announcements({ items }: { items: Announcement[] }) {
               >
                 {a.when}
               </div>
-            </button>
+            </Row>
           )
         })}
       </div>
@@ -196,8 +216,6 @@ function Modal({ item, onClose }: { item: Announcement; onClose: () => void }) {
           }}
         >
           {item.body}
-          {"\n\n"}
-          {item.more}
         </div>
 
         <div

@@ -198,6 +198,18 @@ export default function PortalPage() {
     ...announcementsQueryOptions.ours({ limit: 50 }),
     enabled: role !== null && !admin,
   })
+  // Which offices this sender may put on an announcement. Asked of the server
+  // rather than derived from the session's roles, so the office vocabulary
+  // has one home and the composer cannot offer an authority the backend would
+  // refuse on send.
+  const officesQuery = useQuery({
+    ...announcementsQueryOptions.offices(),
+    enabled: role !== null,
+    // Asking is gated on the same permission as sending, and not everyone who
+    // reaches this screen holds it. One refusal is the answer; retrying it
+    // three more times is four 403s per page load for a lecturer.
+    retry: false,
+  })
 
   const announcementFeed = toAnnouncementFeed(
     noticesQuery.data ?? [],
@@ -281,13 +293,19 @@ export default function PortalPage() {
   })
 
   const sendAnnouncement = useMutation({
-    mutationFn: (a: { title: string; body: string; audience: string[] }) =>
+    mutationFn: (a: {
+      title: string
+      body: string
+      audience: string[]
+      sentAs: string | null
+    }) =>
       announcementsApi
         .create({
           title: a.title,
           content: a.body,
           category: "general",
           audience: a.audience,
+          sentAs: a.sentAs,
           isPublished: true,
         })
         .then((created) => ({ created, audience: a.audience })),
@@ -962,9 +980,12 @@ export default function PortalPage() {
               : `Only your own students — ${courseList(myCodes)} cohorts`
           }
           audiences={admin ? LEVELS : myCodes}
+          // From the server, per sender. An empty list draws no chip row —
+          // which is the honest state for anyone whose roles carry no office.
+          offices={officesQuery.data ?? []}
           composerAvailable
-          onSend={({ title, body, audience }) =>
-            sendAnnouncement.mutate({ title, body, audience })
+          onSend={({ title, body, audience, sentAs }) =>
+            sendAnnouncement.mutate({ title, body, audience, sentAs })
           }
         />
       )}

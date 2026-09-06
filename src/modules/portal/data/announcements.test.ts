@@ -41,6 +41,7 @@ const ours = (over: Partial<WireAnnouncement> = {}): WireAnnouncement => ({
   category: "registration",
   priority: "normal",
   audience: null,
+  sentAs: null,
   publishedBy: 3,
   isPublished: true,
   publishedAt: "2026-08-25T11:30:00",

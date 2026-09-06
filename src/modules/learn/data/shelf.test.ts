@@ -89,12 +89,16 @@ describe("toStudentMedia", () => {
 })
 
 describe("toStudentAnnouncement", () => {
-  const ours = (audience: string[] | null): WireAnnouncement => ({
+  const ours = (
+    audience: string[] | null,
+    sentAs: string | null = null
+  ): WireAnnouncement => ({
     id: 1,
     title: "Library closes early",
     content: "Body.",
     category: "general",
     audience,
+    sentAs,
     priority: "normal",
     publishedBy: 1,
     isPublished: true,
@@ -115,6 +119,35 @@ describe("toStudentAnnouncement", () => {
     expect(toStudentAnnouncement(ours(null), "University of Lagos").from).toBe(
       "University of Lagos"
     )
+  })
+
+  it("leads with the office it was sent on behalf of", () => {
+    expect(
+      toStudentAnnouncement(ours(["100L"], "Registry"), "University of Lagos")
+        .from
+    ).toBe("Registry · University of Lagos · to 100L")
+  })
+
+  it("drops the office segment when none was recorded", () => {
+    // And drops the separator with it. The alternative — falling back to
+    // publishedBy — is the disclosure sent_as exists to prevent, so the
+    // absence has to be visible as an absence.
+    expect(
+      toStudentAnnouncement(ours(["100L"], null), "University of Lagos").from
+    ).toBe("University of Lagos · to 100L")
+  })
+
+  it("never carries the author's id into anything a student reads", () => {
+    // A distinctive id and a whole-object presence check, not just a look at
+    // `from`: the point is that publishedBy reaches no field at all, and a
+    // field added later that quietly picked it up would pass a check aimed
+    // only at the byline.
+    const mapped = toStudentAnnouncement(
+      { ...ours(["100L"], "Registry"), publishedBy: 987654 },
+      "University of Lagos"
+    )
+
+    expect(JSON.stringify(mapped)).not.toContain("987654")
   })
 })
 

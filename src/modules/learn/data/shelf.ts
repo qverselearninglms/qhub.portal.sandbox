@@ -59,9 +59,14 @@ export function duration(seconds: number | null): string {
 /**
  * "1h 42m · Dr. F. Adeyemi".
  *
- * The canvas's form is "1h 42m · Dr. F. Adeyemi · Week 6" and nothing records
- * which teaching week a recording belongs to, so the third segment is left off
- * rather than invented. Raised with Design.
+ * Two segments, which is the whole line: Design took the canvas's third
+ * segment — "Week 6" — off the design (Q63). The teaching week was fixture
+ * flavour rather than something the platform records, and a media item already
+ * carries its course.
+ *
+ * The duration is empty on every row today for a different reason:
+ * `duration_seconds` is null until the upload pipeline writes it. That is a
+ * missing value, not a missing segment, so the segment stays.
  */
 export function mediaMeta(m: WireMediaItem): string {
   return [duration(m.durationSeconds), m.tutor ?? ""]
@@ -73,10 +78,14 @@ export function mediaMeta(m: WireMediaItem): string {
  * A lecture on a student's shelf.
  *
  * Only what is watchable: a recording still transcoding or one that failed is
- * the institution's problem to see, not a row a student should open. The
- * canvas's `progress` — "watched to 48:20" — has no source at all; nothing in
- * either database records what a student has opened, let alone where they got
- * to. It is left empty rather than guessed at, and is raised with Design.
+ * the institution's problem to see, not a row a student should open.
+ *
+ * `progress` — the canvas's "watched to 48:20" — is empty and carries no
+ * caption. Design ruled it that way (Q62): nothing in either database records
+ * what a student has opened, and a stand-in like "Not started" would be a
+ * claim about the student rather than about the system. Per-student progress
+ * is wanted — a table and a heartbeat, resume point per student and media item
+ * — but it queues behind the upload pipeline.
  */
 export function toStudentMedia(m: WireMediaItem): MediaItem {
   const [kind, type] = KIND[m.kind]
@@ -110,19 +119,26 @@ export function toStudentNotice(n: WirePlatformNotice): Announcement {
     when: shortDate(n.publishedAt),
     from: "Qverse platform",
     body: n.body,
-    // The canvas opens a row onto more detail and the wire carries one body,
-    // so there is nothing further to show. Raised with Design.
-    more: "",
   }
 }
 
-/** One of the institution's own announcements. */
+/**
+ * One of the institution's own announcements.
+ *
+ * "Registry · University of Lagos · to 100L" — the office, the institution,
+ * and who it was addressed to.
+ *
+ * The office is the announcement's own `sentAs`, never its author. A student
+ * acts on the authority of an office, and putting a named member of staff in
+ * front of every student in the institution is a disclosure nobody asked for;
+ * `publishedBy` stays a bare id on the wire so there is nothing here to
+ * resolve even by accident. A row with no office recorded drops the segment
+ * along with its separator.
+ */
 export function toStudentAnnouncement(
   a: WireAnnouncement,
   institution: string
 ): Announcement {
-  // "Registry · University of Lagos · to 100L". The audience is real now; the
-  // author is not — published_by is a user id and no name is on the wire.
   const to =
     a.audience === null || a.audience.length === 0
       ? ""
@@ -132,8 +148,9 @@ export function toStudentAnnouncement(
     kind: "GENERAL",
     title: a.title,
     when: shortDate(a.publishedAt),
-    from: [institution, to].filter((part) => part !== "").join(" · "),
+    from: [a.sentAs ?? "", institution, to]
+      .filter((part) => part !== "")
+      .join(" · "),
     body: a.content,
-    more: "",
   }
 }

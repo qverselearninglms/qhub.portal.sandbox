@@ -86,6 +86,13 @@ export type WireAnnouncement = {
    */
   audience: string[] | null
   priority: AnnouncementPriority
+  /**
+   * The office it went out under — the public byline. Null is a poster who
+   * declined to attribute, and drops the segment; it never falls back to the
+   * person, which is what `sent_as` exists to prevent.
+   */
+  sentAs: string | null
+  /** A user id, and only ever that. Never resolved into a byline. */
   publishedBy: number
   isPublished: boolean
   publishedAt: string | null
@@ -115,6 +122,11 @@ export type CreateAnnouncement = {
    * field. Omitted means everybody, which is not the same as an empty list.
    */
   audience?: string[]
+  /**
+   * One of the offices the poster holds — the server refuses any other, so
+   * this cannot be typed by the client. Omitted means unattributed.
+   */
+  sentAs?: string | null
   priority?: AnnouncementPriority
   expiresAt?: string | null
   isPublished?: boolean
@@ -152,6 +164,20 @@ export const announcementsApi = {
       ...AUTH,
       params,
     }),
+
+  /**
+   * The offices this poster may send on behalf of.
+   *
+   * Served rather than held in the client so the office vocabulary has one
+   * home, and so the chips can never offer an authority the sender does not
+   * hold. An empty list is a real answer: nothing to attribute to.
+   */
+  offices: () =>
+    apiClient
+      .get<{
+        data: { offices: string[] }
+      }>("/content/announcements/offices", AUTH)
+      .then((r) => r.data?.offices ?? []),
 
   show: (id: number) =>
     apiClient
@@ -207,6 +233,10 @@ export const announcementsQueryOptions = {
   all: (params: AnnouncementListParams = {}) => ({
     queryKey: ["announcements", "all", params] as const,
     queryFn: () => announcementsApi.all(params),
+  }),
+  offices: () => ({
+    queryKey: ["announcements", "offices"] as const,
+    queryFn: () => announcementsApi.offices(),
   }),
   announcement: (id: number) => ({
     queryKey: ["announcements", id] as const,
