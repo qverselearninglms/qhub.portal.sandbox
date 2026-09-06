@@ -459,34 +459,11 @@ export type Announcement = {
   meta: string
 }
 
-/** Qverse's own notices. They reach staff, never students. */
-export const PLATFORM_ANNOUNCEMENTS: Announcement[] = [
-  {
-    kind: "MAINTENANCE",
-    title: "Scheduled maintenance — Sunday 02:00–04:00 WAT",
-    when: "Aug 28",
-    body: "The platform pauses for up to two hours. Nothing is lost; sessions resume where they stopped.",
-    meta: "From Qverse · shown to staff only",
-  },
-  {
-    kind: "FEATURE",
-    title: "Media library now supports audio and PDF",
-    when: "Aug 22",
-    body: "Lecture recordings and course documents can be targeted per level, the same way video already is.",
-    meta: "From Qverse · shown to staff only",
-  },
-]
-
-/** What the institution has sent. */
-export const OUR_ANNOUNCEMENTS: Announcement[] = [
-  {
-    kind: "GENERAL",
-    title: "Second-semester registration closes Friday",
-    when: "Aug 25",
-    body: "Students who have not completed course registration lose portal access until the add/drop window.",
-    meta: "Sent by R. Osei · 100L, 200L · read by 64%",
-  },
-]
+// The two announcement fixtures that used to sit here are gone. Both feeds
+// are live — Qverse's notices and the institution's own — so a hardcoded row
+// beside them could only ever be a second, wrong answer. One of them also
+// carried "Sent by R. Osei", a provenance line naming a person, which Q72
+// settled: the record names the office, and never the person.
 
 export type TicketMessage = { who: string; when: string; text: string }
 

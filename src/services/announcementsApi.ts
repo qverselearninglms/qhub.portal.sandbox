@@ -166,18 +166,22 @@ export const announcementsApi = {
     }),
 
   /**
-   * The offices this poster may send on behalf of.
+   * Whether this user may publish, and which offices they may send under.
    *
-   * Served rather than held in the client so the office vocabulary has one
-   * home, and so the chips can never offer an authority the sender does not
-   * hold. An empty list is a real answer: nothing to attribute to.
+   * One question, because they have one answer: the composer is only drawn
+   * for somebody the send will accept, and the chips only offer an authority
+   * they hold. Both are decided server-side, so neither is a permission rule
+   * the client keeps a second copy of.
+   *
+   * An empty list alongside `canPublish` is a real answer — somebody who may
+   * send but whom the organisation chart cannot place.
    */
   offices: () =>
     apiClient
       .get<{
-        data: { offices: string[] }
+        data: { canPublish: boolean; offices: string[] }
       }>("/content/announcements/offices", AUTH)
-      .then((r) => r.data?.offices ?? []),
+      .then((r) => r.data ?? { canPublish: false, offices: [] }),
 
   show: (id: number) =>
     apiClient

@@ -166,37 +166,33 @@ describe("toOurAnnouncement", () => {
 })
 
 describe("ourMeta", () => {
-  it("writes the canvas's line when everything is known", () => {
+  it("names the office and everything else known about the send", () => {
     expect(
       ourMeta({
-        sentBy: "R. Osei",
+        sentAs: "Registry",
         audience: ["100L", "200L"],
         readPercent: 64,
       })
-    ).toBe("Sent by R. Osei · 100L, 200L · read by 64%")
+    ).toBe("Registry · 100L, 200L · read by 64%")
   })
 
   it("keeps nobody-counted and nobody-read apart", () => {
     // Zero is an answer: it was counted and nobody has opened it. Null is the
     // absence of an answer, and printing "read by 0%" for it would assert a
     // measurement that was never taken.
-    expect(ourMeta({ sentBy: "R. Osei", readPercent: 0 })).toBe(
-      "Sent by R. Osei · read by 0%"
+    expect(ourMeta({ sentAs: "Registry", readPercent: 0 })).toBe(
+      "Registry · read by 0%"
     )
-    expect(ourMeta({ sentBy: "R. Osei", readPercent: null })).toBe(
-      "Sent by R. Osei"
-    )
+    expect(ourMeta({ sentAs: "Registry", readPercent: null })).toBe("Registry")
   })
 
   it("drops an empty audience rather than writing a dangling separator", () => {
-    expect(ourMeta({ sentBy: "R. Osei", audience: [] })).toBe("Sent by R. Osei")
+    expect(ourMeta({ sentAs: "Registry", audience: [] })).toBe("Registry")
   })
 
   it("still carries the date when the wire records none of the rest", () => {
-    // Which is every announcement today: the tenant table has no author name,
-    // no audience column and no read tracking. Design's rule is that parts
-    // drop with their separators but the date is always there, so the line is
-    // never empty on a row that was sent.
+    // Design's rule is that parts drop with their separators but the date is
+    // always there, so the line is never empty on a row that was sent.
     expect(ourMeta({}, "Aug 25")).toBe("Aug 25")
     expect(toOurAnnouncement(ours()).meta).toBe("Aug 25")
   })
@@ -206,9 +202,32 @@ describe("ourMeta", () => {
   })
 
   it("puts the date first, ahead of everything known about the send", () => {
-    expect(ourMeta({ sentBy: "R. Osei", readPercent: 64 }, "Aug 25")).toBe(
-      "Aug 25 · Sent by R. Osei · read by 64%"
+    expect(ourMeta({ sentAs: "Registry", readPercent: 64 }, "Aug 25")).toBe(
+      "Aug 25 · Registry · read by 64%"
     )
+  })
+
+  it("never carries the person who sent it", () => {
+    // Q72: published_by is recorded and audited and rendered nowhere. The
+    // canvas drafted this line as "Sent by R. Osei"; nothing ever populated
+    // it, and what fills the seam is the office.
+    const row = toOurAnnouncement({
+      ...ours({ sentAs: "Registry" }),
+      publishedBy: 987654,
+    })
+
+    expect(row.meta).toBe("Aug 25 · Registry")
+    expect(JSON.stringify(row)).not.toContain("987654")
+  })
+
+  it("takes the office from the row, not from the screen", () => {
+    // A caller may know things about the screen; only the row knows which
+    // office sent it.
+    expect(
+      toOurAnnouncement(ours({ sentAs: "Faculty of Science" }), {
+        sentAs: "Registry",
+      }).meta
+    ).toBe("Aug 25 · Faculty of Science")
   })
 })
 

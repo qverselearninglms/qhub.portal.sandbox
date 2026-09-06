@@ -109,7 +109,15 @@ export function toNotice(n: WirePlatformNotice): Announcement {
  * so a caller that does know a segment can supply it.
  */
 export type Provenance = {
-  sentBy?: string
+  /**
+   * The office it went out under, never the person who sent it.
+   *
+   * Design's rule (Q72): the institution's own record of what it has sent
+   * names the office and the date. The person is recorded — `published_by`
+   * is written on every row and the audit trail keeps it — but it is not
+   * rendered on any surface, internal or otherwise.
+   */
+  sentAs?: string
   /** Levels for an admin, course codes for a lecturer. */
   audience?: string[]
   /**
@@ -120,21 +128,24 @@ export type Provenance = {
 }
 
 /**
- * "Sent by R. Osei · 100L, 200L · read by 64%", minus whatever is unknown.
+ * "Aug 25 · Registry · 100L, 200L · read by 64%", minus whatever is unknown.
  *
  * Design's rule: parts drop with their separators, and the date is always
- * there. So a row whose sender, audience and read count are all unrecorded —
- * which is every row the server sends today — still says when it went out
- * rather than rendering an empty line.
+ * there. So a row whose office, audience and read count are all unrecorded
+ * still says when it went out rather than rendering an empty line.
+ *
+ * The office replaces what the canvas drafted as "Sent by R. Osei". Nothing
+ * ever populated that, and Q72 settled what fills the seam: the office, and
+ * the person never.
  */
 export function ourMeta(
-  { sentBy, audience, readPercent }: Provenance,
+  { sentAs, audience, readPercent }: Provenance,
   when?: string
 ): string {
   const segments: string[] = []
 
   if (when !== undefined && when !== "") segments.push(when)
-  if (sentBy !== undefined && sentBy !== "") segments.push(`Sent by ${sentBy}`)
+  if (sentAs !== undefined && sentAs !== "") segments.push(sentAs)
   if (audience !== undefined && audience.length > 0) {
     segments.push(audience.join(", "))
   }
@@ -159,14 +170,21 @@ export function toOurAnnouncement(
   a: WireAnnouncement,
   provenance: Provenance = {}
 ): Announcement & { id: number } {
+  const when = announcementWhen(a.publishedAt)
+
   return {
     id: a.id,
     kind: "GENERAL",
     title: a.title,
-    when: announcementWhen(a.publishedAt),
+    when,
     // `content` on this shape, `body` on a platform notice.
     body: a.content,
-    meta: ourMeta(provenance, announcementWhen(a.publishedAt)),
+    // The row's own office wins over anything the caller supplies: the caller
+    // knows about the screen, the row knows who sent it.
+    meta: ourMeta(
+      { ...provenance, ...(a.sentAs === null ? {} : { sentAs: a.sentAs }) },
+      when
+    ),
   }
 }
 

@@ -58,12 +58,20 @@ export function Announcements({
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
   const [picked, setPicked] = useState<Record<string, boolean>>({})
-  // Nothing preselected. Design asked for the sender's primary role, and
-  // there is no such thing to read: user_roles carries no ordering and no
-  // primary flag, so a default here would be whichever row the database
-  // happened to return first — an office picked for someone by an accident of
-  // insertion order, printed under their institution's name.
-  const [sentAs, setSentAs] = useState<string | null>(null)
+  // What the sender has chosen for themselves: a string, or null once they
+  // have cleared it. `undefined` means they have not touched the row, which
+  // is what lets the preselect apply when the list arrives without ever
+  // overriding a choice they made first.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined)
+
+  // Design's rule (Q68): preselect only when there is exactly one office.
+  // With two there is nothing to break the tie — the roles pivot carries no
+  // ordering and no primary flag, so a default would be whichever row the
+  // database happened to return first, an office picked for somebody by an
+  // accident of insertion order and then printed under their institution's
+  // name.
+  const only = offices.length === 1 ? offices[0]! : null
+  const sentAs = chosen === undefined ? only : chosen
 
   const on = audiences.filter((a) => picked[a] === true)
   const ready =
@@ -76,7 +84,9 @@ export function Announcements({
     setTitle("")
     setBody("")
     setPicked({})
-    setSentAs(null)
+    // Back to untouched, so a sender with exactly one office gets it chosen
+    // for them again rather than losing it after their first send.
+    setChosen(undefined)
   }
 
   return (
@@ -241,7 +251,7 @@ export function Announcements({
                       // clears it — an announcement can go out unattributed,
                       // and a picker that cannot be emptied would make that
                       // unreachable once anything was touched.
-                      onClick={() => setSentAs(active ? null : office)}
+                      onClick={() => setChosen(active ? null : office)}
                       style={{
                         fontSize: 12,
                         fontWeight: 500,
@@ -319,7 +329,9 @@ export function Announcements({
           >
             {on.length === 0
               ? "Pick at least one — nothing goes institution-wide by accident"
-              : `Goes to ${on.join(", ")} · delivery is logged`}
+              : `Goes to ${on.join(", ")}${
+                  sentAs === null ? "" : ` as ${sentAs}`
+                } · delivery is logged`}
           </div>
 
           <button

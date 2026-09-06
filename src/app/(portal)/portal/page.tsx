@@ -202,13 +202,13 @@ export default function PortalPage() {
   // rather than derived from the session's roles, so the office vocabulary
   // has one home and the composer cannot offer an authority the backend would
   // refuse on send.
+  // Whether this user may publish, and under which offices. Asked of the
+  // server rather than derived from the session's roles, so the office
+  // vocabulary and the permission rule each have one home — and so the
+  // composer is never drawn for somebody whose Send would be refused.
   const officesQuery = useQuery({
     ...announcementsQueryOptions.offices(),
     enabled: role !== null,
-    // Asking is gated on the same permission as sending, and not everyone who
-    // reaches this screen holds it. One refusal is the answer; retrying it
-    // three more times is four 403s per page load for a lecturer.
-    retry: false,
   })
 
   const announcementFeed = toAnnouncementFeed(
@@ -981,9 +981,15 @@ export default function PortalPage() {
           }
           audiences={admin ? LEVELS : myCodes}
           // From the server, per sender. An empty list draws no chip row —
-          // which is the honest state for anyone whose roles carry no office.
-          offices={officesQuery.data ?? []}
-          composerAvailable
+          // the honest state for anyone the organisation chart cannot place.
+          offices={officesQuery.data?.offices ?? []}
+          // Design's rule (Q67): any role the composer is drawn for must be a
+          // role the send accepts. Heads of department, deans, directors and
+          // lecturers all reach this screen and none of them may publish, so
+          // all four were being offered a composer whose Send is refused.
+          // Withheld until the server says otherwise, which is the same
+          // treatment upload takes.
+          composerAvailable={officesQuery.data?.canPublish === true}
           onSend={({ title, body, audience, sentAs }) =>
             sendAnnouncement.mutate({ title, body, audience, sentAs })
           }
