@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
+import { studentScheduleQueryOptions } from "@/services/studentScheduleApi"
 import { notificationsQueryOptions } from "@/services/notificationsApi"
 import { studentGradesQueryOptions } from "@/services/studentGradesApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
@@ -24,10 +25,7 @@ import {
   HomeBanner,
   type HomeStat,
 } from "@/modules/learn/components/HomeBanner"
-import {
-  Assessments,
-  type Assessment,
-} from "@/modules/learn/components/Assessments"
+import { Assessments } from "@/modules/learn/components/Assessments"
 import { Announcements } from "@/modules/learn/components/Announcements"
 import {
   CourseHeader,
@@ -247,66 +245,9 @@ const THREADS: Discussion[] = [
   },
 ]
 
-/**
- * The week 6 row is the only one that changes: before the attempt it offers
- * the CTA, and after it carries AWAITING GRADING. That badge is where a
- * student who dismissed the submission screen reads the grading contract, so
- * the state has to be reachable rather than decorative.
- */
-function assessments(submitted: boolean): Assessment[] {
-  return [
-    submitted
-      ? {
-          kind: "QUIZ",
-          title: "Quiz — Week 6, trees",
-          meta: "12 questions · 24 pts · 30 min timer · closes today 23:59",
-          attempts: "1 of 1 attempts used",
-          mark: "submitted",
-          marked: true,
-          badge: { text: "AWAITING GRADING", tone: "warn" },
-        }
-      : {
-          kind: "QUIZ",
-          title: "Quiz — Week 6, trees",
-          meta: "12 questions · 24 pts · 30 min timer · closes today 23:59",
-          attempts: "0 of 1 attempts used",
-          mark: "—",
-          marked: false,
-          cta: "Start attempt",
-        },
-    ...REST,
-  ]
-}
-
-const REST: Assessment[] = [
-  {
-    kind: "QUIZ",
-    title: "Week 4 quiz — complexity",
-    meta: "10 questions · 20 pts · closed Aug 22",
-    attempts: "1 of 2 attempts used · best kept",
-    mark: "13/20 · 65%",
-    marked: true,
-    badge: { text: "GRADED", tone: "accent" },
-  },
-  {
-    kind: "QUIZ",
-    title: "Module 1 check-in quiz",
-    meta: "10 questions · 20 pts",
-    attempts: "2 of 2 attempts used · best kept",
-    mark: "16/20 · 80%",
-    marked: true,
-    badge: { text: "GRADED", tone: "accent" },
-  },
-  {
-    kind: "EXAM",
-    title: "Mid-semester exam",
-    meta: "40 questions · 100 pts · 2h hard timer · exam week",
-    attempts: "0 of 1 attempts",
-    mark: "—",
-    marked: false,
-    badge: { text: "SCHEDULED", tone: "warn" },
-  },
-]
+// The assessments list reads the server now. The fixture that stood here
+// built two rows out of nothing — a quiz with attempts, a mark and a grading
+// badge, none of which any endpoint carries.
 
 /* The canvas cycles four prompts across twelve questions. */
 const PROMPTS = [
@@ -519,6 +460,14 @@ export default function LearnPage() {
     enabled: signedIn,
   })
 
+  // What is due. Moodle-backed, so it is empty until an institution has a
+  // Moodle instance configured — which is an accurate nothing rather than a
+  // failure, and the screen says so in words.
+  const assessmentsQuery = useQuery({
+    ...studentScheduleQueryOptions.assessments(),
+    enabled: signedIn,
+  })
+
   // What this student is actually registered for. The rail used to be a
   // hardcoded list of four course codes, which meant every student at every
   // institution was shown the same four.
@@ -623,7 +572,10 @@ export default function LearnPage() {
   const [quizDone, setQuizDone] = useState(false)
   // Survives the confirmation being dismissed — the assessments row is the
   // lasting record that the attempt is in.
-  const [quizSubmitted, setQuizSubmitted] = useState(false)
+  // Only the setter is read: the assessments row that used to display this is
+  // gone with its fixture, and the quiz runner still records the submission
+  // for the confirmation screen.
+  const [, setQuizSubmitted] = useState(false)
   const [lesson, setLesson] = useState<string | null>(null)
   const [moduleTitle, setModuleTitle] = useState<string | null>(null)
   // Which tab the course view is showing. Lessons, as the canvas opens on.
@@ -990,8 +942,19 @@ export default function LearnPage() {
 
       {overlay === null && view === "assess" && (
         <Assessments
-          rows={assessments(quizSubmitted)}
+          // Nothing is mapped from the wire into a row yet. An assessment
+          // arrives with a name, a due date and a max grade, and the row this
+          // screen draws also wants a kind, attempts used and a mark — none of
+          // which the wire carries, and `assessmentType` is free text that is
+          // always "assignment", never QUIZ or EXAM. Rendering a row would
+          // mean inventing four of its six fields, so until Design says what
+          // an unknown-kind row shows, the list is the empty state it would
+          // be anyway: no institution has Moodle configured.
+          rows={[]}
           onStart={() => setQuizOpen(true)}
+          loading={assessmentsQuery.isLoading}
+          failed={assessmentsQuery.isError}
+          onRetry={() => void assessmentsQuery.refetch()}
         />
       )}
 
