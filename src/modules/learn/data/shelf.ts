@@ -145,10 +145,14 @@ export function toStudentAnnouncement(
       : `to ${a.audience.join(", ")}`
 
   return {
-    kind: "GENERAL",
+    // A course announcement is a different kind of thing from the registry's,
+    // and the canvas has a tone for it.
+    kind: a.sentAsCourse === null ? "GENERAL" : "COURSE",
     title: a.title,
     when: shortDate(a.publishedAt),
-    from: [a.sentAs ?? "", institution, to]
+    // The office, or a tutor's course code in its place — never both, and
+    // never the person.
+    from: [a.sentAsCourse ?? a.sentAs ?? "", institution, to]
       .filter((part) => part !== "")
       .join(" · "),
     body: a.content,

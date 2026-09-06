@@ -42,6 +42,8 @@ const ours = (over: Partial<WireAnnouncement> = {}): WireAnnouncement => ({
   priority: "normal",
   audience: null,
   sentAs: null,
+  sentAsCourseId: null,
+  sentAsCourse: null,
   publishedBy: 3,
   isPublished: true,
   publishedAt: "2026-08-25T11:30:00",
@@ -173,7 +175,7 @@ describe("ourMeta", () => {
         audience: ["100L", "200L"],
         readPercent: 64,
       })
-    ).toBe("Registry · 100L, 200L · read by 64%")
+    ).toBe("Registry · to 100L, 200L · read by 64%")
   })
 
   it("keeps nobody-counted and nobody-read apart", () => {
@@ -218,6 +220,22 @@ describe("ourMeta", () => {
 
     expect(row.meta).toBe("Aug 25 · Registry")
     expect(JSON.stringify(row)).not.toContain("987654")
+  })
+
+  it("names the audience the wire has always carried", () => {
+    // The slot existed and the line never read it, so the institution's own
+    // record could not say who a notice had gone to.
+    expect(
+      toOurAnnouncement(ours({ sentAs: "Registry", audience: ["100L"] })).meta
+    ).toBe("Aug 25 · Registry · to 100L")
+  })
+
+  it("prefers a tutor's course code to an office", () => {
+    // A course announcement's byline is its course, and the two never appear
+    // together.
+    expect(
+      toOurAnnouncement(ours({ sentAs: null, sentAsCourse: "CSC101" })).meta
+    ).toBe("Aug 25 · CSC101")
   })
 
   it("takes the office from the row, not from the screen", () => {

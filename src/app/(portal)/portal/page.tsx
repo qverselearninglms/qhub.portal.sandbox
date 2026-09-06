@@ -186,35 +186,40 @@ export default function PortalPage() {
     ...announcementsQueryOptions.notices(),
     enabled: role !== null,
   })
-  // An admin reads the whole record including unpublished rows; a lecturer
-  // sees only what has actually gone out. Two queries rather than one with a
-  // switched key, so each keeps its own cache entry and neither serves the
-  // other's rows after a role change.
-  const allAnnouncementsQuery = useQuery({
-    ...announcementsQueryOptions.all({ limit: 50 }),
-    enabled: role !== null && admin,
-  })
-  const publishedAnnouncementsQuery = useQuery({
-    ...announcementsQueryOptions.ours({ limit: 50 }),
-    enabled: role !== null && !admin,
-  })
-  // Which offices this sender may put on an announcement. Asked of the server
-  // rather than derived from the session's roles, so the office vocabulary
-  // has one home and the composer cannot offer an authority the backend would
-  // refuse on send.
-  // Whether this user may publish, and under which offices. Asked of the
-  // server rather than derived from the session's roles, so the office
+  // Whether this user may publish, and under which offices or courses. Asked
+  // of the server rather than derived from the session's roles, so the
   // vocabulary and the permission rule each have one home — and so the
   // composer is never drawn for somebody whose Send would be refused.
   const officesQuery = useQuery({
     ...announcementsQueryOptions.offices(),
     enabled: role !== null,
   })
+  const publisher = officesQuery.data?.canPublish === true
+
+  // Whoever writes the institution's announcements reads the whole record,
+  // drafts included. Everybody else reads what has actually gone out — which
+  // includes heads of department, deans and directors: they reach this shell
+  // as admins and were asking for the record they cannot have, so their
+  // screen showed them only Qverse's notices and none of their own
+  // institution's. Two queries rather than one with a switched key, so each
+  // keeps its own cache entry and neither serves the other's rows after a
+  // role change.
+  const wholeRecord = admin && publisher
+  const allAnnouncementsQuery = useQuery({
+    ...announcementsQueryOptions.all({ limit: 50 }),
+    enabled: role !== null && wholeRecord,
+  })
+  const publishedAnnouncementsQuery = useQuery({
+    ...announcementsQueryOptions.ours({ limit: 50 }),
+    enabled: role !== null && !wholeRecord,
+  })
 
   const announcementFeed = toAnnouncementFeed(
     noticesQuery.data ?? [],
-    (admin ? allAnnouncementsQuery.data : publishedAnnouncementsQuery.data)
-      ?.data ?? []
+    (wholeRecord
+      ? allAnnouncementsQuery.data
+      : publishedAnnouncementsQuery.data
+    )?.data ?? []
   )
 
   // Media the institution can see. Any signed-in member may read it — a
@@ -298,6 +303,7 @@ export default function PortalPage() {
       body: string
       audience: string[]
       sentAs: string | null
+      sentAsCourseId: number | null
     }) =>
       announcementsApi
         .create({
@@ -306,6 +312,7 @@ export default function PortalPage() {
           category: "general",
           audience: a.audience,
           sentAs: a.sentAs,
+          sentAsCourseId: a.sentAsCourseId,
           isPublished: true,
         })
         .then((created) => ({ created, audience: a.audience })),
@@ -983,15 +990,24 @@ export default function PortalPage() {
           // From the server, per sender. An empty list draws no chip row —
           // the honest state for anyone the organisation chart cannot place.
           offices={officesQuery.data?.offices ?? []}
+          // A tutor speaks as one of their courses instead. The server sends
+          // whichever list applies and the other comes back empty.
+          courses={officesQuery.data?.courses ?? []}
           // Design's rule (Q67): any role the composer is drawn for must be a
           // role the send accepts. Heads of department, deans, directors and
           // lecturers all reach this screen and none of them may publish, so
           // all four were being offered a composer whose Send is refused.
           // Withheld until the server says otherwise, which is the same
           // treatment upload takes.
-          composerAvailable={officesQuery.data?.canPublish === true}
-          onSend={({ title, body, audience, sentAs }) =>
-            sendAnnouncement.mutate({ title, body, audience, sentAs })
+          composerAvailable={publisher}
+          onSend={({ title, body, audience, sentAs, sentAsCourseId }) =>
+            sendAnnouncement.mutate({
+              title,
+              body,
+              audience,
+              sentAs,
+              sentAsCourseId,
+            })
           }
         />
       )}

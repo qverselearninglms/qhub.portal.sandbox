@@ -99,6 +99,8 @@ describe("toStudentAnnouncement", () => {
     category: "general",
     audience,
     sentAs,
+    sentAsCourseId: null,
+    sentAsCourse: null,
     priority: "normal",
     publishedBy: 1,
     isPublished: true,
@@ -135,6 +137,22 @@ describe("toStudentAnnouncement", () => {
     expect(
       toStudentAnnouncement(ours(["100L"], null), "University of Lagos").from
     ).toBe("University of Lagos · to 100L")
+  })
+
+  it("bylines a course announcement with its course, not an office", () => {
+    const mapped = toStudentAnnouncement(
+      {
+        ...ours(["CSC101"]),
+        sentAsCourseId: 4,
+        sentAsCourse: "CSC101",
+      },
+      "University of Lagos"
+    )
+
+    expect(mapped.from).toBe("CSC101 · University of Lagos · to CSC101")
+    // And it is a different kind of thing from the registry's, which the
+    // canvas has its own tone for.
+    expect(mapped.kind).toBe("COURSE")
   })
 
   it("never carries the author's id into anything a student reads", () => {

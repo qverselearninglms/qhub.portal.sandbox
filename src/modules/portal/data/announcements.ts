@@ -128,15 +128,20 @@ export type Provenance = {
 }
 
 /**
- * "Aug 25 · Registry · 100L, 200L · read by 64%", minus whatever is unknown.
+ * "Aug 25 · Registry · to 100L, 200L", minus whatever is unknown.
  *
  * Design's rule: parts drop with their separators, and the date is always
- * there. So a row whose office, audience and read count are all unrecorded
- * still says when it went out rather than rendering an empty line.
+ * there. So a row whose office and audience are both unrecorded still says
+ * when it went out rather than rendering an empty line.
  *
  * The office replaces what the canvas drafted as "Sent by R. Osei". Nothing
  * ever populated that, and Q72 settled what fills the seam: the office, and
  * the person never.
+ *
+ * `read by 64%` is not in that sentence any more. There is no read tracking
+ * on this table and none is planned yet, so the seam stays and the promise
+ * comes out of the documentation — a documented segment nothing can produce
+ * reads as a bug in the code rather than an absence in the data.
  */
 export function ourMeta(
   { sentAs, audience, readPercent }: Provenance,
@@ -147,7 +152,7 @@ export function ourMeta(
   if (when !== undefined && when !== "") segments.push(when)
   if (sentAs !== undefined && sentAs !== "") segments.push(sentAs)
   if (audience !== undefined && audience.length > 0) {
-    segments.push(audience.join(", "))
+    segments.push(`to ${audience.join(", ")}`)
   }
   if (readPercent !== undefined && readPercent !== null) {
     segments.push(`read by ${readPercent}%`)
@@ -183,7 +188,16 @@ export function toOurAnnouncement(
     // when the row has none. Letting a caller's office stand in for a missing
     // one would put a byline on the single row that has deliberately gone out
     // without one, which is the case the column exists to keep honest.
-    meta: ourMeta({ ...provenance, sentAs: a.sentAs ?? undefined }, when),
+    meta: ourMeta(
+      {
+        ...provenance,
+        sentAs: a.sentAsCourse ?? a.sentAs ?? undefined,
+        // The wire has carried this since audiences shipped; the line simply
+        // never read it.
+        audience: a.audience ?? undefined,
+      },
+      when
+    ),
   }
 }
 

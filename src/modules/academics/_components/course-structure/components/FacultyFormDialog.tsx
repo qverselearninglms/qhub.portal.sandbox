@@ -104,6 +104,12 @@ export function FacultyFormDialog({
             {errors.name && (
               <p className="text-sm text-destructive">{errors.name.message}</p>
             )}
+            {/* No rule enforces a form of words here, deliberately — the name
+                is the institution's own. But it leaves this screen, so say
+                where it goes. */}
+            <p className="text-xs text-muted-foreground">
+              This name appears on announcements exactly as typed.
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="faculty-code">Code</Label>

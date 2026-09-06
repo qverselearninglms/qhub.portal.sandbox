@@ -202,8 +202,11 @@ function Modal({ item, onClose }: { item: Announcement; onClose: () => void }) {
         <div style={{ fontSize: 17, fontWeight: 600, marginTop: 12 }}>
           {item.title}
         </div>
+        {/* The date leads, the way the institution's own record does. Q82
+            settled that the two surfaces agree and that the pinned date-first
+            rule is the one that wins. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 4 }}>
-          {item.from} · {item.when}
+          {[item.when, item.from].filter((part) => part !== "").join(" · ")}
         </div>
 
         <div

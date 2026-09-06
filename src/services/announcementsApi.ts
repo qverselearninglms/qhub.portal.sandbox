@@ -92,6 +92,12 @@ export type WireAnnouncement = {
    * person, which is what `sent_as` exists to prevent.
    */
   sentAs: string | null
+  /**
+   * A tutor's byline instead of an office: the course, and its code, which is
+   * what the reader sees. The two never appear together.
+   */
+  sentAsCourseId: number | null
+  sentAsCourse: string | null
   /** A user id, and only ever that. Never resolved into a byline. */
   publishedBy: number
   isPublished: boolean
@@ -99,6 +105,14 @@ export type WireAnnouncement = {
   expiresAt: string | null
   createdAt: string | null
 }
+
+/**
+ * A course a tutor may send an announcement as.
+ *
+ * The id is what the wire wants and the code is what the reader is shown, so
+ * both travel — the client has no catalogue to resolve one into the other.
+ */
+export type SendableCourse = { id: number; code: string }
 
 /** Both announcement listings paginate; the notices listing does not. */
 export type WireAnnouncementPage = {
@@ -127,6 +141,8 @@ export type CreateAnnouncement = {
    * this cannot be typed by the client. Omitted means unattributed.
    */
   sentAs?: string | null
+  /** A course the sender teaches. Refused server-side if they do not. */
+  sentAsCourseId?: number | null
   priority?: AnnouncementPriority
   expiresAt?: string | null
   isPublished?: boolean
@@ -179,9 +195,13 @@ export const announcementsApi = {
   offices: () =>
     apiClient
       .get<{
-        data: { canPublish: boolean; offices: string[] }
+        data: {
+          canPublish: boolean
+          offices: string[]
+          courses: SendableCourse[]
+        }
       }>("/content/announcements/offices", AUTH)
-      .then((r) => r.data ?? { canPublish: false, offices: [] }),
+      .then((r) => r.data ?? { canPublish: false, offices: [], courses: [] }),
 
   show: (id: number) =>
     apiClient

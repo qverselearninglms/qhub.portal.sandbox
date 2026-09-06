@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import type { Announcement } from "@/modules/portal/seed"
+import type { SendableCourse } from "@/services/announcementsApi"
 
 /**
  * Announcements, lifted from the bundle 25 canvas.
@@ -26,6 +27,7 @@ export function Announcements({
   composeSub,
   audiences,
   offices,
+  courses,
   onSend,
   composerAvailable = false,
 }: {
@@ -40,12 +42,20 @@ export function Announcements({
    * choose between, and an office nobody holds must not be offerable.
    */
   offices: string[]
+  /**
+   * The courses a tutor may send as, from the same answer. A sender has one
+   * row or the other, never both: the institution speaks as an office and a
+   * tutor speaks as a course.
+   */
+  courses: SendableCourse[]
   onSend: (a: {
     title: string
     body: string
     audience: string[]
     /** Null is unattributed, which drops the byline's first segment. */
     sentAs: string | null
+    /** A tutor's byline instead of an office. */
+    sentAsCourseId: number | null
   }) => void
   /**
    * Whether this sender may publish, answered by the server.
@@ -71,14 +81,19 @@ export function Announcements({
   // database happened to return first, an office picked for somebody by an
   // accident of insertion order and then printed under their institution's
   // name.
-  const only = offices.length === 1 ? offices[0]! : null
-  // Clamped to what is currently offered. An office chosen while two were on
+  // A sender speaks as an office or as a course, so one row is drawn and one
+  // value travels. Courses are labelled by code and sent by id.
+  const labels = courses.length > 0 ? courses.map((c) => c.code) : offices
+  const only = labels.length === 1 ? labels[0]! : null
+  // Clamped to what is currently offered. A byline chosen while two were on
   // screen would otherwise survive a refetch that no longer offers it — no
   // chip active, the read-back still naming it, and a Send the server refuses
   // on exactly the path Design's rule exists to remove.
   const held =
-    chosen !== undefined && chosen !== null && offices.includes(chosen)
-  const sentAs = chosen === undefined ? only : held ? chosen : null
+    chosen !== undefined && chosen !== null && labels.includes(chosen)
+  const byline = chosen === undefined ? only : held ? chosen : null
+  const sentAs = courses.length > 0 ? null : byline
+  const sentAsCourseId = courses.find((c) => c.code === byline)?.id ?? null
 
   const on = audiences.filter((a) => picked[a] === true)
   const ready =
@@ -87,7 +102,13 @@ export function Announcements({
   const send = () => {
     if (!ready) return
 
-    onSend({ title: title.trim(), body: body.trim(), audience: on, sentAs })
+    onSend({
+      title: title.trim(),
+      body: body.trim(),
+      audience: on,
+      sentAs,
+      sentAsCourseId,
+    })
     setTitle("")
     setBody("")
     setPicked({})
@@ -201,6 +222,25 @@ export function Announcements({
         })}
       </div>
 
+      {!composerAvailable && (
+        // A 40% hole is a gap; a worded card is a state. The seam says what
+        // is missing and how it arrives, rather than leaving the column
+        // looking like something failed to load.
+        <div
+          style={{
+            border: "1px dashed var(--line-strong)",
+            borderRadius: 20,
+            padding: "20px 22px",
+            fontSize: 12,
+            lineHeight: 1.6,
+            color: "var(--txt4)",
+          }}
+        >
+          Posting announcements from this account is not available yet — your
+          role gains the composer when the registry grants it.
+        </div>
+      )}
+
       {composerAvailable && (
         <div
           style={{
@@ -231,56 +271,64 @@ export function Announcements({
             style={{ ...FIELD, resize: "vertical", marginBottom: 12 }}
           />
 
-          {offices.length > 0 && (
-            <>
-              <div
-                style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}
-              >
-                Sent as
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  flexWrap: "wrap",
-                  marginBottom: 10,
-                }}
-              >
-                {offices.map((office) => {
-                  const active = sentAs === office
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
+            Sent as
+          </div>
+          {labels.length === 0 ? (
+            // No silent unattributed sends: a sender the organisation chart
+            // cannot place reads the consequence before their students do.
+            <div
+              style={{
+                fontSize: 11.5,
+                color: "var(--txt4)",
+                marginBottom: 10,
+                lineHeight: 1.5,
+              }}
+            >
+              No office is recorded for your account — this will be sent
+              unattributed.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                gap: 6,
+                flexWrap: "wrap",
+                marginBottom: 10,
+              }}
+            >
+              {labels.map((label) => {
+                const active = byline === label
 
-                  return (
-                    <button
-                      key={office}
-                      type="button"
-                      aria-pressed={active}
-                      // One office at a time, and picking the chosen one again
-                      // clears it — an announcement can go out unattributed,
-                      // and a picker that cannot be emptied would make that
-                      // unreachable once anything was touched.
-                      onClick={() => setChosen(active ? null : office)}
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 500,
-                        padding: "7px 12px",
-                        borderRadius: 9,
-                        cursor: "pointer",
-                        color: active ? "var(--accent)" : "var(--txt2)",
-                        background: active
-                          ? "var(--accent-soft)"
-                          : "transparent",
-                        border: `1px solid ${
-                          active ? "var(--accent-brd)" : "var(--line-strong)"
-                        }`,
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {office}
-                    </button>
-                  )
-                })}
-              </div>
-            </>
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    // One at a time, and picking the chosen one again clears
+                    // it — an announcement can go out unattributed, and a
+                    // picker that cannot be emptied would make that
+                    // unreachable once anything was touched.
+                    onClick={() => setChosen(active ? null : label)}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 500,
+                      padding: "7px 12px",
+                      borderRadius: 9,
+                      cursor: "pointer",
+                      color: active ? "var(--accent)" : "var(--txt2)",
+                      background: active ? "var(--accent-soft)" : "transparent",
+                      border: `1px solid ${
+                        active ? "var(--accent-brd)" : "var(--line-strong)"
+                      }`,
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           )}
 
           <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
@@ -337,7 +385,7 @@ export function Announcements({
             {on.length === 0
               ? "Pick at least one — nothing goes institution-wide by accident"
               : `Goes to ${on.join(", ")}${
-                  sentAs === null ? "" : ` as ${sentAs}`
+                  byline === null ? "" : ` as ${byline}`
                 } · delivery is logged`}
           </div>
 
