@@ -3,8 +3,8 @@
 import { useState } from "react"
 
 import { JoinLiveClass } from "@/modules/learn/components/JoinLiveClass"
-import type { RoomStage } from "@/modules/learn/components/LiveRoom"
 import { LiveRoom } from "@/modules/learn/components/LiveRoom"
+import { useLiveRoom } from "@/modules/learn/useLiveRoom"
 import { KIND_ICON, KIND_TONE } from "@/modules/learn/types"
 
 /**
@@ -22,6 +22,8 @@ export type LiveClass = {
   join?: { label: string; open: boolean }
   /** A past class with a recording to watch. */
   recording?: boolean
+  /** The live session's uuid. Absent on a row with no room to enter. */
+  sessionId?: string
   /**
    * What the room's own header shows. Both optional and both degrade to
    * nothing: the row's `meta` line is prose and parsing a course code out of
@@ -45,6 +47,7 @@ export function LiveClasses({
   onWatchRecording,
   matric,
   onLeft,
+  onRoomUnavailable,
 }: {
   classes: LiveClass[]
   attendancePercent: number
@@ -56,20 +59,17 @@ export function LiveClasses({
   matric: string
   /** Called on leaving with the minutes in the room, for the bell receipt. */
   onLeft: (minutes: number) => void
+  /** Called when the room refused to open, with the reason the server gave. */
+  onRoomUnavailable: (reason: string) => void
 }) {
+  // The title of the class whose join dialog is open. The room itself is the
+  // hook's business — it owns the connection, so it owns the stage.
   const [joining, setJoining] = useState<string | null>(null)
-  // Null means the join dialog; a stage means the room has been entered.
-  const [stage, setStage] = useState<RoomStage | null>(null)
+  const room = useLiveRoom()
 
-  // What the room shows about the class being joined. The presenter and the
-  // course come off the row the student tapped; the minutes come from the
-  // server once the session is live, and there is nothing to read them from
-  // until the credentials land, so the room opens at zero rather than at an
-  // invented figure.
   const joined = classes.find((c) => c.title === joining) ?? null
   const courseCode = joined?.course ?? ""
   const presenter = joined?.lecturer ?? ""
-  const minutes = 0
 
   const [tileBg, tileTone] = KIND_TONE.live
 
@@ -254,29 +254,53 @@ export function LiveClasses({
 
       {/* The dialog and the room are alternatives, never stacked: entering
           the room replaces the dialog rather than sitting on top of it. */}
-      {joining !== null && stage === null && (
+      {joining !== null && room.stage === null && (
         <JoinLiveClass
           title={joining}
-          onContinue={() => setStage("wait")}
+          onContinue={() => {
+            // The row carries the session's id; without one there is no room
+            // to enter, and the dialog simply closes rather than opening an
+            // empty one.
+            if (joined?.sessionId === undefined) {
+              setJoining(null)
+
+              return
+            }
+
+            void room.enter(joined.sessionId).then(() => {
+              // A room that could not be opened must SAY so. Tapping Continue
+              // and having nothing happen is the worst of the three outcomes,
+              // and it is exactly what a silent failure looks like from a
+              // chair.
+              //
+              // The bell rather than a new surface: it is drawn, the student
+              // already reads it, and the room's own failure state is not
+              // designed. Reported to Design rather than invented here.
+              if (room.errorRef.current !== null) {
+                setJoining(null)
+                onRoomUnavailable(room.errorRef.current)
+              }
+            })
+          }}
           onClose={() => setJoining(null)}
         />
       )}
 
-      {joining !== null && stage !== null && (
+      {joining !== null && room.stage !== null && (
         <LiveRoom
           title={joining}
-          stage={stage}
+          stage={room.stage}
           courseCode={courseCode}
           matric={matric}
           presenter={presenter}
-          minutes={minutes}
+          minutes={room.minutes}
           onLeave={() => {
-            const held = minutes
-            setJoining(null)
-            setStage(null)
-            // The receipt names the minutes, because the whole reason the
-            // class runs here is that the minutes are ours to name.
-            onLeft(held)
+            void room.leave().then((held) => {
+              setJoining(null)
+              // The receipt names the minutes, because the whole reason the
+              // class runs here is that the minutes are ours to name.
+              onLeft(held)
+            })
           }}
         />
       )}

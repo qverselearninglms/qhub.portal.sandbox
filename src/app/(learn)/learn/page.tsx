@@ -5,11 +5,13 @@ import { useQuery } from "@tanstack/react-query"
 
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
+import { liveQueryOptions } from "@/services/liveApi"
 import { notificationsQueryOptions } from "@/services/notificationsApi"
 import { studentGradesQueryOptions } from "@/services/studentGradesApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
 import { isUnread, toNotice } from "@/modules/learn/data/bell"
+import { toLiveClass } from "@/modules/learn/data/live"
 import { toGradeRow } from "@/modules/learn/data/grades"
 import {
   isWatchable,
@@ -58,10 +60,7 @@ import {
   Discussions,
   type Discussion,
 } from "@/modules/learn/components/Discussions"
-import {
-  LiveClasses,
-  type LiveClass,
-} from "@/modules/learn/components/LiveClasses"
+import { LiveClasses } from "@/modules/learn/components/LiveClasses"
 import {
   LearnShell,
   type LearnCourse,
@@ -198,32 +197,10 @@ const SECTION: Partial<Record<LearnView, { title: string; sub: string }>> = {
   },
 }
 
-const LIVE: LiveClass[] = [
-  {
-    title: "GST 103 revision hour",
-    meta: "LIVE NOW · started 09:00 · Prof. C. Okonkwo · attendance counting",
-    badge: "LIVE NOW",
-    join: { label: "Join in Qverse", open: true },
-  },
-  {
-    title: "Trees and heaps — live walkthrough",
-    meta: "Tomorrow · 10:00 WAT · 1h · Dr. F. Adeyemi",
-    badge: "UPCOMING",
-    join: { label: "Join opens 09:45", open: false },
-  },
-  {
-    title: "Recursion clinic",
-    meta: "Aug 26 · you attended · 52 min in the room",
-    badge: "PRESENT",
-    recording: true,
-  },
-  {
-    title: "Week 5 review",
-    meta: "Aug 19 · you missed it — the recording does not count as attendance",
-    badge: "ABSENT",
-    recording: true,
-  },
-]
+// Live classes come from the server now — sessions this student is enrolled
+// to attend. The fixture that used to sit here listed four classes that
+// existed for nobody, including one "you attended · 52 min in the room" that
+// no register had ever produced.
 
 const THREADS: Discussion[] = [
   {
@@ -532,6 +509,13 @@ export default function LearnPage() {
   // admin cannot read anybody else's through it.
   const notificationsQuery = useQuery({
     ...notificationsQueryOptions.mine(20),
+    enabled: signedIn,
+  })
+
+  // The classes this student can attend or is holding. Scoped server-side to
+  // their own enrolments — a class is addressed to a roster.
+  const liveQuery = useQuery({
+    ...liveQueryOptions.mine(),
     enabled: signedIn,
   })
 
@@ -935,7 +919,7 @@ export default function LearnPage() {
 
       {overlay === null && view === "live" && (
         <LiveClasses
-          classes={LIVE}
+          classes={(liveQuery.data ?? []).map((sn) => toLiveClass(sn))}
           // The real figure, from the same homeStats the tiles read. It was
           // hardcoded to 82 three hundred lines below where the page already
           // had it.
@@ -946,6 +930,12 @@ export default function LearnPage() {
           // exist. The copy names the mechanism instead.
           attendanceNote={attendanceNote}
           matric={student?.matric ?? ""}
+          onRoomUnavailable={(reason) =>
+            setLocalNotices((all) => [
+              { text: reason, when: "Just now" },
+              ...all,
+            ])
+          }
           onLeft={(minutes) =>
             setLocalNotices((all) => [
               {
