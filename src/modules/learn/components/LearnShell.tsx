@@ -16,6 +16,8 @@ import "@/modules/learn/components/learn-tokens.css"
  * here divides by `--zoom`.
  */
 
+import { UnmeasuredRing } from "@/modules/learn/components/TableStates"
+
 export type LearnView =
   | "home"
   // A single course, opened from the rail: its own header and tab strip,
@@ -270,7 +272,9 @@ export function LearnShell({
                       borderRadius: 999,
                     }}
                   >
-                    {n}
+                    {/* Q102's format: hidden at zero (the guard above),
+                        literal to nine, "9+" past it. */}
+                    {n > 9 ? "9+" : n}
                   </span>
                 )}
               </button>
@@ -327,16 +331,23 @@ export function LearnShell({
                     {c.code}
                   </div>
                 </div>
-                <span
-                  className="learn-mono"
-                  style={{
-                    marginLeft: "auto",
-                    fontSize: 10,
-                    color: "var(--txt4)",
-                  }}
-                >
-                  {c.percent === null ? "" : `${c.percent}%`}
-                </span>
+                {/* Q99: measured shows the %, unmeasured shows the dashed
+                    ring in its place. Dashed means not yet measured, and it
+                    is never a number — zero would be a measurement. */}
+                {c.percent === null ? (
+                  <UnmeasuredRing />
+                ) : (
+                  <span
+                    className="learn-mono"
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: 10,
+                      color: "var(--txt4)",
+                    }}
+                  >
+                    {c.percent}%
+                  </span>
+                )}
               </button>
             )
           })}

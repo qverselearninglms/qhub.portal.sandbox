@@ -112,17 +112,12 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
   return [
     {
       label: "Semester progress",
-      // Bundle 28's derivation is the mean of course completion, and nothing
-      // records course completion: there is no per-student progress anywhere
-      // in either database, which is the deferral Design made in Q62 when it
-      // queued progress behind the upload pipeline.
-      //
-      // This tile used to average four hardcoded seed percentages, so it read
-      // 67% for every student at every institution — a number with the shape
-      // of a measurement and none of the substance. It reads EMPTY until
-      // there is something to mean.
+      // Q99: unmeasured never renders a number — an em dash, and the delta
+      // says WHY in words rather than leaving a blank tile. When per-student
+      // progress lands, the % returns and the delta goes back to the
+      // academic week.
       value: EMPTY,
-      delta: weekLabel(profile?.academicWeek),
+      delta: "progress isn't measured yet",
       tone: "txt4",
     },
     // No assessment source until Moodle is connected — bundle 30's wording.
@@ -808,6 +803,8 @@ export default function LearnPage() {
       // what it was about — the two agreed only because announcements were
       // the only producer, and the first other one would have broken it
       // silently. Assessments and messages have no source at all.
+      // Q102: the bell counts notifications, this counts announcements.
+      // Hidden at zero, literal to nine, "9+" past it.
       badges={{
         assess: 0,
         msgs: 0,
@@ -988,6 +985,12 @@ export default function LearnPage() {
           stats={gradeStats}
           rows={gradeRows}
           term="Grades — 2026/2027 · 1st semester"
+          // Q100: three distinct states. A failed request must not render as
+          // "you have no grades", which is what this screen said for every
+          // failure until now.
+          loading={gradesQuery.isLoading}
+          failed={gradesQuery.isError}
+          onRetry={() => void gradesQuery.refetch()}
         />
       )}
 

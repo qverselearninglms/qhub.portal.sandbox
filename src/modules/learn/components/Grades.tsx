@@ -43,17 +43,33 @@ const GRADE_TONE: Record<GradeTone, { color: string; background: string }> = {
   none: { color: "var(--txt4)", background: "var(--panel)" },
 }
 
+import {
+  TableError,
+  TableSkeleton,
+} from "@/modules/learn/components/TableStates"
+
 const GRID = "90px minmax(0,1.6fr) 100px 100px 80px 70px"
 
 export function Grades({
   stats,
   rows,
   term,
+  loading = false,
+  failed = false,
+  onRetry,
 }: {
   stats: GradeStat[]
   rows: GradeRow[]
   /** "Grades — 2026/2027 · 1st semester" */
   term: string
+  /**
+   * The three data states are three different claims and must not be
+   * confused: still fetching, failed, and genuinely nothing. A failed request
+   * rendered as the empty state tells the reader they have no grades.
+   */
+  loading?: boolean
+  failed?: boolean
+  onRetry?: () => void
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -139,63 +155,70 @@ export function Grades({
           <div>GRADE</div>
         </div>
 
-        {rows.map((r) => {
-          const complete = r.grade !== "—"
+        {/* Loading and error replace the BODY only — never the header above,
+            never the subtitle. */}
+        {loading && <TableSkeleton columns={GRID} />}
+        {!loading && failed && <TableError onRetry={onRetry ?? (() => {})} />}
 
-          return (
-            <div
-              key={r.code}
-              style={{
-                display: "grid",
-                gridTemplateColumns: GRID,
-                columnGap: 14,
-                alignItems: "center",
-                padding: "12px 0",
-                borderTop: "1px solid var(--line2)",
-                fontSize: 12.5,
-              }}
-            >
-              <div className="learn-mono" style={{ fontSize: 11.5 }}>
-                {r.code}
-              </div>
+        {!loading &&
+          !failed &&
+          rows.map((r) => {
+            const complete = r.grade !== "—"
+
+            return (
               <div
+                key={r.code}
                 style={{
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
+                  display: "grid",
+                  gridTemplateColumns: GRID,
+                  columnGap: 14,
+                  alignItems: "center",
+                  padding: "12px 0",
+                  borderTop: "1px solid var(--line2)",
+                  fontSize: 12.5,
                 }}
               >
-                {r.title}
-              </div>
-              <div className="learn-mono" style={{ color: "var(--txt2)" }}>
-                {r.ca}
-              </div>
-              <div className="learn-mono" style={{ color: "var(--txt2)" }}>
-                {r.exam}
-              </div>
-              <div
-                className="learn-mono"
-                style={{ fontWeight: complete ? 600 : 400 }}
-              >
-                {r.total}
-              </div>
-              <div>
-                <span
-                  className="learn-mono"
+                <div className="learn-mono" style={{ fontSize: 11.5 }}>
+                  {r.code}
+                </div>
+                <div
                   style={{
-                    fontSize: 10.5,
-                    letterSpacing: ".05em",
-                    padding: "4px 9px",
-                    borderRadius: 999,
-                    ...GRADE_TONE[r.tone],
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
-                  {r.grade}
-                </span>
+                  {r.title}
+                </div>
+                <div className="learn-mono" style={{ color: "var(--txt2)" }}>
+                  {r.ca}
+                </div>
+                <div className="learn-mono" style={{ color: "var(--txt2)" }}>
+                  {r.exam}
+                </div>
+                <div
+                  className="learn-mono"
+                  style={{ fontWeight: complete ? 600 : 400 }}
+                >
+                  {r.total}
+                </div>
+                <div>
+                  <span
+                    className="learn-mono"
+                    style={{
+                      fontSize: 10.5,
+                      letterSpacing: ".05em",
+                      padding: "4px 9px",
+                      borderRadius: 999,
+                      ...GRADE_TONE[r.tone],
+                    }}
+                  >
+                    {r.grade}
+                  </span>
+                </div>
               </div>
-            </div>
-          )
-        })}
+            )
+          })}
       </div>
     </div>
   )
