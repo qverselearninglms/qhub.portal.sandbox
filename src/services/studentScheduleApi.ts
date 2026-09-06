@@ -38,6 +38,12 @@ export type WireAssessment = {
   /** Null means not recorded. Zero is a real mark and means something else. */
   maxGrade: number | null
   isVisible: boolean
+  /**
+   * The course it belongs to. The server sends this and the type used to drop
+   * it, so a code and a title it already knew were being thrown away before
+   * they reached the row.
+   */
+  course: { code: string; title: string; semesterName: string | null } | null
 }
 
 const AUTH = { access_token: true } as const

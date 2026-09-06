@@ -86,6 +86,7 @@ export function useLiveRoom() {
 
     try {
       const ticket = await liveApi.join(id)
+      hostIdentity.current = ticket.hostIdentity
 
       // Browser-only, and only once somebody actually enters a room: the
       // package is megabytes and must not sit in the bundle every student
@@ -124,8 +125,20 @@ export function useLiveRoom() {
 
       zoom.on("connection-change", (payload: { state: string }) => {
         if (payload.state === "Reconnecting") setStage("lost")
-        if (payload.state === "Connected") setStage("live")
         if (payload.state === "Closed") setStage("ended")
+
+        // Reconnecting lands wherever the room actually is, not on live. A
+        // student who drops while their lecturer is away and comes back
+        // should be waiting again, not watching an empty room labelled LIVE.
+        if (payload.state === "Connected") {
+          setStage((s) =>
+            s === "ended"
+              ? s
+              : hostPresent(zoom.getAllUser(), hostIdentity.current)
+                ? "live"
+                : "wait"
+          )
+        }
       })
     } catch (e) {
       // The room could not be entered. Say so rather than leaving the student
@@ -146,10 +159,14 @@ export function useLiveRoom() {
 /**
  * Is the lecturer in the room?
  *
- * The host's identity comes from the server when it is known. Until it is,
- * anyone other than us counts — a session with a second participant has
- * somebody presenting, and treating that as "still waiting" would leave a
- * student watching their own lecturer behind an empty-room message.
+ * The host's identity comes from the server, in the same signed answer that
+ * admits us — so this is the actual lecturer and not merely somebody else.
+ *
+ * The fallback only applies if the server could not name them, which happens
+ * when the session has no lecturer user resolvable. Then any second
+ * participant counts, which is generous in the one direction that matters:
+ * showing a student an empty-room message while their lecturer is presenting
+ * is worse than the reverse.
  */
 function hostPresent(
   users: { userId: number; userIdentity?: string }[],

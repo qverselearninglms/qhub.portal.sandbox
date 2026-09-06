@@ -39,6 +39,12 @@ export type WireJoinTicket = {
   name: string
   expiresAt: number
   roleType: 0 | 1
+  /**
+   * Who to watch for. Without it the client cannot tell the lecturer from
+   * another student, and "the class starts when your lecturer arrives"
+   * degrades to "when anybody else does".
+   */
+  hostIdentity: string | null
 }
 
 const AUTH = { access_token: true } as const
