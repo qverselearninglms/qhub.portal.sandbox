@@ -31,6 +31,12 @@ export type WireNotification = {
    * shows it must clamp it rather than trust it to be short.
    */
   body: string
+  /**
+   * What it is about. "ANNOUNCEMENT" for the announcement fan-out; null for
+   * anything that does not say, which is every row written before the column
+   * existed.
+   */
+  topic: string | null
   channel: "EMAIL" | "SMS" | "IN_APP" | "PUSH"
   status: NotificationStatus
   /** Null means it never went out — still pending, or failed. Not "zero". */
@@ -46,11 +52,21 @@ export type WireNotification = {
  *
  * `unreadCount` ignores whatever filter the request carried — it is always
  * the reader's global unread total, which is exactly what a bell badge wants
- * and would be wrong for anything else.
+ * and would be wrong for anything else. `unreadAnnouncements` is the same
+ * count narrowed to the announcement fan-out, because Design's rule is that
+ * the bell counts notifications and the Announcements badge counts
+ * announcements. Both travel with the list so a badge and the rows beside it
+ * can never be a request apart.
  */
 export type WireNotificationPage = {
   data: WireNotification[]
-  meta: { total: number; page: number; limit: number; unreadCount: number }
+  meta: {
+    total: number
+    page: number
+    limit: number
+    unreadCount: number
+    unreadAnnouncements: number
+  }
 }
 
 const AUTH = { access_token: true } as const

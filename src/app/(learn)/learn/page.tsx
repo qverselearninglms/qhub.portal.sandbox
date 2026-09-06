@@ -614,7 +614,9 @@ export default function LearnPage() {
     .filter((e) => e.status === "ENROLLED")
     .map((e) => ({
       code: e.offering.course.code,
-      percent: 0,
+      // Null, not zero: nothing measures per-student progress, and zero is a
+      // measurement. Q99.
+      percent: null,
       dot: "var(--accent)",
     }))
 
@@ -664,6 +666,11 @@ export default function LearnPage() {
   const unreadCount =
     notificationsQuery.data?.meta.unreadCount ??
     (notificationsQuery.data?.data ?? []).filter(isUnread).length
+  const unreadAnnouncements =
+    notificationsQuery.data?.meta.unreadAnnouncements ??
+    (notificationsQuery.data?.data ?? []).filter(
+      (n) => isUnread(n) && n.topic === "ANNOUNCEMENT"
+    ).length
 
   const courses = useMemo(
     () =>
@@ -791,14 +798,20 @@ export default function LearnPage() {
         setView("course")
       }}
       notices={notices}
+      unread={unreadCount}
       // Two of these three have no source. Assessments are Moodle-backed and
       // nothing is synced; there is no messaging table at all. Announcements
       // is real — it is the feed this student can actually see. A count with
       // no source reads as zero rather than as an invented three.
+      // Q102: the bell counts notifications, the Announcements badge counts
+      // announcements. They were one number until the fan-out started saying
+      // what it was about — the two agreed only because announcements were
+      // the only producer, and the first other one would have broken it
+      // silently. Assessments and messages have no source at all.
       badges={{
         assess: 0,
         msgs: 0,
-        announce: unreadCount,
+        announce: unreadAnnouncements,
       }}
       onSignOut={() => {
         setStudent(null)

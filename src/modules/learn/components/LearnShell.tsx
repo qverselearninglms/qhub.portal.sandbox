@@ -77,7 +77,18 @@ const NAV: { key: LearnView; label: string; d: string }[] = [
 
 export type LearnCourse = {
   code: string
-  percent: number
+  /**
+   * How far through the course this student is, or NULL when nothing has
+   * measured it.
+   *
+   * Null is not zero. Design's rule (Q99) is that an unmeasured course shows
+   * no number, because zero is a measurement and per-student progress does
+   * not exist yet — it is queued behind the upload pipeline. The ruling also
+   * asks for a dashed ring in place of the number; the canvas draws no ring
+   * anywhere, so that half is still with Design and this half is the number
+   * simply not being there.
+   */
+  percent: number | null
   /** The rail's colour dot — one per course, from the course itself. */
   dot: string
 }
@@ -104,6 +115,7 @@ export function LearnShell({
   courseCode,
   onCourse,
   notices,
+  unread,
   badges,
   onSignOut,
   children,
@@ -116,6 +128,13 @@ export function LearnShell({
   courseCode: string | null
   onCourse: (code: string) => void
   notices: LearnNotice[]
+  /**
+   * How many are unread. The dot is the bell's whole signal — Design draws no
+   * count on it — and it must mean "there is something you have not seen"
+   * rather than "there are notices", which with a server-backed list is
+   * always true and would leave the dot lit for ever.
+   */
+  unread: number
   /** Per-nav unread counts. A key absent means no badge, not a zero. */
   badges: Partial<Record<LearnView, number>>
   onSignOut: () => void
@@ -316,7 +335,7 @@ export function LearnShell({
                     color: "var(--txt4)",
                   }}
                 >
-                  {c.percent}%
+                  {c.percent === null ? "" : `${c.percent}%`}
                 </span>
               </button>
             )
@@ -455,7 +474,7 @@ export function LearnShell({
                 >
                   <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0" />
                 </svg>
-                {notices.length > 0 && !read && (
+                {unread > 0 && !read && (
                   <div
                     style={{
                       position: "absolute",

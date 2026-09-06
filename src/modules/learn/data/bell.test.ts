@@ -11,6 +11,7 @@ const notification = (
   id: 1,
   subject: "Registry — Library reopens on Monday",
   body: "The main library reopens at 08:00.",
+  topic: "ANNOUNCEMENT",
   channel: "IN_APP",
   status: "SENT",
   sentAt: "2026-09-06T08:00:00.000000Z",
