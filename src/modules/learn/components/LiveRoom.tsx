@@ -1,0 +1,311 @@
+"use client"
+
+/**
+ * The live class, running inside Qverse.
+ *
+ * Lifted from the bundle 43 canvas. It replaces a dialog that used to hand the
+ * student off to the Zoom client, and the reason it exists is attendance: a
+ * class we own gives a presence signal we observed, rather than a report we
+ * reconcile afterwards against display names a student can change.
+ *
+ * The room is dark in BOTH themes. Every colour below is a literal from the
+ * canvas rather than a token, deliberately — a room does not follow the app's
+ * light mode. The one exception is the Leave control, which the canvas draws
+ * with `var(--neg)`, so it does change with the theme.
+ */
+
+export type RoomStage = "wait" | "live" | "lost" | "ended"
+
+const DIM = "rgba(232,236,242,.6)"
+const MUTED = "rgba(232,236,242,.55)"
+const HAIRLINE = "rgba(255,255,255,.09)"
+
+const DOT: Record<RoomStage, string> = {
+  wait: "rgba(232,236,242,.35)",
+  live: "#4C9F70",
+  lost: "#E8A13C",
+  ended: "rgba(232,236,242,.35)",
+}
+
+const BODY: React.CSSProperties = {
+  fontSize: 12.5,
+  color: DIM,
+  marginTop: 8,
+  lineHeight: 1.6,
+}
+
+const PANEL: React.CSSProperties = { textAlign: "center", maxWidth: 380 }
+
+export function LiveRoom({
+  title,
+  stage,
+  courseCode,
+  matric,
+  presenter,
+  minutes,
+  onLeave,
+}: {
+  title: string
+  stage: RoomStage
+  courseCode: string
+  /** The identity the room shows. It is not editable — that is the point. */
+  matric: string
+  presenter: string
+  /** Minutes in the room so far. */
+  minutes: number
+  onLeave: () => void
+}) {
+  // The course segment drops with its separator when the row does not carry
+  // one, the way every other line in this product does.
+  const meta =
+    stage === "wait"
+      ? "NOT STARTED · the window opens when your lecturer arrives"
+      : stage === "live"
+        ? ["LIVE", courseCode].filter((p) => p !== "").join(" · ")
+        : stage === "lost"
+          ? "RECONNECTING"
+          : "ENDED"
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 80,
+        background: "#0C1118",
+        display: "flex",
+        flexDirection: "column",
+        color: "#E8ECF2",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          padding: "14px 20px",
+          borderBottom: `1px solid ${HAIRLINE}`,
+        }}
+      >
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 999,
+            background: DOT[stage],
+          }}
+        />
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>
+        <span className="learn-mono" style={{ fontSize: 11, color: MUTED }}>
+          {meta}
+        </span>
+        <span
+          className="learn-mono"
+          style={{ marginLeft: "auto", fontSize: 11, color: MUTED }}
+        >
+          {matric} · you appear under your matric number
+        </span>
+      </div>
+
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
+        {stage === "wait" && (
+          <div style={PANEL}>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>
+              Your lecturer hasn&apos;t arrived yet
+            </div>
+            <div style={BODY}>
+              The class — and your attendance — starts when they do. You can
+              stay here or come back; nothing is counted against you while the
+              room is empty.
+            </div>
+          </div>
+        )}
+
+        {stage === "live" && (
+          <div style={{ width: "100%", maxWidth: 860 }}>
+            <div
+              style={{
+                aspectRatio: "16/9",
+                background: "#131A24",
+                borderRadius: 14,
+                border: "1px solid rgba(255,255,255,.08)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div style={{ textAlign: "center" }}>
+                {presenter !== "" && (
+                  <div
+                    style={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: 999,
+                      background: "rgba(88,151,242,.18)",
+                      color: "#5897F2",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 20,
+                      fontWeight: 600,
+                      margin: "0 auto 10px",
+                    }}
+                  >
+                    {initials(presenter)}
+                  </div>
+                )}
+                {presenter !== "" && (
+                  <div style={{ fontSize: 13, color: "rgba(232,236,242,.75)" }}>
+                    {presenter} · presenting
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 12,
+                fontSize: 11.5,
+                color: MUTED,
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 999,
+                  background: "#4C9F70",
+                }}
+              />
+              Attendance is being recorded · {minutes} min in the room · counts
+              once you pass 10 minutes
+            </div>
+          </div>
+        )}
+
+        {stage === "lost" && (
+          <div style={PANEL}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: "#E8A13C" }}>
+              Connection lost — reconnecting
+            </div>
+            {/* The reassurance is the point: the ledger closes an interval on
+                leaving, so time already in the room is already banked. */}
+            <div style={BODY}>
+              Your time in the room up to now is already saved. If you rejoin,
+              the clock resumes — the minutes you were away don&apos;t count,
+              and the ones you attended aren&apos;t lost.
+            </div>
+          </div>
+        )}
+
+        {stage === "ended" && (
+          <div style={PANEL}>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>
+              The class has ended
+            </div>
+            <div style={BODY}>
+              You were in the room {minutes} minutes — your attendance is
+              recorded. The recording lands in Media once it&apos;s processed.
+            </div>
+            <button
+              type="button"
+              onClick={onLeave}
+              style={{
+                display: "inline-block",
+                marginTop: 16,
+                background: "#5897F2",
+                color: "#fff",
+                fontSize: 13,
+                fontWeight: 500,
+                padding: "10px 20px",
+                borderRadius: 10,
+                cursor: "pointer",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Back to Live classes
+            </button>
+          </div>
+        )}
+      </div>
+
+      {(stage === "live" || stage === "lost") && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "12px 20px",
+            borderTop: `1px solid ${HAIRLINE}`,
+          }}
+        >
+          <span
+            style={{
+              border: "1px solid rgba(255,255,255,.18)",
+              fontSize: 11.5,
+              padding: "8px 14px",
+              borderRadius: 9,
+              color: "rgba(232,236,242,.65)",
+            }}
+          >
+            Mic · muted
+          </span>
+          <span
+            style={{
+              border: "1px solid rgba(255,255,255,.18)",
+              fontSize: 11.5,
+              padding: "8px 14px",
+              borderRadius: 9,
+              color: "rgba(232,236,242,.65)",
+            }}
+          >
+            Raise hand
+          </span>
+          {/* The one token-driven colour in the room: the canvas draws Leave
+              with var(--neg), so it follows the app's theme on a fixed dark
+              ground. */}
+          <button
+            type="button"
+            onClick={onLeave}
+            style={{
+              marginLeft: "auto",
+              background: "var(--neg)",
+              color: "#fff",
+              fontSize: 12.5,
+              fontWeight: 500,
+              padding: "9px 18px",
+              borderRadius: 10,
+              cursor: "pointer",
+              border: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            Leave class
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function initials(name: string): string {
+  const parts = name.replace(/^Dr\.?\s+|^Prof\.?\s+/i, "").split(/\s+/)
+
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0] ?? "")
+    .join("")
+    .toUpperCase()
+}

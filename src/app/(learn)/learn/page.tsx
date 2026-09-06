@@ -142,8 +142,10 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
       : {
           label: "Attendance",
           value: `${s.attendance.percent}%`,
-          // The 10% weighting is a rule, not a figure — it does not vary.
-          delta: "counts 10%",
+          // Q98: no weighting anywhere. There is no attendance component in
+          // any grading scheme, so the copy names the mechanism rather than
+          // asserting a share of a grade that does not exist.
+          delta: "from the register",
           tone: "txt",
         },
     s?.semesterAverage == null
@@ -189,7 +191,7 @@ const SECTION: Partial<Record<LearnView, { title: string; sub: string }>> = {
   },
   live: {
     title: "Live classes",
-    sub: "Every scheduled and past class · attendance counts 10% of each course grade",
+    sub: "Every scheduled and past class · your attendance is recorded from the room itself",
   },
   disc: {
     title: "Discussions",
@@ -206,7 +208,7 @@ const LIVE: LiveClass[] = [
     title: "GST 103 revision hour",
     meta: "LIVE NOW · started 09:00 · Prof. C. Okonkwo · attendance counting",
     badge: "LIVE NOW",
-    join: { label: "Join on Zoom", open: true },
+    join: { label: "Join in Qverse", open: true },
   },
   {
     title: "Trees and heaps — live walkthrough",
@@ -616,11 +618,12 @@ export default function LearnPage() {
       dot: "var(--accent)",
     }))
 
-  // "9 of 11 classes", from the same homeStats the tiles read.
+  // "9 of 11 classes · the register feeds this figure" — Q98's mechanism
+  // wording, from the same homeStats the tiles read.
   const attendanceNote =
     attendance === null
       ? ""
-      : `${attendance.attended} of ${attendance.of} classes`
+      : `${attendance.attended} of ${attendance.of} classes · the register feeds this figure`
 
   const announcementFeed = [
     ...(noticesQuery.data ?? []).map(toStudentNotice),
@@ -929,12 +932,19 @@ export default function LearnPage() {
           attendancePercent={
             student?.profile?.homeStats?.attendance?.percent ?? 0
           }
-          // "9 of 11 classes", from the same figures. The canvas's second
-          // clause — "counts 10% of your grade" — is not here: the grading
-          // scheme is CA plus exam and has no attendance component at all, so
-          // that half was a promise with nothing behind it. Raised with
-          // Design rather than restated.
+          // Q98: the second clause named a grade component that does not
+          // exist. The copy names the mechanism instead.
           attendanceNote={attendanceNote}
+          matric={student?.matric ?? ""}
+          onLeft={(minutes) =>
+            setLocalNotices((all) => [
+              {
+                text: `Left the class — ${minutes} minutes in the room recorded · attendance counted`,
+                when: "Just now",
+              },
+              ...all,
+            ])
+          }
           onWatchRecording={(title) => {
             // The canvas sends the student to the media library and logs the
             // open — the recording lives there, not behind its own player.

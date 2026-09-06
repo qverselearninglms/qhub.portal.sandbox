@@ -3,16 +3,20 @@
 /**
  * The join confirmation for a live class, lifted from the bundle 25 canvas.
  *
- * It exists to say two things before Zoom opens rather than after: you join
- * under your matric number and must not rename yourself, and attendance counts
- * only after ten minutes in the room. Both are the difference between being
- * marked present and not, and neither is recoverable once the class has ended.
+ * The class runs here now rather than in the Zoom client, and the dialog says
+ * the two things that decide whether a student is marked present: they appear
+ * under their matric number and cannot rename themselves out of it, and the
+ * ten minutes is counted from inside the room. Neither is recoverable once the
+ * class has ended, which is why they are said before rather than after.
  */
 export function JoinLiveClass({
   title,
+  onContinue,
   onClose,
 }: {
   title: string
+  /** Enters the room. It used to hand off to the Zoom client. */
+  onContinue: () => void
   onClose: () => void
 }) {
   return (
@@ -69,9 +73,7 @@ export function JoinLiveClass({
           </svg>
         </div>
 
-        <div style={{ fontSize: 16, fontWeight: 600 }}>
-          Opening Zoom — {title}
-        </div>
+        <div style={{ fontSize: 16, fontWeight: 600 }}>Joining — {title}</div>
 
         <div
           style={{
@@ -82,14 +84,14 @@ export function JoinLiveClass({
             lineHeight: 1.6,
           }}
         >
-          You join under your matric number — no renaming. Attendance counts
-          after <b>10 minutes in the room</b> and feeds the attendance component
-          of your grade automatically.
+          The class runs right here in Qverse — no Zoom app, no renaming: you
+          appear under your matric number. Attendance counts after{" "}
+          <b>10 minutes in the room</b> and is recorded automatically.
         </div>
 
         <button
           type="button"
-          onClick={onClose}
+          onClick={onContinue}
           style={{
             display: "inline-block",
             background: "var(--accent)",
@@ -104,7 +106,7 @@ export function JoinLiveClass({
             fontFamily: "inherit",
           }}
         >
-          Continue to Zoom
+          Continue
         </button>
       </div>
     </div>

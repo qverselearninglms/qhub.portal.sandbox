@@ -3,6 +3,8 @@
 import { useState } from "react"
 
 import { JoinLiveClass } from "@/modules/learn/components/JoinLiveClass"
+import type { RoomStage } from "@/modules/learn/components/LiveRoom"
+import { LiveRoom } from "@/modules/learn/components/LiveRoom"
 import { KIND_ICON, KIND_TONE } from "@/modules/learn/types"
 
 /**
@@ -20,6 +22,13 @@ export type LiveClass = {
   join?: { label: string; open: boolean }
   /** A past class with a recording to watch. */
   recording?: boolean
+  /**
+   * What the room's own header shows. Both optional and both degrade to
+   * nothing: the row's `meta` line is prose and parsing a course code out of
+   * it would be reading a sentence as data.
+   */
+  course?: string
+  lecturer?: string
 }
 
 const BADGE_TONE: Record<LiveClass["badge"], [string, string]> = {
@@ -34,15 +43,33 @@ export function LiveClasses({
   attendancePercent,
   attendanceNote,
   onWatchRecording,
+  matric,
+  onLeft,
 }: {
   classes: LiveClass[]
   attendancePercent: number
-  /** "9 of 11 classes · counts 10% of your grade" */
+  /** "9 of 11 classes · the register feeds this figure" */
   attendanceNote: string
   /** Bundle 31: opens the media library, and the open is logged. */
   onWatchRecording: (title: string) => void
+  /** The identity the room shows. Not editable — that is the whole point. */
+  matric: string
+  /** Called on leaving with the minutes in the room, for the bell receipt. */
+  onLeft: (minutes: number) => void
 }) {
   const [joining, setJoining] = useState<string | null>(null)
+  // Null means the join dialog; a stage means the room has been entered.
+  const [stage, setStage] = useState<RoomStage | null>(null)
+
+  // What the room shows about the class being joined. The presenter and the
+  // course come off the row the student tapped; the minutes come from the
+  // server once the session is live, and there is nothing to read them from
+  // until the credentials land, so the room opens at zero rather than at an
+  // invented figure.
+  const joined = classes.find((c) => c.title === joining) ?? null
+  const courseCode = joined?.course ?? ""
+  const presenter = joined?.lecturer ?? ""
+  const minutes = 0
 
   const [tileBg, tileTone] = KIND_TONE.live
 
@@ -62,8 +89,8 @@ export function LiveClasses({
         {/* The two rules that decide whether a class counts, said before the
             list rather than discovered afterwards. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginBottom: 12 }}>
-          Zoom · the join link appears 15 minutes before · you count present
-          after 10 minutes in the room
+          Runs here in Qverse · the room opens 15 minutes before · you count
+          present after 10 minutes in the room
         </div>
 
         {classes.map((l, i) => {
@@ -225,8 +252,33 @@ export function LiveClasses({
         </div>
       </div>
 
-      {joining !== null && (
-        <JoinLiveClass title={joining} onClose={() => setJoining(null)} />
+      {/* The dialog and the room are alternatives, never stacked: entering
+          the room replaces the dialog rather than sitting on top of it. */}
+      {joining !== null && stage === null && (
+        <JoinLiveClass
+          title={joining}
+          onContinue={() => setStage("wait")}
+          onClose={() => setJoining(null)}
+        />
+      )}
+
+      {joining !== null && stage !== null && (
+        <LiveRoom
+          title={joining}
+          stage={stage}
+          courseCode={courseCode}
+          matric={matric}
+          presenter={presenter}
+          minutes={minutes}
+          onLeave={() => {
+            const held = minutes
+            setJoining(null)
+            setStage(null)
+            // The receipt names the minutes, because the whole reason the
+            // class runs here is that the minutes are ours to name.
+            onLeft(held)
+          }}
+        />
       )}
     </>
   )
