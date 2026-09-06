@@ -27,17 +27,20 @@ export type Excerpt = {
 /**
  * A body cut to the row, and whether the row is showing less than the whole.
  *
- * `expandable` is derived by comparing the two renderings rather than by
- * asking which branch ran, because the two are not the same question. A body
- * of 140 characters followed by a trailing newline is longer than the limit
- * and still has nothing to reveal; so is one that already ends in an ellipsis
- * of its own. Both would have been an open onto exactly what the reader was
- * already looking at — the one thing the rule names.
+ * `expandable` is derived by comparing what the row shows against what the
+ * modal shows, rather than by asking which branch ran. The two are not the
+ * same question: a body of 140 characters followed by a trailing newline is
+ * longer than the limit and still has nothing to reveal, and so is one that
+ * already ends in an ellipsis exactly where the row would have put one. Both
+ * would have been an open onto what the reader was already looking at — the
+ * one thing the rule names.
  *
- * The row and the modal also render whitespace differently: the row collapses
- * runs of it, and the modal honours line breaks. A short announcement written
- * as three paragraphs therefore does have more to show, even though nothing
- * was cut, and it stays expandable on the same test.
+ * The comparison is against the modal's rendering and not the raw body,
+ * because the two differ in one direction only. The modal collapses runs of
+ * spaces and tabs just as the row does; it keeps line breaks, which the row
+ * does not. So a short announcement written as three paragraphs does have
+ * more to show and stays expandable, while one containing a double space has
+ * nothing more to show and does not.
  *
  * Cases the rule does not name, resolved toward showing less rather than
  * claiming more: a body of only whitespace is empty and inert; a body exactly
@@ -51,11 +54,17 @@ export function excerpt(body: string): Excerpt {
 
   if (source === "") return { text: "", expandable: false }
 
-  // What the row actually puts on screen: one line, whitespace collapsed.
-  const line = source.replace(/\s+/g, " ")
+  // The two renderings, compared against each other rather than against the
+  // raw string. The modal is `pre-line`, which keeps line breaks and collapses
+  // every other run of whitespace; the row collapses all of it onto one line.
+  // Comparing against the raw body instead made a double space or a tab look
+  // like something to reveal, and opening such a row showed the reader the
+  // same sentence again.
+  const shown = source.replace(/[^\S\n]+/g, " ")
+  const line = shown.replace(/\s+/g, " ")
   const text = line.length <= EXCERPT_LIMIT ? line : `${clip(line)}${ELLIPSIS}`
 
-  return { text, expandable: text !== source }
+  return { text, expandable: text !== shown }
 }
 
 /** The first EXCERPT_LIMIT characters, backed off to a word boundary. */

@@ -65,6 +65,17 @@ describe("excerpt", () => {
     expect(excerpt("   \n  ")).toEqual({ text: "", expandable: false })
   })
 
+  it("is inert for whitespace the modal collapses too", () => {
+    // A double space or a tab reads as something to reveal only if the row is
+    // compared against the raw body. The modal is `pre-line` and collapses
+    // both, so opening one of these showed the reader the same sentence back.
+    expect(excerpt("Alpha.  Beta.")).toEqual({
+      text: "Alpha. Beta.",
+      expandable: false,
+    })
+    expect(excerpt("Alpha.\tBeta.").expandable).toBe(false)
+  })
+
   it("never offers an open that would reveal nothing", () => {
     // The invariant, stated directly rather than inferred from which branch
     // ran. Each of these is longer than the limit and has nothing further to
@@ -77,6 +88,10 @@ describe("excerpt", () => {
       expandable: false,
     })
     expect(excerpt(alreadyElided).expandable).toBe(false)
+
+    // But only where the row would have put the ellipsis anyway. A longer
+    // body ending in one of its own is still hiding real content.
+    expect(excerpt(`${"x".repeat(200)}…`).expandable).toBe(true)
   })
 
   it("stays expandable when the row can only show one line of several", () => {
