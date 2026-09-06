@@ -229,6 +229,16 @@ describe("ourMeta", () => {
       }).meta
     ).toBe("Aug 25 · Faculty of Science")
   })
+
+  it("lets a row with no office stay unattributed", () => {
+    // Including against a caller who supplies one. A row that deliberately
+    // went out without a byline is the case the column exists to keep
+    // honest, so borrowing the screen's office for it is the one
+    // substitution that must not happen.
+    expect(
+      toOurAnnouncement(ours({ sentAs: null }), { sentAs: "Registry" }).meta
+    ).toBe("Aug 25")
+  })
 })
 
 describe("toAnnouncementFeed", () => {

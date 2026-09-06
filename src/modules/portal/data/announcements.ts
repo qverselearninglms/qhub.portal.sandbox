@@ -179,12 +179,11 @@ export function toOurAnnouncement(
     when,
     // `content` on this shape, `body` on a platform notice.
     body: a.content,
-    // The row's own office wins over anything the caller supplies: the caller
-    // knows about the screen, the row knows who sent it.
-    meta: ourMeta(
-      { ...provenance, ...(a.sentAs === null ? {} : { sentAs: a.sentAs }) },
-      when
-    ),
+    // The row's own office wins over anything the caller supplies — including
+    // when the row has none. Letting a caller's office stand in for a missing
+    // one would put a byline on the single row that has deliberately gone out
+    // without one, which is the case the column exists to keep honest.
+    meta: ourMeta({ ...provenance, sentAs: a.sentAs ?? undefined }, when),
   }
 }
 

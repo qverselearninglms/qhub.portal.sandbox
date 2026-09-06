@@ -48,10 +48,11 @@ export function Announcements({
     sentAs: string | null
   }) => void
   /**
-   * Absent while there is no audience column and no send endpoint. Design
-   * chose withheld over disabled, the same rule as upload — the picker stays
-   * drawn on the canvas as the target, and does not occupy the slot here
-   * until it can do what it says.
+   * Whether this sender may publish, answered by the server.
+   *
+   * Design's rule (Q67): any role the composer is drawn for must be a role
+   * the send accepts. Withheld rather than disabled — the same choice upload
+   * takes — so a sender is never given a control that will refuse them.
    */
   composerAvailable?: boolean
 }) {
@@ -71,7 +72,13 @@ export function Announcements({
   // accident of insertion order and then printed under their institution's
   // name.
   const only = offices.length === 1 ? offices[0]! : null
-  const sentAs = chosen === undefined ? only : chosen
+  // Clamped to what is currently offered. An office chosen while two were on
+  // screen would otherwise survive a refetch that no longer offers it — no
+  // chip active, the read-back still naming it, and a Send the server refuses
+  // on exactly the path Design's rule exists to remove.
+  const held =
+    chosen !== undefined && chosen !== null && offices.includes(chosen)
+  const sentAs = chosen === undefined ? only : held ? chosen : null
 
   const on = audiences.filter((a) => picked[a] === true)
   const ready =
