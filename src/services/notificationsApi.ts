@@ -1,0 +1,77 @@
+import apiClient from "@/lib/clients/apiClient"
+
+/**
+ * The signed-in user's own notifications.
+ *
+ * Self-scoped rather than permission-gated: the controller filters on the
+ * caller's own id and there is no `userId` parameter, so nobody can read
+ * anybody else's list through it — including an admin.
+ *
+ * A real producer already writes these. Publishing an announcement fans out
+ * to the targeted students, which is why this listing is worth reading rather
+ * than a seam waiting for content.
+ */
+
+/**
+ * PENDING | SENT | FAILED | READ.
+ *
+ * There is no `isRead` boolean anywhere on the wire: unread means the status
+ * is not READ, which deliberately includes FAILED — a notification that never
+ * got out is not one the reader has dealt with.
+ */
+export type NotificationStatus = "PENDING" | "SENT" | "FAILED" | "READ"
+
+export type WireNotification = {
+  id: number
+  /** Max 200 characters; the producers truncate to it. */
+  subject: string
+  /**
+   * Plain text, never markup — no producer emits any. It can be long: an
+   * announcement fan-out puts the whole announcement body here, so a row that
+   * shows it must clamp it rather than trust it to be short.
+   */
+  body: string
+  channel: "EMAIL" | "SMS" | "IN_APP" | "PUSH"
+  status: NotificationStatus
+  /** Null means it never went out — still pending, or failed. Not "zero". */
+  sentAt: string | null
+  /** Null means unread, and agrees with `status` by construction. */
+  readAt: string | null
+  createdAt: string | null
+}
+
+/**
+ * Hand-rolled, NOT Laravel's paginator envelope: no `links`, no
+ * `current_page`, no `last_page`. Reaching for those gets undefined.
+ *
+ * `unreadCount` ignores whatever filter the request carried — it is always
+ * the reader's global unread total, which is exactly what a bell badge wants
+ * and would be wrong for anything else.
+ */
+export type WireNotificationPage = {
+  data: WireNotification[]
+  meta: { total: number; page: number; limit: number; unreadCount: number }
+}
+
+const AUTH = { access_token: true } as const
+
+export const notificationsApi = {
+  list: (limit = 20) =>
+    apiClient.get<WireNotificationPage>("/notifications", {
+      ...AUTH,
+      params: { limit },
+    }),
+
+  markRead: (id: number) =>
+    apiClient.patch<unknown>(`/notifications/${id}/read`, undefined, AUTH),
+
+  markAllRead: () =>
+    apiClient.patch<unknown>("/notifications/read-all", undefined, AUTH),
+}
+
+export const notificationsQueryOptions = {
+  mine: (limit = 20) => ({
+    queryKey: ["notifications", limit] as const,
+    queryFn: () => notificationsApi.list(limit),
+  }),
+}

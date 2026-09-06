@@ -4,9 +4,12 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
+import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
+import { notificationsQueryOptions } from "@/services/notificationsApi"
 import { studentGradesQueryOptions } from "@/services/studentGradesApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
+import { isUnread, toNotice } from "@/modules/learn/data/bell"
 import { toGradeRow } from "@/modules/learn/data/grades"
 import {
   isWatchable,
@@ -49,7 +52,6 @@ import {
   type BackendStudentProfile,
 } from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
-import { semesterProgressPercent } from "@/modules/learn/progress"
 import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import {
@@ -79,13 +81,9 @@ import { COURSES } from "@/modules/learn/seed"
  * real responses touches one file.
  */
 
-/* The sidebar rail reads the same list as the hub, so the two cannot show
-   different progress for the same course. */
-const RAIL: LearnCourse[] = COURSES.map((c) => ({
-  code: c.code,
-  percent: c.percent,
-  dot: c.dot,
-}))
+// The sidebar rail is built from the student's own enrolments now, not from
+// a shared seed — see `rail` below. The constant that used to live here gave
+// every student at every institution the same four course codes.
 
 /**
  * The five tiles above the fold.
@@ -114,12 +112,18 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
   return [
     {
       label: "Semester progress",
-      // Bundle 28 states the derivation on the tile: the mean of course
-      // completion, not the calendar. The delta is the academic week, and
-      // the canvas requires it to be the same value the standing line uses.
-      value: `${semesterProgressPercent(RAIL) ?? 0}%`,
+      // Bundle 28's derivation is the mean of course completion, and nothing
+      // records course completion: there is no per-student progress anywhere
+      // in either database, which is the deferral Design made in Q62 when it
+      // queued progress behind the upload pipeline.
+      //
+      // This tile used to average four hardcoded seed percentages, so it read
+      // 67% for every student at every institution — a number with the shape
+      // of a measurement and none of the substance. It reads EMPTY until
+      // there is something to mean.
+      value: EMPTY,
       delta: weekLabel(profile?.academicWeek),
-      tone: "txt",
+      tone: "txt4",
     },
     // No assessment source until Moodle is connected — bundle 30's wording.
     {
@@ -167,17 +171,9 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
   ]
 }
 
-const NOTICES = [
-  {
-    text: "Quiz — Week 6, trees closes tonight 23:59 · CSC 201",
-    when: "Today 08:00",
-  },
-  { text: "Dr. F. Adeyemi replied to your message", when: "Yesterday" },
-  {
-    text: "New lesson published — Week 6: Trees, worked examples",
-    when: "Aug 28",
-  },
-]
+// The bell reads the notifications table. The fixture that used to sit here
+// listed three invented events, one of which named a lecturer who had not
+// written to anybody.
 
 /**
  * The heading above each section, and the line under it.
@@ -535,6 +531,21 @@ export default function LearnPage() {
     enabled: signedIn,
   })
 
+  // The bell. Self-scoped server-side — there is no `userId` parameter and an
+  // admin cannot read anybody else's through it.
+  const notificationsQuery = useQuery({
+    ...notificationsQueryOptions.mine(20),
+    enabled: signedIn,
+  })
+
+  // What this student is actually registered for. The rail used to be a
+  // hardcoded list of four course codes, which meant every student at every
+  // institution was shown the same four.
+  const enrollmentsQuery = useQuery({
+    ...enrollmentsQueryOptions.forStudent(studentId ?? 0),
+    enabled: studentId !== null,
+  })
+
   // Released marks only — the endpoint refuses to hand a student anything
   // else, so this list is what the registry has actually let out.
   const gradeRows = (gradesQuery.data ?? []).map(toGradeRow)
@@ -590,6 +601,27 @@ export default function LearnPage() {
 
   // Qverse first, then the institution's own, which is the order both the
   // portal feed and the canvas use.
+  // The rail: the courses this student is registered for, in code order. Only
+  // ENROLLED — a dropped course is not one of your courses.
+  //
+  // `percent` has no source. There is no per-student progress in either
+  // database, and Design queued it behind the upload pipeline in Q62, so the
+  // ring reads zero rather than a number invented to fill it. The rail used to
+  // be four hardcoded codes, so every student everywhere saw the same four.
+  const rail: LearnCourse[] = (enrollmentsQuery.data ?? [])
+    .filter((e) => e.status === "ENROLLED")
+    .map((e) => ({
+      code: e.offering.course.code,
+      percent: 0,
+      dot: "var(--accent)",
+    }))
+
+  // "9 of 11 classes", from the same homeStats the tiles read.
+  const attendanceNote =
+    attendance === null
+      ? ""
+      : `${attendance.attended} of ${attendance.of} classes`
+
   const announcementFeed = [
     ...(noticesQuery.data ?? []).map(toStudentNotice),
     ...(ourAnnouncementsQuery.data?.data ?? []).map((a) =>
@@ -616,7 +648,19 @@ export default function LearnPage() {
   // notice on finish — a completion nobody is told about is one the student
   // will re-check the list for.
   const [done, setDone] = useState<Record<string, boolean>>({})
-  const [notices, setNotices] = useState(NOTICES)
+  // Notices posted by this session's own actions — finishing a lesson, opening
+  // a recording — in front of what the server has sent. The local ones are the
+  // canvas's acknowledgement of something the student just did; the server's
+  // are what happened while they were away.
+  const [localNotices, setLocalNotices] = useState<
+    { text: string; when: string }[]
+  >([])
+
+  const serverNotices = (notificationsQuery.data?.data ?? []).map(toNotice)
+  const notices = [...localNotices, ...serverNotices]
+  const unreadCount =
+    notificationsQuery.data?.meta.unreadCount ??
+    (notificationsQuery.data?.data ?? []).filter(isUnread).length
 
   const courses = useMemo(
     () =>
@@ -634,7 +678,7 @@ export default function LearnPage() {
 
   const finishLesson = (title: string) => {
     setDone((d) => ({ ...d, [title]: true }))
-    setNotices((n) => [
+    setLocalNotices((n) => [
       { text: `Lesson complete — “${title}” · progress recorded`, when: "Now" },
       ...n,
     ])
@@ -736,7 +780,7 @@ export default function LearnPage() {
         // "Year N" is gone from the canvas entirely.
         year: levelLabel(student.profile?.level) ?? "",
       }}
-      courses={RAIL}
+      courses={rail}
       courseCode={courseCode}
       onCourse={(code) => {
         setCourseCode(code)
@@ -744,7 +788,15 @@ export default function LearnPage() {
         setView("course")
       }}
       notices={notices}
-      badges={{ assess: 3, msgs: 2, announce: 1 }}
+      // Two of these three have no source. Assessments are Moodle-backed and
+      // nothing is synced; there is no messaging table at all. Announcements
+      // is real — it is the feed this student can actually see. A count with
+      // no source reads as zero rather than as an invented three.
+      badges={{
+        assess: 0,
+        msgs: 0,
+        announce: unreadCount,
+      }}
       onSignOut={() => {
         setStudent(null)
         setView("home")
@@ -825,7 +877,7 @@ export default function LearnPage() {
           onBack={() => setLesson(null)}
           onComplete={() => finishLesson(lesson)}
           onDownloadPdf={() =>
-            setNotices((all) => [
+            setLocalNotices((all) => [
               {
                 text: "PDF download started — Worked examples, AVL rotations · logged",
                 when: "Just now",
@@ -871,13 +923,23 @@ export default function LearnPage() {
       {overlay === null && view === "live" && (
         <LiveClasses
           classes={LIVE}
-          attendancePercent={82}
-          attendanceNote="9 of 11 classes · counts 10% of your grade"
+          // The real figure, from the same homeStats the tiles read. It was
+          // hardcoded to 82 three hundred lines below where the page already
+          // had it.
+          attendancePercent={
+            student?.profile?.homeStats?.attendance?.percent ?? 0
+          }
+          // "9 of 11 classes", from the same figures. The canvas's second
+          // clause — "counts 10% of your grade" — is not here: the grading
+          // scheme is CA plus exam and has no attendance component at all, so
+          // that half was a promise with nothing behind it. Raised with
+          // Design rather than restated.
+          attendanceNote={attendanceNote}
           onWatchRecording={(title) => {
             // The canvas sends the student to the media library and logs the
             // open — the recording lives there, not behind its own player.
             setView("medialib")
-            setNotices((all) => [
+            setLocalNotices((all) => [
               {
                 text: `Opened the recording — ${title} · the open is logged`,
                 when: "Just now",
