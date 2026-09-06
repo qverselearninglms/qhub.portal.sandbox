@@ -29,6 +29,37 @@ const MONTHS = [
   "DEC",
 ]
 
+/**
+ * How far ahead "This week" reaches.
+ *
+ * The endpoint answers with a fortnight (`myUpcoming` resolves now → now+14d),
+ * and the card is headed "This week". Rendering everything it is handed puts
+ * next week's rows under a heading that says otherwise — the heading is the
+ * claim, so the data has to match it rather than the other way round. Seven
+ * days is also what the canvas draws: its five rows span today to the fifth.
+ */
+export const WEEK_DAYS = 7
+
+/** Is this event inside the week the card's heading promises? */
+export function inWeek(
+  event: WireCalendarEvent,
+  now: Date = new Date()
+): boolean {
+  const at = new Date(event.startDate)
+
+  if (Number.isNaN(at.getTime())) return false
+
+  // From the start of today, so an event earlier this morning still belongs to
+  // "this week" rather than falling off the front of it.
+  const from = new Date(now)
+  from.setHours(0, 0, 0, 0)
+
+  const to = new Date(from)
+  to.setDate(to.getDate() + WEEK_DAYS)
+
+  return at >= from && at < to
+}
+
 export type WeekRow = {
   /** "TODAY" or "SEP" — the canvas puts the month above the day. */
   month: string

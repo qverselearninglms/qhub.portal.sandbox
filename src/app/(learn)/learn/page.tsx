@@ -27,8 +27,8 @@ import {
 } from "@/modules/learn/components/HomeBanner"
 import { Assessments } from "@/modules/learn/components/Assessments"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
-import { isShown, toAssessment } from "@/modules/learn/data/assessments"
-import { toWeekRow } from "@/modules/learn/data/week"
+import { QUIZ, isShown, toAssessment } from "@/modules/learn/data/assessments"
+import { inWeek, toWeekRow } from "@/modules/learn/data/week"
 import { Announcements } from "@/modules/learn/components/Announcements"
 import {
   CourseHeader,
@@ -467,7 +467,10 @@ export default function LearnPage() {
   // Moodle instance configured — which is an accurate nothing rather than a
   // failure, and the screen says so in words.
   const assessmentsQuery = useQuery({
-    ...studentScheduleQueryOptions.assessments(),
+    // The kind is asked for, not filtered out of the answer: the server's
+    // limit is applied by the database, so narrowing here would narrow a list
+    // that had already been truncated across every kind.
+    ...studentScheduleQueryOptions.assessments(QUIZ),
     enabled: signedIn,
   })
 
@@ -787,7 +790,7 @@ export default function LearnPage() {
 
           <ThisWeek
             rows={(eventsQuery.data ?? [])
-              .filter((e) => e.isVisible)
+              .filter((e) => e.isVisible && inWeek(e))
               .map((e) => toWeekRow(e))}
             loading={eventsQuery.isLoading}
             failed={eventsQuery.isError}

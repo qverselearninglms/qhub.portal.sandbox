@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  QUIZ,
   UNMEASURED,
   isShown,
   meta,
@@ -98,5 +99,18 @@ describe("the meta line", () => {
 
   it("keeps a zero max grade, which is a real value", () => {
     expect(meta(row({ maxGrade: 0 }))).toContain("out of 0")
+  })
+})
+
+describe("what is asked of the server", () => {
+  it("names the module the screen shows", () => {
+    // Exported because the request carries it. The server applies the limit,
+    // so narrowing the answer instead of the question would narrow a list
+    // already truncated across every kind.
+    expect(QUIZ).toBe("quiz")
+  })
+
+  it("still narrows locally, in case the server ignores the parameter", () => {
+    expect(isShown(row({ assessmentType: "assignment" }))).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { meta, toWeekRow } from "@/modules/learn/data/week"
+import { inWeek, meta, toWeekRow } from "@/modules/learn/data/week"
 import type { WireCalendarEvent } from "@/services/studentScheduleApi"
 
 const NOW = new Date("2026-09-06T09:00:00")
@@ -96,5 +96,35 @@ describe("the meta line", () => {
 
   it("pads a single-digit clock", () => {
     expect(meta(event({ startDate: "2026-09-08T09:05:00" }))).toContain("09:05")
+  })
+})
+
+describe("the week the heading promises", () => {
+  it("keeps today", () => {
+    expect(inWeek(event({ startDate: "2026-09-06T23:30:00" }), NOW)).toBe(true)
+  })
+
+  it("keeps something earlier today", () => {
+    // NOW is 09:00. An 08:00 event is still part of this week, not behind it.
+    expect(inWeek(event({ startDate: "2026-09-06T08:00:00" }), NOW)).toBe(true)
+  })
+
+  it("keeps the last day of the week", () => {
+    expect(inWeek(event({ startDate: "2026-09-12T23:00:00" }), NOW)).toBe(true)
+  })
+
+  it("drops the fortnight the endpoint also returns", () => {
+    // /calendar/events/my/upcoming answers with 14 days. The card says "This
+    // week", and the heading is the claim — so the second week is not ours.
+    expect(inWeek(event({ startDate: "2026-09-13T09:00:00" }), NOW)).toBe(false)
+    expect(inWeek(event({ startDate: "2026-09-19T09:00:00" }), NOW)).toBe(false)
+  })
+
+  it("drops what has already gone", () => {
+    expect(inWeek(event({ startDate: "2026-09-05T23:59:00" }), NOW)).toBe(false)
+  })
+
+  it("drops an unparseable date rather than rendering NaN", () => {
+    expect(inWeek(event({ startDate: "not a date" }), NOW)).toBe(false)
   })
 })

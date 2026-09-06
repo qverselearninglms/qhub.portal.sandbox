@@ -39,6 +39,16 @@ const MONTHS = [
 export const UNMEASURED = "—"
 
 /**
+ * The Moodle module this screen shows.
+ *
+ * Exported because the SERVER is asked for it — narrowing the answer instead
+ * of the question would narrow a list the database had already truncated to
+ * ten across every kind, and ten assignments falling before the first quiz
+ * would hide every quiz the student has.
+ */
+export const QUIZ = "quiz"
+
+/**
  * Does this row belong on this screen?
  *
  * The screen's own empty state says "quizzes and exams appear here", so its
@@ -48,10 +58,13 @@ export const UNMEASURED = "—"
  * the student is opening. Reported to Design rather than guessed at here.
  *
  * The comparison is case-insensitive because `assessmentType` is free text
- * that happens to be lowercase, not an enum with a guarantee.
+ * that happens to be lowercase, not an enum with a guarantee. It stays here
+ * as well as on the request: the server narrows so the LIMIT is applied to
+ * the right rows, and this narrows so an older server that ignores the
+ * parameter cannot put an assignment in a QUIZ pill.
  */
 export function isShown(row: WireAssessment): boolean {
-  return row.assessmentType.toLowerCase() === "quiz" && row.isVisible
+  return row.assessmentType.toLowerCase() === QUIZ && row.isVisible
 }
 
 /**

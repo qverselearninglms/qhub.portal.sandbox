@@ -55,10 +55,25 @@ export const studentScheduleApi = {
       .get<{ data: WireCalendarEvent[] }>("/calendar/events/my/upcoming", AUTH)
       .then((r) => r.data ?? []),
 
-  /** Not paginated, unlike /assessments/my. */
-  upcomingAssessments: () =>
+  /**
+   * Not paginated, unlike /assessments/my — the server returns the next ten.
+   *
+   * The kind is asked for rather than filtered out afterwards. The limit is
+   * applied by the database, so narrowing this side would narrow the top ten
+   * of EVERY kind: ten assignments falling before the first quiz would hide
+   * every quiz the student has, and the screen would say nothing is due while
+   * something was.
+   */
+  upcomingAssessments: (type?: string) =>
     apiClient
-      .get<{ data: WireAssessment[] }>("/assessments/upcoming", AUTH)
+      .get<{
+        data: WireAssessment[]
+      }>(
+        type === undefined
+          ? "/assessments/upcoming"
+          : `/assessments/upcoming?type=${encodeURIComponent(type)}`,
+        AUTH
+      )
       .then((r) => r.data ?? []),
 }
 
@@ -67,8 +82,8 @@ export const studentScheduleQueryOptions = {
     queryKey: ["calendar", "my", "upcoming"] as const,
     queryFn: () => studentScheduleApi.upcomingEvents(),
   }),
-  assessments: () => ({
-    queryKey: ["assessments", "upcoming"] as const,
-    queryFn: () => studentScheduleApi.upcomingAssessments(),
+  assessments: (type?: string) => ({
+    queryKey: ["assessments", "upcoming", type ?? "all"] as const,
+    queryFn: () => studentScheduleApi.upcomingAssessments(type),
   }),
 }
