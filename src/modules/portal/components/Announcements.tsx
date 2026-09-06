@@ -95,9 +95,18 @@ export function Announcements({
   const sentAs = courses.length > 0 ? null : byline
   const sentAsCourseId = courses.find((c) => c.code === byline)?.id ?? null
 
+  // A course sender must name a course; an office sender may decline to name
+  // an office. So the byline is required of one and optional for the other,
+  // and Send is only enabled when the server would accept it — a control that
+  // reaches a refusal is the thing this whole rule exists to remove.
+  const bylineRequired = courses.length > 0
+
   const on = audiences.filter((a) => picked[a] === true)
   const ready =
-    title.trim().length > 2 && body.trim().length > 5 && on.length > 0
+    title.trim().length > 2 &&
+    body.trim().length > 5 &&
+    on.length > 0 &&
+    (!bylineRequired || byline !== null)
 
   const send = () => {
     if (!ready) return
@@ -305,11 +314,13 @@ export function Announcements({
                     key={label}
                     type="button"
                     aria-pressed={active}
-                    // One at a time, and picking the chosen one again clears
-                    // it — an announcement can go out unattributed, and a
-                    // picker that cannot be emptied would make that
-                    // unreachable once anything was touched.
-                    onClick={() => setChosen(active ? null : label)}
+                    // One at a time. An office announcement may go out
+                    // unattributed, so picking the chosen office again clears
+                    // it; a course announcement may not, so a course chip
+                    // only ever swaps for another.
+                    onClick={() =>
+                      setChosen(active && !bylineRequired ? null : label)
+                    }
                     style={{
                       fontSize: 12,
                       fontWeight: 500,
