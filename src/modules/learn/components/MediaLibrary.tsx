@@ -292,7 +292,11 @@ export function MediaLibrary({
                       marginTop: 3,
                     }}
                   >
-                    {m.course} · {m.progress}
+                    {/* Parts drop with their separators. `progress` is empty
+                      on every row — nothing records what a student has
+                      watched — and a bare "CSC 201 · " would read as a
+                      value that failed to load. */}
+                    {[m.course, m.progress].filter((x) => x !== "").join(" · ")}
                   </div>
                 </div>
               </div>
