@@ -1,4 +1,7 @@
-import type { QuizQuestion } from "@/modules/learn/components/QuizRunner"
+import type {
+  QuizAnswer,
+  QuizQuestion,
+} from "@/modules/learn/components/QuizRunner"
 import type { WireAttempt, WireExamQuestion } from "@/services/examApi"
 
 /**
@@ -12,25 +15,25 @@ import type { WireAttempt, WireExamQuestion } from "@/services/examApi"
  */
 
 /**
- * The one input pattern the runner draws: a column of options, one selectable.
+ * Every body the runner draws.
  *
- * Design's canvas has exactly that and nothing else — no textarea, no
- * checkboxes — so a paper containing a written or multi-select question cannot
- * be presented on this surface. That is a gap in the design rather than
- * something to improvise a control for, so the client asks this question and
- * declines to open what it cannot draw.
+ * All four since Q117: a radio list, a checkbox list, a one-line input and a
+ * textarea. It was MCQ alone while the other three had no drawn control, and a
+ * paper needing one of them could not be opened at all.
  */
-export const RUNNER_CAN_DRAW = ["MCQ"] as const
+export const RUNNER_CAN_DRAW = ["MCQ", "MULTI", "SHORT", "ESSAY"] as const
 
 export function runnerCanDraw(kinds: string[]): boolean {
   return (
-    kinds.length > 0 && kinds.every((k) => RUNNER_CAN_DRAW.includes(k as "MCQ"))
+    kinds.length > 0 &&
+    kinds.every((k) => (RUNNER_CAN_DRAW as readonly string[]).includes(k))
   )
 }
 
 /** The paper, in the runner's shape. Order is the engine's `position`. */
 export function toRunnerQuestions(attempt: WireAttempt): QuizQuestion[] {
   return ordered(attempt).map((q) => ({
+    kind: q.kind,
     prompt: q.prompt,
     options: q.options.map((o) => o.body),
     points: q.points,
@@ -44,17 +47,37 @@ export function toRunnerQuestions(attempt: WireAttempt): QuizQuestion[] {
  * question edited between attempts is not a reason to show a student a
  * selection that is not there.
  */
-export function toRunnerAnswers(attempt: WireAttempt): Record<number, number> {
-  const out: Record<number, number> = {}
+export function toRunnerAnswers(
+  attempt: WireAttempt
+): Record<number, QuizAnswer> {
+  const out: Record<number, QuizAnswer> = {}
 
   ordered(attempt).forEach((q, index) => {
-    const chosen = attempt.answers[String(q.id)]
+    const given = attempt.answers[String(q.id)]
 
-    if (chosen === undefined || chosen.length === 0) return
+    if (given === undefined) return
 
-    const option = q.options.findIndex((o) => o.id === chosen[0])
+    // A written answer comes back as the text itself. Nothing to resolve — it
+    // is not a reference to anything.
+    if (typeof given === "string") {
+      if (given.trim() !== "") out[index] = given
 
-    if (option !== -1) out[index] = option
+      return
+    }
+
+    if (!Array.isArray(given) || given.length === 0) return
+
+    // An option the paper no longer has is dropped rather than mapped to -1:
+    // a question edited between attempts is not a reason to show a student a
+    // selection that is not on the screen.
+    const positions = given
+      .map((id) => q.options.findIndex((o) => o.id === id))
+      .filter((i) => i !== -1)
+
+    if (positions.length === 0) return
+
+    out[index] =
+      q.kind === "MULTI" ? positions.sort((a, b) => a - b) : positions[0]
   })
 
   return out
@@ -81,17 +104,28 @@ export function toRunnerFlags(attempt: WireAttempt): Record<number, boolean> {
 export function toAnswerStep(
   attempt: WireAttempt,
   questionIndex: number,
-  optionIndex: number
-): { questionId: number; payload: number[] } | null {
+  answer: QuizAnswer
+): { questionId: number; payload: number[] | string } | null {
   const q = ordered(attempt)[questionIndex]
 
   if (q === undefined) return null
 
-  const option = q.options[optionIndex]
+  // Written answers travel as themselves. The engine stores the payload
+  // verbatim and does not try to mark them — that is a person's job.
+  if (typeof answer === "string") {
+    return { questionId: q.id, payload: answer }
+  }
 
-  if (option === undefined) return null
+  const positions = Array.isArray(answer) ? answer : [answer]
+  const ids = positions
+    .map((i) => q.options[i]?.id)
+    .filter((id): id is number => id !== undefined)
 
-  return { questionId: q.id, payload: [option.id] }
+  // Nothing rather than a guess: a step the engine cannot key is better
+  // dropped than recorded against whichever option happened to sit there.
+  if (ids.length !== positions.length) return null
+
+  return { questionId: q.id, payload: ids }
 }
 
 /** The question at a runner position, for a flag step. */

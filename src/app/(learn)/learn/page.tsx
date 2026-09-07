@@ -460,6 +460,10 @@ export default function LearnPage() {
   // The attempt in progress. The ENGINE's record of it, not a local copy that
   // could disagree with the clock the server is keeping.
   const [attempt, setAttempt] = useState<WireAttempt | null>(null)
+  // Q119/Q120/Q121: what the runner tells the student about their own answers.
+  const [resumedAttempt, setResumedAttempt] = useState(false)
+  const [savingAnswer, setSavingAnswer] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
 
   /**
    * Starting is also resuming.
@@ -471,6 +475,13 @@ export default function LearnPage() {
   const openAttempt = useMutation({
     mutationFn: (assessmentId: number) => examApi.start(assessmentId),
     onSuccess: (started) => {
+      // Resumed rather than started: the engine hands back an open attempt if
+      // one exists, and the only way to tell from here is that it already has
+      // something in it.
+      setResumedAttempt(
+        Object.keys(started.answers).length > 0 || started.flagged.length > 0
+      )
+      setSaveFailed(false)
       setAttempt(started)
       setQuizOpen(true)
     },
@@ -1039,25 +1050,43 @@ export default function LearnPage() {
           // difference between the deadline it set and the clock it sent with
           // it. A device an hour fast must not shorten the paper.
           seconds={secondsLeft(attempt) ?? 0}
+          // Q124. Keyed off the LIMIT, not the deadline: an untimed take-home
+          // that closes in nine days has an expiresAt like any other paper,
+          // and reading that alone counted it down like an exam and promised
+          // the timer would submit for them.
+          closesAt={
+            attempt.timeLimitSeconds === null
+              ? (closingLabel(attempt) ?? "when your lecturer closes it")
+              : undefined
+          }
           initialAnswers={toRunnerAnswers(attempt)}
           initialFlags={toRunnerFlags(attempt)}
+          resumed={resumedAttempt}
+          saving={savingAnswer}
+          offline={saveFailed}
           // Every change is appended as it happens. The engine's log is
           // append-only, so this is the autosave — there is nothing to
           // reconcile and nothing to lose to a closed tab.
-          onAnswer={(questionIndex, optionIndex) => {
-            const step = toAnswerStep(attempt, questionIndex, optionIndex)
+          onAnswer={(questionIndex, answer) => {
+            const step = toAnswerStep(attempt, questionIndex, answer)
 
-            if (step !== null) {
-              void examApi
-                .save(attempt.id, [
-                  {
-                    questionId: step.questionId,
-                    verb: "ANSWER",
-                    payload: step.payload,
-                  },
-                ])
-                .catch(() => undefined)
-            }
+            if (step === null) return
+
+            setSavingAnswer(true)
+            void examApi
+              .save(attempt.id, [
+                {
+                  questionId: step.questionId,
+                  verb: "ANSWER",
+                  payload: step.payload,
+                },
+              ])
+              .then(() => setSaveFailed(false))
+              // Q121. The answer is kept locally and the banner says the
+              // connection went — it does not say the answer was lost, because
+              // it was not, and it does not stop the student working.
+              .catch(() => setSaveFailed(true))
+              .finally(() => setSavingAnswer(false))
           }}
           onFlag={(questionIndex, on) => {
             const questionId = questionIdAt(attempt, questionIndex)
@@ -1096,6 +1125,17 @@ export default function LearnPage() {
  * Built from the attempt the engine handed back rather than from the row that
  * opened it, so it describes the paper actually being sat.
  */
+/** "12 September" — when an untimed paper stops accepting answers. */
+function closingLabel(attempt: WireAttempt): string | undefined {
+  if (attempt.expiresAt === null) return undefined
+
+  const at = new Date(attempt.expiresAt)
+
+  return Number.isNaN(at.getTime())
+    ? undefined
+    : at.toLocaleDateString(undefined, { day: "numeric", month: "long" })
+}
+
 function runnerMeta(attempt: WireAttempt): string {
   return [
     `${attempt.questions.length} ${attempt.questions.length === 1 ? "question" : "questions"}`,

@@ -44,14 +44,28 @@ export type WireAttempt = {
   kind: "QUIZ" | "EXAM"
   attemptNo: number
   startedAt: string
-  /** Null on an untimed paper — no deadline, not "no deadline yet". */
+  /** When the attempt stops accepting answers — a limit, or the paper's close. */
   expiresAt: string | null
+  /**
+   * The paper's own time LIMIT, which is a different thing from a deadline.
+   *
+   * A take-home that closes in nine days still has an expiresAt, so that field
+   * alone cannot tell it from a two-hour exam. Null here is what makes a paper
+   * untimed.
+   */
+  timeLimitSeconds: number | null
   serverTime: string
   status: "IN_PROGRESS" | "SUBMITTED"
   totalPoints: number
   questions: WireExamQuestion[]
-  /** The latest answer per question id, so a resumed attempt comes back whole. */
-  answers: Record<string, number[]>
+  /**
+   * The latest answer per question id, so a resumed attempt comes back whole.
+   *
+   * Option ids on a choice question, and the text itself on a written one —
+   * the engine stores whatever payload the step carried and does not coerce
+   * one shape into the other.
+   */
+  answers: Record<string, number[] | string>
   flagged: number[]
 }
 
@@ -70,7 +84,7 @@ export type WireResult = {
 export type ExamStep = {
   questionId?: number
   verb: "ANSWER" | "FLAG" | "UNFLAG" | "NAVIGATE"
-  payload?: number[]
+  payload?: number[] | string
 }
 
 const AUTH = { access_token: true } as const

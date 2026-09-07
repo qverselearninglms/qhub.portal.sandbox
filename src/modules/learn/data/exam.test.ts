@@ -21,6 +21,7 @@ const attempt = (over: Partial<WireAttempt> = {}): WireAttempt => ({
   attemptNo: 1,
   startedAt: "2026-09-07T09:00:00Z",
   expiresAt: "2026-09-07T09:30:00Z",
+  timeLimitSeconds: 1800,
   serverTime: "2026-09-07T09:05:00Z",
   status: "IN_PROGRESS",
   totalPoints: 5,
@@ -58,14 +59,19 @@ describe("what the runner can present", () => {
     expect(runnerCanDraw(["MCQ"])).toBe(true)
   })
 
-  it("declines a paper it has no control for", () => {
-    // Design's canvas draws one input pattern — a column of options, one
-    // selectable. There is no textarea and no checkbox anywhere in it, so a
-    // written or multi-select question cannot be shown. Reported as a gap
-    // rather than improvised into existence.
-    expect(runnerCanDraw(["MCQ", "ESSAY"])).toBe(false)
-    expect(runnerCanDraw(["MULTI"])).toBe(false)
-    expect(runnerCanDraw(["SHORT"])).toBe(false)
+  it("draws all four bodies", () => {
+    // Q117 drew the other three: a checkbox list, a one-line input and a
+    // textarea. Before it, a paper containing any of them could not be opened.
+    expect(runnerCanDraw(["MULTI"])).toBe(true)
+    expect(runnerCanDraw(["SHORT"])).toBe(true)
+    expect(runnerCanDraw(["ESSAY"])).toBe(true)
+    expect(runnerCanDraw(["MCQ", "MULTI", "SHORT", "ESSAY"])).toBe(true)
+  })
+
+  it("still declines a kind nothing has a body for", () => {
+    // The check stays: a kind added to the schema without a control drawn for
+    // it must not silently render as a blank space a student cannot answer in.
+    expect(runnerCanDraw(["MCQ", "DIAGRAM"])).toBe(false)
   })
 
   it("declines a paper with no questions at all", () => {

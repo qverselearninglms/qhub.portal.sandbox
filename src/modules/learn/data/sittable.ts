@@ -46,28 +46,17 @@ export function toSittableRow(row: WireSittable): Assessment {
 /**
  * Can this paper be started from here?
  *
- * Three separate reasons it might not be, and only the first is about the
- * student.
+ * Just the server's answer now: the window is open and there are attempts
+ * left. Q117 gave the runner all four bodies and Q124 gave it an untimed
+ * state, so there is no longer a paper it cannot present — the two client-side
+ * refusals this used to carry are both gone.
  *
- * The server says the window is shut or the attempts are used up. Or the paper
- * needs an input the runner has no drawn control for. Or it is UNTIMED — and
- * that last one is not a preference: the runner's countdown is seeded from a
- * required `seconds` prop and auto-submits when it reaches zero, so an untimed
- * paper would arrive as zero and submit itself blank a quarter of a second
- * after the student opened it. Design has drawn no runner without a countdown,
- * so there is nothing to render instead and nothing to improvise.
- *
- * The row is shown either way — a paper you sat, or missed, or cannot sit here
- * still belongs on the list — but the button is not offered, which is the
+ * The row is still shown when it cannot be started. A paper you sat, or
+ * missed, belongs on the list; it simply carries no button, which is the
  * canvas's own way of saying a row is visible and not actionable.
  */
 export function startable(row: WireSittable): boolean {
-  return (
-    row.open &&
-    runnerCanDraw(row.questionKinds) &&
-    row.timeLimitSeconds !== null &&
-    row.timeLimitSeconds > 0
-  )
+  return row.open && runnerCanDraw(row.questionKinds)
 }
 
 /** "CSC 201 · 12 questions · 24 pts · 30 min" — parts drop with their separators. */

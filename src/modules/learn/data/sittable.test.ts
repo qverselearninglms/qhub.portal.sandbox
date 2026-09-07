@@ -35,27 +35,28 @@ describe("whether a paper can be started here", () => {
     expect(startable(paper({ open: false }))).toBe(false)
   })
 
-  it("does not offer one the runner cannot draw", () => {
-    // Design's canvas has one input pattern — a column of options, one
-    // selectable. No textarea, no checkbox. A written question has nowhere to
-    // be answered, so the paper is shown and not started.
-    expect(startable(paper({ questionKinds: ["MCQ", "ESSAY"] }))).toBe(false)
-    expect(startable(paper({ questionKinds: ["MULTI"] }))).toBe(false)
+  it("offers every kind now that all four have a body", () => {
+    // Q117 drew the other three. Before it, a paper needing a textarea could
+    // not be opened at all.
+    expect(
+      startable(paper({ questionKinds: ["MCQ", "MULTI", "SHORT", "ESSAY"] }))
+    ).toBe(true)
   })
 
-  it("does not offer an UNTIMED paper", () => {
-    // Not a preference. The runner's countdown is seeded from a required
-    // `seconds` prop and auto-submits at zero, so an untimed paper arrives as
-    // zero and submits itself blank a quarter of a second after it opens.
-    // Design has drawn no runner without a countdown.
-    expect(startable(paper({ timeLimitSeconds: null }))).toBe(false)
-    expect(startable(paper({ timeLimitSeconds: 0 }))).toBe(false)
+  it("offers an untimed paper", () => {
+    // Q124. It used to be refused because the runner's countdown was required
+    // and auto-submitted at zero — an untimed paper arrived as zero and
+    // submitted itself blank. The runner has an untimed state now.
+    expect(startable(paper({ timeLimitSeconds: null }))).toBe(true)
+  })
+
+  it("still refuses a kind nothing can draw", () => {
+    expect(startable(paper({ questionKinds: ["DIAGRAM"] }))).toBe(false)
   })
 
   it("carries no Start on the row it cannot start", () => {
     expect(toSittableRow(paper()).cta).toBe("Start")
     expect(toSittableRow(paper({ open: false })).cta).toBeUndefined()
-    expect(toSittableRow(paper({ timeLimitSeconds: null })).cta).toBeUndefined()
   })
 })
 

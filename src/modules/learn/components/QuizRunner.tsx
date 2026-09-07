@@ -18,9 +18,34 @@ import { useEffect, useRef, useState } from "react"
  */
 
 export type QuizQuestion = {
+  /**
+   * Which body this question is answered in. Four, per Q117, and they are not
+   * interchangeable: a choice question is marked by machine on submission, a
+   * written one waits for a person.
+   */
+  kind: "MCQ" | "MULTI" | "SHORT" | "ESSAY"
   prompt: string
+  /** Empty on a written question, which has nothing to choose between. */
   options: string[]
   points: number
+}
+
+/**
+ * One answer, in whichever shape its question takes.
+ *
+ * A number is the chosen option on a single-select; a list is a multi-select's
+ * ticks; a string is what somebody typed. Kept as one union rather than three
+ * maps so "is this answered" stays a single question with a single answer.
+ */
+export type QuizAnswer = number | number[] | string
+
+/** Answered means something was given — not that it was given WELL. */
+export function isAnswered(answer: QuizAnswer | undefined): boolean {
+  if (answer === undefined) return false
+  if (typeof answer === "string") return answer.trim() !== ""
+  if (Array.isArray(answer)) return answer.length > 0
+
+  return true
 }
 
 export function QuizRunner({
@@ -31,6 +56,10 @@ export function QuizRunner({
   onSubmit,
   initialAnswers = {},
   initialFlags = {},
+  resumed = false,
+  saving = false,
+  offline = false,
+  closesAt,
   onAnswer,
   onFlag,
 }: {
@@ -40,7 +69,7 @@ export function QuizRunner({
   questions: QuizQuestion[]
   seconds: number
   /** Called on submit, and on the timer reaching zero. */
-  onSubmit: (answers: Record<number, number>, auto: boolean) => void
+  onSubmit: (answers: Record<number, QuizAnswer>, auto: boolean) => void
   /**
    * What the student had already answered and flagged.
    *
@@ -48,20 +77,50 @@ export function QuizRunner({
    * closed the tab, and the server has kept every step. Coming back to a blank
    * paper would be losing work the server did not lose.
    */
-  initialAnswers?: Record<number, number>
+  initialAnswers?: Record<number, QuizAnswer>
   initialFlags?: Record<number, boolean>
+  /**
+   * Q119: shown once, on an attempt that was already open. Dismissed by any
+   * interaction — a student who has started working has read it.
+   */
+  resumed?: boolean
+  /** Q120: an answer is in flight. The line under the body says so. */
+  saving?: boolean
+  /** Q121: the last save did not reach the server. */
+  offline?: boolean
+  /**
+   * Q124: when an untimed paper closes, already formatted. Its presence is
+   * what makes the paper untimed — a countdown and a closing date are
+   * different promises and a paper has one or the other.
+   */
+  closesAt?: string
   /**
    * Each change, as it happens. This IS the autosave: the server's log is
    * append-only, so there is nothing to batch and nothing to reconcile — and a
    * student who never presses Submit still has every answer they gave.
    */
-  onAnswer?: (questionIndex: number, optionIndex: number) => void
+  onAnswer?: (questionIndex: number, answer: QuizAnswer) => void
   onFlag?: (questionIndex: number, flagged: boolean) => void
 }) {
   const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<number, number>>(initialAnswers)
+  const [answers, setAnswers] =
+    useState<Record<number, QuizAnswer>>(initialAnswers)
+  // Q122/Q123: the review IS the confirm. One surface rather than a review
+  // screen and then a dialog asking the same question again.
+  const [confirming, setConfirming] = useState(false)
+  // Q119: dismissed by any interaction, so it never becomes furniture.
+  const [showResumed, setShowResumed] = useState(resumed)
   const [flags, setFlags] = useState<Record<number, boolean>>(initialFlags)
   const [left, setLeft] = useState(seconds)
+
+  /**
+   * Q124: a paper with no time limit.
+   *
+   * Not a shorter clock — no clock. The chip says when the paper closes
+   * instead of counting down, and nothing submits on the student's behalf,
+   * because there is no moment at which their time is up.
+   */
+  const untimed = closesAt !== undefined
 
   /*
    * Held in a ref so the interval can read them without depending on them.
@@ -103,6 +162,11 @@ export function QuizRunner({
 
       setLeft(remaining)
 
+      // Q124: an untimed paper has no deadline to reach, so nothing here
+      // may submit for the student. The whole effect is skipped below; this
+      // guard is the second half of the same statement.
+      if (untimed) return
+
       if (remaining === 0 && !latest.current.submitted) {
         latest.current.submitted = true
         // Called from the interval, never from inside a state updater: an
@@ -117,369 +181,743 @@ export function QuizRunner({
     return () => clearInterval(id)
     // seconds is read once, on mount: an attempt's length does not change
     // half way through, and re-running this would restart the clock.
-  }, [seconds])
+  }, [seconds, untimed])
 
   const count = questions.length
   const q = questions[index]!
-  const answered = Object.keys(answers).length
+  const current = answers[index]
+  const choice = q.kind === "MCQ" || q.kind === "MULTI"
+
+  // Counted by what is actually GIVEN. An empty essay box is not an answer,
+  // and a key existing in the map is not the same as somebody having written
+  // something in it.
+  const answered = questions.filter((_, i) => isAnswered(answers[i])).length
+  const unanswered = questions
+    .map((_, i) => i)
+    .filter((i) => !isAnswered(answers[i]))
+
+  /** Record an answer locally and send it, in that order. */
+  const record = (answer: QuizAnswer) => {
+    setAnswers({ ...answers, [index]: answer })
+    setShowResumed(false)
+    onAnswer?.(index, answer)
+  }
 
   // The draft's threshold: five minutes.
-  const urgent = left < 300
+  const urgent = !untimed && left < 300
 
   const mm = String(Math.floor(left / 60)).padStart(2, "0")
   const ss = String(left % 60).padStart(2, "0")
 
   const submit = () => {
-    if (answered === 0 || latest.current.submitted) return
+    // No longer refuses an empty paper: the confirm has already said, in
+    // words, how many questions are unanswered and what they will score. A
+    // second silent refusal after that is a dead control.
+    if (latest.current.submitted) return
 
     latest.current.submitted = true
     onSubmit(answers, false)
   }
 
   return (
-    <div style={{ display: "flex", gap: 22, alignItems: "start" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <>
+      {/* Q121. Non-blocking on purpose: the answers already given are on the
+          server, and stopping the student from working would cost them more
+          than the connection did. */}
+      {offline && (
         <div
+          role="status"
           style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            padding: "20px 24px",
+            display: "flex",
+            alignItems: "center",
+            gap: 9,
+            background: "var(--warn-bg)",
+            border: "1px solid var(--warn)",
+            borderRadius: 12,
+            padding: "11px 16px",
+            marginBottom: 14,
+            fontSize: 12.5,
+            color: "var(--warn)",
           }}
         >
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 999,
+              background: "var(--warn)",
+              flex: "0 0 7px",
+            }}
+          />
+          Connection lost — every answer you&apos;ve given is already saved.
+          Keep working; new answers send when it returns. The clock is the
+          server&apos;s and hasn&apos;t stopped.
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 22, alignItems: "start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div
             style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              paddingBottom: 14,
-              borderBottom: "1px solid var(--line)",
+              background: "var(--card)",
+              borderRadius: 20,
+              boxShadow: "var(--shadow-card)",
+              padding: "20px 24px",
             }}
           >
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 600 }}>{title}</div>
-              <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-                {courseMeta}
-              </div>
-            </div>
-
             <div
-              aria-live="polite"
               style={{
-                marginLeft: "auto",
                 display: "flex",
                 alignItems: "center",
-                gap: 8,
-                background: urgent ? "var(--neg-bg)" : "var(--panel)",
-                border: "1px solid var(--line-strong)",
-                borderRadius: 11,
-                padding: "8px 14px",
+                gap: 12,
+                paddingBottom: 14,
+                borderBottom: "1px solid var(--line)",
               }}
             >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke={urgent ? "var(--neg)" : "var(--txt2)"}
-                strokeWidth={2}
-                strokeLinecap="round"
-              >
-                <circle cx="12" cy="13" r="8" />
-                <path d="M12 9v4l2.5 2.5M9 2h6" />
-              </svg>
-              <span
-                className="learn-mono"
-                style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: urgent ? "var(--neg)" : "var(--txt2)",
-                }}
-              >
-                {mm}:{ss}
-              </span>
-            </div>
-          </div>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 600 }}>{title}</div>
+                <div
+                  style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}
+                >
+                  {courseMeta}
+                </div>
 
-          <div style={{ padding: "18px 0 4px" }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-              <div
-                className="learn-mono"
-                style={{ fontSize: 11, color: "var(--txt4)" }}
-              >
-                Q{index + 1} OF {count}
+                {/* Q119. Once, and gone the moment they do anything — a student
+                  who has started working has read it. */}
+                {showResumed && (
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 7,
+                      marginTop: 8,
+                      padding: "6px 12px",
+                      borderRadius: 999,
+                      background: "var(--accent-soft)",
+                      fontSize: 11.5,
+                      color: "var(--accent)",
+                    }}
+                  >
+                    You&apos;re back in the same attempt — your answers were
+                    kept and the clock kept running.
+                  </div>
+                )}
               </div>
+
+              <div
+                aria-live="polite"
+                style={{
+                  marginLeft: "auto",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  background: urgent ? "var(--neg-bg)" : "var(--panel)",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 11,
+                  padding: "8px 14px",
+                }}
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke={urgent ? "var(--neg)" : "var(--txt2)"}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                >
+                  <circle cx="12" cy="13" r="8" />
+                  <path d="M12 9v4l2.5 2.5M9 2h6" />
+                </svg>
+                <span
+                  className="learn-mono"
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 500,
+                    color: urgent ? "var(--neg)" : "var(--txt2)",
+                  }}
+                >
+                  {untimed ? `UNTIMED · closes ${closesAt}` : `${mm}:${ss}`}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ padding: "18px 0 4px" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                <div
+                  className="learn-mono"
+                  style={{ fontSize: 11, color: "var(--txt4)" }}
+                >
+                  Q{index + 1} OF {count}
+                </div>
+                <div
+                  className="learn-mono"
+                  style={{
+                    fontSize: 11,
+                    color: "var(--txt4)",
+                    marginLeft: "auto",
+                  }}
+                >
+                  {q.points} PTS
+                </div>
+              </div>
+
+              <div
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 500,
+                  lineHeight: 1.6,
+                  marginTop: 10,
+                }}
+              >
+                {q.prompt}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                  marginTop: 16,
+                }}
+              >
+                {choice && (
+                  <>
+                    {/* Q118: the scoring rule is stated WHERE the student
+                      answers, not in a help page they will not read. */}
+                    {q.kind === "MULTI" && (
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--txt4)",
+                          marginTop: -10,
+                          marginBottom: 12,
+                        }}
+                      >
+                        Choose all that apply · marks are awarded only for a
+                        fully correct answer
+                      </div>
+                    )}
+
+                    {q.options.map((label, i) => {
+                      const on =
+                        q.kind === "MULTI"
+                          ? Array.isArray(current) && current.includes(i)
+                          : current === i
+
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => {
+                            // Single-select replaces; multi-select toggles. Same
+                            // row, different arithmetic.
+                            const next: QuizAnswer =
+                              q.kind === "MULTI"
+                                ? toggle(
+                                    Array.isArray(current) ? current : [],
+                                    i
+                                  )
+                                : i
+
+                            record(next)
+                          }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 11,
+                            border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                            background: on
+                              ? "var(--accent-soft)"
+                              : "transparent",
+                            borderRadius: 12,
+                            padding: "12px 15px",
+                            cursor: "pointer",
+                            fontFamily: "inherit",
+                            textAlign: "left",
+                            width: "100%",
+                          }}
+                        >
+                          {/* The only difference between the two choice bodies:
+                            a round dot for one answer, a square with a tick
+                            for several. The geometry is otherwise identical,
+                            so the shape alone says how many to pick. */}
+                          <div
+                            style={{
+                              width: 20,
+                              height: 20,
+                              borderRadius: q.kind === "MULTI" ? 5 : 999,
+                              border: `1.5px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
+                              background: on ? "var(--accent)" : "transparent",
+                              flex: "0 0 20px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            {q.kind === "MULTI" && on && (
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="#fff"
+                                strokeWidth={3}
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M20 6L9 17l-5-5" />
+                              </svg>
+                            )}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 13.5,
+                              color: on ? "var(--txt)" : "var(--txt2)",
+                            }}
+                          >
+                            {label}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </>
+                )}
+              </div>
+
+              {/* Written answers. Both say who marks them, because "graded by
+                your lecturer" is the difference between a blank box that
+                scores itself and one that waits for somebody. */}
+              {q.kind === "SHORT" && (
+                <>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt4)",
+                      marginTop: 6,
+                    }}
+                  >
+                    A word or a line · marked by your lecturer
+                  </div>
+                  <input
+                    value={typeof current === "string" ? current : ""}
+                    onChange={(e) => record(e.target.value)}
+                    placeholder="Type your answer"
+                    className="learn-mono"
+                    style={{
+                      width: "100%",
+                      marginTop: 12,
+                      background: "var(--panel)",
+                      border: "1px solid var(--line-strong)",
+                      borderRadius: 11,
+                      padding: "12px 15px",
+                      fontSize: 13.5,
+                      color: "var(--txt)",
+                      outline: "none",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                </>
+              )}
+
+              {q.kind === "ESSAY" && (
+                <>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt4)",
+                      marginTop: 6,
+                    }}
+                  >
+                    Write as much as the answer needs · marked by your lecturer
+                  </div>
+                  <textarea
+                    value={typeof current === "string" ? current : ""}
+                    onChange={(e) => record(e.target.value)}
+                    placeholder="Type your answer"
+                    rows={7}
+                    style={{
+                      width: "100%",
+                      marginTop: 12,
+                      background: "var(--panel)",
+                      border: "1px solid var(--line-strong)",
+                      borderRadius: 11,
+                      padding: "12px 15px",
+                      fontSize: 13.5,
+                      lineHeight: 1.65,
+                      color: "var(--txt)",
+                      fontFamily: "inherit",
+                      outline: "none",
+                      resize: "vertical",
+                      boxSizing: "border-box",
+                    }}
+                  />
+                  <div
+                    className="learn-mono"
+                    style={{
+                      fontSize: 10.5,
+                      color: "var(--txt4)",
+                      marginTop: 6,
+                      textAlign: "right",
+                    }}
+                  >
+                    {words(current)}
+                  </div>
+                </>
+              )}
+
+              {/* Q120: the autosave signal. Quiet, mono, under whichever body
+                the question uses — the reassurance the append-only log exists
+                to give, said where the answer was just typed. */}
               <div
                 className="learn-mono"
                 style={{
-                  fontSize: 11,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 12,
+                  fontSize: 10.5,
                   color: "var(--txt4)",
-                  marginLeft: "auto",
                 }}
               >
-                {q.points} PTS
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 999,
+                    background: "var(--good, #4A9C77)",
+                  }}
+                />
+                {saving
+                  ? "Saving…"
+                  : "Saved · every answer is on the server as you give it"}
               </div>
             </div>
 
             <div
               style={{
-                fontSize: 14.5,
-                fontWeight: 500,
-                lineHeight: 1.6,
-                marginTop: 10,
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 18,
+                paddingTop: 16,
+                borderTop: "1px solid var(--line)",
               }}
             >
-              {q.prompt}
+              <button
+                type="button"
+                onClick={() => setIndex(Math.max(0, index - 1))}
+                disabled={index === 0}
+                style={{
+                  border: "1px solid var(--line-strong)",
+                  background: "transparent",
+                  color: index === 0 ? "var(--txt4)" : "var(--txt2)",
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  fontFamily: "inherit",
+                  padding: "9px 16px",
+                  borderRadius: 10,
+                  cursor: index === 0 ? "default" : "pointer",
+                }}
+              >
+                Previous
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const on = !flags[index]
+                  setFlags({ ...flags, [index]: on })
+                  onFlag?.(index, on)
+                }}
+                style={{
+                  fontSize: 12.5,
+                  color: flags[index] === true ? "var(--warn)" : "var(--txt3)",
+                  background: "transparent",
+                  border: "none",
+                  fontFamily: "inherit",
+                  padding: "9px 10px",
+                  cursor: "pointer",
+                }}
+              >
+                {flags[index] === true ? "Unflag" : "Flag for review"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  index >= count - 1
+                    ? setConfirming(true)
+                    : setIndex(Math.min(count - 1, index + 1))
+                }
+                style={{
+                  marginLeft: "auto",
+                  background: "var(--accent)",
+                  color: "#fff",
+                  border: "none",
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  fontFamily: "inherit",
+                  padding: "9px 18px",
+                  borderRadius: 10,
+                  cursor: "pointer",
+                }}
+              >
+                {index >= count - 1 ? "Review & submit" : "Next"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ width: 260, flex: "0 0 260px" }}>
+          <div
+            style={{
+              background: "var(--card)",
+              borderRadius: 20,
+              boxShadow: "var(--shadow-card)",
+              padding: "16px 18px",
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>
+              Questions
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(6, 1fr)",
+                gap: 6,
+              }}
+            >
+              {questions.map((_, i) => {
+                const isAnswered = answers[i] !== undefined
+                const isFlagged = flags[i] === true
+
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setIndex(i)}
+                    className="learn-mono"
+                    style={{
+                      textAlign: "center",
+                      fontSize: 11.5,
+                      fontWeight: 500,
+                      padding: "8px 0",
+                      borderRadius: 8,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      // Flagged beats answered: a question you marked to come
+                      // back to is one you are not finished with, whatever is
+                      // currently ticked.
+                      color: isFlagged
+                        ? "var(--warn)"
+                        : isAnswered
+                          ? "#fff"
+                          : "var(--txt3)",
+                      background: isFlagged
+                        ? "var(--warn-bg)"
+                        : isAnswered
+                          ? "var(--accent)"
+                          : "transparent",
+                      border: `1.5px solid ${
+                        isFlagged
+                          ? "var(--warn)"
+                          : isAnswered
+                            ? "var(--accent)"
+                            : "var(--line-strong)"
+                      }`,
+                    }}
+                  >
+                    {i + 1}
+                  </button>
+                )
+              })}
             </div>
 
             <div
               style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: 8,
-                marginTop: 16,
+                gap: 6,
+                marginTop: 12,
+                fontSize: 11,
+                color: "var(--txt4)",
               }}
             >
-              {q.options.map((label, i) => {
-                const on = answers[index] === i
+              <Key background="var(--accent)">Answered</Key>
+              <Key background="var(--warn-bg)" border="var(--warn)">
+                Flagged for review
+              </Key>
+              <Key border="var(--line-strong)">Not answered</Key>
+            </div>
 
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => {
-                      setAnswers({ ...answers, [index]: i })
-                      onAnswer?.(index, i)
-                    }}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 11,
-                      border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
-                      background: on ? "var(--accent-soft)" : "transparent",
-                      borderRadius: 12,
-                      padding: "12px 15px",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      textAlign: "left",
-                      width: "100%",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 999,
-                        border: `1.5px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
-                        background: on ? "var(--accent)" : "transparent",
-                        flex: "0 0 20px",
-                      }}
-                    />
-                    <div
-                      style={{
-                        fontSize: 13.5,
-                        color: on ? "var(--txt)" : "var(--txt2)",
-                      }}
-                    >
-                      {label}
-                    </div>
-                  </button>
-                )
-              })}
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              disabled={answered === 0}
+              style={{
+                width: "100%",
+                background: answered === 0 ? "var(--panel)" : "var(--accent)",
+                color: answered === 0 ? "var(--txt4)" : "#fff",
+                border: "none",
+                textAlign: "center",
+                fontSize: 12.5,
+                fontWeight: 500,
+                fontFamily: "inherit",
+                padding: "10px 0",
+                borderRadius: 10,
+                cursor: answered === 0 ? "default" : "pointer",
+                marginTop: 14,
+              }}
+            >
+              Submit attempt
+            </button>
+
+            {/* Said before it happens, not after. */}
+            <div
+              style={{
+                fontSize: 11,
+                color: "var(--txt4)",
+                marginTop: 8,
+                lineHeight: 1.5,
+              }}
+            >
+              {answered} of {count} answered · unanswered questions score 0
+              {untimed ? "" : " · the timer submits for you at 00:00"}
             </div>
           </div>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              marginTop: 18,
-              paddingTop: 16,
-              borderTop: "1px solid var(--line)",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setIndex(Math.max(0, index - 1))}
-              disabled={index === 0}
-              style={{
-                border: "1px solid var(--line-strong)",
-                background: "transparent",
-                color: index === 0 ? "var(--txt4)" : "var(--txt2)",
-                fontSize: 12.5,
-                fontWeight: 500,
-                fontFamily: "inherit",
-                padding: "9px 16px",
-                borderRadius: 10,
-                cursor: index === 0 ? "default" : "pointer",
-              }}
-            >
-              Previous
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const on = !flags[index]
-                setFlags({ ...flags, [index]: on })
-                onFlag?.(index, on)
-              }}
-              style={{
-                fontSize: 12.5,
-                color: flags[index] === true ? "var(--warn)" : "var(--txt3)",
-                background: "transparent",
-                border: "none",
-                fontFamily: "inherit",
-                padding: "9px 10px",
-                cursor: "pointer",
-              }}
-            >
-              {flags[index] === true ? "Unflag" : "Flag for review"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIndex(Math.min(count - 1, index + 1))}
-              style={{
-                marginLeft: "auto",
-                background: "var(--accent)",
-                color: "#fff",
-                border: "none",
-                fontSize: 12.5,
-                fontWeight: 500,
-                fontFamily: "inherit",
-                padding: "9px 18px",
-                borderRadius: 10,
-                cursor: "pointer",
-              }}
-            >
-              {index >= count - 1 ? "Review" : "Next"}
-            </button>
-          </div>
         </div>
       </div>
 
-      <div style={{ width: 260, flex: "0 0 260px" }}>
+      {/* Q122 + Q123, one surface: the summary IS the confirm. A review screen
+          and then a dialog asking the same question again is two beats where
+          the ruling asks for one.
+
+          The unanswered numbers are chips that JUMP. Telling somebody three
+          questions are unanswered and leaving them to find which is a warning
+          that costs more than it gives. */}
+      {confirming && (
         <div
+          onClick={() => setConfirming(false)}
           style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            padding: "16px 18px",
+            position: "fixed",
+            inset: 0,
+            zIndex: 70,
+            background: "rgba(10,14,20,.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
         >
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>
-            Questions
-          </div>
-
           <div
+            role="dialog"
+            aria-label="Submit this attempt?"
+            onClick={(e) => e.stopPropagation()}
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(6, 1fr)",
-              gap: 6,
+              width: 460,
+              maxWidth: "94vw",
+              background: "var(--surface-solid)",
+              borderRadius: 20,
+              boxShadow: "var(--shadow-pop)",
+              padding: "26px 28px",
+              color: "var(--txt)",
             }}
           >
-            {questions.map((_, i) => {
-              const isAnswered = answers[i] !== undefined
-              const isFlagged = flags[i] === true
+            <div style={{ fontSize: 17, fontWeight: 600 }}>
+              Submit this attempt?
+            </div>
+            <div
+              style={{
+                fontSize: 13,
+                color: unanswered.length === 0 ? "var(--txt2)" : "var(--warn)",
+                margin: "10px 0 4px",
+                lineHeight: 1.6,
+              }}
+            >
+              {unanswered.length === 0
+                ? `All ${count} questions are answered. Submitting is final — you can't reopen the paper.`
+                : `${unanswered.length} of ${count} question${unanswered.length === 1 ? " is" : "s are"} unanswered and will score 0. Submitting is final — you can't reopen the paper.`}
+            </div>
 
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setIndex(i)}
-                  className="learn-mono"
-                  style={{
-                    textAlign: "center",
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    padding: "8px 0",
-                    borderRadius: 8,
-                    cursor: "pointer",
-                    fontFamily: "inherit",
-                    // Flagged beats answered: a question you marked to come
-                    // back to is one you are not finished with, whatever is
-                    // currently ticked.
-                    color: isFlagged
-                      ? "var(--warn)"
-                      : isAnswered
-                        ? "#fff"
-                        : "var(--txt3)",
-                    background: isFlagged
-                      ? "var(--warn-bg)"
-                      : isAnswered
-                        ? "var(--accent)"
-                        : "transparent",
-                    border: `1.5px solid ${
-                      isFlagged
-                        ? "var(--warn)"
-                        : isAnswered
-                          ? "var(--accent)"
-                          : "var(--line-strong)"
-                    }`,
-                  }}
-                >
-                  {i + 1}
-                </button>
-              )
-            })}
-          </div>
+            {unanswered.slice(0, 12).map((i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => {
+                  setConfirming(false)
+                  setIndex(i)
+                }}
+                className="learn-mono"
+                style={{
+                  display: "inline-flex",
+                  width: 30,
+                  height: 30,
+                  borderRadius: 9,
+                  border: "1.5px solid var(--warn)",
+                  background: "var(--warn-bg)",
+                  color: "var(--warn)",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  margin: "6px 6px 0 0",
+                }}
+              >
+                {i + 1}
+              </button>
+            ))}
 
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              marginTop: 12,
-              fontSize: 11,
-              color: "var(--txt4)",
-            }}
-          >
-            <Key background="var(--accent)">Answered</Key>
-            <Key background="var(--warn-bg)" border="var(--warn)">
-              Flagged for review
-            </Key>
-            <Key border="var(--line-strong)">Not answered</Key>
-          </div>
-
-          <button
-            type="button"
-            onClick={submit}
-            disabled={answered === 0}
-            style={{
-              width: "100%",
-              background: answered === 0 ? "var(--panel)" : "var(--accent)",
-              color: answered === 0 ? "var(--txt4)" : "#fff",
-              border: "none",
-              textAlign: "center",
-              fontSize: 12.5,
-              fontWeight: 500,
-              fontFamily: "inherit",
-              padding: "10px 0",
-              borderRadius: 10,
-              cursor: answered === 0 ? "default" : "pointer",
-              marginTop: 14,
-            }}
-          >
-            Submit attempt
-          </button>
-
-          {/* Said before it happens, not after. */}
-          <div
-            style={{
-              fontSize: 11,
-              color: "var(--txt4)",
-              marginTop: 8,
-              lineHeight: 1.5,
-            }}
-          >
-            {answered} of {count} answered · unanswered questions score 0 · the
-            timer submits for you at 00:00
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 18,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                style={{
+                  fontSize: 13,
+                  color: "var(--txt2)",
+                  padding: "10px 6px",
+                  cursor: "pointer",
+                  border: "none",
+                  background: "transparent",
+                  fontFamily: "inherit",
+                }}
+              >
+                Keep working
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirming(false)
+                  submit()
+                }}
+                style={{
+                  marginLeft: "auto",
+                  background: "var(--accent)",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  padding: "11px 20px",
+                  borderRadius: 11,
+                  cursor: "pointer",
+                  border: "none",
+                  fontFamily: "inherit",
+                }}
+              >
+                Submit attempt
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   )
 }
 
@@ -506,4 +944,25 @@ function Key({
       {children}
     </div>
   )
+}
+
+/** Add or remove one option from a multi-select's ticks, keeping them ordered. */
+function toggle(chosen: number[], option: number): number[] {
+  return chosen.includes(option)
+    ? chosen.filter((c) => c !== option)
+    : [...chosen, option].sort((a, b) => a - b)
+}
+
+/**
+ * "0 words", "1 word", "24 words".
+ *
+ * Live, under the essay box. It is not a limit and does not judge the answer —
+ * it is the only feedback a long-form box gives that anything is being
+ * recorded at all.
+ */
+function words(answer: QuizAnswer | undefined): string {
+  const text = typeof answer === "string" ? answer.trim() : ""
+  const count = text === "" ? 0 : text.split(/\s+/).length
+
+  return `${count} ${count === 1 ? "word" : "words"}`
 }

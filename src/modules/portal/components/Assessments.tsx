@@ -119,6 +119,23 @@ export function Assessments({
         <div>STATUS</div>
       </div>
 
+      {/* Q127. The fixture rows are gone, so a lecturer who has written
+          nothing sees this rather than a bare header — and it says where to
+          go rather than only that there is nothing here. */}
+      {assessments.length === 0 && (
+        <div
+          style={{
+            padding: "26px 4px",
+            textAlign: "center",
+            fontSize: 13,
+            color: "var(--txt4)",
+          }}
+        >
+          No papers yet — write one in the builder and it appears here,
+          publishable when you&apos;re ready.
+        </div>
+      )}
+
       {assessments.map((a) => {
         const [sTone, sBg] = STATUS[a.status]
         const exam = a.kind === "EXAM"
