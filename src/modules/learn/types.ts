@@ -43,6 +43,11 @@ export const KIND_TONE: Record<ContentKind, [string, string]> = {
 export type ModuleItem = {
   /** The lesson this row opens. Its identity, not its title. */
   id: number
+  /**
+   * The paper this row opens, on a row that opens one rather than owning
+   * pages. Null on a lesson.
+   */
+  assessmentId?: number | null
   kind: ContentKind
   title: string
   /** The line beneath: duration, section reached, marks, attempts left. */

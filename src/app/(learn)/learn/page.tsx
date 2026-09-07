@@ -85,7 +85,7 @@ import {
 import { toCourses } from "@/modules/learn/data/courses"
 import { toCourseModules, toLessonPages } from "@/modules/learn/data/courseware"
 import { coursewareApi, coursewareQueryOptions } from "@/services/coursewareApi"
-import type { Course } from "@/modules/learn/types"
+import type { Course, ModuleItem } from "@/modules/learn/types"
 
 /**
  * The student app.
@@ -671,6 +671,23 @@ export default function LearnPage() {
   )
 
   /**
+   * Open a row from the accordion.
+   *
+   * On what it POINTS AT, not on its kind. A row that opens a paper starts
+   * that paper; anything else opens as a lesson. Keying on the kind was what
+   * made a quiz row open the runner with whatever attempt happened to be in
+   * state — it flipped the overlay and started nothing, so a student could be
+   * shown a different paper than the one they clicked, or none at all.
+   *
+   * A QUIZ-kind row with no paper behind it is a real thing — a check-in made
+   * of pages — and it opens as the lesson it is.
+   */
+  const openItem = (item: ModuleItem) => {
+    if (item.assessmentId != null) void openAttempt.mutate(item.assessmentId)
+    else setLesson(item.id)
+  }
+
+  /**
    * Leave the lesson, having finished it.
    *
    * The completion itself is the server's now — this is what the screen does
@@ -1055,10 +1072,7 @@ export default function LearnPage() {
             module={openModule}
             courseCode={selected.code}
             onBack={() => setModuleTitle(null)}
-            onOpenItem={(item) => {
-              if (item.kind === "quiz") setQuizOpen(true)
-              else setLesson(item.id)
-            }}
+            onOpenItem={openItem}
           />
         )}
 
@@ -1081,11 +1095,7 @@ export default function LearnPage() {
             selected={selectedWithContent}
             onSelect={setCourseCode}
             onOpenModule={(m) => setModuleTitle(m.title)}
-            onOpenItem={(item) => {
-              // A quiz opens the runner; anything else opens as a lesson.
-              if (item.kind === "quiz") setQuizOpen(true)
-              else setLesson(item.id)
-            }}
+            onOpenItem={openItem}
           />
         )}
 

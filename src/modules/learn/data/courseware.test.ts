@@ -18,6 +18,7 @@ const item = (over: Partial<WireCoursewareItem> = {}): WireCoursewareItem => ({
   kind: "text",
   title: "Week 1: Why data structures exist",
   pageCount: 3,
+  assessmentId: null,
   done: false,
   ...over,
 })
@@ -193,5 +194,21 @@ describe("what a page says about media it cannot play", () => {
     const p = toLessonPage(page({ body: null }))
 
     expect(p.body).toBe("")
+  })
+})
+
+describe("a row that opens a paper", () => {
+  it("carries which paper, so the runner opens the right one", () => {
+    const m = toCourseModule(
+      module_({ items: [item({ kind: "quiz", assessmentId: 66 })] })
+    )
+
+    expect(m.items[0]!.assessmentId).toBe(66)
+  })
+
+  it("carries none on a lesson that owns its pages", () => {
+    const m = toCourseModule(module_({ items: [item()] }))
+
+    expect(m.items[0]!.assessmentId).toBeNull()
   })
 })

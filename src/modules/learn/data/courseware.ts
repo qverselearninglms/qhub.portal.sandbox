@@ -44,6 +44,7 @@ export function itemMeta(item: WireCoursewareItem): string {
 export function toModuleItem(item: WireCoursewareItem): ModuleItem {
   return {
     id: item.id,
+    assessmentId: item.assessmentId,
     kind: item.kind,
     title: item.title,
     meta: itemMeta(item),

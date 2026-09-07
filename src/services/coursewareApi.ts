@@ -22,6 +22,14 @@ export type WireCoursewareItem = {
   kind: "video" | "audio" | "pdf" | "quiz" | "disc" | "text" | "live"
   title: string
   pageCount: number
+  /**
+   * The paper this row opens, or null on a row that owns its own pages.
+   *
+   * A row that said "quiz" and not WHICH opened whatever the runner had to
+   * hand. The accordion is one ordered list that mixes lessons with papers,
+   * so the row has to name its target.
+   */
+  assessmentId: number | null
   done: boolean
 }
 
