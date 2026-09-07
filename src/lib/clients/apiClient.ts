@@ -254,6 +254,16 @@ export class ApiClient {
     return mutationOptions(config)
   }
 
+  /**
+   * Whether a request sent with `{ access_token: true }` would carry a bearer.
+   *
+   * Delegates to the same resolution the request path uses, so "is there a
+   * token" and "which token gets sent" can never drift apart.
+   */
+  hasAuthToken(): boolean {
+    return this.pickAuthToken() !== null
+  }
+
   // internal: pick token from memory then storages
   private pickAuthToken(): string | null {
     if (this.memoryToken) return this.memoryToken

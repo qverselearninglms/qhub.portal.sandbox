@@ -98,7 +98,15 @@ export type NormalizedBackendAuthUser = {
   name: string
   firstName: string | null
   lastName: string | null
-  role: UserRole
+  /**
+   * Null when no role could be established.
+   *
+   * It used to fall back to STUDENT, which turned "we do not know what this
+   * account is" into "this account is a student" — and the student app's own
+   * gate reads this list, so an account whose role nobody recognised was
+   * admitted to it. Not knowing is not the same as being a student.
+   */
+  role: UserRole | null
   availableRoles: UserRole[]
   roles: UserRole[]
   permissions: string[]
@@ -195,8 +203,16 @@ export const normalizeBackendAuthUser = (
   if (!user) return null
 
   const roles = normalizeRoleList(user.roles)
-  const primaryRole = normalizeRole(user.role) ?? roles[0] ?? UserRole.STUDENT
-  const availableRoles = roles.length > 0 ? roles : [primaryRole]
+  // POST /auth/login sends no `role` key at all — the user object is
+  // {id, email, username, firstName, lastName, roles} — so `roles[0]` is the
+  // real source and the first term is here for the endpoints that do send one.
+  //
+  // Null when neither says anything we recognise. `normalizeRoleList` DROPS a
+  // name that is not in the UserRole enum, so a legitimate role the backend
+  // grows before the frontend learns it arrives here as an empty list: it must
+  // read as unknown, never as a default.
+  const primaryRole = normalizeRole(user.role) ?? roles[0] ?? null
+  const availableRoles = roles
   const email = String(user.email ?? "").trim()
   const username = String(user.username ?? "").trim()
   const firstName = user.firstName?.trim() ?? null
@@ -217,7 +233,9 @@ export const normalizeBackendAuthUser = (
     lastName,
     role: primaryRole,
     availableRoles,
-    roles: roles.length > 0 ? roles : [primaryRole],
+    // Not seeded with `primaryRole`: a fabricated value laundered into both
+    // lists is seen twice by every `[user.role, ...user.roles]` union check.
+    roles,
     permissions: user.permissions ?? [],
     avatar: user.avatar ?? null,
   }
@@ -402,6 +420,22 @@ export const adminCreateUser = async (
 // token server-side and audit-logs the logout. Best-effort: a failed call
 // here (expired token, network error) must never block the client-side
 // sign-out that follows it at every call site.
+/**
+ * GET /auth/me for the rehydrate path, with errors left to propagate.
+ *
+ * Deliberately not `fetchMe` below, which swallows every failure into an empty
+ * result: that makes a 401 indistinguishable from "authenticated, but not a
+ * student", and those two have to end in different places. It also sends the
+ * bearer as an explicit header rather than `access_token: true`, so the
+ * 401 -> refresh interceptor never fires for it — an expired access token
+ * would read as "signed out" while a usable refresh token sat beside it.
+ */
+export const fetchCurrentUser = async <T>(): Promise<T> =>
+  apiClient.get<T>("/auth/me", { access_token: true })
+
+/** Whether a bearer survived the page — i.e. whether rehydrating is worth a request. */
+export const hasStoredAccessToken = (): boolean => apiClient.hasAuthToken()
+
 export const logoutFromBackend = async (): Promise<void> => {
   const refreshToken = getStoredRefreshToken()
   try {

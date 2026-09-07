@@ -79,6 +79,13 @@ export const authOptions: NextAuthOptions = {
           //  console.log("user", user)
           //  const updatedUser = elevateToSuperAdmin(user)
           //  console.log(updatedUser)
+
+          // An account whose role could not be established is not signed in.
+          // Returning null here is the same refusal as a wrong password —
+          // deliberately, because the alternative is admitting somebody whose
+          // permissions nothing downstream can reason about.
+          if (user.role === null) return null
+
           return {
             id: user.id,
             name: user.name,

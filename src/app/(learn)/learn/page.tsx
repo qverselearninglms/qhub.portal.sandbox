@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
@@ -60,13 +60,23 @@ import { Grades, type GradeStat } from "@/modules/learn/components/Grades"
 import { MediaLibrary } from "@/modules/learn/components/MediaLibrary"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
+import { UserRole } from "@/config/nav.config"
 import {
+  fetchCurrentUser,
+  hasStoredAccessToken,
   loginWithBackend,
+  logoutFromBackend,
   storeAuthTokens,
   type BackendStudentProfile,
 } from "@/lib/auth/backendAuth"
 import { greetingFor } from "@/modules/learn/greeting"
 import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
+import {
+  toLearnSession,
+  type BackendMe,
+  type LearnSession,
+} from "@/modules/learn/session"
+import { onLessonsSurface } from "@/modules/learn/surface"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
 import { Discussions } from "@/modules/learn/components/Discussions"
 import { LiveClasses } from "@/modules/learn/components/LiveClasses"
@@ -257,13 +267,22 @@ const CRUMB: Record<LearnView, string> = {
 
 export default function LearnPage() {
   const [view, setView] = useState<LearnView>("home")
+  /**
+   * The session, in three states rather than two.
+   *
+   * "checking" is the moment before we know: a bearer may have survived the
+   * page in localStorage, and asking about it takes a request. It used to be
+   * absent, so the answer defaulted to "signed out" and every refresh threw
+   * the student back to the sign-in screen while the API would have answered
+   * them perfectly well. Null is the settled no; the object is the settled
+   * yes.
+   */
+  const [session, setSession] = useState<LearnSession | null | "checking">(
+    "checking"
+  )
   // Null until a session exists. Nothing about a student — not their name,
   // not their marks — renders before they have signed in.
-  const [student, setStudent] = useState<{
-    name: string
-    matric: string
-    profile: BackendStudentProfile | null
-  } | null>(null)
+  const student = session === "checking" ? null : session
   const [courseCode, setCourseCode] = useState<string | null>(null)
 
   // The three shelves a student reads. Every query waits on a session: nothing
@@ -272,6 +291,48 @@ export default function LearnPage() {
   const institutionName = useInstitutionName("Your institution")
   const signedIn = student !== null
   const studentId = student?.profile?.id ?? null
+
+  /**
+   * Rebuild the session from a bearer that outlived the page.
+   *
+   * Once, on mount. No token means signed out without spending a request —
+   * the ordinary first visit. A token means asking who it belongs to, and the
+   * answer re-applies the same STUDENT gate the sign-in form applies: the two
+   * apps share an origin and a token store, so the bearer sitting here may
+   * belong to a lecturer who signed into the staff portal in another tab.
+   *
+   * Any failure settles on null: an expired token, a revoked one, a 500. The
+   * interceptor has already had its go at refreshing by the time this rejects.
+   */
+  useEffect(() => {
+    let cancelled = false
+
+    const resolve = async (): Promise<LearnSession | null> => {
+      if (!hasStoredAccessToken()) return null
+
+      const me = await fetchCurrentUser<BackendMe>()
+
+      // Re-read the token rather than trusting the one we started with:
+      // AuthSessionBridge clears it on an unauthenticated NextAuth status, and
+      // it can do so while this request is in flight. Committing a session on
+      // a token that has since been cleared would sign the student into an app
+      // whose very next request is a 401.
+      return hasStoredAccessToken() ? toLearnSession(me) : null
+    }
+
+    // One settle, in a callback rather than in the effect body: every branch
+    // ends at the same setState, so there is no cascading render and no path
+    // that leaves the session on "checking".
+    void resolve()
+      .catch(() => null)
+      .then((next) => {
+        if (!cancelled) setSession(next)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const gradesQuery = useQuery({
     ...studentGradesQueryOptions.mine(studentId ?? 0),
@@ -772,6 +833,11 @@ export default function LearnPage() {
   const openModule =
     selectedWithContent?.modules.find((m) => m.title === moduleTitle) ?? null
 
+  // Nothing is drawn while we do not yet know. Rendering the sign-in screen
+  // here would flash it at a student who is already signed in, and rendering
+  // anything else would be inventing a screen nobody drew.
+  if (session === "checking") return null
+
   if (student === null) {
     return (
       <StudentSignIn
@@ -784,11 +850,14 @@ export default function LearnPage() {
               identifier: matric,
               password,
             })
-            const roles = [user.role, ...user.roles].map((r) =>
-              String(r).toUpperCase()
-            )
+            // Nulls dropped rather than stringified. `String(null)` is
+            // "NULL", which is merely not "STUDENT" by luck; a role that could
+            // not be established must be absent from the list, not a value in
+            // it. This gate stays ABOVE storeAuthTokens below, so a refused
+            // sign-in persists no bearer.
+            const roles = [user.role, ...user.roles].filter((r) => r !== null)
 
-            if (!roles.includes("STUDENT")) {
+            if (!roles.includes(UserRole.STUDENT)) {
               // The sign-in copy already says where staff go; this is the
               // same sentence at the moment it becomes relevant.
               return "That account is not a student account. Staff sign in on the institution portal."
@@ -802,7 +871,7 @@ export default function LearnPage() {
               refreshToken: user.refreshToken,
             })
 
-            setStudent({
+            setSession({
               name: user.name.trim() !== "" ? user.name : matric,
               matric,
               profile: user.student,
@@ -865,6 +934,11 @@ export default function LearnPage() {
         setCourseCode(code)
         setCourseTab("lessons")
         setView("course")
+        // The lessons surface is shared, so a lesson or module left open on
+        // the course you are leaving would otherwise be drawn under the new
+        // course's banner — the old content named as the new course's.
+        setLesson(null)
+        setModuleTitle(null)
       }}
       notices={notices}
       unread={unreadCount}
@@ -892,7 +966,12 @@ export default function LearnPage() {
         announce: unreadAnnouncements,
       }}
       onSignOut={() => {
-        setStudent(null)
+        // The bearer has to go with it. Clearing only the React state left the
+        // token in localStorage, which the rehydrate above would then use to
+        // sign the student straight back in on the next refresh — sign-out
+        // that does not survive a reload is not sign-out.
+        void logoutFromBackend()
+        setSession(null)
         setView("home")
       }}
     >
@@ -1002,7 +1081,7 @@ export default function LearnPage() {
           crash, not a blank. It never had to handle one while the pages came
           from a fixture that was always already there. */}
       {overlay === null &&
-        view === "lessons" &&
+        onLessonsSurface(view, courseTab) &&
         lesson !== null &&
         selected !== null &&
         lessonQuery.data !== undefined && (
@@ -1041,7 +1120,7 @@ export default function LearnPage() {
         )}
 
       {overlay === null &&
-        view === "lessons" &&
+        onLessonsSurface(view, courseTab) &&
         lesson === null &&
         openModule !== null &&
         selected !== null && (
@@ -1053,14 +1132,12 @@ export default function LearnPage() {
           />
         )}
 
-      {/* Both surfaces, as the canvas serves them: `crsTabLessons` is
-          `view === "lessons" || (view === "course" && crsTab === "lessons")`.
+      {/* Both surfaces, as the canvas serves them — see onLessonsSurface.
           The course page's own Lessons tab had no branch at all here, so it
           rendered its banner and then nothing — a blank tab, and the one
           Bundle 51's empty state is written for. */}
       {overlay === null &&
-        (view === "lessons" ||
-          (view === "course" && courseTab === "lessons")) &&
+        onLessonsSurface(view, courseTab) &&
         lesson === null &&
         openModule === null &&
         selectedWithContent !== null && (

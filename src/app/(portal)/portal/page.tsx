@@ -738,8 +738,11 @@ export default function PortalPage() {
             })
             // Both the primary role and the full list, since a lecturer who
             // also holds a staff role should reach the portal either way.
+            // Nulls dropped rather than stringified: a role that could not be
+            // established must be absent from the list, not the string "NULL"
+            // in it. This gate stays ABOVE storeAuthTokens below.
             const portalRole = portalRoleFor(
-              [user.role, ...user.roles].map((r) => String(r).toUpperCase())
+              [user.role, ...user.roles].filter((r) => r !== null)
             )
             if (portalRole === null) {
               // Authenticating is not the same as belonging here; a student
