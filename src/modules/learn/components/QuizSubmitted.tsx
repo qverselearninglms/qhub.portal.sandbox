@@ -19,11 +19,17 @@
 export function QuizSubmitted({
   courseCode,
   onBackToCourse,
-  onViewGrades,
+  onViewPaperRow,
 }: {
   courseCode: string
   onBackToCourse: () => void
-  onViewGrades: () => void
+  /**
+   * To the assessments screen — the paper's own row, which is where the mark
+   * lands. It was "View grades", pointed at the registry view that the same
+   * ruling says will never carry an attempt's figure: the sentence above the
+   * button and the button itself named two different screens.
+   */
+  onViewPaperRow: () => void
 }) {
   return (
     <div
@@ -106,7 +112,7 @@ export function QuizSubmitted({
         </button>
         <button
           type="button"
-          onClick={onViewGrades}
+          onClick={onViewPaperRow}
           style={{
             background: "var(--accent)",
             color: "#fff",
@@ -119,7 +125,7 @@ export function QuizSubmitted({
             fontFamily: "inherit",
           }}
         >
-          View grades
+          View this paper&apos;s row
         </button>
       </div>
     </div>

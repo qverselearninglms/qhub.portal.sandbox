@@ -26,6 +26,7 @@ import {
   type HomeStat,
 } from "@/modules/learn/components/HomeBanner"
 import { Assessments } from "@/modules/learn/components/Assessments"
+import { CourseGrade } from "@/modules/learn/components/CourseGrade"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
 import { LatestMarks } from "@/modules/learn/components/LatestMarks"
 import {
@@ -33,6 +34,7 @@ import {
   isShown,
   toAssessment,
 } from "@/modules/learn/data/assessments"
+import { courseGradeCards } from "@/modules/learn/data/courseGrade"
 import { inWeek, toWeekRow } from "@/modules/learn/data/week"
 import {
   questionIdAt,
@@ -888,11 +890,25 @@ export default function LearnPage() {
         </div>
       )}
 
+      {/* Q126: THIS course's own grade, not the whole semester's table. The
+          tab rendered every course the student takes, which is what the
+          Grades screen in the rail is for — and it carried a four-component
+          weights card for components no grading scheme records.
+
+          It will read as three em dashes until the course hub is wired.
+          `courses` is still the COURSES fixture, so `selected` is a seeded
+          course ("CSC 201") whatever the rail was clicked on, and no real
+          grade carries that code. Matching on the rail's own code instead
+          would find a real row — and hang one course's marks under another
+          course's name, which is the failure this screen must not have.
+          Empty is the correct answer while the surface below it is seeded. */}
       {overlay === null && view === "course" && courseTab === "grades" && (
-        <Grades
-          stats={gradeStats}
-          rows={gradeRows}
-          term="Grades — 2026/2027 · 1st semester"
+        <CourseGrade
+          cards={courseGradeCards(
+            (gradesQuery.data ?? []).find(
+              (g) => g.courseCode === selected.code
+            ) ?? null
+          )}
         />
       )}
 
@@ -1137,9 +1153,11 @@ export default function LearnPage() {
             setQuizDone(false)
             setView("assess")
           }}
-          onViewGrades={() => {
+          // Bundle 50: the paper's own row, not the registry's Grades tab —
+          // the screen the sentence above the button already names.
+          onViewPaperRow={() => {
             setQuizDone(false)
-            setView("grades")
+            setView("assess")
           }}
         />
       )}

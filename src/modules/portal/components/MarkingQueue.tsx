@@ -22,20 +22,20 @@ import type { WireMarkingRow } from "@/services/markingApi"
  * Submissions exist now, so it is back, in bundle 34's own chrome: the
  * --series2 left bar, above the roster.
  *
- * One row per written ANSWER, because one reading is what each needs. Returning
- * the paper is per ATTEMPT, because that is the unit a student gets back — so
- * the return control waits on every written answer of the attempt, not just the
- * row it sits on.
+ * One row per written ANSWER, because one reading is what each needs. Releasing
+ * the paper is per ATTEMPT, because that is the unit a student is shown — so
+ * the release control waits on every written answer of the attempt, not just
+ * the row it sits on.
  *
  * Marked rows stay. A marker wants to see what they just did, and a row that
  * vanishes on save makes the list jump under the cursor. They leave when the
- * paper is returned, which is the act that finishes them.
+ * paper is released, which is the act that finishes them.
  */
 
 export function MarkingQueue({
   rows,
   onSave,
-  onReturn,
+  onRelease,
   saving,
   loading = false,
   failed = false,
@@ -43,7 +43,7 @@ export function MarkingQueue({
 }: {
   rows: WireMarkingRow[]
   onSave: (row: WireMarkingRow, score: number) => void
-  onReturn: (row: WireMarkingRow) => void
+  onRelease: (row: WireMarkingRow) => void
   /** `${attemptId}:${questionId}` of the row whose mark is in flight. */
   saving: string | null
   loading?: boolean
@@ -113,10 +113,10 @@ export function MarkingQueue({
           <Row
             key={`${row.attemptId}:${row.questionId}`}
             row={row}
-            returnable={attemptFullyMarked(rows, row.attemptId)}
+            releasable={attemptFullyMarked(rows, row.attemptId)}
             saving={saving === `${row.attemptId}:${row.questionId}`}
             onSave={onSave}
-            onReturn={onReturn}
+            onRelease={onRelease}
           />
         ))}
     </div>
@@ -125,16 +125,16 @@ export function MarkingQueue({
 
 function Row({
   row,
-  returnable,
+  releasable,
   saving,
   onSave,
-  onReturn,
+  onRelease,
 }: {
   row: WireMarkingRow
-  returnable: boolean
+  releasable: boolean
   saving: boolean
   onSave: (row: WireMarkingRow, score: number) => void
-  onReturn: (row: WireMarkingRow) => void
+  onRelease: (row: WireMarkingRow) => void
 }) {
   // Seeded from the mark already given, so re-opening the queue shows what was
   // entered rather than an empty box beside a MARKED pill.
@@ -254,31 +254,35 @@ function Row({
           {saving ? "Saving…" : "Save mark"}
         </button>
 
-        {/* Returning is the attempt's act, not this row's: a paper with three
-            essays is three rows, and it goes back once. Toned off until every
+        {/* Releasing is the attempt's act, not this row's: a paper with three
+            essays is three rows, and it goes out once. Toned off until every
             written answer on it is marked — the server refuses a premature
-            return anyway, and a refusal should not be the first a lecturer
+            release anyway, and a refusal should not be the first a lecturer
             hears of it. No tooltip explaining the tone: the card's own
             sub-line states the rule, and inventing a second sentence for it
-            here would be copy nobody drew. */}
+            here would be copy nobody drew.
+
+            Bundle 50 renamed this from "Return to student". It was never a
+            return: nothing reopens a submitted attempt, and the word promised
+            a revise-and-resubmit that does not exist anywhere in the stack. */}
         <button
           type="button"
-          disabled={!returnable}
-          onClick={() => onReturn(row)}
+          disabled={!releasable}
+          onClick={() => onRelease(row)}
           style={{
             border: "1px solid var(--line-strong)",
             background: "transparent",
-            color: returnable ? "var(--txt2)" : "var(--txt4)",
+            color: releasable ? "var(--txt2)" : "var(--txt4)",
             fontFamily: "inherit",
             fontSize: 12,
             fontWeight: 500,
             padding: "8px 14px",
             borderRadius: 9,
-            cursor: returnable ? "pointer" : "default",
+            cursor: releasable ? "pointer" : "default",
             whiteSpace: "nowrap",
           }}
         >
-          Return to student
+          Release to student
         </button>
 
         {row.score !== null && (

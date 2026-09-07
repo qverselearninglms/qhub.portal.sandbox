@@ -456,16 +456,25 @@ export default function PortalPage() {
     },
   })
 
-  const returnAttempt = useMutation({
+  const releaseAttempt = useMutation({
     mutationFn: (attemptId: number) => markingApi.release(attemptId),
     onSuccess: (_progress, attemptId) => {
       void qc.invalidateQueries({ queryKey: ["assessments", "marking"] })
 
       const row = markingRows.find((r) => r.attemptId === attemptId)
 
+      // Bundle 50's own words. The line here was mine, written because the
+      // canvas's promised a revise-and-resubmit that does not exist; this is
+      // the replacement Design supplied. Both parts drop with their separator
+      // where the row that raised this has already left the list.
       setBell((n) => [
         {
-          text: `${row?.student.name ?? "The paper"}'s paper returned — the mark is now on their own row in Quizzes & exams`,
+          text: [
+            row?.courseCode ?? "",
+            `${row?.student.name ?? "The paper"}'s paper released · they see their full mark the moment every written answer on it is marked`,
+          ]
+            .filter((part) => part !== "")
+            .join(" — "),
           when: "Just now",
         },
         ...n,
@@ -890,7 +899,7 @@ export default function PortalPage() {
                 score,
               })
             }}
-            onReturn={(row) => returnAttempt.mutate(row.attemptId)}
+            onRelease={(row) => releaseAttempt.mutate(row.attemptId)}
           />
 
           <Grading

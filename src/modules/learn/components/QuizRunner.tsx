@@ -137,8 +137,11 @@ export function QuizRunner({
    * Q124: a paper with no time limit.
    *
    * Not a shorter clock — no clock. The chip says when the paper closes
-   * instead of counting down, and nothing submits on the student's behalf,
-   * because there is no moment at which their time is up.
+   * instead of counting down, and no timer submits on the student's behalf.
+   *
+   * Bundle 50: it also says what the close date DOES. The server sweeps an
+   * attempt shut at that moment, and a chip that named the deadline without
+   * saying so left the student to find out by losing the difference.
    */
 
   /*
@@ -323,46 +326,66 @@ export function QuizRunner({
                 )}
               </div>
 
-              <div
-                aria-live="polite"
-                style={{
-                  marginLeft: "auto",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  background: urgent ? "var(--neg-bg)" : "var(--panel)",
-                  border: "1px solid var(--line-strong)",
-                  borderRadius: 11,
-                  padding: "8px 14px",
-                }}
-              >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke={urgent ? "var(--neg)" : "var(--txt2)"}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                >
-                  <circle cx="12" cy="13" r="8" />
-                  <path d="M12 9v4l2.5 2.5M9 2h6" />
-                </svg>
-                <span
+              {/* Bundle 50 separated these. An untimed paper is not a
+                  countdown in a quieter colour — it carries no clock at all,
+                  because there is no clock, and it says outright what happens
+                  at the close date instead of leaving the student to guess. */}
+              {untimed ? (
+                <div
                   className="learn-mono"
                   style={{
-                    fontSize: 13,
-                    fontWeight: 500,
-                    color: urgent ? "var(--neg)" : "var(--txt2)",
+                    marginLeft: "auto",
+                    fontSize: 10.5,
+                    letterSpacing: ".05em",
+                    color: "var(--txt4)",
+                    background: "var(--panel)",
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 11,
+                    padding: "9px 14px",
                   }}
                 >
-                  {untimed
-                    ? closesAt === undefined
-                      ? "UNTIMED"
-                      : `UNTIMED · closes ${closesAt}`
-                    : `${mm}:${ss}`}
-                </span>
-              </div>
+                  {closesAt === undefined
+                    ? "UNTIMED"
+                    : `UNTIMED · closes ${closesAt} — submitted as-is at close`}
+                </div>
+              ) : (
+                <div
+                  aria-live="polite"
+                  style={{
+                    marginLeft: "auto",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: urgent ? "var(--neg-bg)" : "var(--panel)",
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 11,
+                    padding: "8px 14px",
+                  }}
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke={urgent ? "var(--neg)" : "var(--txt2)"}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  >
+                    <circle cx="12" cy="13" r="8" />
+                    <path d="M12 9v4l2.5 2.5M9 2h6" />
+                  </svg>
+                  <span
+                    className="learn-mono"
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 500,
+                      color: urgent ? "var(--neg)" : "var(--txt2)",
+                    }}
+                  >
+                    {`${mm}:${ss}`}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div style={{ padding: "18px 0 4px" }}>
