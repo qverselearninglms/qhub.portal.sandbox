@@ -9,10 +9,12 @@
  * absent rather than zeroed. "0 of 0 attempts used" is a claim; a missing line
  * is the truth.
  *
- * The EXAM pill came off in Q104. It was drawn for a kind nothing produces —
- * Moodle has an assignment module and a quiz module and no exam module — so
- * the tone existed to describe rows that could not arrive. It comes back when
- * a source does.
+ * The EXAM pill came off in Q104 because it was drawn for a kind nothing
+ * produced — Moodle has an assignment module and a quiz module and no exam
+ * module — so the tone described rows that could not arrive. Q104 also stated
+ * the mechanism for its return: drive `kind` off the row. A source exists now
+ * (papers authored in QHub carry QUIZ or EXAM), so the pill is back, in the
+ * tone it was originally drawn in.
  */
 
 import {
@@ -22,7 +24,7 @@ import {
 } from "@/modules/learn/components/TableStates"
 
 export type Assessment = {
-  kind: "QUIZ"
+  kind: "QUIZ" | "EXAM"
   title: string
   meta: string
   /**
@@ -82,6 +84,8 @@ export function Assessments({
               borderBottom: "1px solid var(--line)",
             }}
           >
+            {/* An exam is drawn in the negative tone, not because it is bad
+                but because it is the one you cannot retake. */}
             <span
               className="learn-mono"
               style={{
@@ -90,8 +94,9 @@ export function Assessments({
                 padding: "4px 9px",
                 borderRadius: 999,
                 flex: "0 0 auto",
-                color: "var(--accent)",
-                background: "var(--accent-soft)",
+                color: a.kind === "EXAM" ? "var(--neg)" : "var(--accent)",
+                background:
+                  a.kind === "EXAM" ? "var(--neg-bg)" : "var(--accent-soft)",
               }}
             >
               {a.kind}

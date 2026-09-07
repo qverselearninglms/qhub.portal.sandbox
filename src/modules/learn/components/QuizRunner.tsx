@@ -29,6 +29,10 @@ export function QuizRunner({
   questions,
   seconds,
   onSubmit,
+  initialAnswers = {},
+  initialFlags = {},
+  onAnswer,
+  onFlag,
 }: {
   title: string
   /** "CSC 201 · 12 questions · 24 pts · one attempt" */
@@ -37,10 +41,26 @@ export function QuizRunner({
   seconds: number
   /** Called on submit, and on the timer reaching zero. */
   onSubmit: (answers: Record<number, number>, auto: boolean) => void
+  /**
+   * What the student had already answered and flagged.
+   *
+   * An attempt resumes into the answers it had — their power went, or they
+   * closed the tab, and the server has kept every step. Coming back to a blank
+   * paper would be losing work the server did not lose.
+   */
+  initialAnswers?: Record<number, number>
+  initialFlags?: Record<number, boolean>
+  /**
+   * Each change, as it happens. This IS the autosave: the server's log is
+   * append-only, so there is nothing to batch and nothing to reconcile — and a
+   * student who never presses Submit still has every answer they gave.
+   */
+  onAnswer?: (questionIndex: number, optionIndex: number) => void
+  onFlag?: (questionIndex: number, flagged: boolean) => void
 }) {
   const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<number, number>>({})
-  const [flags, setFlags] = useState<Record<number, boolean>>({})
+  const [answers, setAnswers] = useState<Record<number, number>>(initialAnswers)
+  const [flags, setFlags] = useState<Record<number, boolean>>(initialFlags)
   const [left, setLeft] = useState(seconds)
 
   /*
@@ -227,7 +247,10 @@ export function QuizRunner({
                   <button
                     key={i}
                     type="button"
-                    onClick={() => setAnswers({ ...answers, [index]: i })}
+                    onClick={() => {
+                      setAnswers({ ...answers, [index]: i })
+                      onAnswer?.(index, i)
+                    }}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -297,7 +320,11 @@ export function QuizRunner({
 
             <button
               type="button"
-              onClick={() => setFlags({ ...flags, [index]: !flags[index] })}
+              onClick={() => {
+                const on = !flags[index]
+                setFlags({ ...flags, [index]: on })
+                onFlag?.(index, on)
+              }}
               style={{
                 fontSize: 12.5,
                 color: flags[index] === true ? "var(--warn)" : "var(--txt3)",

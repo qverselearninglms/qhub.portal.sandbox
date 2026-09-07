@@ -89,3 +89,54 @@ function isLocalHostname(hostname: string): boolean {
 function stripTrailingSlash(value: string): string {
   return value.endsWith("/") ? value.slice(0, -1) : value
 }
+
+/** The exam engine's path. A SIBLING of /api/v1, not a child. */
+const ENGINE_PATH = "/exam"
+
+/** Dev-only: the port the exam engine listens on, when it differs. */
+const ENGINE_PORT = process.env.NEXT_PUBLIC_ENGINE_PORT?.trim()
+
+/** Explicit override — a full origin, e.g. http://localhost:8090. */
+const EXPLICIT_ENGINE_ORIGIN = process.env.NEXT_PUBLIC_ENGINE_BASE_URL?.trim()
+
+/**
+ * Where the exam engine lives.
+ *
+ * Its own resolver rather than a parameter on the one above, because the two
+ * answer different questions in local development: Laravel is on 8000 and the
+ * engine on 8090, so a shared port variable would send one of them to the
+ * other. Deployed, both are behind the same nginx on the same origin and both
+ * are relative — which is also what keeps each institution talking to its own
+ * data, since a relative URL carries the tenant's own Host header.
+ *
+ * The engine resolves the institution from that header exactly as Laravel
+ * does, and strips the port before looking it up — so a dev request to
+ * unilag.qhub.localhost:8090 finds the same institution as a deployed one to
+ * unilag.qhub.ng.
+ */
+export function resolveEngineBaseUrl(host?: string): string {
+  if (EXPLICIT_ENGINE_ORIGIN) {
+    return `${stripTrailingSlash(EXPLICIT_ENGINE_ORIGIN)}${ENGINE_PATH}`
+  }
+
+  const isBrowser = typeof window !== "undefined"
+  const hostname = host ?? (isBrowser ? window.location.hostname : undefined)
+
+  if (!hostname) {
+    // Same reasoning as the API's: an unresolvable request beats a
+    // wrong-tenant one.
+    return ENGINE_PATH
+  }
+
+  const protocol = isBrowser
+    ? window.location.protocol
+    : serverProtocol(hostname)
+
+  if (ENGINE_PORT) {
+    return `${protocol}//${hostname}:${ENGINE_PORT}${ENGINE_PATH}`
+  }
+
+  return isBrowser && !host
+    ? ENGINE_PATH
+    : `${protocol}//${hostname}${ENGINE_PATH}`
+}

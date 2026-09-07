@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
@@ -29,6 +29,17 @@ import { Assessments } from "@/modules/learn/components/Assessments"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
 import { QUIZ, isShown, toAssessment } from "@/modules/learn/data/assessments"
 import { inWeek, toWeekRow } from "@/modules/learn/data/week"
+import {
+  questionIdAt,
+  secondsLeft,
+  toAnswerStep,
+  toRunnerAnswers,
+  toRunnerFlags,
+  toRunnerQuestions,
+} from "@/modules/learn/data/exam"
+import { startable, toSittableRow } from "@/modules/learn/data/sittable"
+import { examApi, type WireAttempt, type WireResult } from "@/services/examApi"
+import { sittableQueryOptions } from "@/services/sittableApi"
 import { Announcements } from "@/modules/learn/components/Announcements"
 import {
   CourseHeader,
@@ -253,41 +264,6 @@ const THREADS: Discussion[] = [
 // badge, none of which any endpoint carries.
 
 /* The canvas cycles four prompts across twelve questions. */
-const PROMPTS = [
-  {
-    prompt:
-      "Which traversal of a binary search tree yields keys in sorted order?",
-    options: ["Pre-order", "In-order", "Post-order", "Level-order"],
-  },
-  {
-    prompt: "A binary heap is always:",
-    options: [
-      "A complete binary tree",
-      "A full binary tree",
-      "Perfectly balanced",
-      "Sorted in-order",
-    ],
-  },
-  {
-    prompt:
-      "Inserting into an AVL tree may require at most how many rotations?",
-    options: [
-      "One single or one double rotation",
-      "Two double rotations",
-      "O(log n) rotations",
-      "None — AVL trees never rotate on insert",
-    ],
-  },
-  {
-    prompt: "The height of a balanced BST with n nodes is:",
-    options: ["O(1)", "O(log n)", "O(n)", "O(n log n)"],
-  },
-]
-
-const QUIZ_QUESTIONS = Array.from({ length: 12 }, (_, i) => ({
-  ...PROMPTS[i % PROMPTS.length]!,
-  points: 2,
-}))
 
 const THREADS_MSG: MessageThread[] = [
   {
@@ -472,6 +448,61 @@ export default function LearnPage() {
     // that had already been truncated across every kind.
     ...studentScheduleQueryOptions.assessments(QUIZ),
     enabled: signedIn,
+  })
+
+  // The papers this student may sit. Authored in QHub, so they carry questions
+  // — the Moodle mirror is a different table and never has one.
+  const sittableQuery = useQuery({
+    ...sittableQueryOptions.mine(),
+    enabled: signedIn,
+  })
+
+  // The attempt in progress. The ENGINE's record of it, not a local copy that
+  // could disagree with the clock the server is keeping.
+  const [attempt, setAttempt] = useState<WireAttempt | null>(null)
+
+  /**
+   * Starting is also resuming.
+   *
+   * One call for both, because a student whose power went does not press a
+   * different button. If an attempt is already open the engine hands that one
+   * back — clock still running, answers intact.
+   */
+  const openAttempt = useMutation({
+    mutationFn: (assessmentId: number) => examApi.start(assessmentId),
+    onSuccess: (started) => {
+      setAttempt(started)
+      setQuizOpen(true)
+    },
+    onError: (e: unknown) =>
+      setLocalNotices((all) => [
+        {
+          // The engine's own words. It says WHY — the window is shut, the
+          // attempts are used up, you are not enrolled on that course — and
+          // "could not start" would throw away the only useful part.
+          text:
+            e instanceof Error && e.message !== ""
+              ? e.message
+              : "That could not be opened just now — try again.",
+          when: "Just now",
+        },
+        ...all,
+      ]),
+  })
+
+  const submitAttempt = useMutation({
+    mutationFn: (attemptId: number) => examApi.submit(attemptId),
+    onSuccess: (result) => {
+      setAttempt(null)
+      setQuizOpen(false)
+      setQuizDone(true)
+      setQuizSubmitted(true)
+      void sittableQuery.refetch()
+      setLocalNotices((all) => [
+        { text: submissionReceipt(result), when: "Just now" },
+        ...all,
+      ])
+    },
   })
 
   // Q106: the "This week" card's source. The endpoint existed and nothing
@@ -975,25 +1006,71 @@ export default function LearnPage() {
           // — the sync had hardcoded every row as an assignment and now pulls
           // Moodle's quiz module too, so "is this a quiz" is a real question
           // with a real answer instead of a constant.
-          rows={(assessmentsQuery.data ?? []).filter(isShown).map(toAssessment)}
-          onStart={() => setQuizOpen(true)}
-          loading={assessmentsQuery.isLoading}
-          failed={assessmentsQuery.isError}
-          onRetry={() => void assessmentsQuery.refetch()}
+          // Two sources, and they are different things. Papers authored in
+          // QHub carry questions and can be SAT; the Moodle mirror carries a
+          // name and a due date for work that happens in Moodle. Authored
+          // first, because those are the ones with a Start on them.
+          rows={[
+            ...(sittableQuery.data ?? []).map(toSittableRow),
+            ...(assessmentsQuery.data ?? []).filter(isShown).map(toAssessment),
+          ]}
+          onStart={(row) => {
+            const paper = (sittableQuery.data ?? []).find(
+              (p) => p.title === row.title && startable(p)
+            )
+
+            if (paper !== undefined) void openAttempt.mutate(paper.id)
+          }}
+          loading={assessmentsQuery.isLoading || sittableQuery.isLoading}
+          failed={assessmentsQuery.isError || sittableQuery.isError}
+          onRetry={() => {
+            void assessmentsQuery.refetch()
+            void sittableQuery.refetch()
+          }}
         />
       )}
 
-      {quizOpen && (
+      {attempt !== null && (
         <QuizRunner
-          title="Quiz — Week 6, trees"
-          courseMeta="CSC 201 · 12 questions · 24 pts · one attempt"
-          questions={QUIZ_QUESTIONS}
-          seconds={1800}
-          onSubmit={() => {
-            setQuizOpen(false)
-            setQuizDone(true)
-            setQuizSubmitted(true)
+          title={attempt.title}
+          courseMeta={runnerMeta(attempt)}
+          questions={toRunnerQuestions(attempt)}
+          // The SERVER's remaining time, not the browser's idea of it: the
+          // difference between the deadline it set and the clock it sent with
+          // it. A device an hour fast must not shorten the paper.
+          seconds={secondsLeft(attempt) ?? 0}
+          initialAnswers={toRunnerAnswers(attempt)}
+          initialFlags={toRunnerFlags(attempt)}
+          // Every change is appended as it happens. The engine's log is
+          // append-only, so this is the autosave — there is nothing to
+          // reconcile and nothing to lose to a closed tab.
+          onAnswer={(questionIndex, optionIndex) => {
+            const step = toAnswerStep(attempt, questionIndex, optionIndex)
+
+            if (step !== null) {
+              void examApi
+                .save(attempt.id, [
+                  {
+                    questionId: step.questionId,
+                    verb: "ANSWER",
+                    payload: step.payload,
+                  },
+                ])
+                .catch(() => undefined)
+            }
           }}
+          onFlag={(questionIndex, on) => {
+            const questionId = questionIdAt(attempt, questionIndex)
+
+            if (questionId !== null) {
+              void examApi
+                .save(attempt.id, [
+                  { questionId, verb: on ? "FLAG" : "UNFLAG" },
+                ])
+                .catch(() => undefined)
+            }
+          }}
+          onSubmit={() => void submitAttempt.mutate(attempt.id)}
         />
       )}
       {quizDone && (
@@ -1011,4 +1088,36 @@ export default function LearnPage() {
       )}
     </LearnShell>
   )
+}
+
+/**
+ * The runner's subtitle: "CSC 201 · 12 questions · 24 pts · one attempt".
+ *
+ * Built from the attempt the engine handed back rather than from the row that
+ * opened it, so it describes the paper actually being sat.
+ */
+function runnerMeta(attempt: WireAttempt): string {
+  return [
+    `${attempt.questions.length} ${attempt.questions.length === 1 ? "question" : "questions"}`,
+    `${attempt.totalPoints} pts`,
+    attempt.attemptNo === 1 ? "" : `attempt ${attempt.attemptNo}`,
+  ]
+    .filter((part) => part !== "")
+    .join(" · ")
+}
+
+/**
+ * What the bell says about a submitted paper.
+ *
+ * Design fixed when a student sees a mark: immediately for a choice-only
+ * assessment, and AWAITING GRADING until released for a mixed one. The receipt
+ * says which of those happened rather than quoting a score that is only half
+ * the paper.
+ */
+function submissionReceipt(result: WireResult): string {
+  if (result.fullyMarked && result.autoScore !== null) {
+    return `Attempt submitted — ${result.autoScore} of ${result.totalPoints}.`
+  }
+
+  return "Attempt submitted — the written answers are with your lecturer."
 }
