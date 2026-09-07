@@ -50,7 +50,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import { Grading } from "@/modules/portal/components/Grading"
 import { Results } from "@/modules/portal/components/Results"
-import { AssessmentBuilder } from "@/modules/portal/components/AssessmentBuilder"
+import {
+  AssessmentBuilder,
+  type ComposedPaper,
+} from "@/modules/portal/components/AssessmentBuilder"
+import {
+  offeringFor,
+  timerSeconds,
+  toAssessmentRow,
+  toNewQuestion,
+  windowFor,
+} from "@/modules/portal/data/authoring"
+import {
+  assessmentAuthoringApi,
+  assessmentAuthoringQueryOptions,
+  type WireAuthorableCourse,
+} from "@/services/assessmentAuthoringApi"
 import { Assessments } from "@/modules/portal/components/Assessments"
 import { OcrQuestions } from "@/modules/portal/components/OcrQuestions"
 import { Discussions } from "@/modules/portal/components/Discussions"
@@ -67,7 +82,6 @@ import { PortalSignIn } from "@/modules/portal/components/PortalSignIn"
 import { StudentRoll } from "@/modules/portal/components/StudentRoll"
 import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
-  ASSESSMENTS,
   DISCUSSIONS,
   LESSONS,
   LEVELS,
@@ -76,7 +90,6 @@ import {
   TICKETS,
   type Lecturer,
   type MediaItem,
-  type Assessment,
   type BuilderQuestion,
   type Discussion,
   type Lesson,
@@ -149,7 +162,6 @@ export default function PortalPage() {
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS)
   const [starting, setStarting] = useState(false)
   const [discussions, setDiscussions] = useState<Discussion[]>(DISCUSSIONS)
-  const [assessments, setAssessments] = useState<Assessment[]>(ASSESSMENTS)
   const [building, setBuilding] = useState(false)
   const [ocrOpen, setOcrOpen] = useState(false)
   // Questions handed from an OCR pass into the builder it opens.
@@ -176,6 +188,75 @@ export default function PortalPage() {
   const coursesQuery = useQuery({
     ...courseManagementQueryOptions.courses.list(),
     enabled: role !== null,
+  })
+
+  // What this person may set work on. Its own question, asked of the server:
+  // the assessment builder needs offering ids, and being able to enter marks
+  // for a course is not the same as being able to set work on it.
+  const authorableQuery = useQuery({
+    ...assessmentAuthoringQueryOptions.courses(),
+    enabled: role !== null && !admin,
+  })
+
+  // The staff list reads the server now. It was a fixture, so a lecturer who
+  // saved a paper watched three papers they had never set stay exactly where
+  // they were.
+  const authoredQuery = useQuery({
+    ...assessmentAuthoringQueryOptions.list(),
+    enabled: role !== null && !admin,
+  })
+
+  const [saveRefusal, setSaveRefusal] = useState<string | null>(null)
+
+  /**
+   * Saving a paper is three steps, and the order is the point: the assessment
+   * exists first so each question can be gated on its own answer key as it
+   * arrives, and publishing comes last so it is gated on the whole paper.
+   * Doing it in one call would mean re-implementing both gates in the browser,
+   * where they can be skipped.
+   *
+   * Not wrapped in a transaction, because there is no transaction to be had
+   * across three HTTP calls. A failure part-way leaves a DRAFT holding the
+   * questions that did land — which is recoverable and visible, and better
+   * than losing the lecturer's typing to a rollback.
+   */
+  const savePaper = useMutation({
+    mutationFn: async ({
+      paper,
+      courses,
+    }: {
+      paper: ComposedPaper
+      courses: WireAuthorableCourse[]
+    }) => {
+      const offeringId = offeringFor(paper.course, courses)
+
+      if (offeringId === null) {
+        throw new Error(
+          `${paper.course} is not one of your courses any more — pick another.`
+        )
+      }
+
+      const created = await assessmentAuthoringApi.create({
+        offeringId,
+        kind: paper.kind,
+        title: paper.title,
+        timeLimitSeconds: timerSeconds(paper.timer),
+        ...windowFor(paper.window),
+      })
+
+      for (const question of paper.questions) {
+        await assessmentAuthoringApi.addQuestion(
+          created.id,
+          toNewQuestion(question)
+        )
+      }
+
+      return paper.draft
+        ? created
+        : await assessmentAuthoringApi.publish(created.id)
+    },
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["assessments", "authored"] }),
   })
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
 
@@ -813,7 +894,9 @@ export default function PortalPage() {
 
       {view === "assess" && !admin && (
         <Assessments
-          assessments={assessments}
+          assessments={(authoredQuery.data ?? []).map((a) =>
+            toAssessmentRow(a, authorableQuery.data ?? [])
+          )}
           onOcr={() => setOcrOpen(true)}
           onNew={() => {
             setFromOcr([])
@@ -836,14 +919,41 @@ export default function PortalPage() {
 
       {building && (
         <AssessmentBuilder
-          courses={myCodes}
+          // The courses this person may actually set work on, from the server.
+          // The gradebook's codes were the nearest list to hand and are not the
+          // same question — a lecturer can have marks to enter on a course they
+          // no longer teach, and offering one of those here would draw a
+          // control whose Save is refused.
+          courses={(authorableQuery.data ?? []).map((c) => c.code)}
           initialQuestions={fromOcr}
-          onClose={() => setBuilding(false)}
-          onSave={(a, text) => {
-            setAssessments((all) => [a, ...all])
-            setBell((n) => [{ text, when: "Just now" }, ...n])
+          saving={savePaper.isPending}
+          refusal={saveRefusal}
+          onClose={() => {
             setBuilding(false)
-            setFromOcr([])
+            setSaveRefusal(null)
+          }}
+          onSave={(paper, text) => {
+            setSaveRefusal(null)
+            savePaper.mutate(
+              { paper, courses: authorableQuery.data ?? [] },
+              {
+                onSuccess: () => {
+                  setBell((n) => [{ text, when: "Just now" }, ...n])
+                  setBuilding(false)
+                  setFromOcr([])
+                },
+                // The server's own words. It gates publishing on every choice
+                // question having an answer key and NAMES the ones that do
+                // not, so repeating "could not save" would throw away the only
+                // part of the message worth reading.
+                onError: (e: unknown) =>
+                  setSaveRefusal(
+                    e instanceof Error && e.message !== ""
+                      ? e.message
+                      : "That could not be saved just now — try again."
+                  ),
+              }
+            )
           }}
         />
       )}

@@ -784,46 +784,6 @@ export type Assessment = {
   avg: string
 }
 
-export const ASSESSMENTS: Assessment[] = [
-  {
-    id: "as1",
-    kind: "QUIZ",
-    title: "Week 6 quiz — trees",
-    course: "CSC 201",
-    q: 12,
-    pts: 24,
-    window: "Sep 3 · 10:00 · 30 min",
-    status: "SCHEDULED",
-    sub: "—",
-    avg: "—",
-  },
-  {
-    id: "as2",
-    kind: "QUIZ",
-    title: "Week 4 quiz — complexity",
-    course: "CSC 201",
-    q: 10,
-    pts: 20,
-    window: "Closed Aug 22",
-    status: "GRADED",
-    sub: "1,104 of 1,180",
-    avg: "64%",
-  },
-  {
-    id: "as3",
-    kind: "EXAM",
-    title: "Mid-semester exam",
-    course: "CSC 305",
-    q: 40,
-    pts: 100,
-    window: "Exam week",
-    timer: "2h",
-    status: "DRAFT",
-    sub: "—",
-    avg: "—",
-  },
-]
-
 export type BuilderQuestion = {
   type: string
   prompt: string

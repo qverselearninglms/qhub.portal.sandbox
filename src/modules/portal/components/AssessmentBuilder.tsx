@@ -3,11 +3,25 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
-import {
-  missingKey,
-  type Assessment,
-  type BuilderQuestion,
-} from "@/modules/portal/seed"
+import { missingKey, type BuilderQuestion } from "@/modules/portal/seed"
+
+/**
+ * A composed paper, in the builder's own words.
+ *
+ * Deliberately not the server's shape and not the fixture row it used to
+ * build: the builder collects what the canvas draws, and translating that into
+ * requests is somebody else's job — one that is tested on its own.
+ */
+export type ComposedPaper = {
+  kind: "QUIZ" | "EXAM"
+  title: string
+  /** The course CODE, as the picker shows it. */
+  course: string
+  window: string
+  timer: string
+  questions: BuilderQuestion[]
+  draft: boolean
+}
 
 /**
  * The assessment builder, lifted from the bundle 25 canvas.
@@ -35,12 +49,28 @@ export function AssessmentBuilder({
   initialQuestions,
   onClose,
   onSave,
+  saving = false,
+  refusal = null,
 }: {
   courses: string[]
   /** Questions carried in from an OCR pass. */
   initialQuestions: BuilderQuestion[]
   onClose: () => void
-  onSave: (a: Assessment, notice: string) => void
+  /**
+   * Hands the composed paper up to be saved. The caller talks to the server —
+   * the builder's job is the paper, not the request.
+   */
+  onSave: (paper: ComposedPaper, notice: string) => void
+  /** A save is in flight; the control says so rather than looking ignored. */
+  saving?: boolean
+  /**
+   * Why the server refused, in its words.
+   *
+   * Shown rather than swallowed: the server gates publishing on every question
+   * having an answer key, and it names the questions. A refusal the lecturer
+   * cannot see is a Save button that does nothing.
+   */
+  refusal?: string | null
 }) {
   const [kind, setKind] = useState<"QUIZ" | "EXAM">("QUIZ")
   const [course, setCourse] = useState<string | null>(null)
@@ -75,14 +105,31 @@ export function AssessmentBuilder({
   const addQuestion = () => {
     if (!qReady) return
 
+    // The answer key is re-keyed against the options actually kept.
+    //
+    // `qCorrect` is recorded against the index in the four-slot composer, and
+    // the blanks are dropped on the way in — so storing the map as it stands
+    // beside a filtered list points every answer at whatever slid up into its
+    // place. Leave the first box empty, mark the second option, and the stored
+    // question says the THIRD one is right. Nothing read this data until now,
+    // which is why it has been able to sit here; an exam that marks the wrong
+    // answer correct is not a thing to find out afterwards.
+    const kept = choice
+      ? qOpts
+          .map((body, index) => ({ body, isCorrect: qCorrect[index] === true }))
+          .filter((o) => o.body.trim() !== "")
+      : []
+
     setQuestions((all) => [
       ...all,
       {
         type: qType,
         prompt: qPrompt.trim(),
         pts: qPts,
-        opts: choice ? qOpts.filter((o) => o.trim() !== "") : [],
-        correct: choice ? qCorrect : {},
+        opts: kept.map((o) => o.body),
+        correct: Object.fromEntries(
+          kept.map((o, index) => [index, o.isCorrect])
+        ),
       },
     ])
     setQPrompt("")
@@ -555,6 +602,23 @@ export function AssessmentBuilder({
         </div>
       </div>
 
+      {refusal !== null && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 12,
+            padding: "12px 16px",
+            borderRadius: 11,
+            background: "var(--neg-bg)",
+            color: "var(--neg)",
+            fontSize: 12.5,
+            lineHeight: 1.55,
+          }}
+        >
+          {refusal}
+        </div>
+      )}
+
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button
           type="button"
@@ -573,44 +637,41 @@ export function AssessmentBuilder({
         </button>
         <button
           type="button"
-          disabled={!ready}
+          disabled={!ready || saving}
           onClick={() => {
-            if (!ready) return
+            if (!ready || saving) return
 
             const draft = window!.startsWith("Draft")
             onSave(
               {
-                id: `as${Date.now()}`,
                 kind,
                 title: title.trim(),
                 course: course!,
-                q: questions.length,
-                pts: total,
                 window: window!,
                 timer,
-                status: draft ? "DRAFT" : "SCHEDULED",
-                sub: "—",
-                avg: "—",
+                questions,
+                draft,
               },
               `${kind} “${title.trim()}” ${
-                draft ? "saved as draft" : `scheduled — ${window}`
+                draft ? "saved as draft" : `published — ${window}`
               } on ${course}`
             )
           }}
           style={{
             marginLeft: "auto",
-            background: ready ? "var(--accent)" : "var(--line-strong)",
-            color: ready ? "#fff" : "var(--txt4)",
+            background:
+              ready && !saving ? "var(--accent)" : "var(--line-strong)",
+            color: ready && !saving ? "#fff" : "var(--txt4)",
             fontSize: 13,
             fontWeight: 500,
             padding: "11px 20px",
             borderRadius: 11,
-            cursor: ready ? "pointer" : "default",
+            cursor: ready && !saving ? "pointer" : "default",
             border: "none",
             fontFamily: "inherit",
           }}
         >
-          Save assessment
+          {saving ? "Saving…" : "Save assessment"}
         </button>
       </div>
     </Modal>
