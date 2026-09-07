@@ -24,7 +24,7 @@ import {
 } from "@/modules/learn/components/TableStates"
 
 export type Assessment = {
-  kind: "QUIZ" | "EXAM"
+  kind: "QUIZ" | "EXAM" | "ASSIGNMENT"
   title: string
   meta: string
   /**
@@ -38,6 +38,13 @@ export type Assessment = {
   /** Present only when the attempt can actually be started now. */
   cta?: string
   badge?: { text: string; tone: "accent" | "warn" }
+}
+
+/** Pill tone and ground per kind: [colour, background]. */
+const PILL: Record<Assessment["kind"], [string, string]> = {
+  QUIZ: ["var(--accent)", "var(--accent-soft)"],
+  EXAM: ["var(--neg)", "var(--neg-bg)"],
+  ASSIGNMENT: ["var(--series2)", "var(--warn-bg)"],
 }
 
 export function Assessments({
@@ -66,8 +73,8 @@ export function Assessments({
       {!loading && failed && <TableError onRetry={onRetry ?? (() => {})} />}
       {!loading && !failed && rows.length === 0 && (
         <TableEmpty>
-          Nothing is due — quizzes and exams appear here when your lecturers
-          schedule them.
+          Nothing is due — assignments and quizzes appear here when your
+          lecturers set them.
         </TableEmpty>
       )}
 
@@ -84,8 +91,10 @@ export function Assessments({
               borderBottom: "1px solid var(--line)",
             }}
           >
-            {/* An exam is drawn in the negative tone, not because it is bad
-                but because it is the one you cannot retake. */}
+            {/* Three tones, three different things to do about it. An exam
+                is drawn in the negative tone — not because it is bad, but
+                because it is the one you cannot retake. Q109 gives an
+                assignment its own; a quiz keeps the accent. */}
             <span
               className="learn-mono"
               style={{
@@ -94,9 +103,8 @@ export function Assessments({
                 padding: "4px 9px",
                 borderRadius: 999,
                 flex: "0 0 auto",
-                color: a.kind === "EXAM" ? "var(--neg)" : "var(--accent)",
-                background:
-                  a.kind === "EXAM" ? "var(--neg-bg)" : "var(--accent-soft)",
+                color: PILL[a.kind][0],
+                background: PILL[a.kind][1],
               }}
             >
               {a.kind}

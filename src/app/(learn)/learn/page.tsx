@@ -13,7 +13,7 @@ import { announcementsQueryOptions } from "@/services/announcementsApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
 import { isUnread, toNotice } from "@/modules/learn/data/bell"
 import { toLiveClass } from "@/modules/learn/data/live"
-import { toGradeRow } from "@/modules/learn/data/grades"
+import { toLatestMarks, toGradeRow } from "@/modules/learn/data/grades"
 import {
   isWatchable,
   toStudentAnnouncement,
@@ -27,7 +27,12 @@ import {
 } from "@/modules/learn/components/HomeBanner"
 import { Assessments } from "@/modules/learn/components/Assessments"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
-import { QUIZ, isShown, toAssessment } from "@/modules/learn/data/assessments"
+import { LatestMarks } from "@/modules/learn/components/LatestMarks"
+import {
+  SHOWN_KINDS,
+  isShown,
+  toAssessment,
+} from "@/modules/learn/data/assessments"
 import { inWeek, toWeekRow } from "@/modules/learn/data/week"
 import {
   questionIdAt,
@@ -446,7 +451,7 @@ export default function LearnPage() {
     // The kind is asked for, not filtered out of the answer: the server's
     // limit is applied by the database, so narrowing here would narrow a list
     // that had already been truncated across every kind.
-    ...studentScheduleQueryOptions.assessments(QUIZ),
+    ...studentScheduleQueryOptions.assessments(SHOWN_KINDS),
     enabled: signedIn,
   })
 
@@ -830,14 +835,30 @@ export default function LearnPage() {
             stats={stats(student.profile)}
           />
 
-          <ThisWeek
-            rows={(eventsQuery.data ?? [])
-              .filter((e) => e.isVisible && inWeek(e))
-              .map((e) => toWeekRow(e))}
-            loading={eventsQuery.isLoading}
-            failed={eventsQuery.isError}
-            onRetry={() => void eventsQuery.refetch()}
-          />
+          {/* Q106's three-column row, two of three. "My standing" waits for
+              its quiz source — half-input standing is a 67%-shaped invention. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1.5fr 1fr",
+              gap: 16,
+              alignItems: "start",
+            }}
+          >
+            <ThisWeek
+              rows={(eventsQuery.data ?? [])
+                .filter((e) => e.isVisible && inWeek(e))
+                .map((e) => toWeekRow(e))}
+              loading={eventsQuery.isLoading}
+              failed={eventsQuery.isError}
+              onRetry={() => void eventsQuery.refetch()}
+            />
+
+            <LatestMarks
+              marks={toLatestMarks(gradesQuery.data ?? [])}
+              onAllGrades={() => setView("grades")}
+            />
+          </div>
         </div>
       )}
 

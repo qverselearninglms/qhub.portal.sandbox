@@ -1,5 +1,7 @@
 "use client"
 
+import { useEscape } from "@/modules/learn/useEscape"
+
 import type { ReactNode } from "react"
 
 /**
@@ -22,6 +24,10 @@ export function Modal({
   label: string
   children: ReactNode
 }) {
+  // Q114, once for every portal modal that uses this: they all take Escape
+  // because they all share this shell.
+  useEscape(onClose)
+
   return (
     <div
       onClick={onClose}

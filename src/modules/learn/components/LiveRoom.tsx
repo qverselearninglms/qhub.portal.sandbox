@@ -192,10 +192,13 @@ export function LiveRoom({
                   clock — it starts when the SDK admitted us, not when the
                   server opened our interval, and it keeps counting through a
                   reconnect the ledger will discount. Naming the register in
-                  the same breath is what makes the approximation honest. */}
-              Attendance is being recorded · about {minutes} min in the room ·
-              counts once you pass 10 minutes · the register keeps the official
-              time
+                  the same breath is what makes the approximation honest.
+
+                  Q110: and under a minute it says so in words. "about 0 min"
+                  is what an approximation reads like when there is nothing yet
+                  to approximate. */}
+              Attendance is being recorded · {minutesLine(minutes)} · counts
+              once you pass 10 minutes · the register keeps the official time
             </div>
           </div>
         )}
@@ -220,14 +223,16 @@ export function LiveRoom({
             <div style={{ fontSize: 15, fontWeight: 600 }}>
               The class has ended
             </div>
-            {/* Q107: the ended screen quotes no browser minutes. The number
-                this side holds is an estimate that has just stopped being
-                updatable, and the register's own figure is not back yet — so
-                the honest thing to say is that it is being worked out, not a
-                number that may not survive the sweep. */}
+            {/* Q107: no browser minutes here. The number this side holds is
+                an estimate that has just stopped being updatable, and the
+                register's own figure is not back yet — so the honest thing to
+                say is that it is being worked out.
+
+                Q108: and it no longer opens by repeating the heading directly
+                above it. */}
             <div style={BODY}>
-              The class has ended — your attendance is being finalised from the
-              register. The recording lands in Media once it&apos;s processed.
+              Your attendance is being finalised from the register — the
+              recording lands in Media once it&apos;s processed.
             </div>
             <button
               type="button"
@@ -319,4 +324,15 @@ function initials(name: string): string {
     .map((p) => p[0] ?? "")
     .join("")
     .toUpperCase()
+}
+
+/**
+ * The minutes clause, which reads differently before there are any.
+ *
+ * Q110. Every student sees this for the first minute of every class, and
+ * "about 0 min in the room" is what an approximation reads like when there is
+ * nothing yet to approximate.
+ */
+function minutesLine(minutes: number): string {
+  return minutes < 1 ? "you've just joined" : `about ${minutes} min in the room`
 }

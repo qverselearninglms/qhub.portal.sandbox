@@ -64,14 +64,14 @@ export const studentScheduleApi = {
    * every quiz the student has, and the screen would say nothing is due while
    * something was.
    */
-  upcomingAssessments: (type?: string) =>
+  upcomingAssessments: (types?: string[]) =>
     apiClient
       .get<{
         data: WireAssessment[]
       }>(
-        type === undefined
+        types === undefined || types.length === 0
           ? "/assessments/upcoming"
-          : `/assessments/upcoming?type=${encodeURIComponent(type)}`,
+          : `/assessments/upcoming?type=${encodeURIComponent(types.join(","))}`,
         AUTH
       )
       .then((r) => r.data ?? []),
@@ -82,8 +82,12 @@ export const studentScheduleQueryOptions = {
     queryKey: ["calendar", "my", "upcoming"] as const,
     queryFn: () => studentScheduleApi.upcomingEvents(),
   }),
-  assessments: (type?: string) => ({
-    queryKey: ["assessments", "upcoming", type ?? "all"] as const,
-    queryFn: () => studentScheduleApi.upcomingAssessments(type),
+  assessments: (types?: string[]) => ({
+    queryKey: [
+      "assessments",
+      "upcoming",
+      (types ?? ["all"]).join(","),
+    ] as const,
+    queryFn: () => studentScheduleApi.upcomingAssessments(types),
   }),
 }

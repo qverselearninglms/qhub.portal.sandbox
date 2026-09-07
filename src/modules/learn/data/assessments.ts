@@ -39,32 +39,39 @@ const MONTHS = [
 export const UNMEASURED = "—"
 
 /**
- * The Moodle module this screen shows.
+ * Moodle's module names, in the pill each one wears.
  *
- * Exported because the SERVER is asked for it — narrowing the answer instead
+ * `assessmentType` is free text rather than an enum, so anything unmapped is
+ * not shown at all — a kind nobody has drawn a pill for would otherwise wear
+ * somebody else's, and the pill is how a student knows what they are opening.
+ */
+const KINDS: Record<string, "QUIZ" | "ASSIGNMENT" | undefined> = {
+  quiz: "QUIZ",
+  assignment: "ASSIGNMENT",
+}
+
+/**
+ * What the screen asks the server for — the same list, so the two agree.
+ *
+ * Exported because the SERVER is asked for it: narrowing the answer instead
  * of the question would narrow a list the database had already truncated to
  * ten across every kind, and ten assignments falling before the first quiz
  * would hide every quiz the student has.
  */
-export const QUIZ = "quiz"
+export const SHOWN_KINDS = Object.keys(KINDS)
 
 /**
  * Does this row belong on this screen?
  *
- * The screen's own empty state says "quizzes and exams appear here", so its
- * scope is Design's, not this mapper's. Assignments do sync — they carry the
- * calendar and the staff-side assessments module — but they have no pill
- * drawn for them, and putting one in a QUIZ pill would be a lie about what
- * the student is opening. Reported to Design rather than guessed at here.
+ * Q109 put assignments back. They were filtered out while there was no pill
+ * drawn for them and putting one in a QUIZ pill would have misnamed what the
+ * student was opening — so the screen showed quizzes and said nothing about
+ * work that was also due.
  *
- * The comparison is case-insensitive because `assessmentType` is free text
- * that happens to be lowercase, not an enum with a guarantee. It stays here
- * as well as on the request: the server narrows so the LIMIT is applied to
- * the right rows, and this narrows so an older server that ignores the
- * parameter cannot put an assignment in a QUIZ pill.
+ * `isVisible` still applies: an admin who hid a row hid it.
  */
 export function isShown(row: WireAssessment): boolean {
-  return row.assessmentType.toLowerCase() === QUIZ && row.isVisible
+  return KINDS[row.assessmentType.toLowerCase()] !== undefined && row.isVisible
 }
 
 /**
@@ -84,9 +91,24 @@ export function meta(row: WireAssessment): string {
     .join(" · ")
 }
 
+/**
+ * A row this screen can draw, as it draws it.
+ *
+ * Only ever called on rows `isShown` kept, which is what makes the kind
+ * knowable. There is deliberately no fallback pill: defaulting an unmapped
+ * kind to QUIZ is the exact misnaming `isShown` exists to prevent, and it
+ * would be silent. `unknown` here would be a bug in the caller, and it should
+ * surface as one rather than as a student opening the wrong thing.
+ */
 export function toAssessment(row: WireAssessment): Assessment {
+  const kind = KINDS[row.assessmentType.toLowerCase()]
+
+  if (kind === undefined) {
+    throw new Error(`No pill is drawn for "${row.assessmentType}".`)
+  }
+
   return {
-    kind: "QUIZ",
+    kind,
     title: row.name,
     meta: meta(row),
     // No attempts key at all: the column disappears with it.

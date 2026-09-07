@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  QUIZ,
+  SHOWN_KINDS,
   UNMEASURED,
   isShown,
   meta,
@@ -26,11 +26,21 @@ describe("what belongs on the screen", () => {
     expect(isShown(row())).toBe(true)
   })
 
-  it("does not put an assignment in a QUIZ pill", () => {
-    // Assignments sync now — that was the whole point of the sync fix — but
-    // they have no pill drawn, and wearing the quiz's would misname what the
-    // student is about to open.
-    expect(isShown(row({ assessmentType: "assignment" }))).toBe(false)
+  it("shows an assignment, in its own pill", () => {
+    // Q109 put them back. They were filtered out while there was no pill
+    // drawn for them and the quiz's would have misnamed what the student was
+    // opening — so the screen showed quizzes and said nothing about work
+    // that was also due.
+    expect(isShown(row({ assessmentType: "assignment" }))).toBe(true)
+    expect(toAssessment(row({ assessmentType: "assignment" })).kind).toBe(
+      "ASSIGNMENT"
+    )
+  })
+
+  it("hides a kind nothing has a pill for", () => {
+    // assessmentType is Moodle's free text. An unmapped kind wearing somebody
+    // else's pill is a student told they are opening the wrong thing.
+    expect(isShown(row({ assessmentType: "workshop" }))).toBe(false)
   })
 
   it("treats the type as the free text it is", () => {
@@ -103,14 +113,18 @@ describe("the meta line", () => {
 })
 
 describe("what is asked of the server", () => {
-  it("names the module the screen shows", () => {
-    // Exported because the request carries it. The server applies the limit,
-    // so narrowing the answer instead of the question would narrow a list
-    // already truncated across every kind.
-    expect(QUIZ).toBe("quiz")
+  it("asks for exactly the kinds it can draw", () => {
+    // The request and the local narrowing read the same list, so the two
+    // cannot drift into disagreeing about what belongs on the screen.
+    expect(SHOWN_KINDS).toEqual(["quiz", "assignment"])
   })
 
-  it("still narrows locally, in case the server ignores the parameter", () => {
-    expect(isShown(row({ assessmentType: "assignment" }))).toBe(false)
+  it("refuses to draw a kind it has no pill for", () => {
+    // The alternative is a workshop wearing a QUIZ pill, which is a lie
+    // about what the student is about to open — and a silent one.
+    expect(() => toAssessment(row({ assessmentType: "workshop" }))).toThrow(
+      /workshop/
+    )
+    expect(isShown(row({ assessmentType: "workshop" }))).toBe(false)
   })
 })

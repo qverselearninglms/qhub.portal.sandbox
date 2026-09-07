@@ -1,5 +1,7 @@
 "use client"
 
+import { useEscape } from "@/modules/learn/useEscape"
+
 import { useState } from "react"
 
 import { excerpt } from "@/modules/learn/excerpt"
@@ -147,6 +149,8 @@ export function Announcements({ items }: { items: Announcement[] }) {
 }
 
 function Modal({ item, onClose }: { item: Announcement; onClose: () => void }) {
+  useEscape(onClose)
+
   const [tone, background] = TONE[item.kind]
 
   return (

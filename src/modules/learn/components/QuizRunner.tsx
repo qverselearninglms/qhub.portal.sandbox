@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react"
 
+import { useEscape } from "@/modules/learn/useEscape"
+
 /**
  * A timed attempt, lifted from the bundle 25 canvas.
  *
@@ -110,6 +112,11 @@ export function QuizRunner({
   const [confirming, setConfirming] = useState(false)
   // Q119: dismissed by any interaction, so it never becomes furniture.
   const [showResumed, setShowResumed] = useState(resumed)
+
+  // The CONFIRM takes Escape, not the runner. "Keep working" is what Escape
+  // means here; a paper is submitted deliberately and left deliberately, and
+  // a stray key must not do either.
+  useEscape(() => setConfirming(false), confirming)
   const [flags, setFlags] = useState<Record<number, boolean>>(initialFlags)
   const [left, setLeft] = useState(seconds)
 
@@ -758,7 +765,8 @@ export function QuizRunner({
               disabled={answered === 0}
               style={{
                 width: "100%",
-                background: answered === 0 ? "var(--panel)" : "var(--accent)",
+                background:
+                  answered === 0 ? "var(--line-strong)" : "var(--accent)",
                 color: answered === 0 ? "var(--txt4)" : "#fff",
                 border: "none",
                 textAlign: "center",

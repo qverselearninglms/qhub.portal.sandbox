@@ -1,4 +1,5 @@
 import type { GradeRow, GradeTone } from "@/modules/learn/components/Grades"
+import type { LatestMark } from "@/modules/learn/components/LatestMarks"
 import type { WireStudentGrade } from "@/services/studentGradesApi"
 
 /**
@@ -56,4 +57,32 @@ export function toGradeRow(g: WireStudentGrade): GradeRow {
     grade: g.grade ?? "—",
     tone: gradeTone(g),
   }
+}
+
+/**
+ * The home card's three most recent released marks.
+ *
+ * Per COURSE, not per assessment. The card's own sub-line names its source —
+ * "Released by the registry each semester" — and that release is per course:
+ * the registry publishes a semester's results, not individual quizzes. The
+ * canvas seed shows assessment names ("Week 4 quiz — complexity"), which is a
+ * different grain from the source it states; the source is what this follows.
+ * Raised with Design.
+ *
+ * Only released marks. One a lecturer has entered and a head of department
+ * approved is not on this card, because the student has not been told yet —
+ * and a card headed "Latest marks" is exactly where being told early would
+ * look like being told.
+ */
+export function toLatestMarks(
+  grades: WireStudentGrade[],
+  limit = 3
+): LatestMark[] {
+  return grades.slice(0, limit).map((g) => ({
+    code: g.courseCode ?? "",
+    what: g.courseTitle ?? "",
+    // An em dash where no total is recorded. A zero would be a mark.
+    mark: g.totalScore === null ? "—" : String(g.totalScore),
+    tone: gradeTone(g),
+  }))
 }

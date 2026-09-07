@@ -1,5 +1,7 @@
 "use client"
 
+import { useEscape } from "@/modules/learn/useEscape"
+
 /**
  * The join confirmation for a live class, lifted from the bundle 25 canvas.
  *
@@ -38,6 +40,8 @@ export function JoinLiveClass({
   onContinue: () => void
   onClose: () => void
 }) {
+  useEscape(onClose)
+
   return (
     <div
       onClick={onClose}

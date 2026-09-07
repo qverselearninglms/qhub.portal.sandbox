@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { component, gradeTone, toGradeRow } from "@/modules/learn/data/grades"
+import {
+  component,
+  gradeTone,
+  toGradeRow,
+  toLatestMarks,
+} from "@/modules/learn/data/grades"
 import type { WireStudentGrade } from "@/services/studentGradesApi"
 
 const WAEC = { caWeight: 30, examWeight: 70, passMark: 40, topGrade: "A1" }
@@ -81,5 +86,48 @@ describe("toGradeRow", () => {
 
     expect(row.code).toBe("")
     expect(row.title).toBe("")
+  })
+})
+
+describe("the home card's latest marks", () => {
+  const g = (over: Partial<WireStudentGrade> = {}): WireStudentGrade =>
+    ({
+      courseCode: "CSC 201",
+      courseTitle: "Data Structures",
+      caScore: 22,
+      examScore: 43,
+      totalScore: 65,
+      grade: "A",
+      scheme: { caWeight: 30, examWeight: 70, passMark: 40, topGrade: "A" },
+      ...over,
+    }) as WireStudentGrade
+
+  it("shows at most three", () => {
+    expect(toLatestMarks([g(), g(), g(), g()])).toHaveLength(3)
+  })
+
+  it("marks an absent total rather than calling it zero", () => {
+    // A course with no total recorded has not scored nought.
+    expect(toLatestMarks([g({ totalScore: null })])[0].mark).toBe("—")
+  })
+
+  it("keeps a real zero", () => {
+    expect(toLatestMarks([g({ totalScore: 0 })])[0].mark).toBe("0")
+  })
+
+  it("carries the same tone the grades table uses", () => {
+    // One rule for what a mark looks like, in both places it is shown.
+    expect(toLatestMarks([g({ grade: "A" })])[0].tone).toBe("top")
+    expect(toLatestMarks([g({ totalScore: 12, grade: "F" })])[0].tone).toBe(
+      "fail"
+    )
+    expect(toLatestMarks([g({ grade: null })])[0].tone).toBe("none")
+  })
+
+  it("names the course, and leaves it empty rather than inventing one", () => {
+    const row = toLatestMarks([g({ courseCode: null, courseTitle: null })])[0]
+
+    expect(row.code).toBe("")
+    expect(row.what).toBe("")
   })
 })
