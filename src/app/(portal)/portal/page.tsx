@@ -38,6 +38,7 @@ import {
   gradebookQueryOptions,
   gradebookWriteApi,
 } from "@/services/gradebookApi"
+import { markingApi, markingQueryOptions } from "@/services/markingApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import {
   institutionMediaApi,
@@ -49,6 +50,7 @@ import { usersQueryOptions } from "@/services/usersApi"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import { Grading } from "@/modules/portal/components/Grading"
+import { MarkingQueue } from "@/modules/portal/components/MarkingQueue"
 import { Results } from "@/modules/portal/components/Results"
 import {
   AssessmentBuilder,
@@ -430,6 +432,44 @@ export default function PortalPage() {
     mutationFn: gradebookWriteApi.mark,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["results", "gradebook"] })
+    },
+  })
+
+  // Q125: the written answers waiting on this person. Enabled for the role
+  // that sees the grading view, so an admin does not fetch a lecturer's queue.
+  const markingQuery = useQuery({
+    ...markingQueryOptions.queue(),
+    enabled: role !== null && !admin,
+  })
+
+  const markingRows = markingQuery.data ?? []
+
+  // Which row's mark is in flight, so only its own button says "Saving…".
+  const [markingBusy, setMarkingBusy] = useState<string | null>(null)
+
+  const saveWrittenMark = useMutation({
+    mutationFn: (v: { attemptId: number; questionId: number; score: number }) =>
+      markingApi.score(v.attemptId, v.questionId, v.score),
+    onSettled: () => {
+      setMarkingBusy(null)
+      void qc.invalidateQueries({ queryKey: ["assessments", "marking"] })
+    },
+  })
+
+  const returnAttempt = useMutation({
+    mutationFn: (attemptId: number) => markingApi.release(attemptId),
+    onSuccess: (_progress, attemptId) => {
+      void qc.invalidateQueries({ queryKey: ["assessments", "marking"] })
+
+      const row = markingRows.find((r) => r.attemptId === attemptId)
+
+      setBell((n) => [
+        {
+          text: `${row?.student.name ?? "The paper"}'s paper returned — the mark is now on their own row in Quizzes & exams`,
+          when: "Just now",
+        },
+        ...n,
+      ])
     },
   })
 
@@ -834,35 +874,55 @@ export default function PortalPage() {
       )}
 
       {view === "grades" && !admin && (
-        <Grading
-          rows={gradeRowsShown}
-          courses={gradebook?.courses ?? []}
-          caps={schemeCaps(gradebookSchemes)}
-          terms={gradebook?.terms ?? []}
-          termLabel={gradeTermLabel}
-          termReadOnly={gradebook?.termReadOnly ?? false}
-          search={gradeSearch}
-          onSearch={setGradeSearch}
-          course={gradeCourse}
-          onCourse={setGradeCourse}
-          onTerm={setGradeTerm}
-          onMark={(row, field, value) =>
-            saveMark.mutate({
-              studentId: row.studentId,
-              courseId: row.courseId,
-              semesterId: row.semesterId,
-              ...(field === "ca" ? { caScore: value } : { examScore: value }),
-            })
-          }
-          onSubmitCourse={(courseId) =>
-            submitCourse.mutate({
-              courseId,
-              semesterId: gradebook?.semester?.id ?? 0,
-            })
-          }
-          saving={saveMark.isPending || submitCourse.isPending}
-          loading={gradebookQuery.isPending}
-        />
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {/* Above the roster, per Q125's bundle-34 placement. */}
+          <MarkingQueue
+            rows={markingRows}
+            saving={markingBusy}
+            loading={markingQuery.isPending}
+            failed={markingQuery.isError}
+            onRetry={() => void markingQuery.refetch()}
+            onSave={(row, score) => {
+              setMarkingBusy(`${row.attemptId}:${row.questionId}`)
+              saveWrittenMark.mutate({
+                attemptId: row.attemptId,
+                questionId: row.questionId,
+                score,
+              })
+            }}
+            onReturn={(row) => returnAttempt.mutate(row.attemptId)}
+          />
+
+          <Grading
+            rows={gradeRowsShown}
+            courses={gradebook?.courses ?? []}
+            caps={schemeCaps(gradebookSchemes)}
+            terms={gradebook?.terms ?? []}
+            termLabel={gradeTermLabel}
+            termReadOnly={gradebook?.termReadOnly ?? false}
+            search={gradeSearch}
+            onSearch={setGradeSearch}
+            course={gradeCourse}
+            onCourse={setGradeCourse}
+            onTerm={setGradeTerm}
+            onMark={(row, field, value) =>
+              saveMark.mutate({
+                studentId: row.studentId,
+                courseId: row.courseId,
+                semesterId: row.semesterId,
+                ...(field === "ca" ? { caScore: value } : { examScore: value }),
+              })
+            }
+            onSubmitCourse={(courseId) =>
+              submitCourse.mutate({
+                courseId,
+                semesterId: gradebook?.semester?.id ?? 0,
+              })
+            }
+            saving={saveMark.isPending || submitCourse.isPending}
+            loading={gradebookQuery.isPending}
+          />
+        </div>
       )}
 
       {view === "results" && admin && (

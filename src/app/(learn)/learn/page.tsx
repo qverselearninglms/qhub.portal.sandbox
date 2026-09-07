@@ -1075,9 +1075,12 @@ export default function LearnPage() {
           // that closes in nine days has an expiresAt like any other paper,
           // and reading that alone counted it down like an exam and promised
           // the timer would submit for them.
+          untimed={attempt.timeLimitSeconds === null}
+          // Absent where no deadline was recorded. The chip drops the clause
+          // with its separator; it does not invent a sentence to fill it.
           closesAt={
             attempt.timeLimitSeconds === null
-              ? (closingLabel(attempt) ?? "when your lecturer closes it")
+              ? closingLabel(attempt)
               : undefined
           }
           initialAnswers={toRunnerAnswers(attempt)}
@@ -1126,9 +1129,13 @@ export default function LearnPage() {
       {quizDone && (
         <QuizSubmitted
           courseCode={selected.code}
+          // The assessments list, as drawn — `goCourseBack` is `view: "assess"`
+          // in the canvas, not the course's lessons. Q128 made the difference
+          // matter: the mark now lands on the paper's own row there, so the
+          // lessons tab is the one screen it will never appear on.
           onBackToCourse={() => {
             setQuizDone(false)
-            setView("lessons")
+            setView("assess")
           }}
           onViewGrades={() => {
             setQuizDone(false)
@@ -1146,7 +1153,15 @@ export default function LearnPage() {
  * Built from the attempt the engine handed back rather than from the row that
  * opened it, so it describes the paper actually being sat.
  */
-/** "12 September" — when an untimed paper stops accepting answers. */
+/**
+ * "12 September" — when an untimed paper stops accepting answers.
+ *
+ * The locale is pinned rather than the browser's. `undefined` gave whatever
+ * the device was set to, so the same paper read "12 September" to one student
+ * and "September 12" to another — and the second is not the form the surface
+ * is drawn in. Every other date on this surface is day-first; a deadline is
+ * the last place to let it vary by whose laptop it is.
+ */
 function closingLabel(attempt: WireAttempt): string | undefined {
   if (attempt.expiresAt === null) return undefined
 
@@ -1154,7 +1169,7 @@ function closingLabel(attempt: WireAttempt): string | undefined {
 
   return Number.isNaN(at.getTime())
     ? undefined
-    : at.toLocaleDateString(undefined, { day: "numeric", month: "long" })
+    : at.toLocaleDateString("en-GB", { day: "numeric", month: "long" })
 }
 
 function runnerMeta(attempt: WireAttempt): string {

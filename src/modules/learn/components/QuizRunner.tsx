@@ -61,6 +61,7 @@ export function QuizRunner({
   resumed = false,
   saving = false,
   offline = false,
+  untimed = false,
   closesAt,
   onAnswer,
   onFlag,
@@ -91,9 +92,21 @@ export function QuizRunner({
   /** Q121: the last save did not reach the server. */
   offline?: boolean
   /**
-   * Q124: when an untimed paper closes, already formatted. Its presence is
-   * what makes the paper untimed — a countdown and a closing date are
-   * different promises and a paper has one or the other.
+   * Q124: is this paper untimed? The paper's own LIMIT says so, and nothing
+   * else does.
+   *
+   * It used to be inferred from `closesAt` being present, which tied "has no
+   * time limit" to "has a closing date". They are separate facts: an untimed
+   * paper with no deadline recorded had no date to pass, so it read as TIMED
+   * and started a countdown from zero — the exact auto-submit-a-blank-paper
+   * failure Q124 exists to prevent. The only reason that was not live was a
+   * placeholder sentence invented to keep the value defined.
+   */
+  untimed?: boolean
+  /**
+   * When an untimed paper closes, already formatted. Absent where no deadline
+   * was recorded, and the chip drops the clause with its separator rather
+   * than naming a date nobody set.
    */
   closesAt?: string
   /**
@@ -127,7 +140,6 @@ export function QuizRunner({
    * instead of counting down, and nothing submits on the student's behalf,
    * because there is no moment at which their time is up.
    */
-  const untimed = closesAt !== undefined
 
   /*
    * Held in a ref so the interval can read them without depending on them.
@@ -344,7 +356,11 @@ export function QuizRunner({
                     color: urgent ? "var(--neg)" : "var(--txt2)",
                   }}
                 >
-                  {untimed ? `UNTIMED · closes ${closesAt}` : `${mm}:${ss}`}
+                  {untimed
+                    ? closesAt === undefined
+                      ? "UNTIMED"
+                      : `UNTIMED · closes ${closesAt}`
+                    : `${mm}:${ss}`}
                 </span>
               </div>
             </div>
@@ -380,32 +396,40 @@ export function QuizRunner({
                 {q.prompt}
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                  marginTop: 16,
-                }}
-              >
-                {choice && (
-                  <>
-                    {/* Q118: the scoring rule is stated WHERE the student
-                      answers, not in a help page they will not read. */}
-                    {q.kind === "MULTI" && (
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: "var(--txt4)",
-                          marginTop: -10,
-                          marginBottom: 12,
-                        }}
-                      >
-                        Choose all that apply · marks are awarded only for a
-                        fully correct answer
-                      </div>
-                    )}
+              {/* Q118: the scoring rule is stated WHERE the student answers,
+                not in a help page they will not read.
 
+                A SIBLING of the options rather than their first child, as
+                drawn. Nested, it had to cancel the container's own top margin
+                and then re-add its own bottom one, which left the first option
+                8px further from the helper than the canvas puts it. */}
+              {q.kind === "MULTI" && (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--txt4)",
+                    marginTop: 6,
+                  }}
+                >
+                  Choose all that apply · marks are awarded only for a fully
+                  correct answer
+                </div>
+              )}
+
+              {/* Only for a paper that has options. It used to render on every
+                question, so a SHORT or an ESSAY carried an empty flex box and
+                its 16px margin — pushing both written bodies down past where
+                they are drawn, for a container with nothing in it. */}
+              {choice && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    marginTop: q.kind === "MULTI" ? 12 : 16,
+                  }}
+                >
+                  <>
                     {q.options.map((label, i) => {
                       const on =
                         q.kind === "MULTI"
@@ -433,7 +457,10 @@ export function QuizRunner({
                             display: "flex",
                             alignItems: "center",
                             gap: 11,
-                            border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                            // The full accent, as drawn. --accent-brd is the
+                            // faint version and on an --accent-soft fill the
+                            // chosen row barely separated from the others.
+                            border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
                             background: on
                               ? "var(--accent-soft)"
                               : "transparent",
@@ -480,7 +507,9 @@ export function QuizRunner({
                           <div
                             style={{
                               fontSize: 13.5,
-                              color: on ? "var(--txt)" : "var(--txt2)",
+                              // Accent, as drawn — the chosen option's own
+                              // text carries the choice, not just its ground.
+                              color: on ? "var(--accent)" : "var(--txt2)",
                             }}
                           >
                             {label}
@@ -489,8 +518,8 @@ export function QuizRunner({
                       )
                     })}
                   </>
-                )}
-              </div>
+                </div>
+              )}
 
               {/* Written answers. Both say who marks them, because "graded by
                 your lecturer" is the difference between a blank box that
@@ -697,8 +726,14 @@ export function QuizRunner({
               }}
             >
               {questions.map((_, i) => {
-                const isAnswered = answers[i] !== undefined
+                // The SAME test the count and the chips use. It was the loose
+                // `!== undefined` here, so an essay typed into and then
+                // emptied showed as answered in the nav while the confirm
+                // counted it unanswered and listed it as a chip — the two
+                // halves of one screen disagreeing about the same question.
+                const answeredHere = isAnswered(answers[i])
                 const isFlagged = flags[i] === true
+                const isCurrent = i === index
 
                 return (
                   <button
@@ -713,26 +748,30 @@ export function QuizRunner({
                       padding: "8px 0",
                       borderRadius: 8,
                       cursor: "pointer",
-                      fontFamily: "inherit",
-                      // Flagged beats answered: a question you marked to come
-                      // back to is one you are not finished with, whatever is
-                      // currently ticked.
-                      color: isFlagged
-                        ? "var(--warn)"
-                        : isAnswered
-                          ? "#fff"
+                      // Three facts, three channels, so they stack instead of
+                      // hiding each other. The FILL says answered. The BORDER
+                      // says where you are, then what you flagged. A question
+                      // both answered and flagged keeps its accent fill and
+                      // takes a warn border — the previous single ladder let
+                      // flagged win outright and threw the answered state away.
+                      color: answeredHere
+                        ? "#fff"
+                        : isFlagged
+                          ? "var(--warn)"
                           : "var(--txt3)",
-                      background: isFlagged
-                        ? "var(--warn-bg)"
-                        : isAnswered
-                          ? "var(--accent)"
+                      background: answeredHere
+                        ? "var(--accent)"
+                        : isFlagged
+                          ? "var(--warn-bg)"
                           : "transparent",
                       border: `1.5px solid ${
-                        isFlagged
-                          ? "var(--warn)"
-                          : isAnswered
-                            ? "var(--accent)"
-                            : "var(--line-strong)"
+                        isCurrent
+                          ? "var(--accent)"
+                          : isFlagged
+                            ? "var(--warn)"
+                            : answeredHere
+                              ? "var(--accent)"
+                              : "var(--line-strong)"
                       }`,
                     }}
                   >
@@ -843,8 +882,14 @@ export function QuizRunner({
                 lineHeight: 1.6,
               }}
             >
+              {/* The all-answered branch agrees with its count, like the
+                branch below it already does. The canvas hard-codes "questions
+                are" here — an oversight rather than a decision, since its very
+                next line gets the same agreement right, and its seed paper has
+                twelve questions so a one-question paper never showed it. A
+                real one does: "All 1 questions are answered." */}
               {unanswered.length === 0
-                ? `All ${count} questions are answered. Submitting is final — you can't reopen the paper.`
+                ? `All ${count} question${count === 1 ? " is" : "s are"} answered. Submitting is final — you can't reopen the paper.`
                 : `${unanswered.length} of ${count} question${unanswered.length === 1 ? " is" : "s are"} unanswered and will score 0. Submitting is final — you can't reopen the paper.`}
             </div>
 

@@ -32,12 +32,28 @@ export type Assessment = {
    * the column disappears with it rather than rendering a zero.
    */
   attempts?: string
-  /** "13/20 · 65%", or an em dash when nothing is marked yet. */
+  /** "13/20 · 65%", "submitted", or an em dash when nothing is marked yet. */
   mark: string
-  marked: boolean
+  /**
+   * What KIND of thing the mark is, which is what its tone says.
+   *
+   * Q128 made this three-way. "—" and "13/20 · 65%" were the only two states
+   * a boolean could tell apart, and a submitted-but-unmarked paper is neither
+   * of them: it is not unmeasured, because the student sat it, and it is not
+   * measured, because nobody has marked it. The canvas draws it in the accent
+   * — the tone of something in progress — between the two.
+   */
+  markTone: "none" | "submitted" | "marked"
   /** Present only when the attempt can actually be started now. */
   cta?: string
   badge?: { text: string; tone: "accent" | "warn" }
+}
+
+/** The mark's own colour, per what kind of thing it is. */
+const MARK: Record<Assessment["markTone"], string> = {
+  none: "var(--txt4)",
+  submitted: "var(--accent)",
+  marked: "var(--txt)",
 }
 
 /** Pill tone and ground per kind: [colour, background]. */
@@ -137,7 +153,7 @@ export function Assessments({
               style={{
                 fontSize: 12,
                 fontWeight: 500,
-                color: a.marked ? "var(--txt)" : "var(--txt4)",
+                color: MARK[a.markTone],
               }}
             >
               {a.mark}

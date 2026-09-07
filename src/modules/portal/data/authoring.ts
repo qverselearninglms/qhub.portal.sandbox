@@ -50,6 +50,35 @@ export function timerSeconds(label: string): number | null {
   return TIMER[label] ?? null
 }
 
+/**
+ * The timer a paper carries, in the label the builder would have set it with.
+ *
+ * The inverse of TIMER, and derived from it rather than written out again, so
+ * a limit the builder can set is a limit the list can name. A duration with no
+ * label — one written straight into the database — is stated in minutes rather
+ * than dropped, because "no timer" and "a timer nobody drew a chip for" are
+ * different facts and the second one is the lecturer's to see.
+ *
+ * Empty for an untimed paper. The row appends "· timer" to its window, and an
+ * untimed paper has no timer to append — it does NOT have one called "None".
+ * That word belongs to the builder's chip, where it is a choice being offered,
+ * and putting it on a list row turned a stopwatch into a claim that a two-hour
+ * exam had no limit while the untimed take-home beside it did.
+ */
+export function timerLabel(seconds: number | null): string {
+  if (seconds === null || seconds <= 0) return ""
+
+  const named = Object.keys(TIMER).find(
+    (label) => label !== "" && TIMER[label] === seconds
+  )
+
+  if (named !== undefined) return named
+
+  const minutes = Math.round(seconds / 60)
+
+  return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes} min`
+}
+
 /** Does this window label mean "not going out yet"? */
 export function isDraftWindow(window: string | null): boolean {
   return window === null || window.startsWith("Draft")
@@ -178,7 +207,7 @@ export function toAssessmentRow(
     q: a.questionCount,
     pts: a.totalPoints,
     window: windowLabel(a),
-    timer: a.timeLimitSeconds === null ? "None" : "",
+    timer: timerLabel(a.timeLimitSeconds),
     // PUBLISHED is the list's SCHEDULED. GRADED and GRADING both mean marks
     // are being worked on, which needs attempts — so CLOSED maps to GRADING as
     // the nearest true statement (the sitting is over, results are not out)

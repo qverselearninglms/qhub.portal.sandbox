@@ -57,7 +57,7 @@ describe("the row", () => {
     const a = toAssessment(row())
 
     expect(a.mark).toBe(UNMEASURED)
-    expect(a.marked).toBe(false)
+    expect(a.markTone).toBe("none")
     expect(a.mark).not.toBe("0")
   })
 

@@ -23,6 +23,8 @@ const paper = (over: Partial<WireSittable> = {}): WireSittable => ({
   attemptsRemaining: 1,
   open: true,
   questionKinds: ["MCQ"],
+  outcomeState: "NONE",
+  outcomeScore: null,
   ...over,
 })
 
@@ -55,7 +57,7 @@ describe("whether a paper can be started here", () => {
   })
 
   it("carries no Start on the row it cannot start", () => {
-    expect(toSittableRow(paper()).cta).toBe("Start")
+    expect(toSittableRow(paper()).cta).toBe("Start attempt")
     expect(toSittableRow(paper({ open: false })).cta).toBeUndefined()
   })
 })
@@ -67,11 +69,12 @@ describe("the row", () => {
     expect(toSittableRow(paper({ kind: "EXAM" })).kind).toBe("EXAM")
   })
 
-  it("never claims a mark", () => {
+  it("never claims a mark before one is sat", () => {
     const row = toSittableRow(paper())
 
     expect(row.mark).toBe("—")
-    expect(row.marked).toBe(false)
+    expect(row.markTone).toBe("none")
+    expect(row.badge).toBeUndefined()
   })
 
   it("drops each meta part with its separator", () => {
@@ -106,5 +109,76 @@ describe("the attempts line", () => {
     expect(attempts(paper({ attemptsUsed: 1, maxAttempts: 1 }))).toBe(
       "1 of 1 attempts used"
     )
+  })
+})
+
+describe("the student's own result on the paper's own row (Q128)", () => {
+  it("says submitted, not a zero, while a person still has to mark it", () => {
+    // The student did the work. A zero would say they earned nothing for it,
+    // which is a claim about a script nobody has read.
+    const row = toSittableRow(
+      paper({ outcomeState: "AWAITING", attemptsUsed: 1 })
+    )
+
+    expect(row.mark).toBe("submitted")
+    expect(row.markTone).toBe("submitted")
+    expect(row.badge).toEqual({ text: "AWAITING GRADING", tone: "warn" })
+  })
+
+  it("states the mark and its percentage once released", () => {
+    const row = toSittableRow(
+      paper({ outcomeState: "RELEASED", outcomeScore: 13, totalPoints: 20 })
+    )
+
+    expect(row.mark).toBe("13/20 · 65%")
+    expect(row.markTone).toBe("marked")
+    expect(row.badge).toEqual({ text: "GRADED", tone: "accent" })
+  })
+
+  it("keeps waiting when a release carries no figure", () => {
+    // release() refuses while anything is unmarked, so this should not arise.
+    // If it ever does, the row must not announce a mark nobody wrote.
+    const row = toSittableRow(
+      paper({ outcomeState: "RELEASED", outcomeScore: null })
+    )
+
+    expect(row.mark).toBe("—")
+    expect(row.markTone).toBe("none")
+    expect(row.badge).toBeUndefined()
+  })
+
+  it("does not divide by a paper worth nothing", () => {
+    // "NaN%" on a student's row is worse than a plain zero beside a real score.
+    const row = toSittableRow(
+      paper({ outcomeState: "RELEASED", outcomeScore: 0, totalPoints: 0 })
+    )
+
+    expect(row.mark).toBe("0/0 · 0%")
+    expect(row.mark).not.toContain("NaN")
+    expect(row.mark).not.toContain("Infinity")
+  })
+
+  it("rounds the percentage rather than printing its tail", () => {
+    const row = toSittableRow(
+      paper({ outcomeState: "RELEASED", outcomeScore: 1, totalPoints: 3 })
+    )
+
+    expect(row.mark).toBe("1/3 · 33%")
+  })
+
+  it("still offers a resit while the first attempt awaits marking", () => {
+    // A second attempt is the student's to take; it does not wait on the
+    // first being marked. The badge stays, because that attempt is still owed.
+    const row = toSittableRow(
+      paper({
+        outcomeState: "AWAITING",
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        attemptsRemaining: 1,
+      })
+    )
+
+    expect(row.cta).toBe("Start attempt")
+    expect(row.badge).toEqual({ text: "AWAITING GRADING", tone: "warn" })
   })
 })

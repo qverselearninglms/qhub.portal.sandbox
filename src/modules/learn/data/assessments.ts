@@ -113,7 +113,10 @@ export function toAssessment(row: WireAssessment): Assessment {
     meta: meta(row),
     // No attempts key at all: the column disappears with it.
     mark: UNMEASURED,
-    marked: false,
+    // Nothing on this side reads a Moodle mark, so the row states none. Q128
+    // put an attempt's result on the paper's own row, but only for papers
+    // authored HERE — a Moodle quiz is sat in Moodle and marked there.
+    markTone: "none",
     // No cta. Nothing on this side can open a Moodle quiz, and a button that
     // does nothing is worse than no button.
   }

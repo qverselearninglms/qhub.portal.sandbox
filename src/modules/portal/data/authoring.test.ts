@@ -6,6 +6,7 @@ import {
   windowLabel,
   offeringFor,
   questionKind,
+  timerLabel,
   timerSeconds,
   toNewQuestion,
   windowFor,
@@ -240,5 +241,36 @@ describe("the saved paper, as the staff list draws it", () => {
 
     expect(row.pts).toBe(24)
     expect(row.q).toBe(12)
+  })
+})
+
+describe("the timer a paper's row states", () => {
+  it("names the limit, in the label the builder would have set", () => {
+    expect(timerLabel(1800)).toBe("30 min")
+    expect(timerLabel(3600)).toBe("1h")
+    expect(timerLabel(7200)).toBe("2h")
+  })
+
+  it("says nothing at all for an untimed paper", () => {
+    // The regression: this returned "None", so the row rendered "⏱ None" on
+    // the paper WITHOUT a limit and rendered nothing on the two-hour exam —
+    // exactly inverted. "None" is the builder's chip, where it is a choice
+    // being offered; on a list row it is a claim, and it was the wrong one.
+    expect(timerLabel(null)).toBe("")
+    expect(timerLabel(0)).toBe("")
+  })
+
+  it("round-trips every label the builder can set", () => {
+    for (const label of ["30 min", "1h", "2h", "3h"]) {
+      expect(timerLabel(timerSeconds(label))).toBe(label)
+    }
+  })
+
+  it("states a duration nobody drew a chip for rather than dropping it", () => {
+    // A limit written straight into the database is still a limit. "No timer"
+    // and "a timer with no chip" are different facts.
+    expect(timerLabel(2700)).toBe("45 min")
+    expect(timerLabel(5400)).toBe("90 min")
+    expect(timerLabel(14400)).toBe("4h")
   })
 })

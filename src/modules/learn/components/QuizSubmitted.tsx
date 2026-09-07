@@ -6,8 +6,14 @@
  *
  * It exists to answer the question the moment creates: is that it, and where
  * does the mark appear? Choice questions are already marked, written answers
- * are not, and saying so here is what stops somebody refreshing Grades for a
- * mark no machine is going to produce.
+ * are not, and saying so here is what stops somebody refreshing for a mark no
+ * machine is going to produce.
+ *
+ * Q128 repointed WHERE. The mark lands on this paper's own row in Quizzes &
+ * exams, not in the registry's Grades tab — that tab carries the semester's
+ * released results per course, and an attempt's score is neither of those
+ * things. Sending somebody there to look for it was sending them somewhere it
+ * will never appear.
  */
 
 export function QuizSubmitted({
@@ -69,8 +75,8 @@ export function QuizSubmitted({
         }}
       >
         Choice questions are marked already; anything written by hand is graded
-        by your lecturer. Your mark appears in the course&apos;s Grades tab —
-        you&apos;ll be notified.
+        by your lecturer. Your mark appears on this paper&apos;s own row in
+        Quizzes &amp; exams — you&apos;ll be notified when it&apos;s complete.
       </div>
 
       <div
