@@ -51,7 +51,13 @@ export function courseGradeCards(
     {
       label: "Exam",
       value: outOf(grade?.examScore ?? null, grade?.scheme?.examWeight ?? null),
-      sub: "not yet recorded",
+      // The canvas writes this sub for a card whose value is an em dash, and
+      // it is the only one of the three that asserts a STATE rather than a
+      // source: "entered by your lecturer" and "released by the registry" are
+      // true whatever the figure is, and "not yet recorded" stops being true
+      // the moment a mark lands. It drops rather than sitting under a score
+      // it contradicts. No replacement sentence, because none is drawn.
+      sub: grade?.examScore == null ? "not yet recorded" : "",
       tone: grade?.examScore == null ? "unmeasured" : "measured",
     },
     {

@@ -3,6 +3,10 @@
 import { useState } from "react"
 
 import {
+  UnmeasuredRing,
+  UnmeasuredTrack,
+} from "@/modules/learn/components/TableStates"
+import {
   KIND_ICON,
   KIND_TONE,
   type Course,
@@ -122,13 +126,24 @@ export function CourseHub({
                   gap: 3,
                 }}
               >
-                <span
-                  className="learn-mono"
-                  style={{ fontSize: 10, color: "var(--txt4)" }}
-                >
-                  {c.percent}%
-                </span>
-                <Bar width={44} height={4} percent={c.percent} />
+                {/* Q99, the same rule the rail follows: unmeasured is a
+                    dashed shape, never a number. Zero would be a measurement,
+                    and nothing measures per-student progress. */}
+                {c.percent === null ? (
+                  <UnmeasuredRing />
+                ) : (
+                  <span
+                    className="learn-mono"
+                    style={{ fontSize: 10, color: "var(--txt4)" }}
+                  >
+                    {c.percent}%
+                  </span>
+                )}
+                {c.percent === null ? (
+                  <UnmeasuredTrack />
+                ) : (
+                  <Bar width={44} height={4} percent={c.percent} />
+                )}
               </div>
             </button>
           )
@@ -151,41 +166,61 @@ export function CourseHub({
             <div style={{ fontSize: 12, color: "var(--txt3)" }}>
               {selected.meta}
             </div>
-            <div
-              className="learn-mono"
-              style={{
-                marginLeft: "auto",
-                fontSize: 15,
-                fontWeight: 600,
-                color: "var(--accent)",
-              }}
-            >
-              {selected.percent}%
-            </div>
+            {selected.percent === null ? (
+              <UnmeasuredRing />
+            ) : (
+              <div
+                className="learn-mono"
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 15,
+                  fontWeight: 600,
+                  color: "var(--accent)",
+                }}
+              >
+                {selected.percent}%
+              </div>
+            )}
           </div>
-          <div
-            style={{
-              height: 7,
-              borderRadius: 999,
-              background: "var(--panel)",
-              overflow: "hidden",
-              marginTop: 10,
-            }}
-          >
+          {selected.percent === null ? (
+            // The header's own unmeasured track, at the height it is drawn.
             <div
               style={{
-                height: "100%",
-                width: `${selected.percent}%`,
-                background:
-                  "linear-gradient(90deg, var(--accent), var(--series2))",
-                transition: "width .3s",
+                height: 7,
+                borderRadius: 999,
+                border: "1px dashed var(--line-strong)",
+                marginTop: 10,
               }}
             />
-          </div>
-          {/* What is left, in words. A bar says how far; this says what. */}
-          <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
-            {selected.note}
-          </div>
+          ) : (
+            <div
+              style={{
+                height: 7,
+                borderRadius: 999,
+                background: "var(--panel)",
+                overflow: "hidden",
+                marginTop: 10,
+              }}
+            >
+              <div
+                style={{
+                  height: "100%",
+                  width: `${selected.percent}%`,
+                  background:
+                    "linear-gradient(90deg, var(--accent), var(--series2))",
+                  transition: "width .3s",
+                }}
+              />
+            </div>
+          )}
+          {/* What is left, in words. A bar says how far; this says what.
+              Absent rather than blank where nothing counts what is left — an
+              empty line still takes its margin and reads as a failed load. */}
+          {selected.note !== "" && (
+            <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
+              {selected.note}
+            </div>
+          )}
         </div>
 
         {selected.modules.map((m) => (

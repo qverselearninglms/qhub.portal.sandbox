@@ -57,9 +57,11 @@ export function CourseGrade({ cards }: { cards: CourseGradeCard[] }) {
             >
               {card.value}
             </div>
-            <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 3 }}>
-              {card.sub}
-            </div>
+            {card.sub !== "" && (
+              <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 3 }}>
+                {card.sub}
+              </div>
+            )}
           </div>
         ))}
       </div>

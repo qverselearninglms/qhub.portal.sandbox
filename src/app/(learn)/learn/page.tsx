@@ -85,7 +85,8 @@ import {
   type LearnCourse,
   type LearnView,
 } from "@/modules/learn/components/LearnShell"
-import { COURSES } from "@/modules/learn/seed"
+import { toCourses } from "@/modules/learn/data/courses"
+import type { Course } from "@/modules/learn/types"
 
 /**
  * The student app.
@@ -382,8 +383,10 @@ const LESSON_PAGES: Record<string, LessonPage[]> = {
 /** The breadcrumb per view, from the canvas's own map. */
 const CRUMB: Record<LearnView, string> = {
   home: "Home",
-  // The canvas names the course in its own crumb rather than saying "Course".
-  course: "CSC 201 — Data structures and algorithms",
+  // The canvas names the course in its own crumb rather than saying "Course",
+  // so the course view's crumb is built from the selected course below. This
+  // is the fallback for the moment before one is known.
+  course: "Course",
   lessons: "Courses",
   live: "Live classes",
   disc: "Discussions",
@@ -665,9 +668,24 @@ export default function LearnPage() {
       (n) => isUnread(n) && n.topic === "ANNOUNCEMENT"
     ).length
 
+  /**
+   * The student's own courses, from their own enrolments.
+   *
+   * This was the COURSES fixture. The rail has listed real codes since Q62,
+   * but clicking one fell through to `COURSES[0]`, so every student in the
+   * estate opened the same seeded "CSC 201" — a course nobody is enrolled on,
+   * with three modules nobody authored, under a Grades tab that could never
+   * find a matching row.
+   *
+   * `done` still folds in, and still only lives for the session: nothing
+   * records that a student opened anything, so a finished lesson survives
+   * until the tab is closed and no further. It is kept because it is what
+   * makes the fixture's own lesson viewer tick while it is open, and it costs
+   * nothing once real modules arrive to fold the same way.
+   */
   const courses = useMemo(
     () =>
-      COURSES.map((c) => ({
+      toCourses(enrollmentsQuery.data ?? []).map((c) => ({
         ...c,
         modules: c.modules.map((m) => ({
           ...m,
@@ -676,7 +694,7 @@ export default function LearnPage() {
           ),
         })),
       })),
-    [done]
+    [done, enrollmentsQuery.data]
   )
 
   const finishLesson = (title: string) => {
@@ -697,12 +715,29 @@ export default function LearnPage() {
   // session ticks nowhere, because the hub renders this object.
   const overlay = quizOpen ? "quiz" : quizDone ? "done" : null
 
-  const selected = courses.find((c) => c.code === courseCode) ?? courses[0]!
+  /**
+   * The course being looked at, or null while there is none.
+   *
+   * This was `?? courses[0]!`, which was safe only because the list was a
+   * fixture that could never be empty. Against real enrolments it is
+   * undefined twice over: on the first render, before the query resolves,
+   * and for good for a student the registry has enrolled on nothing. The
+   * assertion would have crashed the whole learn page on every load.
+   */
+  // `.at(0)`, not `[0]`. Without noUncheckedIndexedAccess the index signature
+  // is typed `Course` rather than `Course | undefined`, so TypeScript reads
+  // the `?? null` as unreachable, narrows this const straight back to
+  // `Course`, and waves through every `selected.code` below — green, and
+  // throwing the moment the array is empty. An annotation does not help: a
+  // const is narrowed by its initialiser. `.at()` is the one that returns
+  // `Course | undefined`, which is what the runtime actually has.
+  const selected: Course | null =
+    courses.find((c) => c.code === courseCode) ?? courses.at(0) ?? null
 
   // Read back off the derived course, so a lesson finished from inside the
   // module page ticks there too.
   const openModule =
-    selected.modules.find((m) => m.title === moduleTitle) ?? null
+    selected?.modules.find((m) => m.title === moduleTitle) ?? null
 
   if (student === null) {
     return (
@@ -771,7 +806,15 @@ export default function LearnPage() {
         setLesson(null)
         setQuizDone(false)
       }}
-      crumb={CRUMB[view]}
+      // The course view names the course, as the canvas does — the real one
+      // now, rather than the seeded "CSC 201 — Data structures and
+      // algorithms" every student in the estate used to see above whichever
+      // course they had actually opened.
+      crumb={
+        view === "course" && selected !== null
+          ? `${selected.code} — ${selected.title}`
+          : CRUMB[view]
+      }
       identity={{
         school: "UNILAG Learning",
         host: "lms.learn.unilag.edu.ng",
@@ -864,7 +907,7 @@ export default function LearnPage() {
         </div>
       )}
 
-      {overlay === null && view === "course" && (
+      {overlay === null && view === "course" && selected !== null && (
         <CourseHeader
           course={selected}
           tab={courseTab}
@@ -902,53 +945,60 @@ export default function LearnPage() {
           would find a real row — and hang one course's marks under another
           course's name, which is the failure this screen must not have.
           Empty is the correct answer while the surface below it is seeded. */}
-      {overlay === null && view === "course" && courseTab === "grades" && (
-        <CourseGrade
-          cards={courseGradeCards(
-            (gradesQuery.data ?? []).find(
-              (g) => g.courseCode === selected.code
-            ) ?? null
-          )}
-        />
-      )}
+      {overlay === null &&
+        view === "course" &&
+        courseTab === "grades" &&
+        selected !== null && (
+          <CourseGrade
+            cards={courseGradeCards(
+              (gradesQuery.data ?? []).find(
+                (g) => g.courseCode === selected.code
+              ) ?? null
+            )}
+          />
+        )}
 
       {overlay === null && view === "course" && courseTab === "media" && (
         <MediaLibrary items={shelf} courses={shelfCourses} />
       )}
 
-      {overlay === null && view === "lessons" && lesson !== null && (
-        <LessonViewer
-          title={lesson}
-          context={`${selected.code} · ${
-            openModule?.title.split(" — ")[0] ?? "Module"
-          }`}
-          pages={
-            LESSON_PAGES[lesson] ?? [
-              {
-                kind: "text",
-                label: "Content",
-                body: "This lesson's content.",
-              },
-            ]
-          }
-          onBack={() => setLesson(null)}
-          onComplete={() => finishLesson(lesson)}
-          onDownloadPdf={() =>
-            setLocalNotices((all) => [
-              {
-                text: "PDF download started — Worked examples, AVL rotations · logged",
-                when: "Just now",
-              },
-              ...all,
-            ])
-          }
-        />
-      )}
+      {overlay === null &&
+        view === "lessons" &&
+        lesson !== null &&
+        selected !== null && (
+          <LessonViewer
+            title={lesson}
+            context={`${selected.code} · ${
+              openModule?.title.split(" — ")[0] ?? "Module"
+            }`}
+            pages={
+              LESSON_PAGES[lesson] ?? [
+                {
+                  kind: "text",
+                  label: "Content",
+                  body: "This lesson's content.",
+                },
+              ]
+            }
+            onBack={() => setLesson(null)}
+            onComplete={() => finishLesson(lesson)}
+            onDownloadPdf={() =>
+              setLocalNotices((all) => [
+                {
+                  text: "PDF download started — Worked examples, AVL rotations · logged",
+                  when: "Just now",
+                },
+                ...all,
+              ])
+            }
+          />
+        )}
 
       {overlay === null &&
         view === "lessons" &&
         lesson === null &&
-        openModule !== null && (
+        openModule !== null &&
+        selected !== null && (
           <ModuleOverview
             module={openModule}
             courseCode={selected.code}
@@ -963,7 +1013,8 @@ export default function LearnPage() {
       {overlay === null &&
         view === "lessons" &&
         lesson === null &&
-        openModule === null && (
+        openModule === null &&
+        selected !== null && (
           <CourseHub
             courses={courses}
             selected={selected}
@@ -1142,7 +1193,7 @@ export default function LearnPage() {
           onSubmit={() => void submitAttempt.mutate(attempt.id)}
         />
       )}
-      {quizDone && (
+      {quizDone && selected !== null && (
         <QuizSubmitted
           courseCode={selected.code}
           // The assessments list, as drawn — `goCourseBack` is `view: "assess"`

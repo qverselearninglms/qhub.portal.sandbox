@@ -28,6 +28,23 @@ describe("the three cards a course's Grades tab draws", () => {
     ])
   })
 
+  it("drops the exam's sub-line once a mark contradicts it", () => {
+    // "not yet recorded" is the only one of the three subs that asserts a
+    // state rather than a source, and it stops being true the moment a mark
+    // lands. It goes rather than sitting under the score it denies.
+    expect(courseGradeCards(grade())[1]!.sub).toBe("not yet recorded")
+    expect(courseGradeCards(grade({ examScore: 38 }))[1]!.sub).toBe("")
+  })
+
+  it("keeps the subs that describe a source, whatever the figure", () => {
+    const marked = courseGradeCards(
+      grade({ caScore: 20, examScore: 38, totalScore: 58, grade: "C5" })
+    )
+
+    expect(marked[0]!.sub).toBe("entered by your lecturer")
+    expect(marked[2]!.sub).toBe("released by the registry once per semester")
+  })
+
   it("states each mark against the cap it is bounded by", () => {
     const cards = courseGradeCards(grade({ caScore: 20, examScore: 48 }))
 

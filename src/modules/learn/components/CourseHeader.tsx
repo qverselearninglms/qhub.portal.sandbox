@@ -89,7 +89,9 @@ export function CourseHeader({
             fontSize: 12,
           }}
         >
-          {course.lecturer} ·{" "}
+          {/* The separator belongs to the name, not to the Message link:
+              a course with nobody assigned yet rendered a bare "· Message". */}
+          {course.lecturer !== "" && <>{course.lecturer} · </>}
           <button
             type="button"
             onClick={onMessageLecturer}
@@ -152,29 +154,45 @@ export function CourseHeader({
             width: 180,
           }}
         >
-          <div
-            style={{
-              flex: 1,
-              height: 5,
-              borderRadius: 999,
-              background: "var(--panel)",
-              overflow: "hidden",
-            }}
-          >
+          {/* Q99 again. Unguarded, a null percent rendered a bare "%" beside
+              an empty bar — a unit with no number, which reads as a figure
+              that failed to load rather than one nothing has measured. */}
+          {course.percent === null ? (
             <div
               style={{
-                height: "100%",
-                width: `${course.percent}%`,
-                background: "var(--accent)",
+                flex: 1,
+                height: 5,
+                borderRadius: 999,
+                border: "1px dashed var(--line-strong)",
               }}
             />
-          </div>
-          <span
-            className="learn-mono"
-            style={{ fontSize: 10.5, color: "var(--txt3)" }}
-          >
-            {course.percent}%
-          </span>
+          ) : (
+            <>
+              <div
+                style={{
+                  flex: 1,
+                  height: 5,
+                  borderRadius: 999,
+                  background: "var(--panel)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${course.percent}%`,
+                    background: "var(--accent)",
+                  }}
+                />
+              </div>
+              <span
+                className="learn-mono"
+                style={{ fontSize: 10.5, color: "var(--txt3)" }}
+              >
+                {course.percent}%
+              </span>
+            </>
+          )}
         </div>
       </div>
     </div>

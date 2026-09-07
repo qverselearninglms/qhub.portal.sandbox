@@ -62,11 +62,21 @@ export type CourseModule = {
 export type Course = {
   code: string
   title: string
+  /** Every name where a course is taught by more than one. Empty if unassigned. */
   lecturer: string
-  percent: number
+  /**
+   * How far through the course this student is, or NULL when nothing has
+   * measured it — which is every course today.
+   *
+   * Q99's rule, and the same one the rail already follows: null is not zero,
+   * because zero is a measurement. The ring and the bar have drawn unmeasured
+   * forms and the number is simply not there.
+   */
+  percent: number | null
   dot: string
-  /** What is left to do, in words. */
+  /** What is left to do, in words. Empty where nothing counts what is left. */
   note: string
   meta: string
+  /** Empty until a courseware source exists. Nothing stores a module today. */
   modules: CourseModule[]
 }
