@@ -39,6 +39,16 @@ import {
   gradebookWriteApi,
 } from "@/services/gradebookApi"
 import { markingApi, markingQueryOptions } from "@/services/markingApi"
+import {
+  discussionAuthoringApi,
+  discussionsQueryOptions,
+} from "@/services/discussionsApi"
+import {
+  closesAtFrom,
+  toStaffDiscussion,
+} from "@/modules/portal/data/discussions"
+import { toStaffThread } from "@/modules/portal/data/messages"
+import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import {
   institutionMediaApi,
@@ -84,16 +94,13 @@ import { PortalSignIn } from "@/modules/portal/components/PortalSignIn"
 import { StudentRoll } from "@/modules/portal/components/StudentRoll"
 import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
-  DISCUSSIONS,
   LESSONS,
   LEVELS,
   LIVE_CLASSES,
-  MESSAGE_THREADS,
   TICKETS,
   type Lecturer,
   type MediaItem,
   type BuilderQuestion,
-  type Discussion,
   type Lesson,
   type LiveClass,
 } from "@/modules/portal/seed"
@@ -163,7 +170,6 @@ export default function PortalPage() {
   const [creating, setCreating] = useState(false)
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS)
   const [starting, setStarting] = useState(false)
-  const [discussions, setDiscussions] = useState<Discussion[]>(DISCUSSIONS)
   const [building, setBuilding] = useState(false)
   const [ocrOpen, setOcrOpen] = useState(false)
   // Questions handed from an OCR pass into the builder it opens.
@@ -454,6 +460,134 @@ export default function PortalPage() {
       setMarkingBusy(null)
       void qc.invalidateQueries({ queryKey: ["assessments", "marking"] })
     },
+  })
+
+  /** This lecturer's conversations with their own students. */
+  const messagesQuery = useQuery({
+    ...messagesQueryOptions.inbox(),
+    enabled: role !== null && !admin,
+  })
+
+  const [messageBusy, setMessageBusy] = useState<string | null>(null)
+
+  const replyToStudent = useMutation({
+    mutationFn: (v: { threadId: number; body: string }) => {
+      const thread = (messagesQuery.data?.threads ?? []).find(
+        (t) => t.id === v.threadId
+      )
+
+      if (thread === undefined) throw new Error("That conversation is gone.")
+
+      // The student is the other person in the thread, and the server works
+      // out which side is which from who is asking.
+      return messagesApi.send(thread.offeringId, thread.counterpartId, v.body)
+    },
+    onSettled: () => {
+      setMessageBusy(null)
+      void messagesQuery.refetch()
+    },
+    onError: (e: unknown) =>
+      setBell(withServerReason(e, "That reply could not be sent.")),
+  })
+
+  const readMessageThread = useMutation({
+    mutationFn: (threadId: number) => messagesApi.markRead(threadId),
+    onSuccess: () => void messagesQuery.refetch(),
+  })
+
+  /**
+   * Which course's discussions are on screen.
+   *
+   * A thread belongs to an offering, and the drawn table has no course
+   * picker of its own — so this is the first course this lecturer may set
+   * work on, and the surface shows that one. A picker is Design's to draw;
+   * inventing one here would be a control nobody asked for.
+   */
+  const discussionOfferingId =
+    (authorableQuery.data ?? []).at(0)?.offeringId ?? null
+
+  /**
+   * The server's own words on a refusal.
+   *
+   * It says WHY — the thread is closed, the mark is more than it is out of,
+   * somebody who posted is unscored — and a generic line would throw away
+   * the only useful part.
+   */
+  const withServerReason =
+    (e: unknown, fallback: string) => (n: { text: string; when: string }[]) => [
+      {
+        text: e instanceof Error && e.message !== "" ? e.message : fallback,
+        when: "Just now",
+      },
+      ...n,
+    ]
+
+  /**
+   * The threads on the course this lecturer is looking at.
+   *
+   * Per offering, because a thread belongs to one — the seed was a flat list
+   * of two, the same two for every lecturer in the estate.
+   */
+  const discussionsQuery = useQuery({
+    ...discussionsQueryOptions.forOffering(discussionOfferingId ?? 0),
+    enabled: role !== null && !admin && discussionOfferingId !== null,
+  })
+
+  const discussions = (discussionsQuery.data ?? []).map(toStaffDiscussion)
+
+  const [discussionBusy, setDiscussionBusy] = useState<string | null>(null)
+
+  const scoreDiscussion = useMutation({
+    mutationFn: (v: { id: number; studentId: number; score: number }) =>
+      discussionAuthoringApi.score(v.id, v.studentId, v.score),
+    onSettled: () => {
+      setDiscussionBusy(null)
+      void discussionsQuery.refetch()
+    },
+    onError: (e: unknown) =>
+      setBell(withServerReason(e, "That mark could not be saved.")),
+  })
+
+  const releaseDiscussion = useMutation({
+    mutationFn: (id: number) => discussionAuthoringApi.release(id),
+    onSuccess: (progress) => {
+      void discussionsQuery.refetch()
+      setBell((n) => [
+        {
+          text: `Scores recorded · ${progress.scored} student${progress.scored === 1 ? "" : "s"} · each sees their own score on the discussion`,
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+    onSettled: () => setDiscussionBusy(null),
+    onError: (e: unknown) =>
+      setBell(withServerReason(e, "Those scores could not be released.")),
+  })
+
+  const startDiscussion = useMutation({
+    mutationFn: (v: {
+      offeringId: number
+      title: string
+      prompt: string
+      isGraded: boolean
+      points: number | null
+      closesAt: string | null
+    }) =>
+      discussionAuthoringApi
+        .create(v.offeringId, {
+          title: v.title,
+          prompt: v.prompt,
+          isGraded: v.isGraded,
+          points: v.points,
+          closesAt: v.closesAt,
+        })
+        // Opened, not drafted: the builder's own button says "Open
+        // discussion", so it goes in front of the cohort.
+        .then((made) => discussionAuthoringApi.publish(made.id)),
+    onSuccess: () => void discussionsQuery.refetch(),
+    onError: (e: unknown) =>
+      setBell(withServerReason(e, "That discussion could not be opened.")),
   })
 
   const releaseAttempt = useMutation({
@@ -869,16 +1003,13 @@ export default function PortalPage() {
 
       {view === "msgs" && !admin && (
         <Messages
-          threads={MESSAGE_THREADS}
-          onReply={(student) =>
-            setBell((n) => [
-              {
-                text: `Reply sent to ${student} — they see it in the student app`,
-                when: "Just now",
-              },
-              ...n,
-            ])
-          }
+          threads={(messagesQuery.data?.threads ?? []).map(toStaffThread)}
+          sending={messageBusy}
+          onOpen={(id) => readMessageThread.mutate(Number(id))}
+          onReply={(id, body) => {
+            setMessageBusy(id)
+            replyToStudent.mutate({ threadId: Number(id), body })
+          }}
         />
       )}
 
@@ -1031,15 +1162,15 @@ export default function PortalPage() {
         <Discussions
           discussions={discussions}
           onStart={() => setStarting(true)}
-          onPublish={(title, course, scored) =>
-            setBell((n) => [
-              {
-                text: `Scores recorded — “${title}” · ${scored} students · each sees their own score on the discussion`,
-                when: "Just now",
-              },
-              ...n,
-            ])
-          }
+          busy={discussionBusy}
+          onScore={(id, studentId, score) => {
+            setDiscussionBusy(id)
+            scoreDiscussion.mutate({ id: Number(id), studentId, score })
+          }}
+          onRelease={(id) => {
+            setDiscussionBusy(id)
+            releaseDiscussion.mutate(Number(id))
+          }}
         />
       )}
 
@@ -1047,8 +1178,19 @@ export default function PortalPage() {
         <StartDiscussion
           courses={myCodes}
           onClose={() => setStarting(false)}
-          onStart={(d, text) => {
-            setDiscussions((all) => [d, ...all])
+          onStart={(input, text) => {
+            if (discussionOfferingId === null) return
+
+            startDiscussion.mutate({
+              offeringId: discussionOfferingId,
+              title: input.title,
+              prompt: input.prompt,
+              isGraded: input.isGraded,
+              points: input.points,
+              // The builder's picker hands up "Sep 12" — no year, no time.
+              // Read as this year at 23:59, in one documented place.
+              closesAt: closesAtFrom(input.dueLabel),
+            })
             setBell((n) => [{ text, when: "Just now" }, ...n])
             setStarting(false)
           }}

@@ -3,7 +3,6 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
-import type { Discussion } from "@/modules/portal/seed"
 
 /**
  * Starting a discussion, lifted from the bundle 25 canvas.
@@ -25,7 +24,25 @@ export function StartDiscussion({
 }: {
   courses: string[]
   onClose: () => void
-  onStart: (d: Discussion, notice: string) => void
+  /**
+   * The fields the lecturer chose, not a whole Discussion.
+   *
+   * It used to hand up a fabricated one — a title, "0 posts", "0% involved"
+   * and an empty post list — which the page pushed into state. The thread is
+   * the server's now, so this passes what was typed and the page posts it.
+   */
+  onStart: (
+    input: {
+      title: string
+      course: string
+      prompt: string
+      isGraded: boolean
+      points: number | null
+      /** The picker's own label, e.g. "Sep 12". Converted by the caller. */
+      dueLabel: string
+    },
+    notice: string
+  ) => void
 }) {
   const [title, setTitle] = useState("")
   const [prompt, setPrompt] = useState("")
@@ -209,14 +226,10 @@ export function StartDiscussion({
               {
                 title: title.trim(),
                 course: course!,
-                graded: isGraded,
-                pts: isGraded ? pts : 0,
-                posts: "0",
-                inv: 0,
-                due: due!,
-                status: "OPEN",
                 prompt: prompt.trim(),
-                postList: [],
+                isGraded,
+                points: isGraded ? pts : null,
+                dueLabel: due!,
               },
               `Discussion opened on ${course}${
                 isGraded ? ` — graded, ${pts} pts` : " — ungraded"

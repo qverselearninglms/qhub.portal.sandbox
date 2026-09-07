@@ -2,11 +2,7 @@
 
 import { useState } from "react"
 
-import {
-  initialsOf,
-  type MessageThread,
-  type StudentMessage,
-} from "@/modules/portal/seed"
+import { initialsOf, type MessageThread } from "@/modules/portal/seed"
 
 /**
  * Messages from students, lifted from the bundle 25 canvas.
@@ -23,13 +19,22 @@ import {
 export function Messages({
   threads,
   onReply,
+  onOpen,
+  sending,
 }: {
   threads: MessageThread[]
-  onReply: (student: string) => void
+  /**
+   * Reply to a student. It appended to local state and told the page a name —
+   * so the reply was in this browser until it was closed, and the student
+   * never received anything.
+   */
+  onReply: (threadId: string, body: string) => void
+  /** Opening a conversation is what marks what they wrote as read. */
+  onOpen: (threadId: string) => void
+  /** The thread with a reply in flight. */
+  sending: string | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  const [read, setRead] = useState<Record<string, boolean>>({})
-  const [sent, setSent] = useState<Record<string, StudentMessage[]>>({})
   const [draft, setDraft] = useState("")
 
   return (
@@ -49,20 +54,19 @@ export function Messages({
 
       {threads.map((t) => {
         const isOpen = open === t.id
-        const unread = t.unread && read[t.id] !== true
-        const all = [...t.msgs, ...(sent[t.id] ?? [])]
+        // The server's own fact. It was `t.unread && read[t.id] !== true` —
+        // a local override that made a thread look read in this tab and
+        // unread everywhere else.
+        const unread = t.unread
+        const all = t.msgs
         const last = all[all.length - 1]
 
         const send = () => {
           const text = draft.trim()
-          if (text === "") return
+          if (text === "" || sending === t.id) return
 
-          setSent((s) => ({
-            ...s,
-            [t.id]: [...(s[t.id] ?? []), { who: "me", when: "Just now", text }],
-          }))
+          onReply(t.id, text)
           setDraft("")
-          onReply(t.student)
         }
 
         return (
@@ -80,14 +84,14 @@ export function Messages({
               onClick={() => {
                 setOpen(isOpen ? null : t.id)
                 setDraft("")
-                setRead((r) => ({ ...r, [t.id]: true }))
+                if (!isOpen && t.unread) onOpen(t.id)
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
                   setOpen(isOpen ? null : t.id)
                   setDraft("")
-                  setRead((r) => ({ ...r, [t.id]: true }))
+                  if (!isOpen && t.unread) onOpen(t.id)
                 }
               }}
               style={{

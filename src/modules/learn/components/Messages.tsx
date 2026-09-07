@@ -28,14 +28,36 @@ export type MessageThread = {
   messages: Message[]
 }
 
-export type Recipient = { name: string; sub: string }
+export type Recipient = {
+  /**
+   * Who to write to, ABOUT which course.
+   *
+   * The name alone was the key, and one lecturer teaching two of your courses
+   * is two recipients with the same name — picking one picked whichever the
+   * list happened to hold first.
+   */
+  id: string
+  name: string
+  sub: string
+}
 
 export function Messages({
   threads,
   recipients,
+  onSend,
+  onOpen,
+  sending,
 }: {
   threads: MessageThread[]
   recipients: Recipient[]
+  /**
+   * Send a message. The composer's button used to close the dialog and
+   * nothing else — it looked sent and was never written down.
+   */
+  onSend: (recipientId: string, body: string) => void
+  /** Opening a conversation is what marks what they wrote as read. */
+  onOpen: (threadId: string) => void
+  sending: boolean
 }) {
   const [openId, setOpenId] = useState(threads[0]?.id ?? null)
   const [composing, setComposing] = useState(false)
@@ -95,7 +117,10 @@ export function Messages({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setOpenId(t.id)}
+                onClick={() => {
+                  setOpenId(t.id)
+                  if (t.unread) onOpen(t.id)
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -210,7 +235,12 @@ export function Messages({
       </div>
 
       {composing && (
-        <Composer recipients={recipients} onClose={() => setComposing(false)} />
+        <Composer
+          recipients={recipients}
+          sending={sending}
+          onClose={() => setComposing(false)}
+          onSend={onSend}
+        />
       )}
     </>
   )
@@ -219,9 +249,13 @@ export function Messages({
 function Composer({
   recipients,
   onClose,
+  onSend,
+  sending,
 }: {
   recipients: Recipient[]
   onClose: () => void
+  onSend: (recipientId: string, body: string) => void
+  sending: boolean
 }) {
   const [to, setTo] = useState<string | null>(null)
   const [text, setText] = useState("")
@@ -288,13 +322,13 @@ function Composer({
           }}
         >
           {recipients.map((r) => {
-            const on = to === r.name
+            const on = to === r.id
 
             return (
               <button
-                key={r.name}
+                key={r.id}
                 type="button"
-                onClick={() => setTo(r.name)}
+                onClick={() => setTo(r.id)}
                 style={{
                   border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
                   background: on ? "var(--accent-soft)" : "transparent",
@@ -367,8 +401,12 @@ function Composer({
           </button>
           <button
             type="button"
-            disabled={!ready}
-            onClick={onClose}
+            disabled={!ready || sending}
+            onClick={() => {
+              if (!ready || sending) return
+              onSend(to!, text.trim())
+              onClose()
+            }}
             style={{
               marginLeft: "auto",
               background: ready ? "var(--accent)" : "var(--line-strong)",
@@ -382,7 +420,7 @@ function Composer({
               cursor: ready ? "pointer" : "default",
             }}
           >
-            Send message
+            {sending ? "Sending…" : "Send message"}
           </button>
         </div>
       </div>

@@ -656,13 +656,19 @@ export const LESSONS: Lesson[] = [
 ]
 
 export type DiscussionPost = {
+  /** Who to score, or null on a lecturer's own post — they are not scored. */
+  studentId?: number | null
   name: string
   matric: string
   meta: string
   text: string
+  /** The mark already given, or null while it is still waiting. */
+  score?: number | null
 }
 
 export type Discussion = {
+  /** The thread's own identity. Its title was the key, which two threads share. */
+  id: string
   title: string
   course: string
   graded: boolean
@@ -674,94 +680,9 @@ export type Discussion = {
   status: "OPEN" | "CLOSED"
   prompt: string
   postList: DiscussionPost[]
+  /** Whether the marks have gone out. The server's fact, not a local flag. */
+  released?: boolean
 }
-
-export const DISCUSSIONS: Discussion[] = [
-  {
-    title: "Compare quicksort vs mergesort trade-offs",
-    course: "CSC 201",
-    graded: true,
-    pts: 10,
-    posts: "1,842",
-    inv: 61,
-    due: "Fri",
-    status: "OPEN",
-    prompt:
-      "When would you pick quicksort over mergesort in a real system, and what does that cost you? Cite at least one property (stability, locality, worst case) in your answer.",
-    postList: [
-      {
-        name: "Adaeze Okafor",
-        matric: "UNILAG/2023/41207",
-        meta: "posted 2h ago · 3 replies",
-        text: "Quicksort wins on cache locality since it partitions in place, but you give up stability — for a leaderboard where ties must keep insertion order, mergesort is the honest choice even at 2x memory.",
-      },
-      {
-        name: "Ibrahim Lawal",
-        matric: "UNILAG/2024/50331",
-        meta: "posted 5h ago · 1 reply",
-        text: "Nobody ships textbook quicksort — introsort exists because the O(n²) worst case is adversarially reachable. So the real trade-off is engineered-quicksort vs mergesort, which mostly reduces to memory.",
-      },
-      {
-        name: "Ngozi Eze",
-        matric: "UNILAG/2023/44890",
-        meta: "replied to Adaeze · 1h ago",
-        text: "Adding to the locality point: on linked lists the picture flips completely — mergesort needs no random access, so quicksort's advantage evaporates.",
-      },
-      {
-        name: "Tunde Balogun",
-        matric: "UNILAG/2024/51002",
-        meta: "posted yesterday",
-        text: "Quicksort is faster.",
-      },
-    ],
-  },
-  {
-    title: "Is round-robin fair? Argue both ways",
-    course: "CSC 305",
-    graded: true,
-    pts: 5,
-    posts: "704",
-    inv: 48,
-    due: "Sep 5",
-    status: "OPEN",
-    prompt:
-      "Round-robin gives every process an equal slice. Make the case that this is fair, then make the case that it is unfair — both from the same definition of fairness.",
-    postList: [
-      {
-        name: "Kemi Adebayo",
-        matric: "UNILAG/2023/42115",
-        meta: "posted 1d ago · 2 replies",
-        text: "Equal slices are fair by opportunity but unfair by outcome: an interactive process that yields early is punished relative to a CPU hog. Fair-share schedulers exist precisely because equal ≠ equitable.",
-      },
-      {
-        name: "Musa Danladi",
-        matric: "UNILAG/2024/49877",
-        meta: "posted 2d ago",
-        text: "It is fair in the only sense a scheduler can promise: no starvation, bounded wait. Any outcome-based fairness needs to know what the process deserves, which the kernel cannot know.",
-      },
-    ],
-  },
-  {
-    title: "Introduce yourself + your build setup",
-    course: "CSC 201",
-    graded: false,
-    pts: 0,
-    posts: "2,203",
-    inv: 88,
-    due: "—",
-    status: "CLOSED",
-    prompt:
-      "Say hello — what machine, OS and editor are you working on this semester?",
-    postList: [
-      {
-        name: "Chioma Obi",
-        matric: "UNILAG/2024/50441",
-        meta: "posted Aug 12",
-        text: "Chioma, 200L. A hand-me-down ThinkPad on Ubuntu, VS Code, and a lot of patience for NEPA.",
-      },
-    ],
-  },
-]
 
 /** The score buttons offered, by the discussion's points. */
 export function scoreSteps(pts: number): number[] {
@@ -898,61 +819,3 @@ export type MessageThread = {
   unread: boolean
   msgs: StudentMessage[]
 }
-
-export const MESSAGE_THREADS: MessageThread[] = [
-  {
-    id: "th1",
-    student: "Adaeze Okafor",
-    matric: "UNILAG/2023/41207",
-    course: "CSC 201",
-    when: "1h ago",
-    unread: true,
-    msgs: [
-      {
-        who: "them",
-        when: "Yesterday 21:14",
-        text: "Good evening Dr. Adeyemi. In the week 6 video at 48:20 you rotate the AVL tree left, but the slide shows a right rotation — which is correct for the exam?",
-      },
-      {
-        who: "them",
-        when: "1h ago",
-        text: "Following up on this before Friday's quiz, please.",
-      },
-    ],
-  },
-  {
-    id: "th2",
-    student: "Ibrahim Lawal",
-    matric: "UNILAG/2024/50331",
-    course: "CSC 201",
-    when: "Yesterday",
-    unread: true,
-    msgs: [
-      {
-        who: "them",
-        when: "Yesterday 09:40",
-        text: "Sir, my week 4 quiz shows 0 for Q9 but I submitted an answer — could you check whether it reached you?",
-      },
-    ],
-  },
-  {
-    id: "th3",
-    student: "Kemi Adebayo",
-    matric: "UNILAG/2023/42115",
-    course: "CSC 305",
-    when: "Aug 28",
-    unread: false,
-    msgs: [
-      {
-        who: "them",
-        when: "Aug 28 15:02",
-        text: "Is the round-robin discussion counted toward the final grade or only participation?",
-      },
-      {
-        who: "me",
-        when: "Aug 28 17:30",
-        text: "It is graded — 5 points, collected at the deadline. Your post is already in.",
-      },
-    ],
-  },
-]

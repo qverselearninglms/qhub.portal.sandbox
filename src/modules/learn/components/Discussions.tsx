@@ -33,10 +33,24 @@ export type Discussion = {
   closed?: boolean
 }
 
-export function Discussions({ threads }: { threads: Discussion[] }) {
+export function Discussions({
+  threads,
+  onPost,
+  posting,
+}: {
+  threads: Discussion[]
+  /**
+   * Write in a thread. The post goes to the server and comes back in the
+   * refetched thread — it was appended to local state here, under a hardcoded
+   * "AO", so it was your post only until you reloaded and never anybody
+   * else's at all.
+   */
+  onPost: (threadId: string, body: string) => void
+  /** The thread whose post is in flight, so only its button waits. */
+  posting: string | null
+}) {
   const [openId, setOpenId] = useState<string | null>(threads[0]?.id ?? null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [posted, setPosted] = useState<Record<string, DiscussionPost[]>>({})
 
   return (
     <div
@@ -50,7 +64,7 @@ export function Discussions({ threads }: { threads: Discussion[] }) {
       {threads.map((d) => {
         const open = openId === d.id
         const draft = drafts[d.id] ?? ""
-        const all = [...d.posts, ...(posted[d.id] ?? [])]
+        const all = d.posts
 
         return (
           <div
@@ -221,21 +235,9 @@ export function Discussions({ threads }: { threads: Discussion[] }) {
                     />
                     <button
                       type="button"
-                      disabled={draft.trim() === ""}
+                      disabled={draft.trim() === "" || posting === d.id}
                       onClick={() => {
-                        setPosted({
-                          ...posted,
-                          [d.id]: [
-                            ...(posted[d.id] ?? []),
-                            {
-                              name: "You",
-                              initials: "AO",
-                              when: "just now",
-                              text: draft.trim(),
-                              isYou: true,
-                            },
-                          ],
-                        })
+                        onPost(d.id, draft.trim())
                         setDrafts({ ...drafts, [d.id]: "" })
                       }}
                       style={{
@@ -253,7 +255,7 @@ export function Discussions({ threads }: { threads: Discussion[] }) {
                         cursor: draft.trim() === "" ? "default" : "pointer",
                       }}
                     >
-                      Post
+                      {posting === d.id ? "Posting…" : "Post"}
                     </button>
                   </div>
                 )}

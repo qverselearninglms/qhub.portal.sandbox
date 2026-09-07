@@ -55,11 +55,7 @@ import {
 import { CourseHub } from "@/modules/learn/components/CourseHub"
 import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
-import {
-  Messages,
-  type MessageThread,
-  type Recipient,
-} from "@/modules/learn/components/Messages"
+import { Messages } from "@/modules/learn/components/Messages"
 import { Grades, type GradeStat } from "@/modules/learn/components/Grades"
 import { MediaLibrary } from "@/modules/learn/components/MediaLibrary"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
@@ -72,10 +68,7 @@ import {
 import { greetingFor } from "@/modules/learn/greeting"
 import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
 import { QuizRunner } from "@/modules/learn/components/QuizRunner"
-import {
-  Discussions,
-  type Discussion,
-} from "@/modules/learn/components/Discussions"
+import { Discussions } from "@/modules/learn/components/Discussions"
 import { LiveClasses } from "@/modules/learn/components/LiveClasses"
 import {
   LearnShell,
@@ -83,6 +76,17 @@ import {
   type LearnView,
 } from "@/modules/learn/components/LearnShell"
 import { toCourses } from "@/modules/learn/data/courses"
+import { toDiscussion } from "@/modules/learn/data/discussions"
+import {
+  recipientParts,
+  toRecipient,
+  toThread,
+} from "@/modules/learn/data/messages"
+import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
+import {
+  discussionsApi,
+  discussionsQueryOptions,
+} from "@/services/discussionsApi"
 import { toCourseModules, toLessonPages } from "@/modules/learn/data/courseware"
 import { coursewareApi, coursewareQueryOptions } from "@/services/coursewareApi"
 import type { Course, ModuleItem } from "@/modules/learn/types"
@@ -208,7 +212,14 @@ const SECTION: Partial<Record<LearnView, { title: string; sub: string }>> = {
   },
   disc: {
     title: "Discussions",
-    sub: "Open and closed threads — graded ones land in the gradebook at their deadline",
+    // The clause that followed — "graded ones land in the gradebook at their
+    // deadline" — promised something the estate cannot do and Design has
+    // ruled against: a discussion's score is recorded against the discussion
+    // itself, never a gradebook component, because `grades` holds one
+    // combined CA figure per course and no breakdown. A canvas residual that
+    // predates the ruling. Dropped rather than reworded — the replacement
+    // sentence is Design's to write.
+    sub: "Open and closed threads",
   },
   assess: {
     title: "Quizzes & exams",
@@ -221,108 +232,11 @@ const SECTION: Partial<Record<LearnView, { title: string; sub: string }>> = {
 // existed for nobody, including one "you attended · 52 min in the room" that
 // no register had ever produced.
 
-const THREADS: Discussion[] = [
-  {
-    id: "d1",
-    title: "Compare quicksort vs mergesort trade-offs",
-    meta: "Graded · 10 pts · closes Fri · 1,842 posts",
-    badge: "YOU POSTED",
-    tone: "accent",
-    prompt:
-      "When would you pick quicksort over mergesort in a real system, and what does that cost you? Cite at least one property (stability, locality, worst case).",
-    posts: [
-      {
-        name: "You",
-        initials: "AO",
-        when: "2h ago · 3 replies",
-        isYou: true,
-        text: "Quicksort wins on cache locality since it partitions in place, but you give up stability — for a leaderboard where ties must keep insertion order, mergesort is the honest choice even at 2x memory.",
-      },
-      {
-        name: "Ibrahim Lawal",
-        initials: "IL",
-        when: "5h ago",
-        text: "Nobody ships textbook quicksort — introsort exists because the O(n²) worst case is adversarially reachable. The real trade-off is engineered-quicksort vs mergesort, which mostly reduces to memory.",
-      },
-    ],
-  },
-  {
-    id: "d2",
-    title: "Introduce yourself + your build setup",
-    meta: "Ungraded · closed · 2,203 posts",
-    badge: "CLOSED",
-    tone: "muted",
-    closed: true,
-    prompt:
-      "Say hello — what machine, OS and editor are you working on this semester?",
-    posts: [
-      {
-        name: "Chioma Obi",
-        initials: "CO",
-        when: "Aug 12",
-        text: "Chioma, Year 2. A hand-me-down ThinkPad on Ubuntu, VS Code, and a lot of patience for NEPA.",
-      },
-    ],
-  },
-]
-
 // The assessments list reads the server now. The fixture that stood here
 // built two rows out of nothing — a quiz with attempts, a mark and a grading
 // badge, none of which any endpoint carries.
 
 /* The canvas cycles four prompts across twelve questions. */
-
-const THREADS_MSG: MessageThread[] = [
-  {
-    id: "th1",
-    name: "Dr. F. Adeyemi",
-    course: "CSC 201",
-    when: "Yesterday",
-    unread: true,
-    messages: [
-      {
-        who: "You",
-        mine: true,
-        when: "Yesterday 21:14",
-        text: "Good evening Dr. Adeyemi. In the week 6 video at 48:20 you rotate the AVL tree left, but the slide shows a right rotation — which is correct for the exam?",
-      },
-      {
-        who: "Dr. F. Adeyemi",
-        mine: false,
-        when: "Yesterday 22:03",
-        text: "Well spotted — the video is correct; the slide was from last session and I have replaced it. For the exam: rotate left on a right-heavy imbalance.",
-      },
-    ],
-  },
-  {
-    id: "th2",
-    name: "Prof. C. Okonkwo",
-    course: "GST 103",
-    when: "Aug 26",
-    unread: false,
-    messages: [
-      {
-        who: "You",
-        mine: true,
-        when: "Aug 26 09:40",
-        text: "Prof, is the week 5 reflection graded on participation or on the argument itself?",
-      },
-      {
-        who: "Prof. C. Okonkwo",
-        mine: false,
-        when: "Aug 26 14:02",
-        text: "Participation — post something considered and you have the marks. The argument matters for the essay, not here.",
-      },
-    ],
-  },
-]
-
-const RECIPIENTS: Recipient[] = [
-  { name: "Dr. F. Adeyemi", sub: "CSC 201 · Data structures" },
-  { name: "Prof. C. Okonkwo", sub: "GST 103 · Logic" },
-  { name: "Dr. B. Lawal", sub: "MTH 110 · Calculus I" },
-  { name: "Dr. E. Nwachukwu", sub: "BIO 102 · Cell biology" },
-]
 
 /** The breadcrumb per view, from the canvas's own map. */
 const CRUMB: Record<LearnView, string> = {
@@ -746,6 +660,69 @@ export default function LearnPage() {
     enabled: signedIn && lesson !== null,
   })
 
+  /** Every published thread on the courses this student is enrolled on. */
+  const discussionsQuery = useQuery({
+    ...discussionsQueryOptions.mine(),
+    enabled: signedIn,
+  })
+
+  const [postingIn, setPostingIn] = useState<string | null>(null)
+
+  const postToDiscussion = useMutation({
+    mutationFn: (v: { id: number; body: string }) =>
+      discussionsApi.post(v.id, v.body),
+    onSettled: () => {
+      setPostingIn(null)
+      void discussionsQuery.refetch()
+    },
+    onError: (e: unknown) =>
+      setLocalNotices((all) => [
+        {
+          // The server's own words — it says WHY, and a closed thread saying
+          // so is the whole point of the refusal.
+          text:
+            e instanceof Error && e.message !== ""
+              ? e.message
+              : "That post could not be sent — try again.",
+          when: "Just now",
+        },
+        ...all,
+      ]),
+  })
+
+  /** This student's conversations, and how many messages are waiting. */
+  const messagesQuery = useQuery({
+    ...messagesQueryOptions.inbox(),
+    enabled: signedIn,
+  })
+
+  const recipientsQuery = useQuery({
+    ...messagesQueryOptions.recipients(),
+    enabled: signedIn,
+  })
+
+  const sendMessage = useMutation({
+    mutationFn: (v: { to: number; offeringId: number; body: string }) =>
+      messagesApi.send(v.offeringId, v.to, v.body),
+    onSettled: () => void messagesQuery.refetch(),
+    onError: (e: unknown) =>
+      setLocalNotices((all) => [
+        {
+          text:
+            e instanceof Error && e.message !== ""
+              ? e.message
+              : "That message could not be sent — try again.",
+          when: "Just now",
+        },
+        ...all,
+      ]),
+  })
+
+  const readThread = useMutation({
+    mutationFn: (threadId: number) => messagesApi.markRead(threadId),
+    onSuccess: () => void messagesQuery.refetch(),
+  })
+
   const completeLesson = useMutation({
     mutationFn: (v: { lessonId: number; pagesRead: number }) =>
       coursewareApi.complete(v.lessonId, v.pagesRead),
@@ -1139,14 +1116,35 @@ export default function LearnPage() {
         />
       )}
 
-      {overlay === null && view === "disc" && <Discussions threads={THREADS} />}
+      {overlay === null && view === "disc" && (
+        <Discussions
+          threads={(discussionsQuery.data ?? []).map((d) => toDiscussion(d))}
+          posting={postingIn}
+          onPost={(threadId, body) => {
+            setPostingIn(threadId)
+            postToDiscussion.mutate({ id: Number(threadId), body })
+          }}
+        />
+      )}
 
       {overlay === null && view === "announce" && (
         <Announcements items={announcementFeed} />
       )}
 
       {overlay === null && view === "msgs" && (
-        <Messages threads={THREADS_MSG} recipients={RECIPIENTS} />
+        <Messages
+          threads={(messagesQuery.data?.threads ?? []).map((t) => toThread(t))}
+          recipients={(recipientsQuery.data ?? []).map(toRecipient)}
+          sending={sendMessage.isPending}
+          onOpen={(threadId) => readThread.mutate(Number(threadId))}
+          onSend={(recipientId, body) => {
+            const parts = recipientParts(recipientId)
+
+            if (parts === null) return
+
+            sendMessage.mutate({ ...parts, body })
+          }}
+        />
       )}
 
       {overlay === null && view === "grades" && (

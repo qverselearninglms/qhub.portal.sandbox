@@ -21,16 +21,27 @@ const GRID = "minmax(0,2fr) 90px 130px 90px 160px 80px 90px"
 export function Discussions({
   discussions,
   onStart,
-  onPublish,
+  onScore,
+  onRelease,
+  busy,
 }: {
   discussions: Discussion[]
   onStart: () => void
-  onPublish: (title: string, course: string, scored: number) => void
+  /**
+   * Score one poster. The mark goes to the server, which bounds it by what
+   * the thread is out of — the chips offer valid steps, they do not enforce
+   * them.
+   */
+  onScore: (discussionId: string, studentId: number, score: number) => void
+  /**
+   * Show the marks to the cohort. Refused server-side while anybody who
+   * posted is unscored, the same gate the marking queue puts on a paper.
+   */
+  onRelease: (discussionId: string) => void
+  /** The thread with a write in flight. */
+  busy: string | null
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  // Keyed "<discussion>|<poster>", as the canvas keys them.
-  const [scores, setScores] = useState<Record<string, number>>({})
-  const [published, setPublished] = useState<Record<string, boolean>>({})
 
   return (
     <div
@@ -51,9 +62,15 @@ export function Discussions({
       >
         <div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>Discussions</div>
+          {/* The gradebook clause is gone, as it is on the student's side.
+              A discussion's score is recorded against the discussion itself
+              and never a gradebook component — Design's own ruling, and the
+              only thing `grades` can hold is one combined CA figure per
+              course. This surface's own publish line already says the ruled
+              thing: "scores are saved against this discussion and visible to
+              each student". The involvement half is true and stays. */}
           <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-            Graded discussions land in the gradebook at their deadline ·
-            involvement counts students who posted
+            Involvement counts students who posted
           </div>
         </div>
         <button
@@ -81,10 +98,12 @@ export function Discussions({
         const isOpen = open === d.title
         const steps = scoreSteps(d.pts)
         const posts = d.postList
-        const scored = posts.filter(
-          (p) => scores[`${d.title}|${p.name}`] !== undefined
-        ).length
-        const done = published[d.title] === true
+        // Counted off the server's own marks, not a local map keyed on the
+        // thread's TITLE and the poster's NAME — two threads can share a
+        // title and two students a name, and neither survives a reload.
+        const scorable = posts.filter((p) => p.studentId != null)
+        const scored = scorable.filter((p) => p.score != null).length
+        const done = d.released === true
 
         const invColor =
           d.inv >= 60
@@ -241,8 +260,6 @@ export function Discussions({
                 </div>
 
                 {posts.map((p) => {
-                  const key = `${d.title}|${p.name}`
-
                   return (
                     <div
                       key={p.name}
@@ -304,7 +321,11 @@ export function Discussions({
                         </div>
                       </div>
 
-                      {d.graded && (
+                      {/* Only a student's post carries chips. A lecturer
+                          answering in their own thread is not scored, and
+                          offering to score them would be a control whose
+                          Save the server refuses. */}
+                      {d.graded && p.studentId != null && (
                         <div
                           style={{
                             display: "flex",
@@ -314,24 +335,24 @@ export function Discussions({
                           }}
                         >
                           {steps.map((v) => {
-                            const on = scores[key] === v
+                            const on = p.score === v
 
                             return (
                               <button
                                 key={v}
                                 type="button"
                                 className="portal-mono"
+                                disabled={busy === d.id}
                                 onClick={(e) => {
                                   // The row toggles the panel shut otherwise.
                                   e.stopPropagation()
-                                  setScores((all) => {
-                                    const next = { ...all }
-                                    // Clicking the current score clears it,
-                                    // so a mis-click is undoable in place.
-                                    if (on) delete next[key]
-                                    else next[key] = v
-                                    return next
-                                  })
+                                  // Re-clicking the current mark used to
+                                  // clear it. There is no unscore on the
+                                  // server — a mis-click is corrected by
+                                  // picking the right mark, which is what
+                                  // amending a mark actually is.
+                                  if (on) return
+                                  onScore(d.id, p.studentId!, v)
                                 }}
                                 style={{
                                   fontSize: 11,
@@ -373,16 +394,15 @@ export function Discussions({
                     <div style={{ fontSize: 12, color: "var(--txt3)" }}>
                       {done
                         ? "Recorded — scores are saved against this discussion and visible to each student"
-                        : `${scored} of ${posts.length} posters scored · out of ${d.pts} pts · unscored posters get 0 unless you score them`}
+                        : `${scored} of ${scorable.length} posters scored · out of ${d.pts} pts · unscored posters get 0 unless you score them`}
                     </div>
                     <button
                       type="button"
-                      disabled={done || scored === 0}
+                      disabled={done || scored === 0 || busy === d.id}
                       onClick={(e) => {
                         e.stopPropagation()
                         if (done || scored === 0) return
-                        setPublished((all) => ({ ...all, [d.title]: true }))
-                        onPublish(d.title, d.course, scored)
+                        onRelease(d.id)
                       }}
                       style={{
                         marginLeft: "auto",
