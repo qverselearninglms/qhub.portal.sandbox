@@ -223,6 +223,42 @@ export function CourseHub({
           )}
         </div>
 
+        {/* Bundle 51's empty state, between the header and where the modules
+            would be. It names the tabs that DO have something in them, which
+            is the difference between a course with nothing published and a
+            course that failed to load — the student is told where to look
+            rather than left to conclude the course is empty. */}
+        {selected.modules.length === 0 && (
+          <div
+            style={{
+              background: "var(--card)",
+              borderRadius: 20,
+              boxShadow: "var(--shadow-card)",
+              padding: "34px 22px",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 600 }}>
+              No lessons here yet
+            </div>
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                marginTop: 6,
+                lineHeight: 1.6,
+                maxWidth: 380,
+                marginLeft: "auto",
+                marginRight: "auto",
+              }}
+            >
+              Your lecturer hasn&apos;t published content for this course. Live
+              classes, quizzes and announcements for it still appear in their
+              own tabs.
+            </div>
+          </div>
+        )}
+
         {selected.modules.map((m) => (
           <ModuleRow
             key={m.n}

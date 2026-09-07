@@ -533,12 +533,37 @@ export default function LearnPage() {
     enabled: signedIn,
   })
 
-  // What this student is actually registered for. The rail used to be a
-  // hardcoded list of four course codes, which meant every student at every
-  // institution was shown the same four.
+  // The term the institution is in, which the enrolments below are scoped to.
+  const activeSemesterQuery = useQuery({
+    ...enrollmentsQueryOptions.activeSemester(),
+    enabled: signedIn,
+  })
+
+  const activeSemesterId = activeSemesterQuery.data?.id ?? null
+
+  /**
+   * What this student is registered for THIS TERM.
+   *
+   * The rail used to be a hardcoded list of four course codes, which meant
+   * every student at every institution was shown the same four.
+   *
+   * Scoped to the active semester (Bundle 51). Unscoped, the server returns
+   * every semester the student has ever been enrolled for, so a returning
+   * student's rail — and now their course hub — would carry last year's
+   * courses beside this year's with nothing to tell them apart. It does not
+   * show on a single-semester institution and would have been found in year
+   * two, by a student.
+   *
+   * Waits for the term rather than asking unscoped and narrowing after: a
+   * first paint of the wrong list is still the wrong list, and it is the
+   * one somebody clicks.
+   */
   const enrollmentsQuery = useQuery({
-    ...enrollmentsQueryOptions.forStudent(studentId ?? 0),
-    enabled: studentId !== null,
+    ...enrollmentsQueryOptions.forStudent(
+      studentId ?? 0,
+      activeSemesterId ?? undefined
+    ),
+    enabled: studentId !== null && activeSemesterId !== null,
   })
 
   // Released marks only — the endpoint refuses to hand a student anything
@@ -734,6 +759,19 @@ export default function LearnPage() {
   const selected: Course | null =
     courses.find((c) => c.code === courseCode) ?? courses.at(0) ?? null
 
+  /**
+   * The Courses section's subtitle, which depends on what is under it.
+   *
+   * Bundle 51 made it conditional: the module-by-module sentence describes
+   * populated content, and over an empty course it was a rule about reading
+   * lessons that are not there. Nothing publishes content yet, so today this
+   * is the line every course carries.
+   */
+  const lessonsSub =
+    selected === null || selected.modules.length === 0
+      ? "Lessons appear here when your lecturers publish them"
+      : "Module by module — every page of a lesson must be read before it counts complete"
+
   // Read back off the derived course, so a lesson finished from inside the
   // module page ticks there too.
   const openModule =
@@ -928,7 +966,7 @@ export default function LearnPage() {
             {SECTION[view]?.title}
           </div>
           <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-            {SECTION[view]?.sub}
+            {view === "lessons" ? lessonsSub : SECTION[view]?.sub}
           </div>
         </div>
       )}
@@ -1010,8 +1048,14 @@ export default function LearnPage() {
           />
         )}
 
+      {/* Both surfaces, as the canvas serves them: `crsTabLessons` is
+          `view === "lessons" || (view === "course" && crsTab === "lessons")`.
+          The course page's own Lessons tab had no branch at all here, so it
+          rendered its banner and then nothing — a blank tab, and the one
+          Bundle 51's empty state is written for. */}
       {overlay === null &&
-        view === "lessons" &&
+        (view === "lessons" ||
+          (view === "course" && courseTab === "lessons")) &&
         lesson === null &&
         openModule === null &&
         selected !== null && (
