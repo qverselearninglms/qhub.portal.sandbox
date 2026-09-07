@@ -53,10 +53,7 @@ import {
   type CourseTab,
 } from "@/modules/learn/components/CourseHeader"
 import { CourseHub } from "@/modules/learn/components/CourseHub"
-import {
-  LessonViewer,
-  type LessonPage,
-} from "@/modules/learn/components/LessonViewer"
+import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
 import {
   Messages,
@@ -86,6 +83,8 @@ import {
   type LearnView,
 } from "@/modules/learn/components/LearnShell"
 import { toCourses } from "@/modules/learn/data/courses"
+import { toCourseModules, toLessonPages } from "@/modules/learn/data/courseware"
+import { coursewareApi, coursewareQueryOptions } from "@/services/coursewareApi"
 import type { Course } from "@/modules/learn/types"
 
 /**
@@ -325,61 +324,6 @@ const RECIPIENTS: Recipient[] = [
   { name: "Dr. E. Nwachukwu", sub: "BIO 102 · Cell biology" },
 ]
 
-/** A lesson's pages, keyed by the lesson title the accordion opens. */
-const LESSON_PAGES: Record<string, LessonPage[]> = {
-  "Week 6: Trees, worked examples": [
-    {
-      kind: "video",
-      label: "Lecture video",
-      body: "Trees and heaps — 1h 42m. Your position is kept; the page counts as read once the video reaches the end or you scrub past 90%.",
-    },
-    {
-      kind: "audio",
-      label: "Audio recap",
-      body: "A 12-minute recap of rotations and heap-order — plays inline; listen while commuting.",
-    },
-    {
-      kind: "text",
-      label: "Reading — AVL invariants",
-      body: "An AVL tree maintains, at every node, a balance factor of −1, 0 or +1. Insertion may break this locally; a single or double rotation restores it. The discipline: identify the pivot (the lowest unbalanced node), classify the imbalance (LL, LR, RL, RR), then apply exactly one rotation pattern. Work both examples before the quiz — the exam reuses their shape.",
-    },
-    {
-      kind: "quiz",
-      label: "Check-in",
-      body: "Two questions — ungraded, instant feedback. They unlock the week 6 quiz badge on your progress.",
-    },
-  ],
-  "Week 4: Complexity in practice": [
-    {
-      kind: "text",
-      label: "Reading — sections 1–2",
-      body: "Big-O describes growth, not speed. Section 1 builds intuition with real measurements from the lab machines; section 2 formalises it.",
-    },
-    {
-      kind: "text",
-      label: "Reading — sections 3–5",
-      body: "Amortised analysis, with the dynamic array as the worked example. Section 5 closes with the cost model the quiz assumes.",
-    },
-    {
-      kind: "pdf",
-      label: "Handout",
-      body: "The complexity cheat-sheet — 12 pages, downloadable, allowed in the exam.",
-    },
-  ],
-  "Week 1: Why data structures exist": [
-    {
-      kind: "video",
-      label: "Lecture video",
-      body: "58 minutes — why the same data, structured differently, changes what a program can afford to do.",
-    },
-    {
-      kind: "text",
-      label: "Reading",
-      body: "Arrays, lists and memory — the mental model everything else in this course builds on.",
-    },
-  ],
-}
-
 /** The breadcrumb per view, from the canvas's own map. */
 const CRUMB: Record<LearnView, string> = {
   home: "Home",
@@ -566,6 +510,19 @@ export default function LearnPage() {
     enabled: studentId !== null && activeSemesterId !== null,
   })
 
+  /**
+   * Every enrolled course's ring, in one call rather than one per row.
+   *
+   * Scoped to the same term as the enrolments above, so the rings and the
+   * courses they sit on are counting the same semester.
+   */
+  const progressQuery = useQuery({
+    ...coursewareQueryOptions.progress(activeSemesterId ?? undefined),
+    enabled: signedIn && activeSemesterId !== null,
+  })
+
+  const progress = progressQuery.data ?? {}
+
   // Released marks only — the endpoint refuses to hand a student anything
   // else, so this list is what the registry has actually let out.
   const gradeRows = (gradesQuery.data ?? []).map(toGradeRow)
@@ -632,9 +589,11 @@ export default function LearnPage() {
     .filter((e) => e.status === "ENROLLED")
     .map((e) => ({
       code: e.offering.course.code,
-      // Null, not zero: nothing measures per-student progress, and zero is a
-      // measurement. Q99.
-      percent: null,
+      // Measured at last. Q99's rule stands where it always did — a course
+      // with no lessons published has still measured nothing, and the server
+      // sends null rather than a zero for it, so the dashed ring is still
+      // what that course draws.
+      percent: progress[String(e.offeringId)]?.percent ?? null,
       dot: "var(--accent)",
     }))
 
@@ -666,14 +625,15 @@ export default function LearnPage() {
   // gone with its fixture, and the quiz runner still records the submission
   // for the confirmation screen.
   const [, setQuizSubmitted] = useState(false)
-  const [lesson, setLesson] = useState<string | null>(null)
+  // The lesson being read, by id. It was the TITLE, which was enough while
+  // the pages came from a fixture keyed on one — a real lesson is fetched.
+  const [lesson, setLesson] = useState<number | null>(null)
   const [moduleTitle, setModuleTitle] = useState<string | null>(null)
   // Which tab the course view is showing. Lessons, as the canvas opens on.
   const [courseTab, setCourseTab] = useState<CourseTab>("lessons")
   // Lessons finished in this session. The canvas ticks the item AND posts a
   // notice on finish — a completion nobody is told about is one the student
   // will re-check the list for.
-  const [done, setDone] = useState<Record<string, boolean>>({})
   // Notices posted by this session's own actions — finishing a lesson, opening
   // a recording — in front of what the server has sent. The local ones are the
   // canvas's acknowledgement of something the student just did; the server's
@@ -702,28 +662,23 @@ export default function LearnPage() {
    * with three modules nobody authored, under a Grades tab that could never
    * find a matching row.
    *
-   * `done` still folds in, and still only lives for the session: nothing
-   * records that a student opened anything, so a finished lesson survives
-   * until the tab is closed and no further. It is kept because it is what
-   * makes the fixture's own lesson viewer tick while it is open, and it costs
-   * nothing once real modules arrive to fold the same way.
+   * Their modules come from the courseware call below rather than from here,
+   * because they belong to the SELECTED course and this list is every course.
    */
   const courses = useMemo(
-    () =>
-      toCourses(enrollmentsQuery.data ?? []).map((c) => ({
-        ...c,
-        modules: c.modules.map((m) => ({
-          ...m,
-          items: m.items.map((i) =>
-            done[i.title] === true ? { ...i, done: true } : i
-          ),
-        })),
-      })),
-    [done, enrollmentsQuery.data]
+    () => toCourses(enrollmentsQuery.data ?? []),
+    [enrollmentsQuery.data]
   )
 
+  /**
+   * Leave the lesson, having finished it.
+   *
+   * The completion itself is the server's now — this is what the screen does
+   * about it. There was a session-long `done` map here as well, kept while
+   * nothing recorded that a student had opened anything; a row records it,
+   * so the map went with the fixture that needed it.
+   */
   const finishLesson = (title: string) => {
-    setDone((d) => ({ ...d, [title]: true }))
     setLocalNotices((n) => [
       { text: `Lesson complete — “${title}” · progress recorded`, when: "Now" },
       ...n,
@@ -760,6 +715,52 @@ export default function LearnPage() {
     courses.find((c) => c.code === courseCode) ?? courses.at(0) ?? null
 
   /**
+   * This course's content. Fetched per selected offering rather than for all
+   * of them: the accordion draws one course at a time, and the rail's rings
+   * come from the progress call below, which is one request for the lot.
+   */
+  const coursewareQuery = useQuery({
+    ...coursewareQueryOptions.forOffering(selected?.offeringId ?? 0),
+    enabled: signedIn && selected !== null,
+  })
+
+  const lessonQuery = useQuery({
+    ...coursewareQueryOptions.lesson(lesson ?? 0),
+    enabled: signedIn && lesson !== null,
+  })
+
+  const completeLesson = useMutation({
+    mutationFn: (v: { lessonId: number; pagesRead: number }) =>
+      coursewareApi.complete(v.lessonId, v.pagesRead),
+    onSuccess: () => {
+      // Both the tree and the rings move when a lesson is finished. Refetched
+      // rather than invalidated: this page holds no query client, and these
+      // are the two that changed.
+      void coursewareQuery.refetch()
+      void progressQuery.refetch()
+    },
+  })
+
+  /**
+   * The selected course with its real content hung on it.
+   *
+   * The modules belong to the offering, so they arrive on their own call and
+   * are joined here rather than being carried by every course in the list —
+   * the hub draws one course's accordion at a time.
+   */
+  const selectedWithContent: Course | null =
+    selected === null
+      ? null
+      : {
+          ...selected,
+          percent: progress[String(selected.offeringId)]?.percent ?? null,
+          modules:
+            coursewareQuery.data === undefined
+              ? []
+              : toCourseModules(coursewareQuery.data),
+        }
+
+  /**
    * The Courses section's subtitle, which depends on what is under it.
    *
    * Bundle 51 made it conditional: the module-by-module sentence describes
@@ -768,14 +769,14 @@ export default function LearnPage() {
    * is the line every course carries.
    */
   const lessonsSub =
-    selected === null || selected.modules.length === 0
+    selectedWithContent === null || selectedWithContent.modules.length === 0
       ? "Lessons appear here when your lecturers publish them"
       : "Module by module — every page of a lesson must be read before it counts complete"
 
   // Read back off the derived course, so a lesson finished from inside the
   // module page ticks there too.
   const openModule =
-    selected?.modules.find((m) => m.title === moduleTitle) ?? null
+    selectedWithContent?.modules.find((m) => m.title === moduleTitle) ?? null
 
   if (student === null) {
     return (
@@ -945,14 +946,16 @@ export default function LearnPage() {
         </div>
       )}
 
-      {overlay === null && view === "course" && selected !== null && (
-        <CourseHeader
-          course={selected}
-          tab={courseTab}
-          onTab={setCourseTab}
-          onMessageLecturer={() => setView("msgs")}
-        />
-      )}
+      {overlay === null &&
+        view === "course" &&
+        selectedWithContent !== null && (
+          <CourseHeader
+            course={selectedWithContent}
+            tab={courseTab}
+            onTab={setCourseTab}
+            onMessageLecturer={() => setView("msgs")}
+          />
+        )}
 
       {overlay === null && view !== "course" && SECTION[view] !== undefined && (
         <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
@@ -1000,26 +1003,37 @@ export default function LearnPage() {
         <MediaLibrary items={shelf} courses={shelfCourses} />
       )}
 
+      {/* Not until the lesson is here. The viewer indexes `pages[page]`, and
+          an empty array during the fetch is an undefined page — which is a
+          crash, not a blank. It never had to handle one while the pages came
+          from a fixture that was always already there. */}
       {overlay === null &&
         view === "lessons" &&
         lesson !== null &&
-        selected !== null && (
+        selected !== null &&
+        lessonQuery.data !== undefined && (
           <LessonViewer
-            title={lesson}
+            // Remounted per lesson: the viewer keeps which page you are on
+            // and which you have read, and opening a second lesson must not
+            // inherit the first one's place in it.
+            key={lesson}
+            // The lesson's own title, from the lesson. It was the state — the
+            // title WAS the identity, which is how a fixture keyed on one
+            // works and a real lesson does not.
+            title={lessonQuery.data?.title ?? ""}
             context={`${selected.code} · ${
               openModule?.title.split(" — ")[0] ?? "Module"
             }`}
             pages={
-              LESSON_PAGES[lesson] ?? [
-                {
-                  kind: "text",
-                  label: "Content",
-                  body: "This lesson's content.",
-                },
-              ]
+              lessonQuery.data === undefined
+                ? []
+                : toLessonPages(lessonQuery.data)
             }
             onBack={() => setLesson(null)}
-            onComplete={() => finishLesson(lesson)}
+            onComplete={(pagesRead) => {
+              completeLesson.mutate({ lessonId: lesson, pagesRead })
+              finishLesson(lessonQuery.data?.title ?? "")
+            }}
             onDownloadPdf={() =>
               setLocalNotices((all) => [
                 {
@@ -1043,7 +1057,7 @@ export default function LearnPage() {
             onBack={() => setModuleTitle(null)}
             onOpenItem={(item) => {
               if (item.kind === "quiz") setQuizOpen(true)
-              else setLesson(item.title)
+              else setLesson(item.id)
             }}
           />
         )}
@@ -1058,16 +1072,19 @@ export default function LearnPage() {
           (view === "course" && courseTab === "lessons")) &&
         lesson === null &&
         openModule === null &&
-        selected !== null && (
+        selectedWithContent !== null && (
           <CourseHub
-            courses={courses}
-            selected={selected}
+            courses={courses.map((c) => ({
+              ...c,
+              percent: progress[String(c.offeringId)]?.percent ?? null,
+            }))}
+            selected={selectedWithContent}
             onSelect={setCourseCode}
             onOpenModule={(m) => setModuleTitle(m.title)}
             onOpenItem={(item) => {
               // A quiz opens the runner; anything else opens as a lesson.
               if (item.kind === "quiz") setQuizOpen(true)
-              else setLesson(item.title)
+              else setLesson(item.id)
             }}
           />
         )}

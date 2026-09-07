@@ -31,6 +31,7 @@ export function toCourse(enrolment: WireEnrollment): Course {
   const course = enrolment.offering.course
 
   return {
+    offeringId: enrolment.offeringId,
     code: course.code,
     title: course.title,
     lecturer: lecturer(enrolment),

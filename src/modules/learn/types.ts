@@ -41,6 +41,8 @@ export const KIND_TONE: Record<ContentKind, [string, string]> = {
 }
 
 export type ModuleItem = {
+  /** The lesson this row opens. Its identity, not its title. */
+  id: number
   kind: ContentKind
   title: string
   /** The line beneath: duration, section reached, marks, attempts left. */
@@ -60,6 +62,12 @@ export type CourseModule = {
 }
 
 export type Course = {
+  /**
+   * The OFFERING this student is on — the course in a given session and
+   * semester, which is what content and marks hang off. The code names the
+   * course; this names the thing being taught.
+   */
+  offeringId: number
   code: string
   title: string
   /** Every name where a course is taught by more than one. Empty if unassigned. */

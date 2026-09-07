@@ -35,7 +35,13 @@ export function LessonViewer({
   context: string
   pages: LessonPage[]
   onBack: () => void
-  onComplete: () => void
+  /**
+   * Finish. Carries how many pages were actually opened, because the server
+   * holds the count and refuses a completion that has not covered them —
+   * "every page of a lesson must be read before it counts complete" is a
+   * rule about this number, so this number has to travel.
+   */
+  onComplete: (pagesRead: number) => void
   /** Bundle 31: streams the stored file, and the download is logged. */
   onDownloadPdf: () => void
 }) {
@@ -315,7 +321,9 @@ export function LessonViewer({
 
         <button
           type="button"
-          onClick={() => (last ? onComplete() : go(page + 1))}
+          onClick={() =>
+            last ? onComplete(Object.keys(seen).length) : go(page + 1)
+          }
           style={{
             marginLeft: "auto",
             background: "var(--accent)",
