@@ -101,6 +101,22 @@ export function toStudentMedia(m: WireMediaItem): MediaItem {
   }
 }
 
+/**
+ * Only the media attached to one course.
+ *
+ * Operates on WIRE rows, before `toStudentMedia`, so an item attached to NO
+ * course is dropped rather than silently grouped under whichever course the
+ * student happens to have open. A course's own Media tab drew the entire
+ * institution shelf — identical props to the standalone one — so every course
+ * showed every other course's material.
+ */
+export function forCourse(
+  rows: WireMediaItem[],
+  courseId: number
+): WireMediaItem[] {
+  return rows.filter((m) => m.courseId === courseId)
+}
+
 export function isWatchable(m: WireMediaItem): boolean {
   return m.status === "READY"
 }

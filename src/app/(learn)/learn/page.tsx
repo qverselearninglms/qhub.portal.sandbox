@@ -7,7 +7,10 @@ import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
 import { studentScheduleQueryOptions } from "@/services/studentScheduleApi"
-import { notificationsQueryOptions } from "@/services/notificationsApi"
+import {
+  notificationsApi,
+  notificationsQueryOptions,
+} from "@/services/notificationsApi"
 import { studentGradesQueryOptions } from "@/services/studentGradesApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
 import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
@@ -15,6 +18,7 @@ import { isUnread, toNotice } from "@/modules/learn/data/bell"
 import { toLiveClass } from "@/modules/learn/data/live"
 import { toLatestMarks, toGradeRow } from "@/modules/learn/data/grades"
 import {
+  forCourse,
   isWatchable,
   toStudentAnnouncement,
   toStudentMedia,
@@ -359,6 +363,19 @@ export default function LearnPage() {
   const notificationsQuery = useQuery({
     ...notificationsQueryOptions.mine(20),
     enabled: signedIn,
+  })
+
+  /**
+   * Clear the badge on the server.
+   *
+   * The drawn "Mark all read" used to flip a component-local boolean, so the
+   * dot went out in this tab and came back on the next load — `unreadCount`
+   * could only ever grow. This is the endpoint that was already there and
+   * called from nowhere.
+   */
+  const readAllNotices = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => void notificationsQuery.refetch(),
   })
 
   // The classes this student can attend or is holding. Scoped server-side to
@@ -965,6 +982,7 @@ export default function LearnPage() {
         msgs: 0,
         announce: unreadAnnouncements,
       }}
+      onMarkAllRead={() => readAllNotices.mutate()}
       onSignOut={() => {
         // The bearer has to go with it. Clearing only the React state left the
         // token in localStorage, which the rehydrate above would then use to
@@ -1072,9 +1090,20 @@ export default function LearnPage() {
           />
         )}
 
-      {overlay === null && view === "course" && courseTab === "media" && (
-        <MediaLibrary items={shelf} courses={shelfCourses} />
-      )}
+      {overlay === null &&
+        view === "course" &&
+        courseTab === "media" &&
+        selected !== null && (
+          <MediaLibrary
+            // This course's media, not the institution's. It rendered the
+            // standalone shelf verbatim, so every course showed every other
+            // course's material — the sibling Grades tab already narrows.
+            items={forCourse(shelfQuery.data ?? [], selected.courseId)
+              .filter(isWatchable)
+              .map(toStudentMedia)}
+            courses={[]}
+          />
+        )}
 
       {/* Not until the lesson is here. The viewer indexes `pages[page]`, and
           an empty array during the fetch is an undefined page — which is a

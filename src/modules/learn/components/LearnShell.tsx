@@ -120,6 +120,7 @@ export function LearnShell({
   unread,
   badges,
   onSignOut,
+  onMarkAllRead,
   children,
 }: {
   view: LearnView
@@ -137,6 +138,13 @@ export function LearnShell({
    * always true and would leave the dot lit for ever.
    */
   unread: number
+  /**
+   * Clear the badge on the server.
+   *
+   * It used to flip a local boolean, so the dot went out in this tab and came
+   * straight back on the next load — the count could only ever grow.
+   */
+  onMarkAllRead: () => void
   /** Per-nav unread counts. A key absent means no badge, not a zero. */
   badges: Partial<Record<LearnView, number>>
   onSignOut: () => void
@@ -146,7 +154,6 @@ export function LearnShell({
   // writes the class before first paint, so nothing flashes the wrong theme.
   const { setTheme } = useTheme()
   const [bellOpen, setBellOpen] = useState(false)
-  const [read, setRead] = useState(false)
 
   return (
     <div
@@ -485,7 +492,7 @@ export function LearnShell({
                 >
                   <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0" />
                 </svg>
-                {unread > 0 && !read && (
+                {unread > 0 && (
                   <div
                     style={{
                       position: "absolute",
@@ -545,7 +552,7 @@ export function LearnShell({
                   <button
                     type="button"
                     onClick={() => {
-                      setRead(true)
+                      onMarkAllRead()
                       setBellOpen(false)
                     }}
                     style={{

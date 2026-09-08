@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  forCourse,
   duration,
   isWatchable,
   mediaMeta,
@@ -188,5 +189,41 @@ describe("toStudentNotice", () => {
 
   it("attributes a platform notice to the platform", () => {
     expect(toStudentNotice(notice("GENERAL")).from).toBe("Qverse platform")
+  })
+})
+
+describe("forCourse", () => {
+  const row = (courseId: number | null): WireMediaItem =>
+    ({
+      id: courseId ?? 0,
+      title: "A recording",
+      kind: "VIDEO",
+      status: "READY",
+      courseId,
+      courseLabel: null,
+      tutor: null,
+      bytes: 1024,
+      durationSeconds: null,
+      levels: [],
+      estateWide: false,
+      failedReason: null,
+      readyAt: null,
+      createdAt: "2026-09-01T00:00:00.000Z",
+    }) as unknown as WireMediaItem
+
+  it("keeps only what is attached to the open course", () => {
+    // The tab rendered the whole institution shelf, so every course showed
+    // every other course's material.
+    expect(forCourse([row(1), row(2)], 1).map((m) => m.courseId)).toEqual([1])
+  })
+
+  it("drops an item attached to no course rather than adopting it", () => {
+    // Silently grouping it under whichever course happens to be open would be
+    // WRONG, not empty.
+    expect(forCourse([row(null), row(1)], 1)).toHaveLength(1)
+  })
+
+  it("is empty when the course has nothing, never a fallback to everything", () => {
+    expect(forCourse([row(2), row(3)], 1)).toEqual([])
   })
 })

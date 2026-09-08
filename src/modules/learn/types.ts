@@ -73,6 +73,13 @@ export type Course = {
    * course; this names the thing being taught.
    */
   offeringId: number
+  /**
+   * The COURSE this offering teaches, which is a different id.
+   *
+   * Media rows point at a course rather than at one semester's offering of it,
+   * so narrowing a course's own shelf keys on this.
+   */
+  courseId: number
   code: string
   title: string
   /** Every name where a course is taught by more than one. Empty if unassigned. */

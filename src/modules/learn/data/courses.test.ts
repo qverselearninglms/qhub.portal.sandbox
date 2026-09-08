@@ -21,6 +21,7 @@ const enrolment = (over: Partial<WireEnrollment> = {}): WireEnrollment => ({
   droppedAt: null,
   offering: {
     course: {
+      id: 1,
       code: "CSC101",
       title: "Introduction to Computing",
       creditUnits: 3,
@@ -76,6 +77,7 @@ describe("who teaches it", () => {
       enrolment({
         offering: {
           course: {
+            id: 1,
             code: "CSC101",
             title: "Introduction to Computing",
             creditUnits: 3,
@@ -96,6 +98,7 @@ describe("who teaches it", () => {
       enrolment({
         offering: {
           course: {
+            id: 1,
             code: "CSC101",
             title: "Introduction to Computing",
             creditUnits: 3,
@@ -114,7 +117,7 @@ describe("who teaches it", () => {
       lecturer(
         enrolment({
           offering: {
-            course: { code: "X", title: "X", creditUnits: 1 },
+            course: { id: 1, code: "X", title: "X", creditUnits: 1 },
             lecturers: [teacher("", ""), teacher("Folake", "Adeyemi")],
           },
         })
@@ -131,7 +134,12 @@ describe("the header's meta line", () => {
   it("agrees with itself on one unit", () => {
     const one = enrolment({
       offering: {
-        course: { code: "GST101", title: "Use of English", creditUnits: 1 },
+        course: {
+          id: 1,
+          code: "GST101",
+          title: "Use of English",
+          creditUnits: 1,
+        },
         lecturers: [teacher("Folake", "Adeyemi")],
       },
     })
@@ -142,7 +150,12 @@ describe("the header's meta line", () => {
   it("drops the units clause rather than printing a zero", () => {
     const none = enrolment({
       offering: {
-        course: { code: "GST101", title: "Use of English", creditUnits: 0 },
+        course: {
+          id: 1,
+          code: "GST101",
+          title: "Use of English",
+          creditUnits: 0,
+        },
         lecturers: [teacher("Folake", "Adeyemi")],
       },
     })

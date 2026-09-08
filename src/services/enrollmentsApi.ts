@@ -16,7 +16,7 @@ export type WireEnrollment = {
   enrolledAt: string | null
   droppedAt: string | null
   offering: {
-    course: { code: string; title: string; creditUnits: number }
+    course: { id: number; code: string; title: string; creditUnits: number }
     lecturers: {
       lecturer: {
         staffNumber: string
