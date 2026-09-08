@@ -11,6 +11,10 @@
  * file carries the console's 0.8 zoom, and the student app is drawn at 100%.
  * Borrowing the file to get the colours would have brought the scale too.
  *
+ * The SIGN-IN page is the exception: it renders at 80% like the console, by
+ * the client's ruling that the login card read too large. The zoom sits on
+ * that component alone, so the app behind it is untouched.
+ *
  * `--neg-bg` read #F9EBE9 here in the bundle 24 canvas, where the console and
  * Institution Portal both gave #F9EBE6. This file followed the two that
  * agreed and the difference was raised. Design had already corrected it in

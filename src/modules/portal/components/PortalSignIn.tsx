@@ -88,7 +88,21 @@ export function PortalSignIn({
       className="qhub-portal"
       data-theme="light"
       style={{
-        minHeight: "100vh",
+        /*
+         * 80% — the production render, as the console already does.
+         *
+         * `zoom`, not `transform: scale()`: zoom re-lays-out at the new size so
+         * everything inside still measures and wraps correctly, where scale
+         * would shrink a full-size layout and leave the page the wrong shape.
+         *
+         * The APP behind this stays at 100% — only the sign-in is scaled.
+         */
+        zoom: 0.8,
+        // The same factor, readable by calc(). Viewport units resolve BEFORE
+        // the zoom and are then scaled by it, so a bare 100vh would paint four
+        // fifths of the screen and leave a band of nothing under the image.
+        ["--zoom" as string]: 0.8,
+        minHeight: "calc(100vh / var(--zoom))",
         background: "url('/portal-login-bg.jpg') center/cover no-repeat",
         display: "flex",
         alignItems: "center",
