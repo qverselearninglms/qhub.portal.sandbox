@@ -201,13 +201,25 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   }, [status, isPlatformUser, isUnauthenticatedRoute, router])
 
   if (isUnauthenticatedRoute) {
-    // Exactly the viewport, not a minimum: the login is a full-bleed image
-    // with a centred card and must never scroll the page. dvh rather than vh
-    // so a mobile browser's collapsing chrome cannot make it overflow.
+    /*
+     * Zoomed like the rest of the console.
+     *
+     * These pages were exempted on the reasoning that a centred 400px card
+     * gains nothing from scaling. The client's ruling is the other way: 80% is
+     * the production render throughout, and at 100% the login card reads too
+     * large beside every other surface. One scale, no exceptions.
+     *
+     * Exactly the viewport, not a minimum: the login is a full-bleed image
+     * with a centred card and must never scroll the page. dvh rather than vh
+     * so a mobile browser's collapsing chrome cannot make it overflow — and
+     * divided by the zoom, because viewport units resolve BEFORE it and are
+     * then scaled, so a bare 100dvh would paint only four fifths of the screen
+     * and leave a band of nothing under the image.
+     */
     return (
       <main
-        className="qhub-console"
-        style={{ height: "100dvh", overflow: "hidden" }}
+        className="qhub-console qhub-zoomed"
+        style={{ height: "calc(100dvh / var(--zoom))", overflow: "hidden" }}
       >
         {children}
       </main>

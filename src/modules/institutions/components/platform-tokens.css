@@ -16,11 +16,16 @@
 /*
  * Tokens only. The zoom lives on `.qhub-zoomed` below.
  *
- * Splitting the two lets the login and set-password pages take the console's
- * colours without its scale — they are a centred 400px card on a full-bleed
- * image, and shrinking that serves nothing. `--zoom: 1` here means every
- * `calc(… / var(--zoom))` in the codebase stays written the same way and
- * simply resolves to a no-op on the unzoomed surfaces.
+ * Every console surface carries both classes — 80% is the production render
+ * throughout, by the client's ruling. The login and set-password pages were
+ * briefly exempted on the reasoning that a centred 400px card gains nothing
+ * from scaling; the ruling is the other way, and at 100% that card read too
+ * large beside everything else.
+ *
+ * The split stays because `--zoom: 1` here is what lets every
+ * `calc(… / var(--zoom))` in the codebase be written one way: it resolves to
+ * a no-op on any surface that is not zoomed, so there is no second spelling to
+ * keep in sync and nothing to remember when a new viewport-sized box is added.
  */
 .qhub-console {
   --zoom: 1;
