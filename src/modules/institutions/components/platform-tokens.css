@@ -25,17 +25,6 @@
 .qhub-console {
   --zoom: 1;
 
-  /*
-   * The same factor, readable by calc().
-   *
-   * Viewport units resolve BEFORE the zoom and are then scaled by it, so a
-   * bare 95vw inside the console renders at 76% of the screen. Anything sized
-   * to the viewport divides by this. `position: fixed; inset: 0` is the
-   * exception — measured, it already covers the whole viewport — so scrims
-   * and overlays need no adjustment.
-   */
-  --zoom: 0.8;
-
   --bg: #e8ebef;
   --card: #ffffff;
   --panel: #f5f7fa;
@@ -215,6 +204,23 @@
  */
 .qhub-zoomed {
   zoom: 0.8;
+
+  /*
+   * The same factor, readable by calc().
+   *
+   * Viewport units resolve BEFORE the zoom and are then scaled by it, so a
+   * bare 95vw inside the console renders at 76% of the screen. Anything sized
+   * to the viewport divides by this. `position: fixed; inset: 0` is the
+   * exception — measured, it already covers the whole viewport — so scrims
+   * and overlays need no adjustment.
+   *
+   * It lives ONLY here. It was also declared on `.qhub-console` above, after
+   * that rule's own `--zoom: 1` — and the later declaration wins, so the
+   * unzoomed surfaces resolved 0.8 and every `calc(… / var(--zoom))` on them
+   * came out a quarter too big. `.qhub-zoomed` is declared after
+   * `.qhub-console` here and both are single-class selectors, so an element
+   * carrying both still resolves 0.8.
+   */
   --zoom: 0.8;
 }
 
