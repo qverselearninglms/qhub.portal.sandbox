@@ -48,7 +48,7 @@ import {
   toRunnerFlags,
   toRunnerQuestions,
 } from "@/modules/learn/data/exam"
-import { startable, toSittableRow } from "@/modules/learn/data/sittable"
+import { toSittableRow } from "@/modules/learn/data/sittable"
 import { examApi, type WireAttempt, type WireResult } from "@/services/examApi"
 import { sittableQueryOptions } from "@/services/sittableApi"
 import { Announcements } from "@/modules/learn/components/Announcements"
@@ -418,6 +418,36 @@ export default function LearnPage() {
    * different button. If an attempt is already open the engine hands that one
    * back — clock still running, answers intact.
    */
+  /**
+   * Back into an attempt already under way.
+   *
+   * The attempt lived only in React state, so a reload during a one-attempt
+   * paper locked the student out of an exam they were sitting — `open` goes
+   * false the moment an attempt exists. `examApi.resume` existed with no
+   * caller.
+   */
+  const resumeAttempt = useMutation({
+    mutationFn: (attemptId: number) => examApi.resume(attemptId),
+    onSuccess: (open) => {
+      // Resumed by definition here, so the Q119 chip's copy stays true.
+      setResumedAttempt(true)
+      setSaveFailed(false)
+      setAttempt(open)
+      setQuizOpen(true)
+    },
+    onError: (e: unknown) =>
+      setLocalNotices((all) => [
+        {
+          text:
+            e instanceof Error && e.message !== ""
+              ? e.message
+              : "That attempt could not be reopened just now — try again.",
+          when: "Just now",
+        },
+        ...all,
+      ]),
+  })
+
   const openAttempt = useMutation({
     mutationFn: (assessmentId: number) => examApi.start(assessmentId),
     onSuccess: (started) => {
@@ -1289,11 +1319,16 @@ export default function LearnPage() {
             ...(assessmentsQuery.data ?? []).filter(isShown).map(toAssessment),
           ]}
           onStart={(row) => {
-            const paper = (sittableQuery.data ?? []).find(
-              (p) => p.title === row.title && startable(p)
-            )
+            // Act on the row that was clicked. It used to find the paper by
+            // matching its TITLE, which starts the wrong one of two papers
+            // sharing a name; the row carries its own id now.
+            if (row.resumeAttemptId !== undefined) {
+              void resumeAttempt.mutate(row.resumeAttemptId)
 
-            if (paper !== undefined) void openAttempt.mutate(paper.id)
+              return
+            }
+
+            if (row.paperId !== undefined) void openAttempt.mutate(row.paperId)
           }}
           loading={assessmentsQuery.isLoading || sittableQuery.isLoading}
           failed={assessmentsQuery.isError || sittableQuery.isError}

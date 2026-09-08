@@ -22,6 +22,7 @@ const paper = (over: Partial<WireSittable> = {}): WireSittable => ({
   maxAttempts: 1,
   attemptsRemaining: 1,
   open: true,
+  inProgressAttemptId: null,
   questionKinds: ["MCQ"],
   outcomeState: "NONE",
   outcomeScore: null,
@@ -180,5 +181,64 @@ describe("the student's own result on the paper's own row (Q128)", () => {
 
     expect(row.cta).toBe("Start attempt")
     expect(row.badge).toEqual({ text: "AWAITING GRADING", tone: "warn" })
+  })
+})
+
+describe("resuming an attempt already under way", () => {
+  it("offers a way back in even though a new one cannot be started", () => {
+    // On a one-attempt paper `open` is false PRECISELY because an attempt
+    // exists. That is what locked a student out of an exam they were sitting.
+    const row = toSittableRow(
+      paper({ open: false, attemptsRemaining: 0, inProgressAttemptId: 42 })
+    )
+
+    expect(row.cta).toBe("Resume attempt")
+    expect(row.resumeAttemptId).toBe(42)
+  })
+
+  it("says a clock is running, above whatever a previous go scored", () => {
+    const row = toSittableRow(
+      paper({ open: false, inProgressAttemptId: 42, outcomeState: "AWAITING" })
+    )
+
+    expect(row.badge).toEqual({
+      text: "IN PROGRESS · clock running",
+      tone: "accent",
+    })
+  })
+
+  it("offers nothing back into a paper the runner cannot draw", () => {
+    // Same gate as starting one: a paper that cannot be presented must not
+    // offer a way in, resumed or not.
+    const row = toSittableRow(
+      // A kind outside the four bodies the runner draws — not ESSAY, which
+      // bundle 48 added.
+      paper({
+        open: false,
+        inProgressAttemptId: 42,
+        questionKinds: ["MATCHING"],
+      })
+    )
+
+    expect(row.cta).toBeUndefined()
+    expect(row.resumeAttemptId).toBeUndefined()
+  })
+
+  it("resumes rather than starts when both are possible", () => {
+    const row = toSittableRow(paper({ open: true, inProgressAttemptId: 42 }))
+
+    expect(row.cta).toBe("Resume attempt")
+  })
+
+  it("carries the paper id on every row, so nothing is matched by title", () => {
+    // Two papers can share a name; matching on it starts the wrong one.
+    expect(toSittableRow(paper({ id: 7 })).paperId).toBe(7)
+  })
+
+  it("offers no resume when there is no attempt to go back into", () => {
+    const row = toSittableRow(paper())
+
+    expect(row.cta).toBe("Start attempt")
+    expect(row.resumeAttemptId).toBeUndefined()
   })
 })

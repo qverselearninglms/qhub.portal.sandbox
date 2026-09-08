@@ -11,12 +11,6 @@ import type { CourseModule, ModuleItem } from "@/modules/learn/types"
  * confusing them is a missed submission.
  */
 
-const OUTCOMES = [
-  "Explain the module's core structures and when each is the right choice.",
-  "Work the standard worked examples unaided — the exam reuses their shape.",
-  "Apply the material in the graded lab and quiz below.",
-]
-
 export function ModuleOverview({
   module,
   courseCode,
@@ -94,45 +88,13 @@ export function ModuleOverview({
         </div>
 
         <div style={{ padding: "22px 26px" }}>
-          <SectionTitle>Learning outcomes</SectionTitle>
-          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 4 }}>
-            Students who complete this module will be able to:
-          </div>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 7,
-              marginTop: 10,
-            }}
-          >
-            {OUTCOMES.map((o) => (
-              <div
-                key={o}
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  fontSize: 13,
-                  color: "var(--txt2)",
-                  lineHeight: 1.55,
-                }}
-              >
-                <div
-                  style={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: 999,
-                    background: "var(--accent)",
-                    marginTop: 7,
-                    flex: "0 0 5px",
-                  }}
-                />
-                {o}
-              </div>
-            ))}
-          </div>
-
-          <SectionTitle top>Learning materials</SectionTitle>
+          {/* Learning outcomes removed (bundle 53): no schema field records
+              them, so the three shown here were the same invented three on
+              every module of every course in the estate. They return as wire
+              data when a field exists. */}
+          {/* No `top`: with outcomes gone this is the first section in the
+              card, and the canvas drops its margin-top to match. */}
+          <SectionTitle>Learning materials</SectionTitle>
           <div
             style={{
               display: "flex",

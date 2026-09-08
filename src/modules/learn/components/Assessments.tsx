@@ -44,9 +44,19 @@ export type Assessment = {
    * — the tone of something in progress — between the two.
    */
   markTone: "none" | "submitted" | "marked"
-  /** Present only when the attempt can actually be started now. */
+  /** Present only when the attempt can be started or resumed. */
   cta?: string
   badge?: { text: string; tone: "accent" | "warn" }
+  /**
+   * Which paper this row is, and which attempt it can go back into.
+   *
+   * Neither is rendered — they exist so the CTA acts on the row it is ON. The
+   * page used to find the paper by matching its TITLE, which starts the wrong
+   * one of two papers sharing a name. Moodle rows carry neither, exactly as
+   * they already carry no `cta`.
+   */
+  paperId?: number
+  resumeAttemptId?: number
 }
 
 /** The mark's own colour, per what kind of thing it is. */

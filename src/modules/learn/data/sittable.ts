@@ -18,6 +18,14 @@ export type WireSittable = {
   attemptsRemaining: number | null
   /** Whether it can be sat right now — the server's answer, not a reading. */
   open: boolean
+  /**
+   * An attempt already under way, or null.
+   *
+   * A different question from `open`: on a one-attempt paper `open` is false
+   * PRECISELY because this is set. The attempt used to live only in the
+   * browser, so a reload during an exam locked the student out of it.
+   */
+  inProgressAttemptId: number | null
   questionKinds: string[]
   /**
    * The student's own result on this paper (Q128).
@@ -49,10 +57,30 @@ export function toSittableRow(row: WireSittable): Assessment {
     mark: mark(row),
     markTone: markTone(row),
     badge: badge(row),
-    // "Start attempt", as drawn. The noun matters: a paper is sat in countable
-    // goes, and the attempts line beside this one is counting them.
-    cta: startable(row) ? "Start attempt" : undefined,
+    // "Start attempt" / "Resume attempt", as drawn. The noun matters: a paper
+    // is sat in countable goes, and the attempts line beside this one is
+    // counting them.
+    cta: resumable(row)
+      ? "Resume attempt"
+      : startable(row)
+        ? "Start attempt"
+        : undefined,
+    paperId: row.id,
+    resumeAttemptId: resumable(row)
+      ? (row.inProgressAttemptId ?? undefined)
+      : undefined,
   }
+}
+
+/**
+ * Whether the student can go back into an attempt they are already in.
+ *
+ * Gated on the runner being able to draw the paper for the same reason
+ * `startable` is: a paper the runner cannot present must not offer a way in,
+ * resumed or not.
+ */
+export function resumable(row: WireSittable): boolean {
+  return row.inProgressAttemptId !== null && runnerCanDraw(row.questionKinds)
 }
 
 /**
@@ -96,6 +124,12 @@ function markTone(row: WireSittable): Assessment["markTone"] {
  * there is to do, and a badge saying so twice is furniture.
  */
 function badge(row: WireSittable): Assessment["badge"] {
+  // An attempt in progress outranks any outcome beside it: what the student
+  // needs to see is that a clock is running, not what a previous go scored.
+  if (resumable(row)) {
+    return { text: "IN PROGRESS · clock running", tone: "accent" }
+  }
+
   if (row.outcomeState === "AWAITING") {
     return { text: "AWAITING GRADING", tone: "warn" }
   }
