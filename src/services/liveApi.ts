@@ -50,6 +50,30 @@ export type WireJoinTicket = {
 const AUTH = { access_token: true } as const
 
 export const liveApi = {
+  /**
+   * Schedule one.
+   *
+   * The endpoint existed with nothing calling it, so no live session could be
+   * created anywhere in the estate and every student's Live classes screen was
+   * empty for a reason nobody could see.
+   *
+   * The host is NOT a parameter: `lecturer_id` and `created_by` are both taken
+   * from the signed-in user, so a client cannot schedule somebody else's class.
+   */
+  schedule: (body: {
+    offeringId: number
+    title: string
+    /** A real instant with a zone, not a display string. */
+    startsAt: string
+    endsAt: string
+    timezone: string
+  }) =>
+    apiClient
+      .post<{
+        data: { id: string; topic: string }
+      }>("/live/sessions", body, AUTH)
+      .then((r) => r.data),
+
   mine: () =>
     apiClient
       .get<{ data: WireLiveSession[] }>("/live/sessions/mine", AUTH)

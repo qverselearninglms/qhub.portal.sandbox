@@ -85,6 +85,8 @@ import { StartDiscussion } from "@/modules/portal/components/StartDiscussion"
 import { CreateLesson } from "@/modules/portal/components/CreateLesson"
 import { LessonContent } from "@/modules/portal/components/LessonContent"
 import { LiveClasses } from "@/modules/portal/components/LiveClasses"
+import { toSchedule, toStaffLiveClass } from "@/modules/portal/data/live"
+import { liveApi, liveQueryOptions } from "@/services/liveApi"
 import { ScheduleLiveClass } from "@/modules/portal/components/ScheduleLiveClass"
 import { MediaLibrary } from "@/modules/portal/components/MediaLibrary"
 import { UploadMedia } from "@/modules/portal/components/UploadMedia"
@@ -96,13 +98,11 @@ import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
   LESSONS,
   LEVELS,
-  LIVE_CLASSES,
   TICKETS,
   type Lecturer,
   type MediaItem,
   type BuilderQuestion,
   type Lesson,
-  type LiveClass,
 } from "@/modules/portal/seed"
 import {
   portalRoleFor,
@@ -166,7 +166,6 @@ export default function PortalPage() {
   // backend, so their request is never made. An admin sees server rows.
   const tickets = TICKETS
   const [scheduling, setScheduling] = useState(false)
-  const [classes, setClasses] = useState<LiveClass[]>(LIVE_CLASSES)
   const [creating, setCreating] = useState(false)
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS)
   const [starting, setStarting] = useState(false)
@@ -521,6 +520,30 @@ export default function PortalPage() {
       },
       ...n,
     ]
+
+  /**
+   * The classes this lecturer has scheduled.
+   *
+   * `mine` answers SCHEDULED and LIVE only, so this table is upcoming-and-live
+   * rather than the past-and-future one the canvas draws. The history half has
+   * no endpoint behind it — empty rather than the five invented classes the
+   * seed showed every lecturer in the estate.
+   */
+  const liveQuery = useQuery({
+    ...liveQueryOptions.mine(),
+    enabled: role !== null && !admin,
+  })
+
+  const scheduleClass = useMutation({
+    mutationFn: (v: {
+      offeringId: number
+      title: string
+      startsAt: string
+      endsAt: string
+      timezone: string
+    }) => liveApi.schedule(v),
+    onSuccess: () => void liveQuery.refetch(),
+  })
 
   /**
    * The threads on the course this lecturer is looking at.
@@ -1221,26 +1244,48 @@ export default function PortalPage() {
       )}
 
       {view === "live" && !admin && (
-        <LiveClasses classes={classes} onSchedule={() => setScheduling(true)} />
+        <LiveClasses
+          classes={(liveQuery.data ?? [])
+            .map((s) => toStaffLiveClass(s))
+            .filter((c) => c !== null)}
+          onSchedule={() => setScheduling(true)}
+        />
       )}
 
       {scheduling && (
         <ScheduleLiveClass
-          courses={myCodes}
-          host="Dr. F. Adeyemi"
+          // The courses this lecturer may author on, which is the teaching
+          // assignment — not the gradebook's list, which is entitlement to
+          // MARK and a different question. The server gates on
+          // course_offering_lecturers either way, so the wrong list here is a
+          // 403 the lecturer cannot act on.
+          courses={(authorableQuery.data ?? []).map((c) => c.code)}
+          host=""
           onClose={() => setScheduling(false)}
           onSchedule={(c) => {
-            setClasses((all) => [
-              { ...c, status: "SCHEDULED", att: null, present: "" },
-              ...all,
-            ])
-            setBell((n) => [
+            const offeringId = offeringFor(c.course, authorableQuery.data ?? [])
+            // The picker hands back "Sep 20 · 10:00" and "1h"; the server
+            // stores two real instants.
+            const at = toSchedule(c.when, c.dur)
+
+            if (offeringId === null || at === null) {
+              setBell(
+                withServerReason(null, "That class could not be scheduled.")
+              )
+              setScheduling(false)
+
+              return
+            }
+
+            scheduleClass.mutate(
+              { offeringId, title: c.title, ...at },
               {
-                text: `Live class scheduled — ${c.course} · ${c.when} WAT · Zoom meeting created; the join link is on the course's Moodle page`,
-                when: "Just now",
-              },
-              ...n,
-            ])
+                onError: (e) =>
+                  setBell(
+                    withServerReason(e, "That class could not be scheduled.")
+                  ),
+              }
+            )
             setScheduling(false)
           }}
         />
