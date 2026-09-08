@@ -69,8 +69,21 @@ export function resolveApiBaseUrl(host?: string): string {
  *
  * Local development is the only place http is right, and it is recognisable by
  * hostname rather than assumed.
+ *
+ * A deployment with no TLS at all — the sandbox — is the third case, and it
+ * cannot be recognised from the hostname: `x.1.2.3.4.sslip.io` looks exactly
+ * like production. It opts in with `API_INSECURE=1`.
+ *
+ * Deliberately NOT a `NEXT_PUBLIC_*` value. Those are inlined into the client
+ * bundle at BUILD time, so setting one on a running box does nothing until the
+ * image is rebuilt. This is read server-side only, at runtime, so the sandbox
+ * can turn it on by editing its env file and restarting the container.
  */
 function serverProtocol(hostname: string): string {
+  if (process.env.API_INSECURE === "1") {
+    return "http:"
+  }
+
   return isLocalHostname(hostname) ? "http:" : "https:"
 }
 
