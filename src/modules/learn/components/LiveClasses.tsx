@@ -79,7 +79,6 @@ export function LiveClasses({
 
   const joined = classes.find((c) => c.title === joining) ?? null
   const courseCode = joined?.course ?? ""
-  const presenter = joined?.lecturer ?? ""
 
   const [tileBg, tileTone] = KIND_TONE.live
 
@@ -328,8 +327,14 @@ export function LiveClasses({
           stage={room.stage}
           courseCode={courseCode}
           matric={matric}
-          presenter={presenter}
+          // The name the SERVER put on the ticket, when it had one. The prop
+          // that used to feed this was a fixture's idea of a lecturer.
+          presenter={room.hostName}
           minutes={room.minutes}
+          hostVideoOn={room.hostVideoOn}
+          audioBlocked={room.audioBlocked}
+          onEnableAudio={room.enableAudio}
+          playerRef={room.playerRef}
           onLeave={() => {
             void room.leave().then(() => {
               setJoining(null)

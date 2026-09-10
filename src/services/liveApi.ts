@@ -45,6 +45,14 @@ export type WireJoinTicket = {
    * degrades to "when anybody else does".
    */
   hostIdentity: string | null
+  /**
+   * The lecturer's name, when the record has one.
+   *
+   * On the TICKET rather than the schedule: a student learns who teaches a
+   * room by being admitted to it. Null is a real case — the room then names
+   * the role alone rather than inventing a person.
+   */
+  hostName: string | null
 }
 
 const AUTH = { access_token: true } as const

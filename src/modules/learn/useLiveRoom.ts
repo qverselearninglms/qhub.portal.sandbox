@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import type { VideoPlayer } from "@zoom/videosdk"
+
 import type { RoomStage } from "@/modules/learn/components/LiveRoom"
 import { liveApi } from "@/services/liveApi"
 
@@ -40,10 +42,37 @@ export function useLiveRoom() {
     leave: (end?: boolean) => Promise<unknown>
     on: (e: string, cb: (p: never) => void) => void
     off: (e: string, cb: (p: never) => void) => void
-    getAllUser: () => { userId: number; userIdentity?: string }[]
+    getAllUser: () => {
+      userId: number
+      userIdentity?: string
+      bVideoOn?: boolean
+    }[]
+    getMediaStream: () => {
+      startAudio: (o?: { speakerOnly?: boolean }) => Promise<unknown>
+      attachVideo: (
+        userId: number,
+        quality: number,
+        el?: HTMLElement
+      ) => Promise<unknown>
+      detachVideo: (userId: number, el?: HTMLElement) => Promise<unknown>
+    }
   } | null>(null)
   const hostIdentity = useRef<string | null>(null)
+  const hostName = useRef<string>("")
   const enteredAt = useRef<number | null>(null)
+
+  /**
+   * The element the SDK attaches the host's video to.
+   *
+   * Held here rather than in state: the SDK keeps the element it attached to,
+   * and re-rendering from it would invite the caller to unmount it — which
+   * drops the stream instead of hiding it.
+   */
+  const player = useRef<HTMLElement | null>(null)
+
+  /** Whether the host's camera is up, and whether the browser paused audio. */
+  const [hostVideoOn, setHostVideoOn] = useState(false)
+  const [audioBlocked, setAudioBlocked] = useState(false)
 
   /** Minutes in the room, ticking while the host is present. */
   useEffect(() => {
@@ -82,6 +111,7 @@ export function useLiveRoom() {
     try {
       const ticket = await liveApi.join(id)
       hostIdentity.current = ticket.hostIdentity
+      hostName.current = ticket.hostName ?? ""
 
       // Only now. Until the server has admitted us there is no room to be
       // waiting in, and the waiting copy promises a lecturer who is coming.
@@ -106,6 +136,67 @@ export function useLiveRoom() {
       // immediately.
       const present = zoom.getAllUser()
       setStage(hostPresent(present, hostIdentity.current) ? "live" : "wait")
+
+      const media = zoom.getMediaStream()
+
+      /**
+       * Audio, without asking for a microphone.
+       *
+       * `speakerOnly` is a privacy control rather than a preference: a plain
+       * startAudio() connects the mic and prompts for permission, and a
+       * student in this room is audience — the control bar draws "Mic · muted"
+       * as a fact, not a toggle.
+       */
+      try {
+        await media.startAudio({ speakerOnly: true })
+      } catch {
+        // Browsers refuse to start audio without a gesture. That is the third
+        // stage state, not a failure: the room draws a button and the tap is
+        // the documented recovery.
+        setAudioBlocked(true)
+      }
+
+      zoom.on("auto-play-audio-failed", () => setAudioBlocked(true))
+
+      /**
+       * Show the host's camera when it is up, and only then.
+       *
+       * Attach and detach rather than mount and unmount: the container stays
+       * in the tree for the whole session and CSS decides whether it is
+       * visible. Unmounting it would take the stream with it.
+       */
+      const showHostVideo = async () => {
+        const host = hostUser(zoom.getAllUser(), hostIdentity.current)
+
+        if (host === null || player.current === null) {
+          setHostVideoOn(false)
+
+          return
+        }
+
+        try {
+          await media.attachVideo(
+            host.userId,
+            VIDEO_QUALITY_720P,
+            // The element is authored as <video-player> and the SDK validates
+            // it by TAG NAME, not by instance — the class it declares is only
+            // upgraded once the SDK registers the element, which happens after
+            // this file is compiled.
+            player.current as unknown as VideoPlayer
+          )
+          setHostVideoOn(true)
+        } catch {
+          // A camera that will not attach is a camera that is off, as far as
+          // this room is concerned — the avatar card says so honestly.
+          setHostVideoOn(false)
+        }
+      }
+
+      zoom.on("peer-video-state-change", () => void showHostVideo())
+
+      // The commonest case by far: the lecturer's camera was already on when
+      // the student arrived, so no state-change event is ever coming.
+      void showHostVideo()
 
       zoom.on("user-added", () => {
         if (hostPresent(zoom.getAllUser(), hostIdentity.current)) {
@@ -158,7 +249,37 @@ export function useLiveRoom() {
     }
   }, [])
 
-  return { sessionId, stage, minutes, error, errorRef, enter, leave }
+  return {
+    sessionId,
+    stage,
+    minutes,
+    error,
+    errorRef,
+    enter,
+    leave,
+    hostVideoOn,
+    audioBlocked,
+    hostName: hostName.current,
+    /** Attaches the SDK's player element. Handed to the room, not rendered. */
+    playerRef: player,
+    /**
+     * Start audio FROM the click.
+     *
+     * Inside the handler, not scheduled by it: starting audio outside a user
+     * gesture is what the browser blocked in the first place, and Safari in
+     * particular only accepts the call synchronously within the gesture.
+     */
+    enableAudio: () => {
+      const media = client.current?.getMediaStream()
+
+      if (media === undefined) return
+
+      void media
+        .startAudio({ speakerOnly: true })
+        .then(() => setAudioBlocked(false))
+        .catch(() => setAudioBlocked(true))
+    },
+  }
 }
 
 /**
@@ -173,6 +294,36 @@ export function useLiveRoom() {
  * showing a student an empty-room message while their lecturer is presenting
  * is worse than the reverse.
  */
+/**
+ * 720p, the SDK's VideoQuality.Video_720P.
+ *
+ * The numeric value rather than the enum, so the several-megabyte SDK is not
+ * pulled into the bundle of every student who never enters a room — the import
+ * inside enter() is deliberately dynamic for the same reason.
+ */
+const VIDEO_QUALITY_720P = 3
+
+/**
+ * The host, by exact identity — and only when their camera is actually on.
+ *
+ * Deliberately NOT hostPresent's fallback. That one is generous on purpose:
+ * when the server could not name a host, any second participant counts,
+ * because showing "waiting for your lecturer" over a live class is the worse
+ * error. Attaching video has the opposite asymmetry — guessing wrong puts
+ * ANOTHER STUDENT'S CAMERA on the stage as the lecturer, so this matches
+ * exactly or gives up.
+ */
+function hostUser(
+  users: { userId: number; userIdentity?: string; bVideoOn?: boolean }[],
+  host: string | null
+): { userId: number } | null {
+  if (host === null) return null
+
+  return (
+    users.find((u) => u.userIdentity === host && u.bVideoOn === true) ?? null
+  )
+}
+
 function hostPresent(
   users: { userId: number; userIdentity?: string }[],
   host: string | null
