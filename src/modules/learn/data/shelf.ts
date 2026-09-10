@@ -91,6 +91,7 @@ export function toStudentMedia(m: WireMediaItem): MediaItem {
   const [kind, type] = KIND[m.kind]
 
   return {
+    id: m.id,
     kind,
     type,
     course: m.courseLabel ?? "",

@@ -13,7 +13,10 @@ import {
 } from "@/services/notificationsApi"
 import { studentGradesQueryOptions } from "@/services/studentGradesApi"
 import { announcementsQueryOptions } from "@/services/announcementsApi"
-import { institutionMediaQueryOptions } from "@/services/institutionMediaApi"
+import {
+  institutionMediaApi,
+  institutionMediaQueryOptions,
+} from "@/services/institutionMediaApi"
 import { isUnread, toNotice } from "@/modules/learn/data/bell"
 import { toLiveClass } from "@/modules/learn/data/live"
 import { toLatestMarks, toGradeRow } from "@/modules/learn/data/grades"
@@ -61,7 +64,11 @@ import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
 import { Messages } from "@/modules/learn/components/Messages"
 import { Grades, type GradeStat } from "@/modules/learn/components/Grades"
-import { MediaLibrary } from "@/modules/learn/components/MediaLibrary"
+import {
+  MediaLibrary,
+  type MediaItem,
+} from "@/modules/learn/components/MediaLibrary"
+import { MediaViewer } from "@/modules/learn/components/MediaViewer"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import { UserRole } from "@/config/nav.config"
@@ -633,6 +640,58 @@ export default function LearnPage() {
     ),
   ]
 
+  /**
+   * The item being viewed, and the link the server minted for it.
+   *
+   * The url is asked for per item at the moment it is opened rather than
+   * carried in the listing: the listing is every row the student can see, and
+   * a signed link is a bearer credential that cannot be recalled once it
+   * leaves. Null until it arrives — and, with no storage provisioned, null for
+   * good, which is the state the viewer is built around.
+   */
+  const [viewing, setViewing] = useState<MediaItem | null>(null)
+  const [viewingUrl, setViewingUrl] = useState<string | null>(null)
+
+  const openMedia = useMutation({
+    mutationFn: (id: number) => institutionMediaApi.open(id),
+    onSuccess: (link) => setViewingUrl(link.url),
+    // 409 is "nothing behind this row yet", which the viewer already draws.
+    // Anything else is the server's own words, on the bell like every other
+    // refusal here.
+    onError: (e: unknown) => {
+      // "not playable yet" is a state the viewer already draws; saying it
+      // twice, once as a card and once as a notice, reads as two problems.
+      if (e instanceof Error && e.message.includes("not playable")) return
+
+      setLocalNotices((all) => [
+        {
+          // The server's own words. It says WHY — not yours, not your level,
+          // nothing behind it — and a generic line throws that away.
+          text:
+            e instanceof Error && e.message !== ""
+              ? e.message
+              : "That item could not be opened just now.",
+          when: "Just now",
+        },
+        ...all,
+      ])
+    },
+  })
+
+  /** Opening an item IS the logged act the shelf's own caption promises. */
+  const openFromShelf = (item: MediaItem) => {
+    setViewingUrl(null)
+    setViewing(item)
+    void openMedia.mutate(item.id)
+    setLocalNotices((all) => [
+      {
+        text: `Opened ${item.type.toLowerCase()} — ${item.title} · the open is logged`,
+        when: "Just now",
+      },
+      ...all,
+    ])
+  }
+
   // Only what is watchable. A recording still transcoding or one that failed
   // is the institution's problem to see, not a row a student can open.
   const shelf = (shelfQuery.data ?? []).filter(isWatchable).map(toStudentMedia)
@@ -1125,6 +1184,7 @@ export default function LearnPage() {
         courseTab === "media" &&
         selected !== null && (
           <MediaLibrary
+            onOpen={openFromShelf}
             // This course's media, not the institution's. It rendered the
             // standalone shelf verbatim, so every course showed every other
             // course's material — the sibling Grades tab already narrows.
@@ -1298,7 +1358,11 @@ export default function LearnPage() {
       )}
 
       {overlay === null && view === "medialib" && (
-        <MediaLibrary items={shelf} courses={shelfCourses} />
+        <MediaLibrary
+          items={shelf}
+          courses={shelfCourses}
+          onOpen={openFromShelf}
+        />
       )}
 
       {overlay === null && view === "assess" && (
@@ -1336,6 +1400,35 @@ export default function LearnPage() {
             void assessmentsQuery.refetch()
             void sittableQuery.refetch()
           }}
+        />
+      )}
+
+      {viewing !== null && (
+        <MediaViewer
+          item={viewing}
+          url={viewingUrl}
+          onClose={() => {
+            setViewing(null)
+            setViewingUrl(null)
+          }}
+          // Absent when there is nothing to open — the canvas hides the
+          // control rather than drawing a button that cannot do its job.
+          onOpenPdf={
+            viewingUrl === null
+              ? undefined
+              : () => {
+                  // `noopener` is load-bearing: without it the opened tab gets
+                  // window.opener and can navigate the student's session away.
+                  window.open(viewingUrl, "_blank", "noopener")
+                  setLocalNotices((all) => [
+                    {
+                      text: `Opened PDF — ${viewing.title} · the open is logged`,
+                      when: "Just now",
+                    },
+                    ...all,
+                  ])
+                }
+          }
         />
       )}
 

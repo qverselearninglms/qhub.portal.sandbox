@@ -14,6 +14,14 @@ import { KIND_ICON, KIND_TONE, type ContentKind } from "@/modules/learn/types"
  */
 
 export type MediaItem = {
+  /**
+   * The row's own id, so opening it can ask the server for a link.
+   *
+   * Never rendered. A playable URL is minted per item at the moment it is
+   * opened rather than carried in the listing — the listing is every row the
+   * reader can see, and a signed link cannot be recalled once it leaves.
+   */
+  id: number
   kind: ContentKind
   type: "Video" | "Audio" | "PDF"
   course: string
@@ -30,9 +38,16 @@ const TYPES = ["All", "Video", "Audio", "PDF"] as const
 export function MediaLibrary({
   items,
   courses,
+  onOpen,
 }: {
   items: MediaItem[]
   courses: string[]
+  /**
+   * Open one item. The rows were inert until bundle 54 drew the affordance —
+   * the header has always said "opening an item is logged", and this is what
+   * finally makes that sentence true.
+   */
+  onOpen: (item: MediaItem) => void
 }) {
   const [course, setCourse] = useState("All courses")
   const [type, setType] = useState<(typeof TYPES)[number]>("All")
@@ -173,18 +188,30 @@ export function MediaLibrary({
       )}
 
       {!grid &&
-        shown.map((m, i) => {
+        shown.map((m) => {
           const [tileBg, tileTone] = KIND_TONE[m.kind]
 
           return (
-            <div
-              key={i}
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onOpen(m)}
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 13,
                 padding: "12px 0",
                 borderBottom: "1px solid var(--line)",
+                // A borderless row, not a chrome button: the canvas draws a
+                // row, and a <button> is what makes it reachable by keyboard.
+                width: "100%",
+                background: "transparent",
+                border: "none",
+                borderBottomStyle: "solid",
+                textAlign: "left",
+                font: "inherit",
+                color: "inherit",
+                cursor: "pointer",
               }}
             >
               <Tile background={tileBg} stroke={tileTone} kind={m.kind} />
@@ -229,7 +256,7 @@ export function MediaLibrary({
               <div style={{ fontSize: 11, color: "var(--txt4)", width: 54 }}>
                 {m.when}
               </div>
-            </div>
+            </button>
           )
         })}
 
@@ -241,16 +268,28 @@ export function MediaLibrary({
             gap: 14,
           }}
         >
-          {shown.map((m, i) => {
+          {shown.map((m) => {
             const [tileBg, tileTone] = KIND_TONE[m.kind]
 
             return (
-              <div
-                key={i}
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onOpen(m)}
                 style={{
                   border: "1px solid var(--line)",
                   borderRadius: 14,
                   overflow: "hidden",
+                  // The card as drawn, made reachable: no chrome, no padding
+                  // of its own, the same borders.
+                  padding: 0,
+                  background: "transparent",
+                  textAlign: "left",
+                  font: "inherit",
+                  color: "inherit",
+                  cursor: "pointer",
+                  display: "block",
+                  width: "100%",
                 }}
               >
                 <div
@@ -299,7 +338,7 @@ export function MediaLibrary({
                     {[m.course, m.progress].filter((x) => x !== "").join(" · ")}
                   </div>
                 </div>
-              </div>
+              </button>
             )
           })}
         </div>

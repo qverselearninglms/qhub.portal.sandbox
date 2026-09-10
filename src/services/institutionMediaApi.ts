@@ -32,6 +32,24 @@ export type WireMediaItem = {
 const AUTH = { access_token: true } as const
 
 export const institutionMediaApi = {
+  /**
+   * A playable link for ONE item, minted now.
+   *
+   * The listing carries no url on purpose: it is every row the reader can see,
+   * and a signed link is a bearer credential that cannot be recalled once it
+   * leaves. Asking per item keeps the number of live credentials to the ones
+   * somebody actually opened.
+   *
+   * 409 when there is nothing behind the row yet — which, with no storage
+   * provisioned, is every item today. The viewer draws that state.
+   */
+  open: (id: number) =>
+    apiClient
+      .get<{
+        data: { id: number; kind: string; url: string; expiresAt: string }
+      }>(`/institution/media/${id}/open`, AUTH)
+      .then((r) => r.data),
+
   list: () =>
     apiClient
       .get<{ data: WireMediaItem[] }>("/institution/media", AUTH)

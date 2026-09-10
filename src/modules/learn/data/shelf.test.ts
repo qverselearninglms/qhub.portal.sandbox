@@ -227,3 +227,28 @@ describe("forCourse", () => {
     expect(forCourse([row(2), row(3)], 1)).toEqual([])
   })
 })
+
+describe("toStudentMedia carries the row's id", () => {
+  it("so opening a row can ask the server for a link for THAT row", () => {
+    // The listing carries no url on purpose. Without the id the viewer has
+    // nothing to ask about, which is why the shelf rows were inert.
+    const row = {
+      id: 42,
+      title: "Trees and heaps",
+      kind: "VIDEO",
+      status: "READY",
+      courseId: 1,
+      courseLabel: "CSC101",
+      tutor: null,
+      bytes: 1024,
+      durationSeconds: null,
+      levels: [],
+      estateWide: false,
+      failedReason: null,
+      readyAt: null,
+      createdAt: "2026-09-01T00:00:00.000Z",
+    } as unknown as WireMediaItem
+
+    expect(toStudentMedia(row).id).toBe(42)
+  })
+})
