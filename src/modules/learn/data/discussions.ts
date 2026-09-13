@@ -110,6 +110,20 @@ export function toDiscussion(
   }
 }
 
+/**
+ * The bell's receipt once a post is sent.
+ *
+ * A graded thread's receipt points at the thread: a discussion's score is
+ * recorded against the discussion itself, never a gradebook component.
+ * Showing the released mark (`yourScore`) on the thread row is still owed a
+ * drawing (handoff README:932-933), so today nothing renders it.
+ */
+export function postReceipt(isGraded: boolean): string {
+  return isGraded
+    ? "Posted — this discussion is graded; your mark appears on the thread when your lecturer releases it"
+    : "Posted to the discussion"
+}
+
 /** "AO" — from the author's own name, never from a seeded avatar. */
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)

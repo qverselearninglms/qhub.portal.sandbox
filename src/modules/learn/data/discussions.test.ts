@@ -4,6 +4,7 @@ import {
   badge,
   initials,
   meta,
+  postReceipt,
   toDiscussion,
   toPost,
   tone,
@@ -206,5 +207,17 @@ describe("a whole thread", () => {
 
   it("leaves an open thread's closed flag absent rather than false", () => {
     expect(toDiscussion(thread(), NOW).closed).toBeUndefined()
+  })
+})
+
+describe("the receipt for a post", () => {
+  it("tells a graded thread's poster where the mark will appear", () => {
+    expect(postReceipt(true)).toBe(
+      "Posted — this discussion is graded; your mark appears on the thread when your lecturer releases it"
+    )
+  })
+
+  it("promises no mark on an ungraded thread", () => {
+    expect(postReceipt(false)).toBe("Posted to the discussion")
   })
 })

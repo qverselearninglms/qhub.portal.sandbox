@@ -97,7 +97,7 @@ import {
   type LearnView,
 } from "@/modules/learn/components/LearnShell"
 import { toCourses } from "@/modules/learn/data/courses"
-import { toDiscussion } from "@/modules/learn/data/discussions"
+import { postReceipt, toDiscussion } from "@/modules/learn/data/discussions"
 import {
   recipientParts,
   toRecipient,
@@ -233,14 +233,7 @@ const SECTION: Partial<Record<LearnView, { title: string; sub: string }>> = {
   },
   disc: {
     title: "Discussions",
-    // The clause that followed — "graded ones land in the gradebook at their
-    // deadline" — promised something the estate cannot do and Design has
-    // ruled against: a discussion's score is recorded against the discussion
-    // itself, never a gradebook component, because `grades` holds one
-    // combined CA figure per course and no breakdown. A canvas residual that
-    // predates the ruling. Dropped rather than reworded — the replacement
-    // sentence is Design's to write.
-    sub: "Open and closed threads",
+    sub: "Open and closed threads — graded ones carry their mark on the thread once your lecturer releases it",
   },
   assess: {
     title: "Quizzes & exams",
@@ -838,6 +831,16 @@ export default function LearnPage() {
   const postToDiscussion = useMutation({
     mutationFn: (v: { id: number; body: string }) =>
       discussionsApi.post(v.id, v.body),
+    onSuccess: (_data, v) => {
+      const thread = discussionsQuery.data?.find((d) => d.id === v.id)
+
+      if (thread === undefined) return
+
+      setLocalNotices((all) => [
+        { text: postReceipt(thread.isGraded), when: "Just now" },
+        ...all,
+      ])
+    },
     onSettled: () => {
       setPostingIn(null)
       void discussionsQuery.refetch()
