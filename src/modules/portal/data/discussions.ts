@@ -113,6 +113,74 @@ export function closesAtFrom(
   return at.toISOString()
 }
 
+/**
+ * Whether the composer's "Open discussion" can be pressed.
+ *
+ * A graded discussion needs a closing date to grade against, and an ungraded
+ * one may stay open-ended (D11). The canvas's own gate checks only title,
+ * course and that date. The prompt check stays: the API refuses an empty
+ * prompt, and the six-character minimum is the composer's existing gate, not
+ * the API's.
+ */
+export function composerReady(c: {
+  title: string
+  prompt: string
+  course: string | null
+  graded: boolean
+  due: string | null
+}): boolean {
+  return (
+    c.title.trim().length > 2 &&
+    c.prompt.trim().length > 5 &&
+    c.course !== null &&
+    (!c.graded || c.due !== null)
+  )
+}
+
+/** The note under the date picker, before and after a day is chosen. */
+export function closingDateNote(due: string | null, days: number): string {
+  if (due === null) {
+    return "Pick a closing date — graded discussions need one to close against."
+  }
+
+  return `Closes ${due} · ${days} day${days === 1 ? "" : "s"} from today — the thread closes to new posts then; scoring and release are yours, from the thread.`
+}
+
+/** The note under the grading chips — why a graded thread is still held. */
+export function gradingNote(
+  graded: boolean,
+  pts: number,
+  due: string | null
+): string {
+  if (!graded) {
+    return "Ungraded — an open-ended discussion is legitimate; it simply never closes"
+  }
+
+  if (due === null) {
+    return "Graded discussions must have a closing date — pick one above (D11)"
+  }
+
+  return `Graded · ${pts} pts · a graded discussion needs its closing date — set: ${due}`
+}
+
+/**
+ * The bell's receipt once a discussion is opened.
+ *
+ * Only reached once composerReady holds, so a graded thread always has its
+ * date here.
+ */
+export function openedReceipt(
+  title: string,
+  course: string,
+  graded: boolean,
+  pts: number,
+  due: string | null
+): string {
+  return `Discussion opened — “${title}” · ${course}${
+    graded ? ` · graded, ${pts} pts · closes ${due}` : " · ungraded"
+  }`
+}
+
 /** 1842 → "1,842". The table groups them and a real cohort reaches it. */
 function count(n: number): string {
   return n.toLocaleString("en-GB")

@@ -1215,7 +1215,8 @@ export default function PortalPage() {
               points: input.points,
               // The builder's picker hands up "Sep 12" — no year, no time.
               // Read as this year at 23:59, in one documented place.
-              closesAt: closesAtFrom(input.dueLabel),
+              closesAt:
+                input.dueLabel === null ? null : closesAtFrom(input.dueLabel),
             })
             setBell((n) => [{ text, when: "Just now" }, ...n])
             setStarting(false)

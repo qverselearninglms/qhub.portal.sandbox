@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 
 import {
   closesAtFrom,
+  closingDateNote,
+  composerReady,
   dueLabel,
+  gradingNote,
+  openedReceipt,
   postMeta,
   toStaffDiscussion,
   toStaffPost,
@@ -147,5 +151,98 @@ describe("reading the picker's label back into a date", () => {
   it("takes a valid end-of-month day", () => {
     expect(closesAtFrom("Sep 30", NOW)).not.toBeNull()
     expect(closesAtFrom("Feb 28", NOW)).not.toBeNull()
+  })
+})
+
+describe("the composer's open button", () => {
+  const filled = {
+    title: "Compare quicksort vs mergesort",
+    prompt: "When would you pick quicksort?",
+    course: "CSC101",
+  }
+
+  it("opens an ungraded discussion with no closing date", () => {
+    // D11: open-ended is legitimate when nothing is graded against it.
+    expect(composerReady({ ...filled, graded: false, due: null })).toBe(true)
+  })
+
+  it("holds a graded discussion until it has a closing date", () => {
+    expect(composerReady({ ...filled, graded: true, due: null })).toBe(false)
+    expect(composerReady({ ...filled, graded: true, due: "Sep 12" })).toBe(true)
+  })
+
+  it("holds a title of two characters or fewer", () => {
+    expect(
+      composerReady({ ...filled, title: "ab", graded: false, due: null })
+    ).toBe(false)
+  })
+
+  it("holds until a course is picked", () => {
+    expect(
+      composerReady({ ...filled, course: null, graded: false, due: null })
+    ).toBe(false)
+  })
+
+  it("holds a prompt of five characters or fewer", () => {
+    expect(
+      composerReady({ ...filled, prompt: "Heaps", graded: false, due: null })
+    ).toBe(false)
+    expect(
+      composerReady({ ...filled, prompt: "Heaps?", graded: false, due: null })
+    ).toBe(true)
+  })
+})
+
+describe("the closing date note", () => {
+  it("asks for a date before one is picked", () => {
+    expect(closingDateNote(null, 0)).toBe(
+      "Pick a closing date — graded discussions need one to close against."
+    )
+  })
+
+  it("counts a single day in the singular", () => {
+    expect(closingDateNote("Sep 1", 1)).toBe(
+      "Closes Sep 1 · 1 day from today — the thread closes to new posts then; scoring and release are yours, from the thread."
+    )
+  })
+
+  it("counts several days in the plural", () => {
+    expect(closingDateNote("Sep 12", 12)).toBe(
+      "Closes Sep 12 · 12 days from today — the thread closes to new posts then; scoring and release are yours, from the thread."
+    )
+  })
+})
+
+describe("the grading note", () => {
+  it("names the points and the date on a graded discussion", () => {
+    expect(gradingNote(true, 10, "Sep 12")).toBe(
+      "Graded · 10 pts · a graded discussion needs its closing date — set: Sep 12"
+    )
+  })
+
+  it("says why a graded discussion without a date is held", () => {
+    expect(gradingNote(true, 10, null)).toBe(
+      "Graded discussions must have a closing date — pick one above (D11)"
+    )
+  })
+
+  it("says an ungraded discussion never closes", () => {
+    expect(gradingNote(false, 10, null)).toBe(
+      "Ungraded — an open-ended discussion is legitimate; it simply never closes"
+    )
+  })
+})
+
+describe("the receipt once a discussion is opened", () => {
+  it("names the points and the closing date on a graded one", () => {
+    expect(openedReceipt("Heaps", "CSC101", true, 20, "Sep 12")).toBe(
+      "Discussion opened — “Heaps” · CSC101 · graded, 20 pts · closes Sep 12"
+    )
+  })
+
+  it("says ungraded, and names no date, on an ungraded one", () => {
+    expect(openedReceipt("Heaps", "CSC101", false, 20, null)).toBe(
+      "Discussion opened — “Heaps” · CSC101 · ungraded"
+    )
   })
 })

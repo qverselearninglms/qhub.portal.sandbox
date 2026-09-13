@@ -62,15 +62,9 @@ export function Discussions({
       >
         <div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>Discussions</div>
-          {/* The gradebook clause is gone, as it is on the student's side.
-              A discussion's score is recorded against the discussion itself
-              and never a gradebook component — Design's own ruling, and the
-              only thing `grades` can hold is one combined CA figure per
-              course. This surface's own publish line already says the ruled
-              thing: "scores are saved against this discussion and visible to
-              each student". The involvement half is true and stays. */}
           <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-            Involvement counts students who posted
+            Graded ones carry their mark on the thread once you release it ·
+            involvement counts students who posted
           </div>
         </div>
         <button

@@ -3,15 +3,20 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
+import {
+  closingDateNote,
+  composerReady,
+  gradingNote,
+  openedReceipt,
+} from "@/modules/portal/data/discussions"
 
 /**
  * Starting a discussion, lifted from the bundle 25 canvas.
  *
  * Grading is a choice made here, before anyone posts, because it changes what
- * the discussion is: the note under the chips switches between "counts N pts
- * toward the grade" and "participation is tracked but nothing lands in the
- * gradebook". Deciding that afterwards would move the goalposts on students
- * who have already written.
+ * the discussion is: a graded one needs a closing date to grade against and
+ * waits for it, while an ungraded one may stay open-ended (D11). Deciding that
+ * afterwards would move the goalposts on students who have already written.
  *
  * The date note counts the window from today rather than showing a bare date,
  * since "Sep 5" and "5 days" answer different questions.
@@ -38,8 +43,11 @@ export function StartDiscussion({
       prompt: string
       isGraded: boolean
       points: number | null
-      /** The picker's own label, e.g. "Sep 12". Converted by the caller. */
-      dueLabel: string
+      /**
+       * The picker's own label, e.g. "Sep 12". Converted by the caller. Null
+       * on an ungraded discussion left open-ended.
+       */
+      dueLabel: string | null
     },
     notice: string
   ) => void
@@ -52,11 +60,13 @@ export function StartDiscussion({
   const [pts, setPts] = useState(10)
 
   const isGraded = graded === "Graded"
-  const ready =
-    title.trim().length > 2 &&
-    prompt.trim().length > 5 &&
-    course !== null &&
-    due !== null
+  const ready = composerReady({
+    title,
+    prompt,
+    course,
+    graded: isGraded,
+    due,
+  })
 
   // Today is Aug 31 in the canvas, so Sep <n> is n days away.
   const days = due !== null ? parseInt(due.slice(4), 10) : 0
@@ -71,8 +81,8 @@ export function StartDiscussion({
           margin: "4px 0 18px",
         }}
       >
-        Students post under their real names · you can pin, close, and grade at
-        the deadline.
+        Students post under their real names · score posts from the thread and
+        release marks when you&apos;re done — students see them on the thread.
       </div>
 
       <input
@@ -164,9 +174,7 @@ export function StartDiscussion({
           </div>
 
           <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
-            {due === null
-              ? "Pick the closing date — the window is calculated from today"
-              : `Closes ${due} · ${days} day${days === 1 ? "" : "s"} from today — grading collects automatically at close`}
+            {closingDateNote(due, days)}
           </div>
         </div>
       </div>
@@ -195,9 +203,7 @@ export function StartDiscussion({
       </div>
 
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginBottom: 16 }}>
-        {isGraded
-          ? `Scored out of ${pts} pts — recorded against the discussion itself; posts are collected at the deadline`
-          : "Participation is tracked but nothing lands in the gradebook"}
+        {gradingNote(isGraded, pts, due)}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -229,11 +235,9 @@ export function StartDiscussion({
                 prompt: prompt.trim(),
                 isGraded,
                 points: isGraded ? pts : null,
-                dueLabel: due!,
+                dueLabel: due,
               },
-              `Discussion opened on ${course}${
-                isGraded ? ` — graded, ${pts} pts` : " — ungraded"
-              }`
+              openedReceipt(title.trim(), course!, isGraded, pts, due)
             )
           }}
           style={{

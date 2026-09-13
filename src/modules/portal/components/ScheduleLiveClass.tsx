@@ -7,10 +7,11 @@ import { Modal } from "@/modules/portal/components/Modal"
 /**
  * Scheduling a live class, lifted from the bundle 25 canvas.
  *
- * The subtitle spells out everything the button sets in motion — a Zoom
- * meeting is created, the join link posts to Moodle, students are reminded 15
- * minutes before, and attendance will come from the participant log. Four
- * consequences from one click is exactly the case for saying them first.
+ * The subtitle says what the button sets in motion before it is pressed: the
+ * class appears on the students' list, the room opens in Qverse when the
+ * lecturer enters it, and attendance comes from the room's own register. The
+ * button promises no notification until one is actually sent — the list
+ * appearance is the only thing this modal says students will see.
  */
 
 const TIMES = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]
@@ -58,10 +59,8 @@ export function ScheduleLiveClass({
           margin: "4px 0 18px",
         }}
       >
-        Creates the meeting through the institution&apos;s Zoom integration —
-        the join link posts to the course&apos;s Moodle page, students are
-        reminded 15 minutes before, and attendance comes from Zoom&apos;s
-        participant log.
+        The room opens in Qverse when you enter it — students see the class on
+        their list, and attendance comes from the room’s own register.
       </div>
 
       <input
@@ -243,7 +242,7 @@ export function ScheduleLiveClass({
             fontFamily: "inherit",
           }}
         >
-          Schedule &amp; notify students
+          Schedule class
         </button>
       </div>
     </Modal>

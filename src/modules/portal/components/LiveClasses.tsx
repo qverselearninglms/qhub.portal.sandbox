@@ -5,10 +5,11 @@ import type { LiveClass } from "@/modules/portal/seed"
 /**
  * A lecturer's live classes, lifted from the bundle 25 canvas.
  *
- * Both notes on this screen are about where attendance comes from: Zoom's
- * participant log, present after ten minutes in the room, never edited by
- * hand. It feeds a graded component, so a lecturer asked to "just mark them
- * present" needs the screen to be the one saying no.
+ * Both notes on this screen are about where attendance comes from: the room's
+ * own register, present after ten minutes in the room. The footer used to say
+ * it fed the gradebook's attendance component and was never edited by hand.
+ * No such component exists, so Design struck the claim (bundle 56); the
+ * footer now says a lecturer may correct attendance and that it is logged.
  */
 
 const GRID = "90px minmax(0,1.8fr) 150px 70px 110px 170px"
@@ -46,9 +47,8 @@ export function LiveClasses({
         <div>
           <div style={{ fontSize: 15, fontWeight: 600 }}>Live classes</div>
           <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-            Meetings run on the institution&apos;s Zoom integration · attendance
-            comes from Zoom&apos;s participant log — present after 10 minutes in
-            the room
+            Classes run inside Qverse · attendance comes from the room&apos;s
+            own register — present after 10 minutes in the room
           </div>
         </div>
         <button
@@ -198,8 +198,8 @@ export function LiveClasses({
       })}
 
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
-        Attendance feeds the gradebook&apos;s attendance component and the
-        estate&apos;s engagement metrics — it is never edited by hand.
+        Attendance is recorded from the room itself and can be corrected by the
+        lecturer — corrections are logged.
       </div>
     </div>
   )

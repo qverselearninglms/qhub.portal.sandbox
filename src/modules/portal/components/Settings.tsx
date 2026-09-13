@@ -31,7 +31,6 @@ const CALENDAR = [
 
 const INTEGRATIONS = [
   { k: "SIS sync · nightly pull", v: "HEALTHY", healthy: true },
-  { k: "Single sign-on · SAML", v: "HEALTHY", healthy: true },
   // Not used is not the same as broken, and reads in the muted tone.
   { k: "Payment gateway", v: "NOT USED", healthy: false },
 ]
