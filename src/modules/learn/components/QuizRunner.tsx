@@ -886,7 +886,7 @@ export function QuizRunner({
             onClick={(e) => e.stopPropagation()}
             style={{
               width: 460,
-              maxWidth: "94vw",
+              maxWidth: "calc(94vw / var(--zoom, 1))",
               background: "var(--surface-solid)",
               borderRadius: 20,
               boxShadow: "var(--shadow-pop)",

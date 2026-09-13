@@ -12,8 +12,9 @@ import "@/modules/learn/components/learn-tokens.css"
  * layout: a sticky 236px rail beside a fluid column, both inside a 22px gutter.
  * Splitting them would mean two components agreeing about that gutter forever.
  *
- * Drawn at 100%. The console carries a 0.8 zoom; this does not, so nothing
- * here divides by `--zoom`.
+ * Rendered at 80%, like the console and this app's own sign-in page, so the
+ * scale doesn't change once a student is in. The zoom sits on the root below,
+ * and anything here sized to the viewport divides by `--zoom`.
  */
 
 import { UnmeasuredRing } from "@/modules/learn/components/TableStates"
@@ -159,7 +160,16 @@ export function LearnShell({
     <div
       className="qhub-learn"
       style={{
-        minHeight: "100vh",
+        /*
+         * 80%, the scale the console renders at (platform-tokens.css,
+         * `.qhub-zoomed`). `--zoom` carries the same factor for calc():
+         * viewport units resolve before the zoom and are then scaled by it,
+         * so a bare 100vh would paint four fifths of the screen. Fixed
+         * overlays with `inset: 0` already cover the whole viewport.
+         */
+        zoom: 0.8,
+        ["--zoom" as string]: 0.8,
+        minHeight: "calc(100vh / var(--zoom))",
         display: "flex",
         gap: 22,
         padding: 22,
@@ -172,7 +182,7 @@ export function LearnShell({
           flex: "0 0 236px",
           position: "sticky",
           top: 22,
-          height: "calc(100vh - 44px)",
+          height: "calc(100vh / var(--zoom) - 44px)",
           display: "flex",
           flexDirection: "column",
         }}

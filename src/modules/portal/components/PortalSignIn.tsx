@@ -95,7 +95,8 @@ export function PortalSignIn({
          * everything inside still measures and wraps correctly, where scale
          * would shrink a full-size layout and leave the page the wrong shape.
          *
-         * The APP behind this stays at 100% — only the sign-in is scaled.
+         * The portal behind it renders at the same 80% (PortalShell), so the
+         * scale doesn't change once staff are in.
          */
         zoom: 0.8,
         // The same factor, readable by calc(). Viewport units resolve BEFORE

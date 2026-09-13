@@ -76,7 +76,7 @@ export function MediaViewer({
         aria-label={item.title}
         style={{
           width: 720,
-          maxWidth: "92vw",
+          maxWidth: "calc(92vw / var(--zoom, 1))",
           background: "var(--surface-solid)",
           borderRadius: 20,
           boxShadow: "var(--shadow-pop)",

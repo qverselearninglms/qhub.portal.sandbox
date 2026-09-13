@@ -8,12 +8,11 @@
  * These ARE the console's tokens — 56 of 58 values are byte-identical, which
  * is the point: the README states all three apps share one system. They are
  * repeated here rather than imported from platform-tokens.css because that
- * file carries the console's 0.8 zoom, and the student app is drawn at 100%.
- * Borrowing the file to get the colours would have brought the scale too.
+ * file is written against the console's own class names.
  *
- * The SIGN-IN page is the exception: it renders at 80% like the console, by
- * the client's ruling that the login card read too large. The zoom sits on
- * that component alone, so the app behind it is untouched.
+ * The student app renders at 80%, the same as the console. The zoom sits
+ * inline on the roots of LearnShell and the sign-in page, so it applies once,
+ * whichever of the two is showing.
  *
  * `--neg-bg` read #F9EBE9 here in the bundle 24 canvas, where the console and
  * Institution Portal both gave #F9EBE6. This file followed the two that

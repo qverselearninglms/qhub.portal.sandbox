@@ -287,7 +287,7 @@ function Composer({
         style={{
           position: "relative",
           width: 560,
-          maxWidth: "94vw",
+          maxWidth: "calc(94vw / var(--zoom, 1))",
           background: "var(--surface-solid)",
           border: "1px solid var(--line-strong)",
           borderRadius: 18,

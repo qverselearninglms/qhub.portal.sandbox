@@ -18,6 +18,10 @@ import {
  * One shell, two roles. The nav set, the role tag and the crumb all come from
  * the role rather than from a permission check inside each screen, so a
  * lecturer is never shown a door that then refuses them.
+ *
+ * Rendered at 80%, like the console and the portal's own sign-in page. The
+ * zoom sits on the root below, and anything here sized to the viewport divides
+ * by `--zoom`.
  */
 
 export function PortalShell({
@@ -66,7 +70,16 @@ export function PortalShell({
     <div
       className="qhub-portal"
       style={{
-        minHeight: "100vh",
+        /*
+         * 80%, the scale the console renders at (platform-tokens.css,
+         * `.qhub-zoomed`). `--zoom` carries the same factor for calc():
+         * viewport units resolve before the zoom and are then scaled by it,
+         * so a bare 100vh would paint four fifths of the screen. Fixed
+         * overlays with `inset: 0` already cover the whole viewport.
+         */
+        zoom: 0.8,
+        ["--zoom" as string]: 0.8,
+        minHeight: "calc(100vh / var(--zoom))",
         background: "var(--bg)",
         color: "var(--txt)",
         display: "flex",
@@ -83,7 +96,7 @@ export function PortalShell({
           flex: "0 0 236px",
           position: "sticky",
           top: 22,
-          height: "calc(100vh - 44px)",
+          height: "calc(100vh / var(--zoom) - 44px)",
           display: "flex",
           flexDirection: "column",
         }}

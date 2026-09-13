@@ -47,8 +47,8 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
         style={{
           width,
-          maxWidth: "94vw",
-          maxHeight: "90vh",
+          maxWidth: "calc(94vw / var(--zoom, 1))",
+          maxHeight: "calc(90vh / var(--zoom, 1))",
           overflowY: "auto",
           background: "var(--surface-solid)",
           borderRadius: 20,

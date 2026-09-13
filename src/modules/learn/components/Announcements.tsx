@@ -178,8 +178,8 @@ function Modal({ item, onClose }: { item: Announcement; onClose: () => void }) {
         style={{
           position: "relative",
           width: 560,
-          maxWidth: "94vw",
-          maxHeight: "86vh",
+          maxWidth: "calc(94vw / var(--zoom, 1))",
+          maxHeight: "calc(86vh / var(--zoom, 1))",
           overflow: "auto",
           background: "var(--surface-solid)",
           border: "1px solid var(--line-strong)",
