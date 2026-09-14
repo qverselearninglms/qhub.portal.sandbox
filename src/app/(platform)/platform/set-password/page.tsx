@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useState } from "react"
 
 import { setPlatformPassword } from "@/lib/auth/platformAuth"
+import { platformSetPasswordTitle } from "@/lib/auth/platformSetPassword"
 
 /**
  * Where an invitation or reset link lands.
@@ -56,6 +57,7 @@ function SetPasswordCard() {
   const router = useRouter()
   const params = useSearchParams()
   const token = params.get("token") ?? ""
+  const purpose = params.get("purpose")
 
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -111,7 +113,7 @@ function SetPasswordCard() {
       }}
     >
       <div style={{ fontSize: 21, fontWeight: 600, letterSpacing: "-0.02em" }}>
-        Welcome to QHub
+        {platformSetPasswordTitle(purpose)}
       </div>
 
       {done ? (
