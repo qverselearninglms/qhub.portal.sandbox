@@ -2,6 +2,9 @@
 
 import { useState } from "react"
 
+import { drawsLettermark, type TenantChrome } from "@/lib/tenant/chrome"
+import { STUDENT_SIGN_IN_FOOTER as FOOTER } from "@/modules/learn/data/auth"
+
 /**
  * Student sign-in, lifted from the bundle 25 canvas as the presentation layer
  * over the real authentication call.
@@ -20,18 +23,29 @@ import { useState } from "react"
  */
 
 export function StudentSignIn({
-  school,
-  host,
-  schoolInitials,
+  chrome,
+  initialMatric = "",
   onSignIn,
+  onForgot,
 }: {
-  school: string
-  host: string
-  schoolInitials: string
+  /**
+   * The institution over the photograph (SA37:53-59), from the tenant record.
+   * Null when no institution is resolved: then the identity block is not
+   * drawn at all, rather than a school that is not this one.
+   */
+  chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
+  /** The matric number to show again on returning from the forgot card. */
+  initialMatric?: string
   /** Resolves to an error message, or null when the session is established. */
   onSignIn: (matric: string, password: string) => Promise<string | null>
+  /**
+   * Opens the forgot card (SA37:1429). The matric number goes up only so the
+   * sign-in card still has it on the way back; the forgot card asks for an
+   * email and starts empty.
+   */
+  onForgot: (matric: string) => void
 }) {
-  const [matric, setMatric] = useState("")
+  const [matric, setMatric] = useState(initialMatric)
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -87,56 +101,63 @@ export function StudentSignIn({
         }}
       />
 
-      <div
-        style={{
-          position: "absolute",
-          top: 26,
-          left: 32,
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
+      {chrome !== null && (
         <div
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: 11,
-            background: "rgba(255,255,255,.94)",
-            color: "#0E2A55",
+            position: "absolute",
+            top: 26,
+            left: 32,
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            fontSize: 15,
-            fontWeight: 700,
-            boxShadow: "0 8px 24px rgba(8,12,18,.3)",
+            gap: 12,
           }}
         >
-          {schoolInitials}
-        </div>
-        <div>
-          <div
-            style={{
-              fontSize: 15,
-              fontWeight: 600,
-              color: "#fff",
-              textShadow: "0 1px 8px rgba(8,12,18,.5)",
-            }}
-          >
-            {school}
+          {/* SA37:54's white tile, with the institution's own initials. A
+              name with no significant word has none, and no empty tile. */}
+          {drawsLettermark(chrome) && (
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 11,
+                background: "rgba(255,255,255,.94)",
+                color: "#0E2A55",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 15,
+                fontWeight: 700,
+                boxShadow: "0 8px 24px rgba(8,12,18,.3)",
+              }}
+            >
+              {chrome.lettermark}
+            </div>
+          )}
+          <div>
+            <div
+              style={{
+                fontSize: 15,
+                fontWeight: 600,
+                color: "#fff",
+                textShadow: "0 1px 8px rgba(8,12,18,.5)",
+              }}
+            >
+              {chrome.school}
+            </div>
+            {/* The address links actually use (Q13). */}
+            <div
+              className="learn-mono"
+              style={{
+                fontSize: 11,
+                color: "rgba(255,255,255,.85)",
+                textShadow: "0 1px 6px rgba(8,12,18,.5)",
+              }}
+            >
+              {chrome.host}
+            </div>
           </div>
-          <div
-            className="learn-mono"
-            style={{
-              fontSize: 11,
-              color: "rgba(255,255,255,.85)",
-              textShadow: "0 1px 6px rgba(8,12,18,.5)",
-            }}
-          >
-            {host}
-          </div>
         </div>
-      </div>
+      )}
 
       <div style={{ width: 400, position: "relative" }}>
         <div
@@ -237,9 +258,23 @@ export function StudentSignIn({
               lineHeight: 1.5,
             }}
           >
-            Forgot your password? A reset link goes to your student email. Your
-            account was created when the registry enrolled you — there is no
-            signup.
+            {/* SA37:72 (D1). A real button for the drawn span, with the
+                browser's button chrome reset so it reads as the drawn text. */}
+            <button
+              type="button"
+              onClick={() => onForgot(matric)}
+              style={{
+                color: "#1D5FBF",
+                cursor: "pointer",
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                font: "inherit",
+              }}
+            >
+              {FOOTER.link}
+            </button>
+            {FOOTER.after}
           </div>
         </div>
 

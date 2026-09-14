@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { drawsLettermark, type TenantChrome } from "@/lib/tenant/chrome"
+
 /**
  * Staff sign-in, lifted from the bundle 25 canvas as the presentation layer
  * over the real authentication call.
@@ -27,23 +29,41 @@ import { useState } from "react"
 
 const STEP_DELAY_MS = 420
 
+/** The card's footer, IP37:85, extracted by script. */
+const FOOTER = {
+  before:
+    "Accounts are created by your institution admin — there is no self-signup. ",
+  link: "Forgot your password?",
+  after: " A reset link goes to your work email.",
+} as const
+
 export function PortalSignIn({
-  school,
-  host,
-  domain,
-  schoolInitials,
+  chrome,
+  emailPlaceholder,
+  initialEmail = "",
   onSignIn,
+  onForgot,
 }: {
-  school: string
-  host: string
-  /** The institution's official email domain — not the tenant host. */
-  domain: string
-  schoolInitials: string
+  /**
+   * The institution over the photograph (IP37:54-60), from the tenant record.
+   * Null when no institution is resolved: then the identity block is not
+   * drawn at all, rather than a school that is not this one.
+   */
+  chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
+  /**
+   * On the institution's staff email-domain rule (D12), or the drawn fallback
+   * when none is set — never the tenant host.
+   */
+  emailPlaceholder: string
+  /** The address to show again on returning from the forgot card. */
+  initialEmail?: string
   /** Resolves to an error message, or null when the session is established. */
   onSignIn: (email: string, password: string) => Promise<string | null>
+  /** Opens the forgot card with what was typed (IP37:2219). */
+  onForgot: (email: string) => void
 }) {
   const [step, setStep] = useState<"email" | "pass">("email")
-  const [email, setEmail] = useState("")
+  const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -119,57 +139,64 @@ export function PortalSignIn({
         }}
       />
 
-      <div
-        style={{
-          position: "absolute",
-          top: 26,
-          left: 32,
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
+      {chrome !== null && (
         <div
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: 11,
-            background: "rgba(255,255,255,.94)",
-            color: "#0E2A55",
+            position: "absolute",
+            top: 26,
+            left: 32,
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            fontSize: 15,
-            fontWeight: 700,
-            letterSpacing: ".02em",
-            boxShadow: "0 8px 24px rgba(8,12,18,.3)",
+            gap: 12,
           }}
         >
-          {schoolInitials}
-        </div>
-        <div>
-          <div
-            style={{
-              fontSize: 15,
-              fontWeight: 600,
-              color: "#fff",
-              textShadow: "0 1px 8px rgba(8,12,18,.5)",
-            }}
-          >
-            {school}
+          {/* IP37:55's white tile, with the institution's own initials. A
+              name with no significant word has none, and no empty tile. */}
+          {drawsLettermark(chrome) && (
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 11,
+                background: "rgba(255,255,255,.94)",
+                color: "#0E2A55",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 15,
+                fontWeight: 700,
+                letterSpacing: ".02em",
+                boxShadow: "0 8px 24px rgba(8,12,18,.3)",
+              }}
+            >
+              {chrome.lettermark}
+            </div>
+          )}
+          <div>
+            <div
+              style={{
+                fontSize: 15,
+                fontWeight: 600,
+                color: "#fff",
+                textShadow: "0 1px 8px rgba(8,12,18,.5)",
+              }}
+            >
+              {chrome.school}
+            </div>
+            {/* The address links actually use (Q13). */}
+            <div
+              className="portal-mono"
+              style={{
+                fontSize: 11,
+                color: "rgba(255,255,255,.85)",
+                textShadow: "0 1px 6px rgba(8,12,18,.5)",
+              }}
+            >
+              {chrome.host}
+            </div>
           </div>
-          <div
-            className="portal-mono"
-            style={{
-              fontSize: 11,
-              color: "rgba(255,255,255,.85)",
-              textShadow: "0 1px 6px rgba(8,12,18,.5)",
-            }}
-          >
-            {host}
-          </div>
         </div>
-      </div>
+      )}
 
       <div style={{ width: 400, position: "relative" }}>
         <div
@@ -213,7 +240,7 @@ export function PortalSignIn({
             onKeyDown={(e) => {
               if (e.key === "Enter") void submit()
             }}
-            placeholder={`you@${domain}`}
+            placeholder={emailPlaceholder}
             autoComplete="username"
             style={FIELD}
           />
@@ -354,9 +381,22 @@ export function PortalSignIn({
               lineHeight: 1.5,
             }}
           >
-            Accounts are created by your institution admin — there is no
-            self-signup. Forgot your password? A reset link goes to your work
-            email.
+            {FOOTER.before}
+            <button
+              type="button"
+              onClick={() => onForgot(email)}
+              style={{
+                color: "var(--accent)",
+                cursor: "pointer",
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                font: "inherit",
+              }}
+            >
+              {FOOTER.link}
+            </button>
+            {FOOTER.after}
           </div>
         </div>
 

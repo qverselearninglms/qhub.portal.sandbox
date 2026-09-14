@@ -20,4 +20,23 @@ export type TenantBranding = {
   tagline?: string | null
   websiteUrl?: string | null
   branding?: TenantBrandingConfig | null
+  /**
+   * The institution's staff email domain rule (D12), or null when unset.
+   * Optional: the server fetch is cached, so an older response may lack it.
+   */
+  staffEmailDomain?: string | null
+  /**
+   * What the student app's header calls the institution ("{shortName}
+   * Learning"), or null when unset.
+   */
+  shortName?: string | null
+  /**
+   * The institution's initials by the Q4 rule, computed by the API so the
+   * page and the emails agree. "" when the name has no significant word.
+   */
+  lettermark?: string
+  /**
+   * The host emailed links open on (Q13), or null with no primary domain.
+   */
+  linkHost?: string | null
 }

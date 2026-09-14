@@ -99,10 +99,22 @@ export type LearnCourse = {
 export type LearnNotice = { text: string; when: string }
 
 export type LearnIdentity = {
-  school: string
-  host: string
-  /** Two letters, as the canvas draws them — never a cropped photo. */
-  schoolInitials: string
+  /**
+   * The rail header (SA37:149-155), from the tenant record. Null when no
+   * institution is resolved: then the header is not drawn at all, rather than
+   * a school that is not this one.
+   */
+  school: {
+    /** "{shortName} Learning" (bundle 60 STUDENT HEADER). */
+    title: string
+    /** The address links actually use (Q13). */
+    host: string
+    /**
+     * The Q4 initials, as the canvas draws them — never a cropped photo. ""
+     * when the name has no significant word, and then no tile.
+     */
+    lettermark: string
+  } | null
   name: string
   initials: string
   matric: string
@@ -187,50 +199,57 @@ export function LearnShell({
           flexDirection: "column",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 11,
-            padding: "6px 10px",
-          }}
-        >
+        {identity.school !== null && (
           <div
             style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              background: "#0E2A55",
-              color: "#fff",
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
-              fontSize: 14,
-              fontWeight: 700,
+              gap: 11,
+              padding: "6px 10px",
             }}
           >
-            {identity.schoolInitials}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontSize: 14.5,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {identity.school}
+            {identity.school.lettermark !== "" && (
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 11,
+                  // The accent square (bundle 60 STUDENT HEADER), in the
+                  // emails' literal accent: the lettermark is never a
+                  // per-school brand colour (bundle 60 EMAILS).
+                  background: "#1D5FBF",
+                  color: "#fff",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 14,
+                  fontWeight: 700,
+                }}
+              >
+                {identity.school.lettermark}
+              </div>
+            )}
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {identity.school.title}
+              </div>
+              <div
+                className="learn-mono"
+                style={{ fontSize: 10.5, color: "var(--txt3)" }}
+              >
+                {identity.school.host}
+              </div>
             </div>
-            <div
-              className="learn-mono"
-              style={{ fontSize: 10.5, color: "var(--txt3)" }}
-            >
-              {identity.host}
-            </div>
           </div>
-        </div>
+        )}
 
         <RailLabel>STUDENT</RailLabel>
 

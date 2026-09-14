@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useReducer, useState } from "react"
 
 import { Overview, useNotice } from "@/modules/portal/components/Overview"
 import { Announcements } from "@/modules/portal/components/Announcements"
@@ -96,7 +96,13 @@ import { MediaLibrary } from "@/modules/portal/components/MediaLibrary"
 import { UploadMedia } from "@/modules/portal/components/UploadMedia"
 import { InviteLecturer } from "@/modules/portal/components/InviteLecturer"
 import { PortalShell } from "@/modules/portal/components/PortalShell"
+import { PortalForgotPassword } from "@/modules/portal/components/PortalForgotPassword"
 import { PortalSignIn } from "@/modules/portal/components/PortalSignIn"
+import {
+  portalSignInRefusal,
+  SIGNED_OUT,
+  signedOutCards,
+} from "@/modules/portal/data/auth"
 import { StudentRoll } from "@/modules/portal/components/StudentRoll"
 import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
@@ -114,6 +120,7 @@ import {
   type PortalView,
 } from "@/modules/portal/types"
 import { loginWithBackend, storeAuthTokens } from "@/lib/auth/backendAuth"
+import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
 
 /**
  * The institution portal, from the bundle 25 canvas.
@@ -157,6 +164,35 @@ export default function PortalPage() {
   // never from the address typed at sign-in.
   const [role, setRole] = useState<PortalRole | null>(null)
   const [me, setMe] = useState("")
+  // Signed out, which card is up — sign-in or forgot-password — and what each
+  // opens with.
+  const [cards, cardsDispatch] = useReducer(signedOutCards, SIGNED_OUT)
+  // The institution's own chrome for the signed-out cards, from the tenant
+  // record: identity block, link host and the D12 email placeholder.
+  const chrome = useTenantChrome()
+  const emailPlaceholder =
+    chrome?.staffEmailPlaceholder ?? staffEmailPlaceholder(null)
+
+  /**
+   * `/portal?view=forgot` opens the forgot card with an empty address — where
+   * a bad or expired reset link sends staff to ask for a fresh one.
+   *
+   * Read once, from the address bar rather than useSearchParams, then removed
+   * so a reload or a later sign-out lands on the sign-in card. There is no
+   * session on mount (this page keeps none across a load), so there is no
+   * signed-in case to ignore.
+   */
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") !== "forgot") {
+      return
+    }
+
+    window.history.replaceState(null, "", window.location.pathname)
+    // After mount, not in a lazy initialiser: the server render has no address
+    // bar, and a first client render that differed from it would not hydrate.
+    cardsDispatch({ type: "openForgot" })
+  }, [])
+
   const [view, setView] = useState<PortalView>("overview")
   const { notice, dismiss } = useNotice(NOTICE)
   const [inviting, setInviting] = useState(false)
@@ -750,13 +786,30 @@ export default function PortalPage() {
    */
   const supportTickets = admin ? serverTickets : tickets
 
+  if (role === null && cards.view === "fpw") {
+    return (
+      <PortalForgotPassword
+        initialEmail={cards.fpwEmail}
+        placeholder={emailPlaceholder}
+        onBack={() => {
+          // Clears the forgot address (IP37:2218); the sign-in card comes
+          // back with the address it had.
+          cardsDispatch({ type: "back" })
+        }}
+      />
+    )
+  }
+
   if (role === null) {
     return (
       <PortalSignIn
-        school="University of Lagos"
-        host="unilag.qhub.io"
-        domain="unilag.edu.ng"
-        schoolInitials="UL"
+        chrome={chrome}
+        emailPlaceholder={emailPlaceholder}
+        initialEmail={cards.signInEmail}
+        onForgot={(email) => {
+          // The typed address carries over to the forgot card (IP37:2219).
+          cardsDispatch({ type: "forgot", email })
+        }}
         onSignIn={async (email, password) => {
           try {
             const user = await loginWithBackend({
@@ -788,10 +841,11 @@ export default function PortalPage() {
             setMe(user.name.trim() !== "" ? user.name : email)
             setRole(portalRole)
             return null
-          } catch {
+          } catch (e) {
             // Deliberately the same message for a wrong password and an
-            // address with no account behind it.
-            return "Those details do not match. Check and try again."
+            // address with no account behind it. A deactivated account is
+            // named, which the API only reveals after the password is right.
+            return portalSignInRefusal(e)
           }
         }}
       />
@@ -826,6 +880,9 @@ export default function PortalPage() {
         setRole(null)
         setMe("")
         setView("overview")
+        // Lands on an empty sign-in card, as /learn does: not the address
+        // typed before a forgot trip.
+        cardsDispatch({ type: "signOut" })
       }}
     >
       {view === "overview" && (

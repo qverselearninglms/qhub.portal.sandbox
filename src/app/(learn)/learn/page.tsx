@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
+import { useTenantChrome } from "@/lib/tenant/chrome"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
@@ -71,6 +72,7 @@ import {
 } from "@/modules/learn/components/MediaLibrary"
 import { MediaViewer } from "@/modules/learn/components/MediaViewer"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
+import { StudentForgotPassword } from "@/modules/learn/components/StudentForgotPassword"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
 import { UserRole } from "@/config/nav.config"
 import {
@@ -288,12 +290,44 @@ export default function LearnPage() {
   // Null until a session exists. Nothing about a student — not their name,
   // not their marks — renders before they have signed in.
   const student = session === "checking" ? null : session
+  // Signed out, which card is up: sign-in (null) or forgot-password. In-page
+  // state, as the canvas's lgView is — not a route.
+  const [lgView, setLgView] = useState<null | "fpw">(null)
+  // The matric number the sign-in card had when the forgot card opened, so it
+  // comes back with it.
+  const [signInMatric, setSignInMatric] = useState("")
+
+  /**
+   * `/learn?view=forgot` opens the forgot card with an empty address — where a
+   * bad or expired reset link sends a student to ask for a fresh one.
+   *
+   * Read once, from the address bar rather than useSearchParams, then removed
+   * so a reload or a later sign-out lands on the sign-in card. A student whose
+   * session is restored never sees it: the card only renders signed out, and
+   * signing out puts the sign-in card back.
+   */
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") !== "forgot") {
+      return
+    }
+
+    window.history.replaceState(null, "", window.location.pathname)
+    // After mount, not in a lazy initialiser: the server render has no address
+    // bar, and a first client render that differed from it would not hydrate.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot read of the URL on mount
+    setLgView("fpw")
+  }, [])
+
   const [courseCode, setCourseCode] = useState<string | null>(null)
 
   // The three shelves a student reads. Every query waits on a session: nothing
   // about a student renders before they have signed in, and an unauthenticated
   // request would 401 rather than merely return nothing.
   const institutionName = useInstitutionName("Your institution")
+  // The institution's own chrome for the sign-in card and the rail header,
+  // from the tenant record. Called with the other hooks, above the early
+  // returns below.
+  const chrome = useTenantChrome()
   const signedIn = student !== null
   const studentId = student?.profile?.id ?? null
 
@@ -948,12 +982,27 @@ export default function LearnPage() {
   // anything else would be inventing a screen nobody drew.
   if (session === "checking") return null
 
+  if (student === null && lgView === "fpw") {
+    return (
+      <StudentForgotPassword
+        onBack={() => {
+          // The forgot card's address goes with it (SA37:1428); the sign-in
+          // card comes back with the matric number it had.
+          setLgView(null)
+        }}
+      />
+    )
+  }
+
   if (student === null) {
     return (
       <StudentSignIn
-        school="University of Lagos"
-        host="lms.learn.unilag.edu.ng"
-        schoolInitials="UL"
+        chrome={chrome}
+        initialMatric={signInMatric}
+        onForgot={(matric) => {
+          setSignInMatric(matric)
+          setLgView("fpw")
+        }}
         onSignIn={async (matric, password) => {
           try {
             const user = await loginWithBackend({
@@ -1028,9 +1077,16 @@ export default function LearnPage() {
           : CRUMB[view]
       }
       identity={{
-        school: "UNILAG Learning",
-        host: "lms.learn.unilag.edu.ng",
-        schoolInitials: "UL",
+        // SA37:150-153: "{shortName} Learning", the link host and the
+        // accent-square lettermark (bundle 60 STUDENT HEADER).
+        school:
+          chrome === null
+            ? null
+            : {
+                title: chrome.learningTitle,
+                host: chrome.host,
+                lettermark: chrome.lettermark,
+              },
         name: student.name,
         initials,
         matric: student.matric,
@@ -1084,6 +1140,10 @@ export default function LearnPage() {
         void logoutFromBackend()
         setSession(null)
         setView("home")
+        // A ?view=forgot read on a load whose session was then restored must
+        // not surface now: sign-out lands on an empty sign-in card.
+        setLgView(null)
+        setSignInMatric("")
       }}
     >
       {overlay === null && view === "home" && (

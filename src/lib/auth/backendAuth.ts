@@ -384,14 +384,47 @@ export const requestPasswordReset = async (email: string): Promise<void> => {
   await apiClient.post("/auth/forgot-password", { email })
 }
 
+export type SetPasswordTokenState = "VALID" | "EXPIRED" | "USED" | "INVALID"
+
+/** Whose sign-in a set-password link leads back to; null when unknown. */
+export type SetPasswordAudience = "STAFF" | "STUDENT" | null
+
+export type SetPasswordCheck = {
+  state: SetPasswordTokenState
+  audience: SetPasswordAudience
+  purpose: "RESET" | null
+}
+
+// Real API: POST /auth/set-password/check. Public. Always 200 with a state,
+// for any body; it never consumes the token and never says whose it is. The
+// token travels in the body, which keeps it out of this request's URL only:
+// the page's own address still carries it.
+export const checkSetPasswordToken = async (
+  token: string
+): Promise<SetPasswordCheck> => {
+  return apiClient.post<SetPasswordCheck>("/auth/set-password/check", {
+    token,
+  })
+}
+
 // Real API: POST /auth/reset-password — Bruno: auth/Reset Password.bru.
 // Public. Revokes all of the user's refresh tokens server-side on success —
-// they must sign in again afterward.
+// they must sign in again afterward. The 200 names the audience of the account
+// whose password was set, so "Go to sign in" routes right even when the
+// page-load check never answered.
 export const resetPasswordWithToken = async (
   token: string,
   newPassword: string
-): Promise<void> => {
-  await apiClient.post("/auth/reset-password", { token, newPassword })
+): Promise<{ audience: SetPasswordAudience }> => {
+  const body = await apiClient.post<{ audience?: unknown } | null | undefined>(
+    "/auth/reset-password",
+    { token, newPassword }
+  )
+  const audience = body?.audience
+
+  return {
+    audience: audience === "STAFF" || audience === "STUDENT" ? audience : null,
+  }
 }
 
 export type AdminCreateUserPayload = {

@@ -33,10 +33,13 @@ export default function proxy(request: NextRequest) {
     if (!isPlatformPath) {
       const url = request.nextUrl.clone()
       url.pathname = PLATFORM_PREFIX
+      // Without the query: a tenant set-password link opened here would
+      // otherwise carry its reset token into the console's address bar.
+      url.search = ""
       return NextResponse.redirect(url)
     }
 
-    return NextResponse.next()
+    return withTokenPagePolicy(pathname, NextResponse.next())
   }
 
   // Tenant host: the console does not exist here. Rewriting to /404 rather
@@ -48,7 +51,29 @@ export default function proxy(request: NextRequest) {
     return NextResponse.rewrite(url)
   }
 
-  return NextResponse.next()
+  return withTokenPagePolicy(pathname, NextResponse.next())
+}
+
+/** The pages a password link lands on, with its token in the address. */
+const TOKEN_PAGES = new Set([
+  "/set-password",
+  `${PLATFORM_PREFIX}/set-password`,
+])
+
+/**
+ * A set-password page keeps its token in the address bar, so every request it
+ * makes afterwards — its chunks, the check, the submit — would send the full
+ * address, token included, as its Referer. No Referer at all from these pages.
+ */
+function withTokenPagePolicy(
+  pathname: string,
+  response: NextResponse
+): NextResponse {
+  if (TOKEN_PAGES.has(pathname)) {
+    response.headers.set("Referrer-Policy", "no-referrer")
+  }
+
+  return response
 }
 
 /** Forwarded host wins — behind a proxy, `host` is the internal one. */
