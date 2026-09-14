@@ -402,29 +402,12 @@ export function LiveRoom({
             borderTop: `1px solid ${HAIRLINE}`,
           }}
         >
-          <span
-            style={{
-              border: "1px solid rgba(255,255,255,.18)",
-              fontSize: 11.5,
-              padding: "8px 14px",
-              borderRadius: 9,
-              color: "rgba(232,236,242,.65)",
-            }}
-          >
-            Mic · muted
-          </span>
-          <span
-            style={{
-              border: "1px solid rgba(255,255,255,.18)",
-              fontSize: 11.5,
-              padding: "8px 14px",
-              borderRadius: 9,
-              color: "rgba(232,236,242,.65)",
-            }}
-          >
-            Raise hand
-          </span>
-          {/* The one token-driven colour in the room: the canvas draws Leave
+          {/* Leave only (Q16). The canvas still draws the mic and raise-hand
+              controls as the target; the pilot withholds both until the
+              hand/grant backend exists (D20), because a control that does
+              nothing is a dead one.
+
+              The one token-driven colour in the room: the canvas draws Leave
               with var(--neg), so it follows the app's theme on a fixed dark
               ground. */}
           <button

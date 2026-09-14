@@ -330,9 +330,12 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
 
             {/*
           The draft's dashed picker rather than a bare file input: it names
-          the formats and the ceiling before somebody spends ten minutes
-          uploading an 8 GB file the platform will refuse, and it says
-          transcoding follows so the wait afterwards is expected.
+          the formats and the real ceiling before somebody waits on an
+          upload the server will refuse — 32 MB today (nginx and PHP), until
+          chunked upload ships (D16a) — and it says transcoding follows so
+          the wait afterwards is expected. The accept list is the API's own
+          extension list (MediaLibraryService), so the picker never offers
+          a file the upload would refuse.
         */}
             <label
               htmlFor="media-file"
@@ -364,7 +367,8 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
                       marginTop: 4,
                     }}
                   >
-                    MP4, MOV or MKV · up to 8 GB · transcoded after upload
+                    MP4, MOV or WEBM · up to 32 MB today (2 GB arrives with
+                    chunked upload) · transcoded after upload
                   </div>
                 </>
               ) : (
@@ -390,7 +394,7 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
             <input
               id="media-file"
               type="file"
-              accept=".mp4,.mov,.webm,.m4v,.mkv,.mp3,.m4a,.wav,.aac,.pdf"
+              accept=".mp4,.mov,.webm,.m4v,.mp3,.m4a,.wav,.aac,.pdf"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               style={{ display: "none" }}
             />

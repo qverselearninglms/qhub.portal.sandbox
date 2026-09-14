@@ -275,7 +275,7 @@ export default function PlatformSigninPage() {
                   }}
                 >
                   If that address belongs to a QHub account, a reset link is on
-                  its way. It expires in 30 minutes and works once. Nothing is
+                  its way. It expires in 60 minutes and works once. Nothing is
                   revealed about whether the account exists.
                 </div>
                 <button

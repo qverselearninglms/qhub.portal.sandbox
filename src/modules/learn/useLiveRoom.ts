@@ -144,8 +144,9 @@ export function useLiveRoom() {
        *
        * `speakerOnly` is a privacy control rather than a preference: a plain
        * startAudio() connects the mic and prompts for permission, and a
-       * student in this room is audience — the control bar draws "Mic · muted"
-       * as a fact, not a toggle.
+       * student in this room is audience. The pilot bar offers no mic at
+       * all — mic and raise hand stay withheld until the hand/grant backend
+       * exists (D20, Q16) — so nothing here may ask for one.
        */
       try {
         await media.startAudio({ speakerOnly: true })
