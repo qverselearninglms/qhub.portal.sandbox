@@ -1,3 +1,8 @@
+import {
+  getStoredRefreshToken,
+  storeAccessToken,
+  storeRefreshToken,
+} from "@/lib/auth/backendAuth"
 import apiClient from "@/lib/clients/apiClient"
 import type { NotificationKind } from "@/modules/platform-notifications/types"
 import type {
@@ -16,23 +21,56 @@ export const platformSettingsKeys = {
   notifications: () => [...platformSettingsKeys.all, "notifications"] as const,
 }
 
+export type ChangePasswordResult = {
+  message: string
+  /** The pair this browser's session continues on; null when none was kept. */
+  tokens: { accessToken: string; refreshToken: string } | null
+}
+
 export const platformSettingsService = {
+  /**
+   * Change the password and stay signed in on this browser.
+   *
+   * The change ends every session's tokens at once, this browser's included,
+   * and hands a fresh pair to the one session named as the one to keep. So
+   * this browser's refresh token goes with the request, and the pair that comes
+   * back is stored before anything else is sent: the tokens this request was
+   * made with are already refused.
+   */
   changePassword: async (payload: {
     currentPassword: string
     password: string
     passwordConfirmation: string
-  }): Promise<string> =>
-    (
-      await apiClient.post<{ message: string }>(
-        "/platform/settings/password",
-        {
-          currentPassword: payload.currentPassword,
-          password: payload.password,
-          password_confirmation: payload.passwordConfirmation,
-        },
-        AUTH
-      )
-    ).message,
+  }): Promise<ChangePasswordResult> => {
+    const response = await apiClient.post<{
+      data: {
+        otherSessionsEnded: number
+        accessToken?: string
+        refreshToken?: string
+      }
+      message: string
+    }>(
+      "/platform/settings/password",
+      {
+        currentPassword: payload.currentPassword,
+        password: payload.password,
+        password_confirmation: payload.passwordConfirmation,
+        keepRefreshToken: getStoredRefreshToken(),
+      },
+      AUTH
+    )
+
+    const { accessToken, refreshToken } = response.data
+    const tokens =
+      accessToken && refreshToken ? { accessToken, refreshToken } : null
+
+    if (tokens) {
+      storeAccessToken(tokens.accessToken)
+      storeRefreshToken(tokens.refreshToken)
+    }
+
+    return { message: response.message, tokens }
+  },
 
   mfaStatus: async (): Promise<MfaStatus> =>
     (await apiClient.get<{ data: MfaStatus }>("/platform/settings/mfa", AUTH))

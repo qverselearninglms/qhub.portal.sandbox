@@ -1,6 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useSession } from "next-auth/react"
 import { toast } from "sonner"
 
 import {
@@ -40,9 +41,23 @@ export function useNotificationPreferences() {
 }
 
 export function useChangePassword() {
+  const { update } = useSession()
+
   return useMutation({
     mutationFn: platformSettingsService.changePassword,
-    onSuccess: (message) => toast.success(message),
+    onSuccess: async ({ message, tokens }) => {
+      toast.success(message)
+
+      // The NextAuth session still carries the pair the change ended, and
+      // AuthSessionBridge writes the session's tokens back into storage
+      // whenever the session changes. Handed the new pair, it writes that.
+      if (tokens) {
+        await update({
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        })
+      }
+    },
     onError: (e) =>
       toast.error(errorMessage(e, "That password could not be changed.")),
   })
