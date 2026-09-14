@@ -1,3 +1,4 @@
+import { dayWat } from "@/modules/portal/data/calendar"
 import type { Announcement } from "@/modules/portal/seed"
 import type {
   WireAnnouncement,
@@ -18,41 +19,18 @@ import type {
  */
 
 /**
- * The canvas's own month names, rather than a locale's.
- *
- * The same rule data/overview.ts states: en-GB abbreviates September as
- * "Sept" and the canvas writes "Sep" throughout, so the names are listed here
- * and are the same everywhere the product runs.
- */
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
-/**
- * "Aug 28" — how the canvas dates an announcement.
+ * "28 Aug" — how an announcement is dated: day first, in WAT, never en-GB's
+ * "Sept" (README bundle 60).
  *
  * No relative wording, unlike a ticket thread's "Yesterday 14:20": the canvas
- * writes every announcement in the list as a bare month and day. A row with no
+ * writes every announcement in the list as a bare day and month. A row with no
  * timestamp — an unpublished draft, which `/announcements/all` returns — is
  * left blank rather than dated by something else.
  */
 export function announcementWhen(iso: string | null): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
-
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return dayWat(iso)
 }
 
 /**

@@ -16,14 +16,15 @@ import type {
 } from "@/services/messagesApi"
 
 /**
- * Every time here is built from a LOCAL date and turned into an ISO string,
- * so it round-trips to the same wall clock on any machine. Hard-coding the
- * ISO instead would make these pass in one timezone and fail in the next.
+ * Every time here is a WAT wall clock turned into its instant (Lagos is UTC+1
+ * all year), because the days and clocks are read back in WAT whatever zone
+ * the machine is in (README bundle 60).
  */
 const at = (y: number, m: number, d: number, hh: number, mm: number): string =>
-  new Date(y, m - 1, d, hh, mm).toISOString()
+  new Date(Date.UTC(y, m - 1, d, hh - 1, mm)).toISOString()
 
-const NOW = new Date(2026, 8, 7, 15, 0)
+// 7 September 2026, 15:00 WAT.
+const NOW = new Date(at(2026, 9, 7, 15, 0))
 
 const msg = (over: Partial<WireMessage> = {}): WireMessage => ({
   id: 1,
@@ -68,19 +69,36 @@ describe("sentAt", () => {
   })
 
   it("dates anything older, because a clock alone would be ambiguous", () => {
-    expect(sentAt(at(2026, 8, 12, 9, 15), NOW)).toBe("12 Aug 09:15")
+    expect(sentAt(at(2026, 8, 12, 9, 15), NOW)).toBe("12 Aug · 09:15")
   })
 
   it("crosses the end of a month", () => {
-    expect(sentAt(at(2026, 8, 31, 8, 0), new Date(2026, 8, 1, 10, 0))).toBe(
+    expect(sentAt(at(2026, 8, 31, 8, 0), new Date(at(2026, 9, 1, 10, 0)))).toBe(
       "Yesterday 08:00"
     )
   })
 
   it("crosses the end of a year", () => {
-    expect(sentAt(at(2025, 12, 31, 23, 45), new Date(2026, 0, 1, 9, 0))).toBe(
-      "Yesterday 23:45"
+    expect(
+      sentAt(at(2025, 12, 31, 23, 45), new Date(at(2026, 1, 1, 9, 0)))
+    ).toBe("Yesterday 23:45")
+  })
+
+  it("names today and yesterday by Lagos's day, not the browser's", () => {
+    // 00:30 WAT on the 8th is still the 7th in UTC and in Los Angeles, where
+    // a message from 23:45 WAT on the 7th reads as today. In Lagos it is
+    // yesterday.
+    const edge = new Date(at(2026, 9, 8, 0, 30))
+
+    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday 23:45")
+    expect(sentAt(at(2026, 9, 8, 0, 10), edge)).toBe("00:10")
+    // At 23:30 WAT on the 7th it is already the 8th in Tokyo, where 09:00
+    // WAT on the 7th would read as yesterday.
+    expect(sentAt(at(2026, 9, 7, 9, 0), new Date(at(2026, 9, 7, 23, 30)))).toBe(
+      "09:00"
     )
+    // 23:30 WAT on the 6th is already the 7th in Tokyo.
+    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday 23:30")
   })
 
   it("degrades to empty on a time it cannot read", () => {

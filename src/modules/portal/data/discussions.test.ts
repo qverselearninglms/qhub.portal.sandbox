@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest"
-
 import {
   closesAtFrom,
   closingDateNote,
@@ -7,10 +6,13 @@ import {
   dueLabel,
   gradingNote,
   openedReceipt,
+  pickGrading,
   postMeta,
+  toNewDiscussion,
   toStaffDiscussion,
   toStaffPost,
 } from "@/modules/portal/data/discussions"
+import type { WireAuthorableCourse } from "@/services/assessmentAuthoringApi"
 import type {
   WireDiscussion,
   WireDiscussionPost,
@@ -111,8 +113,21 @@ describe("a poster on the staff row", () => {
 })
 
 describe("the deadline label", () => {
-  it("shortens a date to the picker's own form", () => {
-    expect(dueLabel("2026-09-12T12:00:00.000000Z")).toBe("Sep 12")
+  it("shortens a date to the ruled day-first form", () => {
+    expect(dueLabel("2026-09-12T12:00:00.000000Z")).toBe("12 Sep")
+    expect(toStaffDiscussion(thread()).due).toBe("12 Sep")
+  })
+
+  it("names the day the lecturer picked, read in WAT, in every zone", () => {
+    // 23:59 WAT is 22:59Z — already the 21st in Tokyo. Run under
+    // TZ=Asia/Tokyo and TZ=America/Los_Angeles: a browser-zone reading says
+    // "21 Sep" in the first.
+    expect(dueLabel(closesAtFrom("2026-09-20"))).toBe("20 Sep")
+    expect(dueLabel("2026-09-19T23:30:00.000000Z")).toBe("20 Sep")
+  })
+
+  it("says no deadline for a stamp it cannot read", () => {
+    expect(dueLabel("nonsense")).toBe("No deadline")
   })
 
   it("says so where none was set", () => {
@@ -120,37 +135,114 @@ describe("the deadline label", () => {
   })
 })
 
-describe("reading the picker's label back into a date", () => {
-  const NOW = new Date(2026, 8, 7)
+describe("the picked day as the instant the thread closes", () => {
+  it("is 23:59 WAT, the same instant in every zone", () => {
+    // Built from UTC parts, so the browser's zone never moves it. Run under
+    // TZ=America/Los_Angeles and TZ=Asia/Tokyo as well as the
+    // machine's own: a local-time 23:59 lands on a different instant in each.
+    expect(closesAtFrom("2026-09-20")).toBe("2026-09-20T22:59:00.000Z")
+  })
 
-  it("reads it as this year, at the end of the chosen day", () => {
-    const iso = closesAtFrom("Sep 12", NOW)!
-    const at = new Date(iso)
-
-    expect(at.getFullYear()).toBe(2026)
-    expect(at.getMonth()).toBe(8)
-    expect(at.getDate()).toBe(12)
-    expect(at.getHours()).toBe(23)
-    expect(at.getMinutes()).toBe(59)
+  it("carries its own year across December", () => {
+    expect(closesAtFrom("2027-01-04")).toBe("2027-01-04T22:59:00.000Z")
   })
 
   it("refuses a day that month does not have", () => {
     // A date that rolls over lands the deadline in the wrong month, which is
     // worse than no deadline at all.
-    expect(closesAtFrom("Feb 31", NOW)).toBeNull()
-    expect(closesAtFrom("Sep 31", NOW)).toBeNull()
+    expect(closesAtFrom("2026-02-30")).toBeNull()
+    expect(closesAtFrom("2026-09-31")).toBeNull()
   })
 
-  it("refuses anything that is not the picker's shape", () => {
-    expect(closesAtFrom("", NOW)).toBeNull()
-    expect(closesAtFrom("tomorrow", NOW)).toBeNull()
-    expect(closesAtFrom("Sept 12", NOW)).toBeNull()
-    expect(closesAtFrom("Xyz 12", NOW)).toBeNull()
+  it("refuses anything that is not an ISO day", () => {
+    expect(closesAtFrom("")).toBeNull()
+    expect(closesAtFrom("Sep 12")).toBeNull()
+  })
+})
+
+describe("the discussion the composer opens", () => {
+  const courses: WireAuthorableCourse[] = [
+    { offeringId: 11, code: "CSC101", title: "Intro", semesterName: null },
+    { offeringId: 22, code: "CSC201", title: "Data", semesterName: null },
+  ]
+
+  const picked = {
+    title: "Compare quicksort vs mergesort",
+    course: "CSC201",
+    prompt: "When would you pick quicksort?",
+    isGraded: true,
+    points: 10,
+    due: "2026-09-20",
+  }
+
+  it("goes to the picked course's offering, not the first one taught", () => {
+    expect(toNewDiscussion(picked, courses)?.offeringId).toBe(22)
+    expect(
+      toNewDiscussion({ ...picked, course: "CSC101" }, courses)?.offeringId
+    ).toBe(11)
   })
 
-  it("takes a valid end-of-month day", () => {
-    expect(closesAtFrom("Sep 30", NOW)).not.toBeNull()
-    expect(closesAtFrom("Feb 28", NOW)).not.toBeNull()
+  it("closes at 23:59 WAT on the picked day", () => {
+    expect(toNewDiscussion(picked, courses)).toEqual({
+      offeringId: 22,
+      title: "Compare quicksort vs mergesort",
+      prompt: "When would you pick quicksort?",
+      isGraded: true,
+      points: 10,
+      closesAt: "2026-09-20T22:59:00.000Z",
+    })
+  })
+
+  it("sends no deadline on an ungraded discussion left open-ended", () => {
+    expect(
+      toNewDiscussion(
+        { ...picked, isGraded: false, points: null, due: null },
+        courses
+      )?.closesAt
+    ).toBeNull()
+  })
+
+  it("refuses a course this lecturer does not teach", () => {
+    expect(toNewDiscussion({ ...picked, course: "MTH101" }, courses)).toBeNull()
+    expect(toNewDiscussion(picked, [])).toBeNull()
+  })
+
+  it("refuses a picked day it cannot read", () => {
+    expect(
+      toNewDiscussion({ ...picked, due: "2026-02-30" }, courses)
+    ).toBeNull()
+  })
+})
+
+describe("the grading chips", () => {
+  it("clear the closing date when Ungraded is chosen", () => {
+    // Q30: a date left over from a moment of Graded would close an
+    // open-ended thread nobody asked to close.
+    expect(pickGrading("Ungraded", "2026-09-20")).toEqual({
+      graded: "Ungraded",
+      due: null,
+    })
+  })
+
+  it("keep the picked day when Graded is chosen", () => {
+    expect(pickGrading("Graded", "2026-09-20")).toEqual({
+      graded: "Graded",
+      due: "2026-09-20",
+    })
+  })
+
+  it("leave an ungraded discussion ready to open without a date", () => {
+    const { graded, due } = pickGrading("Ungraded", "2026-09-20")
+
+    expect(
+      composerReady({
+        title: "Compare quicksort vs mergesort",
+        prompt: "When would you pick quicksort?",
+        course: "CSC101",
+        graded: graded === "Graded",
+        due,
+      })
+    ).toBe(true)
   })
 })
 
@@ -168,7 +260,9 @@ describe("the composer's open button", () => {
 
   it("holds a graded discussion until it has a closing date", () => {
     expect(composerReady({ ...filled, graded: true, due: null })).toBe(false)
-    expect(composerReady({ ...filled, graded: true, due: "Sep 12" })).toBe(true)
+    expect(composerReady({ ...filled, graded: true, due: "2026-09-20" })).toBe(
+      true
+    )
   })
 
   it("holds a title of two characters or fewer", () => {
@@ -184,6 +278,7 @@ describe("the composer's open button", () => {
   })
 
   it("holds a prompt of five characters or fewer", () => {
+    // Q25: the prompt stays required.
     expect(
       composerReady({ ...filled, prompt: "Heaps", graded: false, due: null })
     ).toBe(false)
@@ -194,35 +289,61 @@ describe("the composer's open button", () => {
 })
 
 describe("the closing date note", () => {
+  // Sunday 13 September 2026, 15:30 WAT — so "today" is not a midnight.
+  const NOW = new Date("2026-09-13T14:30:00Z")
+
+  const TAIL =
+    " — the thread closes to new posts then; scoring and release are yours, from the thread."
+
   it("asks for a date before one is picked", () => {
-    expect(closingDateNote(null, 0)).toBe(
+    expect(closingDateNote(null, NOW)).toBe(
       "Pick a closing date — graded discussions need one to close against."
     )
   })
 
+  it("says today, not 0 days, for a deadline today", () => {
+    expect(closingDateNote("2026-09-13", NOW)).toBe(
+      "Closes 13 Sep at 23:59 WAT · today" + TAIL
+    )
+  })
+
   it("counts a single day in the singular", () => {
-    expect(closingDateNote("Sep 1", 1)).toBe(
-      "Closes Sep 1 · 1 day from today — the thread closes to new posts then; scoring and release are yours, from the thread."
+    expect(closingDateNote("2026-09-14", NOW)).toBe(
+      "Closes 14 Sep at 23:59 WAT · 1 day from today" + TAIL
     )
   })
 
   it("counts several days in the plural", () => {
-    expect(closingDateNote("Sep 12", 12)).toBe(
-      "Closes Sep 12 · 12 days from today — the thread closes to new posts then; scoring and release are yours, from the thread."
+    expect(closingDateNote("2026-09-20", NOW)).toBe(
+      "Closes 20 Sep at 23:59 WAT · 7 days from today" + TAIL
     )
+  })
+
+  it("counts across the turn of the year", () => {
+    // 30 December to 2 January: three days, into the next year.
+    expect(
+      closingDateNote("2027-01-02", new Date("2026-12-30T08:00:00Z"))
+    ).toBe("Closes 2 Jan at 23:59 WAT · 3 days from today" + TAIL)
+  })
+
+  it("counts from Lagos's today, not the browser's, at WAT midnight", () => {
+    // 23:30Z on the 13th is 00:30 on the 14th in Lagos: the 14th is today.
+    expect(
+      closingDateNote("2026-09-14", new Date("2026-09-13T23:30:00Z"))
+    ).toBe("Closes 14 Sep at 23:59 WAT · today" + TAIL)
   })
 })
 
 describe("the grading note", () => {
-  it("names the points and the date on a graded discussion", () => {
-    expect(gradingNote(true, 10, "Sep 12")).toBe(
-      "Graded · 10 pts · a graded discussion needs its closing date — set: Sep 12"
+  it("names the points and the closing day on a graded discussion", () => {
+    expect(gradingNote(true, 10, "2026-09-20")).toBe(
+      "Graded · 10 pts · closes 20 Sep at 23:59 WAT"
     )
   })
 
   it("says why a graded discussion without a date is held", () => {
     expect(gradingNote(true, 10, null)).toBe(
-      "Graded discussions must have a closing date — pick one above (D11)"
+      "Graded discussions must have a closing date — pick one above"
     )
   })
 
@@ -234,9 +355,9 @@ describe("the grading note", () => {
 })
 
 describe("the receipt once a discussion is opened", () => {
-  it("names the points and the closing date on a graded one", () => {
-    expect(openedReceipt("Heaps", "CSC101", true, 20, "Sep 12")).toBe(
-      "Discussion opened — “Heaps” · CSC101 · graded, 20 pts · closes Sep 12"
+  it("names the points and the closing day on a graded one", () => {
+    expect(openedReceipt("Heaps", "CSC101", true, 20, "2026-09-20")).toBe(
+      "Discussion opened — “Heaps” · CSC101 · graded, 20 pts · closes 20 Sep"
     )
   })
 

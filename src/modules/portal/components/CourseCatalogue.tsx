@@ -307,7 +307,7 @@ export function CourseCatalogue({
                     { k: "Open discussions", v: "1" },
                     {
                       k: "Next assessment",
-                      v: c.code === "CSC 201" ? "Quiz · Sep 3" : "Exam · draft",
+                      v: c.code === "CSC 201" ? "Quiz · 3 Sep" : "Exam · draft",
                     },
                   ].map((k) => (
                     <div

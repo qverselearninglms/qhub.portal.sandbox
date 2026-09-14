@@ -1,4 +1,12 @@
+import { offeringFor } from "@/modules/portal/data/authoring"
+import {
+  dayWat,
+  daysFromToday,
+  endOfDayWat,
+  fmtDay,
+} from "@/modules/portal/data/calendar"
 import type { Discussion, DiscussionPost } from "@/modules/portal/seed"
+import type { WireAuthorableCourse } from "@/services/assessmentAuthoringApi"
 import type {
   WireDiscussion,
   WireDiscussionPost,
@@ -11,21 +19,6 @@ import type {
  * nobody had opened. Both are counts of rows now — posts written, and posters
  * over the enrolled cohort.
  */
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 export function toStaffPost(p: WireDiscussionPost): DiscussionPost {
   return {
@@ -68,49 +61,96 @@ export function toStaffDiscussion(d: WireDiscussion): Discussion {
   }
 }
 
-/** "Sep 12", or "No deadline" where none was set. */
+/**
+ * "20 Sep", or "No deadline" where none was set.
+ *
+ * Day first, and read in WAT (README bundle 60): the composer stores 23:59
+ * WAT, which is already the next morning in Tokyo, so a browser-zone reading
+ * put the deadline a day late east of Lagos.
+ */
 export function dueLabel(closesAt: string | null): string {
   if (closesAt === null) return "No deadline"
 
-  const at = new Date(closesAt)
+  const day = dayWat(closesAt)
 
-  if (Number.isNaN(at.getTime())) return "No deadline"
-
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return day === "" ? "No deadline" : day
 }
 
 /**
- * The picker's label back into a date the server can store.
+ * The picked day back into the instant the server stores: 23:59 WAT.
  *
- * The builder offers a hardcoded 28-day September and hands up "Sep 12",
- * which carries no year and no time. This reads it as the CURRENT year at
- * 23:59 local — the only reading available, and what a lecturer picking a
- * September day in September means.
+ * The date control (IP36:1591-1606) hands up an ISO day, "2027-01-04", which
+ * carries its own year — a January deadline picked in December lands in
+ * January of the next year. The time is the one the due note promises
+ * (IP36:2429), in WAT, the zone the note names, so it is the same instant
+ * whatever zone the lecturer's browser is in.
  *
- * It is a guess about the year, and it is here rather than spread through the
- * page so there is one place to correct when Design draws the real date
- * control their own Q127 already asks for.
+ * Null when the day cannot be read or does not exist. The caller refuses
+ * rather than sending a deadline nobody picked.
  */
-export function closesAtFrom(
-  dueLabel: string,
-  now: Date = new Date()
-): string | null {
-  const match = /^([A-Z][a-z]{2})\s+(\d{1,2})$/.exec(dueLabel.trim())
+export function closesAtFrom(dueIso: string): string | null {
+  return endOfDayWat(dueIso)
+}
 
-  if (match === null) return null
+/**
+ * What the composer picked, as the discussion to create and where it goes.
+ *
+ * The offering is the picked course's own. It used to be the first course
+ * this lecturer teaches whichever chip was pressed, so a thread meant for one
+ * cohort was opened in front of another.
+ *
+ * Null when the picked course is not one this lecturer teaches, or a picked
+ * day cannot be read. The caller refuses rather than opening a thread on a
+ * course, or with a deadline, nobody chose.
+ */
+export function toNewDiscussion(
+  input: {
+    title: string
+    course: string
+    prompt: string
+    isGraded: boolean
+    points: number | null
+    /** The picked day, "YYYY-MM-DD", or null where none was picked. */
+    due: string | null
+  },
+  courses: WireAuthorableCourse[]
+): {
+  offeringId: number
+  title: string
+  prompt: string
+  isGraded: boolean
+  points: number | null
+  closesAt: string | null
+} | null {
+  const offeringId = offeringFor(input.course, courses)
+  const closesAt = input.due === null ? null : closesAtFrom(input.due)
 
-  const month = MONTHS.indexOf(match[1]!)
-  const day = Number(match[2])
+  if (offeringId === null) return null
+  if (input.due !== null && closesAt === null) return null
 
-  if (month === -1 || day < 1 || day > 31) return null
+  return {
+    offeringId,
+    title: input.title,
+    prompt: input.prompt,
+    isGraded: input.isGraded,
+    points: input.points,
+    closesAt,
+  }
+}
 
-  const at = new Date(now.getFullYear(), month, day, 23, 59, 0)
-
-  // A day that does not exist in that month — "Feb 31" — rolls over, and a
-  // deadline in the wrong month is worse than no deadline.
-  if (at.getMonth() !== month) return null
-
-  return at.toISOString()
+/**
+ * The grading chips' press (IP36:2420).
+ *
+ * Choosing Ungraded clears the closing date (README36 Q30): an ungraded
+ * thread may stay open-ended, and a date left over from a moment of Graded
+ * would close it without anyone having chosen that. Choosing Graded keeps
+ * whatever day is already picked.
+ */
+export function pickGrading(
+  g: string,
+  due: string | null
+): { graded: string; due: string | null } {
+  return g === "Ungraded" ? { graded: g, due: null } : { graded: g, due }
 }
 
 /**
@@ -118,9 +158,9 @@ export function closesAtFrom(
  *
  * A graded discussion needs a closing date to grade against, and an ungraded
  * one may stay open-ended (D11). The canvas's own gate checks only title,
- * course and that date. The prompt check stays: the API refuses an empty
- * prompt, and the six-character minimum is the composer's existing gate, not
- * the API's.
+ * course and that date. The prompt check stays (README36 Q25): the API refuses
+ * an empty prompt, and the six-character minimum is the composer's existing
+ * gate, not the API's.
  */
 export function composerReady(c: {
   title: string
@@ -137,16 +177,38 @@ export function composerReady(c: {
   )
 }
 
-/** The note under the date picker, before and after a day is chosen. */
-export function closingDateNote(due: string | null, days: number): string {
+/**
+ * The note under the date control, before and after a day is picked
+ * (IP36:2427-2429).
+ *
+ * The window is counted from today in whole calendar days, so a deadline
+ * today says "today" rather than "0 days from today".
+ */
+export function closingDateNote(
+  due: string | null,
+  now: Date = new Date()
+): string {
   if (due === null) {
     return "Pick a closing date — graded discussions need one to close against."
   }
 
-  return `Closes ${due} · ${days} day${days === 1 ? "" : "s"} from today — the thread closes to new posts then; scoring and release are yours, from the thread.`
+  const days = daysFromToday(due, now)
+
+  return (
+    "Closes " +
+    fmtDay(due) +
+    " at 23:59 WAT · " +
+    (days === 0
+      ? "today"
+      : days + " day" + (days === 1 ? "" : "s") + " from today") +
+    " — the thread closes to new posts then; scoring and release are yours, from the thread."
+  )
 }
 
-/** The note under the grading chips — why a graded thread is still held. */
+/**
+ * The note under the grading chips — why a graded thread is still held
+ * (IP36:2540).
+ */
 export function gradingNote(
   graded: boolean,
   pts: number,
@@ -157,14 +219,14 @@ export function gradingNote(
   }
 
   if (due === null) {
-    return "Graded discussions must have a closing date — pick one above (D11)"
+    return "Graded discussions must have a closing date — pick one above"
   }
 
-  return `Graded · ${pts} pts · a graded discussion needs its closing date — set: ${due}`
+  return "Graded · " + pts + " pts · closes " + fmtDay(due) + " at 23:59 WAT"
 }
 
 /**
- * The bell's receipt once a discussion is opened.
+ * The bell's receipt once a discussion is opened (IP36:2545).
  *
  * Only reached once composerReady holds, so a graded thread always has its
  * date here.
@@ -176,9 +238,15 @@ export function openedReceipt(
   pts: number,
   due: string | null
 ): string {
-  return `Discussion opened — “${title}” · ${course}${
-    graded ? ` · graded, ${pts} pts · closes ${due}` : " · ungraded"
-  }`
+  return (
+    "Discussion opened — “" +
+    title +
+    "” · " +
+    course +
+    (graded
+      ? " · graded, " + pts + " pts · closes " + fmtDay(due ?? "")
+      : " · ungraded")
+  )
 }
 
 /** 1842 → "1,842". The table groups them and a real cohort reaches it. */

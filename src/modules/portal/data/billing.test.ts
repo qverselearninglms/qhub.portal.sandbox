@@ -12,7 +12,8 @@ import type {
   WireInstitutionInvoice,
 } from "@/services/institutionBillingApi"
 
-const NOW = new Date(2026, 8, 4)
+// 4 September 2026, 10:00 WAT.
+const NOW = new Date("2026-09-04T09:00:00Z")
 
 const invoice = (
   over: Partial<WireInstitutionInvoice> = {}
@@ -52,9 +53,24 @@ describe("money", () => {
 })
 
 describe("formatDate", () => {
-  it("omits the year within it, and names it outside", () => {
-    expect(formatDate("2026-08-20", NOW)).toBe("Aug 20")
-    expect(formatDate("2025-10-02", NOW)).toBe("Oct 2, 2025")
+  it("omits the year within it, and names it outside — day first", () => {
+    expect(formatDate("2026-08-20", NOW)).toBe("20 Aug")
+    expect(formatDate("2025-10-02", NOW)).toBe("2 Oct 2025")
+    expect(formatDate("2026-09-13", NOW)).toBe("13 Sep")
+  })
+
+  it("takes this year from Lagos, not the browser", () => {
+    // 23:30Z on 31 December is already 1 January 2027 in Lagos, and still
+    // 31 December 2026 in Los Angeles.
+    const newYear = new Date("2026-12-31T23:30:00Z")
+
+    expect(formatDate("2027-01-01", newYear)).toBe("1 Jan")
+    expect(formatDate("2026-12-31", newYear)).toBe("31 Dec 2026")
+
+    // 16:30Z on 31 December is still 2026 in Lagos — already 2027 in Tokyo.
+    expect(formatDate("2026-12-31", new Date("2026-12-31T16:30:00Z"))).toBe(
+      "31 Dec"
+    )
   })
 
   it("has nothing to say about a missing date", () => {
@@ -118,7 +134,8 @@ describe("toInvoice", () => {
   })
 
   it("shows the due date while unpaid", () => {
-    expect(toInvoice(invoice(), NOW).due).toBe("Sep 19")
+    expect(toInvoice(invoice(), NOW).due).toBe("19 Sep")
+    expect(toInvoice(invoice(), NOW).issued).toBe("20 Aug")
   })
 
   it("shows when it was settled once paid, with the word that says so", () => {
@@ -132,8 +149,30 @@ describe("toInvoice", () => {
       NOW
     )
 
-    expect(paid.due).toBe("Paid Oct 28, 2025")
+    expect(paid.due).toBe("Paid 28 Oct 2025")
     expect(paid.status).toBe("PAID")
+  })
+
+  it("names the Lagos day a payment landed on", () => {
+    // 23:30Z on 27 August is 28 August in Lagos — and still the 27th in UTC,
+    // which the date used to be cut from.
+    const paid = toInvoice(
+      invoice({ status: "PAID", paidAt: "2026-08-27T23:30:00Z" }),
+      NOW
+    )
+
+    expect(paid.due).toBe("Paid 28 Aug")
+  })
+
+  it("names the Lagos day for a paid instant sent with no zone", () => {
+    // The raw DATETIME an older API sends, stored in UTC. Read as the
+    // browser's local time it would say 27 Aug in Lagos and Tokyo.
+    const paid = toInvoice(
+      invoice({ status: "PAID", paidAt: "2026-08-27 23:30:00" }),
+      NOW
+    )
+
+    expect(paid.due).toBe("Paid 28 Aug")
   })
 
   it("keeps a number quotable when there is no description", () => {

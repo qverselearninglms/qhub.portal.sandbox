@@ -44,7 +44,7 @@ import {
   discussionsQueryOptions,
 } from "@/services/discussionsApi"
 import {
-  closesAtFrom,
+  toNewDiscussion,
   toStaffDiscussion,
 } from "@/modules/portal/data/discussions"
 import { toStaffThread } from "@/modules/portal/data/messages"
@@ -85,7 +85,11 @@ import { StartDiscussion } from "@/modules/portal/components/StartDiscussion"
 import { CreateLesson } from "@/modules/portal/components/CreateLesson"
 import { LessonContent } from "@/modules/portal/components/LessonContent"
 import { LiveClasses } from "@/modules/portal/components/LiveClasses"
-import { toSchedule, toStaffLiveClass } from "@/modules/portal/data/live"
+import {
+  scheduledReceipt,
+  toSchedule,
+  toStaffLiveClass,
+} from "@/modules/portal/data/live"
 import { liveApi, liveQueryOptions } from "@/services/liveApi"
 import { ScheduleLiveClass } from "@/modules/portal/components/ScheduleLiveClass"
 import { MediaLibrary } from "@/modules/portal/components/MediaLibrary"
@@ -131,7 +135,7 @@ const BELL = [
   },
   {
     text: "Platform maintenance window announced for Sunday 02:00 WAT",
-    when: "Aug 28",
+    when: "28 Aug",
   },
   { text: "Ticket TKT-5102 — Qverse support replied", when: "Yesterday 16:05" },
 ]
@@ -1202,23 +1206,34 @@ export default function PortalPage() {
 
       {starting && (
         <StartDiscussion
-          courses={myCodes}
+          // The courses this lecturer may author on — the teaching assignment
+          // the server gates the create on, as the live-class composer's list.
+          // A chip from the gradebook's list, which is entitlement to MARK,
+          // could name a course with no offering to open the thread on.
+          courses={(authorableQuery.data ?? []).map((c) => c.code)}
           onClose={() => setStarting(false)}
           onStart={(input, text) => {
-            if (discussionOfferingId === null) return
+            // The picked course's own offering, and the picked day as 23:59
+            // WAT — not the first course this lecturer teaches, which opened
+            // every thread in front of that one cohort whichever chip was
+            // pressed.
+            const made = toNewDiscussion(input, authorableQuery.data ?? [])
 
-            startDiscussion.mutate({
-              offeringId: discussionOfferingId,
-              title: input.title,
-              prompt: input.prompt,
-              isGraded: input.isGraded,
-              points: input.points,
-              // The builder's picker hands up "Sep 12" — no year, no time.
-              // Read as this year at 23:59, in one documented place.
-              closesAt:
-                input.dueLabel === null ? null : closesAtFrom(input.dueLabel),
+            if (made === null) {
+              setBell(
+                withServerReason(null, "That discussion could not be opened.")
+              )
+              setStarting(false)
+
+              return
+            }
+
+            startDiscussion.mutate(made, {
+              // The receipt waits for the server: it says the discussion is
+              // open, which is only true once it is created and published.
+              onSuccess: () =>
+                setBell((n) => [{ text, when: "Just now" }, ...n]),
             })
-            setBell((n) => [{ text, when: "Just now" }, ...n])
             setStarting(false)
           }}
         />
@@ -1265,9 +1280,9 @@ export default function PortalPage() {
           onClose={() => setScheduling(false)}
           onSchedule={(c) => {
             const offeringId = offeringFor(c.course, authorableQuery.data ?? [])
-            // The picker hands back "Sep 20 · 10:00" and "1h"; the server
-            // stores two real instants.
-            const at = toSchedule(c.when, c.dur)
+            // The picker hands up an ISO day, a WAT time and a length; the
+            // server stores two real instants.
+            const at = toSchedule(c)
 
             if (offeringId === null || at === null) {
               setBell(
@@ -1281,6 +1296,16 @@ export default function PortalPage() {
             scheduleClass.mutate(
               { offeringId, title: c.title, ...at },
               {
+                // The receipt waits for the server: it says the class is on
+                // the students' list, which is only true once it is stored.
+                onSuccess: () =>
+                  setBell((n) => [
+                    {
+                      text: scheduledReceipt(c.course, c.when),
+                      when: "Just now",
+                    },
+                    ...n,
+                  ]),
                 onError: (e) =>
                   setBell(
                     withServerReason(e, "That class could not be scheduled.")

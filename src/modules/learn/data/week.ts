@@ -1,4 +1,11 @@
 import type { ContentKind } from "@/modules/learn/types"
+import {
+  clockWat,
+  instantWat,
+  MONTHS_SHORT,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type { WireCalendarEvent } from "@/services/studentScheduleApi"
 
 /**
@@ -12,22 +19,10 @@ import type { WireCalendarEvent } from "@/services/studentScheduleApi"
  * a fact rather than a reading. The rest carry no badge, which is the same
  * rule the assessments row now follows: absence is true, an invented label is
  * not.
+ *
+ * Days and clocks are WAT, and "today" is Lagos's day, never the browser's
+ * (README bundle 60).
  */
-
-const MONTHS = [
-  "JAN",
-  "FEB",
-  "MAR",
-  "APR",
-  "MAY",
-  "JUN",
-  "JUL",
-  "AUG",
-  "SEP",
-  "OCT",
-  "NOV",
-  "DEC",
-]
 
 /**
  * How far ahead "This week" reaches.
@@ -49,13 +44,11 @@ export function inWeek(
 
   if (Number.isNaN(at.getTime())) return false
 
-  // From the start of today, so an event earlier this morning still belongs to
-  // "this week" rather than falling off the front of it.
-  const from = new Date(now)
-  from.setHours(0, 0, 0, 0)
-
-  const to = new Date(from)
-  to.setDate(to.getDate() + WEEK_DAYS)
+  // From the start of today in Lagos, so an event earlier this morning still
+  // belongs to "this week" rather than falling off the front of it. Lagos has
+  // no daylight saving, so seven days on is exactly seven days of hours.
+  const from = new Date(instantWat(todayWat(now), "00:00")!)
+  const to = new Date(from.getTime() + WEEK_DAYS * 86_400_000)
 
   return at >= from && at < to
 }
@@ -92,16 +85,18 @@ export function toWeekRow(
   event: WireCalendarEvent,
   now: Date = new Date()
 ): WeekRow {
-  const at = new Date(event.startDate)
-  const isToday = sameDay(at, now)
+  const day = watDay(event.startDate)
+  const isToday = day !== "" && day === todayWat(now)
   // A meeting url is the only thing on this row that makes it live. Moodle's
   // own event type does not say so — an "attendance" event is a register, not
   // a room.
   const isLive = event.meetingUrl !== null
 
   return {
-    month: isToday ? "TODAY" : (MONTHS[at.getMonth()] ?? ""),
-    day: String(at.getDate()),
+    month: isToday
+      ? "TODAY"
+      : (MONTHS_SHORT[Number(day.slice(5, 7)) - 1]?.toUpperCase() ?? ""),
+    day: day === "" ? "" : String(Number(day.slice(8, 10))),
     today: isToday,
     kind: isLive ? "live" : (KIND[event.eventType.toLowerCase()] ?? "text"),
     title: event.name,
@@ -120,23 +115,9 @@ export function toWeekRow(
 export function meta(event: WireCalendarEvent): string {
   return [
     event.courseCode ?? "",
-    clock(event.startDate),
+    clockWat(event.startDate),
     event.meetingUrl === null ? "" : "in Qverse",
   ]
     .filter((part) => part !== "")
     .join(" · ")
-}
-
-function clock(iso: string): string {
-  const at = new Date(iso)
-
-  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-}
-
-function sameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
 }

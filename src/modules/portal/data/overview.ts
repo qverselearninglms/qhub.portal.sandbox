@@ -1,3 +1,8 @@
+import {
+  daysFromToday,
+  fmtDay,
+  weekdayOf,
+} from "@/modules/portal/data/calendar"
 import type { WireInstitutionOverview } from "@/services/institutionOverviewApi"
 
 /**
@@ -11,12 +16,7 @@ import type { WireInstitutionOverview } from "@/services/institutionOverviewApi"
 /** The dash a tile shows when its figure cannot be computed. */
 export const EMPTY = "—"
 
-/**
- * The canvas's own day and month names, rather than a locale's.
- *
- * en-GB abbreviates September as "Sept"; the canvas writes "Sep" throughout,
- * so the names are listed here and the same everywhere the product runs.
- */
+/** The canvas's own day names, rather than a locale's. */
 const DAYS = [
   "Sunday",
   "Monday",
@@ -25,21 +25,6 @@ const DAYS = [
   "Thursday",
   "Friday",
   "Saturday",
-]
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
 ]
 
 /** Warn tone once storage passes this share of the quota. */
@@ -125,14 +110,13 @@ export function storageFigure(o: WireInstitutionOverview): OverviewFigure {
  * is ours pending a treatment.
  */
 export function registrationLabel(iso: string, now = new Date()): string {
-  const closes = new Date(`${iso}T00:00:00`)
-  const days = Math.round(
-    (closes.getTime() - new Date(now.toDateString()).getTime()) / 86_400_000
-  )
+  // Counted from Lagos's today, never the browser's (README bundle 60).
+  const days = daysFromToday(iso, now)
+  const weekday = DAYS[weekdayOf(iso)]!
 
   if (days <= 6) {
-    return DAYS[closes.getDay()]!
+    return weekday
   }
 
-  return `${DAYS[closes.getDay()]} ${closes.getDate()} ${MONTHS[closes.getMonth()]}`
+  return `${weekday} ${fmtDay(iso)}`
 }

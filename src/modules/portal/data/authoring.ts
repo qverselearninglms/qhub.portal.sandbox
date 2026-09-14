@@ -1,3 +1,4 @@
+import { clockWat, dayWat } from "@/modules/portal/data/calendar"
 import type {
   NewQuestion,
   WireAuthorableCourse,
@@ -143,23 +144,9 @@ export function offeringFor(
   return courses.find((c) => c.code === code)?.offeringId ?? null
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
 /**
- * The window column, in the form the canvas draws it: "Sep 3 · 10:00 · 30 min".
+ * The window column: "3 Sep · 10:00 · 30 min" — the canvas's parts, with the
+ * day first and the day and clock read in WAT (README bundle 60).
  *
  * An em dash where there is no window. That is this product's settled mark for
  * a value nobody has set, and it is the honest one here — a published paper
@@ -170,13 +157,11 @@ export function windowLabel(a: WireAuthoredAssessment): string {
   const parts: string[] = []
 
   if (a.opensAt !== null) {
-    const at = new Date(a.opensAt)
+    const day = dayWat(a.opensAt)
 
-    if (!Number.isNaN(at.getTime())) {
-      parts.push(`${MONTHS[at.getMonth()]} ${at.getDate()}`)
-      parts.push(
-        `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-      )
+    if (day !== "") {
+      parts.push(day)
+      parts.push(clockWat(a.opensAt))
     }
   }
 

@@ -3,30 +3,54 @@ import { describe, expect, it } from "vitest"
 import { toLiveClass, when } from "@/modules/learn/data/live"
 import type { WireLiveSession } from "@/services/liveApi"
 
-const NOW = new Date(2026, 8, 6, 9, 30)
+// 6 September 2026, 09:30 WAT.
+const NOW = new Date("2026-09-06T08:30:00Z")
 
 const session = (over: Partial<WireLiveSession> = {}): WireLiveSession => ({
   id: "11111111-2222-3333-4444-555555555555",
   title: "Trees and heaps — live walkthrough",
   courseCode: "CSC101",
   status: "SCHEDULED",
-  startsAt: new Date(2026, 8, 7, 10, 0).toISOString(),
-  endsAt: new Date(2026, 8, 7, 11, 0).toISOString(),
+  // 10:00 and 11:00 WAT tomorrow.
+  startsAt: "2026-09-07T09:00:00.000Z",
+  endsAt: "2026-09-07T10:00:00.000Z",
   hostJoinedAt: null,
   ...over,
 })
 
 describe("when", () => {
   it("names today and tomorrow rather than dating them", () => {
-    expect(when(new Date(2026, 8, 6, 14, 0).toISOString(), NOW)).toBe(
-      "Today · 14:00"
-    )
-    expect(when(new Date(2026, 8, 7, 10, 0).toISOString(), NOW)).toBe(
+    expect(when("2026-09-06T13:00:00.000Z", NOW)).toBe("Today · 14:00")
+    expect(when("2026-09-07T09:00:00.000Z", NOW)).toBe("Tomorrow · 10:00")
+  })
+
+  it('dates anything further day first in WAT: "26 Aug · 10:00"', () => {
+    // Run under TZ=Asia/Tokyo and TZ=America/Los_Angeles: 09:00Z is 18:00
+    // and 02:00 there, and the old browser-zone reading was month first.
+    expect(when("2026-08-26T09:00:00.000Z", NOW)).toBe("26 Aug · 10:00")
+    // 23:30 WAT stays on its Lagos day; Tokyo is already on the 27th.
+    expect(when("2026-08-26T22:30:00.000Z", NOW)).toBe("26 Aug · 23:30")
+  })
+
+  it("names today and tomorrow by Lagos's day at WAT midnight", () => {
+    // 23:30Z on the 6th is 00:30 on the 7th in Lagos, still the 6th in Los
+    // Angeles and already the 7th in Tokyo.
+    const edge = new Date("2026-09-06T23:30:00Z")
+
+    expect(when("2026-09-07T09:00:00.000Z", edge)).toBe("Today · 10:00")
+    expect(when("2026-09-08T09:00:00.000Z", edge)).toBe("Tomorrow · 10:00")
+
+    // 22:30Z on the 6th is still 23:30 on the 6th in Lagos — and already the
+    // morning of the 7th in Tokyo, where the 7th would read as today.
+    const lateEvening = new Date("2026-09-06T22:30:00Z")
+
+    expect(when("2026-09-07T09:00:00.000Z", lateEvening)).toBe(
       "Tomorrow · 10:00"
     )
-    expect(when(new Date(2026, 7, 26, 9, 0).toISOString(), NOW)).toBe(
-      "Aug 26 · 09:00"
-    )
+  })
+
+  it("is empty for a time it cannot read", () => {
+    expect(when("nonsense", NOW)).toBe("")
   })
 })
 
@@ -45,7 +69,8 @@ describe("toLiveClass", () => {
     const row = toLiveClass(
       session({
         status: "LIVE",
-        hostJoinedAt: new Date(2026, 8, 6, 9, 0).toISOString(),
+        // 09:00 WAT.
+        hostJoinedAt: "2026-09-06T08:00:00.000Z",
       }),
       NOW
     )

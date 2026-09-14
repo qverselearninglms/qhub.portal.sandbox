@@ -105,7 +105,8 @@ describe("formatGb", () => {
 })
 
 describe("registrationLabel", () => {
-  const THU_3_SEP = new Date(2026, 8, 3)
+  // Thursday 3 September 2026, 10:00 WAT.
+  const THU_3_SEP = new Date("2026-09-03T09:00:00Z")
 
   it("names the weekday inside the coming week, as the canvas draws it", () => {
     expect(registrationLabel("2026-09-04", THU_3_SEP)).toBe("Friday")
@@ -114,5 +115,19 @@ describe("registrationLabel", () => {
 
   it("dates it beyond the week, where a weekday alone is ambiguous", () => {
     expect(registrationLabel("2026-09-25", THU_3_SEP)).toBe("Friday 25 Sep")
+  })
+
+  it("counts the week from Lagos's today, not the browser's", () => {
+    // 23:30Z on Wednesday the 9th is 00:30 on Thursday the 10th in Lagos —
+    // still the 9th in Los Angeles, where Wednesday the 16th is seven days
+    // off and would be dated.
+    expect(
+      registrationLabel("2026-09-16", new Date("2026-09-09T23:30:00Z"))
+    ).toBe("Wednesday")
+    // 22:30Z on Thursday the 3rd is still the 3rd in Lagos — already the 4th
+    // in Tokyo, where Thursday the 10th is six days off and would not be.
+    expect(
+      registrationLabel("2026-09-10", new Date("2026-09-03T22:30:00Z"))
+    ).toBe("Thursday 10 Sep")
   })
 })

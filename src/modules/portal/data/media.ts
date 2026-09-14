@@ -1,27 +1,10 @@
+import { dayWat } from "@/modules/portal/data/calendar"
 import type { MediaItem, MediaType } from "@/modules/portal/seed"
 import type { WireMediaItem } from "@/services/institutionMediaApi"
 
 /**
  * Media, wire shape to the shape the canvas draws.
- *
- * The canvas's month names again, not a locale's: en-GB writes "Sept" where
- * the canvas writes "Sep".
  */
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 /** VIDEO → Video. The canvas filters on title case; the backend stores upper. */
 const KIND: Record<WireMediaItem["kind"], MediaType> = {
@@ -76,13 +59,11 @@ export function sizeLen(m: WireMediaItem): string {
     : `${size} · ${formatDuration(m.durationSeconds)}`
 }
 
-/** "Aug 24" — the canvas's short form. */
+/** "24 Aug" — the ruled short form: day first, in WAT (README bundle 60). */
 export function mediaWhen(iso: string | null): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
-
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return dayWat(iso)
 }
 
 export function toMediaItem(m: WireMediaItem): MediaItem {

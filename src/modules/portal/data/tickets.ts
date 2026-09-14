@@ -1,3 +1,10 @@
+import {
+  addDays,
+  clockWat,
+  dayTimeWat,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type { Ticket, TicketMessage } from "@/modules/portal/seed"
 import type { WireTicket, WireTicketMessage } from "@/services/supportApi"
 
@@ -9,24 +16,24 @@ import type { WireTicket, WireTicketMessage } from "@/services/supportApi"
  * single-ticket read and the reply both have something to address.
  */
 
-/** "Yesterday 14:20" — how the canvas writes a thread timestamp. */
+/**
+ * "Yesterday 14:20" — how the canvas writes a thread timestamp — and
+ * "28 Aug · 08:05" once it is older: day first, with the ruled time form, in
+ * WAT, and today and yesterday are Lagos's days (README bundle 60).
+ */
 export function threadWhen(iso: string | null, now = new Date()): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
-  const time = at.toTimeString().slice(0, 5)
-  const days = Math.floor(
-    (new Date(now.toDateString()).getTime() -
-      new Date(at.toDateString()).getTime()) /
-      86_400_000
-  )
+  const day = watDay(iso)
 
-  if (days === 0) return `Today ${time}`
-  if (days === 1) return `Yesterday ${time}`
+  if (day === "") return ""
 
-  const month = at.toLocaleDateString("en-GB", { month: "short" })
+  const today = todayWat(now)
 
-  return `${month} ${at.getDate()} ${time}`
+  if (day === today) return `Today ${clockWat(iso)}`
+  if (day === addDays(today, -1)) return `Yesterday ${clockWat(iso)}`
+
+  return dayTimeWat(iso)
 }
 
 function toMessage(m: WireTicketMessage, now?: Date): TicketMessage {

@@ -8,11 +8,15 @@ import {
 } from "@/modules/portal/data/messages"
 import type { WireMessage, WireMessageThread } from "@/services/messagesApi"
 
-/** Local date in, ISO out — so the wall clock survives any machine's zone. */
+/**
+ * A WAT wall clock in, its instant out (Lagos is UTC+1 all year): the days
+ * and clocks are read back in WAT on any machine (README bundle 60).
+ */
 const at = (y: number, m: number, d: number, hh: number, mm: number): string =>
-  new Date(y, m - 1, d, hh, mm).toISOString()
+  new Date(Date.UTC(y, m - 1, d, hh - 1, mm)).toISOString()
 
-const NOW = new Date(2026, 8, 7, 15, 0)
+// 7 September 2026, 15:00 WAT.
+const NOW = new Date(at(2026, 9, 7, 15, 0))
 
 const msg = (over: Partial<WireMessage> = {}): WireMessage => ({
   id: 1,
@@ -80,7 +84,23 @@ describe("sentAt", () => {
   it("gives today a clock, yesterday a word, and older a date", () => {
     expect(sentAt(at(2026, 9, 7, 14, 32), NOW)).toBe("14:32")
     expect(sentAt(at(2026, 9, 6, 22, 3), NOW)).toBe("Yesterday 22:03")
-    expect(sentAt(at(2026, 8, 12, 9, 15), NOW)).toBe("12 Aug 09:15")
+    expect(sentAt(at(2026, 8, 12, 9, 15), NOW)).toBe("12 Aug · 09:15")
+  })
+
+  it("reads the day and clock in WAT under Tokyo and Los Angeles", () => {
+    // 00:30 WAT on the 8th is still the 7th in UTC and in Los Angeles, where
+    // a message from 23:45 WAT on the 7th reads as today.
+    const edge = new Date(at(2026, 9, 8, 0, 30))
+
+    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday 23:45")
+    // At 23:30 WAT on the 7th it is already the 8th in Tokyo, where 09:00
+    // WAT on the 7th would read as yesterday.
+    expect(sentAt(at(2026, 9, 7, 9, 0), new Date(at(2026, 9, 7, 23, 30)))).toBe(
+      "09:00"
+    )
+    // 23:30 WAT on the 6th is already the 7th in Tokyo.
+    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday 23:30")
+    expect(lastAt(at(2026, 8, 11, 23, 30), NOW)).toBe("11 Aug")
   })
 
   it("degrades to empty on a time it cannot read", () => {

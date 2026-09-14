@@ -59,10 +59,16 @@ describe("sizeLen", () => {
 })
 
 describe("mediaWhen", () => {
-  it("uses the canvas's month names, not the locale's", () => {
-    // en-GB renders September as "Sept"; the canvas writes "Sep".
-    expect(mediaWhen("2026-09-24T09:00:00Z")).toBe("Sep 24")
-    expect(mediaWhen("2026-08-24T09:00:00Z")).toBe("Aug 24")
+  it('is day first — "24 Sep", never en-GB\'s "Sept"', () => {
+    expect(mediaWhen("2026-09-24T09:00:00Z")).toBe("24 Sep")
+    expect(mediaWhen("2026-08-24T09:00:00Z")).toBe("24 Aug")
+  })
+
+  it("names the day in WAT, under Tokyo and Los Angeles alike", () => {
+    // 23:30Z on the 23rd is the 24th in Lagos, still the 23rd in Los Angeles.
+    expect(mediaWhen("2026-08-23T23:30:00Z")).toBe("24 Aug")
+    // 22:30Z on the 24th is still the 24th in Lagos, the 25th in Tokyo.
+    expect(mediaWhen("2026-08-24T22:30:00Z")).toBe("24 Aug")
   })
 
   it("has nothing to say about a missing date", () => {

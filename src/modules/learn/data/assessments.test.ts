@@ -77,6 +77,16 @@ describe("the row", () => {
 })
 
 describe("the meta line", () => {
+  it("names the deadline day first, with the ruled time form, in WAT", () => {
+    // 23:59Z on Friday the 11th is 00:59 on Saturday the 12th in Lagos.
+    // Under TZ=America/Los_Angeles the old reading said Fri 11 Sep, 16:59.
+    expect(meta(row())).toBe("CSC 201 · due Sat 12 Sep · 00:59 · out of 20")
+    // 22:59Z is 23:59 on Friday the 11th in Lagos — Saturday in Tokyo.
+    expect(meta(row({ dueDate: "2026-09-11T22:59:00.000Z" }))).toBe(
+      "CSC 201 · due Fri 11 Sep · 23:59 · out of 20"
+    )
+  })
+
   it("drops each part with its separator", () => {
     expect(meta(row({ dueDate: null, maxGrade: null }))).toBe("CSC 201")
     expect(meta(row({ course: null, maxGrade: null }))).toMatch(/^due /)

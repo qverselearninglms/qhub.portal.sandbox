@@ -1,3 +1,5 @@
+import { fmtDay, watDay, weekdayOf } from "@/modules/portal/data/calendar"
+
 /**
  * The line under the student's name on the home banner.
  *
@@ -20,24 +22,14 @@ const DAYS = [
   "Saturday",
 ]
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
-/** "Friday, Sep 4" — the canvas's format, no leading zero on the day. */
+/**
+ * "Friday, 4 Sep" — the canvas's weekday and comma, then the day first as
+ * bundle 60 rules, no leading zero. The day is Lagos's, never the browser's.
+ */
 export function standingDate(date: Date): string {
-  return `${DAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}`
+  const day = watDay(date)
+
+  return `${DAYS[weekdayOf(day)]}, ${fmtDay(day)}`
 }
 
 /**

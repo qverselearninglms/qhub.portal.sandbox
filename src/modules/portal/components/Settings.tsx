@@ -25,12 +25,12 @@ const INSTITUTION = [
 const CALENDAR = [
   { k: "Session", v: "2026/2027" },
   { k: "Structure", v: "Semester" },
-  { k: "1st semester", v: "Aug 18 — Dec 19" },
-  { k: "Registration closes", v: "Sep 4" },
+  { k: "1st semester", v: "18 Aug — 19 Dec" },
+  { k: "Registration closes", v: "4 Sep" },
 ]
 
 const INTEGRATIONS = [
-  { k: "SIS sync · nightly pull", v: "HEALTHY", healthy: true },
+  { k: "Moodle / LMS bridge", v: "HEALTHY", healthy: true },
   // Not used is not the same as broken, and reads in the muted tone.
   { k: "Payment gateway", v: "NOT USED", healthy: false },
 ]

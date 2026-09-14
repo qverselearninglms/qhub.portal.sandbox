@@ -27,7 +27,7 @@ const notice = (
   title: "Scheduled maintenance — Sunday 02:00–04:00 WAT",
   body: "The platform pauses for up to two hours. Nothing is lost; sessions resume where they stopped.",
   severity: "WARNING",
-  publishedAt: "2026-08-28T09:00:00",
+  publishedAt: "2026-08-28T09:00:00Z",
   expiresAt: null,
   dismissed: false,
   ...over,
@@ -46,26 +46,32 @@ const ours = (over: Partial<WireAnnouncement> = {}): WireAnnouncement => ({
   sentAsCourse: null,
   publishedBy: 3,
   isPublished: true,
-  publishedAt: "2026-08-25T11:30:00",
+  publishedAt: "2026-08-25T11:30:00Z",
   expiresAt: null,
-  createdAt: "2026-08-25T11:28:00",
+  createdAt: "2026-08-25T11:28:00Z",
   ...over,
 })
 
 describe("announcementWhen", () => {
-  it("writes a bare month and day, the way the canvas dates a row", () => {
-    expect(announcementWhen("2026-08-28T09:00:00")).toBe("Aug 28")
+  it("writes a bare day and month, day first", () => {
+    expect(announcementWhen("2026-08-28T09:00:00Z")).toBe("28 Aug")
   })
 
-  it("abbreviates September the canvas's way, not en-GB's", () => {
-    // en-GB's short month for September is "Sept". Every other surface in the
-    // portal writes "Sep", so this is asserted rather than left to a locale.
-    expect(announcementWhen("2026-09-04T10:00:00")).toBe("Sep 4")
-    expect(announcementWhen("2026-09-04T10:00:00")).not.toContain("Sept")
+  it("abbreviates September the ruled way, not en-GB's", () => {
+    // en-GB's short month for September is "Sept"; bundle 60 rules "Sep".
+    expect(announcementWhen("2026-09-04T10:00:00Z")).toBe("4 Sep")
+    expect(announcementWhen("2026-09-04T10:00:00Z")).not.toContain("Sept")
+  })
+
+  it("names the day in WAT, under Tokyo and Los Angeles alike", () => {
+    // 23:30Z on the 27th is the 28th in Lagos, still the 27th in Los Angeles.
+    expect(announcementWhen("2026-08-27T23:30:00Z")).toBe("28 Aug")
+    // 22:30Z on the 28th is still the 28th in Lagos, the 29th in Tokyo.
+    expect(announcementWhen("2026-08-28T22:30:00Z")).toBe("28 Aug")
   })
 
   it("does not time an announcement, unlike a ticket thread", () => {
-    expect(announcementWhen("2026-08-28T09:00:00")).not.toMatch(/\d{2}:\d{2}/)
+    expect(announcementWhen("2026-08-28T09:00:00Z")).not.toMatch(/\d{2}:\d{2}/)
   })
 
   it("leaves an unpublished draft blank rather than dating it", () => {
@@ -79,7 +85,7 @@ describe("toNotice", () => {
 
     expect(n.title).toBe("Scheduled maintenance — Sunday 02:00–04:00 WAT")
     expect(n.body).toContain("The platform pauses")
-    expect(n.when).toBe("Aug 28")
+    expect(n.when).toBe("28 Aug")
   })
 
   it("states the audience rule verbatim, as the canvas writes it", () => {
@@ -195,8 +201,8 @@ describe("ourMeta", () => {
   it("still carries the date when the wire records none of the rest", () => {
     // Design's rule is that parts drop with their separators but the date is
     // always there, so the line is never empty on a row that was sent.
-    expect(ourMeta({}, "Aug 25")).toBe("Aug 25")
-    expect(toOurAnnouncement(ours()).meta).toBe("Aug 25")
+    expect(ourMeta({}, "25 Aug")).toBe("25 Aug")
+    expect(toOurAnnouncement(ours()).meta).toBe("25 Aug")
   })
 
   it("says nothing when there is not even a date", () => {
@@ -204,8 +210,8 @@ describe("ourMeta", () => {
   })
 
   it("puts the date first, ahead of everything known about the send", () => {
-    expect(ourMeta({ sentAs: "Registry", readPercent: 64 }, "Aug 25")).toBe(
-      "Aug 25 · Registry · read by 64%"
+    expect(ourMeta({ sentAs: "Registry", readPercent: 64 }, "25 Aug")).toBe(
+      "25 Aug · Registry · read by 64%"
     )
   })
 
@@ -218,7 +224,7 @@ describe("ourMeta", () => {
       publishedBy: 987654,
     })
 
-    expect(row.meta).toBe("Aug 25 · Registry")
+    expect(row.meta).toBe("25 Aug · Registry")
     expect(JSON.stringify(row)).not.toContain("987654")
   })
 
@@ -227,7 +233,7 @@ describe("ourMeta", () => {
     // record could not say who a notice had gone to.
     expect(
       toOurAnnouncement(ours({ sentAs: "Registry", audience: ["100L"] })).meta
-    ).toBe("Aug 25 · Registry · to 100L")
+    ).toBe("25 Aug · Registry · to 100L")
   })
 
   it("prefers a tutor's course code to an office", () => {
@@ -235,7 +241,7 @@ describe("ourMeta", () => {
     // together.
     expect(
       toOurAnnouncement(ours({ sentAs: null, sentAsCourse: "CSC101" })).meta
-    ).toBe("Aug 25 · CSC101")
+    ).toBe("25 Aug · CSC101")
   })
 
   it("takes the office from the row, not from the screen", () => {
@@ -245,7 +251,7 @@ describe("ourMeta", () => {
       toOurAnnouncement(ours({ sentAs: "Faculty of Science" }), {
         sentAs: "Registry",
       }).meta
-    ).toBe("Aug 25 · Faculty of Science")
+    ).toBe("25 Aug · Faculty of Science")
   })
 
   it("lets a row with no office stay unattributed", () => {
@@ -255,7 +261,7 @@ describe("ourMeta", () => {
     // substitution that must not happen.
     expect(
       toOurAnnouncement(ours({ sentAs: null }), { sentAs: "Registry" }).meta
-    ).toBe("Aug 25")
+    ).toBe("25 Aug")
   })
 })
 

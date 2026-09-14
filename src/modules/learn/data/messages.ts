@@ -3,6 +3,14 @@ import type {
   MessageThread,
   Recipient,
 } from "@/modules/learn/components/Messages"
+import {
+  addDays,
+  clockWat,
+  dayTimeWat,
+  dayWat,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type {
   WireMessage,
   WireMessageThread,
@@ -15,45 +23,31 @@ import type {
  * The fixture this replaces put the same exchange with "Dr. F. Adeyemi" in
  * front of every student in the estate — including students on courses he
  * does not teach, and institutions he does not work at.
+ *
+ * Every day and clock is WAT, and today and yesterday are Lagos's days, not
+ * the browser's (README bundle 60).
  */
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
 /**
- * "14:32", "Yesterday 22:03", "12 Aug 09:15".
+ * "14:32", "Yesterday 22:03", "12 Aug · 09:15".
  *
  * A conversation is read by when things were said relative to each other, so
  * today's messages carry a clock, yesterday's say so, and older ones take a
  * date — at which point the clock alone would be ambiguous.
  */
 export function sentAt(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso)
+  const day = watDay(iso)
 
-  if (Number.isNaN(at.getTime())) return ""
+  if (day === "") return ""
 
-  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const clock = clockWat(iso)
+  const today = todayWat(now)
 
-  if (sameDay(at, now)) return clock
+  if (day === today) return clock
 
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
+  if (day === addDays(today, -1)) return `Yesterday ${clock}`
 
-  if (sameDay(at, yesterday)) return `Yesterday ${clock}`
-
-  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${clock}`
+  return dayTimeWat(iso)
 }
 
 /**
@@ -65,18 +59,17 @@ export function sentAt(iso: string, now: Date = new Date()): string {
 export function lastAt(iso: string | null, now: Date = new Date()): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
+  const day = watDay(iso)
 
-  if (Number.isNaN(at.getTime())) return ""
+  if (day === "") return ""
 
-  if (sameDay(at, now)) return `${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const today = todayWat(now)
 
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
+  if (day === today) return clockWat(iso)
 
-  if (sameDay(at, yesterday)) return "Yesterday"
+  if (day === addDays(today, -1)) return "Yesterday"
 
-  return `${at.getDate()} ${MONTHS[at.getMonth()]}`
+  return dayWat(iso)
 }
 
 export function toMessage(
@@ -121,18 +114,6 @@ export function toRecipient(r: WireRecipient): Recipient {
       .filter((part) => part !== "")
       .join(" · "),
   }
-}
-
-function sameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0")
 }
 
 /**

@@ -29,15 +29,21 @@ const media = (over: Partial<WireMediaItem> = {}): WireMediaItem => ({
   durationSeconds: 6120,
   estateWide: false,
   failedReason: null,
-  readyAt: "2026-09-04T09:00:00",
-  createdAt: "2026-09-04T09:00:00",
+  readyAt: "2026-09-04T09:00:00Z",
+  createdAt: "2026-09-04T09:00:00Z",
   ...over,
 })
 
 describe("shortDate", () => {
-  it("uses the canvas's month names, not the locale's", () => {
-    // en-GB renders September as "Sept"; the canvas writes "Sep".
-    expect(shortDate("2026-09-04T09:00:00")).toBe("Sep 4")
+  it('is day first — "4 Sep", never en-GB\'s "Sept"', () => {
+    expect(shortDate("2026-09-04T09:00:00Z")).toBe("4 Sep")
+  })
+
+  it("names the day in WAT, under Tokyo and Los Angeles alike", () => {
+    // 23:30Z on the 3rd is the 4th in Lagos, and still the 3rd in Los Angeles.
+    expect(shortDate("2026-09-03T23:30:00Z")).toBe("4 Sep")
+    // 22:30Z on the 4th is still the 4th in Lagos, and the 5th in Tokyo.
+    expect(shortDate("2026-09-04T22:30:00Z")).toBe("4 Sep")
   })
 
   it("has nothing to say about a missing date", () => {

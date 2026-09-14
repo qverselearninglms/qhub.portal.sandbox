@@ -35,9 +35,6 @@ const thread = (over: Partial<WireDiscussion> = {}): WireDiscussion => ({
   prompt: "When would you pick quicksort?",
   isGraded: true,
   points: 10,
-  // Midday rather than 23:59, so the assertion does not depend on which side
-  // of midnight the test machine's timezone puts it — the clause renders in
-  // the reader's own zone, as every other date on this surface does.
   closesAt: "2026-09-11T12:00:00.000000Z",
   closed: false,
   status: "PUBLISHED",
@@ -60,6 +57,18 @@ describe("the line under a thread's title", () => {
     // is not worth anything.
     expect(meta(thread({ isGraded: false, points: null }))).toBe(
       "Ungraded · closes Fri 11 Sep · 1,842 posts"
+    )
+  })
+
+  it("names the WAT day a 23:59 WAT deadline closes on, in every zone", () => {
+    // 22:59Z is 23:59 in Lagos on Friday the 11th — and already Saturday the
+    // 12th in Tokyo. Run under TZ=Asia/Tokyo and TZ=America/Los_Angeles.
+    expect(meta(thread({ closesAt: "2026-09-11T22:59:00.000000Z" }))).toBe(
+      "Graded · 10 pts · closes Fri 11 Sep · 1,842 posts"
+    )
+    // 23:30Z on Thursday the 10th is 00:30 on Friday the 11th in Lagos.
+    expect(meta(thread({ closesAt: "2026-09-10T23:30:00.000000Z" }))).toBe(
+      "Graded · 10 pts · closes Fri 11 Sep · 1,842 posts"
     )
   })
 
@@ -123,6 +132,11 @@ describe("when a post was written", () => {
 
   it("gives the date once counting back stops helping", () => {
     expect(when(post({ postedAt: "2026-08-12T09:00:00.000000Z" }), NOW)).toBe(
+      "12 Aug"
+    )
+    // 23:30Z on the 11th is the 12th in Lagos, and still the 11th in Los
+    // Angeles.
+    expect(when(post({ postedAt: "2026-08-11T23:30:00.000000Z" }), NOW)).toBe(
       "12 Aug"
     )
   })

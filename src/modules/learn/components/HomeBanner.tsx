@@ -44,7 +44,7 @@ export function HomeBanner({
   initials: string
   matric: string
   /**
-   * " · 200L · Computer Science · Friday, Sep 4 · week 6 of 13" — built by
+   * " · 200L · Computer Science · Friday, 4 Sep · week 6 of 13" — built by
    * standingLine(), and carrying its own leading separator because the matric
    * number is rendered before it. See that function for why.
    */

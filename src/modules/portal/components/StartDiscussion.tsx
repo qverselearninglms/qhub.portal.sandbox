@@ -4,10 +4,17 @@ import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
 import {
+  calDays,
+  calLabel,
+  monNext,
+  monPrev,
+} from "@/modules/portal/data/calendar"
+import {
   closingDateNote,
   composerReady,
   gradingNote,
   openedReceipt,
+  pickGrading,
 } from "@/modules/portal/data/discussions"
 
 /**
@@ -19,7 +26,17 @@ import {
  * afterwards would move the goalposts on students who have already written.
  *
  * The date note counts the window from today rather than showing a bare date,
- * since "Sep 5" and "5 days" answer different questions.
+ * since "5 Sep" and "5 days" answer different questions.
+ *
+ * The date is bundle 36's real control (IP36:1591-1606, README36 Q25): month
+ * navigation over the current month and the eleven after it, a Monday-first
+ * grid from real Date math, past days muted with no handler. The picked day is
+ * held as an ISO day, so it carries its own year up to the page, where it
+ * becomes 23:59 WAT.
+ *
+ * The MO–SU header row is the live-class schedule modal's own
+ * (IP37:1594-1596): bundle 60 rules its absence here an omission, not a
+ * choice. Today is Lagos's day.
  */
 
 export function StartDiscussion({
@@ -44,10 +61,10 @@ export function StartDiscussion({
       isGraded: boolean
       points: number | null
       /**
-       * The picker's own label, e.g. "Sep 12". Converted by the caller. Null
-       * on an ungraded discussion left open-ended.
+       * The picked day, "YYYY-MM-DD". Converted by the caller. Null on an
+       * ungraded discussion left open-ended.
        */
-      dueLabel: string | null
+      due: string | null
     },
     notice: string
   ) => void
@@ -56,6 +73,8 @@ export function StartDiscussion({
   const [prompt, setPrompt] = useState("")
   const [course, setCourse] = useState<string | null>(null)
   const [due, setDue] = useState<string | null>(null)
+  // Months from the current one, 0..11.
+  const [mon, setMon] = useState(0)
   const [graded, setGraded] = useState("Ungraded")
   const [pts, setPts] = useState(10)
 
@@ -67,9 +86,6 @@ export function StartDiscussion({
     graded: isGraded,
     due,
   })
-
-  // Today is Aug 31 in the canvas, so Sep <n> is n days away.
-  const days = due !== null ? parseInt(due.slice(4), 10) : 0
 
   return (
     <Modal onClose={onClose} width={520} label="Start a discussion">
@@ -128,15 +144,56 @@ export function StartDiscussion({
           >
             <div style={{ fontSize: 12, color: "var(--txt3)" }}>Closes on</div>
             <div
-              className="portal-mono"
               style={{
                 marginLeft: "auto",
-                fontSize: 10,
-                color: "var(--txt4)",
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
               }}
             >
-              SEP 2026
+              <button
+                type="button"
+                onClick={() => setMon((m) => monPrev(m))}
+                style={MON_NAV}
+              >
+                ‹
+              </button>
+              <div
+                className="portal-mono"
+                style={{
+                  fontSize: 10,
+                  color: "var(--txt4)",
+                  minWidth: 100,
+                  textAlign: "center",
+                }}
+              >
+                {calLabel(mon)}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMon((m) => monNext(m))}
+                style={MON_NAV}
+              >
+                ›
+              </button>
             </div>
+          </div>
+
+          <div
+            className="portal-mono"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(7, 1fr)",
+              gap: 2,
+              fontSize: 9.5,
+              color: "var(--txt4)",
+              textAlign: "center",
+              marginBottom: 4,
+            }}
+          >
+            {["MO", "TU", "WE", "TH", "FR", "SA", "SU"].map((d) => (
+              <div key={d}>{d}</div>
+            ))}
           </div>
 
           <div
@@ -146,35 +203,37 @@ export function StartDiscussion({
               gap: 2,
             }}
           >
-            {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => {
-              const on = due === `Sep ${d}`
-
-              return (
+            {/* Monday-first padding cells are drawn blank and take no press;
+                a past day keeps its cell but its handler does nothing. */}
+            {calDays(mon, due, (iso) => setDue(iso)).map((d, i) =>
+              d.n === "" ? (
+                <div key={`pad${i}`} />
+              ) : (
                 <button
-                  key={d}
+                  key={d.n}
                   type="button"
-                  onClick={() => setDue(`Sep ${d}`)}
+                  onClick={d.onClick}
                   style={{
                     textAlign: "center",
                     fontSize: 11,
-                    fontWeight: on ? 600 : 400,
+                    fontWeight: d.weight,
                     padding: "5px 0",
                     borderRadius: 6,
-                    cursor: "pointer",
-                    color: on ? "#fff" : "var(--txt2)",
-                    background: on ? "var(--accent)" : "transparent",
+                    cursor: d.cursor,
+                    color: d.color,
+                    background: d.bg,
                     border: "none",
                     fontFamily: "inherit",
                   }}
                 >
-                  {d}
+                  {d.n}
                 </button>
               )
-            })}
+            )}
           </div>
 
           <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
-            {closingDateNote(due, days)}
+            {closingDateNote(due)}
           </div>
         </div>
       </div>
@@ -186,7 +245,13 @@ export function StartDiscussion({
             key={g}
             label={g}
             active={graded === g}
-            onClick={() => setGraded(g)}
+            onClick={() => {
+              // Ungraded clears the closing date (Q30, IP36:2420).
+              const next = pickGrading(g, due)
+
+              setGraded(next.graded)
+              setDue(next.due)
+            }}
           />
         ))}
         {/* The points chips only exist once grading is on — an unreachable
@@ -235,7 +300,7 @@ export function StartDiscussion({
                 prompt: prompt.trim(),
                 isGraded,
                 points: isGraded ? pts : null,
-                dueLabel: due,
+                due,
               },
               openedReceipt(title.trim(), course!, isGraded, pts, due)
             )
@@ -294,6 +359,18 @@ function Chip({
       {label}
     </button>
   )
+}
+
+/** ‹ and › either side of the month (IP36:1595, IP36:1597). */
+const MON_NAV: React.CSSProperties = {
+  cursor: "pointer",
+  color: "var(--txt3)",
+  padding: "0 4px",
+  border: "none",
+  background: "transparent",
+  // The canvas's glyphs are divs and inherit the row's type; a button does
+  // not unless told to.
+  font: "inherit",
 }
 
 function Label({ children }: { children: React.ReactNode }) {

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest"
 import { isUnread, noticeWhen, toNotice } from "@/modules/learn/data/bell"
 import type { WireNotification } from "@/services/notificationsApi"
 
-const NOW = new Date(2026, 8, 6, 14, 30)
+// 6 September 2026, 14:30 WAT.
+const NOW = new Date("2026-09-06T13:30:00Z")
 
 const notification = (
   over: Partial<WireNotification> = {}
@@ -22,15 +23,37 @@ const notification = (
 
 describe("noticeWhen", () => {
   it("times something from today and only names the day otherwise", () => {
-    expect(noticeWhen(new Date(2026, 8, 6, 8, 5).toISOString(), NOW)).toBe(
-      "Today 08:05"
-    )
-    expect(noticeWhen(new Date(2026, 8, 5, 19, 0).toISOString(), NOW)).toBe(
-      "Yesterday"
-    )
-    expect(noticeWhen(new Date(2026, 7, 28, 9, 0).toISOString(), NOW)).toBe(
-      "Aug 28"
-    )
+    expect(noticeWhen("2026-09-06T07:05:00.000000Z", NOW)).toBe("Today 08:05")
+    expect(noticeWhen("2026-09-05T18:00:00.000000Z", NOW)).toBe("Yesterday")
+    expect(noticeWhen("2026-08-28T08:00:00.000000Z", NOW)).toBe("28 Aug")
+  })
+
+  it("reads today, yesterday and the clock in WAT, in every zone", () => {
+    // 23:30Z on the 5th is 00:30 on the 6th in Lagos — today there, and still
+    // the 5th in Los Angeles.
+    expect(noticeWhen("2026-09-05T23:30:00.000000Z", NOW)).toBe("Today 00:30")
+    // 22:30Z on the 4th is 23:30 on the 4th in Lagos — already the 5th in
+    // Tokyo, where a browser-day reading calls it yesterday.
+    expect(noticeWhen("2026-09-04T22:30:00.000000Z", NOW)).toBe("4 Sep")
+  })
+
+  it("turns today into yesterday at Lagos midnight, not the browser's", () => {
+    // 23:30Z on the 6th is 00:30 on the 7th in Lagos — still the 6th in Los
+    // Angeles, where 23:00 WAT on the 6th would read as today.
+    expect(
+      noticeWhen(
+        "2026-09-06T22:00:00.000000Z",
+        new Date("2026-09-06T23:30:00Z")
+      )
+    ).toBe("Yesterday")
+    // 22:30Z on the 6th is 23:30 on the 6th in Lagos — already the 7th in
+    // Tokyo, where 09:00 WAT on the 6th would read as yesterday.
+    expect(
+      noticeWhen(
+        "2026-09-06T08:00:00.000000Z",
+        new Date("2026-09-06T22:30:00Z")
+      )
+    ).toBe("Today 09:00")
   })
 
   it("says nothing rather than dating an undated row", () => {

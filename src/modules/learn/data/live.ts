@@ -1,4 +1,11 @@
 import type { LiveClass } from "@/modules/learn/components/LiveClasses"
+import {
+  addDays,
+  clockWat,
+  dayTimeWat,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type { WireLiveSession } from "@/services/liveApi"
 
 /**
@@ -11,34 +18,26 @@ import type { WireLiveSession } from "@/services/liveApi"
  * not compute them and a past session simply carries neither.
  */
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
-/** "Tomorrow · 10:00 WAT", "Aug 26", "started 09:00" — the canvas's forms. */
+/**
+ * "Tomorrow · 10:00", "26 Aug · 10:00", "started 09:00" — the canvas's forms,
+ * day first and in WAT (README bundle 60).
+ *
+ * The lecturer picked the time on a WAT clock, and "today" is Lagos's day, so
+ * a student reading from another zone sees the class when it is held rather
+ * than when their browser would put it.
+ */
 export function when(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso)
-  const day = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-  const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
+  const day = watDay(iso)
 
-  const tomorrow = new Date(now)
-  tomorrow.setDate(tomorrow.getDate() + 1)
+  if (day === "") return ""
 
-  if (day(at) === day(now)) return `Today · ${clock}`
-  if (day(at) === day(tomorrow)) return `Tomorrow · ${clock}`
+  const clock = clockWat(iso)
+  const today = todayWat(now)
 
-  return `${MONTHS[at.getMonth()]} ${at.getDate()} · ${clock}`
+  if (day === today) return `Today · ${clock}`
+  if (day === addDays(today, 1)) return `Tomorrow · ${clock}`
+
+  return dayTimeWat(iso)
 }
 
 export function toLiveClass(
@@ -54,9 +53,7 @@ export function toLiveClass(
     // whose lecturer has not arrived says so rather than implying a start.
     meta: [
       s.courseCode,
-      live
-        ? `started ${when(s.hostJoinedAt!, now).split("· ")[1]}`
-        : when(s.startsAt, now),
+      live ? `started ${clockWat(s.hostJoinedAt!)}` : when(s.startsAt, now),
     ]
       .filter((part) => part !== "")
       .join(" · "),
@@ -65,9 +62,7 @@ export function toLiveClass(
     // it is open — the canvas's own distinction between a class you can enter
     // and one you cannot yet.
     join: {
-      label: live
-        ? "Join in Qverse"
-        : `Join opens ${when(s.startsAt, now).split("· ")[1]}`,
+      label: live ? "Join in Qverse" : `Join opens ${clockWat(s.startsAt)}`,
       open: live,
     },
     course: s.courseCode,

@@ -44,6 +44,7 @@ import {
 import { courseGradeCards } from "@/modules/learn/data/courseGrade"
 import { inWeek, toWeekRow } from "@/modules/learn/data/week"
 import {
+  closingLabel,
   questionIdAt,
   secondsLeft,
   toAnswerStep,
@@ -1528,25 +1529,6 @@ export default function LearnPage() {
  * Built from the attempt the engine handed back rather than from the row that
  * opened it, so it describes the paper actually being sat.
  */
-/**
- * "12 September" — when an untimed paper stops accepting answers.
- *
- * The locale is pinned rather than the browser's. `undefined` gave whatever
- * the device was set to, so the same paper read "12 September" to one student
- * and "September 12" to another — and the second is not the form the surface
- * is drawn in. Every other date on this surface is day-first; a deadline is
- * the last place to let it vary by whose laptop it is.
- */
-function closingLabel(attempt: WireAttempt): string | undefined {
-  if (attempt.expiresAt === null) return undefined
-
-  const at = new Date(attempt.expiresAt)
-
-  return Number.isNaN(at.getTime())
-    ? undefined
-    : at.toLocaleDateString("en-GB", { day: "numeric", month: "long" })
-}
-
 function runnerMeta(attempt: WireAttempt): string {
   return [
     `${attempt.questions.length} ${attempt.questions.length === 1 ? "question" : "questions"}`,

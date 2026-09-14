@@ -507,12 +507,12 @@ export const TICKETS: Ticket[] = [
     thread: [
       {
         who: "R. Osei (you)",
-        when: "Aug 20",
+        when: "20 Aug",
         text: "We are at 62% of the media pool and expect exam-week recordings to push past it.",
       },
       {
         who: "Qverse support",
-        when: "Aug 21",
+        when: "21 Aug",
         text: "Quota raised from 10 GB to 15 GB effective immediately. The commercial side lands on next session's invoice as agreed with your bursary.",
       },
     ],

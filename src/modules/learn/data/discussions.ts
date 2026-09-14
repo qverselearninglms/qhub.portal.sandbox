@@ -2,6 +2,12 @@ import type {
   Discussion,
   DiscussionPost,
 } from "@/modules/learn/components/Discussions"
+import {
+  dayWat,
+  fmtDay,
+  watDay,
+  weekdayOf,
+} from "@/modules/portal/data/calendar"
 import type {
   WireDiscussion,
   WireDiscussionPost,
@@ -14,21 +20,6 @@ import type {
  * "1,842 posts" and "3 replies" on a thread nobody had opened, on a course
  * nobody was enrolled on.
  */
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 /**
  * "Graded · 10 pts · closes Fri 12 Sep · 1,842 posts"
@@ -138,20 +129,22 @@ export function initials(name: string): string {
 /**
  * "closes Fri 12 Sep", or nothing where no deadline was set.
  *
- * Rendered in the reader's own zone, as every other date on this surface is.
- * The deadline is stored UTC and arrives with one, so the conversion is the
- * browser's and not a guess.
+ * Read in WAT (README bundle 60). The lecturer's composer closes a thread at
+ * 23:59 WAT on the day they picked, which is already the next morning east
+ * of Lagos — a reader's-zone reading named the wrong day in Tokyo.
  */
 function closesClause(closesAt: string | null): string {
   if (closesAt === null) return ""
 
-  const at = new Date(closesAt)
+  const day = watDay(closesAt)
 
-  if (Number.isNaN(at.getTime())) return ""
+  if (day === "") return ""
 
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][at.getDay()]
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
+    weekdayOf(day)
+  ]
 
-  return `closes ${day} ${at.getDate()} ${MONTHS[at.getMonth()]}`
+  return `closes ${weekday} ${fmtDay(day)}`
 }
 
 function replies(n: number): string {
@@ -176,9 +169,7 @@ function ago(at: string, now: Date): string {
   const days = Math.floor(hours / 24)
 
   // Past a week, "9d ago" is harder to place than the date itself.
-  return days <= 7
-    ? `${days}d ago`
-    : `${then.getDate()} ${MONTHS[then.getMonth()]}`
+  return days <= 7 ? `${days}d ago` : dayWat(then)
 }
 
 /** 1842 → "1,842". The canvas groups them and a real cohort reaches it. */

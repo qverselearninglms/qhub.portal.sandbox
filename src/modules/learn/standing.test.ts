@@ -33,19 +33,32 @@ describe("weekLabel", () => {
   })
 })
 
-const FRI_4_SEP = new Date(2026, 8, 4)
+// Friday 4 September 2026, 10:00 WAT.
+const FRI_4_SEP = new Date("2026-09-04T09:00:00Z")
 
 describe("standingDate", () => {
-  it("formats the canvas's way, with no leading zero", () => {
-    expect(standingDate(FRI_4_SEP)).toBe("Friday, Sep 4")
+  it("keeps the canvas's weekday and comma, day first, no leading zero", () => {
+    expect(standingDate(FRI_4_SEP)).toBe("Friday, 4 Sep")
   })
 
   it("does not pad a single-digit day", () => {
-    expect(standingDate(new Date(2026, 0, 1))).toBe("Thursday, Jan 1")
+    expect(standingDate(new Date("2026-01-01T09:00:00Z"))).toBe(
+      "Thursday, 1 Jan"
+    )
   })
 
   it("handles a two-digit day and the last month", () => {
-    expect(standingDate(new Date(2026, 11, 25))).toBe("Friday, Dec 25")
+    expect(standingDate(new Date("2026-12-25T09:00:00Z"))).toBe(
+      "Friday, 25 Dec"
+    )
+  })
+
+  it("names Lagos's day, not the browser's, at WAT midnight", () => {
+    // 23:30Z on Thursday 3 September is 00:30 on Friday the 4th in Lagos,
+    // still Thursday afternoon in Los Angeles.
+    expect(standingDate(new Date("2026-09-03T23:30:00Z"))).toBe("Friday, 4 Sep")
+    // 22:30Z on Friday the 4th is still Friday in Lagos, Saturday in Tokyo.
+    expect(standingDate(new Date("2026-09-04T22:30:00Z"))).toBe("Friday, 4 Sep")
   })
 })
 
@@ -58,7 +71,7 @@ describe("standingLine", () => {
         date: FRI_4_SEP,
         week: "week 6 of 13",
       })
-    ).toBe(" · 200L · Computer Science · Friday, Sep 4 · week 6 of 13")
+    ).toBe(" · 200L · Computer Science · Friday, 4 Sep · week 6 of 13")
   })
 
   it("drops a missing field and its separator, leaving no gap", () => {
@@ -70,25 +83,25 @@ describe("standingLine", () => {
       week: "week 6 of 13",
     })
 
-    expect(line).toBe(" · 200L · Friday, Sep 4 · week 6 of 13")
+    expect(line).toBe(" · 200L · Friday, 4 Sep · week 6 of 13")
     expect(line).not.toContain("·  ·")
   })
 
   it("treats an empty string the same as a missing field", () => {
     expect(standingLine({ level: "", programme: "", date: FRI_4_SEP })).toBe(
-      " · Friday, Sep 4"
+      " · Friday, 4 Sep"
     )
   })
 
   it("takes 'session break' where a week number would go", () => {
     expect(
       standingLine({ level: "200L", date: FRI_4_SEP, week: "session break" })
-    ).toBe(" · 200L · Friday, Sep 4 · session break")
+    ).toBe(" · 200L · Friday, 4 Sep · session break")
   })
 
   it("still leads with a separator when the date is all there is", () => {
     // The matric number is rendered before this string, so the leading
     // separator belongs to the line rather than to the banner.
-    expect(standingLine({ date: FRI_4_SEP })).toBe(" · Friday, Sep 4")
+    expect(standingLine({ date: FRI_4_SEP })).toBe(" · Friday, 4 Sep")
   })
 })

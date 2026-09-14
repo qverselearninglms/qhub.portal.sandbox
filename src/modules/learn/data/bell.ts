@@ -1,3 +1,10 @@
+import {
+  addDays,
+  clockWat,
+  dayWat,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type { WireNotification } from "@/services/notificationsApi"
 
 /**
@@ -10,45 +17,26 @@ import type { WireNotification } from "@/services/notificationsApi"
  * squeezed in beside it.
  */
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
 /**
- * "Today 08:00", "Yesterday", "Aug 28" — the canvas's three forms, which are
+ * "Today 08:00", "Yesterday", "28 Aug" — the canvas's three forms, which are
  * how it distinguishes something that just happened from something that did
- * not.
+ * not. Day first, and today and yesterday are Lagos's days, with a WAT clock
+ * (README bundle 60).
  */
 export function noticeWhen(iso: string | null, now: Date = new Date()): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
-  const day = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const day = watDay(iso)
 
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
+  if (day === "") return ""
 
-  if (day(at) === day(now)) {
-    const hh = String(at.getHours()).padStart(2, "0")
-    const mm = String(at.getMinutes()).padStart(2, "0")
+  const today = todayWat(now)
 
-    return `Today ${hh}:${mm}`
-  }
+  if (day === today) return `Today ${clockWat(iso)}`
 
-  if (day(at) === day(yesterday)) return "Yesterday"
+  if (day === addDays(today, -1)) return "Yesterday"
 
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return dayWat(iso)
 }
 
 /** Unread is "not READ", which includes FAILED: nobody has dealt with it. */

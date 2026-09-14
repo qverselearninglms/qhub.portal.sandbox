@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { calDays } from "@/modules/portal/data/calendar"
 import {
   length,
+  liveTime,
+  scheduledReceipt,
+  scheduleWhen,
+  TIMES,
+  timeChips,
   toSchedule,
   toStaffLiveClass,
   when,
@@ -9,16 +15,24 @@ import {
 import type { WireLiveSession } from "@/services/liveApi"
 
 /**
- * The composer hands back display strings, and the API stores real instants.
- * Everything that can go wrong between those two lives here.
+ * The composer hands up an ISO day, a WAT time and a length, and the API
+ * stores real instants. Everything that can go wrong between those two lives
+ * here.
  */
-const NOW = new Date(2026, 8, 7, 12, 0)
+// 7 September 2026, 13:00 WAT.
+const NOW = new Date("2026-09-07T12:00:00Z")
 
 describe("toSchedule", () => {
-  it("reads the picker's own label into an instant, in WAT", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("reads the picked ISO day and WAT time into instants", () => {
     // Lagos is UTC+1 and does not observe daylight saving, so 10:00 on the
     // wall is 09:00Z — all year.
-    expect(toSchedule("Sep 20 · 10:00", "1h", NOW)).toEqual({
+    expect(
+      toSchedule({ dayIso: "2026-09-20", time: "10:00", dur: "1h" })
+    ).toEqual({
       startsAt: "2026-09-20T09:00:00.000Z",
       endsAt: "2026-09-20T10:00:00.000Z",
       timezone: "Africa/Lagos",
@@ -26,7 +40,8 @@ describe("toSchedule", () => {
   })
 
   it("adds the length the lecturer picked, in every drawn form", () => {
-    const at = (d: string) => toSchedule("Sep 20 · 10:00", d, NOW)?.endsAt
+    const at = (dur: string) =>
+      toSchedule({ dayIso: "2026-09-20", time: "10:00", dur })?.endsAt
 
     expect(at("30m")).toBe("2026-09-20T09:30:00.000Z")
     expect(at("45m")).toBe("2026-09-20T09:45:00.000Z")
@@ -34,39 +49,208 @@ describe("toSchedule", () => {
     expect(at("2h")).toBe("2026-09-20T11:00:00.000Z")
   })
 
-  it("always ends after it starts, which is what the server insists on", () => {
-    const s = toSchedule("Sep 20 · 10:00", "30m", NOW)!
+  it("ends a 1h class one hour after it starts, which the server insists on", () => {
+    const s = toSchedule({ dayIso: "2026-09-20", time: "18:00", dur: "1h" })!
 
-    expect(new Date(s.endsAt).getTime()).toBeGreaterThan(
-      new Date(s.startsAt).getTime()
+    expect(s.endsAt).toBe("2026-09-20T18:00:00.000Z")
+    expect(new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()).toBe(
+      3_600_000
     )
   })
 
-  it("takes the year from the clock, since the picker does not ask", () => {
+  it("keeps a January class scheduled in December in January of next year", () => {
+    // The old picker had no year and took the clock's, so a class picked in
+    // December for early January was stored eleven months in the past.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(2026, 11, 20, 15, 0))
+
     expect(
-      toSchedule("Sep 20 · 10:00", "1h", new Date(2031, 0, 1))?.startsAt
-    ).toBe("2031-09-20T09:00:00.000Z")
+      toSchedule({ dayIso: "2027-01-04", time: "10:00", dur: "1h" })
+    ).toEqual({
+      startsAt: "2027-01-04T09:00:00.000Z",
+      endsAt: "2027-01-04T10:00:00.000Z",
+      timezone: "Africa/Lagos",
+    })
   })
 
   it("keeps an early class on its own day, not the one before", () => {
     // 00:30 WAT is the previous day in UTC. A correct instant, not a rollover.
-    expect(toSchedule("Sep 20 · 00:30", "30m", NOW)?.startsAt).toBe(
-      "2026-09-19T23:30:00.000Z"
-    )
+    expect(
+      toSchedule({ dayIso: "2026-09-20", time: "00:30", dur: "30m" })?.startsAt
+    ).toBe("2026-09-19T23:30:00.000Z")
   })
 
   it("refuses a day the month never had", () => {
-    expect(toSchedule("Feb 31 · 10:00", "1h", NOW)).toBeNull()
+    expect(
+      toSchedule({ dayIso: "2027-02-29", time: "10:00", dur: "1h" })
+    ).toBeNull()
   })
 
   it("refuses a length nobody drew", () => {
-    expect(toSchedule("Sep 20 · 10:00", "3h", NOW)).toBeNull()
+    expect(
+      toSchedule({ dayIso: "2026-09-20", time: "10:00", dur: "3h" })
+    ).toBeNull()
   })
 
-  it("refuses a label it cannot read rather than guessing a time", () => {
-    expect(toSchedule("Sep 20", "1h", NOW)).toBeNull()
-    expect(toSchedule("", "1h", NOW)).toBeNull()
-    expect(toSchedule("Smorgasbord 20 · 10:00", "1h", NOW)).toBeNull()
+  it("refuses a day or time it cannot read rather than guessing one", () => {
+    expect(toSchedule({ dayIso: "", time: "10:00", dur: "1h" })).toBeNull()
+    expect(
+      toSchedule({ dayIso: "Sep 20", time: "10:00", dur: "1h" })
+    ).toBeNull()
+    expect(toSchedule({ dayIso: "2026-09-20", time: "", dur: "1h" })).toBeNull()
+  })
+})
+
+describe("scheduleWhen", () => {
+  it('draws the picked day and time chip as "13 Sep · 10:00"', () => {
+    // The ruled form (README bundle 60), never ICU's "Sept".
+    expect(scheduleWhen("2026-09-13", "10:00")).toBe("13 Sep · 10:00")
+    expect(scheduleWhen("2027-01-04", "18:00")).toBe("4 Jan · 18:00")
+  })
+})
+
+describe("timeChips", () => {
+  // 13 September 2026, 11:30 WAT.
+  const MORNING = new Date("2026-09-13T10:30:00Z")
+  const noop = () => {}
+
+  const chip = (chips: ReturnType<typeof timeChips>, label: string) => {
+    const found = chips.find((c) => c.label === label)
+
+    if (found === undefined) throw new Error(`no chip ${label}`)
+
+    return found
+  }
+
+  it("offers the six drawn WAT times, in order", () => {
+    expect(timeChips("", null, noop, MORNING).map((c) => c.label)).toEqual(
+      TIMES
+    )
+  })
+
+  it("disables a time already past today, muted like a past day", () => {
+    const pick = vi.fn()
+    const chips = timeChips("2026-09-13", null, pick, MORNING)
+
+    for (const label of ["08:00", "10:00"]) {
+      expect(chip(chips, label)).toMatchObject({
+        disabled: true,
+        color: "var(--txt4)",
+        bg: "transparent",
+        brd: "var(--line-strong)",
+        cursor: "default",
+      })
+      chip(chips, label).onClick()
+    }
+
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it("mutes a past chip exactly as the grid mutes a past day", () => {
+    // Bundle 60: "the same muted treatment as past days" — the grid's own
+    // cell, not a copy of its tokens that could drift from it.
+    const pick = vi.fn()
+    const pastDay = calDays(0, null, pick, MORNING).find((c) => c.n === "12")!
+    const pastChip = chip(timeChips("2026-09-13", null, pick, MORNING), "08:00")
+
+    expect({ color: pastChip.color, cursor: pastChip.cursor }).toEqual({
+      color: pastDay.color,
+      cursor: pastDay.cursor,
+    })
+
+    pastDay.onClick()
+    pastChip.onClick()
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it("keeps today's hours still ahead live and pickable", () => {
+    const pick = vi.fn()
+    const chips = timeChips("2026-09-13", null, pick, MORNING)
+
+    for (const label of ["12:00", "14:00", "16:00", "18:00"]) {
+      expect(chip(chips, label)).toMatchObject({
+        disabled: false,
+        color: "var(--txt2)",
+        bg: "transparent",
+        brd: "var(--line-strong)",
+        cursor: "pointer",
+      })
+    }
+
+    chip(chips, "12:00").onClick()
+    expect(pick).toHaveBeenCalledWith("12:00")
+  })
+
+  it("draws the picked time in accent, as the canvas's chip() does", () => {
+    expect(
+      chip(timeChips("2026-09-13", "14:00", noop, MORNING), "14:00")
+    ).toMatchObject({
+      disabled: false,
+      color: "var(--accent)",
+      bg: "var(--accent-soft)",
+      brd: "var(--accent-brd)",
+      cursor: "pointer",
+    })
+  })
+
+  it("never draws a past time as picked", () => {
+    expect(
+      chip(timeChips("2026-09-13", "08:00", noop, MORNING), "08:00")
+    ).toMatchObject({ disabled: true, color: "var(--txt4)", bg: "transparent" })
+  })
+
+  it("leaves every time live on a later day, and before a day is picked", () => {
+    for (const day of ["2026-09-14", ""]) {
+      expect(
+        timeChips(day, null, noop, MORNING).every((c) => !c.disabled)
+      ).toBe(true)
+    }
+  })
+
+  it("reads the hour in WAT, not the browser's zone", () => {
+    // 09:30Z is 10:30 in Lagos — 10:00 has gone by there, whatever the
+    // machine running this thinks the hour is.
+    const chips = timeChips(
+      "2026-09-13",
+      null,
+      noop,
+      new Date("2026-09-13T09:30:00Z")
+    )
+
+    expect(chip(chips, "10:00").disabled).toBe(true)
+    expect(chip(chips, "12:00").disabled).toBe(false)
+  })
+})
+
+describe("liveTime", () => {
+  const MORNING = new Date("2026-09-13T10:30:00Z")
+
+  it("clears a time that is already past once today is picked", () => {
+    expect(liveTime("2026-09-13", "10:00", MORNING)).toBeNull()
+  })
+
+  it("keeps a time still ahead today, or on a later day", () => {
+    expect(liveTime("2026-09-13", "12:00", MORNING)).toBe("12:00")
+    expect(liveTime("2026-09-14", "08:00", MORNING)).toBe("08:00")
+  })
+
+  it("keeps no time as none, and any time before a day is picked", () => {
+    expect(liveTime("2026-09-13", null, MORNING)).toBeNull()
+    expect(liveTime("", "08:00", MORNING)).toBe("08:00")
+  })
+})
+
+describe("scheduledReceipt", () => {
+  it("is the canvas's receipt, naming the course and the picked day and time", () => {
+    const when = scheduleWhen("2026-09-20", "10:00")
+
+    expect(scheduledReceipt("CSC101", when)).toBe(
+      "Live class scheduled — " +
+        "CSC101" +
+        " · " +
+        when +
+        " WAT · it appears on your students' Live classes list; the room opens when you enter it"
+    )
   })
 })
 
@@ -94,9 +278,9 @@ describe("when", () => {
     // lecturer outside Nigeria picked 10:00 and the table said something
     // else — and it agreed by accident on a Lagos machine, which is how
     // that survives review.
-    const at = toSchedule("Sep 20 · 10:00", "1h", NOW)!
+    const at = toSchedule({ dayIso: "2026-09-20", time: "10:00", dur: "1h" })!
 
-    expect(when(at.startsAt, NOW)).toBe("Sep 20 · 10:00")
+    expect(when(at.startsAt, NOW)).toBe("20 Sep · 10:00")
   })
 
   it("round-trips every time the picker offers", () => {
@@ -108,9 +292,9 @@ describe("when", () => {
       "16:00",
       "18:00",
     ]) {
-      const at = toSchedule(`Sep 20 · ${clock}`, "1h", NOW)!
+      const at = toSchedule({ dayIso: "2026-09-20", time: clock, dur: "1h" })!
 
-      expect(when(at.startsAt, NOW)).toBe(`Sep 20 · ${clock}`)
+      expect(when(at.startsAt, NOW)).toBe(`20 Sep · ${clock}`)
     }
   })
 
@@ -123,7 +307,31 @@ describe("when", () => {
 
     expect(when(watNoon(7), now)).toBe("Today · 12:00")
     expect(when(watNoon(8), now)).toBe("Tomorrow · 12:00")
-    expect(when(watNoon(20), now)).toBe("Sep 20 · 12:00")
+    expect(when(watNoon(20), now)).toBe("20 Sep · 12:00")
+  })
+
+  it('is day first in WAT — "26 Aug · 10:00" — under Tokyo and Los Angeles', () => {
+    // Run under TZ=Asia/Tokyo and TZ=America/Los_Angeles: the stored 09:00Z
+    // is 18:00 in the first and 02:00 in the second.
+    expect(when("2026-08-26T09:00:00.000Z", NOW)).toBe("26 Aug · 10:00")
+    // 23:30 WAT stays on its Lagos day; Tokyo is already on the 27th.
+    expect(when("2026-08-26T22:30:00.000Z", NOW)).toBe("26 Aug · 23:30")
+  })
+
+  it("turns today into tomorrow at Lagos midnight", () => {
+    // 23:30Z on the 7th is 00:30 on the 8th in Lagos.
+    const edge = new Date("2026-09-07T23:30:00Z")
+
+    expect(when("2026-09-08T09:00:00.000Z", edge)).toBe("Today · 10:00")
+    expect(when("2026-09-09T09:00:00.000Z", edge)).toBe("Tomorrow · 10:00")
+
+    // 22:30Z on the 7th is still 23:30 on the 7th in Lagos — and already the
+    // morning of the 8th in Tokyo, where the 8th would read as today.
+    const lateEvening = new Date("2026-09-07T22:30:00Z")
+
+    expect(when("2026-09-08T09:00:00.000Z", lateEvening)).toBe(
+      "Tomorrow · 10:00"
+    )
   })
 
   it("degrades to empty on a time it cannot read", () => {
@@ -155,7 +363,7 @@ describe("toStaffLiveClass", () => {
 
     expect(row.course).toBe("CSC101")
     expect(row.title).toBe("Trees and heaps")
-    expect(row.when).toBe("Sep 20 · 10:00")
+    expect(row.when).toBe("20 Sep · 10:00")
     expect(row.dur).toBe("1h")
     expect(row.status).toBe("SCHEDULED")
   })

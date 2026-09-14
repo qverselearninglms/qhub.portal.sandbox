@@ -1,4 +1,5 @@
 import type { Assessment } from "@/modules/learn/components/Assessments"
+import { dayTimeWat, watDay, weekdayOf } from "@/modules/portal/data/calendar"
 import type { WireAssessment } from "@/services/studentScheduleApi"
 
 /**
@@ -19,21 +20,6 @@ import type { WireAssessment } from "@/services/studentScheduleApi"
  *
  * Assignments sync and are deliberately not rows here — see `isShown`.
  */
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 /** Not yet measured. Never a number, and never a zero. */
 export const UNMEASURED = "—"
@@ -75,7 +61,7 @@ export function isShown(row: WireAssessment): boolean {
 }
 
 /**
- * "CSC 201 · due Fri 12 Sep, 23:59 · out of 20"
+ * "CSC 201 · due Fri 12 Sep · 23:59 · out of 20"
  *
  * Every part drops with its separator. A null due date means no deadline was
  * recorded, which is not "due now" and is not a blank where a date should be
@@ -122,13 +108,20 @@ export function toAssessment(row: WireAssessment): Assessment {
   }
 }
 
-/** "Fri 12 Sep, 23:59" */
+/**
+ * "Fri 12 Sep · 23:59" — the day and time in the ruled form, in WAT, with the
+ * weekday ahead of it (README bundle 60).
+ */
 function due(iso: string): string {
-  const at = new Date(iso)
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][at.getDay()]
-  const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
+  const day = watDay(iso)
 
-  return `${day} ${at.getDate()} ${MONTHS[at.getMonth()]}, ${clock}`
+  if (day === "") return ""
+
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
+    weekdayOf(day)
+  ]
+
+  return `${weekday} ${dayTimeWat(iso)}`
 }
 
 /** 20 rather than 20.00, but 12.5 rather than 13. */

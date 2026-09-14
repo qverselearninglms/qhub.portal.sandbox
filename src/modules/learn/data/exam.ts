@@ -2,6 +2,7 @@ import type {
   QuizAnswer,
   QuizQuestion,
 } from "@/modules/learn/components/QuizRunner"
+import { dayWat } from "@/modules/portal/data/calendar"
 import type { WireAttempt, WireExamQuestion } from "@/services/examApi"
 
 /**
@@ -153,6 +154,23 @@ export function secondsLeft(attempt: WireAttempt): number | null {
   if (Number.isNaN(expires) || Number.isNaN(server)) return null
 
   return Math.max(0, Math.round((expires - server) / 1000))
+}
+
+/**
+ * "15 Sep" — when an untimed paper stops accepting answers, named in the
+ * runner's "UNTIMED · closes …" chip (SA37:784).
+ *
+ * The ruled format (README bundle 60): day first, "Sep" not "Sept", and the
+ * day the close falls on in Lagos — never the device's locale or zone, so a
+ * deadline does not vary by whose laptop it is read on. Undefined where no
+ * close was recorded; the chip drops the clause rather than inventing one.
+ */
+export function closingLabel(attempt: WireAttempt): string | undefined {
+  if (attempt.expiresAt === null) return undefined
+
+  const day = dayWat(attempt.expiresAt)
+
+  return day === "" ? undefined : day
 }
 
 function ordered(attempt: WireAttempt): WireExamQuestion[] {

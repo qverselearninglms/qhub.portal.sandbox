@@ -1,3 +1,4 @@
+import { fmtDay, todayWat, watDay } from "@/modules/portal/data/calendar"
 import type {
   WireInstitutionBilling,
   WireInstitutionInvoice,
@@ -12,21 +13,6 @@ import type {
  */
 
 const SYMBOL: Record<string, string> = { NGN: "₦", USD: "$", GBP: "£" }
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 export type BillingStat = { label: string; value: string; delta: string }
 
@@ -65,16 +51,22 @@ export function formatCompact(minor: number, currency: string | null): string {
   return formatFull(minor, currency)
 }
 
-/** "Aug 20", and "Oct 2, 2025" once the year is not this one. */
+/**
+ * "20 Aug", and "2 Oct 2025" once the year is not Lagos's current one.
+ *
+ * Day first everywhere (README bundle 60). The day is a calendar date, not an
+ * instant, so it is formatted from its own parts and no zone moves it.
+ */
 export function formatDate(iso: string | null, now = new Date()): string {
   if (iso === null) return "—"
 
-  const at = new Date(`${iso}T00:00:00`)
-  const stem = `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  const stem = fmtDay(iso)
 
-  return at.getFullYear() === now.getFullYear()
-    ? stem
-    : `${stem}, ${at.getFullYear()}`
+  if (stem === "") return "—"
+
+  const year = iso.slice(0, 4)
+
+  return year === todayWat(now).slice(0, 4) ? stem : `${stem} ${year}`
 }
 
 /** "1 invoice" · "11 invoices" · "—" for none, as the canvas writes zero. */
@@ -125,9 +117,10 @@ export function toStats(b: WireInstitutionBilling): BillingStat[] {
  */
 function dueLabel(i: WireInstitutionInvoice, now?: Date): string {
   if (i.status === "PAID") {
+    // Settled at an instant, named by the Lagos day it fell on.
     return i.paidAt === null
       ? "Paid"
-      : `Paid ${formatDate(i.paidAt.slice(0, 10), now)}`
+      : `Paid ${formatDate(watDay(i.paidAt), now)}`
   }
 
   return formatDate(i.dueOn, now)

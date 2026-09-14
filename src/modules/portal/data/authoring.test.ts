@@ -170,7 +170,8 @@ describe("the saved paper, as the staff list draws it", () => {
       title: "Week 6 quiz — trees",
       instructions: null,
       timeLimitSeconds: 1800,
-      opensAt: "2026-09-03T10:00:00",
+      // 10:00 WAT.
+      opensAt: "2026-09-03T09:00:00.000000Z",
       closesAt: null,
       maxAttempts: null,
       status: "PUBLISHED",
@@ -192,8 +193,19 @@ describe("the saved paper, as the staff list draws it", () => {
     },
   ]
 
-  it("draws the window in the form the canvas shows", () => {
-    expect(windowLabel(saved())).toBe("Sep 3 · 10:00 · 30 min")
+  it("draws the window day first, in WAT", () => {
+    expect(windowLabel(saved())).toBe("3 Sep · 10:00 · 30 min")
+  })
+
+  it("reads the opening day and clock in WAT under Tokyo and Los Angeles", () => {
+    // 23:30Z on the 2nd is 00:30 on the 3rd in Lagos; 22:30Z on the 3rd is
+    // 23:30 on the 3rd in Lagos, and already the 4th in Tokyo.
+    expect(windowLabel(saved({ opensAt: "2026-09-02T23:30:00Z" }))).toBe(
+      "3 Sep · 00:30 · 30 min"
+    )
+    expect(windowLabel(saved({ opensAt: "2026-09-03T22:30:00Z" }))).toBe(
+      "3 Sep · 23:30 · 30 min"
+    )
   })
 
   it("says an hour as an hour", () => {

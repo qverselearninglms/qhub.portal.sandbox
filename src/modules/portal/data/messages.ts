@@ -1,3 +1,11 @@
+import {
+  addDays,
+  clockWat,
+  dayTimeWat,
+  dayWat,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type { MessageThread, StudentMessage } from "@/modules/portal/seed"
 import type { WireMessage, WireMessageThread } from "@/services/messagesApi"
 
@@ -6,22 +14,10 @@ import type { WireMessage, WireMessageThread } from "@/services/messagesApi"
  *
  * The seed this replaces held two students nobody had ever taught, the same
  * two for every lecturer in the estate.
+ *
+ * Every day and clock is WAT, and today and yesterday are Lagos's days, not
+ * the browser's (README bundle 60).
  */
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
 
 export function toStaffMessage(m: WireMessage): StudentMessage {
   return {
@@ -46,50 +42,35 @@ export function toStaffThread(t: WireMessageThread): MessageThread {
   }
 }
 
-/** "14:32", "Yesterday 22:03", "12 Aug 09:15". */
+/** "14:32", "Yesterday 22:03", "12 Aug · 09:15". */
 export function sentAt(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso)
+  const day = watDay(iso)
 
-  if (Number.isNaN(at.getTime())) return ""
+  if (day === "") return ""
 
-  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const clock = clockWat(iso)
+  const today = todayWat(now)
 
-  if (sameDay(at, now)) return clock
+  if (day === today) return clock
 
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
+  if (day === addDays(today, -1)) return `Yesterday ${clock}`
 
-  if (sameDay(at, yesterday)) return `Yesterday ${clock}`
-
-  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${clock}`
+  return dayTimeWat(iso)
 }
 
 /** The row's own time: the last thing said, scanned rather than read. */
 export function lastAt(iso: string | null, now: Date = new Date()): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
+  const day = watDay(iso)
 
-  if (Number.isNaN(at.getTime())) return ""
+  if (day === "") return ""
 
-  if (sameDay(at, now)) return `${pad(at.getHours())}:${pad(at.getMinutes())}`
+  const today = todayWat(now)
 
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
+  if (day === today) return clockWat(iso)
 
-  if (sameDay(at, yesterday)) return "Yesterday"
+  if (day === addDays(today, -1)) return "Yesterday"
 
-  return `${at.getDate()} ${MONTHS[at.getMonth()]}`
-}
-
-function sameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0")
+  return dayWat(iso)
 }

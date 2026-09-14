@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  closingLabel,
   questionIdAt,
   runnerCanDraw,
   secondsLeft,
@@ -156,5 +157,35 @@ describe("the clock", () => {
   it("says nothing for an untimed paper rather than zero", () => {
     // Null is "no deadline". Zero would be a paper already over.
     expect(secondsLeft(attempt({ expiresAt: null }))).toBeNull()
+  })
+})
+
+describe("closingLabel", () => {
+  it('names the close day first — "15 Sep", never "September"', () => {
+    expect(
+      closingLabel(
+        attempt({ timeLimitSeconds: null, expiresAt: "2026-09-15T12:00:00Z" })
+      )
+    ).toBe("15 Sep")
+  })
+
+  it("names the Lagos day, under Tokyo and Los Angeles alike", () => {
+    // 23:59 WAT is 22:59Z — already the 16th in Tokyo.
+    expect(
+      closingLabel(
+        attempt({ timeLimitSeconds: null, expiresAt: "2026-09-15T22:59:00Z" })
+      )
+    ).toBe("15 Sep")
+    // 23:30Z on the 14th is the 15th in Lagos, still the 14th in Los Angeles.
+    expect(
+      closingLabel(
+        attempt({ timeLimitSeconds: null, expiresAt: "2026-09-14T23:30:00Z" })
+      )
+    ).toBe("15 Sep")
+  })
+
+  it("drops the clause where no close was recorded, or it cannot be read", () => {
+    expect(closingLabel(attempt({ expiresAt: null }))).toBeUndefined()
+    expect(closingLabel(attempt({ expiresAt: "nonsense" }))).toBeUndefined()
   })
 })

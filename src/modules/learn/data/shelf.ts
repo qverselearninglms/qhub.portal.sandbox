@@ -1,6 +1,7 @@
 import type { Announcement } from "@/modules/learn/components/Announcements"
 import type { MediaItem } from "@/modules/learn/components/MediaLibrary"
 import type { ContentKind } from "@/modules/learn/types"
+import { dayWat } from "@/modules/portal/data/calendar"
 import type {
   WireAnnouncement,
   WirePlatformNotice,
@@ -10,32 +11,15 @@ import type { WireMediaItem } from "@/services/institutionMediaApi"
 /**
  * The two read-only shelves a student has: what their institution has told
  * them, and what their lecturers have published.
- *
- * The canvas's month names, not a locale's: en-GB writes "Sept" where the
- * canvas writes "Sep".
  */
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
+/**
+ * "4 Sep" — day first, in WAT, never en-GB's "Sept" (README bundle 60).
+ */
 export function shortDate(iso: string | null): string {
   if (iso === null) return ""
 
-  const at = new Date(iso)
-
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return dayWat(iso)
 }
 
 const KIND: Record<WireMediaItem["kind"], [ContentKind, MediaItem["type"]]> = {
