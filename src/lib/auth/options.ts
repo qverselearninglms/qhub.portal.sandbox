@@ -1,7 +1,12 @@
 import type { NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 import { UserRole } from "@/config/nav.config"
-import { loginWithBackend } from "@/lib/auth/backendAuth"
+import {
+  isLoginThrottled,
+  LOGIN_TOO_MANY_ATTEMPTS,
+  loginWithBackend,
+} from "@/lib/auth/backendAuth"
+import { clientIpFromHeaders } from "@/lib/auth/clientIp"
 import {
   loginWithPlatformBackend,
   PlatformLoginError,
@@ -75,6 +80,9 @@ export const authOptions: NextAuthOptions = {
             identifier,
             password,
             apiBaseUrl: resolveApiBaseUrl(host),
+            // This server makes the request, so without the browser's address
+            // the API's login throttle counts every sign-in here as one.
+            clientIp: clientIpFromHeaders(req?.headers),
           })
           //  console.log("user", user)
           //  const updatedUser = elevateToSuperAdmin(user)
@@ -101,7 +109,15 @@ export const authOptions: NextAuthOptions = {
             avatar: user.avatar,
             permissions: user.permissions,
           }
-        } catch {
+        } catch (error) {
+          // A throttled sign-in is not a wrong password. next-auth surfaces
+          // the thrown message as `result.error`, so the code reaches the
+          // sign-in screen; returning null would read as CredentialsSignin.
+          // /auth/signin draws no state for it and keeps its one refusal.
+          if (isLoginThrottled(error)) {
+            throw new Error(LOGIN_TOO_MANY_ATTEMPTS)
+          }
+
           return null
         }
       },
@@ -140,6 +156,7 @@ export const authOptions: NextAuthOptions = {
             password,
             mfaCode: mfaCode || undefined,
             apiBaseUrl: resolveApiBaseUrl(host),
+            clientIp: clientIpFromHeaders(req?.headers),
           })
 
           return {
@@ -167,11 +184,13 @@ export const authOptions: NextAuthOptions = {
             isPlatform: true,
           }
         } catch (error) {
-          // Rethrown so the sign-in screen can tell the three refusals apart:
-          // a code is owed, the account was invited but never set up, or the
-          // credentials are simply wrong. next-auth surfaces the thrown
-          // message as `result.error`, and returning null would flatten all
-          // three into one unhelpful sentence.
+          // Rethrown so the sign-in screen can tell the refusals apart: a code
+          // is owed, the account was invited but never set up, the throttle
+          // refused the attempt, or the credentials are simply wrong. The
+          // console draws no state for the throttle and shows its plain
+          // refusal for it. next-auth surfaces the thrown message as
+          // `result.error`, and returning null would flatten them all into
+          // one unhelpful sentence.
           if (error instanceof PlatformLoginError) {
             throw new Error(error.reason)
           }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { staffEmailPlaceholder } from "@/lib/tenant/chrome"
+import { SCHOOL_NOT_FOUND, staffEmailPlaceholder } from "@/lib/tenant/chrome"
 import {
   FORGOT_INVALID_EMAIL,
   looksLikeEmail,
   portalSignInRefusal,
   SIGN_IN_INACTIVE,
   SIGN_IN_MISMATCH,
+  SIGN_IN_TOO_MANY,
   SIGNED_OUT,
   signedOutCards,
 } from "@/modules/portal/data/auth"
@@ -26,6 +27,36 @@ describe("portalSignInRefusal", () => {
     ).toBe(SIGN_IN_INACTIVE)
   })
 
+  it("says the limiter refused, and that the account is not locked", () => {
+    // The API's envelope (contract A), a bare 429 from a proxy, and the code
+    // on its own all read as the limiter.
+    expect(
+      portalSignInRefusal({
+        status: 429,
+        data: {
+          message:
+            "Too many tries \u2014 wait 10 minutes. Your account is not locked.",
+          error: { code: "TOO_MANY_ATTEMPTS", retryAfter: 600 },
+        },
+      })
+    ).toBe(SIGN_IN_TOO_MANY)
+    expect(portalSignInRefusal({ status: 429, data: {} })).toBe(
+      SIGN_IN_TOO_MANY
+    )
+    expect(
+      portalSignInRefusal({ data: { error: { code: "TOO_MANY_ATTEMPTS" } } })
+    ).toBe(SIGN_IN_TOO_MANY)
+  })
+
+  it("says the address belongs to no school when the API finds none", () => {
+    expect(
+      portalSignInRefusal({
+        status: 404,
+        data: { message: "Unknown host [nowhere.qhub.localhost]." },
+      })
+    ).toBe(SCHOOL_NOT_FOUND)
+  })
+
   it("keeps a wrong password and an unknown address generic", () => {
     expect(
       portalSignInRefusal({
@@ -40,6 +71,17 @@ describe("portalSignInRefusal", () => {
     expect(
       portalSignInRefusal({ status: 403, data: { error: { code: "OTHER" } } })
     ).toBe(SIGN_IN_MISMATCH)
+  })
+
+  // Code points extracted from README38:1346-1347 (bundle 62 ruling 9) by
+  // script; IP38:175 and SA38:1475 extract to the same.
+  it("is the ruled too-many line, code point for code point", () => {
+    expect(codePoints(SIGN_IN_TOO_MANY)).toEqual([
+      84, 111, 111, 32, 109, 97, 110, 121, 32, 116, 114, 105, 101, 115, 32,
+      8212, 32, 119, 97, 105, 116, 32, 49, 48, 32, 109, 105, 110, 117, 116, 101,
+      115, 46, 32, 89, 111, 117, 114, 32, 97, 99, 99, 111, 117, 110, 116, 32,
+      105, 115, 32, 110, 111, 116, 32, 108, 111, 99, 107, 101, 100, 46,
+    ])
   })
 
   // Code points extracted from IP37:2222 by script.

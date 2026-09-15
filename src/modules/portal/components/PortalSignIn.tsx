@@ -2,7 +2,13 @@
 
 import { useState } from "react"
 
-import { drawsLettermark, type TenantChrome } from "@/lib/tenant/chrome"
+import {
+  drawsHost,
+  drawsLettermark,
+  SIGN_IN_TILE_INK,
+  signInErrorLine,
+  type TenantChrome,
+} from "@/lib/tenant/chrome"
 
 /**
  * Staff sign-in, lifted from the bundle 25 canvas as the presentation layer
@@ -47,7 +53,8 @@ export function PortalSignIn({
   /**
    * The institution over the photograph (IP37:54-60), from the tenant record.
    * Null when no institution is resolved: then the identity block is not
-   * drawn at all, rather than a school that is not this one.
+   * drawn at all, rather than a school that is not this one, and the error
+   * slot says the address belongs to no school (bundle 62 ruling 6c).
    */
   chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
   /**
@@ -72,6 +79,8 @@ export function PortalSignIn({
   // Splitting the local part into initials would infer a name from an
   // address, which is a shape of disclosure even when it discloses no fact.
   const initials = (email.trim()[0] ?? "?").toUpperCase()
+
+  const errorLine = signInErrorLine(error, chrome)
 
   const submit = async () => {
     if (busy) return
@@ -151,7 +160,8 @@ export function PortalSignIn({
           }}
         >
           {/* IP37:55's white tile, with the institution's own initials. A
-              name with no significant word has none, and no empty tile. */}
+              name with no significant word has none, and no empty tile. The
+              initials take the accent (bundle 62 ruling 7). */}
           {drawsLettermark(chrome) && (
             <div
               style={{
@@ -159,7 +169,7 @@ export function PortalSignIn({
                 height: 40,
                 borderRadius: 11,
                 background: "rgba(255,255,255,.94)",
-                color: "#0E2A55",
+                color: SIGN_IN_TILE_INK,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -183,17 +193,20 @@ export function PortalSignIn({
             >
               {chrome.school}
             </div>
-            {/* The address links actually use (Q13). */}
-            <div
-              className="portal-mono"
-              style={{
-                fontSize: 11,
-                color: "rgba(255,255,255,.85)",
-                textShadow: "0 1px 6px rgba(8,12,18,.5)",
-              }}
-            >
-              {chrome.host}
-            </div>
+            {/* The address links actually use (Q13). With no primary domain
+                the line collapses (bundle 62 ruling 6e). */}
+            {drawsHost(chrome) && (
+              <div
+                className="portal-mono"
+                style={{
+                  fontSize: 11,
+                  color: "rgba(255,255,255,.85)",
+                  textShadow: "0 1px 6px rgba(8,12,18,.5)",
+                }}
+              >
+                {chrome.host}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -338,7 +351,7 @@ export function PortalSignIn({
             </div>
           )}
 
-          {error !== "" && (
+          {errorLine !== "" && (
             <div
               style={{
                 fontSize: 12,
@@ -346,7 +359,7 @@ export function PortalSignIn({
                 marginTop: 10,
               }}
             >
-              {error}
+              {errorLine}
             </div>
           )}
 

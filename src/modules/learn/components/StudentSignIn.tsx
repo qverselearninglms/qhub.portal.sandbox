@@ -2,7 +2,13 @@
 
 import { useState } from "react"
 
-import { drawsLettermark, type TenantChrome } from "@/lib/tenant/chrome"
+import {
+  drawsHost,
+  drawsLettermark,
+  SIGN_IN_TILE_INK,
+  signInErrorLine,
+  type TenantChrome,
+} from "@/lib/tenant/chrome"
 import { STUDENT_SIGN_IN_FOOTER as FOOTER } from "@/modules/learn/data/auth"
 
 /**
@@ -31,7 +37,8 @@ export function StudentSignIn({
   /**
    * The institution over the photograph (SA37:53-59), from the tenant record.
    * Null when no institution is resolved: then the identity block is not
-   * drawn at all, rather than a school that is not this one.
+   * drawn at all, rather than a school that is not this one, and the error
+   * slot says the address belongs to no school (bundle 62 ruling 6c).
    */
   chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
   /** The matric number to show again on returning from the forgot card. */
@@ -49,6 +56,8 @@ export function StudentSignIn({
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+
+  const errorLine = signInErrorLine(error, chrome)
 
   const submit = async () => {
     if (busy) return
@@ -112,8 +121,9 @@ export function StudentSignIn({
             gap: 12,
           }}
         >
-          {/* SA37:54's white tile, with the institution's own initials. A
-              name with no significant word has none, and no empty tile. */}
+          {/* SA38:54's white tile, with the institution's own initials in
+              the accent. A name with no significant word has none, and no
+              empty tile. */}
           {drawsLettermark(chrome) && (
             <div
               style={{
@@ -121,7 +131,7 @@ export function StudentSignIn({
                 height: 40,
                 borderRadius: 11,
                 background: "rgba(255,255,255,.94)",
-                color: "#0E2A55",
+                color: SIGN_IN_TILE_INK,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -144,17 +154,20 @@ export function StudentSignIn({
             >
               {chrome.school}
             </div>
-            {/* The address links actually use (Q13). */}
-            <div
-              className="learn-mono"
-              style={{
-                fontSize: 11,
-                color: "rgba(255,255,255,.85)",
-                textShadow: "0 1px 6px rgba(8,12,18,.5)",
-              }}
-            >
-              {chrome.host}
-            </div>
+            {/* The address links actually use (Q13). With no primary domain
+                the line collapses (bundle 62 ruling 6e). */}
+            {drawsHost(chrome) && (
+              <div
+                className="learn-mono"
+                style={{
+                  fontSize: 11,
+                  color: "rgba(255,255,255,.85)",
+                  textShadow: "0 1px 6px rgba(8,12,18,.5)",
+                }}
+              >
+                {chrome.host}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -221,9 +234,9 @@ export function StudentSignIn({
             style={FIELD}
           />
 
-          {error !== "" && (
+          {errorLine !== "" && (
             <div style={{ fontSize: 12, color: "#B4553C", marginTop: 10 }}>
-              {error}
+              {errorLine}
             </div>
           )}
 

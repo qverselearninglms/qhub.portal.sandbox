@@ -11,16 +11,21 @@ import {
   checkSetPasswordToken,
   resetPasswordWithToken,
 } from "@/lib/auth/backendAuth"
+import { PENDING_LABELS } from "@/lib/auth/recovery"
 import {
   afterSubmit,
   badCopy,
+  CHECK_FAILED_COPY,
   freshLinkPath,
   fromCheck,
   fromCheckFailure,
+  initialPage,
   initialState,
   legacyResetTarget,
   PASSWORD_ERRORS,
   SET_PASSWORD_COPY,
+  setButtonLabel,
+  setPasswordPage,
   signInPath,
   staffSubLine,
   studentSubLine,
@@ -74,8 +79,31 @@ describe("fromCheck", () => {
 })
 
 describe("fromCheckFailure", () => {
-  it("opens the staff form and lets the submit decide", () => {
-    expect(fromCheckFailure()).toEqual({ state: "VALID", audience: null })
+  // Bundle 62 ruling 6a: a check that could not be made is its own state,
+  // never the form.
+  it("is the can't-check state, with no audience, never VALID", () => {
+    expect(fromCheckFailure()).toEqual({
+      state: "CHECK_FAILED",
+      audience: null,
+    })
+  })
+})
+
+describe("CHECK_FAILED_COPY", () => {
+  // Code points extracted from README38:1332-1334 (bundle 62 ruling 6a) by
+  // script, the wraps collapsed to one space.
+  it("is the ruled line and Retry, code point for code point", () => {
+    expect(codePoints(CHECK_FAILED_COPY.body)).toEqual([
+      87, 101, 32, 99, 97, 110, 39, 116, 32, 99, 104, 101, 99, 107, 32, 116,
+      104, 105, 115, 32, 108, 105, 110, 107, 32, 114, 105, 103, 104, 116, 32,
+      110, 111, 119, 32, 8212, 32, 110, 111, 116, 104, 105, 110, 103, 32, 105,
+      115, 32, 119, 114, 111, 110, 103, 32, 119, 105, 116, 104, 32, 105, 116,
+      46, 32, 84, 114, 121, 32, 97, 103, 97, 105, 110, 32, 105, 110, 32, 97, 32,
+      109, 111, 109, 101, 110, 116, 46,
+    ])
+    expect(codePoints(CHECK_FAILED_COPY.retry)).toEqual([
+      82, 101, 116, 114, 121,
+    ])
   })
 })
 
@@ -140,8 +168,60 @@ describe("signInPath and freshLinkPath", () => {
 
 // Code points extracted from IP37:2185-2189 by script.
 describe("badCopy", () => {
+  it("sends USED to sign in and the staff EXPIRED and INVALID to a fresh link", () => {
+    expect(badCopy("USED", "staff")).toMatchObject({
+      to: "SIGN_IN",
+      layout: "STAFF_BAD",
+    })
+    expect(badCopy("USED", "student")).toMatchObject({
+      to: "SIGN_IN",
+      layout: "STAFF_BAD",
+    })
+    expect(badCopy("EXPIRED", "staff")).toMatchObject({
+      to: "FRESH_LINK",
+      layout: "STAFF_BAD",
+    })
+    expect(badCopy("INVALID", "staff")).toMatchObject({
+      to: "FRESH_LINK",
+      layout: "STAFF_BAD",
+    })
+  })
+
+  // Bundle 62 ruling 5, in SA38:125-129's layout: the student's own expired
+  // card. Title and body code points extracted from README38:1329-1331 by
+  // script (wraps collapsed): the ruling's two sentences, straight quotes, and
+  // not SA38:127's curly quotes or its extra sentence. The button is SA38:128.
+  it("is the ruled student EXPIRED card, back to sign in", () => {
+    const c = badCopy("EXPIRED", "student")
+
+    expect(c.to).toBe("SIGN_IN")
+    expect(c.layout).toBe("STUDENT_EXPIRED")
+    expect(codePoints(c.title)).toEqual([
+      84, 104, 105, 115, 32, 108, 105, 110, 107, 32, 104, 97, 115, 32, 101, 120,
+      112, 105, 114, 101, 100,
+    ])
+    expect(codePoints(c.body)).toEqual([
+      65, 115, 107, 32, 121, 111, 117, 114, 32, 114, 101, 103, 105, 115, 116,
+      114, 121, 32, 102, 111, 114, 32, 97, 32, 110, 101, 119, 32, 111, 110, 101,
+      44, 32, 111, 114, 32, 117, 115, 101, 32, 39, 70, 111, 114, 103, 111, 116,
+      32, 121, 111, 117, 114, 32, 112, 97, 115, 115, 119, 111, 114, 100, 39, 32,
+      111, 110, 32, 116, 104, 101, 32, 115, 105, 103, 110, 45, 105, 110, 32,
+      112, 97, 103, 101, 46,
+    ])
+    expect(`${c.title}. ${c.body}`).not.toMatch(/Nothing is wrong/)
+    expect(codePoints(c.cta)).toEqual([
+      66, 97, 99, 107, 32, 116, 111, 32, 115, 105, 103, 110, 32, 105, 110,
+    ])
+  })
+
+  it("says nothing of an admin or an invitation to a student", () => {
+    const { body } = badCopy("EXPIRED", "student")
+
+    expect(body).not.toMatch(/admin|invitation/i)
+  })
+
   it("is the drawn EXPIRED card", () => {
-    const c = badCopy("EXPIRED")
+    const c = badCopy("EXPIRED", "staff")
     expect(codePoints(c.title)).toEqual([
       84, 104, 105, 115, 32, 108, 105, 110, 107, 32, 104, 97, 115, 32, 101, 120,
       112, 105, 114, 101, 100,
@@ -169,7 +249,7 @@ describe("badCopy", () => {
   })
 
   it("is the drawn USED card", () => {
-    const c = badCopy("USED")
+    const c = badCopy("USED", "staff")
     expect(codePoints(c.title)).toEqual([
       84, 104, 105, 115, 32, 108, 105, 110, 107, 32, 119, 97, 115, 32, 97, 108,
       114, 101, 97, 100, 121, 32, 117, 115, 101, 100,
@@ -193,7 +273,7 @@ describe("badCopy", () => {
   })
 
   it("is the drawn INVALID card", () => {
-    const c = badCopy("INVALID")
+    const c = badCopy("INVALID", "staff")
     expect(codePoints(c.title)).toEqual([
       84, 104, 105, 115, 32, 108, 105, 110, 107, 32, 105, 115, 110, 39, 116, 32,
       114, 105, 103, 104, 116,
@@ -263,24 +343,73 @@ describe("the card's words", () => {
     ])
   })
 
-  // Code points extracted from README37:1180-1181 (bundle 60 SET-PASSWORD) by
+  // Code points extracted from README38:1318-1319 (bundle 62 ruling 1) by
   // script, the line wrap collapsed to one space.
-  it("is the ruled staff sub-line, which names no institution", () => {
-    expect(codePoints(staffSubLine())).toEqual([
+  it("is the ruled staff sub-line, naming the institution", () => {
+    expect(codePoints(staffSubLine("University of Lagos"))).toEqual([
       67, 104, 111, 111, 115, 101, 32, 97, 32, 110, 101, 119, 32, 112, 97, 115,
       115, 119, 111, 114, 100, 32, 102, 111, 114, 32, 121, 111, 117, 114, 32,
-      81, 72, 117, 98, 32, 115, 116, 97, 102, 102, 32, 97, 99, 99, 111, 117,
-      110, 116, 46,
+      85, 110, 105, 118, 101, 114, 115, 105, 116, 121, 32, 111, 102, 32, 76, 97,
+      103, 111, 115, 32, 115, 116, 97, 102, 102, 32, 97, 99, 99, 111, 117, 110,
+      116, 46,
     ])
+    expect(staffSubLine("Covenant University")).toBe(
+      "Choose a new password for your Covenant University staff account."
+    )
+    expect(staffSubLine("University of Lagos")).not.toMatch(/QHub/)
   })
 
-  it("is SA37:120's first sentence for students, never the matric one", () => {
+  // Code points extracted from SA38:132 by script; its second sentence is
+  // bundle 62 ruling 2's line (README38:1322).
+  it("is SA38:132's student sub-line, which never names matric", () => {
     expect(codePoints(studentSubLine("University of Lagos"))).toEqual([
       70, 111, 114, 32, 121, 111, 117, 114, 32, 85, 110, 105, 118, 101, 114,
       115, 105, 116, 121, 32, 111, 102, 32, 76, 97, 103, 111, 115, 32, 115, 116,
-      117, 100, 101, 110, 116, 32, 97, 99, 99, 111, 117, 110, 116, 46,
+      117, 100, 101, 110, 116, 32, 97, 99, 99, 111, 117, 110, 116, 46, 32, 83,
+      105, 103, 110, 32, 105, 110, 32, 119, 105, 116, 104, 32, 116, 104, 101,
+      32, 100, 101, 116, 97, 105, 108, 115, 32, 111, 110, 32, 121, 111, 117,
+      114, 32, 97, 100, 109, 105, 115, 115, 105, 111, 110, 32, 108, 101, 116,
+      116, 101, 114, 46,
     ])
+    expect(studentSubLine("Covenant University")).toBe(
+      "For your Covenant University student account. Sign in with the details on your admission letter."
+    )
     expect(studentSubLine("University of Lagos")).not.toMatch(/matric/i)
+  })
+
+  // With no institution name (no branding came back) the slot collapses with
+  // its separator: never two spaces in a row, never a space at either end.
+  it("collapses the name slot when no institution name resolved", () => {
+    for (const missing of ["", " ", "\t "]) {
+      for (const subLine of [staffSubLine(missing), studentSubLine(missing)]) {
+        expect(subLine).not.toContain("  ")
+        expect(subLine).toBe(subLine.trim())
+      }
+
+      expect(staffSubLine(missing)).toBe(
+        "Choose a new password for your staff account."
+      )
+      expect(studentSubLine(missing)).toBe(
+        "For your student account. Sign in with the details on your admission letter."
+      )
+    }
+  })
+})
+
+describe("setButtonLabel", () => {
+  // Bundle 62 ruling 6b, in SA38:1455's order: done wins, then pending.
+  it("reads Setting… while the submit is pending", () => {
+    expect(setButtonLabel(false, true)).toBe(PENDING_LABELS.SET)
+  })
+
+  it("reads Set password when idle and Go to sign in once set", () => {
+    expect(codePoints(setButtonLabel(false, false))).toEqual([
+      83, 101, 116, 32, 112, 97, 115, 115, 119, 111, 114, 100,
+    ])
+    expect(codePoints(setButtonLabel(true, false))).toEqual([
+      71, 111, 32, 116, 111, 32, 115, 105, 103, 110, 32, 105, 110,
+    ])
+    expect(setButtonLabel(true, true)).toBe(SET_PASSWORD_COPY.goToSignIn)
   })
 })
 
@@ -320,11 +449,11 @@ describe("afterSubmit", () => {
     })
   })
 
-  it("keeps a student on /learn when the load-time check never answered", () => {
-    const step = afterSubmit(fromCheckFailure(), {
-      ok: true,
-      audience: "STUDENT",
-    })
+  it("keeps a student on /learn when the check named no audience", () => {
+    const step = afterSubmit(
+      { state: "VALID", audience: null },
+      { ok: true, audience: "STUDENT" }
+    )
 
     expect(step.done).toEqual({ audience: "STUDENT" })
     expect(signInPath(step.done?.audience ?? null)).toBe("/learn")
@@ -338,7 +467,10 @@ describe("afterSubmit", () => {
       ).done
     ).toEqual({ audience: "STUDENT" })
     expect(
-      afterSubmit(fromCheckFailure(), { ok: true, audience: null }).done
+      afterSubmit(
+        { state: "VALID", audience: null },
+        { ok: true, audience: null }
+      ).done
     ).toEqual({ audience: null })
   })
 
@@ -385,6 +517,115 @@ describe("afterSubmit", () => {
       view,
       line: "FAILED",
       done: null,
+    })
+  })
+})
+
+describe("setPasswordPage", () => {
+  const valid = {
+    view: { state: "VALID" as const, audience: "STAFF" as const },
+    line: null,
+    done: null,
+    pending: false,
+  }
+  const answer = {
+    state: "VALID" as const,
+    audience: "STUDENT" as const,
+    purpose: "RESET" as const,
+  }
+
+  it("opens checking, or INVALID with no token, with nothing pending", () => {
+    expect(initialPage("tok")).toEqual({
+      view: { state: "CHECKING", audience: null },
+      line: null,
+      done: null,
+      pending: false,
+    })
+    expect(initialPage(null).view.state).toBe("INVALID")
+  })
+
+  // Bundle 62 ruling 6a: the failed-check fallback to the staff form is gone.
+  it("shows the can't-check state when the check fails, not the form", () => {
+    const page = setPasswordPage(initialPage("tok"), { type: "CHECK_FAILED" })
+
+    expect(page.view).toEqual({ state: "CHECK_FAILED", audience: null })
+    expect(page.pending).toBe(false)
+  })
+
+  it("holds Retry while it asks again, then shows the answer", () => {
+    const failed = setPasswordPage(initialPage("tok"), { type: "CHECK_FAILED" })
+    const retrying = setPasswordPage(failed, { type: "PRESSED" })
+
+    expect(retrying.pending).toBe(true)
+    expect(retrying.view.state).toBe("CHECK_FAILED")
+
+    const answered = setPasswordPage(retrying, {
+      type: "CHECKED",
+      result: answer,
+    })
+    expect(answered.view).toEqual({ state: "VALID", audience: "STUDENT" })
+    expect(answered.pending).toBe(false)
+  })
+
+  it("stays on the can't-check state when Retry fails again", () => {
+    const failed = setPasswordPage(initialPage("tok"), { type: "CHECK_FAILED" })
+    const again = setPasswordPage(
+      setPasswordPage(failed, { type: "PRESSED" }),
+      {
+        type: "CHECK_FAILED",
+      }
+    )
+
+    expect(again.view.state).toBe("CHECK_FAILED")
+    expect(again.pending).toBe(false)
+  })
+
+  // Bundle 62 ruling 6b: "Setting…" and disabled while the submit is out.
+  it("holds the button while a submit is out, and releases it on any answer", () => {
+    const setting = setPasswordPage(valid, { type: "PRESSED" })
+    expect(setting.pending).toBe(true)
+
+    for (const settled of [
+      { ok: true as const, audience: "STAFF" as const },
+      { ok: false as const, error: { status: 429 } },
+      { ok: false as const, error: { status: 500 } },
+      {
+        ok: false as const,
+        error: { status: 400, data: { error: { code: "TOKEN_USED" } } },
+      },
+    ]) {
+      expect(
+        setPasswordPage(setting, { type: "SUBMITTED", settled }).pending
+      ).toBe(false)
+    }
+  })
+
+  it("clears the last Q7 line when the next submit goes out", () => {
+    const limited = setPasswordPage(
+      setPasswordPage(valid, { type: "PRESSED" }),
+      {
+        type: "SUBMITTED",
+        settled: { ok: false, error: { status: 429 } },
+      }
+    )
+    expect(limited.line).toBe("TOO_MANY")
+
+    expect(setPasswordPage(limited, { type: "PRESSED" }).line).toBeNull()
+  })
+
+  it("takes the submit's outcome from afterSubmit", () => {
+    const setting = setPasswordPage(valid, { type: "PRESSED" })
+
+    expect(
+      setPasswordPage(setting, {
+        type: "SUBMITTED",
+        settled: { ok: true, audience: "STUDENT" },
+      })
+    ).toEqual({
+      view: valid.view,
+      line: null,
+      done: { audience: "STUDENT" },
+      pending: false,
     })
   })
 })

@@ -2,6 +2,8 @@ import apiClient from "@/lib/clients/apiClient"
 import {
   clearStoredAuthTokens,
   getStoredRefreshToken,
+  isLoginThrottled,
+  loginRequestOptions,
   storeAccessToken,
   storeRefreshToken,
 } from "@/lib/auth/backendAuth"
@@ -52,11 +54,17 @@ type PlatformLoginResponse = {
  * time. In particular an invited account that has never set a password is NOT
  * a wrong password — telling somebody to check their typing when the real
  * answer is "use the link in your invitation" sends them round in circles.
+ *
+ * TOO_MANY_ATTEMPTS is the API's login throttle. The console draws no state
+ * for it and shows its plain refusal, as it did when a 429 read as
+ * INVALID_CREDENTIALS; the reason is kept distinct so it is not a wrong
+ * password anywhere it is read.
  */
 export type PlatformLoginFailure =
   | "MFA_REQUIRED"
   | "PASSWORD_NOT_SET"
   | "ACCOUNT_INACTIVE"
+  | "TOO_MANY_ATTEMPTS"
   | "INVALID_CREDENTIALS"
 
 export class PlatformLoginError extends Error {
@@ -82,6 +90,12 @@ export const loginWithPlatformBackend = async (payload: {
   password: string
   mfaCode?: string
   apiBaseUrl?: string
+  /**
+   * The browser's address, already validated by clientIpFromHeaders(). Sent
+   * as X-Forwarded-For on both the password step and the code step, which
+   * are the same request.
+   */
+  clientIp?: string | null
 }): Promise<PlatformAuthUser> => {
   let response: PlatformLoginResponse
 
@@ -94,7 +108,7 @@ export const loginWithPlatformBackend = async (payload: {
         // Omitted on the first attempt. The API replies 202 asking for it.
         ...(payload.mfaCode ? { mfaCode: payload.mfaCode } : {}),
       },
-      payload.apiBaseUrl ? { baseURL: payload.apiBaseUrl } : {}
+      loginRequestOptions(payload)
     )
   } catch (error) {
     const status = (error as { status?: number } | null)?.status
@@ -113,6 +127,10 @@ export const loginWithPlatformBackend = async (payload: {
         message,
         code: (error as { code?: string } | null)?.code,
       })
+    }
+
+    if (isLoginThrottled(error)) {
+      throw new PlatformLoginError("TOO_MANY_ATTEMPTS", message)
     }
 
     if (status === 403) {

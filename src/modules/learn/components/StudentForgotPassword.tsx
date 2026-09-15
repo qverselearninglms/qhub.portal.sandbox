@@ -1,17 +1,23 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useReducer, useRef, useState } from "react"
 
 import { requestPasswordReset } from "@/lib/auth/backendAuth"
-import { forgotOutcome, RECOVERY_LINES } from "@/lib/auth/recovery"
+import {
+  FORGOT_CARD_OPEN,
+  forgotCard,
+  RECOVERY_LINES,
+  sendButtonLabel,
+} from "@/lib/auth/recovery"
 import {
   STUDENT_FORGOT_COPY as COPY,
   studentEmailLooksValid,
 } from "@/modules/learn/data/auth"
 
 /**
- * The student forgot-password card, lifted from SA37:85-110 (bundle 59 Q5)
- * onto the same ground as the student sign-in, with the bundle 61 Q7 lines.
+ * The student forgot-password card, lifted from SA38:84-116 (bundle 59 Q5)
+ * onto the same ground as the student sign-in, with the bundle 61 Q7 lines and
+ * the bundle 62 states.
  *
  * It mirrors the portal's card: one sent state for every outcome the server
  * can give a well-formed address, because the API answers the same whether or
@@ -20,44 +26,39 @@ import {
  * side.
  *
  * Literal hex, as StudentSignIn is painted: the card is always light on a
- * photograph. The Q7 lines are not drawn on SA37; bundle 61 gives them the
- * portal card's treatment, here in the student card's light --neg and --warn.
+ * photograph. The Q7 lines take the portal card's treatment (bundle 61), here
+ * in the student card's light --neg and --warn, and sit UNDER the submit
+ * (bundle 62 ruling 3) — SA38:99 still draws the failed line above it.
  *
- * The canvas draws no busy state for "Send reset link", so a request in flight
- * shows nothing and a second press is ignored until it settles.
+ * While a request is in flight the button reads "Sending…" and is disabled
+ * (bundle 62 ruling 6b; SA38:1441).
  */
 
 export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
   // Always empty on open: the canvas's lgForgot carries nothing over from the
   // sign-in card (SA37:1429), and "Back to sign in" clears it (SA37:1428).
   const [email, setEmail] = useState("")
-  const [invalid, setInvalid] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [limited, setLimited] = useState(false)
-  const [sent, setSent] = useState(false)
-  // A ref, not state: a second press in the same tick must see the first.
+  const [card, dispatch] = useReducer(forgotCard, FORGOT_CARD_OPEN)
+  // A ref as well as card.pending: a second press in the same tick must see
+  // the first.
   const pending = useRef(false)
 
   const submit = async () => {
     if (pending.current) return
 
     if (!studentEmailLooksValid(email)) {
-      setInvalid(true)
+      dispatch({ type: "INVALID" })
       return
     }
 
     pending.current = true
+    dispatch({ type: "SEND" })
     try {
       await requestPasswordReset(email.trim())
-      setFailed(false)
-      setLimited(false)
-      setSent(true)
+      dispatch({ type: "SENT" })
     } catch (error) {
       // A 422 is the drawn address line (Q7: "422 email wording confirmed").
-      const outcome = forgotOutcome(error)
-      setInvalid(outcome === "INVALID_EMAIL")
-      setFailed(outcome === "FAILED")
-      setLimited(outcome === "TOO_MANY")
+      dispatch({ type: "REFUSED", error })
     } finally {
       pending.current = false
     }
@@ -96,7 +97,7 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
             color: "#151C26",
           }}
         >
-          {sent ? (
+          {card.sent ? (
             <>
               <div style={TITLE}>{COPY.sentTitle}</div>
               <div
@@ -151,8 +152,8 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
-                  // Editing clears the address error only (SA37:1424).
-                  setInvalid(false)
+                  // Editing clears the address error only (SA38:1438).
+                  dispatch({ type: "EDIT" })
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void submit()
@@ -173,41 +174,16 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                 }}
               />
 
-              {invalid && (
+              {card.invalid && (
                 <div style={{ fontSize: 12, color: "#B4553C", marginTop: 10 }}>
                   {COPY.invalidEmail}
-                </div>
-              )}
-
-              {failed && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "#B4553C",
-                    marginTop: 10,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {RECOVERY_LINES.FAILED}
-                </div>
-              )}
-
-              {limited && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "#8A6A22",
-                    marginTop: 10,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {RECOVERY_LINES.TOO_MANY}
                 </div>
               )}
 
               <button
                 type="button"
                 onClick={() => void submit()}
+                disabled={card.pending}
                 style={{
                   display: "block",
                   width: "100%",
@@ -224,8 +200,35 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                   fontFamily: "inherit",
                 }}
               >
-                {COPY.send}
+                {sendButtonLabel(card.pending, COPY.send)}
               </button>
+
+              {/* Q7, under the submit (bundle 62 ruling 3). */}
+              {card.line === "FAILED" && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "#B4553C",
+                    marginTop: 10,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {RECOVERY_LINES.FAILED}
+                </div>
+              )}
+
+              {card.line === "TOO_MANY" && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "#8A6A22",
+                    marginTop: 10,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {RECOVERY_LINES.TOO_MANY}
+                </div>
+              )}
 
               <div style={FOOTNOTE}>{COPY.registry}</div>
             </>

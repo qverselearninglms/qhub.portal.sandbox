@@ -1,21 +1,18 @@
 "use client"
 
 import { useRouter, useSearchParams } from "next/navigation"
-import { Suspense, useEffect, useRef, useState } from "react"
+import { Suspense, useEffect, useReducer, useRef, type Dispatch } from "react"
 
 import {
   checkSetPasswordToken,
   resetPasswordWithToken,
-  type SetPasswordAudience,
 } from "@/lib/auth/backendAuth"
 import {
-  afterSubmit,
   freshLinkPath,
-  fromCheck,
-  fromCheckFailure,
-  initialState,
+  initialPage,
+  setPasswordPage,
   signInPath,
-  type SetPasswordView,
+  type SetPasswordEvent,
   type SubmitSettled,
 } from "@/lib/auth/setPassword"
 import { useTenantChrome } from "@/lib/tenant/chrome"
@@ -28,7 +25,8 @@ import { SetPasswordCard } from "@/modules/portal/components/SetPasswordCard"
  * The token is checked once on load and nothing renders until the answer is
  * in; the answer picks the card (staff or student) and its state. A link with
  * no token is INVALID without asking (Q6), and a link that lapses between
- * load and submit shows EXPIRED at submit.
+ * load and submit shows EXPIRED at submit. A check that cannot be made shows
+ * the can't-check line with Retry (bundle 62 ruling 6a).
  */
 export default function SetPasswordPage() {
   return (
@@ -40,6 +38,15 @@ export default function SetPasswordPage() {
   )
 }
 
+/** Asks the API about the token and hands the answer, or its absence, on. */
+async function check(token: string, dispatch: Dispatch<SetPasswordEvent>) {
+  try {
+    dispatch({ type: "CHECKED", result: await checkSetPasswordToken(token) })
+  } catch {
+    dispatch({ type: "CHECK_FAILED" })
+  }
+}
+
 function SetPassword() {
   const router = useRouter()
   const token = useSearchParams().get("token")
@@ -47,14 +54,10 @@ function SetPassword() {
   // use it.
   const chrome = useTenantChrome()
 
-  const [view, setView] = useState<SetPasswordView>(() => initialState(token))
-  const [line, setLine] = useState<"FAILED" | "TOO_MANY" | null>(null)
-  // Set once the password is: whose sign-in "Go to sign in" opens.
-  const [done, setDone] = useState<{ audience: SetPasswordAudience } | null>(
-    null
-  )
-  // Refs, not state: a second press in the same tick must see the first, and
-  // a remounted effect must not ask twice.
+  const [page, dispatch] = useReducer(setPasswordPage, token, initialPage)
+  const { view, line, done } = page
+  // Refs as well as page.pending: a second press in the same tick must see the
+  // first, and a remounted effect must not ask twice.
   const checked = useRef(false)
   const pending = useRef(false)
 
@@ -62,16 +65,26 @@ function SetPassword() {
     if (checked.current || token === null || view.state !== "CHECKING") return
 
     checked.current = true
-    checkSetPasswordToken(token).then(
-      (result) => setView(fromCheck(result)),
-      () => setView(fromCheckFailure())
-    )
+    void check(token, dispatch)
   }, [token, view.state])
+
+  const retry = async () => {
+    if (pending.current || token === null) return
+
+    pending.current = true
+    dispatch({ type: "PRESSED" })
+    try {
+      await check(token, dispatch)
+    } finally {
+      pending.current = false
+    }
+  }
 
   const submit = async (password: string) => {
     if (pending.current || token === null) return
 
     pending.current = true
+    dispatch({ type: "PRESSED" })
     let settled: SubmitSettled
     try {
       const result = await resetPasswordWithToken(token, password)
@@ -82,10 +95,7 @@ function SetPassword() {
       pending.current = false
     }
 
-    const step = afterSubmit(view, settled)
-    setView(step.view)
-    setLine(step.line)
-    setDone(step.done)
+    dispatch({ type: "SUBMITTED", settled })
   }
 
   if (view.state === "CHECKING") return null
@@ -98,7 +108,9 @@ function SetPassword() {
       chrome={chrome}
       line={line}
       done={done !== null}
+      pending={page.pending}
       onSubmit={(password) => void submit(password)}
+      onRetry={() => void retry()}
       onSignIn={() => router.push(signInPath(done?.audience ?? view.audience))}
       onFreshLink={() => router.push(freshLinkPath(view.audience))}
     />

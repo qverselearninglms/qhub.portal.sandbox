@@ -1,11 +1,18 @@
+import { errorCode, errorStatus } from "@/lib/api-error"
+import { isLoginThrottled } from "@/lib/auth/backendAuth"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
+import { SCHOOL_NOT_FOUND } from "@/lib/tenant/chrome"
+
 /**
  * Pure pieces of the student app's signed-out screens: the sign-in card's
- * footer, the forgot-password card's copy, and that card's address check.
+ * footer and refusals, the forgot-password card's copy, and that card's
+ * address check.
  *
- * Every string here is extracted from the bundle 37 Student App canvas (SA37)
- * by script — never retyped — and pinned code point for code point in
- * auth.test.ts. The Q7 request-failed and too-many-tries lines are not here:
- * all three recovery cards share them from src/lib/auth/recovery.ts.
+ * Every drawn string here is extracted from the Student App canvas (SA37,
+ * SA38) by script — never retyped — and pinned code point for code point in
+ * auth.test.ts; the generic mismatch refusal is the page's existing line. The
+ * Q7 request-failed and too-many-tries lines are not here: the recovery cards
+ * and the sign-in share them from src/lib/auth/recovery.ts.
  */
 
 /**
@@ -35,6 +42,43 @@ export const STUDENT_FORGOT_COPY = {
   sameness:
     "The same message shows whether or not the address exists — that is deliberate.",
 } as const
+
+/**
+ * Deliberately the same line for a wrong password and a matric number with no
+ * account behind it — the existing student refusal, unchanged (not drawn).
+ */
+export const STUDENT_SIGN_IN_MISMATCH =
+  "Those details do not match. Check and try again."
+
+/**
+ * The deactivated student (bundle 62 ruling 8), extracted from SA38:1474 by
+ * script; README38:1343-1345 rules the same sentence.
+ */
+export const STUDENT_SIGN_IN_INACTIVE =
+  "Your account is not active. Your registry can restore it — nothing is wrong with your password."
+
+/**
+ * The throttled sign-in (bundle 62 ruling 9, SA38:1475): the recovery cards'
+ * too-many line, the same sentence.
+ */
+export const STUDENT_SIGN_IN_TOO_MANY = RECOVERY_LINES.TOO_MANY
+
+/**
+ * The line a failed student sign-in shows.
+ *
+ * The limiter's 429 says so, and that the account is not locked. A 404 is the
+ * API finding no school on this host (ruling 6c). The API answers an inactive
+ * account only after the password is right, so naming it discloses nothing
+ * the password did not already prove. Everything else — wrong password,
+ * unknown matric number, no response — stays generic.
+ */
+export function studentSignInRefusal(error: unknown): string {
+  if (isLoginThrottled(error)) return STUDENT_SIGN_IN_TOO_MANY
+  if (errorCode(error) === "ACCOUNT_INACTIVE") return STUDENT_SIGN_IN_INACTIVE
+  if (errorStatus(error) === 404) return SCHOOL_NOT_FOUND
+
+  return STUDENT_SIGN_IN_MISMATCH
+}
 
 /**
  * The drawn card's check (SA37:1426): an "@" with something before it. The

@@ -17,6 +17,7 @@ import "@/modules/learn/components/learn-tokens.css"
  * and anything here sized to the viewport divides by `--zoom`.
  */
 
+import { drawsHost } from "@/lib/tenant/chrome"
 import { UnmeasuredRing } from "@/modules/learn/components/TableStates"
 
 export type LearnView =
@@ -107,7 +108,7 @@ export type LearnIdentity = {
   school: {
     /** "{shortName} Learning" (bundle 60 STUDENT HEADER). */
     title: string
-    /** The address links actually use (Q13). */
+    /** The address links actually use (Q13); "" collapses the line. */
     host: string
     /**
      * The Q4 initials, as the canvas draws them — never a cropped photo. ""
@@ -214,10 +215,9 @@ export function LearnShell({
                   width: 38,
                   height: 38,
                   borderRadius: 11,
-                  // The accent square (bundle 60 STUDENT HEADER), in the
-                  // emails' literal accent: the lettermark is never a
-                  // per-school brand colour (bundle 60 EMAILS).
-                  background: "#1D5FBF",
+                  // The accent square (SA38:164, bundle 62 ruling 7): the
+                  // app's own accent token, never a per-school brand colour.
+                  background: "var(--accent)",
                   color: "#fff",
                   display: "flex",
                   alignItems: "center",
@@ -241,12 +241,16 @@ export function LearnShell({
               >
                 {identity.school.title}
               </div>
-              <div
-                className="learn-mono"
-                style={{ fontSize: 10.5, color: "var(--txt3)" }}
-              >
-                {identity.school.host}
-              </div>
+              {/* With no primary domain the line collapses (bundle 62
+                  ruling 6e). */}
+              {drawsHost(identity.school) && (
+                <div
+                  className="learn-mono"
+                  style={{ fontSize: 10.5, color: "var(--txt3)" }}
+                >
+                  {identity.school.host}
+                </div>
+              )}
             </div>
           </div>
         )}

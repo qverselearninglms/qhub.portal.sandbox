@@ -74,6 +74,7 @@ import { MediaViewer } from "@/modules/learn/components/MediaViewer"
 import { QuizSubmitted } from "@/modules/learn/components/QuizSubmitted"
 import { StudentForgotPassword } from "@/modules/learn/components/StudentForgotPassword"
 import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
+import { studentSignInRefusal } from "@/modules/learn/data/auth"
 import { UserRole } from "@/config/nav.config"
 import {
   fetchCurrentUser,
@@ -1036,10 +1037,12 @@ export default function LearnPage() {
               profile: user.student,
             })
             return null
-          } catch {
+          } catch (e) {
             // The same message for a wrong password as for a matric number
-            // with no account behind it.
-            return "Those details do not match. Check and try again."
+            // with no account behind it. A deactivated account is named,
+            // which the API only reveals after the password is right; so are
+            // the limiter's 429 and a host with no school behind it.
+            return studentSignInRefusal(e)
           }
         }}
       />

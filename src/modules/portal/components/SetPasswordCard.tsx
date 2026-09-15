@@ -4,29 +4,38 @@ import "@/modules/portal/components/portal-tokens.css"
 
 import { useState, type CSSProperties } from "react"
 
-import type { SetPasswordTokenState } from "@/lib/auth/backendAuth"
-import { RECOVERY_LINES } from "@/lib/auth/recovery"
+import { RECOVERY_LINES, type RecoveryLine } from "@/lib/auth/recovery"
 import {
   badCopy,
+  CHECK_FAILED_COPY,
   SET_PASSWORD_COPY as COPY,
+  setButtonLabel,
   staffSubLine,
   studentSubLine,
   validateNewPassword,
+  type SetPasswordView,
 } from "@/lib/auth/setPassword"
-import { drawsLettermark, type TenantChrome } from "@/lib/tenant/chrome"
+import {
+  drawsHost,
+  drawsLettermark,
+  SIGN_IN_TILE_INK,
+  type TenantChrome,
+} from "@/lib/tenant/chrome"
 
 /**
- * The set-password card, lifted twice: the staff card from IP37:102-139 in the
- * portal's tokens, and the student card from SA37:113-135 in that card's
+ * The set-password card, lifted twice: the staff card from IP38:101-150 in the
+ * portal's tokens, and the student card from SA38:118-157 in that card's
  * literal hex. One layout; the paint table below is the only difference.
  *
  * Not lifted: the mono "/SET-PASSWORD · …" line (canvas chrome, bundle 60) and
- * the demo chips under the card. The student bad-token states take the staff
+ * the demo chips under the card. A student's expired link is SA38's own card
+ * (bundle 62 ruling 5); the other student bad-token states take the staff
  * card's layout and copy (bundle 60 SET-PASSWORD) in the student hex.
  *
- * The Q7 lines sit where the forgot cards draw them: under the error line,
- * above the button. The canvas draws no busy state for "Set password", so a
- * press in flight shows nothing; the page ignores a second one.
+ * The Q7 lines sit UNDER the button (bundle 62 ruling 3). While a submit is
+ * pending the button reads "Setting…" and is disabled (6b). A check that could
+ * not be made shows the can't-check line and Retry in the bad-state layout
+ * (6a), which has no title.
  */
 
 const PAINT = {
@@ -74,20 +83,25 @@ export function SetPasswordCard({
   chrome,
   line,
   done,
+  pending,
   onSubmit,
+  onRetry,
   onSignIn,
   onFreshLink,
 }: {
   audience: "staff" | "student"
-  state: SetPasswordTokenState
-  /** Named in the student sub-line only; the staff one names no school. */
+  state: Exclude<SetPasswordView["state"], "CHECKING">
+  /** The tenant's name, in both sub-lines (bundle 62 rulings 1 and 2). */
   institution: string
   /** The staff card's identity block; null draws none. */
   chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
   /** A Q7 line from the last submit, or null. */
-  line: "FAILED" | "TOO_MANY" | null
+  line: RecoveryLine | null
   done: boolean
+  /** A submit or a Retry in flight: its button is disabled. */
+  pending: boolean
   onSubmit: (password: string) => void
+  onRetry: () => void
   onSignIn: () => void
   onFreshLink: () => void
 }) {
@@ -137,7 +151,13 @@ export function SetPasswordCard({
     border: "none",
     fontFamily: "inherit",
   }
-  const bad = state === "VALID" ? null : badCopy(state)
+  const bad =
+    state === "VALID" || state === "CHECK_FAILED"
+      ? null
+      : badCopy(state, audience)
+  // The student expired card (SA38:125-129) draws no footer; every other state
+  // keeps it (IP38:139, SA38:147).
+  const footer = bad?.layout !== "STUDENT_EXPIRED"
 
   return (
     <div
@@ -175,7 +195,8 @@ export function SetPasswordCard({
             gap: 12,
           }}
         >
-          {/* The sign-in cards' rule: no initials, no tile. */}
+          {/* The sign-in cards' rule: no initials, no tile. The initials take
+              the accent (bundle 62 ruling 7), as on the sign-in tiles. */}
           {drawsLettermark(chrome) && (
             <div
               style={{
@@ -183,7 +204,7 @@ export function SetPasswordCard({
                 height: 40,
                 borderRadius: 11,
                 background: "rgba(255,255,255,.94)",
-                color: "#0E2A55",
+                color: SIGN_IN_TILE_INK,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -207,16 +228,20 @@ export function SetPasswordCard({
             >
               {chrome.school}
             </div>
-            <div
-              className="portal-mono"
-              style={{
-                fontSize: 11,
-                color: "rgba(255,255,255,.85)",
-                textShadow: "0 1px 6px rgba(8,12,18,.5)",
-              }}
-            >
-              {chrome.host}
-            </div>
+            {/* With no primary domain the address line collapses (bundle 62
+                ruling 6e). */}
+            {drawsHost(chrome) && (
+              <div
+                className="portal-mono"
+                style={{
+                  fontSize: 11,
+                  color: "rgba(255,255,255,.85)",
+                  textShadow: "0 1px 6px rgba(8,12,18,.5)",
+                }}
+              >
+                {chrome.host}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -230,12 +255,27 @@ export function SetPasswordCard({
             color: p.txt,
           }}
         >
-          {bad === null ? (
+          {state === "CHECK_FAILED" ? (
+            <>
+              {/* 6a: the bad-state layout's line and button, untitled. */}
+              <div style={{ ...sub, lineHeight: 1.6 }}>
+                {CHECK_FAILED_COPY.body}
+              </div>
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={pending}
+                style={button}
+              >
+                {CHECK_FAILED_COPY.retry}
+              </button>
+            </>
+          ) : bad === null ? (
             <>
               <div style={TITLE}>{COPY.title}</div>
               <div style={{ ...sub, lineHeight: 1.5 }}>
                 {audience === "staff"
-                  ? staffSubLine()
+                  ? staffSubLine(institution)
                   : studentSubLine(institution)}
               </div>
 
@@ -274,18 +314,6 @@ export function SetPasswordCard({
                   {error}
                 </div>
               )}
-              {line !== null && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: line === "FAILED" ? p.neg : p.warn,
-                    marginTop: 10,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {RECOVERY_LINES[line]}
-                </div>
-              )}
 
               {done && (
                 <div
@@ -322,9 +350,39 @@ export function SetPasswordCard({
               <button
                 type="button"
                 onClick={go}
+                disabled={pending}
                 style={{ ...button, marginTop: 18 }}
               >
-                {done ? COPY.goToSignIn : COPY.set}
+                {setButtonLabel(done, pending)}
+              </button>
+
+              {/* Q7, under the submit (bundle 62 ruling 3). */}
+              {line !== null && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: line === "FAILED" ? p.neg : p.warn,
+                    marginTop: 10,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {RECOVERY_LINES[line]}
+                </div>
+              )}
+            </>
+          ) : bad.layout === "STUDENT_EXPIRED" ? (
+            <>
+              {/* SA38:125-129. */}
+              <div style={TITLE}>{bad.title}</div>
+              <div style={{ ...sub, margin: "5px 0 4px", lineHeight: 1.6 }}>
+                {bad.body}
+              </div>
+              <button
+                type="button"
+                onClick={bad.to === "SIGN_IN" ? onSignIn : onFreshLink}
+                style={{ ...button, marginTop: 16 }}
+              >
+                {bad.cta}
               </button>
             </>
           ) : (
@@ -333,7 +391,7 @@ export function SetPasswordCard({
               <div style={{ ...sub, lineHeight: 1.6 }}>{bad.body}</div>
               <button
                 type="button"
-                onClick={state === "USED" ? onSignIn : onFreshLink}
+                onClick={bad.to === "SIGN_IN" ? onSignIn : onFreshLink}
                 style={button}
               >
                 {bad.cta}
@@ -341,16 +399,18 @@ export function SetPasswordCard({
             </>
           )}
 
-          <div
-            style={{
-              fontSize: 11.5,
-              color: p.faint,
-              marginTop: 14,
-              lineHeight: 1.5,
-            }}
-          >
-            {COPY.footer}
-          </div>
+          {footer && (
+            <div
+              style={{
+                fontSize: 11.5,
+                color: p.faint,
+                marginTop: 14,
+                lineHeight: 1.5,
+              }}
+            >
+              {COPY.footer}
+            </div>
+          )}
         </div>
       </div>
     </div>

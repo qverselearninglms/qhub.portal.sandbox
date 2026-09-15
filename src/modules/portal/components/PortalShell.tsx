@@ -114,7 +114,9 @@ export function PortalShell({
               width: 38,
               height: 38,
               borderRadius: 11,
-              background: "#0E2A55",
+              // The accent square (bundle 62 ruling 7 strikes the navy
+              // literal IP38:194 still draws), as LearnShell's.
+              background: "var(--accent)",
               color: "#fff",
               display: "flex",
               alignItems: "center",

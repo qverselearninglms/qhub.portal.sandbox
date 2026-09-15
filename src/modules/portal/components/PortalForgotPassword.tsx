@@ -1,25 +1,31 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useReducer, useRef, useState } from "react"
 
 import { requestPasswordReset } from "@/lib/auth/backendAuth"
-import { forgotOutcome, RECOVERY_LINES } from "@/lib/auth/recovery"
+import {
+  FORGOT_CARD_OPEN,
+  forgotCard,
+  RECOVERY_LINES,
+  sendButtonLabel,
+} from "@/lib/auth/recovery"
 import {
   FORGOT_INVALID_EMAIL,
   looksLikeEmail,
 } from "@/modules/portal/data/auth"
 
 /**
- * The staff forgot-password card, lifted from IP37:153-187 (bundle 57, with
- * the bundle 61 Q7 lines) onto the same ground as the staff sign-in.
+ * The staff forgot-password card, lifted from IP38:152-187 (bundle 57, with
+ * the bundle 61 Q7 lines and the bundle 62 states) onto the same ground as the
+ * staff sign-in.
  *
  * One sent state for every outcome the server can give a well-formed address:
  * the API answers the same whether or not the account exists, and so does this
  * card. Only what is not about the account reaches the screen — an address it
  * would not accept, the limiter, or a failure on our side (Q7).
  *
- * The canvas draws no busy state for "Send reset link", so a request in flight
- * shows nothing and a second press is ignored until it settles.
+ * While a request is in flight the button reads "Sending…" and is disabled
+ * (bundle 62 ruling 6b), and the Q7 lines sit under it (ruling 3).
  */
 
 const COPY = {
@@ -47,32 +53,26 @@ export function PortalForgotPassword({
   onBack: () => void
 }) {
   const [email, setEmail] = useState(initialEmail)
-  const [invalid, setInvalid] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [limited, setLimited] = useState(false)
-  const [sent, setSent] = useState(false)
-  // A ref, not state: a second press in the same tick must see the first.
+  const [card, dispatch] = useReducer(forgotCard, FORGOT_CARD_OPEN)
+  // A ref as well as card.pending: a second press in the same tick must see
+  // the first.
   const pending = useRef(false)
 
   const submit = async () => {
     if (pending.current) return
 
     if (!looksLikeEmail(email)) {
-      setInvalid(true)
+      dispatch({ type: "INVALID" })
       return
     }
 
     pending.current = true
+    dispatch({ type: "SEND" })
     try {
       await requestPasswordReset(email.trim())
-      setFailed(false)
-      setLimited(false)
-      setSent(true)
+      dispatch({ type: "SENT" })
     } catch (error) {
-      const outcome = forgotOutcome(error)
-      setInvalid(outcome === "INVALID_EMAIL")
-      setFailed(outcome === "FAILED")
-      setLimited(outcome === "TOO_MANY")
+      dispatch({ type: "REFUSED", error })
     } finally {
       pending.current = false
     }
@@ -110,7 +110,7 @@ export function PortalForgotPassword({
             padding: "32px 32px 28px",
           }}
         >
-          {sent ? (
+          {card.sent ? (
             <>
               <div style={TITLE}>{COPY.sentTitle}</div>
               <div
@@ -171,8 +171,8 @@ export function PortalForgotPassword({
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
-                  // Editing clears the address error only (IP37:2210).
-                  setInvalid(false)
+                  // Editing clears the address error only (IP38:2210).
+                  dispatch({ type: "EDIT" })
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void submit()
@@ -193,7 +193,7 @@ export function PortalForgotPassword({
                 }}
               />
 
-              {invalid && (
+              {card.invalid && (
                 <div
                   style={{
                     fontSize: 12,
@@ -205,35 +205,10 @@ export function PortalForgotPassword({
                 </div>
               )}
 
-              {failed && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "var(--neg)",
-                    marginTop: 10,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {RECOVERY_LINES.FAILED}
-                </div>
-              )}
-
-              {limited && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "var(--warn)",
-                    marginTop: 10,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {RECOVERY_LINES.TOO_MANY}
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={() => void submit()}
+                disabled={card.pending}
                 style={{
                   display: "block",
                   width: "100%",
@@ -250,8 +225,35 @@ export function PortalForgotPassword({
                   fontFamily: "inherit",
                 }}
               >
-                {COPY.send}
+                {sendButtonLabel(card.pending, COPY.send)}
               </button>
+
+              {/* Q7, under the submit (bundle 62 ruling 3; IP38:171-176). */}
+              {card.line === "FAILED" && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "var(--neg)",
+                    marginTop: 10,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {RECOVERY_LINES.FAILED}
+                </div>
+              )}
+
+              {card.line === "TOO_MANY" && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "var(--warn)",
+                    marginTop: 10,
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {RECOVERY_LINES.TOO_MANY}
+                </div>
+              )}
             </>
           )}
 

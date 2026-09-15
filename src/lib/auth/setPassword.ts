@@ -3,22 +3,29 @@ import type {
   SetPasswordCheck,
   SetPasswordTokenState,
 } from "@/lib/auth/backendAuth"
-import { resetOutcome } from "@/lib/auth/recovery"
+import {
+  PENDING_LABELS,
+  resetOutcome,
+  type RecoveryLine,
+} from "@/lib/auth/recovery"
 
 /**
  * The pure pieces of the tenant-host /set-password page (bundle 58 Q5/Q6,
- * bundle 60 SET-PASSWORD): which state the page opens in, what the check
- * answer turns into, the drawn validation, where each button goes and the
- * copy the card shows.
+ * bundle 60 SET-PASSWORD, bundle 62 rulings): which state the page opens in,
+ * what the check answer turns into, the drawn validation, where each button
+ * goes and the copy the card shows.
  *
- * Every string below was extracted from the bundle 37 canvases or README by
+ * Every string below was extracted from the bundle 37/38 canvases or README by
  * script. The page never shows who the link belongs to — no name, no address,
  * no matric — only which card to paint and where "Go to sign in" leads.
  */
 
-/** What the page is showing: a check in flight, or the answer to it. */
+/**
+ * What the page is showing: a check in flight, a check that could not be made
+ * (bundle 62 ruling 6a), or the answer to it.
+ */
 export type SetPasswordView = {
-  state: "CHECKING" | SetPasswordTokenState
+  state: "CHECKING" | "CHECK_FAILED" | SetPasswordTokenState
   audience: SetPasswordAudience
 }
 
@@ -56,14 +63,25 @@ export function fromCheck(result: SetPasswordCheck): SetPasswordView {
 }
 
 /**
- * A check that never answered (network, 5xx, the limiter) opens the staff
- * form, and the submit decides: a bad token then shows its own state.
+ * A check that never answered (network, 5xx, the limiter) says so and offers
+ * Retry (bundle 62 ruling 6a). It no longer opens the form: nothing is known
+ * about the link yet, so there is nothing to submit against. The audience is
+ * unknown, so the staff card paints it, as for INVALID (ruling 4).
  */
 export function fromCheckFailure(): SetPasswordView {
-  return { state: "VALID", audience: null }
+  return { state: "CHECK_FAILED", audience: null }
 }
 
-/** IP37:118-139 and SA37:119-135; the same words on both cards. */
+/**
+ * Bundle 62 ruling 6a, the stall pattern (README38:1332-1334, wraps collapsed,
+ * by script). Ruled as a line and a Retry; no title is ruled or drawn.
+ */
+export const CHECK_FAILED_COPY = {
+  body: "We can't check this link right now — nothing is wrong with it. Try again in a moment.",
+  retry: "Retry",
+} as const
+
+/** IP37:118-139 and SA38:130-148; the same words on both cards. */
 export const SET_PASSWORD_COPY = {
   title: "Choose a new password",
   newLabel: "New password — at least 8 characters",
@@ -77,17 +95,49 @@ export const SET_PASSWORD_COPY = {
 } as const
 
 /**
- * Staff sub-line, word for word from the bundle 60 SET-PASSWORD ruling
- * (README37:1180-1181, the wrap collapsed to one space). It names no
- * institution.
+ * The words either side of the tenant's name, one space between each. With no
+ * name the slot collapses with its own separator (the rule of bundle 62 ruling
+ * 6e), so the line never carries a double space.
  */
-export function staffSubLine(): string {
-  return "Choose a new password for your QHub staff account."
+function aroundName(before: string, institution: string, after: string) {
+  return [before, institution.trim(), after].filter((s) => s !== "").join(" ")
 }
 
-/** Student sub-line: SA37:120's first sentence only; the page never mentions matric. */
+/**
+ * Staff sub-line: bundle 62 ruling 1 names the institution, never "QHub
+ * staff" (README38:1318-1319, the wrap collapsed to one space, with the
+ * tenant's name where the ruling names University of Lagos).
+ */
+export function staffSubLine(institution: string): string {
+  return aroundName(
+    "Choose a new password for your",
+    institution,
+    "staff account."
+  )
+}
+
+/**
+ * Student sub-line exactly as SA38:132 draws it, with the tenant's name. Its
+ * second sentence is bundle 62 ruling 2's line; the page still never names
+ * matric.
+ */
 export function studentSubLine(institution: string): string {
-  return "For your " + institution + " student account."
+  return aroundName(
+    "For your",
+    institution,
+    "student account. Sign in with the details on your admission letter."
+  )
+}
+
+/**
+ * The set-password button: "Go to sign in" once the password is set
+ * (IP37:2195), "Setting…" while the submit is pending (bundle 62 ruling 6b,
+ * SA38:1455), otherwise "Set password".
+ */
+export function setButtonLabel(done: boolean, pending: boolean): string {
+  if (done) return SET_PASSWORD_COPY.goToSignIn
+
+  return pending ? PENDING_LABELS.SET : SET_PASSWORD_COPY.set
 }
 
 /** IP37:2197 and IP37:2198 (SA37:1436-1437), in the canvas's order. */
@@ -117,6 +167,20 @@ export function freshLinkPath(audience: SetPasswordAudience): string {
   return audience === "STUDENT" ? "/learn?view=forgot" : "/portal?view=forgot"
 }
 
+/** A bad-token card: its words, and where its button goes. */
+export type BadCard = {
+  title: string
+  body: string
+  cta: string
+  to: "SIGN_IN" | "FRESH_LINK"
+  /**
+   * Which drawing lays it out: the staff bad state (IP37:133-138), or the
+   * student EXPIRED card (SA38:125-129), which spaces its button differently
+   * and draws no footer.
+   */
+  layout: "STAFF_BAD" | "STUDENT_EXPIRED"
+}
+
 /** IP37:2185-2189. */
 const BAD_COPY: Record<
   BadTokenState,
@@ -139,12 +203,37 @@ const BAD_COPY: Record<
   },
 }
 
-export function badCopy(state: BadTokenState): {
-  title: string
-  body: string
-  cta: string
-} {
-  return BAD_COPY[state]
+/**
+ * Bundle 62 ruling 5 (README38:1329-1331, wraps collapsed, by script): its
+ * first sentence is the title and its second the body, straight quotes as
+ * ruled. The README wins over SA38:127, which curls the quotes and adds
+ * "Nothing is wrong with your account." The button is SA38:128's.
+ */
+const STUDENT_EXPIRED = {
+  title: "This link has expired",
+  body: "Ask your registry for a new one, or use 'Forgot your password' on the sign-in page.",
+  cta: "Back to sign in",
+} as const
+
+/**
+ * The bad-token card for the card being painted. A student's expired link
+ * takes SA38's own card, whose button goes back to sign in (SA38:1466); every
+ * other state takes the staff card's words (bundle 60 SET-PASSWORD), where
+ * USED goes to sign in and the rest ask for a fresh link (IP37:2190).
+ */
+export function badCopy(
+  state: BadTokenState,
+  card: "staff" | "student"
+): BadCard {
+  if (state === "EXPIRED" && card === "student") {
+    return { ...STUDENT_EXPIRED, to: "SIGN_IN", layout: "STUDENT_EXPIRED" }
+  }
+
+  return {
+    ...BAD_COPY[state],
+    to: state === "USED" ? "SIGN_IN" : "FRESH_LINK",
+    layout: "STAFF_BAD",
+  }
 }
 
 /**
@@ -170,7 +259,7 @@ export type SubmitSettled =
 export type SubmitStep = {
   view: SetPasswordView
   /** A Q7 line under the button, or null. */
-  line: "FAILED" | "TOO_MANY" | null
+  line: RecoveryLine | null
   /** Set once the password is: whose sign-in "Go to sign in" opens. */
   done: { audience: SetPasswordAudience } | null
 }
@@ -178,10 +267,9 @@ export type SubmitStep = {
 /**
  * The page after a submit.
  *
- * On a 200 the account's own audience wins over the load-time check's, which
- * is null when the check never answered. A bad token takes its own state, so a
- * link that lapsed after load reads EXPIRED (Q6). The limiter and anything
- * else leave the form up with a Q7 line.
+ * On a 200 the account's own audience wins over the check's. A bad token takes
+ * its own state, so a link that lapsed after load reads EXPIRED (Q6). The
+ * limiter and anything else leave the form up with a Q7 line.
  */
 export function afterSubmit(
   view: SetPasswordView,
@@ -204,5 +292,45 @@ export function afterSubmit(
     view: { state: outcome, audience: view.audience },
     line: null,
     done: null,
+  }
+}
+
+/** The whole page: the view, the last submit's outcome, and a press pending. */
+export type SetPasswordPage = SubmitStep & {
+  /** A submit or a Retry in flight: its button is disabled (6b). */
+  pending: boolean
+}
+
+export function initialPage(token: string | null | undefined): SetPasswordPage {
+  return { view: initialState(token), line: null, done: null, pending: false }
+}
+
+export type SetPasswordEvent =
+  | { type: "CHECKED"; result: SetPasswordCheck }
+  | { type: "CHECK_FAILED" }
+  /** "Set password" or "Retry" was pressed and its request went out. */
+  | { type: "PRESSED" }
+  | { type: "SUBMITTED"; settled: SubmitSettled }
+
+/**
+ * The page's state, one event at a time.
+ *
+ * A press holds its button and clears the last Q7 line, as the forgot cards'
+ * send does (IP38:2214); the answer releases it. A Retry that fails again
+ * stays on the can't-check card.
+ */
+export function setPasswordPage(
+  page: SetPasswordPage,
+  event: SetPasswordEvent
+): SetPasswordPage {
+  switch (event.type) {
+    case "CHECKED":
+      return { ...page, view: fromCheck(event.result), pending: false }
+    case "CHECK_FAILED":
+      return { ...page, view: fromCheckFailure(), pending: false }
+    case "PRESSED":
+      return { ...page, pending: true, line: null }
+    case "SUBMITTED":
+      return { ...afterSubmit(page.view, event.settled), pending: false }
   }
 }

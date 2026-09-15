@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import {
   chromeFor,
+  drawsHost,
   drawsLettermark,
   learningTitle,
+  SCHOOL_NOT_FOUND,
+  SIGN_IN_TILE_INK,
+  signInErrorLine,
   staffEmailPlaceholder,
 } from "@/lib/tenant/chrome"
 import type { TenantBranding } from "@/lib/tenant/types"
@@ -29,7 +33,9 @@ const tenant = (over: Partial<TenantBranding> = {}): TenantBranding => ({
 })
 
 // Code points extracted from README37:1186-1187 (bundle 60 D12 FALLBACK) by
-// script, the line wrap collapsed to one space.
+// script, the line wrap collapsed to one space. Bundle 62 ruling 10
+// (README38:1348-1349) and IP38:2217 ("you@" + "your school's domain") extract
+// to the same code points.
 const FALLBACK = [
   121, 111, 117, 64, 121, 111, 117, 114, 32, 115, 99, 104, 111, 111, 108, 39,
   115, 32, 100, 111, 109, 97, 105, 110,
@@ -37,7 +43,8 @@ const FALLBACK = [
 
 describe("staffEmailPlaceholder", () => {
   it("puts the address on the institution's domain rule", () => {
-    // IP37:66 draws "you@unilag.edu.ng" for the unilag fixture.
+    // IP38:2217 draws "you@" + the domain rule on the sign-in card (IP38:66)
+    // and the forgot card (IP38:162) alike.
     expect(staffEmailPlaceholder("unilag.edu.ng")).toBe("you@unilag.edu.ng")
   })
 
@@ -111,6 +118,61 @@ describe("chromeFor", () => {
 
     expect(chrome?.learningTitle).toBe("University of Lagos Learning")
     expect(codePoints(chrome?.staffEmailPlaceholder ?? "")).toEqual(FALLBACK)
+  })
+})
+
+describe("drawsHost", () => {
+  it("draws the address line when the institution has one", () => {
+    expect(drawsHost({ host: "unilag.qhub.qverselearning.org" })).toBe(true)
+  })
+
+  it("collapses the line with no primary domain (bundle 62 ruling 6e)", () => {
+    expect(drawsHost({ host: "" })).toBe(false)
+
+    const noDomain = chromeFor(tenant({ linkHost: null }))
+    expect(noDomain !== null && drawsHost(noDomain)).toBe(false)
+  })
+})
+
+describe("signInErrorLine", () => {
+  const chrome = chromeFor(tenant())
+
+  it("is empty for a resolved school with nothing to say", () => {
+    expect(signInErrorLine("", chrome)).toBe("")
+  })
+
+  it("says the address belongs to no school when none resolved (6c)", () => {
+    expect(signInErrorLine("", null)).toBe(SCHOOL_NOT_FOUND)
+  })
+
+  it("shows the card's own line first, school or not", () => {
+    expect(signInErrorLine("Enter your work email.", chrome)).toBe(
+      "Enter your work email."
+    )
+    expect(signInErrorLine("Enter your work email.", null)).toBe(
+      "Enter your work email."
+    )
+  })
+
+  // Code points extracted from README38:1335-1337 (bundle 62 ruling 6c) by
+  // script, the line wrap collapsed to one space.
+  it("is the ruled school-not-found line, code point for code point", () => {
+    expect(codePoints(SCHOOL_NOT_FOUND)).toEqual([
+      84, 104, 97, 116, 32, 97, 100, 100, 114, 101, 115, 115, 32, 100, 111, 101,
+      115, 110, 39, 116, 32, 98, 101, 108, 111, 110, 103, 32, 116, 111, 32, 97,
+      32, 115, 99, 104, 111, 111, 108, 32, 111, 110, 32, 81, 118, 101, 114, 115,
+      101, 46, 32, 67, 104, 101, 99, 107, 32, 116, 104, 101, 32, 97, 100, 100,
+      114, 101, 115, 115, 32, 121, 111, 117, 114, 32, 105, 110, 115, 116, 105,
+      116, 117, 116, 105, 111, 110, 32, 103, 97, 118, 101, 32, 121, 111, 117,
+      46,
+    ])
+  })
+})
+
+describe("SIGN_IN_TILE_INK", () => {
+  it("is the accent SA38:54 draws on the white tile, never the navy", () => {
+    // Extracted from SA38:54 by script (bundle 62 ruling 7 strikes #0E2A55).
+    expect(SIGN_IN_TILE_INK).toBe("#1D5FBF")
   })
 })
 

@@ -1,4 +1,7 @@
-import { errorCode } from "@/lib/api-error"
+import { errorCode, errorStatus } from "@/lib/api-error"
+import { isLoginThrottled } from "@/lib/auth/backendAuth"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
+import { SCHOOL_NOT_FOUND } from "@/lib/tenant/chrome"
 
 /**
  * Pure pieces of the portal's signed-out screens: the sign-in refusal and the
@@ -17,16 +20,27 @@ export const SIGN_IN_INACTIVE =
   "This account has been deactivated. If that's unexpected, contact your institution admin."
 
 /**
+ * The throttled sign-in (bundle 62 ruling 9): the recovery cards' too-many
+ * line, the same sentence (README38:1346-1347 = IP38:175).
+ */
+export const SIGN_IN_TOO_MANY = RECOVERY_LINES.TOO_MANY
+
+/**
  * The line a failed sign-in shows.
  *
- * The API answers an inactive account only after the password is right, so
- * naming it discloses nothing the password did not already prove. Everything
- * else — wrong password, unknown address, no response — stays generic.
+ * The limiter's 429 says so, and that the account is not locked (ruling 9). A
+ * 404 is the API finding no school on this host (ruling 6c) — the login route
+ * itself always exists. The API answers an inactive account only after the
+ * password is right, so naming it discloses nothing the password did not
+ * already prove. Everything else — wrong password, unknown address, no
+ * response — stays generic.
  */
 export function portalSignInRefusal(error: unknown): string {
-  return errorCode(error) === "ACCOUNT_INACTIVE"
-    ? SIGN_IN_INACTIVE
-    : SIGN_IN_MISMATCH
+  if (isLoginThrottled(error)) return SIGN_IN_TOO_MANY
+  if (errorCode(error) === "ACCOUNT_INACTIVE") return SIGN_IN_INACTIVE
+  if (errorStatus(error) === 404) return SCHOOL_NOT_FOUND
+
+  return SIGN_IN_MISMATCH
 }
 
 /** The forgot card's error line, extracted from IP37:164 by script. */

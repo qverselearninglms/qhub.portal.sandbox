@@ -1,5 +1,6 @@
 import { UserRole } from "@/config/nav.config"
-import apiClient from "@/lib/clients/apiClient"
+import { errorCode, errorStatus } from "@/lib/api-error"
+import apiClient, { type RequestOptions } from "@/lib/clients/apiClient"
 
 const REFRESH_TOKEN_KEY = "refresh_token"
 let refreshInFlight: Promise<string | null> | null = null
@@ -51,7 +52,40 @@ export type BackendLoginPayload = {
    * the institution purely from the host the request arrives on.
    */
   apiBaseUrl?: string
+  /**
+   * The browser's address when the sign-in is made by the Next.js server on
+   * its behalf, already validated by clientIpFromHeaders(). Sent as
+   * X-Forwarded-For so the API's login throttle counts that browser rather
+   * than this server. Browser-direct sign-ins leave it out.
+   */
+  clientIp?: string | null
 }
+
+/** The API's typed code on a login refused by its throttle. */
+export const LOGIN_TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS"
+
+/**
+ * Whether a failed login request was refused by the API's throttle.
+ *
+ * The status is read as well as the code, because a proxy in front of the API
+ * can answer 429 without the body.
+ */
+export const isLoginThrottled = (error: unknown): boolean =>
+  errorCode(error) === LOGIN_TOO_MANY_ATTEMPTS || errorStatus(error) === 429
+
+/**
+ * Request options for a login call: the tenant's API origin, and the
+ * browser's address when there is one.
+ */
+export const loginRequestOptions = (payload: {
+  apiBaseUrl?: string
+  clientIp?: string | null
+}): RequestOptions => ({
+  ...(payload.apiBaseUrl ? { baseURL: payload.apiBaseUrl } : {}),
+  ...(payload.clientIp
+    ? { headers: { "X-Forwarded-For": payload.clientIp } }
+    : {}),
+})
 
 export type BackendRegisterPayload = {
   email: string
@@ -291,7 +325,7 @@ export const loginWithBackend = async (
       emailOrUsername: payload.identifier,
       password: payload.password,
     },
-    payload.apiBaseUrl ? { baseURL: payload.apiBaseUrl } : {}
+    loginRequestOptions(payload)
   )
 
   const normalizedUser = normalizeBackendAuthUser(response)

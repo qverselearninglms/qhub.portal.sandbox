@@ -844,7 +844,8 @@ export default function PortalPage() {
           } catch (e) {
             // Deliberately the same message for a wrong password and an
             // address with no account behind it. A deactivated account is
-            // named, which the API only reveals after the password is right.
+            // named, which the API only reveals after the password is right;
+            // so are the limiter's 429 and a host with no school behind it.
             return portalSignInRefusal(e)
           }
         }}

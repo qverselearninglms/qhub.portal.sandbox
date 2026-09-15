@@ -1,12 +1,100 @@
 import { describe, expect, it } from "vitest"
 
+import { SCHOOL_NOT_FOUND } from "@/lib/tenant/chrome"
 import {
   STUDENT_FORGOT_COPY,
   STUDENT_SIGN_IN_FOOTER,
+  STUDENT_SIGN_IN_INACTIVE,
+  STUDENT_SIGN_IN_MISMATCH,
+  STUDENT_SIGN_IN_TOO_MANY,
   studentEmailLooksValid,
+  studentSignInRefusal,
 } from "@/modules/learn/data/auth"
 
 const codePoints = (s: string) => [...s].map((c) => c.codePointAt(0))
+
+describe("studentSignInRefusal", () => {
+  it("names a deactivated account (bundle 62 ruling 8)", () => {
+    expect(
+      studentSignInRefusal({
+        status: 403,
+        data: {
+          message: "User account is inactive.",
+          error: { code: "ACCOUNT_INACTIVE" },
+        },
+      })
+    ).toBe(STUDENT_SIGN_IN_INACTIVE)
+  })
+
+  it("says the limiter refused, and that the account is not locked", () => {
+    expect(
+      studentSignInRefusal({
+        status: 429,
+        data: {
+          message:
+            "Too many tries \u2014 wait 10 minutes. Your account is not locked.",
+          error: { code: "TOO_MANY_ATTEMPTS", retryAfter: 600 },
+        },
+      })
+    ).toBe(STUDENT_SIGN_IN_TOO_MANY)
+    expect(studentSignInRefusal({ status: 429, data: {} })).toBe(
+      STUDENT_SIGN_IN_TOO_MANY
+    )
+    expect(
+      studentSignInRefusal({ data: { error: { code: "TOO_MANY_ATTEMPTS" } } })
+    ).toBe(STUDENT_SIGN_IN_TOO_MANY)
+  })
+
+  it("says the address belongs to no school when the API finds none", () => {
+    expect(
+      studentSignInRefusal({
+        status: 404,
+        data: { message: "Unknown host [nowhere.qhub.localhost]." },
+      })
+    ).toBe(SCHOOL_NOT_FOUND)
+  })
+
+  it("keeps a wrong password and an unknown matric number generic", () => {
+    expect(
+      studentSignInRefusal({
+        status: 401,
+        data: { message: "Invalid credentials." },
+      })
+    ).toBe("Those details do not match. Check and try again.")
+    expect(studentSignInRefusal(null)).toBe(STUDENT_SIGN_IN_MISMATCH)
+    expect(studentSignInRefusal(new Error("Network Error"))).toBe(
+      STUDENT_SIGN_IN_MISMATCH
+    )
+    expect(
+      studentSignInRefusal({ status: 403, data: { error: { code: "OTHER" } } })
+    ).toBe(STUDENT_SIGN_IN_MISMATCH)
+  })
+
+  // Code points extracted from SA38:1474 by script; README38:1343-1345
+  // (bundle 62 ruling 8) extracts to the same.
+  it("is the drawn inactive line, code point for code point", () => {
+    expect(codePoints(STUDENT_SIGN_IN_INACTIVE)).toEqual([
+      89, 111, 117, 114, 32, 97, 99, 99, 111, 117, 110, 116, 32, 105, 115, 32,
+      110, 111, 116, 32, 97, 99, 116, 105, 118, 101, 46, 32, 89, 111, 117, 114,
+      32, 114, 101, 103, 105, 115, 116, 114, 121, 32, 99, 97, 110, 32, 114, 101,
+      115, 116, 111, 114, 101, 32, 105, 116, 32, 8212, 32, 110, 111, 116, 104,
+      105, 110, 103, 32, 105, 115, 32, 119, 114, 111, 110, 103, 32, 119, 105,
+      116, 104, 32, 121, 111, 117, 114, 32, 112, 97, 115, 115, 119, 111, 114,
+      100, 46,
+    ])
+  })
+
+  // Code points extracted from SA38:1475 by script; README38:1346-1347
+  // (bundle 62 ruling 9) extracts to the same.
+  it("is the drawn too-many line, code point for code point", () => {
+    expect(codePoints(STUDENT_SIGN_IN_TOO_MANY)).toEqual([
+      84, 111, 111, 32, 109, 97, 110, 121, 32, 116, 114, 105, 101, 115, 32,
+      8212, 32, 119, 97, 105, 116, 32, 49, 48, 32, 109, 105, 110, 117, 116, 101,
+      115, 46, 32, 89, 111, 117, 114, 32, 97, 99, 99, 111, 117, 110, 116, 32,
+      105, 115, 32, 110, 111, 116, 32, 108, 111, 99, 107, 101, 100, 46,
+    ])
+  })
+})
 
 describe("studentEmailLooksValid", () => {
   it("accepts an @ with something before it", () => {

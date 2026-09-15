@@ -11,8 +11,27 @@
 import { useTenant } from "@/lib/tenant/tenant-context"
 import type { TenantBranding } from "@/lib/tenant/types"
 
-/** Bundle 60 D12 FALLBACK (README37:1186-1187), wrap collapsed, by script. */
+/**
+ * Bundle 60 D12 FALLBACK (README37:1186-1187), wrap collapsed, by script.
+ * Bundle 62 ruling 10 (README38:1348-1349) puts the portal sign-in placeholder
+ * on the same rule, and IP38:2217 draws it: "you@" + (domain || "your school's
+ * domain").
+ */
 export const STAFF_EMAIL_PLACEHOLDER_FALLBACK = "you@your school's domain"
+
+/**
+ * Bundle 62 ruling 6c (README38:1335-1337), wrap collapsed, by script: the
+ * sign-in cards on a host that belongs to no school.
+ */
+export const SCHOOL_NOT_FOUND =
+  "That address doesn't belong to a school on Qverse. Check the address your institution gave you."
+
+/**
+ * The initials on the white sign-in tiles: the accent, SA38:54. Bundle 62
+ * ruling 7 — the tile stays white and the mark carries the colour — so the
+ * portal's tile takes it too, though IP38:55 still draws #0E2A55.
+ */
+export const SIGN_IN_TILE_INK = "#1D5FBF"
 
 /**
  * A staff email placeholder on the institution's own domain rule (D12).
@@ -43,7 +62,8 @@ export type TenantChrome = {
   school: string
   /**
    * The address links actually use (Q13): the served host until D5 is
-   * switched on. "" when the institution has no primary domain.
+   * switched on. "" when the institution has no primary domain, and then no
+   * address line is drawn (drawsHost).
    */
   host: string
   /** Q4 initials, computed by the API with the emails' own rule. */
@@ -79,6 +99,31 @@ export function drawsLettermark(
   chrome: Pick<TenantChrome, "lettermark">
 ): boolean {
   return chrome.lettermark !== ""
+}
+
+/**
+ * Whether the identity block draws its address line. An institution with no
+ * primary domain has no address, and the line collapses — never an empty line
+ * under the name (bundle 62 ruling 6e).
+ */
+export function drawsHost(chrome: Pick<TenantChrome, "host">): boolean {
+  return chrome.host !== ""
+}
+
+/**
+ * What a sign-in card's error slot shows.
+ *
+ * The card's own line — a check it failed, or the API's refusal — when it has
+ * one. Otherwise, on a host where no school resolved, the school-not-found
+ * line (bundle 62 ruling 6c): there is nobody here to sign in to.
+ */
+export function signInErrorLine(
+  error: string,
+  chrome: Pick<TenantChrome, "school"> | null
+): string {
+  if (error !== "") return error
+
+  return chrome === null ? SCHOOL_NOT_FOUND : ""
 }
 
 /** The current institution's chrome; null on a host with no institution. */
