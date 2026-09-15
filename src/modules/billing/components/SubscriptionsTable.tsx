@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayYearWat } from "@/lib/datetime"
 import { ChangePlanDialog } from "@/modules/billing/components/ChangePlanDialog"
 import { RaisePerHeadBillDialog } from "@/modules/billing/components/RaisePerHeadBillDialog"
 import { RateEditorDialog } from "@/modules/billing/components/RateEditorDialog"
@@ -391,11 +392,7 @@ function note(s: Subscription): string {
 }
 
 function date(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })
+  return dayYearWat(iso)
 }
 
 /**

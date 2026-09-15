@@ -1,8 +1,8 @@
 import {
   addDays,
   clockWat,
-  dayTimeWat,
   dayWat,
+  relDayTimeWat,
   todayWat,
   watDay,
 } from "@/modules/portal/data/calendar"
@@ -42,20 +42,18 @@ export function toStaffThread(t: WireMessageThread): MessageThread {
   }
 }
 
-/** "14:32", "Yesterday 22:03", "12 Aug · 09:15". */
+/**
+ * "14:32", "Yesterday · 22:03", "12 Aug · 09:15" — yesterday takes the
+ * separator every relative form does (README bundle 63).
+ */
 export function sentAt(iso: string, now: Date = new Date()): string {
   const day = watDay(iso)
 
   if (day === "") return ""
 
-  const clock = clockWat(iso)
-  const today = todayWat(now)
+  if (day === todayWat(now)) return clockWat(iso)
 
-  if (day === today) return clock
-
-  if (day === addDays(today, -1)) return `Yesterday ${clock}`
-
-  return dayTimeWat(iso)
+  return relDayTimeWat(iso, now)
 }
 
 /** The row's own time: the last thing said, scanned rather than read. */

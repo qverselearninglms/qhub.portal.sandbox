@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts"
 
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import type { MetricPoint } from "@/modules/platform-observability/types"
 
 /**
@@ -86,12 +87,7 @@ export function MetricChart({
             dataKey="at"
             type="number"
             domain={["dataMin", "dataMax"]}
-            tickFormatter={(v) =>
-              new Date(v).toLocaleDateString(undefined, {
-                day: "numeric",
-                month: "short",
-              })
-            }
+            tickFormatter={(v) => dayWat(new Date(v))}
             stroke="var(--muted-foreground)"
             fontSize={11}
             tickLine={false}
@@ -112,7 +108,7 @@ export function MetricChart({
               fontSize: 12,
               color: "var(--popover-foreground)",
             }}
-            labelFormatter={(v) => new Date(Number(v)).toLocaleString()}
+            labelFormatter={(v) => dayTimeWat(new Date(Number(v)))}
             formatter={(value) => [Number(value ?? 0).toLocaleString(), label]}
           />
           <Area

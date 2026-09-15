@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { AlertTriangle } from "lucide-react"
 
+import { clockWat } from "@/lib/datetime"
 import { Skeleton } from "@/components/ui/skeleton"
 import { HealthBadge } from "@/modules/platform-observability/components/HealthBadge"
 import { StatTile } from "@/modules/platform-observability/components/StatTile"
@@ -85,7 +86,7 @@ export function EstateDashboard() {
 
           <span className="ml-auto text-xs text-muted-foreground">
             {data?.lastCapturedAt
-              ? `Last capture ${new Date(data.lastCapturedAt).toLocaleTimeString()}`
+              ? `Last capture ${clockWat(data.lastCapturedAt)}`
               : "No captures yet"}
           </span>
         </div>

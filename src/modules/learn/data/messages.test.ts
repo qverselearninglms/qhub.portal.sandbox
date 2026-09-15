@@ -65,7 +65,7 @@ describe("sentAt", () => {
   })
 
   it("says so for yesterday, and still carries the clock", () => {
-    expect(sentAt(at(2026, 9, 6, 22, 3), NOW)).toBe("Yesterday 22:03")
+    expect(sentAt(at(2026, 9, 6, 22, 3), NOW)).toBe("Yesterday · 22:03")
   })
 
   it("dates anything older, because a clock alone would be ambiguous", () => {
@@ -74,14 +74,14 @@ describe("sentAt", () => {
 
   it("crosses the end of a month", () => {
     expect(sentAt(at(2026, 8, 31, 8, 0), new Date(at(2026, 9, 1, 10, 0)))).toBe(
-      "Yesterday 08:00"
+      "Yesterday · 08:00"
     )
   })
 
   it("crosses the end of a year", () => {
     expect(
       sentAt(at(2025, 12, 31, 23, 45), new Date(at(2026, 1, 1, 9, 0)))
-    ).toBe("Yesterday 23:45")
+    ).toBe("Yesterday · 23:45")
   })
 
   it("names today and yesterday by Lagos's day, not the browser's", () => {
@@ -90,7 +90,7 @@ describe("sentAt", () => {
     // yesterday.
     const edge = new Date(at(2026, 9, 8, 0, 30))
 
-    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday 23:45")
+    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday · 23:45")
     expect(sentAt(at(2026, 9, 8, 0, 10), edge)).toBe("00:10")
     // At 23:30 WAT on the 7th it is already the 8th in Tokyo, where 09:00
     // WAT on the 7th would read as yesterday.
@@ -98,7 +98,7 @@ describe("sentAt", () => {
       "09:00"
     )
     // 23:30 WAT on the 6th is already the 7th in Tokyo.
-    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday 23:30")
+    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday · 23:30")
   })
 
   it("degrades to empty on a time it cannot read", () => {

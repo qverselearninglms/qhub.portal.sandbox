@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
+import { dayTimeWat } from "@/lib/datetime"
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -219,14 +220,7 @@ export function NotificationsPage() {
                 whiteSpace: "nowrap",
               }}
             >
-              {n.createdAt
-                ? new Date(n.createdAt).toLocaleString(undefined, {
-                    day: "numeric",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : ""}
+              {n.createdAt ? dayTimeWat(n.createdAt) : ""}
             </span>
 
             {!n.read && (

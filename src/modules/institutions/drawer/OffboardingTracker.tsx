@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { dayYearWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { ErasureCertificate } from "@/modules/institutions/drawer/ErasureCertificate"
@@ -92,7 +93,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
       n: 3,
       label: "Export delivered",
       sub: data.exportedAt
-        ? new Date(data.exportedAt).toLocaleDateString()
+        ? dayYearWat(data.exportedAt)
         : "erasure refused until this happens",
       done: data.exportedAt !== null,
     },
@@ -100,17 +101,17 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
       n: 4,
       label: "Erasure",
       sub: data.erasedAt
-        ? new Date(data.erasedAt).toLocaleDateString()
+        ? dayYearWat(data.erasedAt)
         : data.eraseAfter
-          ? `unlocks ${new Date(data.eraseAfter).toLocaleDateString()}`
+          ? `unlocks ${dayYearWat(data.eraseAfter)}`
           : "clock not started",
       done: data.erasedAt !== null,
     },
   ]
 
-  const eraseDate = data.eraseAfter
-    ? new Date(data.eraseAfter).toLocaleDateString()
-    : "—"
+  // The draft's erasure date carries its year — "Sep 25, 2026" (MI39:6290),
+  // day first here (bundle 63) — and so does every date on this tracker.
+  const eraseDate = data.eraseAfter ? dayYearWat(data.eraseAfter) : "—"
 
   return (
     <div
@@ -329,12 +330,10 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
             style={{ fontSize: 12.5, color: "var(--txt2)", lineHeight: 1.55 }}
           >
             Export delivered{" "}
-            {data.exportedAt
-              ? new Date(data.exportedAt).toLocaleDateString()
-              : ""}
-            . Erasure unlocks on <b>{eraseDate}</b> — typing the offboarding
-            reference is required; it is the last deliberate step. Cancelling is
-            available right up to erasure, including now.
+            {data.exportedAt ? dayYearWat(data.exportedAt) : ""}. Erasure
+            unlocks on <b>{eraseDate}</b> — typing the offboarding reference is
+            required; it is the last deliberate step. Cancelling is available
+            right up to erasure, including now.
           </div>
 
           <div
@@ -428,9 +427,8 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
           }}
         >
           <div>
-            Erased{" "}
-            {data.erasedAt ? new Date(data.erasedAt).toLocaleDateString() : ""}.
-            The institution is gone; the certificate survives.
+            Erased {data.erasedAt ? dayYearWat(data.erasedAt) : ""}. The
+            institution is gone; the certificate survives.
           </div>
 
           {/* The sentence above promised something the console could not do

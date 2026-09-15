@@ -114,7 +114,9 @@ describe("registrationLabel", () => {
   })
 
   it("dates it beyond the week, where a weekday alone is ambiguous", () => {
-    expect(registrationLabel("2026-09-25", THU_3_SEP)).toBe("Friday 25 Sep")
+    // The weekday form, README bundle 63: three letters, no comma, day first.
+    expect(registrationLabel("2026-09-25", THU_3_SEP)).toBe("Fri 25 Sep")
+    expect(registrationLabel("2026-10-01", THU_3_SEP)).toBe("Thu 1 Oct")
   })
 
   it("counts the week from Lagos's today, not the browser's", () => {
@@ -128,6 +130,6 @@ describe("registrationLabel", () => {
     // in Tokyo, where Thursday the 10th is six days off and would not be.
     expect(
       registrationLabel("2026-09-10", new Date("2026-09-03T22:30:00Z"))
-    ).toBe("Thursday 10 Sep")
+    ).toBe("Thu 10 Sep")
   })
 })

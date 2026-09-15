@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayWat } from "@/lib/datetime"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
 import { UploadMediaDialog } from "@/modules/platform-media/components/UploadMediaDialog"
 import { useMediaLibrary } from "@/modules/platform-media/hooks/use-media"
@@ -621,8 +622,5 @@ function formatBytes(bytes: number): string {
 function when(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-  })
+  return dayWat(iso)
 }

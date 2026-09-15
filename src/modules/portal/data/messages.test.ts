@@ -83,7 +83,7 @@ describe("toStaffThread", () => {
 describe("sentAt", () => {
   it("gives today a clock, yesterday a word, and older a date", () => {
     expect(sentAt(at(2026, 9, 7, 14, 32), NOW)).toBe("14:32")
-    expect(sentAt(at(2026, 9, 6, 22, 3), NOW)).toBe("Yesterday 22:03")
+    expect(sentAt(at(2026, 9, 6, 22, 3), NOW)).toBe("Yesterday · 22:03")
     expect(sentAt(at(2026, 8, 12, 9, 15), NOW)).toBe("12 Aug · 09:15")
   })
 
@@ -92,14 +92,14 @@ describe("sentAt", () => {
     // a message from 23:45 WAT on the 7th reads as today.
     const edge = new Date(at(2026, 9, 8, 0, 30))
 
-    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday 23:45")
+    expect(sentAt(at(2026, 9, 7, 23, 45), edge)).toBe("Yesterday · 23:45")
     // At 23:30 WAT on the 7th it is already the 8th in Tokyo, where 09:00
     // WAT on the 7th would read as yesterday.
     expect(sentAt(at(2026, 9, 7, 9, 0), new Date(at(2026, 9, 7, 23, 30)))).toBe(
       "09:00"
     )
     // 23:30 WAT on the 6th is already the 7th in Tokyo.
-    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday 23:30")
+    expect(sentAt(at(2026, 9, 6, 23, 30), NOW)).toBe("Yesterday · 23:30")
     expect(lastAt(at(2026, 8, 11, 23, 30), NOW)).toBe("11 Aug")
   })
 

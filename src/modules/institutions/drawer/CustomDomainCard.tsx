@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { dayYearWat } from "@/lib/datetime"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 
 type Domain = NonNullable<Infrastructure["customDomain"]>
@@ -366,11 +367,7 @@ function stateTone(state: Domain["state"]): {
 function expiry(iso: string | null, days: number | null): string {
   if (iso === null) return "—"
 
-  const date = new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })
+  const date = dayYearWat(iso)
 
   return days === null ? date : `${date} · ${days} days`
 }

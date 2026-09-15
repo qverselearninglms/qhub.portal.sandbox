@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
@@ -154,7 +155,7 @@ export function InstitutionObservabilityPanel({
                   {check.failingSince && (
                     // How long it has been broken, not merely that it is.
                     <span className="text-[11px] text-muted-foreground">
-                      since {new Date(check.failingSince).toLocaleDateString()}
+                      since {dayWat(check.failingSince)}
                     </span>
                   )}
                 </span>
@@ -211,9 +212,7 @@ export function InstitutionObservabilityPanel({
                   by {entry.actor ?? "system"}
                 </span>
                 <span className="ml-auto text-xs text-muted-foreground">
-                  {entry.createdAt
-                    ? new Date(entry.createdAt).toLocaleString()
-                    : ""}
+                  {entry.createdAt ? dayTimeWat(entry.createdAt) : ""}
                 </span>
               </li>
             ))}

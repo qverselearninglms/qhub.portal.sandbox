@@ -22,7 +22,7 @@ import type {
  * "28 Aug" — how an announcement is dated: day first, in WAT, never en-GB's
  * "Sept" (README bundle 60).
  *
- * No relative wording, unlike a ticket thread's "Yesterday 14:20": the canvas
+ * No relative wording, unlike a ticket thread's "Yesterday · 14:20": the canvas
  * writes every announcement in the list as a bare day and month. A row with no
  * timestamp — an unpublished draft, which `/announcements/all` returns — is
  * left blank rather than dated by something else.
@@ -106,7 +106,7 @@ export type Provenance = {
 }
 
 /**
- * "Aug 25 · Registry · to 100L, 200L", minus whatever is unknown.
+ * "25 Aug · Registry · to 100L, 200L", minus whatever is unknown.
  *
  * Design's rule: parts drop with their separators, and the date is always
  * there. So a row whose office and audience are both unrecorded still says

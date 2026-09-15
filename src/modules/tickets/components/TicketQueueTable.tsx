@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 
+import { dayWat } from "@/lib/datetime"
 import {
   useBulkTicketAction,
   useTicketQueue,
@@ -468,12 +469,7 @@ function Row({
       <SlaCell ticket={t} />
 
       <div style={{ color: "var(--txt3)", fontSize: 12.5 }}>
-        {t.lastActivityAt
-          ? new Date(t.lastActivityAt).toLocaleDateString(undefined, {
-              day: "numeric",
-              month: "short",
-            })
-          : "—"}
+        {t.lastActivityAt ? dayWat(t.lastActivityAt) : "—"}
       </div>
 
       <button

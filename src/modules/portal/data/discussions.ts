@@ -1,9 +1,11 @@
 import { offeringFor } from "@/modules/portal/data/authoring"
 import {
+  calDays,
   dayWat,
   daysFromToday,
   endOfDayWat,
   fmtDay,
+  type CalDay,
 } from "@/modules/portal/data/calendar"
 import type { Discussion, DiscussionPost } from "@/modules/portal/seed"
 import type { WireAuthorableCourse } from "@/services/assessmentAuthoringApi"
@@ -175,6 +177,53 @@ export function composerReady(c: {
     c.course !== null &&
     (!c.graded || c.due !== null)
   )
+}
+
+/**
+ * The date control's cells (IP39:2484-2486).
+ *
+ * Graded, it is the calendar as drawn: pick a day on or after today. Ungraded,
+ * it is inert (README bundle 63, ruling 6): every cell takes the past-day
+ * treatment — muted, default cursor, a press that does nothing — so no day
+ * can be picked for a thread that never closes. Nothing is highlighted, not
+ * even today, and a day still held is not shown as picked. Month navigation
+ * is left alone; the canvas keeps ‹ and › live either way.
+ */
+export function closingDays(
+  graded: boolean,
+  monOff: number,
+  due: string | null,
+  pick: (iso: string) => void,
+  now: Date = new Date()
+): CalDay[] {
+  if (graded) return calDays(monOff, due, pick, now)
+
+  return calDays(monOff, null, () => {}, now).map((d) => ({
+    n: d.n,
+    weight: 400,
+    cursor: "default",
+    color: "var(--txt4)",
+    bg: "transparent",
+    onClick: () => {},
+  }))
+}
+
+/**
+ * The note under the date control on either kind of discussion (IP39:2490).
+ *
+ * Graded, it is closingDateNote. Ungraded, it says there is no closing date
+ * (README bundle 63, ruling 6), in the note's own slot under the grid, where
+ * the B63-6 drawing puts it; the "Closes on" label above stays as drawn
+ * (IP39:1639). It never asks for a date the inert calendar will not take.
+ */
+export function dueNote(
+  graded: boolean,
+  due: string | null,
+  now: Date = new Date()
+): string {
+  return graded
+    ? closingDateNote(due, now)
+    : "No closing date — open until you close it by grading choice"
 }
 
 /**

@@ -23,7 +23,7 @@ const notification = (
 
 describe("noticeWhen", () => {
   it("times something from today and only names the day otherwise", () => {
-    expect(noticeWhen("2026-09-06T07:05:00.000000Z", NOW)).toBe("Today 08:05")
+    expect(noticeWhen("2026-09-06T07:05:00.000000Z", NOW)).toBe("Today · 08:05")
     expect(noticeWhen("2026-09-05T18:00:00.000000Z", NOW)).toBe("Yesterday")
     expect(noticeWhen("2026-08-28T08:00:00.000000Z", NOW)).toBe("28 Aug")
   })
@@ -31,7 +31,7 @@ describe("noticeWhen", () => {
   it("reads today, yesterday and the clock in WAT, in every zone", () => {
     // 23:30Z on the 5th is 00:30 on the 6th in Lagos — today there, and still
     // the 5th in Los Angeles.
-    expect(noticeWhen("2026-09-05T23:30:00.000000Z", NOW)).toBe("Today 00:30")
+    expect(noticeWhen("2026-09-05T23:30:00.000000Z", NOW)).toBe("Today · 00:30")
     // 22:30Z on the 4th is 23:30 on the 4th in Lagos — already the 5th in
     // Tokyo, where a browser-day reading calls it yesterday.
     expect(noticeWhen("2026-09-04T22:30:00.000000Z", NOW)).toBe("4 Sep")
@@ -53,7 +53,7 @@ describe("noticeWhen", () => {
         "2026-09-06T08:00:00.000000Z",
         new Date("2026-09-06T22:30:00Z")
       )
-    ).toBe("Today 09:00")
+    ).toBe("Today · 09:00")
   })
 
   it("says nothing rather than dating an undated row", () => {

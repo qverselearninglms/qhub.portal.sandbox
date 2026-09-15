@@ -489,12 +489,12 @@ export const TICKETS: Ticket[] = [
     thread: [
       {
         who: "R. Osei (you)",
-        when: "Yesterday 14:20",
+        when: "Yesterday · 14:20",
         text: "Every CSV from the Faculty of Arts fails validation with a level mismatch since the session rolled over.",
       },
       {
         who: "Qverse support",
-        when: "Yesterday 16:05",
+        when: "Yesterday · 16:05",
         text: "We can see the runs. The new session's levels were applied but Arts' sheets still carry last session's headers — we are preparing a mapping fix and will re-run the failed batches. Nothing was lost.",
       },
     ],

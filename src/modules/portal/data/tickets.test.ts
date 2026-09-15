@@ -21,8 +21,10 @@ const wire = (over: Partial<WireTicket> = {}): WireTicket => ({
 
 describe("threadWhen", () => {
   it("names today and yesterday rather than dating them", () => {
-    expect(threadWhen("2026-09-03T08:15:00+00:00", NOW)).toBe("Today 09:15")
-    expect(threadWhen("2026-09-02T13:20:00+00:00", NOW)).toBe("Yesterday 14:20")
+    expect(threadWhen("2026-09-03T08:15:00+00:00", NOW)).toBe("Today · 09:15")
+    expect(threadWhen("2026-09-02T13:20:00+00:00", NOW)).toBe(
+      "Yesterday · 14:20"
+    )
   })
 
   it('dates anything older day first, as "28 Aug · 08:05"', () => {
@@ -34,17 +36,17 @@ describe("threadWhen", () => {
   it("reads today, yesterday and the clock in WAT, in every zone", () => {
     // 23:30Z on the 2nd is 00:30 on the 3rd in Lagos — today there, and still
     // the 2nd in Los Angeles.
-    expect(threadWhen("2026-09-02T23:30:00+00:00", NOW)).toBe("Today 00:30")
+    expect(threadWhen("2026-09-02T23:30:00+00:00", NOW)).toBe("Today · 00:30")
     // 14:30Z on the 3rd is 15:30 today in Lagos — and 23:30 on the 3rd in
     // Tokyo, whose own today is already the 4th.
-    expect(threadWhen("2026-09-03T14:30:00+00:00", NOW)).toBe("Today 15:30")
+    expect(threadWhen("2026-09-03T14:30:00+00:00", NOW)).toBe("Today · 15:30")
     // 22:30Z on the 1st is 23:30 on the 1st in Lagos, two days back.
     expect(threadWhen("2026-09-01T22:30:00+00:00", NOW)).toBe("1 Sep · 23:30")
     // At 00:30 on the 4th in Lagos (still the 3rd in Los Angeles), 23:00 WAT
     // on the 3rd is yesterday.
     expect(
       threadWhen("2026-09-03T22:00:00+00:00", new Date("2026-09-03T23:30:00Z"))
-    ).toBe("Yesterday 23:00")
+    ).toBe("Yesterday · 23:00")
   })
 
   it("is empty for a timestamp it cannot read", () => {

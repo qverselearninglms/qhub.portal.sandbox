@@ -3,15 +3,11 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
+import { calLabel, monNext, monPrev } from "@/modules/portal/data/calendar"
 import {
-  calDays,
-  calLabel,
-  monNext,
-  monPrev,
-} from "@/modules/portal/data/calendar"
-import {
-  closingDateNote,
+  closingDays,
   composerReady,
+  dueNote,
   gradingNote,
   openedReceipt,
   pickGrading,
@@ -37,6 +33,12 @@ import {
  * The MO–SU header row is the live-class schedule modal's own
  * (IP37:1594-1596): bundle 60 rules its absence here an omission, not a
  * choice. Today is Lagos's day.
+ *
+ * Ungraded, the calendar is inert (README bundle 63, ruling 6; IP39:2484-2490):
+ * every day takes the past-day treatment and the note under the grid says there
+ * is no closing date, where the B63-6 drawing puts that sentence. The "Closes
+ * on" label stays as drawn (IP39:1639). ‹ and › stay live, as the canvas keeps
+ * them.
  */
 
 export function StartDiscussion({
@@ -204,36 +206,38 @@ export function StartDiscussion({
             }}
           >
             {/* Monday-first padding cells are drawn blank and take no press;
-                a past day keeps its cell but its handler does nothing. */}
-            {calDays(mon, due, (iso) => setDue(iso)).map((d, i) =>
-              d.n === "" ? (
-                <div key={`pad${i}`} />
-              ) : (
-                <button
-                  key={d.n}
-                  type="button"
-                  onClick={d.onClick}
-                  style={{
-                    textAlign: "center",
-                    fontSize: 11,
-                    fontWeight: d.weight,
-                    padding: "5px 0",
-                    borderRadius: 6,
-                    cursor: d.cursor,
-                    color: d.color,
-                    background: d.bg,
-                    border: "none",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  {d.n}
-                </button>
-              )
+                a past day keeps its cell but its handler does nothing, and
+                so does every day while the discussion is ungraded. */}
+            {closingDays(isGraded, mon, due, (iso) => setDue(iso)).map(
+              (d, i) =>
+                d.n === "" ? (
+                  <div key={`pad${i}`} />
+                ) : (
+                  <button
+                    key={d.n}
+                    type="button"
+                    onClick={d.onClick}
+                    style={{
+                      textAlign: "center",
+                      fontSize: 11,
+                      fontWeight: d.weight,
+                      padding: "5px 0",
+                      borderRadius: 6,
+                      cursor: d.cursor,
+                      color: d.color,
+                      background: d.bg,
+                      border: "none",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {d.n}
+                  </button>
+                )
             )}
           </div>
 
           <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
-            {closingDateNote(due)}
+            {dueNote(isGraded, due)}
           </div>
         </div>
       </div>

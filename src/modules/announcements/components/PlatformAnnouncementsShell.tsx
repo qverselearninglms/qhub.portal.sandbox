@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 
+import { dayTimeWat } from "@/lib/datetime"
 import { AnnouncementComposer } from "@/modules/announcements/components/AnnouncementComposer"
 import { AnnouncementViewer } from "@/modules/announcements/components/AnnouncementViewer"
 import {
@@ -394,14 +395,7 @@ function Row({
       <div
         style={{ fontSize: 12.5, color: "var(--txt2)", whiteSpace: "nowrap" }}
       >
-        {a.publishedAt
-          ? new Date(a.publishedAt).toLocaleString(undefined, {
-              day: "numeric",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : "not sent"}
+        {a.publishedAt ? dayTimeWat(a.publishedAt) : "not sent"}
       </div>
 
       <div>

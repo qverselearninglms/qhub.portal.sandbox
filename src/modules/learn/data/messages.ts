@@ -6,8 +6,8 @@ import type {
 import {
   addDays,
   clockWat,
-  dayTimeWat,
   dayWat,
+  relDayTimeWat,
   todayWat,
   watDay,
 } from "@/modules/portal/data/calendar"
@@ -29,25 +29,21 @@ import type {
  */
 
 /**
- * "14:32", "Yesterday 22:03", "12 Aug · 09:15".
+ * "14:32", "Yesterday · 22:03", "12 Aug · 09:15".
  *
  * A conversation is read by when things were said relative to each other, so
  * today's messages carry a clock, yesterday's say so, and older ones take a
- * date — at which point the clock alone would be ambiguous.
+ * date — at which point the clock alone would be ambiguous. Yesterday takes
+ * the separator every relative form does (README bundle 63).
  */
 export function sentAt(iso: string, now: Date = new Date()): string {
   const day = watDay(iso)
 
   if (day === "") return ""
 
-  const clock = clockWat(iso)
-  const today = todayWat(now)
+  if (day === todayWat(now)) return clockWat(iso)
 
-  if (day === today) return clock
-
-  if (day === addDays(today, -1)) return `Yesterday ${clock}`
-
-  return dayTimeWat(iso)
+  return relDayTimeWat(iso, now)
 }
 
 /**

@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
+import { COURSE_NOT_IN_CATALOGUE } from "@/modules/platform-media/copy"
 import {
   useCourseSearch,
   useTutorSearch,
@@ -286,7 +287,7 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
                 />
                 {courseId === null && courseSearch.trim() !== "" && (
                   <Options
-                    empty="Not in this school's catalogue — courses arrive via SIS sync or bulk import, not here."
+                    empty={COURSE_NOT_IN_CATALOGUE}
                     items={(courses ?? []).map((c) => ({
                       id: c.id,
                       label: c.label,

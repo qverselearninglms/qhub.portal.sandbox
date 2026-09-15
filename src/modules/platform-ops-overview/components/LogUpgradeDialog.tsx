@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { instantFromDatetimeLocalWat } from "@/lib/datetime"
 import { useLogUpgrade } from "@/modules/platform-ops-overview/hooks/use-ops-overview"
 
 /** The components an upgrade can touch, as drawn. */
@@ -176,9 +177,12 @@ export function LogUpgradeDialog({ onClose }: { onClose: () => void }) {
                     version: version.trim() === "" ? null : version.trim(),
                     rolloutScope: scope,
                     status,
+                    // Read on the WAT clock the upgrades table shows it back
+                    // on, never the browser's or the server's zone (bundle 63
+                    // ruling 8).
                     scheduledFor:
-                      status === "SCHEDULED" && scheduledFor !== ""
-                        ? scheduledFor
+                      status === "SCHEDULED"
+                        ? instantFromDatetimeLocalWat(scheduledFor)
                         : null,
                   },
                   { onSuccess: () => onClose() }

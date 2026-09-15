@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayYearTimeWat } from "@/lib/datetime"
 import {
   usePreviewPerHead,
   useRaisePerHead,
@@ -441,13 +442,10 @@ function Primary({
   )
 }
 
-/** The counting moment, in the reader's own zone rather than a fixed WAT. */
+/**
+ * The counting moment on the Lagos clock, zone stated as the draft states it
+ * (MI39:7510), day first with the family's separator (bundle 63 ruling 8).
+ */
 function moment(iso: string): string {
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayYearTimeWat(iso) + " WAT"
 }

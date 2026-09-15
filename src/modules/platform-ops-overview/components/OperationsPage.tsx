@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { errorMessage } from "@/lib/api-error"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
@@ -639,12 +640,7 @@ function HealthTab() {
                 }}
               />
               <span style={{ fontSize: 12.5 }}>
-                {r.capturedAt
-                  ? new Date(r.capturedAt).toLocaleDateString(undefined, {
-                      day: "numeric",
-                      month: "short",
-                    })
-                  : "never"}
+                {r.capturedAt ? dayWat(r.capturedAt) : "never"}
               </span>
             </div>
             <div style={{ fontWeight: 500, color: "var(--txt)" }}>{r.name}</div>
@@ -1499,16 +1495,14 @@ function IncidentRow({ incident }: { incident: Incident }) {
   )
 }
 
-/** "3 Aug, 15:17" — the draft's format, not a full timestamp. */
+/**
+ * "3 Aug · 15:17" — the draft's parts, not a full timestamp, day first on the
+ * Lagos clock (bundle 63 ruling 8).
+ */
 function shortWhen(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayTimeWat(iso)
 }
 
 /** The status chip every table's last-but-one column uses. */

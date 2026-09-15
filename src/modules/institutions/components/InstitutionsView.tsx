@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import { useEstateOverview } from "@/modules/platform-observability/hooks/use-observability"
 import type {
   EstateInstitution,
@@ -70,7 +71,7 @@ export function InstitutionsView({
             {data
               ? `${data.totals.institutions} onboarded · ${data.totals.active} active · counts from the rollup${
                   data.lastCapturedAt
-                    ? `, last captured ${new Date(data.lastCapturedAt).toLocaleString()}`
+                    ? `, last captured ${dayTimeWat(data.lastCapturedAt)}`
                     : ""
                 }`
               : "Every institution onboarded to the platform"}
@@ -388,12 +389,7 @@ function InstitutionRow({
       </span>
 
       <span style={{ color: "var(--txt2)", fontSize: 12.5 }}>
-        {row.capturedAt
-          ? new Date(row.capturedAt).toLocaleDateString(undefined, {
-              day: "numeric",
-              month: "short",
-            })
-          : "never"}
+        {row.capturedAt ? dayWat(row.capturedAt) : "never"}
       </span>
 
       <span

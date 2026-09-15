@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Bell } from "lucide-react"
 
+import { dayWat } from "@/lib/datetime"
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -287,8 +288,5 @@ function relativeTime(iso: string | null): string {
   if (mins < 1440) return `${Math.floor(mins / 60)}h ago`
   if (mins < 10080) return `${Math.floor(mins / 1440)}d ago`
 
-  return new Date(iso).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-  })
+  return dayWat(iso)
 }

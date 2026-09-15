@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
 import QRCode from "qrcode"
 
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import {
   useBeginMfa,
   useChangePassword,
@@ -412,7 +413,7 @@ function MfaSection() {
     return (
       <Card
         title="Two-factor authentication"
-        description={`On since ${status.enrolledAt ? new Date(status.enrolledAt).toLocaleDateString() : "enrolment"} · ${status.recoveryCodesRemaining} recovery ${status.recoveryCodesRemaining === 1 ? "code" : "codes"} left.`}
+        description={`On since ${status.enrolledAt ? dayWat(status.enrolledAt) : "enrolment"} · ${status.recoveryCodesRemaining} recovery ${status.recoveryCodesRemaining === 1 ? "code" : "codes"} left.`}
         action={
           <>
             <span style={{ fontSize: 12.5, color: "var(--accent)" }}>On</span>
@@ -753,14 +754,7 @@ function SessionsSection() {
                 }}
               >
                 {s.ipAddress ?? "unknown IP"} ·{" "}
-                {s.lastActive
-                  ? new Date(s.lastActive).toLocaleString(undefined, {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "never used"}
+                {s.lastActive ? dayTimeWat(s.lastActive) : "never used"}
               </div>
             </div>
 

@@ -1,6 +1,6 @@
 import {
   daysFromToday,
-  fmtDay,
+  weekdayDay,
   weekdayOf,
 } from "@/modules/portal/data/calendar"
 import type { WireInstitutionOverview } from "@/services/institutionOverviewApi"
@@ -102,21 +102,18 @@ export function storageFigure(o: WireInstitutionOverview): OverviewFigure {
 }
 
 /**
- * When registration closes — "Friday" as the canvas draws it.
+ * When registration closes — "Friday" as the canvas draws it (IP39:2296).
  *
  * A weekday alone is unambiguous only inside the coming week, so beyond that
- * the date is named too. Bundle 34 gives the source and the omission rule but
- * not the format; the within-the-week form is the canvas's, and the longer one
- * is ours pending a treatment.
+ * the date is named too, in the weekday form bundle 63 rules for a weekday
+ * ahead of a date: "Fri 25 Sep". Bundle 34 gives the source and the omission
+ * rule; the within-the-week form is the canvas's.
  */
 export function registrationLabel(iso: string, now = new Date()): string {
   // Counted from Lagos's today, never the browser's (README bundle 60).
-  const days = daysFromToday(iso, now)
-  const weekday = DAYS[weekdayOf(iso)]!
-
-  if (days <= 6) {
-    return weekday
+  if (daysFromToday(iso, now) <= 6) {
+    return DAYS[weekdayOf(iso)]!
   }
 
-  return `${weekday} ${fmtDay(iso)}`
+  return weekdayDay(iso)
 }

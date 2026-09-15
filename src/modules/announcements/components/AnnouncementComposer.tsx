@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { datetimeLocalWat, instantFromDatetimeLocalWat } from "@/lib/datetime"
 import { AudiencePicker } from "@/modules/announcements/components/AudiencePicker"
 import {
   useCreateAnnouncement,
@@ -59,10 +60,13 @@ export function AnnouncementComposer({
     editing?.audienceCategory ?? null
   )
   const [tenantIds, setTenantIds] = useState<number[]>([])
+  // The expiry picker holds a WAT wall clock, the clock the console shows the
+  // expiry on (bundle 63 ruling 8), so an edit opens on the time it displays
+  // rather than the UTC one it was stored in.
   const [expiresAt, setExpiresAt] = useState(
     editing?.expiresAt === null || editing?.expiresAt === undefined
       ? ""
-      : editing.expiresAt.slice(0, 16)
+      : datetimeLocalWat(editing.expiresAt)
   )
   const [notifyStaff, setNotifyStaff] = useState(editing?.notifyStaff ?? false)
 
@@ -73,8 +77,16 @@ export function AnnouncementComposer({
     (audience === "CATEGORY" && Boolean(category)) ||
     (audience === "SELECTED" && tenantIds.length > 0)
 
+  // Sent as the instant that WAT wall clock names, never the browser's or the
+  // server's reading of a zone-less value.
+  const expiresIso =
+    expiresAt === "" ? null : instantFromDatetimeLocalWat(expiresAt)
+
   const ready =
-    title.trim().length > 0 && body.trim().length > 0 && audienceReady
+    title.trim().length > 0 &&
+    body.trim().length > 0 &&
+    audienceReady &&
+    (expiresAt === "" || expiresIso !== null)
 
   const reset = () => {
     setTitle("")
@@ -103,7 +115,7 @@ export function AnnouncementComposer({
         audience,
         audienceCategory: category,
         tenantIds,
-        expiresAt: expiresAt || null,
+        expiresAt: expiresIso,
         notifyStaff,
       })
 
@@ -124,9 +136,7 @@ export function AnnouncementComposer({
       audience,
       audienceCategory: category,
       tenantIds,
-      // A datetime-local value has no zone; sending it as-is lets the API read
-      // it in the server's zone rather than guessing here.
-      expiresAt: expiresAt || null,
+      expiresAt: expiresIso,
       notifyStaff,
     })
 

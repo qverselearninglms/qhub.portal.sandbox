@@ -1,5 +1,5 @@
 import type { Assessment } from "@/modules/learn/components/Assessments"
-import { dayTimeWat, watDay, weekdayOf } from "@/modules/portal/data/calendar"
+import { weekdayDayTimeWat } from "@/modules/portal/data/calendar"
 import type { WireAssessment } from "@/services/studentScheduleApi"
 
 /**
@@ -63,14 +63,15 @@ export function isShown(row: WireAssessment): boolean {
 /**
  * "CSC 201 · due Fri 12 Sep · 23:59 · out of 20"
  *
- * Every part drops with its separator. A null due date means no deadline was
- * recorded, which is not "due now" and is not a blank where a date should be
- * — the clause simply is not there.
+ * The due clause is the weekday form with its time, read in WAT (README
+ * bundles 60 and 63). Every part drops with its separator. A null due date
+ * means no deadline was recorded, which is not "due now" and is not a blank
+ * where a date should be — the clause simply is not there.
  */
 export function meta(row: WireAssessment): string {
   return [
     row.course?.code ?? "",
-    row.dueDate === null ? "" : `due ${due(row.dueDate)}`,
+    row.dueDate === null ? "" : `due ${weekdayDayTimeWat(row.dueDate)}`,
     row.maxGrade === null ? "" : `out of ${trimZeros(row.maxGrade)}`,
   ]
     .filter((part) => part !== "")
@@ -106,22 +107,6 @@ export function toAssessment(row: WireAssessment): Assessment {
     // No cta. Nothing on this side can open a Moodle quiz, and a button that
     // does nothing is worse than no button.
   }
-}
-
-/**
- * "Fri 12 Sep · 23:59" — the day and time in the ruled form, in WAT, with the
- * weekday ahead of it (README bundle 60).
- */
-function due(iso: string): string {
-  const day = watDay(iso)
-
-  if (day === "") return ""
-
-  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
-    weekdayOf(day)
-  ]
-
-  return `${weekday} ${dayTimeWat(iso)}`
 }
 
 /** 20 rather than 20.00, but 12.5 rather than 13. */

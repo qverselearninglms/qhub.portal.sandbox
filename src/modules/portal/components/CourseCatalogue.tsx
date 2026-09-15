@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { catalogueEmptyLine } from "@/modules/portal/data/courses"
 import { useDelayed } from "@/modules/portal/useDelayed"
 
 import type { Course } from "@/modules/portal/seed"
@@ -14,9 +15,9 @@ import type { Course } from "@/modules/portal/seed"
  * a lesson, schedule a class, open the gradebook — so an admin, who does none
  * of those, gets no expander rather than an expander full of refusals.
  *
- * The footer says where rows come from: the SIS or a bulk import, never typed
- * in here. An admin hunting for an "add course" button should find that
- * sentence instead.
+ * The footer says where rows come from: a bulk import, never typed in here.
+ * An admin hunting for an "add course" button should find that sentence
+ * instead.
  */
 
 const GRID =
@@ -173,9 +174,7 @@ export function CourseCatalogue({
             textAlign: "center",
           }}
         >
-          {q === ""
-            ? "The catalogue fills from the SIS sync or a bulk import — nothing is typed in by hand."
-            : "No courses match your search."}
+          {catalogueEmptyLine(q)}
         </div>
       )}
 

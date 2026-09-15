@@ -31,3 +31,38 @@ export function toCatalogueRow(c: ApiCourse): Course {
     media: c.mediaCount ?? 0,
   }
 }
+
+/**
+ * The line under the catalogue's title (IP39:2974). An admin reads how many
+ * rows are shown and where they come from; a lecturer reads whose they are.
+ *
+ * The canvas's "of 4,182" is a seed figure and stays out: the count shown is
+ * the rows the list returned.
+ */
+export function catalogueSub(isAdmin: boolean, shown: number): string {
+  return isAdmin
+    ? `${shown} shown · the catalogue is fed by bulk import`
+    : "The courses assigned to you this session"
+}
+
+/**
+ * The line where the table would be (IP39:2978). With a search typed, it says
+ * nothing matched. Without one, the catalogue is simply empty, and the line
+ * is README bundle 63's ruling 7, which corrects the canvas's "the bulk import
+ * or a bulk import".
+ */
+export function catalogueEmptyLine(query: string): string {
+  return query.trim() !== ""
+    ? "No courses match your search."
+    : "The catalogue fills from a bulk import — nothing is typed in by hand."
+}
+
+/**
+ * The footer (IP39:2998): an admin hunting for an "add course" button finds
+ * where rows come from instead; a lecturer finds who assigns courses.
+ */
+export function catalogueFooter(isAdmin: boolean): string {
+  return isAdmin
+    ? "Courses are never typed in by hand — rows arrive validated from a bulk import, and media/announcement targeting validates against this list."
+    : "Course assignment is managed by your registry — raise it with them if a course is missing."
+}

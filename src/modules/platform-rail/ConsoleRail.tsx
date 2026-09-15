@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 
+import { dayOfMonthWat, dayWat } from "@/lib/datetime"
 import { useRail } from "@/modules/platform-rail/use-rail"
 
 const RANGES = [7, 30] as const
@@ -106,12 +107,7 @@ export function ConsoleRail({ enabled }: { enabled: boolean }) {
                     }}
                   >
                     {tenant.onboardedAt
-                      ? new Date(tenant.onboardedAt)
-                          .toLocaleDateString(undefined, {
-                            month: "short",
-                            day: "2-digit",
-                          })
-                          .toUpperCase()
+                      ? dayWat(tenant.onboardedAt).toUpperCase()
                       : "—"}
                   </div>
                 </Link>
@@ -549,7 +545,7 @@ function Bars({ bars }: { bars: Array<{ day: string; value: number }> }) {
               height: "100%",
               justifyContent: "flex-end",
             }}
-            title={`${b.day}: ${b.value.toLocaleString()}`}
+            title={`${dayWat(b.day)}: ${b.value.toLocaleString()}`}
           >
             <div
               style={{
@@ -582,7 +578,7 @@ function Bars({ bars }: { bars: Array<{ day: string; value: number }> }) {
               color: "var(--txt4)",
             }}
           >
-            {new Date(b.day).getDate()}
+            {dayOfMonthWat(b.day)}
           </div>
         ))}
       </div>

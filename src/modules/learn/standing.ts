@@ -1,4 +1,4 @@
-import { fmtDay, watDay, weekdayOf } from "@/modules/portal/data/calendar"
+import { weekdayDayWat } from "@/modules/portal/data/calendar"
 
 /**
  * The line under the student's name on the home banner.
@@ -6,30 +6,19 @@ import { fmtDay, watDay, weekdayOf } from "@/modules/portal/data/calendar"
  * Lifted from the bundle 27 canvas, including the detail that makes it work:
  * every part carries its own leading separator and empty parts are dropped
  * *before* joining. A field the backend has nothing for therefore disappears
- * along with its separator, rather than leaving "200L ·  · Friday" behind.
+ * along with its separator, rather than leaving "200L ·  · Fri 4 Sep" behind.
  *
  * The result starts with a separator, because the matric number is rendered
  * outside this string — in its own mono span — exactly as the canvas does it.
  */
 
-const DAYS = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-]
-
 /**
- * "Friday, 4 Sep" — the canvas's weekday and comma, then the day first as
- * bundle 60 rules, no leading zero. The day is Lagos's, never the browser's.
+ * "Fri 4 Sep" — the weekday form: three letters, no comma, then the day first
+ * with no leading zero (README bundle 63, which turns the canvas's "Friday,
+ * Sep 4" into this). The day is Lagos's, never the browser's.
  */
 export function standingDate(date: Date): string {
-  const day = watDay(date)
-
-  return `${DAYS[weekdayOf(day)]}, ${fmtDay(day)}`
+  return weekdayDayWat(date)
 }
 
 /**

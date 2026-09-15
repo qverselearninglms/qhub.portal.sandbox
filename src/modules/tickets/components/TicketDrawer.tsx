@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 
+import { dayTimeWat } from "@/lib/datetime"
 import {
   useAcceptTicket,
   usePlatformTicket,
@@ -853,12 +854,7 @@ function timeline(
 function stamp(iso: string | null | undefined): string {
   if (!iso) return "—"
 
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayTimeWat(iso)
 }
 
 function initials(name: string | null): string {

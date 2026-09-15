@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
+import { dayWat } from "@/lib/datetime"
 import { operationsService } from "@/modules/platform-operations/services/operations.service"
 import type { DirectoryPerson } from "@/modules/platform-operations/types"
 
@@ -408,12 +409,7 @@ function Row({
       )}
 
       <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-        {p.lastActive
-          ? new Date(p.lastActive).toLocaleDateString(undefined, {
-              day: "numeric",
-              month: "short",
-            })
-          : "never"}
+        {p.lastActive ? dayWat(p.lastActive) : "never"}
       </div>
 
       {kind === "students" && (

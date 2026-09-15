@@ -107,13 +107,15 @@ export type TimeChip = {
 
 /**
  * The time chips for the picked day (IP37:1606, IP37:2428-2429, README
- * bundle 60).
+ * bundles 60 and 63).
  *
  * A chip is the canvas's chip(): accent when picked, plain otherwise. On
- * today's date an hour that has already gone by in WAT is DISABLED, with the
- * treatment a past day gets in the grid — muted to var(--txt4), a default
- * cursor, and nothing to press. Until a day is picked every chip is live, as
- * the canvas lets the time be chosen first.
+ * today's date an hour that has already gone by in WAT is DISABLED — visibly a
+ * chip that exists but is closed (README bundle 63): it keeps its border,
+ * loses its background, its text drops to var(--txt4), and it has a default
+ * cursor and nothing to press. Never the day cell's plain treatment, which has
+ * no border at all. Until a day is picked every chip is live, as the canvas
+ * lets the time be chosen first.
  */
 export function timeChips(
   dayIso: string,

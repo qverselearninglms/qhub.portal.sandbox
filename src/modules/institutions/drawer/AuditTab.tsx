@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
+import { dayTimeWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { useInstitutionActivity } from "@/modules/platform-observability/hooks/use-observability"
 
@@ -136,14 +137,7 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
                 &quot;{s.reason}&quot;
               </div>
               <div style={{ color: "var(--txt4)", whiteSpace: "nowrap" }}>
-                {s.startedAt
-                  ? new Date(s.startedAt).toLocaleString(undefined, {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : ""}
+                {s.startedAt ? dayTimeWat(s.startedAt) : ""}
               </div>
               <div
                 className="qhub-mono"
@@ -366,14 +360,7 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
                 className="qhub-mono"
                 style={{ fontSize: 11, color: "var(--txt4)" }}
               >
-                {a.createdAt
-                  ? new Date(a.createdAt).toLocaleString(undefined, {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "—"}
+                {a.createdAt ? dayTimeWat(a.createdAt) : "—"}
               </div>
               <div
                 style={{

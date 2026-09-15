@@ -128,7 +128,7 @@ describe("timeChips", () => {
     )
   })
 
-  it("disables a time already past today, muted like a past day", () => {
+  it("disables a time already past today: a closed chip, still a chip", () => {
     const pick = vi.fn()
     const chips = timeChips("2026-09-13", null, pick, MORNING)
 
@@ -146,21 +146,43 @@ describe("timeChips", () => {
     expect(pick).not.toHaveBeenCalled()
   })
 
-  it("mutes a past chip exactly as the grid mutes a past day", () => {
-    // Bundle 60: "the same muted treatment as past days" — the grid's own
-    // cell, not a copy of its tokens that could drift from it.
+  it("keeps a past chip's border, never the day cell's plain treatment", () => {
+    // README bundle 63: the disabled chip keeps its border, loses its
+    // background, and its text drops to --txt4 — visibly a chip that exists
+    // but is closed. The grid's past day is text alone on no border.
     const pick = vi.fn()
+    const chips = timeChips("2026-09-13", null, pick, MORNING)
+    const pastChip = chip(chips, "08:00")
+    const liveChip = chip(chips, "12:00")
     const pastDay = calDays(0, null, pick, MORNING).find((c) => c.n === "12")!
-    const pastChip = chip(timeChips("2026-09-13", null, pick, MORNING), "08:00")
 
-    expect({ color: pastChip.color, cursor: pastChip.cursor }).toEqual({
-      color: pastDay.color,
-      cursor: pastDay.cursor,
-    })
+    // The border a live, unpicked chip draws — not dropped, not dimmed.
+    expect(pastChip.brd).toBe(liveChip.brd)
+    expect(pastChip.brd).toBe("var(--line-strong)")
+    // No background of its own.
+    expect(pastChip.bg).toBe("transparent")
+    // The text drops to --txt4, where a live chip reads --txt2.
+    expect(pastChip.color).toBe("var(--txt4)")
+    expect(liveChip.color).toBe("var(--txt2)")
+    // The day cell has no border to keep, which is exactly the difference.
+    expect(pastDay).not.toHaveProperty("brd")
 
-    pastDay.onClick()
     pastChip.onClick()
     expect(pick).not.toHaveBeenCalled()
+  })
+
+  it("closes a picked time gone by: the accent goes, the border stays", () => {
+    // A chip picked earlier whose hour has passed loses the picked
+    // background and accent border rather than keeping either.
+    expect(
+      chip(timeChips("2026-09-13", "10:00", noop, MORNING), "10:00")
+    ).toMatchObject({
+      disabled: true,
+      color: "var(--txt4)",
+      bg: "transparent",
+      brd: "var(--line-strong)",
+      cursor: "default",
+    })
   })
 
   it("keeps today's hours still ahead live and pickable", () => {

@@ -1,10 +1,4 @@
-import {
-  addDays,
-  clockWat,
-  dayTimeWat,
-  todayWat,
-  watDay,
-} from "@/modules/portal/data/calendar"
+import { relDayTimeWat } from "@/modules/portal/data/calendar"
 import type { Ticket, TicketMessage } from "@/modules/portal/seed"
 import type { WireTicket, WireTicketMessage } from "@/services/supportApi"
 
@@ -17,23 +11,15 @@ import type { WireTicket, WireTicketMessage } from "@/services/supportApi"
  */
 
 /**
- * "Yesterday 14:20" — how the canvas writes a thread timestamp — and
- * "28 Aug · 08:05" once it is older: day first, with the ruled time form, in
- * WAT, and today and yesterday are Lagos's days (README bundle 60).
+ * "Yesterday · 14:20" — how the canvas writes a thread timestamp (IP39:1981)
+ * — and "28 Aug · 08:05" once it is older: day first, with the ruled time
+ * form, in WAT, and today and yesterday are Lagos's days (README bundles 60
+ * and 63).
  */
 export function threadWhen(iso: string | null, now = new Date()): string {
   if (iso === null) return ""
 
-  const day = watDay(iso)
-
-  if (day === "") return ""
-
-  const today = todayWat(now)
-
-  if (day === today) return `Today ${clockWat(iso)}`
-  if (day === addDays(today, -1)) return `Yesterday ${clockWat(iso)}`
-
-  return dayTimeWat(iso)
+  return relDayTimeWat(iso, now)
 }
 
 function toMessage(m: WireTicketMessage, now?: Date): TicketMessage {

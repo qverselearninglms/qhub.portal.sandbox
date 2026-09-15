@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 
+import { dayYearWat, isTodayWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { SubscriptionsTable } from "@/modules/billing/components/SubscriptionsTable"
 import { formatMinor } from "@/modules/billing/lib/money"
@@ -355,9 +356,8 @@ function InvoiceRow({
   const remind = useSendReminder()
   const pay = useRecordPayment(i.id)
 
-  const remindedToday =
-    i.remindedAt !== null &&
-    new Date(i.remindedAt).toDateString() === new Date().toDateString()
+  // Today is Lagos's day, as every date in the console is (bundle 63).
+  const remindedToday = i.remindedAt !== null && isTodayWat(i.remindedAt)
 
   const open = i.status === "ISSUED"
 
@@ -427,7 +427,7 @@ function InvoiceRow({
         ) : (
           <span style={{ color: "var(--txt2)" }}>
             {i.periodStart && i.periodEnd
-              ? `${i.periodStart} → ${i.periodEnd}`
+              ? `${dayYearWat(i.periodStart)} → ${dayYearWat(i.periodEnd)}`
               : "—"}
           </span>
         )}

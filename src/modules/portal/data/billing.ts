@@ -1,4 +1,9 @@
-import { fmtDay, todayWat, watDay } from "@/modules/portal/data/calendar"
+import {
+  fmtDay,
+  fmtDayYear,
+  todayWat,
+  watDay,
+} from "@/modules/portal/data/calendar"
 import type {
   WireInstitutionBilling,
   WireInstitutionInvoice,
@@ -54,8 +59,9 @@ export function formatCompact(minor: number, currency: string | null): string {
 /**
  * "20 Aug", and "2 Oct 2025" once the year is not Lagos's current one.
  *
- * Day first everywhere (README bundle 60). The day is a calendar date, not an
- * instant, so it is formatted from its own parts and no zone moves it.
+ * Day first everywhere, with the year last and no comma (README bundles 60
+ * and 63). The day is a calendar date, not an instant, so it is formatted from
+ * its own parts and no zone moves it.
  */
 export function formatDate(iso: string | null, now = new Date()): string {
   if (iso === null) return "—"
@@ -64,9 +70,7 @@ export function formatDate(iso: string | null, now = new Date()): string {
 
   if (stem === "") return "—"
 
-  const year = iso.slice(0, 4)
-
-  return year === todayWat(now).slice(0, 4) ? stem : `${stem} ${year}`
+  return iso.slice(0, 4) === todayWat(now).slice(0, 4) ? stem : fmtDayYear(iso)
 }
 
 /** "1 invoice" · "11 invoices" · "—" for none, as the canvas writes zero. */
@@ -112,8 +116,8 @@ export function toStats(b: WireInstitutionBilling): BillingStat[] {
  * The due column carries two different facts.
  *
  * An unpaid invoice shows when it falls due; a paid one shows when it was
- * settled, prefixed "Paid" — the canvas writes "Sep 19" against "Paid Oct 28"
- * in the same column, so the word is what tells them apart.
+ * settled, prefixed "Paid" — the canvas writes "19 Sep" against "Paid 28 Oct"
+ * in the same column (IP39:3128-3129), so the word is what tells them apart.
  */
 function dueLabel(i: WireInstitutionInvoice, now?: Date): string {
   if (i.status === "PAID") {

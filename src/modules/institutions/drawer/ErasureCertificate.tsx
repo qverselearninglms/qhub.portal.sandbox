@@ -1,5 +1,7 @@
 "use client"
 
+import { dayYearTimeWat } from "@/lib/datetime"
+
 /**
  * The certificate produced when an institution's data is destroyed.
  *
@@ -252,11 +254,5 @@ export function ErasureCertificate({
 function stamp(value: unknown): string {
   if (typeof value !== "string" || value === "") return "—"
 
-  return new Date(value).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayYearTimeWat(value)
 }

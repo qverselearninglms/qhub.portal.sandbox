@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
+import { dayTimeWat, dayWat, dayYearWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import {
   useDeleteReport,
@@ -21,6 +22,7 @@ import type {
   ReportTemplate,
 } from "@/modules/platform-reports/types"
 import { ReportViewer } from "@/modules/platform-reports/components/ReportViewer"
+import { defaultPeriod, formatPeriod } from "@/modules/platform-reports/period"
 
 const RUN_GRID =
   "minmax(0,1.8fr) minmax(0,1.1fr) 120px 110px 110px 64px 110px 170px"
@@ -530,15 +532,10 @@ function Builder({
   )
   const [excluded, setExcluded] = useState<string[]>([])
   const [format, setFormat] = useState<ReportFormat>(formats[0] ?? "HTML")
-  const [periodStart, setPeriodStart] = useState(() => {
-    const d = new Date()
-    d.setMonth(d.getMonth() - 1)
-
-    return d.toISOString().slice(0, 10)
-  })
-  const [periodEnd, setPeriodEnd] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  )
+  // Seeded once from the same Lagos today, so both ends agree.
+  const [initialPeriod] = useState(() => defaultPeriod())
+  const [periodStart, setPeriodStart] = useState(initialPeriod.start)
+  const [periodEnd, setPeriodEnd] = useState(initialPeriod.end)
 
   const template = useMemo(
     () => templates.find((t) => t.key === templateKey),
@@ -699,8 +696,8 @@ function Builder({
         }}
       >
         Generating <strong>{template?.title ?? "a report"}</strong> as {format},
-        covering {periodStart} to {periodEnd}, with {included.length} of{" "}
-        {template?.sections.length ?? 0} sections.
+        covering {dayYearWat(periodStart)} to {dayYearWat(periodEnd)}, with{" "}
+        {included.length} of {template?.sections.length ?? 0} sections.
       </p>
 
       <div
@@ -836,12 +833,7 @@ function RunRow({
         <div
           style={{ fontSize: 12, color: "var(--txt3)", whiteSpace: "nowrap" }}
         >
-          {run.finishedAt
-            ? new Date(run.finishedAt).toLocaleDateString(undefined, {
-                day: "numeric",
-                month: "short",
-              })
-            : "—"}
+          {run.finishedAt ? dayWat(run.finishedAt) : "—"}
         </div>
 
         <div
@@ -957,9 +949,7 @@ function ScheduleRow({
         {schedule.frequency}
       </div>
       <div style={{ fontSize: 12.5, color: "var(--txt2)" }}>
-        {schedule.nextRunAt
-          ? new Date(schedule.nextRunAt).toLocaleDateString()
-          : "—"}
+        {schedule.nextRunAt ? dayTimeWat(schedule.nextRunAt) : "—"}
       </div>
       <div
         style={{
@@ -1023,31 +1013,6 @@ const fieldStyle: React.CSSProperties = {
   color: "var(--txt)",
   outline: "none",
   fontFamily: "inherit",
-}
-
-/**
- * The period, short enough for its column.
- *
- * Full ISO dates overflow the 120px the draft gives this column and collide
- * with the one beside it. A range inside one month collapses to that month; a
- * range inside one year drops the repeated year.
- */
-function formatPeriod(start: string | null, end: string | null): string {
-  if (!start || !end) return "—"
-
-  const from = new Date(start)
-  const to = new Date(end)
-  const month = (d: Date) => d.toLocaleDateString(undefined, { month: "short" })
-
-  if (from.getFullYear() === to.getFullYear()) {
-    if (from.getMonth() === to.getMonth()) {
-      return `${from.getDate()}–${to.getDate()} ${month(to)}`
-    }
-
-    return `${from.getDate()} ${month(from)} – ${to.getDate()} ${month(to)}`
-  }
-
-  return `${month(from)} ${from.getFullYear()} – ${month(to)} ${to.getFullYear()}`
 }
 
 function statusTone(status: ReportRun["status"]) {

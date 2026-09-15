@@ -1,0 +1,282 @@
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import path from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+/**
+ * Console dates are pinned day first on the Lagos clock, never the browser's
+ * locale or zone (README bundle 63, ruling 8). The forms themselves live in
+ * src/lib/datetime.ts and are tested there; this guards the other half — that
+ * nothing the console renders formats a date any other way.
+ *
+ * "The console" is every file under src/app/(platform) and src/modules/
+ * platform-*, and everything those import, followed through "@/…" and
+ * relative imports — so the institution drawer, ticket queue, billing ledger
+ * and announcements shell the console mounts from other modules are held to
+ * it too, and so is anything the console starts importing later.
+ *
+ * A source scan cannot tell a Date's bare toLocaleString() from a number's,
+ * so that one form is caught only where the line names a Date.
+ */
+
+const SRC = path.resolve(process.cwd(), "src")
+
+/** What formats a date in the reader's locale or zone instead of Lagos's. */
+const FORBIDDEN: Array<[string, RegExp]> = [
+  ["toLocaleDateString", /\.toLocaleDateString\(/],
+  ["toLocaleTimeString", /\.toLocaleTimeString\(/],
+  ["toDateString", /\.toDateString\(/],
+  ["Intl.DateTimeFormat", /Intl\.DateTimeFormat/],
+  ["toLocaleString with a locale", /\.toLocaleString\(\s*(undefined|["'])/],
+  ["a Date's toLocaleString", /\bDate\b[^\n;]*\.toLocaleString\(/],
+  [
+    "a local-zone Date getter",
+    /\.get(Date|Day|Month|FullYear|Hours|Minutes|Seconds)\(\)/,
+  ],
+  ["a date library", /from ["'](date-fns|dayjs|moment)["'/]/],
+  ["the UTC day as today", /\.toISOString\(\)\.slice\(0,\s*10\)/],
+]
+
+/**
+ * Machine formats, not display — each line exactly as it stands, with why it
+ * may stay.
+ */
+const ALLOWED: Array<{ file: string; line: string; why: string }> = [
+  {
+    file: "src/modules/platform-ops-overview/components/OperationsPage.tsx",
+    line: "link.download = `tenant-health-${new Date().toISOString().slice(0, 10)}.csv`",
+    why: "the tenant-health export's file name, not a date the page shows",
+  },
+]
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name)
+
+    if (statSync(full).isDirectory()) walk(full, out)
+    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full)
+  }
+
+  return out
+}
+
+function resolveImport(spec: string, from: string): string | null {
+  let base: string
+
+  if (spec.startsWith("@/")) base = path.join(SRC, spec.slice(2))
+  else if (spec.startsWith(".")) base = path.resolve(path.dirname(from), spec)
+  else return null
+
+  for (const ext of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) {
+    const candidate = base + ext
+
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
+  }
+
+  return null
+}
+
+/** Every source file the console is made of. */
+function consoleFiles(): string[] {
+  const entries = [
+    ...walk(path.join(SRC, "app", "(platform)")),
+    ...readdirSync(path.join(SRC, "modules"))
+      .filter((name) => name.startsWith("platform-"))
+      .flatMap((name) => walk(path.join(SRC, "modules", name))),
+  ]
+  const seen = new Set<string>()
+  const queue = [...entries]
+
+  while (queue.length > 0) {
+    const file = queue.pop()!
+
+    if (seen.has(file) || !/\.tsx?$/.test(file)) continue
+
+    seen.add(file)
+
+    const source = readFileSync(file, "utf8")
+
+    for (const match of source.matchAll(
+      /(?:from|import)\s*\(?\s*["']([^"']+)["']/g
+    )) {
+      const target = resolveImport(match[1]!, file)
+
+      if (target !== null) queue.push(target)
+    }
+  }
+
+  return [...seen].sort()
+}
+
+type Finding = { file: string; line: number; text: string; rule: string }
+
+function findings(files: string[]): Finding[] {
+  const out: Finding[] = []
+
+  for (const file of files) {
+    const rel = path.relative(process.cwd(), file)
+    const lines = readFileSync(file, "utf8").split("\n")
+
+    lines.forEach((text, i) => {
+      for (const [rule, pattern] of FORBIDDEN) {
+        if (pattern.test(text)) {
+          out.push({ file: rel, line: i + 1, text: text.trim(), rule })
+        }
+      }
+    })
+  }
+
+  return out
+}
+
+/**
+ * The state a console datetime-local picker is bound to — `value={name}` on
+ * the input — for every picker in a file.
+ */
+function pickerStates(source: string): string[] {
+  const names: string[] = []
+
+  for (const match of source.matchAll(/type="datetime-local"/g)) {
+    const rest = source.slice(match.index, match.index + 200)
+    const bound = /value=\{(\w+)\}/.exec(rest)
+
+    if (bound !== null) names.push(bound[1]!)
+  }
+
+  return names
+}
+
+/**
+ * Where a picker's typed value may appear: its own state, its input, a check
+ * for empty, and the WAT reading. Anything else — `new Date(value)`, the value
+ * sent as-is — reads it in the browser's or the server's zone.
+ */
+function strayPickerUses(source: string, name: string): string[] {
+  const allowed = [
+    `const [${name},`,
+    `value={${name}}`,
+    `${name} === ""`,
+    `${name} !== ""`,
+    `instantFromDatetimeLocalWat(${name})`,
+  ]
+  const out: string[] = []
+
+  source.split("\n").forEach((text, i) => {
+    for (const m of text.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
+      const at = m.index
+      const before = text.slice(0, at)
+      const after = text.slice(at + name.length)
+
+      // Another object's field of the same name — `window.startsAt` — or a
+      // payload key, `startsAt: …`, whose value is checked on its own.
+      if (before.endsWith(".") || /^\??:/.test(after)) continue
+
+      if (
+        !allowed.some((form) => {
+          const offset = form.indexOf(name)
+          const start = at - offset
+
+          return start >= 0 && text.startsWith(form, start)
+        })
+      ) {
+        out.push(`${i + 1}: ${text.trim()}`)
+      }
+    }
+  })
+
+  return out
+}
+
+describe("console dates", () => {
+  const files = consoleFiles()
+  const rel = files.map((f) => path.relative(process.cwd(), f))
+
+  it("follows the console's imports into the modules it mounts", () => {
+    for (const expected of [
+      "src/app/(platform)/platform/layout.tsx",
+      "src/modules/institutions/drawer/OffboardingTracker.tsx",
+      "src/modules/tickets/components/TicketDrawer.tsx",
+      "src/modules/billing/components/BillingLedger.tsx",
+      "src/modules/announcements/components/PlatformAnnouncementsShell.tsx",
+      "src/modules/platform-tasks/components/TasksPage.tsx",
+    ]) {
+      expect(rel).toContain(expected)
+    }
+  })
+
+  it("formats no date in the browser's locale or zone", () => {
+    const found = findings(files)
+    const unexpected = found.filter(
+      (f) => !ALLOWED.some((a) => a.file === f.file && a.line === f.text)
+    )
+
+    expect(
+      unexpected.map((f) => `${f.file}:${f.line} ${f.rule} — ${f.text}`)
+    ).toEqual([])
+  })
+
+  it("allows only machine formats that are still there", () => {
+    const found = findings(files)
+
+    for (const allowed of ALLOWED) {
+      expect(
+        found.some((f) => f.file === allowed.file && f.text === allowed.line),
+        `${allowed.file}: ${allowed.line} (${allowed.why})`
+      ).toBe(true)
+    }
+  })
+
+  it("reads every datetime-local picker on the WAT clock", () => {
+    // Bundle 63 ruling 8: the console shows a saved time on the Lagos clock,
+    // so what an operator types is that clock too. Read in the browser's
+    // zone, 02:00 typed in Tokyo was shown back as 18:00 the day before.
+    const pickers = files
+      .map((file) => ({
+        file: path.relative(process.cwd(), file),
+        source: readFileSync(file, "utf8"),
+      }))
+      .filter((f) => f.source.includes('type="datetime-local"'))
+
+    expect(pickers.map((p) => p.file)).toEqual([
+      "src/modules/announcements/components/AnnouncementComposer.tsx",
+      "src/modules/institutions/drawer/MaintenanceTab.tsx",
+      "src/modules/platform-controls/components/MaintenancePanel.tsx",
+      "src/modules/platform-ops-overview/components/LogUpgradeDialog.tsx",
+    ])
+
+    for (const { file, source } of pickers) {
+      const names = pickerStates(source)
+
+      expect(names.length, file).toBeGreaterThan(0)
+
+      for (const name of names) {
+        expect(source, `${file}: ${name}`).toContain(
+          `instantFromDatetimeLocalWat(${name})`
+        )
+        expect(strayPickerUses(source, name), `${file}: ${name}`).toEqual([])
+      }
+    }
+  })
+
+  it("opens an edited announcement's expiry on the WAT clock", () => {
+    const source = readFileSync(
+      path.join(
+        SRC,
+        "modules/announcements/components/AnnouncementComposer.tsx"
+      ),
+      "utf8"
+    )
+
+    expect(source).toContain("datetimeLocalWat(editing.expiresAt)")
+    expect(source).not.toContain(".slice(0, 16)")
+  })
+
+  it("seeds the report period from Lagos's today", () => {
+    const source = readFileSync(
+      path.join(SRC, "modules/platform-reports/components/ReportsPage.tsx"),
+      "utf8"
+    )
+
+    expect(source).toContain("defaultPeriod()")
+  })
+})

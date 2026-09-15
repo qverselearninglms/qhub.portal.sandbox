@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { clockWat, dayTimeWat, dayWat, relDayTimeWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import {
   useAcceptTask,
@@ -355,7 +356,7 @@ function TaskRow({
                 {task.assigner ? `${task.assigner} · ` : ""}
                 {task.source ?? "task"}
                 {task.assignedAt
-                  ? ` · opened ${new Date(task.assignedAt).toLocaleDateString()}`
+                  ? ` · opened ${relDayTimeWat(task.assignedAt)}`
                   : ""}
               </div>
               <div
@@ -382,9 +383,7 @@ function TaskRow({
                   }}
                 >
                   This one arrived with its own deadline
-                  {task.resolveBy
-                    ? ` — due ${new Date(task.resolveBy).toLocaleString()}`
-                    : ""}
+                  {task.resolveBy ? ` — due ${dayTimeWat(task.resolveBy)}` : ""}
                   . No timeline to pick.
                 </div>
               ) : null}
@@ -481,10 +480,8 @@ function TaskRow({
           {mine && task.acceptedAt && !task.resolvedAt && (
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                Accepted {new Date(task.acceptedAt).toLocaleString()}
-                {task.resolveBy
-                  ? ` · due ${new Date(task.resolveBy).toLocaleString()}`
-                  : ""}
+                Accepted {relDayTimeWat(task.acceptedAt)}
+                {task.resolveBy ? ` · due ${dayTimeWat(task.resolveBy)}` : ""}
               </div>
               <button
                 type="button"
@@ -636,10 +633,7 @@ function TaskRow({
                           color: "var(--txt4)",
                         }}
                       >
-                        {new Date(s.completedAt).toLocaleTimeString(undefined, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {clockWat(s.completedAt)}
                       </span>
                     )}
                   </button>
@@ -1034,7 +1028,7 @@ function statusTone(task: PlatformTask) {
 
 function dueText(task: PlatformTask): string {
   if (task.resolvedAt) {
-    return `resolved ${new Date(task.resolvedAt).toLocaleDateString()}`
+    return `resolved ${dayWat(task.resolvedAt)}`
   }
 
   if (!task.resolveBy) {
@@ -1043,12 +1037,7 @@ function dueText(task: PlatformTask): string {
     return "no target"
   }
 
-  return `due ${new Date(task.resolveBy).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })}`
+  return `due ${dayTimeWat(task.resolveBy)}`
 }
 
 function formatMinutes(m: number | null): string {

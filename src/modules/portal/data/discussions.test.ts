@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { calDays } from "@/modules/portal/data/calendar"
 import {
   closesAtFrom,
   closingDateNote,
+  closingDays,
   composerReady,
   dueLabel,
+  dueNote,
   gradingNote,
   openedReceipt,
   pickGrading,
@@ -285,6 +288,96 @@ describe("the composer's open button", () => {
     expect(
       composerReady({ ...filled, prompt: "Heaps?", graded: false, due: null })
     ).toBe(true)
+  })
+})
+
+describe("the date control on an ungraded discussion", () => {
+  // Sunday 13 September 2026, 15:30 WAT — so today, the past and the future
+  // all have cells in the current month.
+  const NOW = new Date("2026-09-13T14:30:00Z")
+
+  const INERT = {
+    weight: 400,
+    cursor: "default",
+    color: "var(--txt4)",
+    bg: "transparent",
+  }
+
+  it("gives every cell the past-day treatment", () => {
+    // Bundle 63, ruling 6: the future, today and the past all look alike.
+    const days = closingDays(false, 0, null, () => {}, NOW)
+    const real = days.filter((d) => d.n !== "")
+
+    expect(real).toHaveLength(30)
+    for (const d of days) expect(d).toMatchObject(INERT)
+  })
+
+  it("takes no press on any day, today and the future included", () => {
+    const pick = vi.fn()
+
+    for (const d of closingDays(false, 0, null, pick, NOW)) d.onClick()
+    for (const d of closingDays(false, 3, null, pick, NOW)) d.onClick()
+
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it("shows no day as picked, even one still held", () => {
+    const days = closingDays(false, 0, "2026-09-20", () => {}, NOW)
+
+    expect(days.find((d) => d.n === "20")).toMatchObject(INERT)
+    expect(days.some((d) => d.bg === "var(--accent)")).toBe(false)
+  })
+
+  it("still pages through the months it would show graded", () => {
+    // ‹ and › stay live (IP39:2488-2489): the grid under them is still the
+    // month they name.
+    const graded = closingDays(true, 4, null, () => {}, NOW)
+    const ungraded = closingDays(false, 4, null, () => {}, NOW)
+
+    expect(ungraded.map((d) => d.n)).toEqual(graded.map((d) => d.n))
+  })
+})
+
+describe("the date control on a graded discussion", () => {
+  const NOW = new Date("2026-09-13T14:30:00Z")
+
+  it("is the calendar as drawn, picking a day on or after today", () => {
+    const pick = vi.fn()
+    const days = closingDays(true, 0, "2026-09-20", pick, NOW)
+    const plain = calDays(0, "2026-09-20", pick, NOW)
+
+    expect(days.map(({ onClick: _, ...d }) => d)).toEqual(
+      plain.map(({ onClick: _, ...d }) => d)
+    )
+
+    days.find((d) => d.n === "25")!.onClick()
+    days.find((d) => d.n === "12")!.onClick()
+
+    expect(pick).toHaveBeenCalledTimes(1)
+    expect(pick).toHaveBeenCalledWith("2026-09-25")
+  })
+})
+
+describe("the note under the date control", () => {
+  const NOW = new Date("2026-09-13T14:30:00Z")
+
+  it("says there is no closing date on an ungraded discussion", () => {
+    // Bundle 63, ruling 6, as its B63-6 drawing places it (IP39:2490): the
+    // sentence is the note under the grid, and a day still held changes
+    // nothing.
+    expect(dueNote(false, null, NOW)).toBe(
+      "No closing date — open until you close it by grading choice"
+    )
+    expect(dueNote(false, "2026-09-20", NOW)).toBe(
+      "No closing date — open until you close it by grading choice"
+    )
+  })
+
+  it("is the closing date note on a graded discussion", () => {
+    expect(dueNote(true, null, NOW)).toBe(closingDateNote(null, NOW))
+    expect(dueNote(true, "2026-09-20", NOW)).toBe(
+      closingDateNote("2026-09-20", NOW)
+    )
   })
 })
 

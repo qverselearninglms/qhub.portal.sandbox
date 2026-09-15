@@ -9,7 +9,11 @@ import { NewTicket } from "@/modules/portal/components/NewTicket"
 import { Support } from "@/modules/portal/components/Support"
 import { Settings } from "@/modules/portal/components/Settings"
 import { Billing } from "@/modules/portal/components/Billing"
-import { toCatalogueRow } from "@/modules/portal/data/courses"
+import {
+  catalogueFooter,
+  catalogueSub,
+  toCatalogueRow,
+} from "@/modules/portal/data/courses"
 import {
   activeThisWeekFigure,
   registrationLabel,
@@ -138,13 +142,16 @@ const NOTICE =
 const BELL = [
   {
     text: "Qverse delivered new media to CSC 201 — visible to 200L now",
-    when: "Today 09:12",
+    when: "Today · 09:12",
   },
   {
     text: "Platform maintenance window announced for Sunday 02:00 WAT",
     when: "28 Aug",
   },
-  { text: "Ticket TKT-5102 — Qverse support replied", when: "Yesterday 16:05" },
+  {
+    text: "Ticket TKT-5102 — Qverse support replied",
+    when: "Yesterday · 16:05",
+  },
 ]
 
 /**
@@ -1510,16 +1517,8 @@ export default function PortalPage() {
           }
           loading={coursesQuery.isPending}
           title={admin ? "Course catalogue" : "My courses"}
-          sub={
-            admin
-              ? `${catalogue.length} shown · the catalogue is fed by SIS sync and bulk import`
-              : "The courses assigned to you this session"
-          }
-          footer={
-            admin
-              ? "Courses are never typed in by hand — rows arrive validated from the SIS or a bulk import, and media/announcement targeting validates against this list."
-              : "Course assignment is managed by your registry — raise it with them if a course is missing."
-          }
+          sub={catalogueSub(admin, catalogue.length)}
+          footer={catalogueFooter(admin)}
           isAdmin={admin}
           myCodes={myCodes}
           onImport={() =>

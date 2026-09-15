@@ -1,7 +1,7 @@
 import {
   addDays,
-  clockWat,
   dayWat,
+  relDayTimeWat,
   todayWat,
   watDay,
 } from "@/modules/portal/data/calendar"
@@ -18,10 +18,11 @@ import type { WireNotification } from "@/services/notificationsApi"
  */
 
 /**
- * "Today 08:00", "Yesterday", "28 Aug" — the canvas's three forms, which are
+ * "Today · 08:00", "Yesterday", "28 Aug" — the canvas's three forms, which are
  * how it distinguishes something that just happened from something that did
- * not. Day first, and today and yesterday are Lagos's days, with a WAT clock
- * (README bundle 60).
+ * not (SA39:1428-1430). Day first, and today and yesterday are Lagos's days,
+ * with a WAT clock (README bundle 60); today's clock sits behind the separator
+ * every relative form takes (README bundle 63).
  */
 export function noticeWhen(iso: string | null, now: Date = new Date()): string {
   if (iso === null) return ""
@@ -32,7 +33,7 @@ export function noticeWhen(iso: string | null, now: Date = new Date()): string {
 
   const today = todayWat(now)
 
-  if (day === today) return `Today ${clockWat(iso)}`
+  if (day === today) return relDayTimeWat(iso, now)
 
   if (day === addDays(today, -1)) return "Yesterday"
 

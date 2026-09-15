@@ -1,5 +1,6 @@
 "use client"
 
+import { dayYearWat } from "@/lib/datetime"
 import {
   useReportRun,
   useRerunReport,
@@ -395,9 +396,5 @@ function meta(
 function when(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })
+  return dayYearWat(iso)
 }

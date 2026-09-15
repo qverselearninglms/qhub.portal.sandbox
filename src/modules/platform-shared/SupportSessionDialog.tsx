@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { clockWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 
 export type SupportSession = {
@@ -244,10 +245,7 @@ export function SupportSessionFrame({
 }) {
   const [blocked, setBlocked] = useState(false)
 
-  const expires = new Date(session.expiresAt).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  const expires = clockWat(session.expiresAt)
 
   // Their host, their token. The console's own base URL would resolve to the
   // platform host, where this token is not valid.

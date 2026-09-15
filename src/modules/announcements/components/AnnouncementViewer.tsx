@@ -1,5 +1,6 @@
 "use client"
 
+import { dayYearTimeWat } from "@/lib/datetime"
 import { useAnnouncementReads } from "@/modules/announcements/hooks/use-announcements"
 import type { PlatformAnnouncement } from "@/modules/announcements/types"
 
@@ -250,11 +251,5 @@ function readLabel(
 function stamp(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayYearTimeWat(iso)
 }

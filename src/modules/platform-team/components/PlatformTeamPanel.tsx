@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm } from "react-hook-form"
 import { Check, Loader2, Plus, ShieldCheck } from "lucide-react"
 
+import { dayTimeWat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -342,6 +343,5 @@ function Field({
 function formatDate(value: string | null): string {
   if (!value) return "never"
 
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? "never" : parsed.toLocaleString()
+  return dayTimeWat(value) || "never"
 }

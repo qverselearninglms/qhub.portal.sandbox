@@ -11,12 +11,18 @@ import {
   dayWat,
   endOfDayWat,
   fmtDay,
+  fmtDayYear,
+  hourWat,
   instantWat,
   monNext,
   monPrev,
+  relDayTimeWat,
   timePastWat,
   todayWat,
   watDay,
+  weekdayDay,
+  weekdayDayTimeWat,
+  weekdayDayWat,
   weekdayOf,
 } from "@/modules/portal/data/calendar"
 
@@ -382,6 +388,54 @@ describe("fmtDay", () => {
   })
 })
 
+describe("weekdayDay", () => {
+  it('is "Fri 11 Sep" — three letters, no comma, day first', () => {
+    // The weekday form itself (README bundle 63).
+    expect(weekdayDay("2026-09-11")).toBe("Fri 11 Sep")
+    expect(weekdayDay("2026-09-04")).toBe("Fri 4 Sep")
+  })
+
+  it("names every weekday by its three letters, Sunday to Saturday", () => {
+    expect(
+      Array.from({ length: 7 }, (_, i) => weekdayDay(`2026-09-${13 + i}`))
+    ).toEqual([
+      "Sun 13 Sep",
+      "Mon 14 Sep",
+      "Tue 15 Sep",
+      "Wed 16 Sep",
+      "Thu 17 Sep",
+      "Fri 18 Sep",
+      "Sat 19 Sep",
+    ])
+  })
+
+  it("crosses the year, and the leap day", () => {
+    expect(weekdayDay("2027-01-01")).toBe("Fri 1 Jan")
+    expect(weekdayDay("2028-02-29")).toBe("Tue 29 Feb")
+  })
+
+  it("is empty for a day it cannot read or the month never had", () => {
+    expect(weekdayDay("")).toBe("")
+    expect(weekdayDay("Fri 11 Sep")).toBe("")
+    expect(weekdayDay("2026-02-30")).toBe("")
+  })
+})
+
+describe("fmtDayYear", () => {
+  it('is "11 Sep 2025" — day first, the year last, no comma', () => {
+    // The with-year form (README bundle 63), never "Sep 11, 2025".
+    expect(fmtDayYear("2025-09-11")).toBe("11 Sep 2025")
+    expect(fmtDayYear("2025-10-02")).toBe("2 Oct 2025")
+    expect(fmtDayYear("2027-01-01")).toBe("1 Jan 2027")
+  })
+
+  it("is empty for a day it cannot read or the month never had", () => {
+    expect(fmtDayYear("")).toBe("")
+    expect(fmtDayYear("2025")).toBe("")
+    expect(fmtDayYear("2025-02-29")).toBe("")
+  })
+})
+
 describe("daysFromToday", () => {
   it("is 0 for today, whatever the hour in Lagos", () => {
     expect(daysFromToday("2026-09-13", NOW)).toBe(0)
@@ -503,6 +557,97 @@ describe("dayWat / clockWat / dayTimeWat", () => {
     expect(dayWat("nonsense")).toBe("")
     expect(clockWat("nonsense")).toBe("")
     expect(dayTimeWat("nonsense")).toBe("")
+  })
+})
+
+describe("weekdayDayWat / weekdayDayTimeWat", () => {
+  it('draws an instant as "Fri 11 Sep · 23:59" in Lagos, in every zone', () => {
+    // 22:59Z is 23:59 on Friday the 11th in Lagos — already Saturday in
+    // Tokyo, still Friday afternoon in Los Angeles.
+    expect(weekdayDayTimeWat("2026-09-11T22:59:00.000Z")).toBe(
+      "Fri 11 Sep · 23:59"
+    )
+    expect(weekdayDayWat("2026-09-11T22:59:00.000Z")).toBe("Fri 11 Sep")
+  })
+
+  it("names Lagos's weekday at the WAT midnight edge", () => {
+    // 23:30Z on Thursday the 10th is 00:30 on Friday the 11th in Lagos —
+    // still Thursday in UTC and in Los Angeles.
+    expect(weekdayDayTimeWat("2026-09-10T23:30:00Z")).toBe("Fri 11 Sep · 00:30")
+    expect(weekdayDayWat(new Date("2026-09-10T23:30:00Z"))).toBe("Fri 11 Sep")
+  })
+
+  it("is empty for an instant it cannot read", () => {
+    expect(weekdayDayWat("nonsense")).toBe("")
+    expect(weekdayDayTimeWat("nonsense")).toBe("")
+  })
+})
+
+describe("relDayTimeWat", () => {
+  it('puts the separator after a relative day: "Today · 08:00"', () => {
+    // README bundle 63: relative forms take the separator.
+    expect(relDayTimeWat("2026-09-13T07:00:00Z", NOW)).toBe("Today · 08:00")
+    expect(relDayTimeWat("2026-09-12T13:20:00Z", NOW)).toBe("Yesterday · 14:20")
+  })
+
+  it('dates any other day with its time: "28 Aug · 15:02"', () => {
+    expect(relDayTimeWat("2026-08-28T14:02:00Z", NOW)).toBe("28 Aug · 15:02")
+    expect(relDayTimeWat("2026-09-11T09:00:00Z", NOW)).toBe("11 Sep · 10:00")
+    // Tomorrow is not a form this names — a later day is dated.
+    expect(relDayTimeWat("2026-09-14T09:00:00Z", NOW)).toBe("14 Sep · 10:00")
+  })
+
+  it("reads today, yesterday and the clock in Lagos, in every zone", () => {
+    // 23:30Z on the 12th is 00:30 on the 13th in Lagos — today there, and
+    // still the 12th in Los Angeles.
+    expect(relDayTimeWat("2026-09-12T23:30:00Z", NOW)).toBe("Today · 00:30")
+    // At 00:30 on the 14th in Lagos (still the 13th in Los Angeles), 23:00
+    // WAT on the 13th is yesterday.
+    expect(
+      relDayTimeWat("2026-09-13T22:00:00Z", new Date("2026-09-13T23:30:00Z"))
+    ).toBe("Yesterday · 23:00")
+    // At 23:30 WAT on the 13th Tokyo is already on the 14th, where 09:00 WAT
+    // on the 13th would be yesterday.
+    expect(
+      relDayTimeWat("2026-09-13T08:00:00Z", new Date("2026-09-13T22:30:00Z"))
+    ).toBe("Today · 09:00")
+  })
+
+  it("crosses a month and a year for yesterday", () => {
+    expect(
+      relDayTimeWat("2026-12-31T22:45:00Z", new Date("2027-01-01T08:00:00Z"))
+    ).toBe("Yesterday · 23:45")
+  })
+
+  it("takes a Date as well as a string", () => {
+    expect(relDayTimeWat(new Date("2026-09-13T07:00:00Z"), NOW)).toBe(
+      "Today · 08:00"
+    )
+  })
+
+  it("reads the real clock when no day is given", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NOW)
+
+    expect(relDayTimeWat("2026-09-12T13:20:00Z")).toBe("Yesterday · 14:20")
+  })
+
+  it("is empty for an instant it cannot read", () => {
+    expect(relDayTimeWat("nonsense", NOW)).toBe("")
+  })
+})
+
+describe("hourWat", () => {
+  it("is the hour on Lagos's clock, 0 to 23, in every zone", () => {
+    expect(hourWat("2026-09-13T09:00:00Z")).toBe(10)
+    expect(hourWat(new Date("2026-09-13T22:59:00Z"))).toBe(23)
+    // 23:30Z is 00:30 the next day in Lagos.
+    expect(hourWat("2026-09-13T23:30:00Z")).toBe(0)
+  })
+
+  it("is null for an instant it cannot read", () => {
+    expect(hourWat("nonsense")).toBeNull()
+    expect(hourWat(new Date(Number.NaN))).toBeNull()
   })
 })
 

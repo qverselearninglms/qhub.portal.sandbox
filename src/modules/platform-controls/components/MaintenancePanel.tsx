@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 
+import { dayTimeWat, instantFromDatetimeLocalWat } from "@/lib/datetime"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -44,16 +45,26 @@ export function MaintenancePanel({
 
   const canManage = can("institutions.suspend")
 
+  // The pickers are read on the WAT clock the notice is shown back on, never
+  // the browser's or the server's zone (bundle 63 ruling 8).
+  const startsIso = instantFromDatetimeLocalWat(startsAt)
+  const endsIso = endsAt === "" ? null : instantFromDatetimeLocalWat(endsAt)
+
+  const ready =
+    message.trim() !== "" &&
+    startsIso !== null &&
+    (endsAt === "" || endsIso !== null)
+
   const submit = async () => {
-    if (!message.trim() || !startsAt) return
+    if (!ready || startsIso === null) return
 
     await schedule.mutateAsync({
       message: message.trim(),
-      startsAt,
-      endsAt: endsAt || null,
+      startsAt: startsIso,
+      endsAt: endsIso,
       // An open-ended window is honest for an incident but a bad default for
       // planned work, so the API insists it be asked for.
-      ...(endsAt ? {} : { openEnded: true }),
+      ...(endsIso === null ? { openEnded: true } : {}),
     })
 
     setMessage("")
@@ -96,13 +107,8 @@ export function MaintenancePanel({
                 {notice.message}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {notice.startsAt
-                  ? new Date(notice.startsAt).toLocaleString()
-                  : "—"}{" "}
-                →{" "}
-                {notice.endsAt
-                  ? new Date(notice.endsAt).toLocaleString()
-                  : "until cleared"}
+                {notice.startsAt ? dayTimeWat(notice.startsAt) : "—"} →{" "}
+                {notice.endsAt ? dayTimeWat(notice.endsAt) : "until cleared"}
               </p>
             </div>
 
@@ -162,10 +168,7 @@ export function MaintenancePanel({
               it. A start time in the past closes it immediately.
             </p>
 
-            <Button
-              onClick={submit}
-              disabled={!message.trim() || !startsAt || schedule.isPending}
-            >
+            <Button onClick={submit} disabled={!ready || schedule.isPending}>
               {schedule.isPending && (
                 <Loader2
                   className="mr-2 size-4 animate-spin"

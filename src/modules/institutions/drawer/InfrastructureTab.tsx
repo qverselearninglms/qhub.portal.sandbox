@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { clockWat, dayTimeWat } from "@/lib/datetime"
 import {
   useInfrastructure,
   useMigrateStorage,
@@ -637,19 +638,11 @@ function bytes(value: number): string {
 function clock(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return clockWat(iso)
 }
 
 function stamp(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayTimeWat(iso)
 }

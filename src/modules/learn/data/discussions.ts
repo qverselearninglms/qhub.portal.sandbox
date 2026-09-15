@@ -2,12 +2,7 @@ import type {
   Discussion,
   DiscussionPost,
 } from "@/modules/learn/components/Discussions"
-import {
-  dayWat,
-  fmtDay,
-  watDay,
-  weekdayOf,
-} from "@/modules/portal/data/calendar"
+import { dayWat, weekdayDayWat } from "@/modules/portal/data/calendar"
 import type {
   WireDiscussion,
   WireDiscussionPost,
@@ -127,7 +122,8 @@ export function initials(name: string): string {
 }
 
 /**
- * "closes Fri 12 Sep", or nothing where no deadline was set.
+ * "closes Fri 12 Sep", or nothing where no deadline was set — the weekday form
+ * (README bundle 63).
  *
  * Read in WAT (README bundle 60). The lecturer's composer closes a thread at
  * 23:59 WAT on the day they picked, which is already the next morning east
@@ -136,15 +132,9 @@ export function initials(name: string): string {
 function closesClause(closesAt: string | null): string {
   if (closesAt === null) return ""
 
-  const day = watDay(closesAt)
+  const day = weekdayDayWat(closesAt)
 
-  if (day === "") return ""
-
-  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
-    weekdayOf(day)
-  ]
-
-  return `closes ${weekday} ${fmtDay(day)}`
+  return day === "" ? "" : `closes ${day}`
 }
 
 function replies(n: number): string {

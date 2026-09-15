@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayTimeWat, instantFromDatetimeLocalWat } from "@/lib/datetime"
 import {
   useClearMaintenance,
   useScheduleMaintenance,
@@ -30,7 +31,16 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
   const live = window?.active === true
   const announced = window !== null && !live
 
-  const ready = message.trim().length > 0 && startsAt.length > 0
+  // The pickers are read on the WAT clock the window is shown back on, never
+  // the browser's zone (bundle 63 ruling 8): typed 02:00 is 02:00 WAT from
+  // Tokyo too, and the drawer then says 02:00.
+  const startsIso = instantFromDatetimeLocalWat(startsAt)
+  const endsIso = endsAt === "" ? null : instantFromDatetimeLocalWat(endsAt)
+
+  const ready =
+    message.trim().length > 0 &&
+    startsIso !== null &&
+    (endsAt === "" || endsIso !== null)
 
   return (
     <div
@@ -260,14 +270,16 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
             <button
               type="button"
               disabled={!ready || schedule.isPending}
-              onClick={() =>
+              onClick={() => {
+                if (!ready || startsIso === null) return
+
                 schedule.mutate({
                   message: message.trim(),
-                  startsAt: new Date(startsAt).toISOString(),
-                  endsAt: endsAt ? new Date(endsAt).toISOString() : null,
-                  openEnded: !endsAt,
+                  startsAt: startsIso,
+                  endsAt: endsIso,
+                  openEnded: endsAt === "",
                 })
-              }
+              }}
               style={{
                 marginLeft: "auto",
                 background: ready ? "var(--accent)" : "var(--line-strong)",
@@ -305,12 +317,7 @@ const field: React.CSSProperties = {
 function formatWhen(value: string | null | undefined): string {
   if (!value) return "open-ended"
 
-  return new Date(value).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayTimeWat(value)
 }
 
 function Outline({

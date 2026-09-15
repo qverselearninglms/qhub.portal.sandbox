@@ -2,6 +2,7 @@
 
 import { Fragment, useMemo, useState } from "react"
 
+import { dayOfMonthWat, monthWat } from "@/lib/datetime"
 import type { TrendPoint } from "@/modules/platform-observability/types"
 
 type SeriesKey = "activity" | "logins" | "errorRate"
@@ -462,7 +463,7 @@ export function TrendsChart({
                   pointerEvents: "none",
                 }}
               >
-                {new Date(points[hover].day).getDate()}
+                {dayOfMonthWat(points[hover].day)}
               </div>
             )}
 
@@ -530,7 +531,5 @@ function seriesLatest(
 function monthLabel(day?: string): string {
   if (!day) return ""
 
-  return new Date(day)
-    .toLocaleDateString(undefined, { month: "short" })
-    .toUpperCase()
+  return monthWat(day).toUpperCase()
 }

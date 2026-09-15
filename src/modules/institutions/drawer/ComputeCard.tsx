@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { clockWat } from "@/lib/datetime"
 import { useComputeGate } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 
@@ -517,8 +518,5 @@ function resources(institution: string): Array<{ name: string; what: string }> {
 function clock(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return clockWat(iso)
 }

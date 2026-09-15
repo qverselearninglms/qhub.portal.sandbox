@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { clockSecondsWat } from "@/lib/datetime"
 import { usePlatformAudit } from "@/modules/platform-team/hooks/use-platform-team"
 import type { PlatformAuditEntry } from "@/modules/platform-team/types"
 
@@ -692,9 +693,5 @@ function readable(action: string): string {
 function clock(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  })
+  return clockSecondsWat(iso)
 }

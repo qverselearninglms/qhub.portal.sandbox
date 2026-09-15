@@ -26,7 +26,9 @@ import { liveTime, scheduleWhen, timeChips } from "@/modules/portal/data/live"
  * held as an ISO day, so it carries its own year up to the page.
  *
  * Today is Lagos's day, and on it an hour that has already gone by in WAT is a
- * disabled chip, muted like a past day (README bundle 60).
+ * disabled chip (README bundle 60) — one that keeps its border, loses its
+ * background and drops its text to --txt4, rather than the day cell's plain
+ * treatment (README bundle 63).
  */
 
 const LENGTHS = ["30m", "45m", "1h", "2h"]

@@ -1,5 +1,6 @@
 "use client"
 
+import { dayTimeWat, dayWat, monthWat } from "@/lib/datetime"
 import { OffboardingTracker } from "@/modules/institutions/drawer/OffboardingTracker"
 import {
   useInstitutionActivity,
@@ -763,9 +764,7 @@ function axis(series: MetricPoint[]): string[] {
 
     if (!point?.capturedAt) return ""
 
-    return new Date(point.capturedAt)
-      .toLocaleDateString("en-GB", { month: "short", day: "numeric" })
-      .toUpperCase()
+    return dayWat(point.capturedAt).toUpperCase()
   })
 }
 
@@ -776,9 +775,7 @@ function months(series: MetricPoint[]): string[] {
   for (const point of series) {
     if (!point.capturedAt) continue
 
-    const label = new Date(point.capturedAt).toLocaleDateString("en-GB", {
-      month: "short",
-    })
+    const label = monthWat(point.capturedAt)
 
     if (seen[seen.length - 1] !== label) seen.push(label)
   }
@@ -789,10 +786,5 @@ function months(series: MetricPoint[]): string[] {
 function relative(iso: string | null): string {
   if (iso === null) return "—"
 
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return dayTimeWat(iso)
 }
