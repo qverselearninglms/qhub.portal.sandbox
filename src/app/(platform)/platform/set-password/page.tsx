@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useState } from "react"
 
 import { setPlatformPassword } from "@/lib/auth/platformAuth"
-import { platformSetPasswordTitle } from "@/lib/auth/platformSetPassword"
+import { platformSetPasswordCopy } from "@/lib/auth/platformSetPassword"
 
 /**
  * Where an invitation or reset link lands.
@@ -57,7 +57,7 @@ function SetPasswordCard() {
   const router = useRouter()
   const params = useSearchParams()
   const token = params.get("token") ?? ""
-  const purpose = params.get("purpose")
+  const copy = platformSetPasswordCopy(params.get("purpose"))
 
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -113,7 +113,7 @@ function SetPasswordCard() {
       }}
     >
       <div style={{ fontSize: 21, fontWeight: 600, letterSpacing: "-0.02em" }}>
-        {platformSetPasswordTitle(purpose)}
+        {copy.title}
       </div>
 
       {done ? (
@@ -165,7 +165,7 @@ function SetPasswordCard() {
       ) : (
         <>
           <div style={{ fontSize: 13, color: C.body, marginTop: 5 }}>
-            Set your password to activate the account your admin created.
+            {copy.subline}
           </div>
 
           <div style={labelStyle}>CHOOSE A PASSWORD</div>
@@ -230,7 +230,7 @@ function SetPasswordCard() {
               fontFamily: "inherit",
             }}
           >
-            Set password
+            {copy.button}
           </button>
 
           <button
