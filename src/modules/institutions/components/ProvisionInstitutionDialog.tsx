@@ -28,6 +28,7 @@ import {
   OFFICIAL_DOMAIN_CAPTION,
   OFFICIAL_DOMAIN_LABEL,
   OFFICIAL_DOMAIN_PLACEHOLDER,
+  provisionedHost,
   provisionPayload,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
@@ -101,6 +102,9 @@ export function ProvisionInstitutionDialog() {
   // form and becomes a progress panel. The run may finish, fail, or stop and
   // wait for a credential; all three are the panel's business, not the form's.
   const [provisioningId, setProvisioningId] = useState<number | null>(null)
+  // The new institution's primary host, from the POST's answer, for the run's
+  // done state (MI40:3571).
+  const [provisionedDomain, setProvisionedDomain] = useState("")
 
   // Suggest a slug from the name until the operator edits it themselves — the
   // slug becomes the database name, so a sane default avoids most validation
@@ -152,6 +156,7 @@ export function ProvisionInstitutionDialog() {
     setProfileTouched(false)
     setDedicated(false)
     setProvisioningId(null)
+    setProvisionedDomain("")
     setStep(0)
     setOpen(false)
   }
@@ -161,7 +166,10 @@ export function ProvisionInstitutionDialog() {
       // Hand off to the progress panel rather than closing. The run may
       // still stop and wait for a database credential, and that prompt is
       // the only place it is ever accepted — closing here would strand it.
-      onSuccess: (institution) => setProvisioningId(institution.id),
+      onSuccess: (institution) => {
+        setProvisionedDomain(provisionedHost(institution))
+        setProvisioningId(institution.id)
+      },
       onError: () => {},
     })
   })
@@ -331,6 +339,7 @@ export function ProvisionInstitutionDialog() {
               tenantId={provisioningId}
               name={form.getValues("name")}
               host={form.getValues("dbHost") ?? null}
+              domain={provisionedDomain}
               onDone={close}
               onBackToForm={() => {
                 setProvisioningId(null)

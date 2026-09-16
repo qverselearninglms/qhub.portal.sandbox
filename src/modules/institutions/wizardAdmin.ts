@@ -1,5 +1,9 @@
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
-import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
+import type {
+  Institution,
+  ProvisioningProgress,
+  ProvisionInstitutionPayload,
+} from "@/modules/institutions/types"
 import {
   domainRule,
   offDomainRefusal,
@@ -30,6 +34,60 @@ import {
  * Design's strike, and a failed invite (`primary_admin_invite_failed`) has no
  * drawn row at all (design gaps).
  */
+
+/**
+ * The wizard's done state (MI40:3566-3574), extracted by script. Bundle 64's
+ * first bullet rewrote the paragraph: "A 7-day invitation went to the primary
+ * admin — they can't sign in until they set a password from it." replaces
+ * the struck "can sign in at {domain}" claim (README40, Bundle 64).
+ */
+export const PROVISIONED_BODY =
+  "The tenant is live and empty. A 7-day invitation went to the primary admin — they can't sign in until they set a password from it. Nothing else happens until they do, and nobody at QHub can act inside their tenant."
+
+/** MI40:3570's title, "{{ wizName }} is provisioned". */
+export function provisionedTitle(name: string): string {
+  return `${name} is provisioned`
+}
+
+/** MI40:3573. */
+export const PROVISIONED_DONE = "Done"
+
+/** The run's step that records the primary admin's invitation going out. */
+export const PRIMARY_ADMIN_INVITED = "primary_admin_invited"
+
+/**
+ * Whether the run's done state is the drawn one (MI40:3566-3574).
+ *
+ * Only a SUCCEEDED run whose invite step was recorded as
+ * `primary_admin_invited` — the mail handed over. The paragraph says "A 7-day
+ * invitation went to the primary admin", and the run can finish without that
+ * being true: `primary_admin_invite_failed` (the mail could not be handed
+ * over, which does not fail the run) and `admin_created` (the CLI's
+ * typed-password path) both complete the same step. Those keep the panel's
+ * existing done rendering, which claims nothing about an invitation.
+ */
+export function drawsProvisionedPanel(
+  progress: Pick<ProvisioningProgress, "status" | "steps"> | undefined
+): boolean {
+  if (progress?.status !== "SUCCEEDED") return false
+
+  return progress.steps.some((s) => s.key === PRIMARY_ADMIN_INVITED && s.done)
+}
+
+/**
+ * The done state's host line (MI40:3571 draws `{slug}.qhub.qverselearning.org`,
+ * the canvas's seed pattern): the institution's own primary host, as the POST
+ * answered it, the way the institutions table picks it. "" when it has none,
+ * and the line collapses rather than drawing an empty one.
+ */
+export function provisionedHost(
+  institution: Pick<Institution, "domains">
+): string {
+  const primary =
+    institution.domains.find((d) => d.isPrimary) ?? institution.domains[0]
+
+  return primary?.domain ?? ""
+}
 
 /**
  * The production wizard's steps. Not the canvas's four — see above.

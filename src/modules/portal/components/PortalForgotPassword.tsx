@@ -4,13 +4,13 @@ import { useReducer, useRef, useState } from "react"
 
 import { requestPasswordReset } from "@/lib/auth/backendAuth"
 import {
-  FORGOT_CARD_OPEN,
   forgotCard,
   RECOVERY_LINES,
   sendButtonLabel,
 } from "@/lib/auth/recovery"
 import {
   FORGOT_INVALID_EMAIL,
+  forgotCardOpening,
   looksLikeEmail,
 } from "@/modules/portal/data/auth"
 
@@ -43,17 +43,27 @@ const COPY = {
 
 export function PortalForgotPassword({
   initialEmail,
+  initialSent = false,
   placeholder,
   onBack,
 }: {
   /** What was typed on the sign-in card, or "" (IP37:2219). */
   initialEmail: string
+  /**
+   * Opens on the sent state instead of the form — where "Ask for a fresh
+   * invitation" lands (IP40:2233). The card is lifted unchanged for it.
+   */
+  initialSent?: boolean
   /** The institution's staff-email placeholder, from its domain rule (D12). */
   placeholder: string
   onBack: () => void
 }) {
   const [email, setEmail] = useState(initialEmail)
-  const [card, dispatch] = useReducer(forgotCard, FORGOT_CARD_OPEN)
+  const [card, dispatch] = useReducer(
+    forgotCard,
+    initialSent,
+    forgotCardOpening
+  )
   // A ref as well as card.pending: a second press in the same tick must see
   // the first.
   const pending = useRef(false)

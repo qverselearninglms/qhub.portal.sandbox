@@ -14,12 +14,18 @@ import {
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
   adminEmailRefusal,
+  drawsProvisionedPanel,
   HOST_HINT,
   HOST_LABEL,
   HOST_PLACEHOLDER,
   OFFICIAL_DOMAIN_CAPTION,
   OFFICIAL_DOMAIN_LABEL,
   OFFICIAL_DOMAIN_PLACEHOLDER,
+  PRIMARY_ADMIN_INVITED,
+  PROVISIONED_BODY,
+  PROVISIONED_DONE,
+  provisionedHost,
+  provisionedTitle,
   provisionPayload,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
@@ -393,5 +399,166 @@ describe("the provisioning run claims nothing the API does not do", () => {
     const panel = code("modules/institutions/components/ProvisioningPanel.tsx")
 
     expect(panel).not.toMatch(/StepDetail|adminEmail/)
+  })
+})
+
+/**
+ * Bundle 64, first bullet: the wizard's success says "A 7-day invitation went
+ * to the primary admin — they can't sign in until they set a password from
+ * it." and the "can sign in at {domain}" claim is struck.
+ */
+describe("the done state (bundle 64)", () => {
+  // Code points extracted from MI40:3572 by script (scratchpad/b64fe/extract.py).
+  it("is MI40:3572's paragraph, code point for code point", () => {
+    expect(codePoints(PROVISIONED_BODY)).toEqual([
+      84, 104, 101, 32, 116, 101, 110, 97, 110, 116, 32, 105, 115, 32, 108, 105,
+      118, 101, 32, 97, 110, 100, 32, 101, 109, 112, 116, 121, 46, 32, 65, 32,
+      55, 45, 100, 97, 121, 32, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110,
+      32, 119, 101, 110, 116, 32, 116, 111, 32, 116, 104, 101, 32, 112, 114,
+      105, 109, 97, 114, 121, 32, 97, 100, 109, 105, 110, 32, 8212, 32, 116,
+      104, 101, 121, 32, 99, 97, 110, 39, 116, 32, 115, 105, 103, 110, 32, 105,
+      110, 32, 117, 110, 116, 105, 108, 32, 116, 104, 101, 121, 32, 115, 101,
+      116, 32, 97, 32, 112, 97, 115, 115, 119, 111, 114, 100, 32, 102, 114, 111,
+      109, 32, 105, 116, 46, 32, 78, 111, 116, 104, 105, 110, 103, 32, 101, 108,
+      115, 101, 32, 104, 97, 112, 112, 101, 110, 115, 32, 117, 110, 116, 105,
+      108, 32, 116, 104, 101, 121, 32, 100, 111, 44, 32, 97, 110, 100, 32, 110,
+      111, 98, 111, 100, 121, 32, 97, 116, 32, 81, 72, 117, 98, 32, 99, 97, 110,
+      32, 97, 99, 116, 32, 105, 110, 115, 105, 100, 101, 32, 116, 104, 101, 105,
+      114, 32, 116, 101, 110, 97, 110, 116, 46,
+    ])
+  })
+
+  // README40 "Bundle 64 (two sign-in corrections)", first bullet, extracted by
+  // script with its line wraps collapsed to one space.
+  it("carries the README's sentence verbatim", () => {
+    const readme = [
+      65, 32, 55, 45, 100, 97, 121, 32, 105, 110, 118, 105, 116, 97, 116, 105,
+      111, 110, 32, 119, 101, 110, 116, 32, 116, 111, 32, 116, 104, 101, 32,
+      112, 114, 105, 109, 97, 114, 121, 32, 97, 100, 109, 105, 110, 32, 8212,
+      32, 116, 104, 101, 121, 32, 99, 97, 110, 39, 116, 32, 115, 105, 103, 110,
+      32, 105, 110, 32, 117, 110, 116, 105, 108, 32, 116, 104, 101, 121, 32,
+      115, 101, 116, 32, 97, 32, 112, 97, 115, 115, 119, 111, 114, 100, 32, 102,
+      114, 111, 109, 32, 105, 116, 46,
+    ]
+
+    expect(PROVISIONED_BODY).toContain(String.fromCodePoint(...readme))
+    expect(PROVISIONED_BODY).not.toMatch(/can sign in at/)
+  })
+
+  it("titles it as MI40:3570 does, and closes with MI40:3573's Done", () => {
+    expect(provisionedTitle("University of Lagos")).toBe(
+      "University of Lagos is provisioned"
+    )
+    expect(PROVISIONED_DONE).toBe("Done")
+  })
+})
+
+describe("drawsProvisionedPanel", () => {
+  const steps = (inviteKey: string, done = true) => [
+    { key: "database_created", label: "Creating the database", done: true },
+    { key: inviteKey, label: "Inviting primary admin", done },
+    { key: "calendar_seeded", label: "Opening the academic calendar", done },
+  ]
+
+  it("is the drawn done state once the run succeeded and the invitation was sent", () => {
+    expect(PRIMARY_ADMIN_INVITED).toBe("primary_admin_invited")
+    expect(
+      drawsProvisionedPanel({
+        status: "SUCCEEDED",
+        steps: steps("primary_admin_invited"),
+      })
+    ).toBe(true)
+  })
+
+  it("claims no invitation when the mail could not be handed over, or none was sent", () => {
+    // Both complete the same declared step without an invitation going out.
+    expect(
+      drawsProvisionedPanel({
+        status: "SUCCEEDED",
+        steps: steps("primary_admin_invite_failed"),
+      })
+    ).toBe(false)
+    expect(
+      drawsProvisionedPanel({
+        status: "SUCCEEDED",
+        steps: steps("admin_created"),
+      })
+    ).toBe(false)
+  })
+
+  it("is not the done state before the run finishes", () => {
+    for (const status of ["QUEUED", "RUNNING", "PAUSED", "FAILED"]) {
+      expect(
+        drawsProvisionedPanel({ status, steps: steps("primary_admin_invited") })
+      ).toBe(false)
+    }
+    expect(
+      drawsProvisionedPanel({
+        status: "SUCCEEDED",
+        steps: steps("primary_admin_invited", false),
+      })
+    ).toBe(false)
+    expect(drawsProvisionedPanel(undefined)).toBe(false)
+  })
+})
+
+describe("provisionedHost", () => {
+  const domain = (d: string, isPrimary: boolean, id = 1) => ({
+    id,
+    domain: d,
+    isPrimary,
+    verifiedAt: null,
+  })
+
+  it("is the institution's primary host, as the institutions table picks it", () => {
+    expect(
+      provisionedHost({
+        domains: [
+          domain("alias.qhub.ng", false, 1),
+          domain("unilag.qhub.ng", true, 2),
+        ],
+      })
+    ).toBe("unilag.qhub.ng")
+    expect(
+      provisionedHost({ domains: [domain("unilag.qhub.ng", false)] })
+    ).toBe("unilag.qhub.ng")
+  })
+
+  it("is empty with no host, so the line collapses", () => {
+    expect(provisionedHost({ domains: [] })).toBe("")
+  })
+})
+
+describe("the wizard's success says only what is true (bundle 64)", () => {
+  const hook = code("modules/institutions/hooks/use-institution-mutations.ts")
+  const panel = code("modules/institutions/components/ProvisioningPanel.tsx")
+  const dialog = code(
+    "modules/institutions/components/ProvisionInstitutionDialog.tsx"
+  )
+
+  it("strikes the sign-in claim from the queue-time toast, and claims no invitation there", () => {
+    expect(hook).not.toMatch(/can sign in/)
+    expect(hook).not.toMatch(/PROVISIONED_BODY|invitation went/)
+    expect(hook).toMatch(/toast\.success\(`\$\{institution\.name\} is ready`\)/)
+  })
+
+  it("draws the done state only when the run recorded the invitation", () => {
+    expect(panel).toMatch(
+      /if \(drawsProvisionedPanel\(data\)\) \{\s*return \(\s*<div style=\{\{ textAlign: "center", padding: "26px 20px 10px" \}\}>/
+    )
+    expect(panel).toMatch(/\{provisionedTitle\(name\)\}/)
+    expect(panel).toMatch(
+      /\{domain !== "" && \(\s*<div\s*className="qhub-mono"\s*style=\{\{ fontSize: 13, color: "var\(--accent\)", marginTop: 8 \}\}\s*>\s*\{domain\}/
+    )
+    expect(panel).toMatch(
+      /fontSize: 13\.5,\s*color: "var\(--txt2\)",\s*lineHeight: 1\.6,\s*maxWidth: "52ch",\s*margin: "12px auto 0",\s*\}\}\s*>\s*\{PROVISIONED_BODY\}/
+    )
+  })
+
+  it("hands the panel the host the POST answered", () => {
+    expect(dialog).toMatch(
+      /setProvisionedDomain\(provisionedHost\(institution\)\)\s*setProvisioningId\(institution\.id\)/
+    )
+    expect(dialog).toMatch(/domain=\{provisionedDomain\}/)
   })
 })

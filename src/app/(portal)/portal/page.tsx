@@ -114,7 +114,8 @@ import { PortalShell } from "@/modules/portal/components/PortalShell"
 import { PortalForgotPassword } from "@/modules/portal/components/PortalForgotPassword"
 import { PortalSignIn } from "@/modules/portal/components/PortalSignIn"
 import {
-  portalSignInRefusal,
+  plainRefusal,
+  portalSignInOutcome,
   SIGNED_OUT,
   signedOutCards,
 } from "@/modules/portal/data/auth"
@@ -878,6 +879,7 @@ export default function PortalPage() {
     return (
       <PortalForgotPassword
         initialEmail={cards.fpwEmail}
+        initialSent={cards.fpwSent}
         placeholder={emailPlaceholder}
         onBack={() => {
           // Clears the forgot address (IP37:2218); the sign-in card comes
@@ -897,6 +899,11 @@ export default function PortalPage() {
         onForgot={(email) => {
           // The typed address carries over to the forgot card (IP37:2219).
           cardsDispatch({ type: "forgot", email })
+        }}
+        onRenewed={(email) => {
+          // Bundle 64: a fresh invitation asked for lands on the forgot
+          // card's sent state with that address (IP40:2233).
+          cardsDispatch({ type: "renewed", email })
         }}
         onSignIn={async (email, password) => {
           try {
@@ -922,7 +929,9 @@ export default function PortalPage() {
             if (landing === null) {
               // Authenticating is not the same as belonging here; a student
               // with valid credentials still has no portal.
-              return "This account does not have portal access. Students use the student app."
+              return plainRefusal(
+                "This account does not have portal access. Students use the student app."
+              )
             }
 
             // Without this the bearer never reaches apiClient and every
@@ -945,7 +954,9 @@ export default function PortalPage() {
             // address with no account behind it. A deactivated account is
             // named, which the API only reveals after the password is right;
             // so are the limiter's 429 and a host with no school behind it.
-            return portalSignInRefusal(e)
+            // The expired invitation also carries its fresh-invitation
+            // action, for the address that was refused (bundle 64).
+            return portalSignInOutcome(e, email)
           }
         }}
       />

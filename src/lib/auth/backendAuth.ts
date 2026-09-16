@@ -445,6 +445,19 @@ export const requestPasswordReset = async (email: string): Promise<void> => {
   await apiClient.post("/auth/forgot-password", { email })
 }
 
+// Real API: POST /auth/invitation/renew (bundle 64). Public, on the
+// institution's host, through the same client the forgot-password form uses —
+// and, like it, with no bearer: the person asking has no session. The API
+// answers 200 with the forgot-password body whatever happened (renewed, held
+// back by its one-a-minute cooldown, revoked, accepted, still valid, no such
+// account), so a resolved call says only that the request was taken; 422 is
+// the address and 429 the limiter it shares with forgot-password.
+export const requestInvitationRenewal = async (
+  email: string
+): Promise<void> => {
+  await apiClient.post("/auth/invitation/renew", { email })
+}
+
 export type SetPasswordTokenState = "VALID" | "EXPIRED" | "USED" | "INVALID"
 
 /** Whose sign-in a set-password link leads back to; null when unknown. */

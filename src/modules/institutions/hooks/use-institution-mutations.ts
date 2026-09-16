@@ -22,11 +22,13 @@ export function useProvisionInstitution() {
     mutationFn: (payload: ProvisionInstitutionPayload) =>
       institutionsService.provision(payload),
     onSuccess: (institution: Institution) => {
-      toast.success(`${institution.name} is ready`, {
-        description: `Its administrator can sign in at ${
-          institution.domains[0]?.domain ?? institution.slug
-        }.`,
-      })
+      // No description. Bundle 64 strikes "Its administrator can sign in at
+      // {domain}": nobody can sign in before setting a password from their
+      // invitation. Nor can this toast say the invitation went — it fires on
+      // the POST's 202, when the run is only queued and has invited nobody.
+      // That sentence is drawn on the run's done state, where it is true
+      // (ProvisioningPanel, drawsProvisionedPanel).
+      toast.success(`${institution.name} is ready`)
       queryClient.invalidateQueries({ queryKey: institutionKeys.lists() })
     },
     onError: (error) => {

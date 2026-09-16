@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import {
   drawsHost,
@@ -9,6 +9,14 @@ import {
   signInErrorLine,
   type TenantChrome,
 } from "@/lib/tenant/chrome"
+import {
+  askForFreshInvitation,
+  FRESH_INVITATION,
+  NO_REFUSAL,
+  plainRefusal,
+  renewalStillApplies,
+  type SignInRefusal,
+} from "@/modules/portal/data/auth"
 
 /**
  * Staff sign-in, lifted from the bundle 25 canvas as the presentation layer
@@ -49,6 +57,7 @@ export function PortalSignIn({
   initialEmail = "",
   onSignIn,
   onForgot,
+  onRenewed,
 }: {
   /**
    * The institution over the photograph (IP37:54-60), from the tenant record.
@@ -64,16 +73,38 @@ export function PortalSignIn({
   emailPlaceholder: string
   /** The address to show again on returning from the forgot card. */
   initialEmail?: string
-  /** Resolves to an error message, or null when the session is established. */
-  onSignIn: (email: string, password: string) => Promise<string | null>
+  /** Resolves to the refusal to show, or null when the session is established. */
+  onSignIn: (email: string, password: string) => Promise<SignInRefusal | null>
   /** Opens the forgot card with what was typed (IP37:2219). */
   onForgot: (email: string) => void
+  /**
+   * A fresh invitation was asked for and the API took the request: land on
+   * the forgot card's sent state with this address (IP40:2233).
+   */
+  onRenewed: (email: string) => void
 }) {
   const [step, setStep] = useState<"email" | "pass">("email")
   const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState("")
-  const [error, setError] = useState("")
+  // The error slot's line, and — for the expired invitation only — the
+  // address the fresh-invitation action renews for (bundle 64).
+  const [refusal, setRefusal] = useState<SignInRefusal>(NO_REFUSAL)
+  const error = refusal.line
   const [busy, setBusy] = useState(false)
+
+  // One renewal at a time. The ref is what ignores a second press in the same
+  // tick; the state only marks the control busy for assistive tech.
+  const renewing = useRef(false)
+  const [renewBusy, setRenewBusy] = useState(false)
+  // The refusal on the card right now, read when a renewal's answer comes
+  // back: it applies while the card still offers the action for the same
+  // address (renewalStillApplies). Kept beside the state by every write
+  // rather than during render.
+  const shown = useRef<SignInRefusal>(NO_REFUSAL)
+  const show = (next: SignInRefusal) => {
+    shown.current = next
+    setRefusal(next)
+  }
 
   // Bundle 32: the first character of what was typed, and nothing more.
   // Splitting the local part into initials would infer a name from an
@@ -87,10 +118,10 @@ export function PortalSignIn({
 
     if (step === "email") {
       if (email.indexOf("@") <= 0) {
-        setError("Enter your work email.")
+        show(plainRefusal("Enter your work email."))
         return
       }
-      setError("")
+      show(NO_REFUSAL)
       setBusy(true)
       // Fixed, not measured: a lookup that took longer for real accounts
       // would leak exactly what the generic copy is there to withhold.
@@ -101,15 +132,29 @@ export function PortalSignIn({
     }
 
     if (password.length < 4) {
-      setError("Enter your password to continue.")
+      show(plainRefusal("Enter your password to continue."))
       return
     }
 
     setBusy(true)
-    setError("")
-    const message = await onSignIn(email.trim(), password)
+    // A new attempt takes the last refusal's action away with its line.
+    show(NO_REFUSAL)
+    const answer = await onSignIn(email.trim(), password)
     setBusy(false)
-    if (message !== null) setError(message)
+    if (answer !== null) show(answer)
+  }
+
+  const askAgain = async (asked: SignInRefusal) => {
+    if (asked.renewFor === null) return
+
+    const answer = await askForFreshInvitation(asked.renewFor, {
+      inFlight: renewing,
+      busy: setRenewBusy,
+      stillShowing: () => renewalStillApplies(shown.current, asked),
+    })
+
+    if (answer.type === "sent") onRenewed(answer.email)
+    if (answer.type === "refused") show(answer.refusal)
   }
 
   return (
@@ -319,7 +364,8 @@ export function PortalSignIn({
                   onClick={() => {
                     setStep("email")
                     setPassword("")
-                    setError("")
+                    // lgBack (IP40:2250) clears the line and the action.
+                    show(NO_REFUSAL)
                   }}
                   style={{
                     marginLeft: "auto",
@@ -357,10 +403,48 @@ export function PortalSignIn({
                 fontSize: 12,
                 color: "var(--neg)",
                 marginTop: 10,
+                lineHeight: 1.55,
               }}
             >
               {errorLine}
             </div>
+          )}
+
+          {/* IP40:84-87 — under the expired-invitation refusal only. A real
+              button: its UA chrome is reset so it paints as the drawn div. */}
+          {refusal.renewFor !== null && (
+            <>
+              <button
+                type="button"
+                aria-busy={renewBusy}
+                onClick={() => void askAgain(refusal)}
+                style={{
+                  display: "inline-block",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  color: "var(--accent)",
+                  border: "1px solid var(--accent-brd)",
+                  borderRadius: 9,
+                  padding: "7px 13px",
+                  marginTop: 8,
+                  cursor: "pointer",
+                  background: "transparent",
+                  fontFamily: "inherit",
+                  textAlign: "start",
+                }}
+              >
+                {FRESH_INVITATION.action}
+              </button>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "var(--txt4)",
+                  marginTop: 6,
+                }}
+              >
+                {FRESH_INVITATION.sub}
+              </div>
+            </>
           )}
 
           <button

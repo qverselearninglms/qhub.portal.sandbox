@@ -6,6 +6,12 @@ import {
   useProvisioningProgress,
   useResumeProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
+import {
+  drawsProvisionedPanel,
+  PROVISIONED_BODY,
+  PROVISIONED_DONE,
+  provisionedTitle,
+} from "@/modules/institutions/wizardAdmin"
 
 /**
  * A provisioning run in flight, lifted from the draft.
@@ -19,6 +25,7 @@ export function ProvisioningPanel({
   tenantId,
   name,
   host,
+  domain,
   onDone,
   onBackToForm,
 }: {
@@ -26,6 +33,8 @@ export function ProvisioningPanel({
   name: string
   /** Named in the credential prompt so nobody pastes the wrong server's secret. */
   host: string | null
+  /** The institution's primary host, for the done state's address line. */
+  domain: string
   onDone: () => void
   onBackToForm: () => void
 }) {
@@ -41,6 +50,88 @@ export function ProvisioningPanel({
   const paused = data?.awaitingCredential === true
   const timedOut = data?.timedOut === true
   const done = data?.status === "SUCCEEDED"
+
+  /*
+   * The drawn done state (MI40:3566-3574), which replaces the progress view
+   * as the canvas's wizDone does. Only when the invitation was recorded as
+   * sent: its paragraph says so (bundle 64), and a run whose invite failed
+   * keeps the existing done rendering below, which says nothing about one.
+   */
+  if (drawsProvisionedPanel(data)) {
+    return (
+      <div style={{ textAlign: "center", padding: "26px 20px 10px" }}>
+        <div
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 999,
+            background: "var(--good-bg)",
+            margin: "0 auto 16px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <svg
+            style={{ stroke: "var(--accent)" }}
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20 6.5L9.4 17.1 4.5 12.2" />
+          </svg>
+        </div>
+        <div
+          style={{ fontSize: 19, fontWeight: 600, letterSpacing: "-0.015em" }}
+        >
+          {provisionedTitle(name)}
+        </div>
+        {domain !== "" && (
+          <div
+            className="qhub-mono"
+            style={{ fontSize: 13, color: "var(--accent)", marginTop: 8 }}
+          >
+            {domain}
+          </div>
+        )}
+        <p
+          style={{
+            fontSize: 13.5,
+            color: "var(--txt2)",
+            lineHeight: 1.6,
+            maxWidth: "52ch",
+            margin: "12px auto 0",
+          }}
+        >
+          {PROVISIONED_BODY}
+        </p>
+        <button
+          type="button"
+          onClick={onDone}
+          style={{
+            display: "inline-flex",
+            marginTop: 18,
+            background: "var(--accent)",
+            color: "#fff",
+            fontSize: 13.5,
+            fontWeight: 500,
+            padding: "11px 22px",
+            borderRadius: 11,
+            border: "none",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+        >
+          {PROVISIONED_DONE}
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div style={{ padding: "8px 4px 12px" }}>
