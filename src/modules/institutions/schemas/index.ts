@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { adminEmailRefusal } from "@/modules/institutions/wizardAdmin"
+
 /**
  * Mirrors the API's ProvisionTenantRequest rules. The slug pattern is
  * duplicated from the backend deliberately: it is the value that ends up in a
@@ -141,7 +143,7 @@ export const brandingSchema = z.object({
   fontFamily: z.string().max(80).optional().or(z.literal("")),
 })
 
-export const provisionInstitutionSchema = z.object({
+const provisionInstitutionFields = z.object({
   name: z.string().min(2, "Institution name is required").max(200),
 
   /*
@@ -195,19 +197,41 @@ export const provisionInstitutionSchema = z.object({
     .or(z.literal("")),
   supportPhone: z.string().max(40).optional().or(z.literal("")),
   branding: brandingSchema,
-  adminEmail: z.string().email("Enter a valid email"),
-  adminUsername: z
-    .string()
-    .min(2)
-    .max(100)
-    .regex(
-      /^[A-Za-z0-9._-]+$/,
-      "Letters, digits, dot, underscore and dash only"
-    ),
-  adminPassword: z.string().min(8, "At least 8 characters").max(200),
-  adminFirstName: z.string().max(100).optional().or(z.literal("")),
-  adminLastName: z.string().max(100).optional().or(z.literal("")),
+
+  /*
+   * The drawn "Official domain" (MI39:3584): the D12 staff email-domain rule
+   * the wizard writes, NOT the host — `domain` above is the host. Required, as
+   * the API requires it, so the rule is live from the institution's first
+   * request.
+   */
+  staffEmailDomain: z.string().trim().min(1).max(190),
+
+  /*
+   * The primary admin is INVITED (D8a): a name and a work email, and no
+   * password or username anywhere. The API refuses `adminPassword` by
+   * presence, so it is not declared here — and an undeclared key is stripped
+   * from the parsed values rather than sent.
+   */
+  adminName: z.string().trim().min(1).max(200),
+  adminEmail: z.string().trim().email("Enter a valid email").max(200),
 })
+
+/**
+ * The fields above, plus the one rule that spans two of them: bundle 60
+ * WIZARD refuses an address off the official domain inline under the email
+ * field — so the issue is raised on the email field's own path.
+ */
+export const provisionInstitutionSchema =
+  provisionInstitutionFields.superRefine((values, ctx) => {
+    const refusal = adminEmailRefusal(
+      values.adminEmail,
+      values.staffEmailDomain
+    )
+
+    if (refusal !== null) {
+      ctx.addIssue({ code: "custom", path: ["adminEmail"], message: refusal })
+    }
+  })
 
 export const updateInstitutionStatusSchema = z.object({
   // PROVISIONING is absent to match the API: it is a state the provisioner

@@ -6,7 +6,9 @@ import {
   looksLikeEmail,
   portalSignInRefusal,
   SIGN_IN_INACTIVE,
+  SIGN_IN_INVITATION_EXPIRED,
   SIGN_IN_MISMATCH,
+  SIGN_IN_NOT_SET_UP,
   SIGN_IN_TOO_MANY,
   SIGNED_OUT,
   signedOutCards,
@@ -25,6 +27,71 @@ describe("portalSignInRefusal", () => {
         },
       })
     ).toBe(SIGN_IN_INACTIVE)
+  })
+
+  it("names an account whose password is not set yet (Q8)", () => {
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: {
+          message:
+            "This account hasn't been set up yet — set your password using the link in your invitation. Nothing is wrong with the password you typed.",
+          error: { code: "ACCOUNT_NOT_SET_UP" },
+        },
+      })
+    ).toBe(SIGN_IN_NOT_SET_UP)
+  })
+
+  it("names an expired invitation, and a revoked one the same way", () => {
+    // The API answers INVITATION_EXPIRED for a revoked invitation too
+    // (bundle 60 REVOKED), so there is one line for both.
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: {
+          message:
+            "Your invitation has expired — ask your admin to resend it. Invitations work for 7 days.",
+          error: { code: "INVITATION_EXPIRED" },
+        },
+      })
+    ).toBe(SIGN_IN_INVITATION_EXPIRED)
+  })
+
+  it("maps the two invitation refusals by code, never by the wire message", () => {
+    // Whatever the API says in `message` — a future rewording, a proxy's own
+    // words, nothing at all — the card shows its copy of the drawn sentence.
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: {
+          message: "Some other wording entirely.",
+          error: { code: "ACCOUNT_NOT_SET_UP" },
+        },
+      })
+    ).toBe(SIGN_IN_NOT_SET_UP)
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: { error: { code: "INVITATION_EXPIRED" } },
+      })
+    ).toBe(SIGN_IN_INVITATION_EXPIRED)
+  })
+
+  it("does not send either invitation refusal to the mismatch line", () => {
+    // The refusal Q8 rules against: a person with no password to type being
+    // told to check the password they typed.
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: { error: { code: "ACCOUNT_NOT_SET_UP" } },
+      })
+    ).not.toBe(SIGN_IN_MISMATCH)
+    expect(
+      portalSignInRefusal({
+        status: 403,
+        data: { error: { code: "INVITATION_EXPIRED" } },
+      })
+    ).not.toBe(SIGN_IN_MISMATCH)
   })
 
   it("says the limiter refused, and that the account is not locked", () => {
@@ -81,6 +148,34 @@ describe("portalSignInRefusal", () => {
       8212, 32, 119, 97, 105, 116, 32, 49, 48, 32, 109, 105, 110, 117, 116, 101,
       115, 46, 32, 89, 111, 117, 114, 32, 97, 99, 99, 111, 117, 110, 116, 32,
       105, 115, 32, 110, 111, 116, 32, 108, 111, 99, 107, 101, 100, 46,
+    ])
+  })
+
+  // Code points extracted from IP39:2226 by script (the sentence the canvas's
+  // lgDemoNotSetup chip pushes into lgErr).
+  it("is the drawn not-set-up line, code point for code point", () => {
+    expect(codePoints(SIGN_IN_NOT_SET_UP)).toEqual([
+      84, 104, 105, 115, 32, 97, 99, 99, 111, 117, 110, 116, 32, 104, 97, 115,
+      110, 39, 116, 32, 98, 101, 101, 110, 32, 115, 101, 116, 32, 117, 112, 32,
+      121, 101, 116, 32, 8212, 32, 115, 101, 116, 32, 121, 111, 117, 114, 32,
+      112, 97, 115, 115, 119, 111, 114, 100, 32, 117, 115, 105, 110, 103, 32,
+      116, 104, 101, 32, 108, 105, 110, 107, 32, 105, 110, 32, 121, 111, 117,
+      114, 32, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 46, 32, 78, 111,
+      116, 104, 105, 110, 103, 32, 105, 115, 32, 119, 114, 111, 110, 103, 32,
+      119, 105, 116, 104, 32, 116, 104, 101, 32, 112, 97, 115, 115, 119, 111,
+      114, 100, 32, 121, 111, 117, 32, 116, 121, 112, 101, 100, 46,
+    ])
+  })
+
+  // Code points extracted from IP39:2227 by script (lgDemoExpired).
+  it("is the drawn expired-invitation line, code point for code point", () => {
+    expect(codePoints(SIGN_IN_INVITATION_EXPIRED)).toEqual([
+      89, 111, 117, 114, 32, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110,
+      32, 104, 97, 115, 32, 101, 120, 112, 105, 114, 101, 100, 32, 8212, 32, 97,
+      115, 107, 32, 121, 111, 117, 114, 32, 97, 100, 109, 105, 110, 32, 116,
+      111, 32, 114, 101, 115, 101, 110, 100, 32, 105, 116, 46, 32, 73, 110, 118,
+      105, 116, 97, 116, 105, 111, 110, 115, 32, 119, 111, 114, 107, 32, 102,
+      111, 114, 32, 55, 32, 100, 97, 121, 115, 46,
     ])
   })
 

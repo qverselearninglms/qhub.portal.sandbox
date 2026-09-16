@@ -70,6 +70,35 @@ describe("studentSignInRefusal", () => {
     ).toBe(STUDENT_SIGN_IN_MISMATCH)
   })
 
+  it("leaves the two invitation refusals generic — SA39 draws neither", () => {
+    // /auth/login serves both cards, so the codes can physically arrive here.
+    // Nothing invitable reaches a student today, the Student App canvas has
+    // no invitation copy at all, and both drawn sentences are staff-shaped
+    // ("the link in your invitation", "ask your admin to resend it"). Showing
+    // them here would ship portal copy on the student card; writing student
+    // copy for them would be inventing it.
+    expect(
+      studentSignInRefusal({
+        status: 403,
+        data: {
+          message:
+            "This account hasn't been set up yet \u2014 set your password using the link in your invitation. Nothing is wrong with the password you typed.",
+          error: { code: "ACCOUNT_NOT_SET_UP" },
+        },
+      })
+    ).toBe(STUDENT_SIGN_IN_MISMATCH)
+    expect(
+      studentSignInRefusal({
+        status: 403,
+        data: {
+          message:
+            "Your invitation has expired \u2014 ask your admin to resend it. Invitations work for 7 days.",
+          error: { code: "INVITATION_EXPIRED" },
+        },
+      })
+    ).toBe(STUDENT_SIGN_IN_MISMATCH)
+  })
+
   // Code points extracted from SA38:1474 by script; README38:1343-1345
   // (bundle 62 ruling 8) extracts to the same.
   it("is the drawn inactive line, code point for code point", () => {

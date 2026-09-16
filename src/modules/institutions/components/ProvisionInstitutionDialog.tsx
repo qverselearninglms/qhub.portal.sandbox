@@ -16,15 +16,25 @@ import {
   PROGRAM_CATEGORY_OPTIONS,
   REGULATOR_OPTIONS,
 } from "@/modules/institutions/components/onboarding-options"
+import {
+  ADMIN_EMAIL_CAPTION,
+  ADMIN_EMAIL_LABEL,
+  ADMIN_NAME_LABEL,
+  ADMIN_NAME_PLACEHOLDER,
+  adminEmailPlaceholder,
+  HOST_HINT,
+  HOST_LABEL,
+  HOST_PLACEHOLDER,
+  OFFICIAL_DOMAIN_CAPTION,
+  OFFICIAL_DOMAIN_LABEL,
+  OFFICIAL_DOMAIN_PLACEHOLDER,
+  provisionPayload,
+  WIZARD_STEP_FIELDS,
+  WIZARD_STEPS,
+} from "@/modules/institutions/wizardAdmin"
 import type { ProgramCategory } from "@/modules/program-setup/types"
 
-const STEPS = [
-  "Institution",
-  "Academic profile",
-  "Infrastructure",
-  "Branding",
-  "Administrator",
-] as const
+const STEPS = WIZARD_STEPS
 
 /**
  * Onboards an institution, lifted from the draft.
@@ -34,6 +44,10 @@ const STEPS = [
  * calendar has and what they are called, which structural nodes exist, whether
  * a certificate template is created — while branding and the admin account are
  * independent of it. One wall of fields hid that distinction.
+ *
+ * The primary admin is invited, never handed a password (D8a): the last step
+ * collects their name and work email (MI39:3588-3596), and step 1's drawn
+ * "Official domain" is the staff email-domain rule their address is held to.
  */
 export function ProvisionInstitutionDialog() {
   const [open, setOpen] = useState(false)
@@ -59,11 +73,9 @@ export function ProvisionInstitutionDialog() {
       supportEmail: "",
       supportPhone: "",
       branding: { colors: { ...DEFAULT_BRAND_COLORS }, fontFamily: "" },
+      staffEmailDomain: "",
+      adminName: "",
       adminEmail: "",
-      adminUsername: "admin",
-      adminPassword: "",
-      adminFirstName: "",
-      adminLastName: "",
     },
   })
 
@@ -74,6 +86,12 @@ export function ProvisionInstitutionDialog() {
     name: "programCategories",
   })
   const colors = useWatch({ control: form.control, name: "branding.colors" })
+  // The admin's email placeholder sits on the official domain typed in step 1
+  // rather than on the canvas's seed school (D12 FALLBACK).
+  const officialDomain = useWatch({
+    control: form.control,
+    name: "staffEmailDomain",
+  })
 
   const [slugTouched, setSlugTouched] = useState(false)
   const [profileTouched, setProfileTouched] = useState(false)
@@ -120,37 +138,10 @@ export function ProvisionInstitutionDialog() {
     form.setValue("awardTypes", defaults.awards as never)
   }, [categories, profileTouched, form])
 
-  const stepFields: Array<Array<keyof ProvisionInstitutionPayload>> = [
-    ["name", "slug", "domain", "plan"],
-    [
-      "programCategories",
-      "awardTypes",
-      "regulator",
-      "calendarUnit",
-      "periodsPerSession",
-    ],
-    ["dbHost", "dbPort", "dbUsername", "dbSslCa"],
-    [
-      "tagline",
-      "websiteUrl",
-      "logoUrl",
-      "supportEmail",
-      "supportPhone",
-      "branding",
-    ],
-    [
-      "adminEmail",
-      "adminUsername",
-      "adminPassword",
-      "adminFirstName",
-      "adminLastName",
-    ],
-  ]
-
   // Validate only the current step, so an operator is not shown errors for
   // fields they have not reached yet.
   const goNext = async () => {
-    const valid = await form.trigger(stepFields[step] as never)
+    const valid = await form.trigger(WIZARD_STEP_FIELDS[step] as never)
 
     if (valid) setStep((s) => Math.min(s + 1, STEPS.length - 1))
   }
@@ -166,28 +157,13 @@ export function ProvisionInstitutionDialog() {
   }
 
   const onSubmit = form.handleSubmit(async (values) => {
-    await provision.mutateAsync(
-      {
-        ...values,
-        plan: values.plan || undefined,
-        tagline: values.tagline || undefined,
-        websiteUrl: values.websiteUrl || undefined,
-        logoUrl: values.logoUrl || undefined,
-        supportEmail: values.supportEmail || undefined,
-        supportPhone: values.supportPhone || undefined,
-        branding: {
-          ...values.branding,
-          fontFamily: values.branding.fontFamily || undefined,
-        },
-      } as ProvisionInstitutionPayload,
-      {
-        // Hand off to the progress panel rather than closing. The run may
-        // still stop and wait for a database credential, and that prompt is
-        // the only place it is ever accepted — closing here would strand it.
-        onSuccess: (institution) => setProvisioningId(institution.id),
-        onError: () => {},
-      }
-    )
+    await provision.mutateAsync(provisionPayload(values), {
+      // Hand off to the progress panel rather than closing. The run may
+      // still stop and wait for a database credential, and that prompt is
+      // the only place it is ever accepted — closing here would strand it.
+      onSuccess: (institution) => setProvisioningId(institution.id),
+      onError: () => {},
+    })
   })
 
   const isLastStep = step === STEPS.length - 1
@@ -422,13 +398,29 @@ export function ProvisionInstitutionDialog() {
                   </Field>
 
                   <Field
-                    label="Official domain"
-                    hint="Admin accounts must use this domain."
+                    label={OFFICIAL_DOMAIN_LABEL}
+                    hint={OFFICIAL_DOMAIN_CAPTION}
+                    error={errors.staffEmailDomain?.message}
+                  >
+                    <Text
+                      {...form.register("staffEmailDomain")}
+                      placeholder={OFFICIAL_DOMAIN_PLACEHOLDER}
+                    />
+                  </Field>
+
+                  {/*
+                    The required host. Undrawn in MI39, and NOT the canvas's
+                    optional "Custom domain" — the pre-lift treatment stands in
+                    until Design draws it (see HOST_LABEL).
+                  */}
+                  <Field
+                    label={HOST_LABEL}
+                    hint={HOST_HINT}
                     error={errors.domain?.message}
                   >
                     <Text
                       {...form.register("domain")}
-                      placeholder="unilag.edu.ng"
+                      placeholder={HOST_PLACEHOLDER}
                     />
                   </Field>
 
@@ -759,46 +751,27 @@ export function ProvisionInstitutionDialog() {
                       gap: "16px 18px",
                     }}
                   >
+                    {/* D8a: invited — no operator-typed password (MI39:3588) */}
                     <Field
-                      label="Admin email"
-                      span
-                      hint="Must be on the official domain. The invitation goes here."
-                      error={errors.adminEmail?.message}
+                      label={ADMIN_NAME_LABEL}
+                      error={errors.adminName?.message}
                     >
                       <Text
-                        {...form.register("adminEmail")}
-                        placeholder="registrar@unilag.edu.ng"
+                        {...form.register("adminName")}
+                        placeholder={ADMIN_NAME_PLACEHOLDER}
+                        compact
                       />
                     </Field>
 
                     <Field
-                      label="First name"
-                      error={errors.adminFirstName?.message}
-                    >
-                      <Text {...form.register("adminFirstName")} />
-                    </Field>
-
-                    <Field
-                      label="Last name"
-                      error={errors.adminLastName?.message}
-                    >
-                      <Text {...form.register("adminLastName")} />
-                    </Field>
-
-                    <Field
-                      label="Username"
-                      error={errors.adminUsername?.message}
-                    >
-                      <Text {...form.register("adminUsername")} mono />
-                    </Field>
-
-                    <Field
-                      label="Initial password"
-                      error={errors.adminPassword?.message}
+                      label={ADMIN_EMAIL_LABEL}
+                      hint={ADMIN_EMAIL_CAPTION}
+                      error={errors.adminEmail?.message}
                     >
                       <Text
-                        type="password"
-                        {...form.register("adminPassword")}
+                        {...form.register("adminEmail")}
+                        placeholder={adminEmailPlaceholder(officialDomain)}
+                        compact
                       />
                     </Field>
                   </div>
@@ -933,10 +906,13 @@ function Field({
 
 const Text = function Text({
   mono,
+  compact,
   ref,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   mono?: boolean
+  /** The primary admin's two inputs are drawn at 13px, 10px 13px (MI39:3591, 3595). */
+  compact?: boolean
   ref?: React.Ref<HTMLInputElement>
 }) {
   return (
@@ -950,8 +926,8 @@ const Text = function Text({
         border: "1px solid var(--line-strong)",
         borderRadius: 11,
         background: "var(--panel)",
-        padding: "12px 14px",
-        fontSize: 14,
+        padding: compact === true ? "10px 13px" : "12px 14px",
+        fontSize: compact === true ? 13 : 14,
         color: "var(--txt)",
         outline: "none",
         fontFamily: "inherit",

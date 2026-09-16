@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { UserRole } from "@/config/nav.config"
+import type { SetPasswordCheck } from "@/lib/auth/backendAuth"
 import { normalizeBackendAuthUser } from "@/lib/auth/backendAuth"
 
 /**
@@ -83,5 +84,41 @@ describe("normalizeBackendAuthUser", () => {
 
   it("is null for a payload with no user", () => {
     expect(normalizeBackendAuthUser({} as never)).toBeNull()
+  })
+})
+
+/**
+ * The set-password check's purpose, which phase 4's API widened.
+ *
+ * These are assignments, so the check that matters is `tsc --noEmit`: before
+ * the type carried "INVITE", the first of them did not compile. Vitest runs
+ * them so the file is not three unused bindings, but it is the typecheck that
+ * fails without the widening.
+ */
+describe("SetPasswordCheck.purpose", () => {
+  it("carries the invitation purpose the check endpoint now answers", () => {
+    const invite: SetPasswordCheck = {
+      state: "VALID",
+      audience: "STAFF",
+      purpose: "INVITE",
+    }
+    const reset: SetPasswordCheck = {
+      state: "VALID",
+      audience: "STUDENT",
+      purpose: "RESET",
+    }
+    // Still null when the endpoint does not say, which a reset link that
+    // predates the widening still is.
+    const unsaid: SetPasswordCheck = {
+      state: "EXPIRED",
+      audience: null,
+      purpose: null,
+    }
+
+    expect([invite.purpose, reset.purpose, unsaid.purpose]).toEqual([
+      "INVITE",
+      "RESET",
+      null,
+    ])
   })
 })

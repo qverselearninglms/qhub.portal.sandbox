@@ -1,6 +1,7 @@
 import type {
   SetPasswordAudience,
   SetPasswordCheck,
+  SetPasswordPurpose,
   SetPasswordTokenState,
 } from "@/lib/auth/backendAuth"
 import {
@@ -23,10 +24,16 @@ import {
 /**
  * What the page is showing: a check in flight, a check that could not be made
  * (bundle 62 ruling 6a), or the answer to it.
+ *
+ * `purpose` is why the link exists, which only the check can say: the page's
+ * own address carries a token and nothing else, and the reset 200 does not
+ * name it either. It picks words and nothing else — never a route, never
+ * whether the form submits.
  */
 export type SetPasswordView = {
   state: "CHECKING" | "CHECK_FAILED" | SetPasswordTokenState
   audience: SetPasswordAudience
+  purpose: SetPasswordPurpose
 }
 
 export type BadTokenState = Exclude<SetPasswordTokenState, "VALID">
@@ -42,12 +49,23 @@ export function initialState(
 ): SetPasswordView {
   const blank = token === null || token === undefined || token.trim() === ""
 
-  return { state: blank ? "INVALID" : "CHECKING", audience: null }
+  return {
+    state: blank ? "INVALID" : "CHECKING",
+    audience: null,
+    purpose: null,
+  }
 }
 
 /**
  * The check's answer, as the page shows it. An answer that is not one of the
  * four states is read as a check that did not come back.
+ *
+ * A purpose that is not exactly "INVITE" or "RESET" is dropped, and the card
+ * that a dropped purpose paints is the reset one — the direction that matters,
+ * because the reset card is what this page shipped before the API could say
+ * "INVITE". An API that stops answering, a proxy that rewrites the body, a
+ * deployment older than phase 4: all of them keep today's card rather than
+ * greeting somebody who asked for a reset.
  */
 export function fromCheck(result: SetPasswordCheck): SetPasswordView {
   const state: unknown = result?.state
@@ -56,9 +74,11 @@ export function fromCheck(result: SetPasswordCheck): SetPasswordView {
   }
 
   const audience = result.audience
+  const purpose = result.purpose
   return {
     state: result.state,
     audience: audience === "STAFF" || audience === "STUDENT" ? audience : null,
+    purpose: purpose === "INVITE" || purpose === "RESET" ? purpose : null,
   }
 }
 
@@ -69,7 +89,7 @@ export function fromCheck(result: SetPasswordCheck): SetPasswordView {
  * unknown, so the staff card paints it, as for INVALID (ruling 4).
  */
 export function fromCheckFailure(): SetPasswordView {
-  return { state: "CHECK_FAILED", audience: null }
+  return { state: "CHECK_FAILED", audience: null, purpose: null }
 }
 
 /**
@@ -127,6 +147,62 @@ export function studentSubLine(institution: string): string {
     institution,
     "student account. Sign in with the details on your admission letter."
   )
+}
+
+/**
+ * The title over an INVITATION, extracted from IP39:116 by script. A person
+ * spending an invitation has no account to come back to — the reset card's
+ * "Choose a new password" would name a password they never had.
+ */
+export const INVITE_TITLE = "Welcome to the portal"
+
+/**
+ * The invitation sub-line exactly as IP39:117 draws it, with the tenant's name
+ * where the canvas writes University of Lagos. It says "your {name} account",
+ * not "staff account": the drawn sentence does not narrow it, and this page
+ * still never says what the account is.
+ */
+export function inviteSubLine(institution: string): string {
+  return aroundName(
+    "Choose a password for your",
+    institution,
+    "account. You'll sign in with it from now on."
+  )
+}
+
+/** The title and sub-line over the form. */
+export type ValidCardCopy = { title: string; subLine: string }
+
+/**
+ * The words over the form, by card and by why the link exists.
+ *
+ * The invitation card is drawn on the STAFF side only (IP39:116-117). SA39
+ * draws no invitation state at all — its set-password card carries the reset
+ * words and nothing else — and every invitation the API issues today is for a
+ * staff account, so a student card with purpose INVITE is unreachable as well
+ * as undrawn. Rather than greet a student in the portal's words ("Welcome to
+ * the portal") or write student words nobody drew, the student card keeps the
+ * one thing SA39 does draw. The gap is recorded, not filled.
+ *
+ * Title and sub-line always come from the same branch, so the card never pairs
+ * a welcome with a reset sub-line.
+ */
+export function validCardCopy(
+  card: "staff" | "student",
+  institution: string,
+  purpose: SetPasswordPurpose
+): ValidCardCopy {
+  if (card === "staff" && purpose === "INVITE") {
+    return { title: INVITE_TITLE, subLine: inviteSubLine(institution) }
+  }
+
+  return {
+    title: SET_PASSWORD_COPY.title,
+    subLine:
+      card === "student"
+        ? studentSubLine(institution)
+        : staffSubLine(institution),
+  }
 }
 
 /**
@@ -270,6 +346,12 @@ export type SubmitStep = {
  * On a 200 the account's own audience wins over the check's. A bad token takes
  * its own state, so a link that lapsed after load reads EXPIRED (Q6). The
  * limiter and anything else leave the form up with a Q7 line.
+ *
+ * The purpose survives all of it. The reset 200 does not name it and neither
+ * does a refusal, so the check's answer is the only thing that ever knew, and
+ * an invitation that lapses between load and submit is still an invitation —
+ * the EXPIRED card it lands on is the one that says to ask an admin to resend
+ * (IP39:2187), which is what that person has to do.
  */
 export function afterSubmit(
   view: SetPasswordView,
@@ -289,7 +371,7 @@ export function afterSubmit(
   }
 
   return {
-    view: { state: outcome, audience: view.audience },
+    view: { state: outcome, audience: view.audience, purpose: view.purpose },
     line: null,
     done: null,
   }

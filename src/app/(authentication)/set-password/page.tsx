@@ -23,10 +23,12 @@ import { SetPasswordCard } from "@/modules/portal/components/SetPasswordCard"
  * staff and students (bundle 58 Q5).
  *
  * The token is checked once on load and nothing renders until the answer is
- * in; the answer picks the card (staff or student) and its state. A link with
- * no token is INVALID without asking (Q6), and a link that lapses between
- * load and submit shows EXPIRED at submit. A check that cannot be made shows
- * the can't-check line with Retry (bundle 62 ruling 6a).
+ * in; the answer picks the card (staff or student), its state, and — since
+ * phase 4's API — whether the link is an invitation or a reset, which picks
+ * the words over the form. A link with no token is INVALID without asking
+ * (Q6), and a link that lapses between load and submit shows EXPIRED at
+ * submit. A check that cannot be made shows the can't-check line with Retry
+ * (bundle 62 ruling 6a).
  */
 export default function SetPasswordPage() {
   return (
@@ -104,6 +106,7 @@ function SetPassword() {
     <SetPasswordCard
       audience={view.audience === "STUDENT" ? "student" : "staff"}
       state={view.state}
+      purpose={view.purpose}
       institution={chrome?.school ?? ""}
       chrome={chrome}
       line={line}

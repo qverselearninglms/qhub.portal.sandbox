@@ -20,6 +20,7 @@ import type {
   AssignCoursePayload,
   UnassignCoursePayload,
   EligibleRole,
+  LecturerAccountStatus,
 } from "@/types/users"
 import type {
   ApiListResponse,
@@ -123,10 +124,52 @@ interface WireLecturer extends WireStaffProfile {
   qualifications: string | null
   researchAreas: string | null
   bio: string | null
+  // LecturerResource sends this on every lecturer payload — the list, the
+  // detail, and all three invitation endpoints. Optional here rather than
+  // required because a deployment running an API older than the invitations
+  // release answers without it, and a missing field must read as "no
+  // invitation state known", not crash the list.
+  accountStatus?: LecturerAccountStatus | null
+  // The invitation's own dates and inviter. Carried on the wire type because
+  // the API sends them; nothing is drawn for any of them, so nothing maps
+  // them onto `Tutor` (design gap).
+  invitation?: {
+    status: string
+    expiresAt: string | null
+    invitedAt: string | null
+    invitedByName: string | null
+    lastSentAt: string | null
+  } | null
 }
 
 interface WireStaff extends WireStaffProfile {
   jobTitle: string
+}
+
+/**
+ * What the invite and resend endpoints answer: the lecturer row, and whether
+ * the invitation email was accepted for sending.
+ *
+ * `invitationSent` sits beside `data` rather than inside it because it is not
+ * a fact about the lecturer — it is what happened to one message, once.
+ */
+interface WireInvitationResponse {
+  data: WireLecturer
+  invitationSent: boolean
+}
+
+/** The drawn invite modal's submit body (InviteLecturerRequest::rules). */
+export type InviteLecturerPayload = {
+  fullName: string
+  email: string
+  staffNumber: string
+  designation: string
+  departmentId: number
+}
+
+export type LecturerInvitationResponse = {
+  data: Tutor
+  invitationSent: boolean
 }
 
 // Contract this frontend requires from `GET /courses/offerings` (base shape) and its
@@ -238,6 +281,12 @@ const mapTutor = (l: WireLecturer): Tutor => ({
   created_at: l.createdAt,
   updated_at: l.updatedAt,
   user: mapUserRef(l.user),
+  // Read as sent, with no fallback onto `isActive`: a deactivated account
+  // that has set a password is ACTIVE here and inactive elsewhere, and an
+  // inactive account is not necessarily an invited one. Undefined (an older
+  // API) becomes null, which the row renders exactly as it did before this
+  // field existed.
+  account_status: l.accountStatus ?? null,
 })
 
 const mapStaff = (s: WireStaff): Staff => ({
@@ -390,6 +439,69 @@ export const usersApi = {
   async getMyLecturer(): Promise<ApiSingleResponse<Tutor>> {
     const raw = await apiClient.get<WireLecturer>("/users/lecturers/me", AUTH)
     return { data: mapTutor(raw) }
+  },
+
+  /**
+   * Inviting somebody who has no account yet (POST
+   * /users/lecturers/invitations).
+   *
+   * Distinct from createTutor, which turns an EXISTING account into a lecturer
+   * and needs a `userId`. This one creates the account, and the account it
+   * creates has no password at all — the invitee sets one from the emailed
+   * link.
+   *
+   * 201 whether or not the mail went out: the account, the lecturer row and
+   * the invitation all exist either way. `invitationSent: false` is the drawn
+   * "Account created — the email failed" outcome, which is why the flag is
+   * carried out of here rather than dropped.
+   */
+  async inviteLecturer(
+    payload: InviteLecturerPayload
+  ): Promise<LecturerInvitationResponse> {
+    const res = await apiClient.post<WireInvitationResponse>(
+      "/users/lecturers/invitations",
+      payload,
+      AUTH
+    )
+    return { data: mapTutor(res.data), invitationSent: res.invitationSent }
+  },
+
+  /**
+   * Sending the invitation again (POST
+   * /users/lecturers/{id}/invitation/resend). The previous link dies here and
+   * a fresh seven-day one is issued. 409 INVITATION_NOT_PENDING once the
+   * account has been set up.
+   */
+  async resendLecturerInvitation(
+    lecturerId: number
+  ): Promise<LecturerInvitationResponse> {
+    const res = await apiClient.post<WireInvitationResponse>(
+      `/users/lecturers/${lecturerId}/invitation/resend`,
+      {},
+      AUTH
+    )
+    return { data: mapTutor(res.data), invitationSent: res.invitationSent }
+  },
+
+  /**
+   * Taking the invitation away (DELETE
+   * /users/lecturers/{id}/invitation) — the row's Revoke.
+   *
+   * The link dies and the person stays: the lecturer row and the account are
+   * left exactly as they are, which is why this answers the lecturer rather
+   * than 204. The row comes back REVOKED and the list redraws from it.
+   *
+   * No `invitationSent` — nothing is mailed. 409 INVITATION_NOT_PENDING when
+   * there is no open invitation left to revoke.
+   */
+  async revokeLecturerInvitation(
+    lecturerId: number
+  ): Promise<ApiSingleResponse<Tutor>> {
+    const res = await apiClient.delete<{ data: WireLecturer }>(
+      `/users/lecturers/${lecturerId}/invitation`,
+      AUTH
+    )
+    return { data: mapTutor(res.data) }
   },
 
   async createTutor(
@@ -795,6 +907,23 @@ export const usersMutationOptions = {
     createApiMutationOptions<ApiSingleResponse<Tutor>, CreateTutorPayload>({
       mutationKey: [...usersKeys.tutors.all, "create"],
       mutationFn: (payload) => usersApi.createTutor(payload),
+    }),
+  inviteLecturer: () =>
+    createApiMutationOptions<LecturerInvitationResponse, InviteLecturerPayload>(
+      {
+        mutationKey: [...usersKeys.tutors.all, "invite"],
+        mutationFn: (payload) => usersApi.inviteLecturer(payload),
+      }
+    ),
+  resendLecturerInvitation: () =>
+    createApiMutationOptions<LecturerInvitationResponse, number>({
+      mutationKey: [...usersKeys.tutors.all, "invite", "resend"],
+      mutationFn: (lecturerId) => usersApi.resendLecturerInvitation(lecturerId),
+    }),
+  revokeLecturerInvitation: () =>
+    createApiMutationOptions<ApiSingleResponse<Tutor>, number>({
+      mutationKey: [...usersKeys.tutors.all, "invite", "revoke"],
+      mutationFn: (lecturerId) => usersApi.revokeLecturerInvitation(lecturerId),
     }),
   updateTutor: () =>
     createApiMutationOptions<

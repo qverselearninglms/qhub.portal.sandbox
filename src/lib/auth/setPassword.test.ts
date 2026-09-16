@@ -21,6 +21,8 @@ import {
   fromCheckFailure,
   initialPage,
   initialState,
+  INVITE_TITLE,
+  inviteSubLine,
   legacyResetTarget,
   PASSWORD_ERRORS,
   SET_PASSWORD_COPY,
@@ -29,6 +31,7 @@ import {
   signInPath,
   staffSubLine,
   studentSubLine,
+  validCardCopy,
   validateNewPassword,
 } from "@/lib/auth/setPassword"
 
@@ -38,7 +41,11 @@ describe("initialState", () => {
   // Q6: a missing token is INVALID, and the page asks the API nothing.
   it("is INVALID, never CHECKING, with no token or a blank one", () => {
     for (const token of [null, undefined, "", "  "]) {
-      expect(initialState(token)).toEqual({ state: "INVALID", audience: null })
+      expect(initialState(token)).toEqual({
+        state: "INVALID",
+        audience: null,
+        purpose: null,
+      })
     }
   })
 
@@ -46,6 +53,7 @@ describe("initialState", () => {
     expect(initialState("0b7e3c1a")).toEqual({
       state: "CHECKING",
       audience: null,
+      purpose: null,
     })
   })
 })
@@ -54,16 +62,16 @@ describe("fromCheck", () => {
   it("keeps each state and its audience", () => {
     expect(
       fromCheck({ state: "VALID", audience: "STUDENT", purpose: "RESET" })
-    ).toEqual({ state: "VALID", audience: "STUDENT" })
+    ).toEqual({ state: "VALID", audience: "STUDENT", purpose: "RESET" })
     expect(
       fromCheck({ state: "EXPIRED", audience: "STAFF", purpose: "RESET" })
-    ).toEqual({ state: "EXPIRED", audience: "STAFF" })
+    ).toEqual({ state: "EXPIRED", audience: "STAFF", purpose: "RESET" })
     expect(
       fromCheck({ state: "USED", audience: "STUDENT", purpose: "RESET" })
-    ).toEqual({ state: "USED", audience: "STUDENT" })
+    ).toEqual({ state: "USED", audience: "STUDENT", purpose: "RESET" })
     expect(
       fromCheck({ state: "INVALID", audience: null, purpose: null })
-    ).toEqual({ state: "INVALID", audience: null })
+    ).toEqual({ state: "INVALID", audience: null, purpose: null })
   })
 
   it("reads an answer that is not a state as a check that failed", () => {
@@ -74,7 +82,36 @@ describe("fromCheck", () => {
   it("drops an audience it does not know", () => {
     expect(
       fromCheck({ state: "VALID", audience: "ADMIN", purpose: null } as never)
-    ).toEqual({ state: "VALID", audience: null })
+    ).toEqual({ state: "VALID", audience: null, purpose: null })
+  })
+
+  // Phase 4's API is the first that can answer INVITE. Without this the page
+  // has nothing to paint the invitation card from.
+  it("carries the invitation purpose, in every state it can arrive in", () => {
+    expect(
+      fromCheck({ state: "VALID", audience: "STAFF", purpose: "INVITE" })
+    ).toEqual({ state: "VALID", audience: "STAFF", purpose: "INVITE" })
+    // A spent invitation and a revoked one (which the API renders EXPIRED,
+    // bundle 60 REVOKED) still say what the link was.
+    expect(
+      fromCheck({ state: "USED", audience: "STAFF", purpose: "INVITE" }).purpose
+    ).toBe("INVITE")
+    expect(
+      fromCheck({ state: "EXPIRED", audience: "STAFF", purpose: "INVITE" })
+        .purpose
+    ).toBe("INVITE")
+  })
+
+  // The safe direction: anything the check does not say is exactly is read as
+  // "not an invitation", which paints the card this page shipped before the
+  // API could say INVITE at all.
+  it("drops a purpose it does not know, which leaves the reset card", () => {
+    for (const purpose of ["ACTIVATION", "invite", "", 1, {}, undefined]) {
+      expect(
+        fromCheck({ state: "VALID", audience: "STAFF", purpose } as never)
+          .purpose
+      ).toBeNull()
+    }
   })
 })
 
@@ -85,6 +122,7 @@ describe("fromCheckFailure", () => {
     expect(fromCheckFailure()).toEqual({
       state: "CHECK_FAILED",
       audience: null,
+      purpose: null,
     })
   })
 })
@@ -396,6 +434,106 @@ describe("the card's words", () => {
   })
 })
 
+// The invitation state, drawn on the staff card at IP39:116-117. Phase 4's
+// API is the first that can tell this page a link is an invitation; before it,
+// every link the page saw was a reset and the reset card was the only one.
+describe("the invitation card's words", () => {
+  // Code points extracted from IP39:116 by script.
+  it("is the drawn welcome title, code point for code point", () => {
+    expect(codePoints(INVITE_TITLE)).toEqual([
+      87, 101, 108, 99, 111, 109, 101, 32, 116, 111, 32, 116, 104, 101, 32, 112,
+      111, 114, 116, 97, 108,
+    ])
+  })
+
+  // Code points extracted from IP39:117 by script, with the tenant's name
+  // where the canvas writes University of Lagos.
+  it("is the drawn invitation sub-line, code point for code point", () => {
+    expect(codePoints(inviteSubLine("University of Lagos"))).toEqual([
+      67, 104, 111, 111, 115, 101, 32, 97, 32, 112, 97, 115, 115, 119, 111, 114,
+      100, 32, 102, 111, 114, 32, 121, 111, 117, 114, 32, 85, 110, 105, 118,
+      101, 114, 115, 105, 116, 121, 32, 111, 102, 32, 76, 97, 103, 111, 115, 32,
+      97, 99, 99, 111, 117, 110, 116, 46, 32, 89, 111, 117, 39, 108, 108, 32,
+      115, 105, 103, 110, 32, 105, 110, 32, 119, 105, 116, 104, 32, 105, 116,
+      32, 102, 114, 111, 109, 32, 110, 111, 119, 32, 111, 110, 46,
+    ])
+    expect(inviteSubLine("Covenant University")).toBe(
+      "Choose a password for your Covenant University account. You'll sign in with it from now on."
+    )
+  })
+
+  // The same own-separator rule as the other two sub-lines (bundle 62 ruling
+  // 6e): no double space, no space at either end.
+  it("collapses the name slot when no institution name resolved", () => {
+    for (const missing of ["", " ", "\t "]) {
+      expect(inviteSubLine(missing)).toBe(
+        "Choose a password for your account. You'll sign in with it from now on."
+      )
+      expect(inviteSubLine(missing)).not.toContain("  ")
+      expect(inviteSubLine(missing)).toBe(inviteSubLine(missing).trim())
+    }
+  })
+
+  // Why the canvas draws a second title at all: an invitee has no password to
+  // replace, and the page never names the account either way.
+  it("says nothing of a NEW password, and names no account", () => {
+    const card = `${INVITE_TITLE} ${inviteSubLine("University of Lagos")}`
+
+    expect(card).not.toMatch(/new password/i)
+    expect(card).not.toMatch(/staff|student|matric|lecturer/i)
+  })
+})
+
+describe("validCardCopy", () => {
+  const uol = "University of Lagos"
+
+  it("greets an invitation with the drawn card, on the staff side", () => {
+    expect(validCardCopy("staff", uol, "INVITE")).toEqual({
+      title: INVITE_TITLE,
+      subLine: inviteSubLine(uol),
+    })
+  })
+
+  // Resets keep exactly what shipped — bundle 62 ruling 1's sub-line under
+  // "Choose a new password" — and so does a check that named no purpose.
+  it("keeps the reset card for a reset, and for no purpose at all", () => {
+    for (const purpose of ["RESET", null] as const) {
+      expect(validCardCopy("staff", uol, purpose)).toEqual({
+        title: SET_PASSWORD_COPY.title,
+        subLine: staffSubLine(uol),
+      })
+    }
+  })
+
+  // SA39 draws no invitation state: its set-password card carries the reset
+  // words and nothing else, and the canvas has no invitation copy anywhere.
+  // Every invitation the API issues today is for a staff account, so this is
+  // unreachable as well as undrawn — the student card keeps the one thing that
+  // IS drawn rather than borrowing the portal's welcome.
+  it("keeps the student card's drawn reset words, even for an invitation", () => {
+    for (const purpose of ["INVITE", "RESET", null] as const) {
+      expect(validCardCopy("student", uol, purpose)).toEqual({
+        title: SET_PASSWORD_COPY.title,
+        subLine: studentSubLine(uol),
+      })
+    }
+    expect(validCardCopy("student", uol, "INVITE").title).not.toBe(INVITE_TITLE)
+  })
+
+  // The failure this shape exists to prevent: a welcome over a sub-line that
+  // tells the reader to choose a NEW password, or the reverse.
+  it("never pairs one purpose's title with the other's sub-line", () => {
+    for (const card of ["staff", "student"] as const) {
+      for (const purpose of ["INVITE", "RESET", null] as const) {
+        const { title, subLine } = validCardCopy(card, uol, purpose)
+        const welcome = title === INVITE_TITLE
+
+        expect(subLine === inviteSubLine(uol)).toBe(welcome)
+      }
+    }
+  })
+})
+
 describe("setButtonLabel", () => {
   // Bundle 62 ruling 6b, in SA38:1455's order: done wins, then pending.
   it("reads Setting… while the submit is pending", () => {
@@ -440,7 +578,11 @@ describe("afterSubmit", () => {
   })
 
   it("routes by the 200's audience, over the check's", () => {
-    const view = { state: "VALID" as const, audience: "STAFF" as const }
+    const view = {
+      state: "VALID" as const,
+      audience: "STAFF" as const,
+      purpose: "RESET" as const,
+    }
 
     expect(afterSubmit(view, { ok: true, audience: "STUDENT" })).toEqual({
       view,
@@ -451,7 +593,7 @@ describe("afterSubmit", () => {
 
   it("keeps a student on /learn when the check named no audience", () => {
     const step = afterSubmit(
-      { state: "VALID", audience: null },
+      { state: "VALID", audience: null, purpose: "RESET" },
       { ok: true, audience: "STUDENT" }
     )
 
@@ -462,20 +604,24 @@ describe("afterSubmit", () => {
   it("falls back to the check's audience when the 200 names none", () => {
     expect(
       afterSubmit(
-        { state: "VALID", audience: "STUDENT" },
+        { state: "VALID", audience: "STUDENT", purpose: "RESET" },
         { ok: true, audience: null }
       ).done
     ).toEqual({ audience: "STUDENT" })
     expect(
       afterSubmit(
-        { state: "VALID", audience: null },
+        { state: "VALID", audience: null, purpose: null },
         { ok: true, audience: null }
       ).done
     ).toEqual({ audience: null })
   })
 
   it("turns each bad-token code into its own card, keeping the audience", () => {
-    const view = { state: "VALID" as const, audience: "STUDENT" as const }
+    const view = {
+      state: "VALID" as const,
+      audience: "STUDENT" as const,
+      purpose: "RESET" as const,
+    }
 
     for (const [code, state] of [
       ["TOKEN_EXPIRED", "EXPIRED"],
@@ -483,15 +629,40 @@ describe("afterSubmit", () => {
       ["TOKEN_INVALID", "INVALID"],
     ] as const) {
       expect(afterSubmit(view, refusal(400, code))).toEqual({
-        view: { state, audience: "STUDENT" },
+        view: { state, audience: "STUDENT", purpose: "RESET" },
         line: null,
         done: null,
       })
     }
   })
 
+  // The purpose only ever came from the check, so it has to survive the
+  // submit: a link that lapses between load and press is still an invitation,
+  // and the EXPIRED card it lands on is the one that says to ask an admin to
+  // resend (IP39:2187).
+  it("keeps the purpose on the card a lapsed invitation falls to", () => {
+    const view = {
+      state: "VALID" as const,
+      audience: "STAFF" as const,
+      purpose: "INVITE" as const,
+    }
+
+    expect(afterSubmit(view, refusal(400, "TOKEN_EXPIRED")).view).toEqual({
+      state: "EXPIRED",
+      audience: "STAFF",
+      purpose: "INVITE",
+    })
+    expect(afterSubmit(view, refusal(400, "TOKEN_USED")).view.purpose).toBe(
+      "INVITE"
+    )
+  })
+
   it("leaves the form up with the too-many line on the limiter", () => {
-    const view = { state: "VALID" as const, audience: "STAFF" as const }
+    const view = {
+      state: "VALID" as const,
+      audience: "STAFF" as const,
+      purpose: "RESET" as const,
+    }
 
     expect(afterSubmit(view, refusal(429, "TOO_MANY_ATTEMPTS"))).toEqual({
       view,
@@ -506,7 +677,11 @@ describe("afterSubmit", () => {
   })
 
   it("leaves the form up with the failed line on a 5xx or no response", () => {
-    const view = { state: "VALID" as const, audience: "STAFF" as const }
+    const view = {
+      state: "VALID" as const,
+      audience: "STAFF" as const,
+      purpose: "RESET" as const,
+    }
 
     expect(afterSubmit(view, refusal(500))).toEqual({
       view,
@@ -523,7 +698,11 @@ describe("afterSubmit", () => {
 
 describe("setPasswordPage", () => {
   const valid = {
-    view: { state: "VALID" as const, audience: "STAFF" as const },
+    view: {
+      state: "VALID" as const,
+      audience: "STAFF" as const,
+      purpose: "RESET" as const,
+    },
     line: null,
     done: null,
     pending: false,
@@ -536,7 +715,7 @@ describe("setPasswordPage", () => {
 
   it("opens checking, or INVALID with no token, with nothing pending", () => {
     expect(initialPage("tok")).toEqual({
-      view: { state: "CHECKING", audience: null },
+      view: { state: "CHECKING", audience: null, purpose: null },
       line: null,
       done: null,
       pending: false,
@@ -548,7 +727,11 @@ describe("setPasswordPage", () => {
   it("shows the can't-check state when the check fails, not the form", () => {
     const page = setPasswordPage(initialPage("tok"), { type: "CHECK_FAILED" })
 
-    expect(page.view).toEqual({ state: "CHECK_FAILED", audience: null })
+    expect(page.view).toEqual({
+      state: "CHECK_FAILED",
+      audience: null,
+      purpose: null,
+    })
     expect(page.pending).toBe(false)
   })
 
@@ -563,7 +746,11 @@ describe("setPasswordPage", () => {
       type: "CHECKED",
       result: answer,
     })
-    expect(answered.view).toEqual({ state: "VALID", audience: "STUDENT" })
+    expect(answered.view).toEqual({
+      state: "VALID",
+      audience: "STUDENT",
+      purpose: "RESET",
+    })
     expect(answered.pending).toBe(false)
   })
 
@@ -611,6 +798,36 @@ describe("setPasswordPage", () => {
     expect(limited.line).toBe("TOO_MANY")
 
     expect(setPasswordPage(limited, { type: "PRESSED" }).line).toBeNull()
+  })
+
+  // The whole wiring, end to end through the reducer: the check answers
+  // INVITE and the words over the form become the drawn invitation card.
+  it("opens the invitation card when the check says the link is one", () => {
+    const page = setPasswordPage(initialPage("tok"), {
+      type: "CHECKED",
+      result: { state: "VALID", audience: "STAFF", purpose: "INVITE" },
+    })
+
+    expect(page.view.state).toBe("VALID")
+    expect(
+      validCardCopy("staff", "University of Lagos", page.view.purpose)
+    ).toEqual({
+      title: INVITE_TITLE,
+      subLine: inviteSubLine("University of Lagos"),
+    })
+  })
+
+  // The same reducer with the same token and a reset answer paints what
+  // shipped, unchanged.
+  it("opens the reset card when the check says RESET", () => {
+    const page = setPasswordPage(initialPage("tok"), {
+      type: "CHECKED",
+      result: { state: "VALID", audience: "STAFF", purpose: "RESET" },
+    })
+
+    expect(
+      validCardCopy("staff", "University of Lagos", page.view.purpose).title
+    ).toBe(SET_PASSWORD_COPY.title)
   })
 
   it("takes the submit's outcome from afterSubmit", () => {

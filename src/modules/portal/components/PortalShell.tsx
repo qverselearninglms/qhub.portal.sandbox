@@ -11,6 +11,15 @@ import {
   type PortalRole,
   type PortalView,
 } from "@/modules/portal/types"
+import {
+  ROLE_SWITCH_TITLE,
+  roleSwitchLabel,
+} from "@/modules/portal/data/shells"
+import {
+  drawsHost,
+  drawsLettermark,
+  type TenantChrome,
+} from "@/lib/tenant/chrome"
 
 /**
  * The institution portal's frame, lifted from the bundle 25 canvas.
@@ -18,6 +27,10 @@ import {
  * One shell, two roles. The nav set, the role tag and the crumb all come from
  * the role rather than from a permission check inside each screen, so a
  * lecturer is never shown a door that then refuses them.
+ *
+ * An account that holds both roles gets the D14c pill beside the role tag and
+ * moves between the two on one login (IP39:202-203) — it is handed the
+ * switch, not a second sign-in.
  *
  * Rendered at 80%, like the console and the portal's own sign-in page. The
  * zoom sits on the root below, and anything here sized to the viewport divides
@@ -29,6 +42,7 @@ export function PortalShell({
   view,
   onNavigate,
   identity,
+  onSwitchRole,
   notices,
   badges,
   onSignOut,
@@ -38,12 +52,20 @@ export function PortalShell({
   view: PortalView
   onNavigate: (view: PortalView) => void
   identity: {
-    school: string
-    host: string
-    /** Two letters, as the canvas draws them — never a cropped photo. */
-    schoolInitials: string
+    /**
+     * The institution, from the tenant record — the same chrome the sign-in
+     * cards draw. The canvas's unilag strings are seed data (bundle 60 D12
+     * FALLBACK), so the name, the address and the lettermark are read, never
+     * written here. Null on a host that resolves to no school.
+     */
+    chrome: Pick<TenantChrome, "school" | "host" | "lettermark"> | null
     name: string
   }
+  /**
+   * The D14c switch. Passed only for an account that holds BOTH shells; with
+   * no second shell there is no pill (IP39:202).
+   */
+  onSwitchRole?: (() => void) | undefined
   notices: PortalNotice[]
   /** Per-nav counts. A key absent means no badge, not a zero. */
   badges: Partial<Record<PortalView, number>>
@@ -101,63 +123,108 @@ export function PortalShell({
           flexDirection: "column",
         }}
       >
+        {identity.chrome !== null && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 11,
+              padding: "6px 10px",
+            }}
+          >
+            {/* A name with no significant word has no initials, and an empty
+                tile is not drawn (bundle 62 ruling 7's rule, as the sign-in
+                cards apply it). */}
+            {drawsLettermark(identity.chrome) && (
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 11,
+                  // The accent square (bundle 62 ruling 7 strikes the navy
+                  // literal IP38:194 still draws), as LearnShell's.
+                  background: "var(--accent)",
+                  color: "#fff",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 14,
+                  fontWeight: 700,
+                  flex: "0 0 38px",
+                }}
+              >
+                {identity.chrome.lettermark}
+              </div>
+            )}
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {identity.chrome.school}
+              </div>
+              {/* The address links actually use (Q13); with no primary domain
+                  the line collapses rather than drawing empty (bundle 62
+                  ruling 6e). */}
+              {drawsHost(identity.chrome) && (
+                <div
+                  className="portal-mono"
+                  style={{ fontSize: 10.5, color: "var(--txt3)" }}
+                >
+                  {identity.chrome.host}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* IP39:200-204. The role tag, and beside it the D14c switch for an
+            account that holds both shells. */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 11,
-            padding: "6px 10px",
+            padding: "18px 14px 8px",
           }}
         >
           <div
             style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              // The accent square (bundle 62 ruling 7 strikes the navy
-              // literal IP38:194 still draws), as LearnShell's.
-              background: "var(--accent)",
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 14,
-              fontWeight: 700,
-              flex: "0 0 38px",
+              fontSize: 10.5,
+              letterSpacing: ".1em",
+              color: "var(--txt4)",
             }}
           >
-            {identity.schoolInitials}
+            {role === "admin" ? "INSTITUTION ADMIN" : "LECTURER"}
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div
+
+          {onSwitchRole !== undefined && (
+            <button
+              type="button"
+              onClick={onSwitchRole}
+              title={ROLE_SWITCH_TITLE}
               style={{
-                fontSize: 14.5,
+                marginLeft: "auto",
+                fontSize: 10,
                 fontWeight: 600,
+                letterSpacing: ".05em",
+                color: "var(--accent)",
+                background: "var(--accent-soft)",
+                border: "1px solid var(--accent-brd)",
+                borderRadius: 999,
+                padding: "3px 10px",
+                cursor: "pointer",
                 whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
+                fontFamily: "inherit",
               }}
             >
-              {identity.school}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 10.5, color: "var(--txt3)" }}
-            >
-              {identity.host}
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            fontSize: 10.5,
-            letterSpacing: ".1em",
-            color: "var(--txt4)",
-            padding: "18px 14px 8px",
-          }}
-        >
-          {role === "admin" ? "INSTITUTION ADMIN" : "LECTURER"}
+              {roleSwitchLabel(role)}
+            </button>
+          )}
         </div>
 
         <nav
@@ -326,7 +393,9 @@ export function PortalShell({
           }}
         >
           <div style={{ fontSize: 13, color: "var(--txt3)" }}>
-            {identity.school} · {here.label}
+            {identity.chrome === null
+              ? here.label
+              : `${identity.chrome.school} · ${here.label}`}
           </div>
 
           <div

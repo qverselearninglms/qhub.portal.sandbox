@@ -125,6 +125,23 @@ export type BackendStudentProfile = {
   homeStats: BackendStudentHomeStats
 }
 
+/**
+ * Which institution-portal shells the account holds, as GET /auth/me answers
+ * it (D14c). Left as the wire sends it — the portal narrows it itself, in
+ * modules/portal/data/shells, which is where the switch is drawn.
+ *
+ * `shells` puts the lecturer first when it is held, which is exactly
+ * portalRoleFor's tutor-wins answer, so this key says which shells exist and
+ * NOT where anybody lands on sign-in.
+ */
+export type BackendPortalShells = {
+  shells?: unknown
+  defaultShell?: unknown
+  dual?: unknown
+  lecturerId?: unknown
+  home?: unknown
+}
+
 export type NormalizedBackendAuthUser = {
   id: string
   email: string
@@ -294,19 +311,27 @@ const fetchMe = async (
 ): Promise<{
   permissions: string[]
   student: BackendStudentProfile | null
+  portal: BackendPortalShells | null
 }> => {
   try {
     const me = await apiClient.get<{
       permissions?: string[]
       student?: BackendStudentProfile | null
+      portal?: BackendPortalShells | null
     }>("/auth/me", {
       headers: { Authorization: `Bearer ${accessToken}` },
       ...(apiBaseUrl ? { baseURL: apiBaseUrl } : {}),
     })
 
-    return { permissions: me.permissions ?? [], student: me.student ?? null }
+    return {
+      permissions: me.permissions ?? [],
+      student: me.student ?? null,
+      // Null, not {}: "this lookup did not answer" and "this account holds
+      // one shell" have to stay different facts, and the switch is a door.
+      portal: me.portal ?? null,
+    }
   } catch {
-    return { permissions: [], student: null }
+    return { permissions: [], student: null, portal: null }
   }
 }
 
@@ -317,6 +342,7 @@ export const loginWithBackend = async (
     accessToken: string
     refreshToken: string
     student: BackendStudentProfile | null
+    portal: BackendPortalShells | null
   }
 > => {
   const response = await apiClient.post<BackendAuthResponse>(
@@ -336,7 +362,7 @@ export const loginWithBackend = async (
     throw new Error("Invalid authentication response from backend.")
   }
 
-  const { permissions, student } = await fetchMe(
+  const { permissions, student, portal } = await fetchMe(
     accessToken,
     payload.apiBaseUrl
   )
@@ -345,6 +371,7 @@ export const loginWithBackend = async (
     ...normalizedUser,
     permissions,
     student,
+    portal,
     accessToken,
     refreshToken,
   }
@@ -423,10 +450,18 @@ export type SetPasswordTokenState = "VALID" | "EXPIRED" | "USED" | "INVALID"
 /** Whose sign-in a set-password link leads back to; null when unknown. */
 export type SetPasswordAudience = "STAFF" | "STUDENT" | null
 
+/**
+ * Why the link exists. A reset the account holder asked for, an invitation an
+ * admin sent, or null when the endpoint could not say — the check answers for
+ * both token families off one page (bundle 58 Q5), and phase 4's API added
+ * "INVITE" to the two values it used to return.
+ */
+export type SetPasswordPurpose = "RESET" | "INVITE" | null
+
 export type SetPasswordCheck = {
   state: SetPasswordTokenState
   audience: SetPasswordAudience
-  purpose: "RESET" | null
+  purpose: SetPasswordPurpose
 }
 
 // Real API: POST /auth/set-password/check. Public. Always 200 with a state,

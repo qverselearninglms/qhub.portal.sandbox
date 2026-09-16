@@ -84,6 +84,18 @@ export interface Student {
 
 // ── Tutor ────────────────────────────────
 
+/**
+ * What `accountStatus` on a lecturer row says about the account behind it
+ * (LecturerResource::accountStatus).
+ *
+ * ACTIVE the moment a password is set, whatever the invitation says. EXPIRED
+ * is derived from `expires_at` at read time rather than persisted, so a
+ * lapsed invitation reads as lapsed without a sweeper having run. Null for a
+ * row with neither a password nor an invitation — a registry-created account
+ * that predates invitations.
+ */
+export type LecturerAccountStatus = "ACTIVE" | "INVITED" | "EXPIRED" | "REVOKED"
+
 export interface Tutor {
   id: number
   user_id: number
@@ -112,6 +124,8 @@ export interface Tutor {
     | "avatar"
     | "is_active"
   >
+  /** Null on a row the API cannot place — see LecturerAccountStatus. */
+  account_status: LecturerAccountStatus | null
 }
 
 // ── Staff ───────────────────────────────────

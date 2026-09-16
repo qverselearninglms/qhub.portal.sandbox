@@ -4,14 +4,14 @@ import "@/modules/portal/components/portal-tokens.css"
 
 import { useState, type CSSProperties } from "react"
 
+import type { SetPasswordPurpose } from "@/lib/auth/backendAuth"
 import { RECOVERY_LINES, type RecoveryLine } from "@/lib/auth/recovery"
 import {
   badCopy,
   CHECK_FAILED_COPY,
   SET_PASSWORD_COPY as COPY,
   setButtonLabel,
-  staffSubLine,
-  studentSubLine,
+  validCardCopy,
   validateNewPassword,
   type SetPasswordView,
 } from "@/lib/auth/setPassword"
@@ -36,6 +36,11 @@ import {
  * pending the button reads "Setting…" and is disabled (6b). A check that could
  * not be made shows the can't-check line and Retry in the bad-state layout
  * (6a), which has no title.
+ *
+ * The words over the form come from the purpose (validCardCopy): the staff
+ * card greets an invitation with IP39:116-117's own title and sub-line. Only
+ * those two lines move — the labels, the placeholder, the button, the success
+ * line and the footer are one drawing for both purposes.
  */
 
 const PAINT = {
@@ -79,6 +84,7 @@ const PAINT = {
 export function SetPasswordCard({
   audience,
   state,
+  purpose,
   institution,
   chrome,
   line,
@@ -91,6 +97,11 @@ export function SetPasswordCard({
 }: {
   audience: "staff" | "student"
   state: Exclude<SetPasswordView["state"], "CHECKING">
+  /**
+   * Why the link exists, from the check. It picks the words over the form —
+   * the invitation card (IP39:116-117) or the reset one — and nothing else.
+   */
+  purpose: SetPasswordPurpose
   /** The tenant's name, in both sub-lines (bundle 62 rulings 1 and 2). */
   institution: string
   /** The staff card's identity block; null draws none. */
@@ -155,6 +166,7 @@ export function SetPasswordCard({
     state === "VALID" || state === "CHECK_FAILED"
       ? null
       : badCopy(state, audience)
+  const valid = validCardCopy(audience, institution, purpose)
   // The student expired card (SA38:125-129) draws no footer; every other state
   // keeps it (IP38:139, SA38:147).
   const footer = bad?.layout !== "STUDENT_EXPIRED"
@@ -272,12 +284,8 @@ export function SetPasswordCard({
             </>
           ) : bad === null ? (
             <>
-              <div style={TITLE}>{COPY.title}</div>
-              <div style={{ ...sub, lineHeight: 1.5 }}>
-                {audience === "staff"
-                  ? staffSubLine(institution)
-                  : studentSubLine(institution)}
-              </div>
+              <div style={TITLE}>{valid.title}</div>
+              <div style={{ ...sub, lineHeight: 1.5 }}>{valid.subLine}</div>
 
               <div style={{ ...label, marginBottom: 6 }}>{COPY.newLabel}</div>
               <input

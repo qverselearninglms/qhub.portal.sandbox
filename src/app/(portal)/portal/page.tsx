@@ -31,7 +31,14 @@ import {
 } from "@/modules/portal/data/gradebook"
 import { toMediaItem } from "@/modules/portal/data/media"
 import { toTicket } from "@/modules/portal/data/tickets"
-import { toStaffRow } from "@/modules/portal/data/lecturers"
+import {
+  mergeStaffRows,
+  replaceRow,
+  revokedNotice,
+  rowResendNotice,
+  toStaffRow,
+  type StaffRow,
+} from "@/modules/portal/data/lecturers"
 import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
 import {
@@ -60,7 +67,11 @@ import {
 } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
-import { usersQueryOptions } from "@/services/usersApi"
+import {
+  usersKeys,
+  usersMutationOptions,
+  usersQueryOptions,
+} from "@/services/usersApi"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import { Grading } from "@/modules/portal/components/Grading"
@@ -113,7 +124,6 @@ import {
   LESSONS,
   LEVELS,
   TICKETS,
-  type Lecturer,
   type MediaItem,
   type BuilderQuestion,
   type Lesson,
@@ -123,6 +133,15 @@ import {
   type PortalRole,
   type PortalView,
 } from "@/modules/portal/types"
+import {
+  NO_SHELLS,
+  otherShell,
+  roleSwitchNotice,
+  shellHome,
+  signInLanding,
+  toPortalShells,
+  type PortalShells,
+} from "@/modules/portal/data/shells"
 import { loginWithBackend, storeAuthTokens } from "@/lib/auth/backendAuth"
 import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
 
@@ -171,6 +190,12 @@ export default function PortalPage() {
   // never from the address typed at sign-in.
   const [role, setRole] = useState<PortalRole | null>(null)
   const [me, setMe] = useState("")
+  /**
+   * Which shells this session holds (D14c), from /auth/me's own answer rather
+   * than from a second reading of the role list here. Only a dual-role account
+   * gets the switch pill.
+   */
+  const [shells, setShells] = useState<PortalShells>(NO_SHELLS)
   // Signed out, which card is up — sign-in or forgot-password — and what each
   // opens with.
   const [cards, cardsDispatch] = useReducer(signedOutCards, SIGNED_OUT)
@@ -205,7 +230,7 @@ export default function PortalPage() {
   const [inviting, setInviting] = useState(false)
   // Lecturers invited in this session sit above the seeded staff, as the
   // canvas concatenates lcMade ahead of its seed.
-  const [invited, setInvited] = useState<Lecturer[]>([])
+  const [invited, setInvited] = useState<StaffRow[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploaded, setUploaded] = useState<MediaItem[]>([])
   const [raising, setRaising] = useState(false)
@@ -224,6 +249,11 @@ export default function PortalPage() {
 
   const admin = role === "admin"
 
+  // Declared here rather than beside its first mutation: three separate
+  // blocks below invalidate through it, and the earliest of them is the
+  // lecturer rows'.
+  const qc = useQueryClient()
+
   // The roll is real. It stays enabled only while a session exists, so the
   // sign-in screen never fires a request nobody is authorised to make.
   const studentsQuery = useQuery({
@@ -238,6 +268,58 @@ export default function PortalPage() {
     enabled: role !== null && admin,
   })
   const staff = (tutorsQuery.data?.data ?? []).map(toStaffRow)
+
+  // The row whose invitation call is out. One at a time is enough: the
+  // controls it disables are that row's, and nothing stops a second row being
+  // acted on while the first is in flight — which is why this is an id and
+  // not a boolean.
+  const [busyRow, setBusyRow] = useState<number | null>(null)
+
+  /**
+   * What every one of the three row controls does when the API answers.
+   *
+   * The returned lecturer replaces the row in place — the session list holds
+   * rows that are not in the server list yet, and the server list holds the
+   * rest — and the list is refetched so the two can never drift. The bell line
+   * is the drawn one for whichever control was pressed, or none when the API
+   * said the email did not go (rowResendNotice).
+   */
+  const rowAnswered = (updated: StaffRow, text: string | null) => {
+    setInvited((v) => replaceRow(v, updated))
+    if (text !== null) setBell((n) => [{ text, when: "Just now" }, ...n])
+    void qc.invalidateQueries({ queryKey: usersKeys.tutors.all })
+    setBusyRow(null)
+  }
+
+  /**
+   * A refused invitation call.
+   *
+   * Nothing is drawn for a failure here (bundle 60 REVOKED rules "toast-free
+   * inline states, drawn with the rows"; IP39 draws only the successes), so
+   * nothing is said. What IS done is refetch: the common refusal is 409
+   * INVITATION_NOT_PENDING, which means the row on screen is stale — the
+   * person set their password while the list sat open — and redrawing it from
+   * the API replaces a control that cannot work with the state that is true.
+   */
+  const rowRefused = () => {
+    void qc.invalidateQueries({ queryKey: usersKeys.tutors.all })
+    setBusyRow(null)
+  }
+
+  // Resend (IP39:621) and "Invite again" (IP39:626) are the SAME endpoint —
+  // a fresh seven-day invitation, the previous link dead. The API says so
+  // itself (InvitationService::resend: "Also what the REVOKED row's 'Invite
+  // again' calls"), and a revoked row cannot go through the invite endpoint,
+  // which needs the whole form the modal collects. Only the bell line differs.
+  const resendRow = useMutation({
+    ...usersMutationOptions.resendLecturerInvitation(),
+    onError: rowRefused,
+  })
+
+  const revokeRow = useMutation({
+    ...usersMutationOptions.revokeLecturerInvitation(),
+    onError: rowRefused,
+  })
 
   const coursesQuery = useQuery({
     ...courseManagementQueryOptions.courses.list(),
@@ -373,7 +455,6 @@ export default function PortalPage() {
   // Staff-only on the backend, where a student is refused: grades.read is
   // granted to the student role as well, so the permission alone would let
   // one student read the whole roster.
-  const qc = useQueryClient()
   const [gradeTerm, setGradeTerm] = useState<number | undefined>(undefined)
   const [gradeCourse, setGradeCourse] = useState("All")
   const [gradeSearch, setGradeSearch] = useState("")
@@ -828,10 +909,17 @@ export default function PortalPage() {
             // Nulls dropped rather than stringified: a role that could not be
             // established must be absent from the list, not the string "NULL"
             // in it. This gate stays ABOVE storeAuthTokens below.
-            const portalRole = portalRoleFor(
-              [user.role, ...user.roles].filter((r) => r !== null)
+            // portalRoleFor stays the access gate and names a single-shell
+            // account's shell. A dual-role account opens the ADMIN shell
+            // (D14 (c), README39:883-887) — see signInLanding.
+            const shellsHeld = toPortalShells(user.portal)
+            const landing = signInLanding(
+              shellsHeld,
+              portalRoleFor(
+                [user.role, ...user.roles].filter((r) => r !== null)
+              )
             )
-            if (portalRole === null) {
+            if (landing === null) {
               // Authenticating is not the same as belonging here; a student
               // with valid credentials still has no portal.
               return "This account does not have portal access. Students use the student app."
@@ -846,7 +934,11 @@ export default function PortalPage() {
             })
 
             setMe(user.name.trim() !== "" ? user.name : email)
-            setRole(portalRole)
+            // Before the role, so the pill and the shell it belongs to paint
+            // in the same commit.
+            setShells(shellsHeld)
+            setView(landing.view)
+            setRole(landing.role)
             return null
           } catch (e) {
             // Deliberately the same message for a wrong password and an
@@ -866,11 +958,26 @@ export default function PortalPage() {
       view={view}
       onNavigate={setView}
       identity={{
-        school: "University of Lagos",
-        host: "unilag.qhub.io",
-        schoolInitials: "UL",
+        // The institution's own record, the same chrome the sign-in cards
+        // draw. The canvas's unilag name, host and "UL" are seed data.
+        chrome,
         name: me !== "" ? me : admin ? "R. Osei" : "Dr. F. Adeyemi",
       }}
+      onSwitchRole={
+        shells.dual
+          ? () => {
+              const next = otherShell(role)
+              // The ruling's home, not the canvas's "overview" in both
+              // directions: the lecturer shell opens on My courses.
+              setView(shellHome(shells, next))
+              setBell((n) => [
+                { text: roleSwitchNotice(role), when: "Just now" },
+                ...n,
+              ])
+              setRole(next)
+            }
+          : undefined
+      }
       notices={bell}
       badges={{
         // Same list the Support surface and the session panel count — the
@@ -887,6 +994,7 @@ export default function PortalPage() {
       onSignOut={() => {
         setRole(null)
         setMe("")
+        setShells(NO_SHELLS)
         setView("overview")
         // Lands on an empty sign-in card, as /learn does: not the address
         // typed before a forgot trip.
@@ -914,7 +1022,7 @@ export default function PortalPage() {
                     // Bundle 34: the lecturer row count. The canvas drew this
                     // count × 569, which it names as a demo device.
                     value: figures.teachingStaff.toLocaleString(),
-                    delta: [...invited, ...staff].some(
+                    delta: mergeStaffRows(invited, staff).some(
                       (l) => l.status === "INVITED"
                     )
                       ? "invites pending"
@@ -1567,9 +1675,48 @@ export default function PortalPage() {
 
       {view === "lect" && admin && (
         <TeachingStaff
-          lecturers={[...invited, ...staff]}
+          lecturers={mergeStaffRows(invited, staff)}
           loading={tutorsQuery.isPending}
+          busyId={busyRow}
           onInvite={() => setInviting(true)}
+          onResend={(row) => {
+            setBusyRow(row.id)
+            resendRow.mutate(row.id, {
+              onSuccess: (res) =>
+                rowAnswered(
+                  toStaffRow(res.data),
+                  rowResendNotice(
+                    "resend",
+                    res.data.user.email,
+                    res.invitationSent
+                  )
+                ),
+            })
+          }}
+          onRevoke={(row) => {
+            setBusyRow(row.id)
+            revokeRow.mutate(row.id, {
+              onSuccess: (res) =>
+                rowAnswered(
+                  toStaffRow(res.data),
+                  revokedNotice(res.data.user.email)
+                ),
+            })
+          }}
+          onInviteAgain={(row) => {
+            setBusyRow(row.id)
+            resendRow.mutate(row.id, {
+              onSuccess: (res) =>
+                rowAnswered(
+                  toStaffRow(res.data),
+                  rowResendNotice(
+                    "reinvite",
+                    res.data.user.email,
+                    res.invitationSent
+                  )
+                ),
+            })
+          }}
         />
       )}
 
@@ -1579,7 +1726,13 @@ export default function PortalPage() {
           onInvited={(lecturer, text) => {
             setInvited((v) => [lecturer, ...v])
             setBell((n) => [{ text, when: "Just now" }, ...n])
+            // The invited row is a real row: refetch so the list draws the
+            // API's copy of it (mergeStaffRows keeps it drawn once).
+            void qc.invalidateQueries({ queryKey: usersKeys.tutors.all })
           }}
+          onNotice={(text) =>
+            setBell((n) => [{ text, when: "Just now" }, ...n])
+          }
         />
       )}
     </PortalShell>

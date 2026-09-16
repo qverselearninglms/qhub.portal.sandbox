@@ -20,6 +20,24 @@ export const SIGN_IN_INACTIVE =
   "This account has been deactivated. If that's unexpected, contact your institution admin."
 
 /**
+ * An invited account that has not set a password yet, extracted from IP39:2226
+ * by script — the sentence the canvas's lgDemoNotSetup chip pushes into lgErr
+ * (IP39:81-82), which is the slot every other refusal on this card uses.
+ */
+export const SIGN_IN_NOT_SET_UP =
+  "This account hasn't been set up yet — set your password using the link in your invitation. Nothing is wrong with the password you typed."
+
+/**
+ * An invitation past its seven days, extracted from IP39:2227 by script
+ * (lgDemoExpired → the same lgErr slot). A REVOKED invitation answers this
+ * same code and therefore this same line, by bundle 60's REVOKED ruling: the
+ * person is told to ask for a new invitation, not that an administrator took
+ * theirs away.
+ */
+export const SIGN_IN_INVITATION_EXPIRED =
+  "Your invitation has expired — ask your admin to resend it. Invitations work for 7 days."
+
+/**
  * The throttled sign-in (bundle 62 ruling 9): the recovery cards' too-many
  * line, the same sentence (README38:1346-1347 = IP38:175).
  */
@@ -34,10 +52,26 @@ export const SIGN_IN_TOO_MANY = RECOVERY_LINES.TOO_MANY
  * password is right, so naming it discloses nothing the password did not
  * already prove. Everything else — wrong password, unknown address, no
  * response — stays generic.
+ *
+ * The two invitation refusals (bundle 58 Q8) are named rather than generic,
+ * and the API answers them for ANY password: somebody who has been invited
+ * and has not set a password has none to type, so the generic mismatch line
+ * would tell them to check a password that does not exist. Q8 accepts the
+ * existence disclosure that follows, deliberately and only on a school's own
+ * host. The API narrows it to a null password hash WITH an invitation row, so
+ * an account that never had an invitation keeps the generic 401.
+ *
+ * Mapped by CODE. The API sends the same sentence on the wire, but this card
+ * shows its own copy of it, lifted from the canvas — the wire message is
+ * never rendered.
  */
 export function portalSignInRefusal(error: unknown): string {
   if (isLoginThrottled(error)) return SIGN_IN_TOO_MANY
-  if (errorCode(error) === "ACCOUNT_INACTIVE") return SIGN_IN_INACTIVE
+
+  const code = errorCode(error)
+  if (code === "ACCOUNT_NOT_SET_UP") return SIGN_IN_NOT_SET_UP
+  if (code === "INVITATION_EXPIRED") return SIGN_IN_INVITATION_EXPIRED
+  if (code === "ACCOUNT_INACTIVE") return SIGN_IN_INACTIVE
   if (errorStatus(error) === 404) return SCHOOL_NOT_FOUND
 
   return SIGN_IN_MISMATCH

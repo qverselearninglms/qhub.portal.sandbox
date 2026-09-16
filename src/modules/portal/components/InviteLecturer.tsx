@@ -1,153 +1,182 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
 
+import type { ApiClientError } from "@/lib/clients/apiClient"
+import { useTenant } from "@/lib/tenant/tenant-context"
 import { Modal } from "@/modules/portal/components/Modal"
-import type { Lecturer } from "@/modules/portal/seed"
+import {
+  CANCEL,
+  CLOSE,
+  DEPARTMENT_LABEL,
+  DEPARTMENT_SEARCH_PLACEHOLDER,
+  DESIGNATION_LABEL,
+  DESIGNATION_PLACEHOLDER,
+  DONE,
+  DONE_TITLE,
+  departmentPicker,
+  doneBody,
+  emailPlaceholder,
+  EMPTY_INVITE_FORM,
+  FULL_NAME_LABEL,
+  FULL_NAME_PLACEHOLDER,
+  INVITE_MAX_LENGTH,
+  INVITE_SUBTITLE,
+  INVITE_TITLE,
+  inviteNotice,
+  invitePayload,
+  inviteReady,
+  inviteRefusals,
+  MAIL_FAILED_TITLE,
+  mailFailedBody,
+  offDomainWhileTyping,
+  RESEND_NOW,
+  resendNowOutcome,
+  SEND_INVITATION,
+  STAFF_NUMBER_LABEL,
+  STAFF_NUMBER_PLACEHOLDER,
+  workEmailLabel,
+  workEmailNote,
+  type InviteForm,
+  type InviteRefusals,
+} from "@/modules/portal/data/inviteLecturer"
+import { toStaffRow, type StaffRow } from "@/modules/portal/data/lecturers"
+import { courseStructureQueryOptions } from "@/services/courseStructureApi"
+import { usersMutationOptions } from "@/services/usersApi"
 
 /**
- * Inviting a lecturer, lifted from the bundle 25 canvas.
+ * Inviting a lecturer, lifted from IP39:1420-1483 (bundle 61 tranche 1, Q10).
  *
  * Two rules are stated rather than enforced silently. The admin never sees or
  * sends a password — the invitee sets their own from the link — and the work
- * email must be on the institution's domain, checked as it is typed rather
- * than on submit, because being told at the end which field was wrong is the
- * slower way to find out.
+ * email must be on the institution's own domain rule, checked as it is typed
+ * rather than on submit, because being told at the end which field was wrong
+ * is the slower way to find out.
+ *
+ * The rule is the tenant's (D12), never a hard-coded school: the canvas's
+ * unilag strings are seed data, and with no rule set the modal says so and the
+ * API accepts any address.
+ *
+ * NOTHING HERE IS A CLAIM THE API HAS NOT MADE. This modal used to invent its
+ * own "Invitation sent" out of local state and never called the backend at
+ * all; the done card now draws what POST /users/lecturers/invitations actually
+ * answered, including the drawn variant for an account that exists while its
+ * invitation email did not go out.
  */
-
-const DEPARTMENTS = [
-  "Computer Science",
-  "Medicine & Surgery",
-  "Law",
-  "Electrical Engineering",
-  "Accounting",
-  "Economics",
-]
-
-const DOMAIN = "unilag.edu.ng"
 
 export function InviteLecturer({
   onClose,
   onInvited,
+  onNotice,
 }: {
   onClose: () => void
-  onInvited: (lecturer: Lecturer, notice: string) => void
+  onInvited: (lecturer: StaffRow, notice: string) => void
+  /**
+   * A further bell line after the row already exists — a "Resend now" the API
+   * says went out. Never called for one that did not.
+   */
+  onNotice?: (notice: string) => void
 }) {
-  const [phase, setPhase] = useState<"form" | "done">("form")
-  const [name, setName] = useState("")
-  const [email, setEmail] = useState("")
-  const [dept, setDept] = useState<string | null>(null)
+  const domain = useTenant()?.staffEmailDomain ?? null
 
-  const domain = email.includes("@") ? email.split("@")[1] : undefined
-  // Only complain once there is a domain to complain about — flagging
-  // "a.bello@" as wrong while somebody is still typing it is noise.
-  const domainWrong =
-    domain !== undefined && domain !== "" && !email.endsWith(`@${DOMAIN}`)
+  const [form, setForm] = useState<InviteForm>(EMPTY_INVITE_FORM)
+  const [deptQuery, setDeptQuery] = useState("")
+  const [refusals, setRefusals] = useState<InviteRefusals>({
+    staffNumber: null,
+    email: null,
+  })
+  const [done, setDone] = useState<{
+    email: string
+    invitationSent: boolean
+    lecturerId: number
+  } | null>(null)
 
-  const ready =
-    name.trim() !== "" && email.endsWith(`@${DOMAIN}`) && dept !== null
+  const departmentsQuery = useQuery(
+    courseStructureQueryOptions.departments.list()
+  )
+
+  // The real department list, never programme names (bundle 59 tranche 1).
+  const departments = useMemo(
+    () =>
+      (departmentsQuery.data?.data ?? []).map((d) => ({
+        id: d.id,
+        name: d.name,
+      })),
+    [departmentsQuery.data]
+  )
+
+  const picker = departmentPicker(departments, deptQuery)
+
+  const invite = useMutation({
+    ...usersMutationOptions.inviteLecturer(),
+    onSuccess: (res) => {
+      const row = toStaffRow(res.data)
+      setDone({
+        email: res.data.user.email,
+        invitationSent: res.invitationSent,
+        lecturerId: res.data.id,
+      })
+      onInvited(row, inviteNotice(res.data.user.email, res.invitationSent))
+    },
+    onError: (error: ApiClientError) => setRefusals(inviteRefusals(error)),
+  })
+
+  // "Resend now" stays on the modal, as the canvas does (IP39:2940-2941): a
+  // resend that went brings up the drawn done card, and one the API says did
+  // not go leaves the mail-failed card where it is, with no bell line.
+  const resend = useMutation({
+    ...usersMutationOptions.resendLecturerInvitation(),
+    onSuccess: (res) => {
+      const outcome = resendNowOutcome(res.data.user.email, res.invitationSent)
+      setDone((d) =>
+        d === null
+          ? d
+          : {
+              ...d,
+              email: res.data.user.email,
+              invitationSent: outcome.invitationSent,
+            }
+      )
+      if (outcome.notice !== null) onNotice?.(outcome.notice)
+    },
+  })
+
+  // A field the API refused is no longer refused once it is being changed.
+  const edit = (patch: Partial<InviteForm>) => {
+    setForm((f) => ({ ...f, ...patch }))
+    setRefusals({ staffNumber: null, email: null })
+  }
+
+  const ready = inviteReady(form, domain) && !invite.isPending
+
+  const emailRefusal =
+    refusals.email ?? offDomainWhileTyping(form.email, domain)
+  const note = workEmailNote(domain)
 
   const send = () => {
     if (!ready) return
-
-    setPhase("done")
-    onInvited(
-      {
-        name: name.trim(),
-        email: email.trim(),
-        dept: dept!,
-        codes: [],
-        students: 0,
-        status: "INVITED",
-        last: "—",
-      },
-      `Invitation sent to ${email.trim()} — expires in 7 days`
-    )
+    invite.mutate(invitePayload(form))
   }
 
-  return (
-    <Modal onClose={onClose} width={480} label="Invite a lecturer">
-      {phase === "form" ? (
-        <>
-          <div style={{ fontSize: 17, fontWeight: 600 }}>Invite a lecturer</div>
+  if (done !== null && !done.invitationSent) {
+    return (
+      <Modal onClose={onClose} width={480} label={MAIL_FAILED_TITLE}>
+        <div style={{ padding: "6px 2px" }}>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>
+            {MAIL_FAILED_TITLE}
+          </div>
           <div
             style={{
               fontSize: 12.5,
               color: "var(--txt3)",
-              margin: "4px 0 18px",
+              margin: "8px 0 0",
+              lineHeight: 1.6,
             }}
           >
-            They set their own password from the invitation link — you never see
-            or send one.
+            {mailFailedBody(done.email)}
           </div>
-
-          <Label>Full name</Label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Dr. Amina Bello"
-            style={{ ...FIELD, marginBottom: 12 }}
-          />
-
-          <Label>Work email — must be on {DOMAIN}</Label>
-          <input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={`a.bello@${DOMAIN}`}
-            className="portal-mono"
-            style={{ ...FIELD, fontSize: 12.5, marginBottom: 4 }}
-          />
-          {domainWrong && (
-            <div
-              style={{
-                fontSize: 11.5,
-                color: "var(--neg)",
-                marginBottom: 8,
-              }}
-            >
-              That address is not on {DOMAIN} — personal addresses cannot hold a
-              staff account.
-            </div>
-          )}
-
-          <Label style={{ margin: "10px 0 6px" }}>Department</Label>
-          <div
-            style={{
-              display: "flex",
-              gap: 6,
-              flexWrap: "wrap",
-              marginBottom: 16,
-            }}
-          >
-            {DEPARTMENTS.map((d) => {
-              const on = dept === d
-
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDept(d)}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 500,
-                    padding: "7px 12px",
-                    borderRadius: 9,
-                    cursor: "pointer",
-                    color: on ? "var(--accent)" : "var(--txt2)",
-                    background: on ? "var(--accent-soft)" : "transparent",
-                    border: `1px solid ${
-                      on ? "var(--accent-brd)" : "var(--line-strong)"
-                    }`,
-                    fontFamily: "inherit",
-                  }}
-                >
-                  {d}
-                </button>
-              )
-            })}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
             <button
               type="button"
               onClick={onClose}
@@ -161,30 +190,41 @@ export function InviteLecturer({
                 fontFamily: "inherit",
               }}
             >
-              Cancel
+              {CLOSE}
             </button>
+            {/*
+              IP39:1469 draws no in-flight state, so none is invented: the
+              button is disabled while the request is out and otherwise looks
+              exactly as drawn (design gap).
+            */}
             <button
               type="button"
-              disabled={!ready}
-              onClick={send}
+              disabled={resend.isPending}
+              onClick={() => resend.mutate(done.lecturerId)}
               style={{
                 marginLeft: "auto",
-                background: ready ? "var(--accent)" : "var(--line-strong)",
-                color: ready ? "#fff" : "var(--txt4)",
+                background: "var(--accent)",
+                color: "#fff",
                 fontSize: 13,
                 fontWeight: 500,
-                padding: "11px 20px",
+                padding: "10px 18px",
                 borderRadius: 11,
-                cursor: ready ? "pointer" : "default",
+                cursor: "pointer",
                 border: "none",
                 fontFamily: "inherit",
               }}
             >
-              Send invitation
+              {RESEND_NOW}
             </button>
           </div>
-        </>
-      ) : (
+        </div>
+      </Modal>
+    )
+  }
+
+  if (done !== null) {
+    return (
+      <Modal onClose={onClose} width={480} label={DONE_TITLE}>
         <div style={{ textAlign: "center", padding: "14px 8px 8px" }}>
           <div
             style={{
@@ -211,7 +251,7 @@ export function InviteLecturer({
               <path d="M4 12.5l5 5L20 7" />
             </svg>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 600 }}>Invitation sent</div>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>{DONE_TITLE}</div>
           {/* What INVITED means and how long it lasts, said once, here. */}
           <div
             style={{
@@ -222,8 +262,7 @@ export function InviteLecturer({
               lineHeight: 1.55,
             }}
           >
-            Sent to {email}. They appear as INVITED until they set a password;
-            the invitation expires in 7 days.
+            {doneBody(done.email)}
           </div>
           <button
             type="button"
@@ -241,10 +280,174 @@ export function InviteLecturer({
               fontFamily: "inherit",
             }}
           >
-            Done
+            {DONE}
           </button>
         </div>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal onClose={onClose} width={480} label={INVITE_TITLE}>
+      <div style={{ fontSize: 17, fontWeight: 600 }}>{INVITE_TITLE}</div>
+      <div
+        style={{ fontSize: 12.5, color: "var(--txt3)", margin: "4px 0 18px" }}
+      >
+        {INVITE_SUBTITLE}
+      </div>
+
+      <Label>{FULL_NAME_LABEL}</Label>
+      <input
+        value={form.fullName}
+        onChange={(e) => edit({ fullName: e.target.value })}
+        placeholder={FULL_NAME_PLACEHOLDER}
+        maxLength={INVITE_MAX_LENGTH.fullName}
+        style={{ ...FIELD, marginBottom: 12 }}
+      />
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div>
+          <Label>{STAFF_NUMBER_LABEL}</Label>
+          <input
+            value={form.staffNumber}
+            onChange={(e) => edit({ staffNumber: e.target.value })}
+            placeholder={STAFF_NUMBER_PLACEHOLDER}
+            maxLength={INVITE_MAX_LENGTH.staffNumber}
+            className="portal-mono"
+            style={{
+              ...FIELD,
+              padding: "11px 13px",
+              fontSize: 12,
+              marginBottom: 14,
+            }}
+          />
+        </div>
+        <div>
+          <Label>{DESIGNATION_LABEL}</Label>
+          <input
+            value={form.designation}
+            onChange={(e) => edit({ designation: e.target.value })}
+            placeholder={DESIGNATION_PLACEHOLDER}
+            maxLength={INVITE_MAX_LENGTH.designation}
+            style={{ ...FIELD, padding: "11px 13px", marginBottom: 14 }}
+          />
+        </div>
+      </div>
+      {refusals.staffNumber !== null && (
+        <div
+          style={{ fontSize: 12, color: "var(--neg)", margin: "-8px 0 10px" }}
+        >
+          {refusals.staffNumber}
+        </div>
       )}
+
+      <Label>{workEmailLabel(domain)}</Label>
+      {/*
+        Bundle 60 D12 FALLBACK: with no domain rule set, the modal says so
+        rather than naming a school it has no setting for. Drawn in the label's
+        own slot — the canvas has no node for this sentence (design gap).
+      */}
+      {note !== null && <Label>{note}</Label>}
+      <input
+        value={form.email}
+        onChange={(e) => edit({ email: e.target.value })}
+        placeholder={emailPlaceholder(domain)}
+        maxLength={INVITE_MAX_LENGTH.email}
+        className="portal-mono"
+        style={{ ...FIELD, fontSize: 12.5, marginBottom: 4 }}
+      />
+      {emailRefusal !== null && (
+        <div style={{ fontSize: 11.5, color: "var(--neg)", marginBottom: 8 }}>
+          {emailRefusal}
+        </div>
+      )}
+
+      <Label style={{ margin: "10px 0 6px" }}>{DEPARTMENT_LABEL}</Label>
+      {picker.searchable && (
+        <input
+          value={deptQuery}
+          onChange={(e) => setDeptQuery(e.target.value)}
+          placeholder={DEPARTMENT_SEARCH_PLACEHOLDER}
+          style={{
+            ...FIELD,
+            padding: "9px 13px",
+            fontSize: 12.5,
+            marginBottom: 8,
+          }}
+        />
+      )}
+      <div
+        style={{
+          display: "flex",
+          gap: 6,
+          flexWrap: "wrap",
+          marginBottom: 16,
+        }}
+      >
+        {picker.shown.map((d) => {
+          const on = form.departmentId === d.id
+
+          return (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => edit({ departmentId: d.id })}
+              style={{
+                fontSize: 12,
+                fontWeight: 500,
+                padding: "7px 12px",
+                borderRadius: 9,
+                cursor: "pointer",
+                color: on ? "var(--accent)" : "var(--txt2)",
+                background: on ? "var(--accent-soft)" : "transparent",
+                border: `1px solid ${
+                  on ? "var(--accent-brd)" : "var(--line-strong)"
+                }`,
+                fontFamily: "inherit",
+              }}
+            >
+              {d.name}
+            </button>
+          )
+        })}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            fontSize: 13,
+            color: "var(--txt2)",
+            padding: "10px 6px",
+            cursor: "pointer",
+            border: "none",
+            background: "transparent",
+            fontFamily: "inherit",
+          }}
+        >
+          {CANCEL}
+        </button>
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={send}
+          style={{
+            marginLeft: "auto",
+            background: ready ? "var(--accent)" : "var(--line-strong)",
+            color: ready ? "#fff" : "var(--txt4)",
+            fontSize: 13,
+            fontWeight: 500,
+            padding: "11px 20px",
+            borderRadius: 11,
+            cursor: ready ? "pointer" : "default",
+            border: "none",
+            fontFamily: "inherit",
+          }}
+        >
+          {SEND_INVITATION}
+        </button>
+      </div>
     </Modal>
   )
 }

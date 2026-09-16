@@ -1,3 +1,5 @@
+import type { LecturerAccountStatus } from "@/types/users"
+
 /**
  * The canvas's seed data, ported exactly.
  *
@@ -49,7 +51,10 @@ export type Lecturer = {
   dept: string
   codes: string[]
   students: number
-  status: "ACTIVE" | "INVITED"
+  // The four names the API's `accountStatus` sends and the canvas's row model
+  // switches on (IP39:2925-2927). It used to hold two, which is why an
+  // expired or revoked invitation had nowhere to render.
+  status: LecturerAccountStatus
   last: string
 }
 

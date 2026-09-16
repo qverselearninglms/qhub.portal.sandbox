@@ -71,6 +71,19 @@ export const STUDENT_SIGN_IN_TOO_MANY = RECOVERY_LINES.TOO_MANY
  * account only after the password is right, so naming it discloses nothing
  * the password did not already prove. Everything else — wrong password,
  * unknown matric number, no response — stays generic.
+ *
+ * ACCOUNT_NOT_SET_UP and INVITATION_EXPIRED are deliberately NOT named here,
+ * unlike on the portal card. /auth/login is one endpoint for both cards, so
+ * the codes can physically arrive; nothing invitable reaches a student today
+ * (an invitation is issued for a lecturer, and the sign-in refusal needs an
+ * invitation row), and the Student App canvas draws neither sentence — SA39
+ * contains no invitation copy at all, while it does draw the student's own
+ * wording for every refusal it means this card to show (the deactivated line
+ * at SA38:1474 says "Your registry can restore it", not the portal's
+ * sentence). The two drawn sentences are staff-shaped — "the link in your
+ * invitation", "ask your admin to resend it" — so showing them here would be
+ * shipping portal copy on the student card, and writing student copy for them
+ * would be inventing it. They stay generic until the canvas draws them.
  */
 export function studentSignInRefusal(error: unknown): string {
   if (isLoginThrottled(error)) return STUDENT_SIGN_IN_TOO_MANY
