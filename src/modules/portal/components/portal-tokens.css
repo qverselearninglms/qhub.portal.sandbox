@@ -202,6 +202,17 @@
   stroke: var(--accent);
 }
 
+/*
+ * Keyboard focus on a portal control that is a real button (bundle 65 ruling
+ * 8; IP42:89's style-focus, extracted by script). :focus-visible, as the
+ * product's own buttons use (components/ui/button.tsx), so a mouse press does
+ * not ring it. A class rule because an inline style cannot reach :focus-visible.
+ */
+.qhub-portal .portal-focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The sign-in's password step slides in rather than appearing, so the card
    reads as one form growing rather than two forms swapping. */
 @keyframes ipReveal {

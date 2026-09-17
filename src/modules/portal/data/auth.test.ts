@@ -11,19 +11,22 @@ vi.mock("@/lib/clients/apiClient", () => ({
 }))
 
 import { requestInvitationRenewal } from "@/lib/auth/backendAuth"
-import { FORGOT_CARD_OPEN, RECOVERY_LINES } from "@/lib/auth/recovery"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import { SCHOOL_NOT_FOUND, staffEmailPlaceholder } from "@/lib/tenant/chrome"
 import {
+  ASK_SENT,
   askForFreshInvitation,
   FORGOT_INVALID_EMAIL,
-  forgotCardOpening,
+  forgotCardFace,
   FRESH_INVITATION,
+  freshInvitationLabel,
   looksLikeEmail,
   NO_REFUSAL,
   plainRefusal,
   portalSignInOutcome,
   portalSignInRefusal,
   renewalRefusal,
+  renewalSlot,
   renewalStillApplies,
   type SignInRefusal,
   SIGN_IN_INACTIVE,
@@ -267,7 +270,7 @@ describe("signedOutCards", () => {
     expect(SIGNED_OUT).toEqual({
       view: "login",
       fpwEmail: "",
-      fpwSent: false,
+      expSent: false,
       signInEmail: "",
     })
   })
@@ -280,14 +283,14 @@ describe("signedOutCards", () => {
     expect(forgot).toEqual({
       view: "fpw",
       fpwEmail: "a.bello@unilag.edu.ng",
-      fpwSent: false,
+      expSent: false,
       signInEmail: "a.bello@unilag.edu.ng",
     })
 
     expect(signedOutCards(forgot, { type: "back" })).toEqual({
       view: "login",
       fpwEmail: "",
-      fpwSent: false,
+      expSent: false,
       signInEmail: "a.bello@unilag.edu.ng",
     })
   })
@@ -296,7 +299,7 @@ describe("signedOutCards", () => {
     expect(signedOutCards(SIGNED_OUT, { type: "openForgot" })).toEqual({
       view: "fpw",
       fpwEmail: "",
-      fpwSent: false,
+      expSent: false,
       signInEmail: "",
     })
   })
@@ -338,7 +341,9 @@ describe("the fresh-invitation action (bundle 64)", () => {
     expect(portalSignInOutcome(expired, email)).toEqual({
       line: SIGN_IN_INVITATION_EXPIRED,
       renewFor: email,
+      askFailed: false,
     })
+    expect(renewalSlot(portalSignInOutcome(expired, email))).toBe("action")
   })
 
   it("shows under nothing else", () => {
@@ -356,6 +361,7 @@ describe("the fresh-invitation action (bundle 64)", () => {
 
     for (const error of others) {
       expect(portalSignInOutcome(error, email).renewFor).toBeNull()
+      expect(renewalSlot(portalSignInOutcome(error, email))).toBeNull()
       expect(portalSignInOutcome(error, email).line).toBe(
         portalSignInRefusal(error)
       )
@@ -366,11 +372,16 @@ describe("the fresh-invitation action (bundle 64)", () => {
     expect(plainRefusal("Enter your work email.")).toEqual({
       line: "Enter your work email.",
       renewFor: null,
+      askFailed: false,
     })
-    expect(NO_REFUSAL).toEqual({ line: "", renewFor: null })
+    expect(NO_REFUSAL).toEqual({ line: "", renewFor: null, askFailed: false })
+    expect(renewalSlot(plainRefusal("Enter your work email."))).toBeNull()
+    expect(renewalSlot(NO_REFUSAL)).toBeNull()
   })
 
-  // Code points extracted from IP40:85 and IP40:86 by script.
+  // Code points extracted from IP42:2246 (lgExpBtnLabel's idle label) and
+  // IP42:90 by script (scratchpad/b65fe/extract.py) — unchanged from
+  // IP40:85-86.
   it("is the drawn label and sub-line, code point for code point", () => {
     expect(codePoints(FRESH_INVITATION.action)).toEqual([
       65, 115, 107, 32, 102, 111, 114, 32, 97, 32, 102, 114, 101, 115, 104, 32,
@@ -382,6 +393,54 @@ describe("the fresh-invitation action (bundle 64)", () => {
       119, 32, 108, 105, 110, 107, 32, 119, 111, 114, 107, 115, 32, 102, 111,
       114, 32, 55, 32, 100, 97, 121, 115, 46,
     ])
+  })
+})
+
+describe("the action while the ask is out (bundle 65 ruling 3)", () => {
+  // Code points extracted from IP42:2246 by script; README42 ruling 3 quotes
+  // the same. The last is U+2026, not three full stops.
+  it("reads the drawn busy label, code point for code point", () => {
+    expect(codePoints(FRESH_INVITATION.asking)).toEqual([
+      65, 115, 107, 105, 110, 103, 8230,
+    ])
+  })
+
+  it("reads Asking… only while the ask is out", () => {
+    expect(freshInvitationLabel(true)).toBe(FRESH_INVITATION.asking)
+    expect(freshInvitationLabel(false)).toBe(FRESH_INVITATION.action)
+  })
+})
+
+describe("renewalSlot (bundle 65 ruling 2)", () => {
+  const email = "a.bello@unilag.edu.ng"
+
+  it("is the action while the refusal carries an address and no failed ask", () => {
+    expect(
+      renewalSlot({
+        line: SIGN_IN_INVITATION_EXPIRED,
+        renewFor: email,
+        askFailed: false,
+      })
+    ).toBe("action")
+  })
+
+  it("is the failed line INSTEAD of the action once the ask failed", () => {
+    expect(
+      renewalSlot({
+        line: SIGN_IN_INVITATION_EXPIRED,
+        renewFor: email,
+        askFailed: true,
+      })
+    ).toBe("failed")
+  })
+
+  it("is nothing without an address to renew for", () => {
+    expect(
+      renewalSlot({ line: SIGN_IN_TOO_MANY, renewFor: null, askFailed: false })
+    ).toBeNull()
+    expect(
+      renewalSlot({ line: SIGN_IN_TOO_MANY, renewFor: null, askFailed: true })
+    ).toBeNull()
   })
 })
 
@@ -398,42 +457,64 @@ describe("renewalRefusal", () => {
       },
     }
 
-    expect(renewalRefusal(envelope, email)).toEqual({
-      line: SIGN_IN_TOO_MANY,
-      renewFor: null,
-    })
-    expect(renewalRefusal({ status: 429 }, email)).toEqual({
-      line: SIGN_IN_TOO_MANY,
-      renewFor: null,
-    })
+    const tooMany = { line: SIGN_IN_TOO_MANY, renewFor: null, askFailed: false }
+
+    expect(renewalRefusal(envelope, email)).toEqual(tooMany)
+    expect(renewalRefusal({ status: 429 }, email)).toEqual(tooMany)
     expect(
       renewalRefusal({ data: { error: { code: "TOO_MANY_ATTEMPTS" } } }, email)
-    ).toEqual({ line: SIGN_IN_TOO_MANY, renewFor: null })
+    ).toEqual(tooMany)
   })
 
-  it("is the failed line, keeping the action to try again, on anything else", () => {
+  it("hides the action and its sub-line while the too-many line shows (ruling 3)", () => {
+    for (const error of [
+      { status: 429, data: {} },
+      { data: { error: { code: "TOO_MANY_ATTEMPTS" } } },
+    ]) {
+      const refusal = renewalRefusal(error, email)
+
+      expect(refusal.line).toBe(RECOVERY_LINES.TOO_MANY)
+      // Neither the action nor the failed line: the slot is the too-many line.
+      expect(renewalSlot(refusal)).toBeNull()
+    }
+  })
+
+  it("keeps the expired sentence and puts the failed line in place of the action on anything else (ruling 2)", () => {
     for (const error of [
       { status: 500, data: {} },
+      { status: 503 },
+      { status: 404, data: {} },
       { status: 422, data: { message: "The email field is required." } },
       new Error("Network Error"),
       null,
     ]) {
-      expect(renewalRefusal(error, email)).toEqual({
-        line: RECOVERY_LINES.FAILED,
+      const refusal = renewalRefusal(error, email)
+
+      expect(refusal).toEqual({
+        line: SIGN_IN_INVITATION_EXPIRED,
         renewFor: email,
+        askFailed: true,
       })
+      expect(renewalSlot(refusal)).toBe("failed")
     }
   })
 
-  // Code points extracted from IP40:176 by script — the forgot card's drawn
-  // failed line, which this reuses.
-  it("reuses the drawn failed line, code point for code point", () => {
-    expect(codePoints(renewalRefusal(null, email).line)).toEqual([
+  it("no longer shows the reset card's failed line in the refusal slot", () => {
+    // Bundle 64's stand-in: IP40:176's line in the slot, the action kept.
+    expect(renewalRefusal(null, email).line).not.toBe(RECOVERY_LINES.FAILED)
+    expect(FRESH_INVITATION.failed).not.toBe(RECOVERY_LINES.FAILED)
+  })
+
+  // Code points extracted from IP42:85 by script; README42 ruling 2 quotes
+  // the same. "nothing was sent", where the reset card's says "nothing
+  // changed".
+  it("is the drawn failed line, code point for code point", () => {
+    expect(codePoints(FRESH_INVITATION.failed)).toEqual([
       83, 111, 109, 101, 116, 104, 105, 110, 103, 32, 119, 101, 110, 116, 32,
       119, 114, 111, 110, 103, 32, 111, 110, 32, 111, 117, 114, 32, 115, 105,
-      100, 101, 32, 8212, 32, 110, 111, 116, 104, 105, 110, 103, 32, 99, 104,
-      97, 110, 103, 101, 100, 46, 32, 84, 114, 121, 32, 97, 103, 97, 105, 110,
-      46,
+      100, 101, 32, 8212, 32, 110, 111, 116, 104, 105, 110, 103, 32, 119, 97,
+      115, 32, 115, 101, 110, 116, 46, 32, 84, 114, 121, 32, 97, 103, 97, 105,
+      110, 46,
     ])
   })
 })
@@ -546,7 +627,7 @@ describe("askForFreshInvitation", () => {
       })
     ).resolves.toEqual({
       type: "refused",
-      refusal: { line: SIGN_IN_TOO_MANY, renewFor: null },
+      refusal: { line: SIGN_IN_TOO_MANY, renewFor: null, askFailed: false },
     })
     expect(inFlight.current).toBe(false)
     expect(busy).toEqual([true, false])
@@ -560,8 +641,37 @@ describe("askForFreshInvitation", () => {
       })
     ).resolves.toEqual({
       type: "refused",
-      refusal: { line: RECOVERY_LINES.FAILED, renewFor: email },
+      refusal: {
+        line: SIGN_IN_INVITATION_EXPIRED,
+        renewFor: email,
+        askFailed: true,
+      },
     })
+  })
+
+  it("tells the control it is busy for exactly as long as the ask is out", async () => {
+    let release: () => void = () => {}
+    const busy: boolean[] = []
+    const pressed = askForFreshInvitation(email, {
+      inFlight: { current: false },
+      busy: (b) => busy.push(b),
+      stillShowing: () => true,
+      send: () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    })
+
+    // Out: the label reads Asking… and the control is disabled.
+    expect(busy).toEqual([true])
+    expect(freshInvitationLabel(busy[busy.length - 1])).toBe("Asking…")
+
+    release()
+    await pressed
+    expect(busy).toEqual([true, false])
+    expect(freshInvitationLabel(busy[busy.length - 1])).toBe(
+      FRESH_INVITATION.action
+    )
   })
 
   it("does not move a card that has moved on", async () => {
@@ -601,7 +711,7 @@ describe("an answer that comes back after the card changed", () => {
     const again = portalSignInOutcome(expired, email)
     expect(again).not.toBe(asked)
     expect(renewalStillApplies(again, asked)).toBe(true)
-    // A failed renewal keeps the action for that address.
+    // A failed ask stays pinned to that address.
     expect(renewalStillApplies(renewalRefusal(null, email), asked)).toBe(true)
   })
 
@@ -698,7 +808,11 @@ describe("an answer that comes back after the card changed", () => {
     held.fail({ status: 500, data: {} })
     await expect(pressed).resolves.toEqual({
       type: "refused",
-      refusal: { line: RECOVERY_LINES.FAILED, renewFor: email },
+      refusal: {
+        line: SIGN_IN_INVITATION_EXPIRED,
+        renewFor: email,
+        askFailed: true,
+      },
     })
   })
 
@@ -728,47 +842,110 @@ describe("an answer that comes back after the card changed", () => {
   })
 })
 
-describe("landing on the sent state (IP40:2233)", () => {
+describe("landing on the Ask sent card (bundle 65 ruling 1; IP42:2250)", () => {
   const email = "a.bello@unilag.edu.ng"
 
-  it("opens the forgot card's sent state with the sign-in address", () => {
-    expect(signedOutCards(SIGNED_OUT, { type: "renewed", email })).toEqual({
+  it("lands on expSent with the refused address, not on the reset sent state", () => {
+    const renewed = signedOutCards(SIGNED_OUT, { type: "renewed", email })
+
+    expect(renewed).toEqual({
       view: "fpw",
       fpwEmail: email,
-      fpwSent: true,
+      expSent: true,
       signInEmail: email,
     })
+    // The forgot card opens its reducer fresh, so its own sent state is off:
+    // the face is the Ask sent card.
+    expect(forgotCardFace(renewed.expSent, false)).toBe("askSent")
   })
 
-  it("comes back to the sign-in card with that address, and the next forgot trip opens on the form", () => {
+  it("lands every accepted ask there, a revoked invitee's included (ruling 6)", async () => {
+    // The API answers a revoked invitee's ask exactly as any other (bundle 60
+    // REVOKED): 200, nothing sent. The card cannot tell, and does not try.
+    for (const answer of [
+      { message: "Password reset link sent if the email exists." },
+      {},
+      undefined,
+    ]) {
+      const result = await askForFreshInvitation(email, {
+        inFlight: { current: false },
+        busy: () => {},
+        stillShowing: () => true,
+        send: () => Promise.resolve(answer).then(() => undefined),
+      })
+
+      expect(result).toEqual({ type: "sent", email })
+      if (result.type !== "sent") throw new Error("unreachable")
+      expect(
+        signedOutCards(SIGNED_OUT, { type: "renewed", email: result.email })
+          .expSent
+      ).toBe(true)
+    }
+  })
+
+  it("Back to sign in clears expSent, returns the address, and the next forgot trip opens on the form (IP42:2239)", () => {
     const renewed = signedOutCards(SIGNED_OUT, { type: "renewed", email })
     const back = signedOutCards(renewed, { type: "back" })
 
     expect(back).toEqual({
       view: "login",
       fpwEmail: "",
-      fpwSent: false,
+      expSent: false,
       signInEmail: email,
     })
-    expect(signedOutCards(back, { type: "forgot", email }).fpwSent).toBe(false)
-    expect(signedOutCards(renewed, { type: "openForgot" }).fpwSent).toBe(false)
+    const forgot = signedOutCards(back, { type: "forgot", email })
+    expect(forgot.expSent).toBe(false)
+    expect(forgotCardFace(forgot.expSent, false)).toBe("form")
+    expect(signedOutCards(renewed, { type: "openForgot" }).expSent).toBe(false)
     expect(signedOutCards(renewed, { type: "signOut" })).toEqual(SIGNED_OUT)
   })
+})
 
-  it("opens the forgot card itself on the sent state, and only then", () => {
-    expect(forgotCardOpening(true)).toEqual({
-      ...FORGOT_CARD_OPEN,
-      sent: true,
-    })
-    expect(forgotCardOpening(false)).toEqual(FORGOT_CARD_OPEN)
+describe("forgotCardFace (IP42:2224)", () => {
+  it("is the Ask sent card whenever an ask landed — never the form or the reset sent card", () => {
+    expect(forgotCardFace(true, false)).toBe("askSent")
+    expect(forgotCardFace(true, true)).toBe("askSent")
+  })
+
+  it("is the reset card's own form or sent state otherwise", () => {
+    expect(forgotCardFace(false, false)).toBe("form")
+    expect(forgotCardFace(false, true)).toBe("resetSent")
+  })
+})
+
+describe("the Ask sent card's copy (bundle 65 ruling 1)", () => {
+  // Code points extracted from IP42:188 and IP42:189 by script; README42
+  // ruling 1 quotes both the same (line wraps collapsed to one space).
+  it("is the drawn title and body, code point for code point", () => {
+    expect(codePoints(ASK_SENT.title)).toEqual([
+      65, 115, 107, 32, 115, 101, 110, 116,
+    ])
+    expect(codePoints(ASK_SENT.body)).toEqual([
+      73, 102, 32, 116, 104, 97, 116, 32, 97, 99, 99, 111, 117, 110, 116, 32,
+      104, 111, 108, 100, 115, 32, 97, 110, 32, 101, 120, 112, 105, 114, 101,
+      100, 32, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 44, 32, 121,
+      111, 117, 114, 32, 97, 100, 109, 105, 110, 32, 104, 97, 115, 32, 98, 101,
+      101, 110, 32, 97, 115, 107, 101, 100, 32, 102, 111, 114, 32, 97, 32, 102,
+      114, 101, 115, 104, 32, 111, 110, 101, 46, 32, 84, 104, 101, 32, 110, 101,
+      119, 32, 108, 105, 110, 107, 32, 119, 111, 114, 107, 115, 32, 102, 111,
+      114, 32, 55, 32, 100, 97, 121, 115, 32, 97, 110, 100, 32, 97, 114, 114,
+      105, 118, 101, 115, 32, 102, 114, 111, 109, 32, 121, 111, 117, 114, 32,
+      105, 110, 115, 116, 105, 116, 117, 116, 105, 111, 110, 46,
+    ])
+  })
+
+  it("makes no 60-minute or single-use claim", () => {
+    for (const text of [ASK_SENT.title, ASK_SENT.body]) {
+      expect(text).not.toMatch(/60|minute|once|single-use|reset/i)
+    }
   })
 })
 
 /**
  * The card, the page and the forgot card are JSX, which this suite cannot
  * render (vitest.config.ts is pure logic). What it can pin is that they reach
- * for the pieces above, where and how IP40:82-87 draws them. Scanned as
- * source, comments stripped.
+ * for the pieces above, where and how IP42:82-91 and IP42:187-191 draw them.
+ * Scanned as source, comments stripped.
  */
 const SRC = path.resolve(process.cwd(), "src")
 
@@ -778,31 +955,52 @@ function code(rel: string): string {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 }
 
-describe("the sign-in card draws the action as IP40:82-87 does", () => {
+describe("the sign-in card draws the action as IP42:82-91 does", () => {
   const card = code("modules/portal/components/PortalSignIn.tsx")
 
-  it("gives the refusal line IP40:82's line-height", () => {
+  it("gives the refusal line IP42:82's line-height", () => {
     expect(card).toMatch(
       /fontSize: 12,\s*color: "var\(--neg\)",\s*marginTop: 10,\s*lineHeight: 1\.55,\s*\}\}\s*>\s*\{errorLine\}/
     )
   })
 
-  it("renders a real button, only while the refusal carries an address to renew", () => {
+  it("decides what shows under the line from renewalSlot alone", () => {
+    expect(card).toMatch(/const slot = renewalSlot\(refusal\)/)
+    expect(card).not.toMatch(/refusal\.renewFor !== null &&/)
+  })
+
+  it("renders a real button, only in the action slot: disabled and Asking… while the ask is out (ruling 3)", () => {
     expect(card).toMatch(
-      /\{refusal\.renewFor !== null && \(\s*<>\s*<button\s+type="button"\s+aria-busy=\{renewBusy\}\s+onClick=\{\(\) => void askAgain\(refusal\)\}/
+      /\{slot === "action" && \(\s*<>\s*<button\s+type="button"\s+className="portal-focus-ring"\s+aria-busy=\{renewBusy\}\s+disabled=\{renewBusy\}\s+onClick=\{\(\) => void askAgain\(refusal\)\}/
+    )
+    expect(card).toMatch(
+      /\}\}\s*>\s*\{freshInvitationLabel\(renewBusy\)\}\s*<\/button>/
+    )
+    // No spinner, and the label is never the bare idle constant any more.
+    expect(card).not.toMatch(/\{FRESH_INVITATION\.action\}/)
+    expect(card).not.toMatch(/spinner|Spinner|Loader/)
+  })
+
+  it("paints the button as IP42:89 does, UA chrome reset", () => {
+    expect(card).toMatch(
+      /display: "inline-block",\s*fontSize: 12,\s*fontWeight: 500,\s*color: "var\(--accent\)",\s*border: "1px solid var\(--accent-brd\)",\s*borderRadius: 9,\s*padding: "7px 13px",\s*marginTop: 8,\s*cursor: "pointer",\s*background: "transparent",\s*fontFamily: "inherit",\s*textAlign: "start",\s*\}\}/
     )
   })
 
-  it("paints the button as IP40:85's div, UA chrome reset", () => {
+  it("draws IP42:90's sub-line under the button, inside the action slot only", () => {
     expect(card).toMatch(
-      /display: "inline-block",\s*fontSize: 12,\s*fontWeight: 500,\s*color: "var\(--accent\)",\s*border: "1px solid var\(--accent-brd\)",\s*borderRadius: 9,\s*padding: "7px 13px",\s*marginTop: 8,\s*cursor: "pointer",\s*background: "transparent",\s*fontFamily: "inherit",\s*textAlign: "start",\s*\}\}\s*>\s*\{FRESH_INVITATION\.action\}\s*<\/button>/
+      /<\/button>\s*<div\s*style=\{\{\s*fontSize: 11,\s*color: "var\(--txt4\)",\s*marginTop: 6,\s*\}\}\s*>\s*\{FRESH_INVITATION\.sub\}\s*<\/div>\s*<\/>\s*\)\}/
     )
+    expect(card.match(/\{FRESH_INVITATION\.sub\}/g)).toHaveLength(1)
   })
 
-  it("draws IP40:86's sub-line under it", () => {
+  it("draws IP42:85's failed line in the failed slot, in IP42:85's styles (ruling 2)", () => {
     expect(card).toMatch(
-      /<\/button>\s*<div\s*style=\{\{\s*fontSize: 11,\s*color: "var\(--txt4\)",\s*marginTop: 6,\s*\}\}\s*>\s*\{FRESH_INVITATION\.sub\}/
+      /\{slot === "failed" && \(\s*<div\s*style=\{\{\s*fontSize: 12,\s*color: "var\(--neg\)",\s*marginTop: 8,\s*lineHeight: 1\.55,\s*\}\}\s*>\s*\{FRESH_INVITATION\.failed\}\s*<\/div>\s*\)\}/
     )
+    expect(card.match(/\{FRESH_INVITATION\.failed\}/g)).toHaveLength(1)
+    // Bundle 64's stand-in line is gone from the card.
+    expect(card).not.toMatch(/RECOVERY_LINES/)
   })
 
   it("renews for the refused address, and moves the card only if it still shows", () => {
@@ -830,21 +1028,67 @@ describe("the sign-in card draws the action as IP40:82-87 does", () => {
   })
 })
 
-describe("the page lands a renewal on the sent card", () => {
+describe("the focus ring (bundle 65 ruling 8; IP42:89 style-focus)", () => {
+  const css = readFileSync(
+    path.join(SRC, "modules/portal/components/portal-tokens.css"),
+    "utf8"
+  ).replace(/\/\*[\s\S]*?\*\//g, "")
+
+  it("is a 2px accent outline at a 2px offset, on keyboard focus only", () => {
+    expect(css).toMatch(
+      /\.qhub-portal \.portal-focus-ring:focus-visible \{\s*outline: 2px solid var\(--accent\);\s*outline-offset: 2px;\s*\}/
+    )
+    expect(css).not.toMatch(/\.portal-focus-ring:focus[^-]/)
+  })
+})
+
+describe("the page lands an ask on the Ask sent card", () => {
   const page = code("app/(portal)/portal/page.tsx")
   const forgot = code("modules/portal/components/PortalForgotPassword.tsx")
 
-  it("hands the refused address to the card and lands the renewal", () => {
+  it("hands the refused address to the card and lands the ask on expSent", () => {
     expect(page).toMatch(/return portalSignInOutcome\(e, email\)/)
     expect(page).toMatch(
       /onRenewed=\{\(email\) => \{\s*cardsDispatch\(\{ type: "renewed", email \}\)/
     )
-    expect(page).toMatch(/initialSent=\{cards\.fpwSent\}/)
+    expect(page).toMatch(/askSent=\{cards\.expSent\}/)
+    expect(page).not.toMatch(/fpwSent|initialSent/)
   })
 
-  it("opens the forgot card on the state the page asks for", () => {
-    expect(forgot).toMatch(
-      /useReducer\(\s*forgotCard,\s*initialSent,\s*forgotCardOpening\s*\)/
+  it("Back to sign in leaves through the page's back action", () => {
+    expect(page).toMatch(
+      /onBack=\{\(\) => \{\s*cardsDispatch\(\{ type: "back" \}\)/
     )
+    expect(forgot).toMatch(
+      /<button\s+type="button"\s+onClick=\{onBack\}[\s\S]*?\{COPY\.back\}\s*<\/button>/
+    )
+  })
+
+  it("opens the forgot card's reducer fresh, and picks its face from forgotCardFace", () => {
+    expect(forgot).toMatch(/useReducer\(forgotCard, FORGOT_CARD_OPEN\)/)
+    expect(forgot).toMatch(/const face = forgotCardFace\(askSent, card\.sent\)/)
+    expect(forgot).toMatch(/\{face !== "form" \? \(/)
+  })
+
+  it("shows IP42:188-190 on the Ask sent face, in the drawn styles", () => {
+    expect(forgot).toMatch(
+      /<div style=\{TITLE\}>\s*\{face === "askSent" \? ASK_SENT\.title : COPY\.sentTitle\}\s*<\/div>\s*<div\s*style=\{\{\s*fontSize: 12\.5,\s*color: "var\(--txt3\)",\s*margin: "5px 0 18px",\s*lineHeight: 1\.6,\s*\}\}\s*>\s*\{face === "askSent" \? ASK_SENT\.body : COPY\.sentBody\}\s*<\/div>\s*<button/
+    )
+    expect(forgot).toMatch(
+      /background: "var\(--panel\)",\s*border: "1px solid var\(--line-strong\)",\s*color: "var\(--txt2\)",\s*textAlign: "center",\s*fontSize: 13\.5,\s*fontWeight: 500,\s*padding: "12px 0",\s*borderRadius: 11,\s*cursor: "pointer",/
+    )
+    expect(forgot).toMatch(
+      /const TITLE: React\.CSSProperties = \{\s*fontSize: 19,\s*fontWeight: 600,\s*letterSpacing: "-0\.015em",\s*color: "var\(--txt\)",\s*\}/
+    )
+  })
+
+  // Code points extracted from IP42:190 by script — the same label as the
+  // reset sent card's (IP42:195).
+  it("labels the way back as IP42:190 does, code point for code point", () => {
+    const back = /back: "([^"]*)"/.exec(forgot)?.[1] ?? ""
+
+    expect(codePoints(back)).toEqual([
+      66, 97, 99, 107, 32, 116, 111, 32, 115, 105, 103, 110, 32, 105, 110,
+    ])
   })
 })

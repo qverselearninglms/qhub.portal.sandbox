@@ -879,7 +879,7 @@ export default function PortalPage() {
     return (
       <PortalForgotPassword
         initialEmail={cards.fpwEmail}
-        initialSent={cards.fpwSent}
+        askSent={cards.expSent}
         placeholder={emailPlaceholder}
         onBack={() => {
           // Clears the forgot address (IP37:2218); the sign-in card comes
@@ -901,8 +901,8 @@ export default function PortalPage() {
           cardsDispatch({ type: "forgot", email })
         }}
         onRenewed={(email) => {
-          // Bundle 64: a fresh invitation asked for lands on the forgot
-          // card's sent state with that address (IP40:2233).
+          // Bundle 65 ruling 1: a fresh invitation asked for lands on the
+          // Ask sent card with that address (IP42:2250).
           cardsDispatch({ type: "renewed", email })
         }}
         onSignIn={async (email, password) => {

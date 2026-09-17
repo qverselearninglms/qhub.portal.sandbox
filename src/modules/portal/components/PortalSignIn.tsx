@@ -12,8 +12,10 @@ import {
 import {
   askForFreshInvitation,
   FRESH_INVITATION,
+  freshInvitationLabel,
   NO_REFUSAL,
   plainRefusal,
+  renewalSlot,
   renewalStillApplies,
   type SignInRefusal,
 } from "@/modules/portal/data/auth"
@@ -79,7 +81,7 @@ export function PortalSignIn({
   onForgot: (email: string) => void
   /**
    * A fresh invitation was asked for and the API took the request: land on
-   * the forgot card's sent state with this address (IP40:2233).
+   * the Ask sent card with this address (bundle 65 ruling 1; IP42:2250).
    */
   onRenewed: (email: string) => void
 }) {
@@ -87,13 +89,16 @@ export function PortalSignIn({
   const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState("")
   // The error slot's line, and — for the expired invitation only — the
-  // address the fresh-invitation action renews for (bundle 64).
+  // address the fresh-invitation action renews for (bundle 64), and whether
+  // an ask for it failed (bundle 65 ruling 2).
   const [refusal, setRefusal] = useState<SignInRefusal>(NO_REFUSAL)
   const error = refusal.line
+  const slot = renewalSlot(refusal)
   const [busy, setBusy] = useState(false)
 
   // One renewal at a time. The ref is what ignores a second press in the same
-  // tick; the state only marks the control busy for assistive tech.
+  // tick; the state reads "Asking…" on the control and disables it meanwhile
+  // (bundle 65 ruling 3).
   const renewing = useRef(false)
   const [renewBusy, setRenewBusy] = useState(false)
   // The refusal on the card right now, read when a renewal's answer comes
@@ -364,7 +369,7 @@ export function PortalSignIn({
                   onClick={() => {
                     setStep("email")
                     setPassword("")
-                    // lgBack (IP40:2250) clears the line and the action.
+                    // lgBack (IP42:2267) clears the line and the action.
                     show(NO_REFUSAL)
                   }}
                   style={{
@@ -410,13 +415,31 @@ export function PortalSignIn({
             </div>
           )}
 
-          {/* IP40:84-87 — under the expired-invitation refusal only. A real
-              button: its UA chrome is reset so it paints as the drawn div. */}
-          {refusal.renewFor !== null && (
+          {/* IP42:84-85 — a failed ask: this line INSTEAD of the action and
+              its sub-line, with the expired sentence kept above (ruling 2). */}
+          {slot === "failed" && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--neg)",
+                marginTop: 8,
+                lineHeight: 1.55,
+              }}
+            >
+              {FRESH_INVITATION.failed}
+            </div>
+          )}
+
+          {/* IP42:88-91 — under the expired-invitation refusal only. A real
+              button (IP42:89): "Asking…" and disabled while the ask is out
+              (ruling 3), the accent focus ring from the keyboard (ruling 8). */}
+          {slot === "action" && (
             <>
               <button
                 type="button"
+                className="portal-focus-ring"
                 aria-busy={renewBusy}
+                disabled={renewBusy}
                 onClick={() => void askAgain(refusal)}
                 style={{
                   display: "inline-block",
@@ -433,7 +456,7 @@ export function PortalSignIn({
                   textAlign: "start",
                 }}
               >
-                {FRESH_INVITATION.action}
+                {freshInvitationLabel(renewBusy)}
               </button>
               <div
                 style={{

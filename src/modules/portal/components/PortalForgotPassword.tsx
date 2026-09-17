@@ -4,13 +4,15 @@ import { useReducer, useRef, useState } from "react"
 
 import { requestPasswordReset } from "@/lib/auth/backendAuth"
 import {
+  FORGOT_CARD_OPEN,
   forgotCard,
   RECOVERY_LINES,
   sendButtonLabel,
 } from "@/lib/auth/recovery"
 import {
+  ASK_SENT,
   FORGOT_INVALID_EMAIL,
-  forgotCardOpening,
+  forgotCardFace,
   looksLikeEmail,
 } from "@/modules/portal/data/auth"
 
@@ -26,6 +28,11 @@ import {
  *
  * While a request is in flight the button reads "Sending…" and is disabled
  * (bundle 62 ruling 6b), and the Q7 lines sit under it (ruling 3).
+ *
+ * The same ground carries the Ask sent card an ask for a fresh invitation
+ * lands on (bundle 65 ruling 1; IP42:187-191): its own title and body, the
+ * same Back to sign in, and neither the form nor the reset sent card while it
+ * shows (IP42:2224).
  */
 
 const COPY = {
@@ -43,27 +50,24 @@ const COPY = {
 
 export function PortalForgotPassword({
   initialEmail,
-  initialSent = false,
+  askSent = false,
   placeholder,
   onBack,
 }: {
   /** What was typed on the sign-in card, or "" (IP37:2219). */
   initialEmail: string
   /**
-   * Opens on the sent state instead of the form — where "Ask for a fresh
-   * invitation" lands (IP40:2233). The card is lifted unchanged for it.
+   * The canvas's expSent: show the Ask sent card — where "Ask for a fresh
+   * invitation" lands (IP42:2250) — until Back to sign in.
    */
-  initialSent?: boolean
+  askSent?: boolean
   /** The institution's staff-email placeholder, from its domain rule (D12). */
   placeholder: string
   onBack: () => void
 }) {
   const [email, setEmail] = useState(initialEmail)
-  const [card, dispatch] = useReducer(
-    forgotCard,
-    initialSent,
-    forgotCardOpening
-  )
+  const [card, dispatch] = useReducer(forgotCard, FORGOT_CARD_OPEN)
+  const face = forgotCardFace(askSent, card.sent)
   // A ref as well as card.pending: a second press in the same tick must see
   // the first.
   const pending = useRef(false)
@@ -120,9 +124,13 @@ export function PortalForgotPassword({
             padding: "32px 32px 28px",
           }}
         >
-          {card.sent ? (
+          {face !== "form" ? (
             <>
-              <div style={TITLE}>{COPY.sentTitle}</div>
+              {/* IP42:187-191 (Ask sent) and IP42:192-196 (Check your email)
+                  draw the same three pieces in the same styles. */}
+              <div style={TITLE}>
+                {face === "askSent" ? ASK_SENT.title : COPY.sentTitle}
+              </div>
               <div
                 style={{
                   fontSize: 12.5,
@@ -131,7 +139,7 @@ export function PortalForgotPassword({
                   lineHeight: 1.6,
                 }}
               >
-                {COPY.sentBody}
+                {face === "askSent" ? ASK_SENT.body : COPY.sentBody}
               </div>
               <button
                 type="button"
