@@ -14,18 +14,25 @@ import {
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
   adminEmailRefusal,
-  drawsProvisionedPanel,
+  announcedRunCompletions,
+  claimRunCompletion,
   HOST_HINT,
   HOST_LABEL,
   HOST_PLACEHOLDER,
   OFFICIAL_DOMAIN_CAPTION,
   OFFICIAL_DOMAIN_LABEL,
   OFFICIAL_DOMAIN_PLACEHOLDER,
+  PRIMARY_ADMIN_INVITE_FAILED,
   PRIMARY_ADMIN_INVITED,
   PROVISIONED_BODY,
   PROVISIONED_DONE,
+  PROVISIONED_INVITE_FAILED_BODY,
   provisionedHost,
+  provisionedPanelTreatment,
+  provisionedPanelVariant,
   provisionedTitle,
+  PROVISIONING_QUEUED_TOAST,
+  provisioningReadyToast,
   provisionPayload,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
@@ -453,7 +460,7 @@ describe("the done state (bundle 64)", () => {
   })
 })
 
-describe("drawsProvisionedPanel", () => {
+describe("provisionedPanelVariant", () => {
   const steps = (inviteKey: string, done = true) => [
     { key: "database_created", label: "Creating the database", done: true },
     { key: inviteKey, label: "Inviting primary admin", done },
@@ -463,42 +470,158 @@ describe("drawsProvisionedPanel", () => {
   it("is the drawn done state once the run succeeded and the invitation was sent", () => {
     expect(PRIMARY_ADMIN_INVITED).toBe("primary_admin_invited")
     expect(
-      drawsProvisionedPanel({
+      provisionedPanelVariant({
         status: "SUCCEEDED",
         steps: steps("primary_admin_invited"),
       })
-    ).toBe(true)
+    ).toBe("invited")
   })
 
-  it("claims no invitation when the mail could not be handed over, or none was sent", () => {
-    // Both complete the same declared step without an invitation going out.
+  it("is the email-failed variant when the run succeeded but the mail could not be handed over", () => {
+    expect(PRIMARY_ADMIN_INVITE_FAILED).toBe("primary_admin_invite_failed")
     expect(
-      drawsProvisionedPanel({
+      provisionedPanelVariant({
         status: "SUCCEEDED",
         steps: steps("primary_admin_invite_failed"),
       })
-    ).toBe(false)
+    ).toBe("inviteFailed")
+  })
+
+  it("keeps the plain done rendering for the CLI's admin_created ending", () => {
     expect(
-      drawsProvisionedPanel({
+      provisionedPanelVariant({
         status: "SUCCEEDED",
         steps: steps("admin_created"),
       })
-    ).toBe(false)
+    ).toBeNull()
   })
 
-  it("is not the done state before the run finishes", () => {
+  it("is no done state before the run succeeds, or when it failed", () => {
     for (const status of ["QUEUED", "RUNNING", "PAUSED", "FAILED"]) {
-      expect(
-        drawsProvisionedPanel({ status, steps: steps("primary_admin_invited") })
-      ).toBe(false)
+      for (const key of [
+        "primary_admin_invited",
+        "primary_admin_invite_failed",
+      ]) {
+        expect(
+          provisionedPanelVariant({ status, steps: steps(key) })
+        ).toBeNull()
+      }
     }
     expect(
-      drawsProvisionedPanel({
+      provisionedPanelVariant({
         status: "SUCCEEDED",
         steps: steps("primary_admin_invited", false),
       })
-    ).toBe(false)
-    expect(drawsProvisionedPanel(undefined)).toBe(false)
+    ).toBeNull()
+    expect(
+      provisionedPanelVariant({
+        status: "SUCCEEDED",
+        steps: steps("primary_admin_invite_failed", false),
+      })
+    ).toBeNull()
+    expect(provisionedPanelVariant(undefined)).toBeNull()
+  })
+})
+
+describe("provisionedPanelTreatment", () => {
+  it("paints the invited state as MI40:3567-3572 draws it", () => {
+    expect(provisionedPanelTreatment("invited")).toEqual({
+      disc: "var(--good-bg)",
+      glyph: "var(--accent)",
+      body: PROVISIONED_BODY,
+    })
+  })
+
+  it("paints the email-failed state amber, with ruling 9(b)'s sentence and nothing of the invited claim", () => {
+    const failed = provisionedPanelTreatment("inviteFailed")
+
+    expect(failed).toEqual({
+      disc: "var(--warn-bg)",
+      glyph: "var(--warn)",
+      body: PROVISIONED_INVITE_FAILED_BODY,
+    })
+    expect(failed.body).not.toMatch(/invitation went/)
+  })
+})
+
+/**
+ * README42 "Bundle 65 rulings" 9(a) and 9(b), extracted by script with the
+ * line wraps collapsed to one space (scratchpad/b65fe-wiz/extract.py) and
+ * compared code point for code point — the em dash U+2014 included.
+ */
+describe("bundle 65 wizard copy", () => {
+  it("queues with ruling 9(a)'s toast, code point for code point", () => {
+    expect(codePoints(PROVISIONING_QUEUED_TOAST)).toEqual([
+      81, 117, 101, 117, 101, 100, 32, 8212, 32, 112, 114, 111, 118, 105, 115,
+      105, 111, 110, 105, 110, 103, 32, 115, 116, 97, 114, 116, 115, 32, 115,
+      104, 111, 114, 116, 108, 121,
+    ])
+  })
+
+  it("keeps the ready toast's title for the completion event", () => {
+    expect(codePoints(provisioningReadyToast("University of Lagos"))).toEqual(
+      codePoints("University of Lagos is ready")
+    )
+  })
+
+  it("is ruling 9(b)'s email-failed sentence, code point for code point", () => {
+    expect(codePoints(PROVISIONED_INVITE_FAILED_BODY)).toEqual([
+      84, 104, 101, 32, 116, 101, 110, 97, 110, 116, 32, 105, 115, 32, 108, 105,
+      118, 101, 32, 98, 117, 116, 32, 116, 104, 101, 32, 105, 110, 118, 105,
+      116, 97, 116, 105, 111, 110, 32, 101, 109, 97, 105, 108, 32, 102, 97, 105,
+      108, 101, 100, 32, 8212, 32, 114, 101, 115, 101, 110, 100, 32, 105, 116,
+      32, 102, 114, 111, 109, 32, 116, 104, 101, 32, 100, 114, 97, 119, 101,
+      114, 39, 115, 32, 80, 101, 111, 112, 108, 101, 32, 116, 97, 98, 59, 32,
+      110, 111, 116, 104, 105, 110, 103, 32, 101, 108, 115, 101, 32, 105, 115,
+      32, 108, 111, 115, 116, 46,
+    ])
+  })
+})
+
+describe("claimRunCompletion", () => {
+  const running = { status: "RUNNING" }
+  const succeeded = { status: "SUCCEEDED" }
+
+  it("claims a run's completion exactly once, however often it is observed", () => {
+    const announced = new Set<number>()
+
+    expect(claimRunCompletion(announced, 7, succeeded)).toBe(true)
+    // A re-render, StrictMode's second effect, a remount, a second observer.
+    expect(claimRunCompletion(announced, 7, succeeded)).toBe(false)
+    expect(claimRunCompletion(announced, 7, { ...succeeded })).toBe(false)
+    expect(announced).toEqual(new Set([7]))
+  })
+
+  it("claims nothing before the run succeeds, and never for a failed run", () => {
+    const announced = new Set<number>()
+
+    for (const status of [
+      "QUEUED",
+      "RUNNING",
+      "PAUSED",
+      "FAILED",
+      "TIMED_OUT",
+    ]) {
+      expect(claimRunCompletion(announced, 7, { status })).toBe(false)
+    }
+    expect(claimRunCompletion(announced, 7, undefined)).toBe(false)
+    expect(announced.size).toBe(0)
+
+    // Polls that saw it running do not use the claim up.
+    expect(claimRunCompletion(announced, 7, running)).toBe(false)
+    expect(claimRunCompletion(announced, 7, succeeded)).toBe(true)
+  })
+
+  it("keys the claim on the run's tenant id, so another run still gets its own", () => {
+    const announced = new Set<number>()
+
+    expect(claimRunCompletion(announced, 7, succeeded)).toBe(true)
+    expect(claimRunCompletion(announced, 8, succeeded)).toBe(true)
+    expect(claimRunCompletion(announced, 8, succeeded)).toBe(false)
+  })
+
+  it("has one page-wide record for every observer to share", () => {
+    expect(announcedRunCompletions).toBeInstanceOf(Set)
   })
 })
 
@@ -529,30 +652,57 @@ describe("provisionedHost", () => {
   })
 })
 
-describe("the wizard's success says only what is true (bundle 64)", () => {
+describe("the wizard's success says only what is true (bundles 64 and 65)", () => {
   const hook = code("modules/institutions/hooks/use-institution-mutations.ts")
   const panel = code("modules/institutions/components/ProvisioningPanel.tsx")
   const dialog = code(
     "modules/institutions/components/ProvisionInstitutionDialog.tsx"
   )
 
-  it("strikes the sign-in claim from the queue-time toast, and claims no invitation there", () => {
+  it("queues with ruling 9(a)'s toast on the 202, and claims nothing is ready there", () => {
     expect(hook).not.toMatch(/can sign in/)
     expect(hook).not.toMatch(/PROVISIONED_BODY|invitation went/)
-    expect(hook).toMatch(/toast\.success\(`\$\{institution\.name\} is ready`\)/)
+    expect(hook).toMatch(
+      /onSuccess: \(\) => \{\s*toast\.success\(PROVISIONING_QUEUED_TOAST\)\s*queryClient\.invalidateQueries/
+    )
+    expect(hook).not.toMatch(/is ready|provisioningReadyToast/)
   })
 
-  it("draws the done state only when the run recorded the invitation", () => {
+  it("fires the ready toast only from the completion claim, in an effect", () => {
     expect(panel).toMatch(
-      /if \(drawsProvisionedPanel\(data\)\) \{\s*return \(\s*<div style=\{\{ textAlign: "center", padding: "26px 20px 10px" \}\}>/
+      /useEffect\(\(\) => \{\s*if \(claimRunCompletion\(announcedRunCompletions, tenantId, data\)\) \{\s*toast\.success\(provisioningReadyToast\(name\)\)\s*\}\s*\}, \[data, name, tenantId\]\)/
     )
+    expect(panel.match(/provisioningReadyToast\(/g)).toHaveLength(1)
+    expect(panel.match(/toast\.success\(/g)).toHaveLength(1)
+    expect(dialog).not.toMatch(/is ready|provisioningReadyToast|toast/)
+  })
+
+  it("draws the done state in the variant the run earned", () => {
+    expect(panel).toMatch(
+      /const variant = provisionedPanelVariant\(data\)\s*if \(variant !== null\) \{\s*const drawn = provisionedPanelTreatment\(variant\)\s*return \(\s*<div style=\{\{ textAlign: "center", padding: "26px 20px 10px" \}\}>/
+    )
+    expect(panel).toMatch(/background: drawn\.disc,/)
+    expect(panel).toMatch(/style=\{\{ stroke: drawn\.glyph \}\}/)
     expect(panel).toMatch(/\{provisionedTitle\(name\)\}/)
     expect(panel).toMatch(
       /\{domain !== "" && \(\s*<div\s*className="qhub-mono"\s*style=\{\{ fontSize: 13, color: "var\(--accent\)", marginTop: 8 \}\}\s*>\s*\{domain\}/
     )
     expect(panel).toMatch(
-      /fontSize: 13\.5,\s*color: "var\(--txt2\)",\s*lineHeight: 1\.6,\s*maxWidth: "52ch",\s*margin: "12px auto 0",\s*\}\}\s*>\s*\{PROVISIONED_BODY\}/
+      /fontSize: 13\.5,\s*color: "var\(--txt2\)",\s*lineHeight: 1\.6,\s*maxWidth: "52ch",\s*margin: "12px auto 0",\s*\}\}\s*>\s*\{drawn\.body\}/
     )
+    expect(panel).not.toMatch(/drawsProvisionedPanel|\{PROVISIONED_BODY\}/)
+  })
+
+  it("cites ruling 9(d) where the done panel is drawn, and ships no bell line", () => {
+    const raw = readFileSync(
+      path.join(SRC, "modules/institutions/components/ProvisioningPanel.tsx"),
+      "utf8"
+    )
+
+    expect(raw).toMatch(
+      /Bundle 65 ruling 9\(d\)[\s\S]*?if \(variant !== null\)/
+    )
+    expect(panel).not.toMatch(/invitation sent to the primary admin/)
   })
 
   it("hands the panel the host the POST answered", () => {

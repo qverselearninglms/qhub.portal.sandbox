@@ -52,27 +52,129 @@ export function provisionedTitle(name: string): string {
 /** MI40:3573. */
 export const PROVISIONED_DONE = "Done"
 
+/**
+ * The email-failed done state's sentence — README42 "Bundle 65 rulings"
+ * 9(b) (README42:1422-1424), extracted by script with its line wraps
+ * collapsed to one space (scratchpad/b65fe-wiz/extract.py).
+ *
+ * It names "the drawer's People tab", and neither the institution drawer
+ * (Students and Lecturers tabs, drawer/PeopleTab.tsx, read-only) nor MI42's
+ * drawer menu offers a way to resend the primary admin's invitation. Lifted
+ * verbatim anyway; the missing control is undrawn (design gap).
+ */
+export const PROVISIONED_INVITE_FAILED_BODY =
+  "The tenant is live but the invitation email failed — resend it from the drawer's People tab; nothing else is lost."
+
 /** The run's step that records the primary admin's invitation going out. */
 export const PRIMARY_ADMIN_INVITED = "primary_admin_invited"
 
 /**
- * Whether the run's done state is the drawn one (MI40:3566-3574).
- *
- * Only a SUCCEEDED run whose invite step was recorded as
- * `primary_admin_invited` — the mail handed over. The paragraph says "A 7-day
- * invitation went to the primary admin", and the run can finish without that
- * being true: `primary_admin_invite_failed` (the mail could not be handed
- * over, which does not fail the run) and `admin_created` (the CLI's
- * typed-password path) both complete the same step. Those keep the panel's
- * existing done rendering, which claims nothing about an invitation.
+ * The same step, completed without the mail: it could not be handed over,
+ * which does not fail the run (TenantProvisioningRun::STEP_ALTERNATES).
  */
-export function drawsProvisionedPanel(
+export const PRIMARY_ADMIN_INVITE_FAILED = "primary_admin_invite_failed"
+
+/** Which drawn done state a finished run gets. */
+export type ProvisionedPanelVariant = "invited" | "inviteFailed"
+
+/**
+ * Which done state the run gets, or null for the panel's plain rendering.
+ *
+ * - `invited`: SUCCEEDED and the invite step recorded `primary_admin_invited`
+ *   — MI40:3566-3574 as drawn (bundle 64).
+ * - `inviteFailed`: SUCCEEDED and the step recorded
+ *   `primary_admin_invite_failed` — Bundle 65 ruling 9(b)'s amber variant.
+ * - null: anything else. `admin_created` (the CLI's typed-password path)
+ *   completes the same step with no invitation at all and keeps the plain
+ *   done rendering, which claims nothing about one; a run that has not
+ *   succeeded is not done.
+ */
+export function provisionedPanelVariant(
   progress: Pick<ProvisioningProgress, "status" | "steps"> | undefined
+): ProvisionedPanelVariant | null {
+  if (progress?.status !== "SUCCEEDED") return null
+
+  const invite = progress.steps.find(
+    (s) =>
+      s.done &&
+      (s.key === PRIMARY_ADMIN_INVITED || s.key === PRIMARY_ADMIN_INVITE_FAILED)
+  )
+
+  if (invite?.key === PRIMARY_ADMIN_INVITED) return "invited"
+  if (invite?.key === PRIMARY_ADMIN_INVITE_FAILED) return "inviteFailed"
+
+  return null
+}
+
+/**
+ * What each done state paints: the disc behind the tick, the tick's stroke,
+ * and the paragraph.
+ *
+ * `invited` is MI40:3567-3568 and MI40:3572. `inviteFailed` is "an amber
+ * variant" (ruling 9(b)) that MI42 does not draw — MI42 is unchanged since
+ * bundle 40 — so it is a STAND-IN: the same panel with the console's warn
+ * pair in place of the disc's good/accent pair (`--warn-bg` fill, `--warn`
+ * stroke, as the paused-run block in ProvisioningPanel pairs them), the
+ * drawn tick kept (the console has no warning glyph to reuse), and the
+ * ruled sentence in place of the paragraph. Title, host line and Done keep
+ * their drawn treatment (design gaps).
+ */
+export function provisionedPanelTreatment(variant: ProvisionedPanelVariant): {
+  disc: string
+  glyph: string
+  body: string
+} {
+  return variant === "inviteFailed"
+    ? {
+        disc: "var(--warn-bg)",
+        glyph: "var(--warn)",
+        body: PROVISIONED_INVITE_FAILED_BODY,
+      }
+    : { disc: "var(--good-bg)", glyph: "var(--accent)", body: PROVISIONED_BODY }
+}
+
+/**
+ * The toast on POST /platform/tenants' 202 — README42 "Bundle 65 rulings"
+ * 9(a) (README42:1420-1421), extracted by script. The run is only queued
+ * then, so it claims nothing is ready.
+ */
+export const PROVISIONING_QUEUED_TOAST = "Queued — provisioning starts shortly"
+
+/**
+ * The ready toast's title, fired only on the run's completion event (ruling
+ * 9(a)). The pre-bundle-65 production title, which used to fire at queue
+ * time; no description (bundle 64 struck it).
+ */
+export function provisioningReadyToast(name: string): string {
+  return `${name} is ready`
+}
+
+/**
+ * Whether this progress is a run's completion event nobody has announced
+ * yet — claiming it if so, so the ready toast fires once per run.
+ *
+ * Keyed on the tenant id: POST /platform/tenants registers the tenant and its
+ * one provisioning run together (TenantProvisioningService::register), and
+ * the progress endpoint answers for the tenant's latest run, so the id is
+ * the run's. `announced` is the page's record (`announcedRunCompletions`),
+ * which outlives re-renders, StrictMode's double effects and the panel's
+ * remounts; a second observer of the same run finds its id already there.
+ */
+export function claimRunCompletion(
+  announced: Set<number>,
+  tenantId: number,
+  progress: Pick<ProvisioningProgress, "status"> | undefined
 ): boolean {
   if (progress?.status !== "SUCCEEDED") return false
+  if (announced.has(tenantId)) return false
 
-  return progress.steps.some((s) => s.key === PRIMARY_ADMIN_INVITED && s.done)
+  announced.add(tenantId)
+
+  return true
 }
+
+/** The tenant ids whose run completion this page has announced. */
+export const announcedRunCompletions = new Set<number>()
 
 /**
  * The done state's host line (MI40:3571 draws `{slug}.qhub.qverselearning.org`,

@@ -1,16 +1,20 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
 
 import {
   useProvisioningProgress,
   useResumeProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import {
-  drawsProvisionedPanel,
-  PROVISIONED_BODY,
+  announcedRunCompletions,
+  claimRunCompletion,
   PROVISIONED_DONE,
+  provisionedPanelTreatment,
+  provisionedPanelVariant,
   provisionedTitle,
+  provisioningReadyToast,
 } from "@/modules/institutions/wizardAdmin"
 
 /**
@@ -52,12 +56,38 @@ export function ProvisioningPanel({
   const done = data?.status === "SUCCEEDED"
 
   /*
-   * The drawn done state (MI40:3566-3574), which replaces the progress view
-   * as the canvas's wizDone does. Only when the invitation was recorded as
-   * sent: its paragraph says so (bundle 64), and a run whose invite failed
-   * keeps the existing done rendering below, which says nothing about one.
+   * The ready toast fires on the run's completion event, never on the POST's
+   * 202 (Bundle 65 ruling 9(a)). This panel's poll is the console's only
+   * observer of that event for a wizard run; the Operations page's
+   * Provisioning rows share the query but announce nothing. Once per run: the
+   * page's record is keyed on the tenant id, so re-renders, StrictMode's
+   * second effect and a remount all find it already claimed. A panel closed
+   * before the run finishes stops polling, and no toast ever fires.
    */
-  if (drawsProvisionedPanel(data)) {
+  useEffect(() => {
+    if (claimRunCompletion(announcedRunCompletions, tenantId, data)) {
+      toast.success(provisioningReadyToast(name))
+    }
+  }, [data, name, tenantId])
+
+  const variant = provisionedPanelVariant(data)
+
+  /*
+   * The done state (MI40:3566-3574), which replaces the progress view as the
+   * canvas's wizDone does, in the variant the run earned: `invited` as drawn
+   * (bundle 64), or `inviteFailed`, ruling 9(b)'s amber variant with its own
+   * sentence (a stand-in treatment — see provisionedPanelTreatment). The CLI's
+   * `admin_created` ending keeps the plain done rendering below, which says
+   * nothing about an invitation.
+   *
+   * No console bell line: Bundle 65 ruling 9(d) — MI42:8198's "provisioned ·
+   * {host} · invitation sent to the primary admin" line ships when
+   * provisioning results reach the bell. Until then this done screen is the
+   * only receipt.
+   */
+  if (variant !== null) {
+    const drawn = provisionedPanelTreatment(variant)
+
     return (
       <div style={{ textAlign: "center", padding: "26px 20px 10px" }}>
         <div
@@ -65,7 +95,7 @@ export function ProvisioningPanel({
             width: 56,
             height: 56,
             borderRadius: 999,
-            background: "var(--good-bg)",
+            background: drawn.disc,
             margin: "0 auto 16px",
             display: "flex",
             alignItems: "center",
@@ -73,7 +103,7 @@ export function ProvisioningPanel({
           }}
         >
           <svg
-            style={{ stroke: "var(--accent)" }}
+            style={{ stroke: drawn.glyph }}
             width="26"
             height="26"
             viewBox="0 0 24 24"
@@ -108,7 +138,7 @@ export function ProvisioningPanel({
             margin: "12px auto 0",
           }}
         >
-          {PROVISIONED_BODY}
+          {drawn.body}
         </p>
         <button
           type="button"

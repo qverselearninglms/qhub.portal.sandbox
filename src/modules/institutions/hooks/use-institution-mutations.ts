@@ -11,6 +11,7 @@ import type {
   ProvisionInstitutionPayload,
   UpdateInstitutionStatusPayload,
 } from "@/modules/institutions/types"
+import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
 import { errorMessage } from "@/lib/api-error"
 
 /** Pulls the API's message out of an axios-shaped error without assuming it. */
@@ -21,14 +22,12 @@ export function useProvisionInstitution() {
   return useMutation({
     mutationFn: (payload: ProvisionInstitutionPayload) =>
       institutionsService.provision(payload),
-    onSuccess: (institution: Institution) => {
-      // No description. Bundle 64 strikes "Its administrator can sign in at
-      // {domain}": nobody can sign in before setting a password from their
-      // invitation. Nor can this toast say the invitation went — it fires on
-      // the POST's 202, when the run is only queued and has invited nobody.
-      // That sentence is drawn on the run's done state, where it is true
-      // (ProvisioningPanel, drawsProvisionedPanel).
-      toast.success(`${institution.name} is ready`)
+    onSuccess: () => {
+      // The POST's 202: the run is only queued, so nothing is ready and nobody
+      // is invited yet. Bundle 65 ruling 9(a) gives this moment its own toast,
+      // with no description; "{name} is ready" fires on the run's completion
+      // event instead (ProvisioningPanel, claimRunCompletion).
+      toast.success(PROVISIONING_QUEUED_TOAST)
       queryClient.invalidateQueries({ queryKey: institutionKeys.lists() })
     },
     onError: (error) => {
