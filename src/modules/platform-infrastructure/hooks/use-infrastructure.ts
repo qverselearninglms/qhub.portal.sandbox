@@ -3,27 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+
 import {
   infrastructureKeys,
   infrastructureService,
 } from "@/modules/platform-infrastructure/services/infrastructure.service"
-
-/**
- * The API's own words when it has them.
- *
- * A refused operation answers with why — "writes are not enabled for this
- * institution" is something the operator can fix in one click, and a generic
- * fallback would throw that away.
- */
-function errorMessage(error: unknown, fallback: string): string {
-  const data = (
-    error as {
-      response?: { data?: { error?: { message?: string }; message?: string } }
-    }
-  )?.response?.data
-
-  return data?.error?.message ?? data?.message ?? fallback
-}
 
 export function useInfrastructure(tenantId: number) {
   return useQuery({
@@ -79,7 +64,7 @@ export function useInfrastructureOperation(tenantId: number) {
     },
     onError: (error) =>
       toast.error("That operation did not run", {
-        description: errorMessage(error, "Nothing was changed."),
+        description: envelopeMessage(error, "Nothing was changed."),
       }),
   })
 }
@@ -109,7 +94,7 @@ export function useMigrateStorage(tenantId: number) {
     },
     onError: (error) =>
       toast.error("Could not start that move", {
-        description: errorMessage(error, "Nothing was moved."),
+        description: envelopeMessage(error, "Nothing was moved."),
       }),
   })
 }
@@ -129,7 +114,7 @@ export function useRetryDomain(tenantId: number) {
     },
     onError: (error) =>
       toast.error("Could not request a certificate", {
-        description: errorMessage(error, "Nothing changed."),
+        description: envelopeMessage(error, "Nothing changed."),
       }),
   })
 }
@@ -159,7 +144,7 @@ export function useComputeGate(tenantId: number) {
     },
     onError: (error) =>
       toast.error("Compute writes were not opened", {
-        description: errorMessage(error, "The gate is unchanged."),
+        description: envelopeMessage(error, "The gate is unchanged."),
       }),
   })
 }
@@ -178,7 +163,7 @@ export function useSetStorageQuota(tenantId: number) {
     },
     onError: (error) =>
       toast.error("Could not set that quota", {
-        description: errorMessage(error, "The ceiling is unchanged."),
+        description: envelopeMessage(error, "The ceiling is unchanged."),
       }),
   })
 }

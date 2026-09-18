@@ -12,7 +12,7 @@ import type {
   UpdateInstitutionStatusPayload,
 } from "@/modules/institutions/types"
 import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
-import { errorMessage } from "@/lib/api-error"
+import { envelopeMessage, errorMessage } from "@/lib/api-error"
 
 /** Pulls the API's message out of an axios-shaped error without assuming it. */
 
@@ -109,12 +109,9 @@ export function useResumeProvisioning(tenantId: number | null) {
     },
     onError: (error) =>
       toast.error("Could not resume provisioning", {
-        description:
-          (
-            error as {
-              response?: { data?: { error?: { message?: string } } }
-            }
-          )?.response?.data?.error?.message ?? "The run is unchanged.",
+        // The refusal's own words (PROVISIONING_NOT_RESUMABLE), which sit
+        // only inside the error envelope.
+        description: envelopeMessage(error, "The run is unchanged."),
       }),
   })
 }

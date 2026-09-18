@@ -79,3 +79,33 @@ export function errorEnvelope<T = Record<string, unknown>>(
 
   return envelope === undefined ? null : (envelope as T)
 }
+
+/**
+ * The words inside a `{ error: { code, message } }` envelope, or `fallback`.
+ *
+ * Some refusals carry their words only inside the envelope, with no top-level
+ * `message`: the Infrastructure tab's INFRASTRUCTURE_REFUSED ("Writes are not
+ * enabled for this institution.") and a provisioning resume's
+ * PROVISIONING_NOT_RESUMABLE. For those, `apiClient` has nothing to copy onto
+ * `.message` and puts the HTTP status text there instead ("Conflict"), so
+ * `errorMessage()` would show that. This reads the envelope first, then a
+ * top-level body message, and never the status text.
+ */
+export function envelopeMessage(error: unknown, fallback: string): string {
+  const e = error as ApiErrorShape | null
+
+  const said = e?.data?.error?.message
+  if (typeof said === "string" && said !== "") return said
+
+  const body = e?.data?.message
+  if (typeof body === "string" && body !== "") return body
+
+  // A genuine axios error passed in by mistake, tolerated as errorMessage()
+  // tolerates it.
+  const legacy = (
+    e as { response?: { data?: { error?: { message?: unknown } } } } | null
+  )?.response?.data?.error?.message
+  if (typeof legacy === "string" && legacy !== "") return legacy
+
+  return fallback
+}

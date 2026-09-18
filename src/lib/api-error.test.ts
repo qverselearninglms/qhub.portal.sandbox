@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest"
+
+import { envelopeMessage, errorMessage } from "@/lib/api-error"
+
+/**
+ * What `apiClient` rejects with for a refusal whose words are only inside the
+ * `{ error: { code, message } }` envelope: no top-level `message` in the body,
+ * so the status text lands on `.message`. The same shape `ApiClientError`
+ * carries — `.message`, `.status`, `.data` — and no `.response`.
+ */
+const refused = {
+  message: "Conflict",
+  status: 409,
+  data: {
+    error: {
+      code: "INFRASTRUCTURE_REFUSED",
+      message: "Writes are not enabled for this institution.",
+    },
+  },
+}
+
+describe("envelopeMessage", () => {
+  it("reads the refusal inside the envelope, not the status text", () => {
+    expect(envelopeMessage(refused, "Nothing was changed.")).toBe(
+      "Writes are not enabled for this institution."
+    )
+  })
+
+  it("is what errorMessage() cannot do for an envelope-only refusal", () => {
+    // Pinned so nobody swaps the two back: the shared helper shows the
+    // status text for this shape.
+    expect(errorMessage(refused, "Nothing was changed.")).toBe("Conflict")
+  })
+
+  it("passes a description through exactly as the API wrote it", () => {
+    const described = {
+      ...refused,
+      data: {
+        error: {
+          code: "INFRASTRUCTURE_REFUSED",
+          message: "QueryException · SQLSTATE HY000 · driver error 2006",
+        },
+      },
+    }
+
+    expect(envelopeMessage(described, "Nothing was changed.")).toBe(
+      "QueryException · SQLSTATE HY000 · driver error 2006"
+    )
+  })
+
+  it("falls back to a top-level body message when there is no envelope", () => {
+    expect(
+      envelopeMessage(
+        {
+          message: "The given data was invalid.",
+          status: 422,
+          data: { message: "The bytes field is required." },
+        },
+        "The ceiling is unchanged."
+      )
+    ).toBe("The bytes field is required.")
+  })
+
+  it("never shows the status text, and falls back when the API said nothing", () => {
+    expect(
+      envelopeMessage(
+        { message: "Conflict", status: 409, data: {} },
+        "The gate is unchanged."
+      )
+    ).toBe("The gate is unchanged.")
+    expect(
+      envelopeMessage(
+        { message: "Server error (500)", status: 500 },
+        "Nothing changed."
+      )
+    ).toBe("Nothing changed.")
+    expect(envelopeMessage(null, "Nothing was moved.")).toBe(
+      "Nothing was moved."
+    )
+  })
+
+  it("ignores an empty envelope message", () => {
+    expect(
+      envelopeMessage(
+        { message: "Conflict", status: 409, data: { error: { message: "" } } },
+        "The run is unchanged."
+      )
+    ).toBe("The run is unchanged.")
+  })
+
+  it("still reads a genuine axios error passed in by mistake", () => {
+    expect(
+      envelopeMessage(
+        {
+          response: {
+            data: { error: { message: "Paused 7 days with no credential." } },
+          },
+        },
+        "The run is unchanged."
+      )
+    ).toBe("Paused 7 days with no credential.")
+  })
+})
