@@ -14,8 +14,6 @@ import type {
 import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
 import { envelopeMessage, errorMessage } from "@/lib/api-error"
 
-/** Pulls the API's message out of an axios-shaped error without assuming it. */
-
 export function useProvisionInstitution() {
   const queryClient = useQueryClient()
 
