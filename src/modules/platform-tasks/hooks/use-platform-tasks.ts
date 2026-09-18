@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+
 import {
   platformTaskKeys,
   platformTasksService,
@@ -12,15 +14,6 @@ import type {
   TaskStatusFilter,
   TaskTimeline,
 } from "@/modules/platform-tasks/types"
-
-function errorMessage(error: unknown, fallback: string): string {
-  return (
-    (error as { message?: string } | null)?.message ??
-    (error as { response?: { data?: { message?: string } } })?.response?.data
-      ?.message ??
-    fallback
-  )
-}
 
 export function useTasks(scope: TaskScope, status: TaskStatusFilter) {
   return useQuery({
@@ -56,7 +49,7 @@ function useTaskMutation<TVars>(
         queryKey: ["platform", "notifications"],
       })
     },
-    onError: (e) => toast.error(errorMessage(e, fallback)),
+    onError: (e) => toast.error(envelopeMessage(e, fallback)),
   })
 }
 

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { usePlans } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
@@ -44,9 +45,7 @@ export function ChangePlanDialog({
     },
     onError: (e) =>
       toast.error("Could not change that plan", {
-        description:
-          (e as { response?: { data?: { message?: string } } })?.response?.data
-            ?.message ?? "The subscription is unchanged.",
+        description: envelopeMessage(e, "The subscription is unchanged."),
       }),
   })
 

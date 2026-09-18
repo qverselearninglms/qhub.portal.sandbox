@@ -3,19 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+
 import {
   opsOverviewKeys,
   opsOverviewService,
 } from "@/modules/platform-ops-overview/services/ops-overview.service"
-
-function errorMessage(error: unknown, fallback: string): string {
-  return (
-    (error as { message?: string } | null)?.message ??
-    (error as { response?: { data?: { message?: string } } })?.response?.data
-      ?.message ??
-    fallback
-  )
-}
 
 export function useIncidents(status = "open") {
   return useQuery({
@@ -50,7 +43,7 @@ export function useLogUpgrade() {
     },
     onError: (error) =>
       toast.error("Could not log that upgrade", {
-        description: errorMessage(error, "Nothing was recorded."),
+        description: envelopeMessage(error, "Nothing was recorded."),
       }),
   })
 }
@@ -68,7 +61,7 @@ export function useOpenIncident() {
     },
     onError: (error) =>
       toast.error("Could not open that incident", {
-        description: errorMessage(error, "Nothing was recorded."),
+        description: envelopeMessage(error, "Nothing was recorded."),
       }),
   })
 }
@@ -84,7 +77,9 @@ export function useAcknowledgeAnomaly() {
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "That anomaly could not be acknowledged.")),
+      toast.error(
+        envelopeMessage(e, "That anomaly could not be acknowledged.")
+      ),
   })
 }
 
@@ -97,6 +92,6 @@ export function useDetectAnomalies() {
       toast.success("Detection run.")
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
-    onError: (e) => toast.error(errorMessage(e, "Detection could not run.")),
+    onError: (e) => toast.error(envelopeMessage(e, "Detection could not run.")),
   })
 }

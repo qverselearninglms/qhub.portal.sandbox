@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs"
+import path from "node:path"
+
 import { describe, expect, it } from "vitest"
 
 import { envelopeMessage, errorMessage } from "@/lib/api-error"
@@ -99,5 +102,44 @@ describe("envelopeMessage", () => {
         "The run is unchanged."
       )
     ).toBe("Paused 7 days with no credential.")
+  })
+})
+
+/**
+ * One reader of the API's words, and no private copies.
+ *
+ * Six modules kept their own reader of `error.response?.data`, a shape
+ * `ApiClientError` does not have: the billing plan dialog always showed its
+ * fallback, and the rest showed the status text ("Conflict") or a raw network
+ * error whenever the API put its words in the envelope or said nothing. The
+ * scan is for the optional-chained error read only — `response.data` on a
+ * successful response is how every service returns its data.
+ */
+describe("reading an API failure", () => {
+  const SRC = path.resolve(process.cwd(), "src")
+  const allowed = new Set([
+    // The helper itself, which tolerates a genuine axios error.
+    "lib/api-error.ts",
+    // The client that builds ApiClientError from the axios error.
+    "lib/clients/apiClient.ts",
+  ])
+
+  function sources(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return sources(full)
+      return /\.(ts|tsx)$/.test(entry.name) && !entry.name.includes(".test.")
+        ? [full]
+        : []
+    })
+  }
+
+  it("keeps no private reader of error.response?.data outside the helper", () => {
+    const readers = sources(SRC)
+      .filter((file) => !allowed.has(path.relative(SRC, file)))
+      .filter((file) => readFileSync(file, "utf8").includes("response?.data"))
+      .map((file) => path.relative(SRC, file))
+
+    expect(readers).toEqual([])
   })
 })

@@ -4,20 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "next-auth/react"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+
 import {
   platformSettingsKeys,
   platformSettingsService,
 } from "@/modules/platform-settings/services/platform-settings.service"
 import type { NotificationKind } from "@/modules/platform-notifications/types"
-
-function errorMessage(error: unknown, fallback: string): string {
-  return (
-    (error as { message?: string } | null)?.message ??
-    (error as { response?: { data?: { message?: string } } })?.response?.data
-      ?.message ??
-    fallback
-  )
-}
 
 export function useMfaStatus() {
   return useQuery({
@@ -59,7 +52,7 @@ export function useChangePassword() {
       }
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "That password could not be changed.")),
+      toast.error(envelopeMessage(e, "That password could not be changed.")),
   })
 }
 
@@ -67,7 +60,7 @@ export function useBeginMfa() {
   return useMutation({
     mutationFn: () => platformSettingsService.beginMfa(),
     onError: (e) =>
-      toast.error(errorMessage(e, "Enrolment could not be started.")),
+      toast.error(envelopeMessage(e, "Enrolment could not be started.")),
   })
 }
 
@@ -82,7 +75,9 @@ export function useConfirmMfa() {
       })
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "That code is not right. Try the next one.")),
+      toast.error(
+        envelopeMessage(e, "That code is not right. Try the next one.")
+      ),
   })
 }
 
@@ -99,7 +94,7 @@ export function useDisableMfa() {
       })
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "MFA could not be turned off.")),
+      toast.error(envelopeMessage(e, "MFA could not be turned off.")),
   })
 }
 
@@ -115,7 +110,7 @@ export function useEndSession() {
       })
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "That session could not be ended.")),
+      toast.error(envelopeMessage(e, "That session could not be ended.")),
   })
 }
 
@@ -132,7 +127,7 @@ export function useSignOutEverywhere() {
         queryKey: platformSettingsKeys.sessions(),
       })
     },
-    onError: (e) => toast.error(errorMessage(e, "That did not work.")),
+    onError: (e) => toast.error(envelopeMessage(e, "That did not work.")),
   })
 }
 
@@ -151,6 +146,6 @@ export function useSetNotificationPreference() {
       })
     },
     onError: (e) =>
-      toast.error(errorMessage(e, "That preference could not be saved.")),
+      toast.error(envelopeMessage(e, "That preference could not be saved.")),
   })
 }
