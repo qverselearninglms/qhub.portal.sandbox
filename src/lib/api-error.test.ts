@@ -108,7 +108,7 @@ describe("envelopeMessage", () => {
 /**
  * One reader of the API's words, and no private copies.
  *
- * Six modules kept their own reader of `error.response?.data`, a shape
+ * Modules kept their own reader of `error.response?.data`, a shape
  * `ApiClientError` does not have: the billing plan dialog always showed its
  * fallback, and the rest showed the status text ("Conflict") or a raw network
  * error whenever the API put its words in the envelope or said nothing. The
@@ -138,6 +138,34 @@ describe("reading an API failure", () => {
     const readers = sources(SRC)
       .filter((file) => !allowed.has(path.relative(SRC, file)))
       .filter((file) => readFileSync(file, "utf8").includes("response?.data"))
+      .map((file) => path.relative(SRC, file))
+
+    expect(readers).toEqual([])
+  })
+
+  it("reads no failure's .message ahead of its fallback outside the helper", () => {
+    // ApiClientError.message is the HTTP status text ("Conflict") whenever
+    // the API put its words only in the error envelope, so a toast that reads
+    // it first shows the status text. Caught by the idiom the console used.
+    const idiom = [
+      "as { message?: string } | null)?.message",
+      "as Error | undefined)?.message",
+    ]
+    const exempt = new Set([
+      ...allowed,
+      // Sign-in: its message is never shown — the browser gets copy chosen by
+      // the error code. It is for the server log, and to tell a password not
+      // yet set from an inactive account, and the login API always sends a
+      // top-level message, so .message is the API's own words there.
+      "lib/auth/platformAuth.ts",
+    ])
+
+    const readers = sources(SRC)
+      .filter((file) => !exempt.has(path.relative(SRC, file)))
+      .filter((file) => {
+        const text = readFileSync(file, "utf8")
+        return idiom.some((needle) => text.includes(needle))
+      })
       .map((file) => path.relative(SRC, file))
 
     expect(readers).toEqual([])

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useMemo, useState } from "react"
 import { Search } from "lucide-react"
 
+import { envelopeMessage } from "@/lib/api-error"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
@@ -78,8 +79,7 @@ export function InstitutionsTable() {
 
       {isError && (
         <p role="alert" className="text-sm text-destructive">
-          Could not load institutions.{" "}
-          {(error as Error | undefined)?.message ?? ""}
+          Could not load institutions. {envelopeMessage(error, "")}
         </p>
       )}
 

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
 import { clockWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 
@@ -55,10 +56,7 @@ export function SupportSessionDialog({
       onClose()
     },
     onError: (e) =>
-      toast.error(
-        (e as { message?: string } | null)?.message ??
-          "That session could not be opened."
-      ),
+      toast.error(envelopeMessage(e, "That session could not be opened.")),
   })
 
   const ready = reason.trim().length > 0

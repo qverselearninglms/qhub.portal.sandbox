@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { useInstitutionObservability } from "@/modules/platform-observability/hooks/use-observability"
 
@@ -59,10 +60,7 @@ export function EscalateDialog({
       ),
     onSuccess: (res) => setDone(res.data),
     onError: (e) =>
-      toast.error(
-        (e as { message?: string } | null)?.message ??
-          "The escalation was not raised."
-      ),
+      toast.error(envelopeMessage(e, "The escalation was not raised.")),
   })
 
   const ready = detail.trim().length > 0 && !submit.isPending

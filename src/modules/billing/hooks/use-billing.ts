@@ -7,7 +7,7 @@ import {
   billingKeys,
   billingService,
 } from "@/modules/billing/services/billing.service"
-import { errorCode, errorMessage } from "@/lib/api-error"
+import { envelopeMessage, errorCode, errorMessage } from "@/lib/api-error"
 
 export function usePlans() {
   return useQuery({
@@ -284,9 +284,6 @@ export function useSendReminder() {
       void queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
     onError: (error) =>
-      toast.error(
-        (error as { message?: string } | null)?.message ??
-          "That reminder could not be sent."
-      ),
+      toast.error(envelopeMessage(error, "That reminder could not be sent.")),
   })
 }

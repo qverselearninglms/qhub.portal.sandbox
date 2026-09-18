@@ -6,6 +6,7 @@ import {
   useInstitutionFeatures,
   useSetFeature,
 } from "@/modules/platform-controls/hooks/use-controls"
+import { envelopeMessage } from "@/lib/api-error"
 import type { InstitutionFeature } from "@/modules/platform-controls/types"
 
 /**
@@ -211,8 +212,7 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
                         {
                           onError: (e) =>
                             setRefusal(
-                              (e as { message?: string } | null)?.message ??
-                                "That change was refused."
+                              envelopeMessage(e, "That change was refused.")
                             ),
                           onSuccess: () => setRefusal(null),
                         }

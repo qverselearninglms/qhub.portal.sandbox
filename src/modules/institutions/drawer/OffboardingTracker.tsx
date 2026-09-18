@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
@@ -65,11 +66,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["platform"] })
     },
-    onError: (e) =>
-      toast.error(
-        (e as { message?: string } | null)?.message ??
-          "That step could not run."
-      ),
+    onError: (e) => toast.error(envelopeMessage(e, "That step could not run.")),
   })
 
   if (!data || data.status === "CANCELLED") return null

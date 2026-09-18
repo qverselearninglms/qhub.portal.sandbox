@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useState } from "react"
 
+import { envelopeMessage } from "@/lib/api-error"
 import { setPlatformPassword } from "@/lib/auth/platformAuth"
 import { platformSetPasswordCopy } from "@/lib/auth/platformSetPassword"
 
@@ -93,8 +94,10 @@ function SetPasswordCard() {
       setDone(true)
     } catch (e) {
       setError(
-        (e as { message?: string } | null)?.message ??
+        envelopeMessage(
+          e,
           "That link has already been used or has expired. Ask for a new one from the sign-in screen."
+        )
       )
     } finally {
       setBusy(false)
