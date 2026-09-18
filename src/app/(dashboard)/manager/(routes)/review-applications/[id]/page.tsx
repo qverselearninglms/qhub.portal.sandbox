@@ -29,6 +29,7 @@ import {
   applicationReviewQueryOptions,
 } from "@/services/applicationReviewApi"
 import { admissionOfferMutationOptions } from "@/services/admissionOfferApi"
+import { errorMessage } from "@/lib/api-error"
 import { useAllPrograms, useLevels } from "@/hooks/useCourseStructure"
 import { useAcademicSessions } from "@/hooks/useAcademicSessions"
 import {
@@ -116,8 +117,10 @@ export default function ApplicationDetailPage() {
     },
     onError: (err: Error) =>
       toast.error(
-        err.message ??
+        errorMessage(
+          err,
           "Failed to create offer — an offer may already exist for this application"
+        )
       ),
   })
 
@@ -178,7 +181,7 @@ export default function ApplicationDetailPage() {
     return (
       <div className="py-24 text-center">
         <p className="text-muted-foreground">
-          {error?.message ?? "Failed to load application"}
+          {errorMessage(error, "Failed to load application")}
         </p>
         <button
           onClick={() => router.back()}

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { useCreateEnrollment } from "../hooks/use-enrollment-mutations"
 import { courseOfferingQueryOptions } from "@/services/courseOfferingApi"
 import { useAcademicCalendar } from "@/modules/timetable/hooks/useAcademicCalendar"
@@ -63,7 +64,7 @@ export function SelfEnrollDialog({
           <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {createMutation.error?.status === 409
               ? "You're already enrolled in that course, or it's full."
-              : (createMutation.error?.message ?? "Registration failed.")}
+              : errorMessage(createMutation.error, "Registration failed.")}
           </p>
         )}
         <div className="space-y-1.5">

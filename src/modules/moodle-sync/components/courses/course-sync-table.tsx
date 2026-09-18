@@ -2,6 +2,7 @@
 
 import { Loader2, UploadCloud, BookOpen } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -28,7 +29,7 @@ export function CourseSyncTable() {
       await pushCourse.mutateAsync(courseOfferingId)
       toast.success("Course pushed to Moodle")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to push course")
+      toast.error(errorMessage(err, "Failed to push course"))
     }
   }
 

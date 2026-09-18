@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, Upload } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -45,7 +46,7 @@ export function DocumentUploadForm({
       setFile(null)
       onSuccess?.()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed")
+      toast.error(errorMessage(err, "Upload failed"))
     }
   }
 

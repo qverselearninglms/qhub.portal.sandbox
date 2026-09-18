@@ -10,6 +10,7 @@ import StatusBadge from "@/components/custom/StatusBadge"
 import Tabs from "@/components/custom/Tabs"
 import EmptyState from "@/components/custom/EmptyState"
 import { applicationReviewQueryOptions } from "@/services/applicationReviewApi"
+import { errorMessage } from "@/lib/api-error"
 import type {
   AdmissionApplication,
   ApplicationReviewStatus,
@@ -221,9 +222,10 @@ export default function ReviewApplicationsPage() {
         <EmptyState
           icon={ClipboardList}
           title="Couldn't load applications"
-          description={
-            error?.message ?? "Something went wrong. Please try again."
-          }
+          description={errorMessage(
+            error,
+            "Something went wrong. Please try again."
+          )}
         />
       )}
 

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Loader2 } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
@@ -195,7 +196,7 @@ function FormBody({
       }
       onClose()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save node")
+      toast.error(errorMessage(err, "Failed to save node"))
     }
   }
 

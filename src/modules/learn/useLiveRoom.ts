@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { VideoPlayer } from "@zoom/videosdk"
 
 import type { RoomStage } from "@/modules/learn/components/LiveRoom"
+import { errorMessage } from "@/lib/api-error"
 import { liveApi } from "@/services/liveApi"
 
 /**
@@ -235,8 +236,7 @@ export function useLiveRoom() {
       // The room could not be entered. Say so rather than leaving the student
       // in a waiting state that will never resolve — the wait copy promises
       // their lecturer is coming, and that would be a lie.
-      const reason =
-        e instanceof Error ? e.message : "The room could not be opened."
+      const reason = errorMessage(e, "The room could not be opened.")
       errorRef.current = reason
       setError(reason)
       setSessionId(null)

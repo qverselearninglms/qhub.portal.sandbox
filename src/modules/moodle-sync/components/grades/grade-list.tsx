@@ -1,6 +1,7 @@
 "use client"
 
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Award } from "lucide-react"
 import EmptyState from "@/components/custom/EmptyState"
 import { useSyncGrades } from "../../hooks/use-sync-grades"
@@ -16,7 +17,7 @@ export function GradeList() {
       const result = await pullAll.mutateAsync()
       toast.success(`Pulled ${result.pulled} grade item(s) from Moodle`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pull failed")
+      toast.error(errorMessage(err, "Pull failed"))
     }
   }
 

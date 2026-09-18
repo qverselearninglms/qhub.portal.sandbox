@@ -17,6 +17,7 @@ import {
   useFeatureRegistry,
   useUpsertFeatureRegistry,
 } from "@/hooks/useFeatureRegistry"
+import { errorMessage } from "@/lib/api-error"
 import type {
   FeatureRegistryRecord,
   UpsertFeatureRegistryPayload,
@@ -94,7 +95,7 @@ export default function SystemFeaturesPage() {
       await deleteMutation.mutateAsync(feature.key)
       toast.success(`Feature '${feature.label}' deleted`)
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Delete failed")
+      toast.error(errorMessage(error, "Delete failed"))
     }
   }
 
@@ -112,7 +113,7 @@ export default function SystemFeaturesPage() {
       toast.success(editing ? "Feature updated" : "Feature added")
       setOpen(false)
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Save failed")
+      toast.error(errorMessage(error, "Save failed"))
     }
   })
 

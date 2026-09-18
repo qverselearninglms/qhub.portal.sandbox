@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import {
   notificationService,
   notificationKeys,
@@ -45,9 +46,7 @@ export function useSendNotification() {
       queryClient.invalidateQueries({ queryKey: notificationKeys.all })
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to send notification"
-      )
+      toast.error(errorMessage(err, "Failed to send notification"))
     },
   })
 }
@@ -62,9 +61,7 @@ export function useSendBulkNotification() {
       queryClient.invalidateQueries({ queryKey: notificationKeys.all })
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to send bulk notification"
-      )
+      toast.error(errorMessage(err, "Failed to send bulk notification"))
     },
   })
 }

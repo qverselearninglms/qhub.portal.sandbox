@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useForm, type UseFormReturn } from "react-hook-form"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { formStorage } from "@/lib/storage"
 import { admissionStepsQueryOptions } from "@/services/admissionStepsApi"
 import { useAcademicSessions } from "@/hooks/useAcademicSessions"
@@ -357,11 +358,9 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
       setIsSubmitted(true)
     } catch (error) {
       console.error("Submission failed:", error)
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Failed to submit application. Please try again."
-      toast.error(message)
+      toast.error(
+        errorMessage(error, "Failed to submit application. Please try again.")
+      )
     } finally {
       setIsSubmitting(false)
     }

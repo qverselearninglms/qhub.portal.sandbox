@@ -2,6 +2,7 @@
 
 import { Loader2, UploadCloud, X } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
 import { useMoodleSyncUiStore } from "../../store/moodle-sync-ui.store"
@@ -26,7 +27,7 @@ export function CourseBulkPushToolbar() {
       toast.success(`${result.pushed} course offering(s) pushed to Moodle`)
       clearSelectedCourses()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Bulk push failed")
+      toast.error(errorMessage(err, "Bulk push failed"))
     }
   }
 

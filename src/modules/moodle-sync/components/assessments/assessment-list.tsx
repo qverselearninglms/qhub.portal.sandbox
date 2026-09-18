@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { ClipboardList } from "lucide-react"
 import { cn } from "@/lib/utils"
 import EmptyState from "@/components/custom/EmptyState"
@@ -39,7 +40,7 @@ export function AssessmentList() {
       const result = await pullAll.mutateAsync()
       toast.success(`Pulled ${result.pulled} assessment(s) from Moodle`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pull failed")
+      toast.error(errorMessage(err, "Pull failed"))
     }
   }
 

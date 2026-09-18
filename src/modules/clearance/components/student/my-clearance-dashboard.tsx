@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { ClipboardCheck, Loader2, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
@@ -25,9 +26,7 @@ export function MyClearanceDashboard() {
       await requestOne.mutateAsync({ studentId, clearanceTypeId })
       toast.success("Clearance requested")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to request clearance"
-      )
+      toast.error(errorMessage(err, "Failed to request clearance"))
     }
   }
 
@@ -37,9 +36,7 @@ export function MyClearanceDashboard() {
       await requestAll.mutateAsync(studentId)
       toast.success("All clearance requests submitted")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to request clearance"
-      )
+      toast.error(errorMessage(err, "Failed to request clearance"))
     }
   }
 

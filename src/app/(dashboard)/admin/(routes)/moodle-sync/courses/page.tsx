@@ -5,6 +5,7 @@ import { motion } from "framer-motion"
 import { toast } from "sonner"
 import { ArrowLeft, ShieldOff, BookOpen, Loader2, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
 import { CourseSyncTable } from "@/modules/moodle-sync/components/courses/course-sync-table"
 import { usePullCourses } from "@/modules/moodle-sync/hooks/use-sync-mutations"
@@ -19,7 +20,7 @@ export default function MoodleSyncCoursesPage() {
         `Pulled ${result.pulled} course(s), created ${result.created}`
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pull failed")
+      toast.error(errorMessage(err, "Pull failed"))
     }
   }
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Loader2 } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
@@ -65,9 +66,7 @@ export function GradingSchemeFormDialog({
       toast.success("Grading scheme created")
       close()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create grading scheme"
-      )
+      toast.error(errorMessage(err, "Failed to create grading scheme"))
     }
   }
 

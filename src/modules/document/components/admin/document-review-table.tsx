@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -75,7 +76,7 @@ export function DocumentReviewTable() {
     try {
       await download.mutateAsync({ id, fileName })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Download failed")
+      toast.error(errorMessage(err, "Download failed"))
     }
   }
 
@@ -84,9 +85,7 @@ export function DocumentReviewTable() {
       await deleteDoc.mutateAsync(id)
       toast.success("Document deleted")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to delete document"
-      )
+      toast.error(errorMessage(err, "Failed to delete document"))
     }
   }
 

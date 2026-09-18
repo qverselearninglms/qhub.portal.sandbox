@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { motion, AnimatePresence } from "framer-motion"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadgeWidget } from "./StatusBadgeWidget"
@@ -116,7 +117,10 @@ export function PaymentVerificationView({
                     <XCircle className="size-10 text-destructive" />
                   </div>
                   <p className="text-center text-sm font-medium text-destructive">
-                    {error.message || "Verification failed. Please try again."}
+                    {errorMessage(
+                      error,
+                      "Verification failed. Please try again."
+                    )}
                   </p>
                   <Button variant="outline" onClick={handleRedirect}>
                     Go Back & Retry

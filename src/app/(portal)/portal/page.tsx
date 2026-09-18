@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useState } from "react"
 
+import { errorMessage } from "@/lib/api-error"
 import { Overview, useNotice } from "@/modules/portal/components/Overview"
 import { Announcements } from "@/modules/portal/components/Announcements"
 import { CourseCatalogue } from "@/modules/portal/components/CourseCatalogue"
@@ -644,7 +645,7 @@ export default function PortalPage() {
   const withServerReason =
     (e: unknown, fallback: string) => (n: { text: string; when: string }[]) => [
       {
-        text: e instanceof Error && e.message !== "" ? e.message : fallback,
+        text: errorMessage(e, fallback),
         when: "Just now",
       },
       ...n,
@@ -1362,9 +1363,10 @@ export default function PortalPage() {
                 // part of the message worth reading.
                 onError: (e: unknown) =>
                   setSaveRefusal(
-                    e instanceof Error && e.message !== ""
-                      ? e.message
-                      : "That could not be saved just now — try again."
+                    errorMessage(
+                      e,
+                      "That could not be saved just now — try again."
+                    )
                   ),
               }
             )

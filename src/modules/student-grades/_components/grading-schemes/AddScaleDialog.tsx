@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Loader2 } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
@@ -53,7 +54,7 @@ export function AddScaleDialog({ scheme, onClose }: AddScaleDialogProps) {
       toast.success("Scale added")
       close()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add scale")
+      toast.error(errorMessage(err, "Failed to add scale"))
     }
   }
 

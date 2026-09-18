@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import {
   ArrowLeft,
   ArrowRight,
@@ -96,9 +97,7 @@ function FacultiesList({
       await deactivate.mutateAsync(id)
       toast.success("Faculty deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate faculty"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate faculty"))
     }
   }
 
@@ -249,9 +248,7 @@ function FacultyDetail({
       await deactivateDept.mutateAsync(id)
       toast.success("Department deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate department"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate department"))
     }
   }
 
@@ -466,9 +463,7 @@ function DepartmentDetail({
       await deactivateProgram.mutateAsync(id)
       toast.success("Program deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate program"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate program"))
     }
   }
 

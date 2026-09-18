@@ -23,6 +23,7 @@ import {
   applicationReviewMutationOptions,
   applicationReviewQueryOptions,
 } from "@/services/applicationReviewApi"
+import { errorMessage } from "@/lib/api-error"
 import type {
   ApplicationReviewStatus,
   ApplicantAcademicRecord,
@@ -167,9 +168,10 @@ export default function MyApplicationPage() {
       <EmptyState
         icon={FileText}
         title="Couldn't load your application"
-        description={
-          error?.message ?? "Something went wrong. Please try again."
-        }
+        description={errorMessage(
+          error,
+          "Something went wrong. Please try again."
+        )}
       />
     )
   }

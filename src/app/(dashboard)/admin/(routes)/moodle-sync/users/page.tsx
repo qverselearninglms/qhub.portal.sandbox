@@ -5,6 +5,7 @@ import { motion } from "framer-motion"
 import { toast } from "sonner"
 import { ArrowLeft, ShieldOff, Users, Loader2, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
 import { UserSyncTable } from "@/modules/moodle-sync/components/users/user-sync-table"
 import { usePullUsers } from "@/modules/moodle-sync/hooks/use-sync-mutations"
@@ -19,7 +20,7 @@ export default function MoodleSyncUsersPage() {
         `Matched ${result.matched}, created ${result.created} user(s) from Moodle`
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pull failed")
+      toast.error(errorMessage(err, "Pull failed"))
     }
   }
 

@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Plus, LayoutTemplate, Edit2, Trash2, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import SectionCard from "@/components/custom/SectionCard"
 import StatusBadge from "@/components/custom/StatusBadge"
@@ -63,7 +64,7 @@ export function TemplatesPanel() {
       }
       setFormOpen(false)
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "An error occurred")
+      toast.error(errorMessage(err, "An error occurred"))
     }
   }
 
@@ -73,7 +74,7 @@ export function TemplatesPanel() {
       await deactivateTemplate.mutateAsync(selected.id)
       setDeleteOpen(false)
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "An error occurred")
+      toast.error(errorMessage(err, "An error occurred"))
     }
   }
 

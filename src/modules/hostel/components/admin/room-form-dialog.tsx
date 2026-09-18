@@ -5,6 +5,7 @@ import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -89,7 +90,7 @@ export function RoomFormDialog({
       }
       onClose()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save room")
+      toast.error(errorMessage(err, "Failed to save room"))
     }
   })
 

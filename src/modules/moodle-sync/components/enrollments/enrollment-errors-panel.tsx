@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
@@ -17,7 +18,7 @@ export function EnrollmentErrorsPanel() {
       await retry.mutateAsync(enrollmentId)
       toast.success("Enrollment re-synced")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Retry failed")
+      toast.error(errorMessage(err, "Retry failed"))
     }
   }
 

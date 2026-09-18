@@ -2,6 +2,7 @@
 
 import { Loader2, UploadCloud, Link2 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
@@ -24,9 +25,7 @@ export function EnrollmentSyncTable() {
       await pushEnrollment.mutateAsync(enrollmentId)
       toast.success("Enrollment pushed to Moodle")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to push enrollment"
-      )
+      toast.error(errorMessage(err, "Failed to push enrollment"))
     }
   }
 
@@ -35,7 +34,7 @@ export function EnrollmentSyncTable() {
       const result = await pushAll.mutateAsync()
       toast.success(`${result.pushed} pending enrollment(s) pushed`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Bulk push failed")
+      toast.error(errorMessage(err, "Bulk push failed"))
     }
   }
 

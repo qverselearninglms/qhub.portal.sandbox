@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { useLevels, useCreateLevel } from "@/hooks/useCourseStructure"
 import {
   curriculumLevelSchema,
@@ -54,7 +55,7 @@ export function LevelsPanel({ canManage = false }: { canManage?: boolean }) {
       })
       setShowForm(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create level")
+      toast.error(errorMessage(err, "Failed to create level"))
     }
   }
 

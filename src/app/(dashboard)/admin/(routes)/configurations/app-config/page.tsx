@@ -12,6 +12,7 @@ import {
   useUpdateSetting,
   useDeleteSetting,
 } from "@/hooks/useConfiguration"
+import { errorMessage } from "@/lib/api-error"
 import type {
   Setting,
   SettingGroup,
@@ -100,7 +101,7 @@ export default function ConfigPage() {
       }
       setFormOpen(false)
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "An error occurred")
+      toast.error(errorMessage(err, "An error occurred"))
     }
   }
 
@@ -111,7 +112,7 @@ export default function ConfigPage() {
       toast.success("Setting deleted")
       setDeleteOpen(false)
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "An error occurred")
+      toast.error(errorMessage(err, "An error occurred"))
     }
   }
 

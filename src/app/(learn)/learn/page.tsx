@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
+import { errorMessage } from "@/lib/api-error"
 import { useTenantChrome } from "@/lib/tenant/chrome"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
@@ -474,10 +475,10 @@ export default function LearnPage() {
     onError: (e: unknown) =>
       setLocalNotices((all) => [
         {
-          text:
-            e instanceof Error && e.message !== ""
-              ? e.message
-              : "That attempt could not be reopened just now — try again.",
+          text: errorMessage(
+            e,
+            "That attempt could not be reopened just now — try again."
+          ),
           when: "Just now",
         },
         ...all,
@@ -503,10 +504,10 @@ export default function LearnPage() {
           // The engine's own words. It says WHY — the window is shut, the
           // attempts are used up, you are not enrolled on that course — and
           // "could not start" would throw away the only useful part.
-          text:
-            e instanceof Error && e.message !== ""
-              ? e.message
-              : "That could not be opened just now — try again.",
+          text: errorMessage(
+            e,
+            "That could not be opened just now — try again."
+          ),
           when: "Just now",
         },
         ...all,
@@ -690,16 +691,13 @@ export default function LearnPage() {
     onError: (e: unknown) => {
       // "not playable yet" is a state the viewer already draws; saying it
       // twice, once as a card and once as a notice, reads as two problems.
-      if (e instanceof Error && e.message.includes("not playable")) return
+      if (errorMessage(e, "").includes("not playable")) return
 
       setLocalNotices((all) => [
         {
           // The server's own words. It says WHY — not yours, not your level,
           // nothing behind it — and a generic line throws that away.
-          text:
-            e instanceof Error && e.message !== ""
-              ? e.message
-              : "That item could not be opened just now.",
+          text: errorMessage(e, "That item could not be opened just now."),
           when: "Just now",
         },
         ...all,
@@ -886,10 +884,7 @@ export default function LearnPage() {
         {
           // The server's own words — it says WHY, and a closed thread saying
           // so is the whole point of the refusal.
-          text:
-            e instanceof Error && e.message !== ""
-              ? e.message
-              : "That post could not be sent — try again.",
+          text: errorMessage(e, "That post could not be sent — try again."),
           when: "Just now",
         },
         ...all,
@@ -914,10 +909,7 @@ export default function LearnPage() {
     onError: (e: unknown) =>
       setLocalNotices((all) => [
         {
-          text:
-            e instanceof Error && e.message !== ""
-              ? e.message
-              : "That message could not be sent — try again.",
+          text: errorMessage(e, "That message could not be sent — try again."),
           when: "Just now",
         },
         ...all,

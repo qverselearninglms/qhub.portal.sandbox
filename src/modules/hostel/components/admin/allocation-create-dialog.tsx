@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, Users } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -66,7 +67,7 @@ export function AllocationCreateDialog({
       toast.success("Student allocated to room")
       handleClose()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Allocation failed")
+      toast.error(errorMessage(err, "Allocation failed"))
     }
   }
 

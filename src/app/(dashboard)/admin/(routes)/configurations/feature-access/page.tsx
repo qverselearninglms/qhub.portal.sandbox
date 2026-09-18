@@ -19,6 +19,7 @@ import {
   type FeatureFlagMap,
   validateFlags,
 } from "@/schemas/featureFlags.schema"
+import { errorMessage } from "@/lib/api-error"
 import { ApiClientError } from "@/lib/clients/apiClient"
 
 const INSTANCE_ID = "default"
@@ -26,7 +27,6 @@ const INSTANCE_ID = "default"
 type FormShape = FeatureFlagMap
 
 type ApiErrorBody = {
-  message?: string
   fieldErrors?: Record<string, string[] | undefined>
 }
 
@@ -39,10 +39,9 @@ function parseApiError(error: unknown): ApiErrorBody {
     return {}
   }
 
-  const data = error.data as { message?: unknown; fieldErrors?: unknown }
+  const data = error.data as { fieldErrors?: unknown }
   const body: ApiErrorBody = {}
 
-  if (typeof data.message === "string") body.message = data.message
   if (data.fieldErrors && typeof data.fieldErrors === "object") {
     body.fieldErrors = data.fieldErrors as Record<string, string[] | undefined>
   }
@@ -118,9 +117,7 @@ export default function PortalSettingsPage() {
 
       form.setError("root.serverError", {
         type: "server",
-        message:
-          parsed.message ??
-          (error instanceof Error ? error.message : "Failed to save settings."),
+        message: errorMessage(error, "Failed to save settings."),
       })
     }
   })

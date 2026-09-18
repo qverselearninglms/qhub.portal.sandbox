@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { contentService } from "../services/content.service"
 import { contentKeys } from "./query-keys"
 import type { CreateAnnouncementDto, UpdateAnnouncementDto } from "../types"
@@ -15,9 +16,7 @@ export function useCreateAnnouncement() {
       toast.success("Announcement created")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create announcement"
-      )
+      toast.error(errorMessage(err, "Failed to create announcement"))
     },
   })
 }
@@ -33,9 +32,7 @@ export function useUpdateAnnouncement() {
       toast.success("Announcement updated")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update announcement"
-      )
+      toast.error(errorMessage(err, "Failed to update announcement"))
     },
   })
 }
@@ -49,9 +46,7 @@ export function useDeleteAnnouncement() {
       toast.success("Announcement deleted")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to delete announcement"
-      )
+      toast.error(errorMessage(err, "Failed to delete announcement"))
     },
   })
 }
@@ -65,9 +60,7 @@ export function usePublishAnnouncement() {
       toast.success("Announcement published")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to publish announcement"
-      )
+      toast.error(errorMessage(err, "Failed to publish announcement"))
     },
   })
 }
@@ -81,9 +74,7 @@ export function useUnpublishAnnouncement() {
       toast.success("Announcement unpublished")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to unpublish announcement"
-      )
+      toast.error(errorMessage(err, "Failed to unpublish announcement"))
     },
   })
 }

@@ -2,6 +2,7 @@
 
 import { Loader2, UploadCloud } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -25,7 +26,7 @@ export function UserSyncTable() {
       await pushUser.mutateAsync(userId)
       toast.success("User pushed to Moodle")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to push user")
+      toast.error(errorMessage(err, "Failed to push user"))
     }
   }
 

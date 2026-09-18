@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import {
   ChevronDown,
   ChevronRight,
@@ -58,7 +59,7 @@ export function UnitNode({
       await deleteUnit.mutateAsync(unit.id)
       toast.success("Unit deleted")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete unit")
+      toast.error(errorMessage(err, "Failed to delete unit"))
     }
   }
 

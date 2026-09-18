@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { CalendarDays, Video, BookOpen, Globe, Bell } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import EmptyState from "@/components/custom/EmptyState"
@@ -29,7 +30,7 @@ export function CalendarEventList() {
       const result = await pullAll.mutateAsync()
       toast.success(`Pulled ${result.pulled} calendar event(s) from Moodle`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Pull failed")
+      toast.error(errorMessage(err, "Pull failed"))
     }
   }
 

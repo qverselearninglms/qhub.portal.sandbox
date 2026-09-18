@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { motion } from "framer-motion"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { GraduationCap, Layers, Loader2 } from "lucide-react"
 import {
   Select,
@@ -79,7 +80,7 @@ export function CurriculumPlanner({
       await updateSemester.mutateAsync({ courseId, curriculumSemester })
       toast.success("Curriculum term updated")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update term")
+      toast.error(errorMessage(err, "Failed to update term"))
     }
   }
 

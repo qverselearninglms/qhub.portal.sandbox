@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { feeManagementService } from "../services/fee-management.service"
 import { feeKeys } from "./query-keys"
 import type { CreateFeeTypeDto } from "../types"
@@ -16,9 +17,7 @@ export function useCreateFeeType() {
       toast.success("Fee type created")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create fee type"
-      )
+      toast.error(errorMessage(err, "Failed to create fee type"))
     },
   })
 }
@@ -34,9 +33,7 @@ export function useUpdateFeeType() {
       toast.success("Fee type updated")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update fee type"
-      )
+      toast.error(errorMessage(err, "Failed to update fee type"))
     },
   })
 }
@@ -50,9 +47,7 @@ export function useDeleteFeeType() {
       toast.success("Fee type deleted")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to delete fee type"
-      )
+      toast.error(errorMessage(err, "Failed to delete fee type"))
     },
   })
 }
@@ -68,9 +63,7 @@ export function useActivateFeeType() {
       toast.success("Fee type activated — invoice generation queued")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to activate fee type"
-      )
+      toast.error(errorMessage(err, "Failed to activate fee type"))
     },
   })
 }
@@ -85,9 +78,7 @@ export function useDeactivateFeeType() {
       toast.success("Fee type deactivated")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate fee type"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate fee type"))
     },
   })
 }
@@ -105,9 +96,7 @@ export function useWaiveInvoice() {
       toast.success("Invoice waived")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to waive invoice"
-      )
+      toast.error(errorMessage(err, "Failed to waive invoice"))
     },
   })
 }
@@ -122,9 +111,7 @@ export function useCancelInvoice() {
       toast.success("Invoice cancelled")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to cancel invoice"
-      )
+      toast.error(errorMessage(err, "Failed to cancel invoice"))
     },
   })
 }

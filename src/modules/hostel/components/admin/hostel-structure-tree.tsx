@@ -12,6 +12,7 @@ import {
   Power,
 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
@@ -129,9 +130,7 @@ function BlocksPanel({ hostel }: { hostel: HostelResponse }) {
       await deactivateBlock.mutateAsync(id)
       toast.success("Block deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate block"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate block"))
     }
   }
 
@@ -255,9 +254,7 @@ export function HostelStructureTree() {
       await deactivateHostel.mutateAsync(id)
       toast.success("Hostel deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate hostel"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate hostel"))
     }
   }
 

@@ -2,8 +2,10 @@
  * Reading what the API actually said.
  *
  * `apiClient` normalises every failure into an `ApiClientError`, which carries
- * the server's message on `.message` and the whole response body on `.data`.
- * It is NOT an axios error and has no `.response`.
+ * the whole response body on `.data`, and on `.message` the body's top-level
+ * `message` when it had one — otherwise the HTTP status text ("Conflict",
+ * "Server error (500)"), or for a string body (an HTML error page) the body
+ * itself. It is NOT an axios error and has no `.response`.
  *
  * Eleven modules each kept a private copy of this helper that read
  * `error.response.data.message` — a shape `ApiClientError` does not have — so
@@ -20,28 +22,69 @@ interface ApiErrorShape {
   status?: unknown
   data?: {
     message?: unknown
-    error?: { code?: unknown } & Record<string, unknown>
+    // The typed envelope, `{ error: { code, message } }` — or, from a few
+    // endpoints, the refusal's words as a bare string
+    // (`{ success: false, error: "Feature 'x' not found" }`).
+    error?: string | ({ code?: unknown } & Record<string, unknown>)
   }
   // Tolerated so a genuine axios error passed in by mistake still resolves,
   // rather than silently falling back the way the old copies did.
   response?: { data?: { message?: unknown } }
 }
 
-/** The server's own words, or `fallback` when it did not give any. */
+/** The `{ error: { … } }` envelope, and never a bare string `error`. */
+function envelopeOf(
+  error: unknown
+): ({ code?: unknown } & Record<string, unknown>) | undefined {
+  const envelope = (error as ApiErrorShape | null)?.data?.error
+
+  return typeof envelope === "object" && envelope !== null
+    ? envelope
+    : undefined
+}
+
+/**
+ * The words a refusal carried: the envelope's message, then the body's
+ * top-level `message`, then a bare string `error`. Never the status text.
+ */
+function apiWords(error: unknown): string | null {
+  const said = envelopeOf(error)?.message
+  if (typeof said === "string" && said !== "") return said
+
+  const data = (error as ApiErrorShape | null)?.data
+
+  const body = data?.message
+  if (typeof body === "string" && body !== "") return body
+
+  const bare = data?.error
+  if (typeof bare === "string" && bare !== "") return bare
+
+  return null
+}
+
+/**
+ * The server's own words, or `fallback` when it did not give any.
+ *
+ * The envelope's message first (`{ error: { code, message } }`), then the
+ * body's top-level `message`, then a bare string `error`. An error that
+ * reached the server says nothing else worth showing: when the body had no
+ * message, `apiClient` put the HTTP status text on `.message` ("Conflict",
+ * "Server error (500)"), or a string body such as an HTML error page. Only an
+ * error that never reached it — no status — speaks for itself: one of our own
+ * (`new Error("Pick a file first")`), or the network's ("Network Error").
+ */
 export function errorMessage(error: unknown, fallback: string): string {
   const e = error as ApiErrorShape | null
 
-  const body = e?.data?.message
-  if (typeof body === "string" && body !== "") return body
+  const words = apiWords(error)
+  if (words !== null) return words
 
   const legacy = e?.response?.data?.message
   if (typeof legacy === "string" && legacy !== "") return legacy
 
-  // ApiClientError copies the server message onto `.message` when it can, so
-  // this is usually the same string — but only when the body actually had one,
-  // which is why it is checked after the body and before the fallback.
   const top = e?.message
   if (
+    typeof e?.status !== "number" &&
     typeof top === "string" &&
     top !== "" &&
     top !== "An unexpected error occurred."
@@ -59,7 +102,7 @@ export function errorMessage(error: unknown, fallback: string): string {
  * re-previewing rather than by shouting at the operator.
  */
 export function errorCode(error: unknown): string | null {
-  const code = (error as ApiErrorShape | null)?.data?.error?.code
+  const code = envelopeOf(error)?.code
 
   return typeof code === "string" ? code : null
 }
@@ -75,7 +118,7 @@ export function errorStatus(error: unknown): number | null {
 export function errorEnvelope<T = Record<string, unknown>>(
   error: unknown
 ): T | null {
-  const envelope = (error as ApiErrorShape | null)?.data?.error
+  const envelope = envelopeOf(error)
 
   return envelope === undefined ? null : (envelope as T)
 }
@@ -87,18 +130,16 @@ export function errorEnvelope<T = Record<string, unknown>>(
  * `message`: the Infrastructure tab's INFRASTRUCTURE_REFUSED ("Writes are not
  * enabled for this institution.") and a provisioning resume's
  * PROVISIONING_NOT_RESUMABLE. For those, `apiClient` has nothing to copy onto
- * `.message` and puts the HTTP status text there instead ("Conflict"), so
- * `errorMessage()` would show that. This reads the envelope first, then a
- * top-level body message, and never the status text.
+ * `.message` and puts the HTTP status text there instead ("Conflict"). This
+ * reads the envelope first, then a top-level body message, then a bare string
+ * `error`, and never the status text — not even for an error that never
+ * reached the server, which `errorMessage()` would let speak.
  */
 export function envelopeMessage(error: unknown, fallback: string): string {
   const e = error as ApiErrorShape | null
 
-  const said = e?.data?.error?.message
-  if (typeof said === "string" && said !== "") return said
-
-  const body = e?.data?.message
-  if (typeof body === "string" && body !== "") return body
+  const words = apiWords(error)
+  if (words !== null) return words
 
   // A genuine axios error passed in by mistake, tolerated as errorMessage()
   // tolerates it.

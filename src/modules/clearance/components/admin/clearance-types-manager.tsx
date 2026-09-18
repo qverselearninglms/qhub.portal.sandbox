@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { ClipboardCheck, Pencil, Plus, Power } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -24,11 +25,7 @@ export function ClearanceTypesManager() {
       await deactivate.mutateAsync(id)
       toast.success("Clearance type deactivated")
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Failed to deactivate clearance type"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate clearance type"))
     }
   }
 

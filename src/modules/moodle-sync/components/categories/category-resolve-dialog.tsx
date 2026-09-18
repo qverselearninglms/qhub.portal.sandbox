@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Loader2 } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
@@ -122,9 +123,7 @@ export function CategoryResolveDialog({
       toast.success("Category resolved")
       onClose()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to resolve category"
-      )
+      toast.error(errorMessage(err, "Failed to resolve category"))
     }
   }
 

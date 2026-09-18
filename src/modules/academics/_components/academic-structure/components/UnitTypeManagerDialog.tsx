@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Loader2, Plus, Tag } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
@@ -41,9 +42,7 @@ export function UnitTypeManagerDialog({
       setCode("")
       setLabel("")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create node type"
-      )
+      toast.error(errorMessage(err, "Failed to create node type"))
     }
   }
 

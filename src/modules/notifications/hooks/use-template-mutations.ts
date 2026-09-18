@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { templateService, templateKeys } from "../services/notification.service"
 import type { CreateTemplatePayload, UpdateTemplatePayload } from "../types"
 
@@ -15,9 +16,7 @@ export function useCreateTemplate() {
       toast.success("Template created")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create template"
-      )
+      toast.error(errorMessage(err, "Failed to create template"))
     },
   })
 }
@@ -34,9 +33,7 @@ export function useUpdateTemplate() {
       toast.success("Template updated")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update template"
-      )
+      toast.error(errorMessage(err, "Failed to update template"))
     },
   })
 }
@@ -51,9 +48,7 @@ export function useDeactivateTemplate() {
       toast.success("Template deactivated")
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to deactivate template"
-      )
+      toast.error(errorMessage(err, "Failed to deactivate template"))
     },
   })
 }

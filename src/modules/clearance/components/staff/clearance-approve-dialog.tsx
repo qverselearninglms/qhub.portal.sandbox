@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -35,9 +36,7 @@ export function ClearanceApproveDialog({
       reset()
       onClose()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to approve clearance"
-      )
+      toast.error(errorMessage(err, "Failed to approve clearance"))
     }
   })
 

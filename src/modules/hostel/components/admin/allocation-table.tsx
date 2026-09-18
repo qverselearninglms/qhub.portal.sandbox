@@ -4,6 +4,7 @@ import { useState } from "react"
 import { motion } from "framer-motion"
 import { ChevronLeft, ChevronRight, Loader2, Plus, Users } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -50,7 +51,7 @@ export function AllocationTable() {
       await vacate.mutateAsync(id)
       toast.success("Student vacated from room")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to vacate")
+      toast.error(errorMessage(err, "Failed to vacate"))
     }
   }
 

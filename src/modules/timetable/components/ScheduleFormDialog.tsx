@@ -14,6 +14,7 @@ import {
 } from "../hooks/useTimetable"
 import { courseOfferingQueryOptions } from "@/services/courseOfferingApi"
 import { usersQueryOptions } from "@/services/usersApi"
+import { envelopeMessage } from "@/lib/api-error"
 import {
   Dialog,
   DialogContent,
@@ -156,7 +157,11 @@ export function ScheduleFormDialog({
             <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {(createMutation.error ?? updateMutation.error)?.status === 409
                 ? "This venue or lecturer is already booked for that day and time."
-                : (createMutation.error ?? updateMutation.error)?.message}
+                : envelopeMessage(
+                    createMutation.error ?? updateMutation.error,
+                    (createMutation.error ?? updateMutation.error)?.message ??
+                      ""
+                  )}
             </p>
           )}
 

@@ -2,6 +2,7 @@
 
 import { Download, FileText, Loader2, Trash2 } from "lucide-react"
 import { toast } from "sonner"
+import { errorMessage } from "@/lib/api-error"
 import { motion } from "framer-motion"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
@@ -28,7 +29,7 @@ export function MyDocumentsList() {
     try {
       await download.mutateAsync({ id, fileName })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Download failed")
+      toast.error(errorMessage(err, "Download failed"))
     }
   }
 
@@ -37,9 +38,7 @@ export function MyDocumentsList() {
       await deleteDoc.mutateAsync(id)
       toast.success("Document deleted")
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to delete document"
-      )
+      toast.error(errorMessage(err, "Failed to delete document"))
     }
   }
 

@@ -2,6 +2,7 @@ import { create } from "zustand"
 import { devtools } from "zustand/middleware"
 import { DirectorStore, DirectorFilter } from "../types/director.types"
 import { directorService } from "../services/director.service"
+import { errorMessage } from "@/lib/api-error"
 
 const DEFAULT_FILTER: DirectorFilter = {
   faculty: "all",
@@ -80,9 +81,7 @@ export const useDirectorStore = create<DirectorStore>()(
         if (overviewResult.status === "rejected") {
           setError(
             "overview",
-            overviewResult.reason instanceof Error
-              ? overviewResult.reason.message
-              : "Failed to load overview"
+            errorMessage(overviewResult.reason, "Failed to load overview")
           )
         }
         setLoading("overview", false)
@@ -134,9 +133,7 @@ export const useDirectorStore = create<DirectorStore>()(
         } catch (err: unknown) {
           setError(
             "statistical",
-            err instanceof Error
-              ? err.message
-              : "Failed to load statistical report"
+            errorMessage(err, "Failed to load statistical report")
           )
         } finally {
           setLoading("statistical", false)

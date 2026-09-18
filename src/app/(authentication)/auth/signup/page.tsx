@@ -7,6 +7,7 @@ import { motion } from "framer-motion"
 import { CheckCircle2, Eye, EyeOff } from "lucide-react"
 import { toast } from "sonner"
 import z from "zod"
+import { errorMessage } from "@/lib/api-error"
 import { registerWithBackend } from "@/lib/auth/backendAuth"
 import ThemeToggle from "@/components/ThemeToggle"
 import { Button } from "@/components/ui/button"
@@ -110,11 +111,7 @@ export default function SignUpPage() {
         `/auth/signin?registered=1&email=${encodeURIComponent(form.email)}`
       )
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Registration failed. Please try again."
-      toast.error(message)
+      toast.error(errorMessage(error, "Registration failed. Please try again."))
     } finally {
       setSubmitting(false)
     }

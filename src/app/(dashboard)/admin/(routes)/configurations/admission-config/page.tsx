@@ -23,6 +23,7 @@ import {
   KNOWN_PROCESS_STEP_KEYS,
   KNOWN_FORM_STEP_KEYS,
 } from "@/lib/admissionConfig"
+import { errorMessage } from "@/lib/api-error"
 import type {
   AdmissionStepDefinition,
   AdmissionStepGroup,
@@ -78,7 +79,7 @@ export default function AdmissionConfigPage() {
       })
       invalidateAll()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update step")
+      toast.error(errorMessage(err, "Failed to update step"))
     }
   }
 
@@ -103,9 +104,7 @@ export default function AdmissionConfigPage() {
       await reorderMutation.mutateAsync({ group, orderedIds })
       invalidateAll()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to reorder steps"
-      )
+      toast.error(errorMessage(err, "Failed to reorder steps"))
     }
   }
 
@@ -136,7 +135,7 @@ export default function AdmissionConfigPage() {
       invalidateAll()
       setFormModal(null)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save step")
+      toast.error(errorMessage(err, "Failed to save step"))
     }
   }
 
@@ -148,7 +147,7 @@ export default function AdmissionConfigPage() {
       invalidateAll()
       setDeleting(null)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete step")
+      toast.error(errorMessage(err, "Failed to delete step"))
     }
   }
 

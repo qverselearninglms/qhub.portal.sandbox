@@ -13,6 +13,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { CurrencyDisplay } from "../shared/currency-display"
 import { InvoiceStatusBadge } from "../shared/invoice-status-badge"
+import { errorStatus } from "@/lib/api-error"
 import { useVerifyPayment } from "../../hooks/use-payment"
 
 interface PaymentStatusPanelProps {
@@ -140,10 +141,16 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
     )
   }
 
-  // Failure / error — distinguish definite failure from network/timeout
-  const errMsg = verify.error instanceof Error ? verify.error.message : null
+  // Failure / error — distinguish a definite refusal from an unknown outcome.
+  // Only a 4xx is the server deciding about this payment. No status (the
+  // network, a timeout) or a 5xx (the gateway call itself failing) leaves the
+  // outcome unknown, and must not claim the student was not charged.
+  const failureStatus = errorStatus(verify.error)
   const isDefinitelyFailed =
-    verify.isError && errMsg && !errMsg.toLowerCase().includes("timeout")
+    verify.isError &&
+    failureStatus !== null &&
+    failureStatus >= 400 &&
+    failureStatus < 500
 
   return (
     <motion.div

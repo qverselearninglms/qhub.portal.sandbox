@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { CreateEnrollmentSchema } from "../schemas"
 import type { CreateEnrollmentDto } from "../types"
 import { useCreateEnrollment } from "../hooks/use-enrollment-mutations"
@@ -79,7 +80,7 @@ export function EnrollStudentDialog({
           <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {createMutation.error?.status === 409
               ? "This student is already enrolled in that offering."
-              : (createMutation.error?.message ?? "Failed to enroll student.")}
+              : errorMessage(createMutation.error, "Failed to enroll student.")}
           </p>
         )}
 

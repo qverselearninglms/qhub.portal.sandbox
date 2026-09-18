@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Loader2 } from "lucide-react"
 import Modal from "@/components/custom/Modal"
 import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api-error"
 import { useDropEnrollment } from "../hooks/use-enrollment-mutations"
 import type { EnrollmentRecord } from "../types"
 
@@ -56,7 +57,7 @@ export function DropEnrollmentDialog({
         />
         {dropMutation.isError && (
           <p className="text-xs text-destructive">
-            {dropMutation.error?.message ?? "Failed to drop enrollment."}
+            {errorMessage(dropMutation.error, "Failed to drop enrollment.")}
           </p>
         )}
         <div className="flex justify-end gap-2">
