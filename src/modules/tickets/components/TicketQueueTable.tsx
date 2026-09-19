@@ -1,18 +1,258 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 
 import { dayWat } from "@/lib/datetime"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
+import { TableFooter } from "@/modules/platform-shared/TableFooter"
 import {
   useBulkTicketAction,
   useTicketQueue,
 } from "@/modules/tickets/hooks/use-tickets"
-import type { Ticket, TicketPriority } from "@/modules/tickets/types"
+import type {
+  BulkTicketResult,
+  TicketQueuePage,
+  TicketQueueParams,
+} from "@/modules/tickets/services/tickets.service"
+import { priorityDisplay, type Ticket } from "@/modules/tickets/types"
 
 const GRID =
   "26px 104px minmax(0,1.7fr) minmax(0,1.1fr) 84px 130px 140px 120px 40px"
 
-type Tab = "active" | "OPEN" | "PENDING" | "RESOLVED" | ""
+type QueueMeta = TicketQueuePage["meta"]
+
+/** The draft's tabs, in its order (MI:7853). */
+export const QUEUE_TABS = [
+  "Open",
+  "Unassigned",
+  "Breaching",
+  "Resolved",
+  "All",
+] as const
+export type QueueTab = (typeof QUEUE_TABS)[number]
+
+/**
+ * Rows a page. Bundle 12 states 8/16/32; the canvas pager draws 6/12/24.
+ * The stated numbers win (D-41).
+ */
+export const QUEUE_PAGE_SIZES = [8, 16, 32]
+
+/**
+ * Each tab is a filter the API applies. The browser only holds one page, so
+ * a tab filtered here would miss every matching ticket on the other pages.
+ */
+export function queueTabParams(tab: QueueTab): TicketQueueParams {
+  switch (tab) {
+    case "Open":
+      return { status: "active" }
+    case "Unassigned":
+      return { status: "active", assignedTo: "unassigned" }
+    case "Breaching":
+      return { sla: "breaching" }
+    case "Resolved":
+      return { status: "RESOLVED" }
+    case "All":
+      return {}
+  }
+}
+
+/** The request for one page of one tab. */
+export function queueParams(
+  tab: QueueTab,
+  page: number,
+  perPage: number
+): TicketQueueParams {
+  return { ...queueTabParams(tab), page, perPage }
+}
+
+/** A tab's count, from the API's estate-wide counts. */
+export function tabCount(
+  tab: QueueTab,
+  meta: QueueMeta | undefined
+): number | undefined {
+  switch (tab) {
+    case "Open":
+      return meta?.openCount
+    case "Unassigned":
+      return meta?.unassignedCount
+    case "Breaching":
+      return meta?.breachingCount
+    case "Resolved":
+      return meta?.resolvedCount
+    case "All":
+      return meta?.allCount
+  }
+}
+
+/** A figure the API sent, or "—" for one it did not. Never zero for unknown. */
+export function figure(n: number | undefined): string {
+  return typeof n === "number" ? String(n) : "—"
+}
+
+/** The line under the title, in the draft's words (tSubtitle, MI:7844). */
+export function queueSubtitle(meta: QueueMeta | undefined): string {
+  return (
+    figure(meta?.openCount) +
+    " open across all tenants · " +
+    figure(meta?.breachingCount) +
+    " breaching first-response SLA · " +
+    figure(meta?.unassignedCount) +
+    " unassigned"
+  )
+}
+
+/**
+ * The stat strip, labelled as drawn (tStats, MI:7845-7852).
+ *
+ * The draft's figures are demo numbers. Only what the API counts is shown;
+ * the rest render "—". Open's drawn note is one the API now measures, so it
+ * carries the real count of tickets opened today. Notes that are a figure
+ * nothing measures ("target 30m", "+12%") are still left out rather than made
+ * up, and so is "exam week", which is a claim about the calendar rather than
+ * a note — and one that would be false most weeks of the year.
+ */
+export function queueStats(meta: QueueMeta | undefined): Array<{
+  label: string
+  value: string
+  delta: string
+  color: string
+  deltaColor: string
+}> {
+  return [
+    {
+      label: "Open",
+      value: figure(meta?.openCount),
+      delta:
+        typeof meta?.openedTodayCount === "number"
+          ? "+" + meta.openedTodayCount + " today"
+          : "—",
+      deltaColor: "var(--neg)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Breaching SLA",
+      value: figure(meta?.breachingCount),
+      delta: "act now",
+      deltaColor: "var(--neg)",
+      color: "var(--neg)",
+    },
+    {
+      label: "P1 critical",
+      value: figure(meta?.p1Count),
+      delta: "",
+      deltaColor: "var(--warn)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Unassigned",
+      value: figure(meta?.unassignedCount),
+      delta: "grab one",
+      deltaColor: "var(--warn)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Median first response",
+      value: "—",
+      delta: "",
+      deltaColor: "var(--accent)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Resolved this week",
+      value: "—",
+      delta: "",
+      deltaColor: "var(--accent)",
+      color: "var(--txt)",
+    },
+  ]
+}
+
+/**
+ * The footer: the sentence about the whole set (tFooter, MI:7909) and the
+ * pager's position, both from the API's answer rather than the page asked for.
+ */
+export function queueFooter(
+  tab: QueueTab,
+  page: number,
+  meta: QueueMeta | undefined
+): { summary: string; label: string; canPrev: boolean; canNext: boolean } {
+  const current = meta?.currentPage ?? page
+
+  return {
+    summary:
+      "Showing " +
+      figure(meta?.total) +
+      " of " +
+      figure(meta?.allCount) +
+      " tickets in view · " +
+      tab,
+    label: "Page " + current + " of " + figure(meta?.lastPage),
+    canPrev: current > 1,
+    canNext: meta !== undefined && current < meta.lastPage,
+  }
+}
+
+/** The selection bar's count, as the draft words it. */
+export function selectionText(n: number): string {
+  return n + (n === 1 ? " ticket selected" : " tickets selected")
+}
+
+/**
+ * Resolve selected goes through the shared confirm, in the draft's words.
+ *
+ * Minus one sentence of them: the draft promises each tenant "the standard
+ * resolution message on their thread", and there is no such message. A bulk
+ * resolve writes the status, the timestamps and an audit row; nothing is
+ * posted to any thread. A confirm that tells an operator the tenant has been
+ * told is worse than one that says less.
+ */
+export function resolveConfirm(n: number): ConfirmRequest {
+  return {
+    title: "Resolve " + n + " tickets?",
+    body: "Tickets can be reopened individually if a tenant replies.",
+    label: "Resolve selected",
+    danger: false,
+  }
+}
+
+/**
+ * The banner above the queue once a bulk resolve comes back.
+ *
+ * Every ticket the API refused is named with its reason. The draft shows one
+ * such ticket; with several, its sentence repeats for each (D-39). The API's
+ * reason is a full sentence, so its closing full stop is dropped — the drawn
+ * sentence supplies its own.
+ */
+export function bulkResolveBanner(result: BulkTicketResult): {
+  text: string
+  color: string
+  background: string
+} {
+  if (result.failed.length === 0) {
+    return {
+      text: result.applied + " tickets resolved.",
+      color: "var(--accent)",
+      background: "var(--good-bg)",
+    }
+  }
+
+  const notResolved = result.failed.map(
+    (f) =>
+      f.reference +
+      " was not — " +
+      f.reason.trim().replace(/\.+$/, "") +
+      ". It stays selected-state open in the queue."
+  )
+
+  return {
+    text: result.applied + " resolved. " + notResolved.join(" "),
+    color: "var(--series2)",
+    background: "var(--warn-bg)",
+  }
+}
 
 /**
  * The support queue, lifted from the draft.
@@ -25,53 +265,113 @@ type Tab = "active" | "OPEN" | "PENDING" | "RESOLVED" | ""
 export function TicketQueueTable({
   onOpen,
   selectedId,
+  action,
 }: {
   onOpen: (id: number) => void
   selectedId: number | null
+  /** Drawn at the right of the title row (the draft's Log ticket button). */
+  action?: ReactNode
 }) {
-  const [tab, setTab] = useState<Tab>("active")
+  const [tab, setTab] = useState<QueueTab>("Open")
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(QUEUE_PAGE_SIZES[0])
   const [selected, setSelected] = useState<number[]>([])
+  const [resolved, setResolved] = useState<BulkTicketResult | null>(null)
 
   const bulk = useBulkTicketAction()
+  const confirm = useConfirm()
 
-  const queue = useTicketQueue({ status: tab })
+  const resolveSelected = async () => {
+    // The ids the operator confirmed, not whatever is ticked by the time the
+    // dialog closes.
+    const ticketIds = selected
+
+    if (!(await confirm(resolveConfirm(ticketIds.length)))) return
+
+    // The last run's banner is about the last run. If this one fails, leaving
+    // "3 tickets resolved." standing over it reads as if it had worked.
+    setResolved(null)
+
+    bulk.mutate(
+      { ticketIds, action: "resolve" },
+      {
+        onSuccess: (result) => {
+          setSelected([])
+          setResolved(result)
+        },
+      }
+    )
+  }
+
+  const queue = useTicketQueue(queueParams(tab, page, perPage))
   const tickets = useMemo(() => queue.data?.data ?? [], [queue.data])
 
   const meta = queue.data?.meta
-  const breached = tickets.filter((t) => t.slaBreached).length
-  const awaiting = tickets.filter((t) => t.awaitingAcceptance).length
+
+  // The counts are estate-wide: every tab's answer carries the same ones. So
+  // the last ones received stand while the next tab loads, rather than every
+  // figure on the screen blanking to "—" on each switch. Rows are not kept
+  // this way — those are the tab's own, and showing another tab's would be a
+  // different and much worse lie.
+  //
+  // Held in state rather than a ref: a ref read during render is what the
+  // counts are, and the lint rule against that is right — the figures have to
+  // re-render when a newer answer arrives. Adjusting state during render is
+  // the same thing the page correction below does.
+  const [lastMeta, setLastMeta] = useState<QueueMeta | undefined>(undefined)
+
+  if (meta && meta !== lastMeta) setLastMeta(meta)
+
+  const counts = meta ?? lastMeta
+
+  // The footer is per tab, not estate-wide: total, currentPage and lastPage
+  // describe this tab's own page, so they wait for this tab's answer.
+  const footer = queueFooter(tab, page, meta)
+
+  // The tab shrank under this page — a bulk resolve emptied the last page, or
+  // the minute's refresh did — so fall back to its new last page. Only this
+  // request's own answer counts: a placeholder is the previous page's.
+  if (meta && !queue.isPlaceholderData && page > meta.lastPage) {
+    setPage(meta.lastPage)
+  }
 
   const toggle = (id: number) =>
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     )
 
-  const tabs: Array<[Tab, string, number | undefined]> = [
-    ["active", "Active", meta?.openCount],
-    ["OPEN", "Open", undefined],
-    ["PENDING", "Awaiting institution", undefined],
-    ["RESOLVED", "Resolved", undefined],
-    ["", "All", meta?.total],
-  ]
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div>
-        <h1
-          style={{
-            fontSize: 20,
-            fontWeight: 600,
-            letterSpacing: "-0.015em",
-            color: "var(--txt)",
-            margin: 0,
-          }}
-        >
-          Tickets
-        </h1>
-        <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-          Raised by institutions and logged by staff · SLA clocks are derived
-          from the response target, never a stored flag
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div>
+          <h1
+            style={{
+              fontSize: 20,
+              fontWeight: 600,
+              letterSpacing: "-0.015em",
+              color: "var(--txt)",
+              margin: 0,
+            }}
+          >
+            Tickets
+          </h1>
+          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
+            {queueSubtitle(counts)}
+          </div>
         </div>
+
+        {action && (
+          <div
+            style={{
+              marginLeft: "auto",
+              display: "flex",
+              gap: 9,
+              alignItems: "center",
+            }}
+          >
+            {action}
+          </div>
+        )}
       </div>
 
       <div
@@ -84,27 +384,9 @@ export function TicketQueueTable({
           gridTemplateColumns: "repeat(6, 1fr)",
         }}
       >
-        <Stat label="Open" value={meta?.openCount ?? 0} note="unresolved" />
-        <Stat
-          label="Unassigned"
-          value={meta?.unassignedCount ?? 0}
-          note="nobody has it"
-          tone={(meta?.unassignedCount ?? 0) > 0 ? "warn" : undefined}
-        />
-        <Stat
-          label="Breached"
-          value={breached}
-          note="past response target"
-          tone={breached > 0 ? "neg" : undefined}
-        />
-        <Stat
-          label="Not accepted"
-          value={awaiting}
-          note="assigned, not taken on"
-          tone={awaiting > 0 ? "warn" : undefined}
-        />
-        <Stat label="On this page" value={tickets.length} note="shown" />
-        <Stat label="Total" value={meta?.total ?? 0} note="all time" last />
+        {queueStats(counts).map((stat) => (
+          <Stat key={stat.label} {...stat} />
+        ))}
       </div>
 
       <div
@@ -124,19 +406,28 @@ export function TicketQueueTable({
             flexWrap: "wrap",
           }}
         >
-          {tabs.map(([value, label, count]) => (
+          {QUEUE_TABS.map((value) => (
             <TabPill
-              key={value || "all"}
-              label={label}
-              count={count}
+              key={value}
+              label={value}
+              count={figure(tabCount(value, counts))}
               active={tab === value}
               onClick={() => {
                 setTab(value)
+                // Page 3 of one tab is not page 3 of another.
+                setPage(1)
                 setSelected([])
               }}
             />
           ))}
         </div>
+
+        {resolved && (
+          <BulkResolveBanner
+            result={resolved}
+            onClose={() => setResolved(null)}
+          />
+        )}
 
         {selected.length > 0 && (
           <div
@@ -154,7 +445,7 @@ export function TicketQueueTable({
             <div
               style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt)" }}
             >
-              {selected.length} selected
+              {selectionText(selected.length)}
             </div>
 
             <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
@@ -185,12 +476,7 @@ export function TicketQueueTable({
               <button
                 type="button"
                 disabled={bulk.isPending}
-                onClick={() =>
-                  bulk.mutate(
-                    { ticketIds: selected, action: "resolve" },
-                    { onSuccess: () => setSelected([]) }
-                  )
-                }
+                onClick={() => void resolveSelected()}
                 style={{
                   background: "var(--accent)",
                   color: "#fff",
@@ -267,6 +553,20 @@ export function TicketQueueTable({
             />
           ))}
         </div>
+
+        <TableFooter
+          {...footer}
+          prev={() => setPage((meta?.currentPage ?? page) - 1)}
+          next={() => setPage((meta?.currentPage ?? page) + 1)}
+          size={perPage}
+          sizes={QUEUE_PAGE_SIZES}
+          setSize={(n) => {
+            setPerPage(n)
+            // Back to the first page: page 4 at eight a page is somewhere
+            // else entirely at thirty-two.
+            setPage(1)
+          }}
+        />
       </div>
     </div>
   )
@@ -285,6 +585,8 @@ function Row({
   onCheck: () => void
   onOpen: () => void
 }) {
+  const priority = priorityDisplay(t.priority)
+
   return (
     <div
       style={{
@@ -411,10 +713,11 @@ function Row({
             letterSpacing: ".05em",
             padding: "4px 8px",
             borderRadius: 7,
-            ...priorityTone(t.priority),
+            color: priority.color,
+            background: priority.background,
           }}
         >
-          {t.priority}
+          {priority.label}
         </span>
       </div>
 
@@ -578,6 +881,55 @@ function SlaCell({ ticket: t }: { ticket: Ticket }) {
 
 // --- Small pieces -----------------------------------------------------------
 
+function BulkResolveBanner({
+  result,
+  onClose,
+}: {
+  result: BulkTicketResult
+  onClose: () => void
+}) {
+  const [hover, setHover] = useState(false)
+  const banner = bulkResolveBanner(result)
+
+  return (
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        margin: "12px 18px 0",
+        background: banner.background,
+        borderRadius: 12,
+        padding: "10px 16px",
+      }}
+    >
+      <div style={{ fontSize: 12.5, color: banner.color, fontWeight: 500 }}>
+        {banner.text}
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        aria-label="Dismiss"
+        style={{
+          marginLeft: "auto",
+          fontSize: 12,
+          color: hover ? "var(--txt)" : "var(--txt4)",
+          background: "none",
+          border: "none",
+          cursor: "pointer",
+          padding: "0 4px",
+          fontFamily: "inherit",
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
 function formatMinutes(m: number): string {
   if (m <= 0) return "0m"
   if (m < 60) return `${m}m`
@@ -594,65 +946,52 @@ function statusDot(t: Ticket): string {
   return "var(--txt4)"
 }
 
-function priorityTone(priority: TicketPriority) {
-  if (priority === "URGENT") {
-    return { color: "var(--neg)", background: "var(--neg-bg)" }
-  }
-  if (priority === "HIGH") {
-    return { color: "var(--warn)", background: "var(--warn-bg)" }
-  }
-
-  return { color: "var(--txt3)", background: "var(--panel)" }
-}
-
+/** One cell of the stat strip, as drawn (MI:2071-2079). */
 function Stat({
   label,
   value,
-  note,
-  tone,
-  last,
+  delta,
+  color,
+  deltaColor,
 }: {
   label: string
-  value: number
-  note: string
-  tone?: "neg" | "warn"
-  last?: boolean
+  value: string
+  delta: string
+  color: string
+  deltaColor: string
 }) {
   return (
-    <div
-      style={{
-        padding: "18px 20px",
-        borderRight: last ? "none" : "1px solid var(--line)",
-      }}
-    >
+    <div style={{ padding: "18px 20px", borderRight: "1px solid var(--line)" }}>
       <div style={{ fontSize: 13, color: "var(--txt3)", marginBottom: 7 }}>
         {label}
       </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 8,
+          whiteSpace: "nowrap",
+        }}
+      >
         <div
-          className="qhub-mono"
           style={{
             fontSize: 23,
             fontWeight: 600,
             letterSpacing: "-0.02em",
-            color:
-              tone === "neg"
-                ? "var(--neg)"
-                : tone === "warn"
-                  ? "var(--warn)"
-                  : "var(--txt)",
+            color,
           }}
         >
-          {value.toLocaleString()}
+          {value}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
-          {note}
+        <div style={{ fontSize: 12.5, fontWeight: 500, color: deltaColor }}>
+          {delta}
         </div>
       </div>
     </div>
   )
 }
 
+/** One status tab with its count, as drawn (MI:2084-2086, 7853-7856). */
 function TabPill({
   label,
   count,
@@ -660,7 +999,7 @@ function TabPill({
   onClick,
 }: {
   label: string
-  count?: number
+  count: string
   active: boolean
   onClick: () => void
 }) {
@@ -675,9 +1014,9 @@ function TabPill({
         padding: "9px 15px",
         borderRadius: 999,
         fontSize: 12.5,
-        fontWeight: active ? 600 : 500,
-        color: active ? "var(--accent)" : "var(--txt3)",
-        background: active ? "var(--accent-soft)" : "transparent",
+        fontWeight: active ? 600 : 400,
+        color: active ? "var(--txt)" : "var(--txt3)",
+        background: active ? "var(--panel)" : "transparent",
         border: "none",
         cursor: "pointer",
         whiteSpace: "nowrap",
@@ -685,17 +1024,15 @@ function TabPill({
       }}
     >
       {label}
-      {typeof count === "number" && (
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: active ? "var(--accent)" : "var(--txt4)",
-          }}
-        >
-          {count}
-        </span>
-      )}
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: active ? "var(--accent)" : "var(--txt4)",
+        }}
+      >
+        {count}
+      </span>
     </button>
   )
 }

@@ -9,7 +9,11 @@ import {
   useReplyToTicket,
   useUpdateTicket,
 } from "@/modules/tickets/hooks/use-tickets"
-import type { Ticket, TicketMessage } from "@/modules/tickets/types"
+import {
+  priorityDisplay,
+  type Ticket,
+  type TicketMessage,
+} from "@/modules/tickets/types"
 
 /**
  * One ticket, lifted from the draft.
@@ -150,14 +154,7 @@ export function TicketDrawer({
               </div>
               {ticket && (
                 <>
-                  <Chip
-                    label={ticket.priority}
-                    tone={
-                      ticket.priority === "URGENT" || ticket.priority === "HIGH"
-                        ? "neg"
-                        : "quiet"
-                    }
-                  />
+                  <PriorityChip priority={priorityDisplay(ticket.priority)} />
                   <Chip
                     label={ticket.status}
                     tone={resolved ? "accent" : "quiet"}
@@ -732,6 +729,29 @@ function Field({
       <div style={{ color: "var(--txt3)" }}>{label}</div>
       <div style={{ fontWeight: 500, color: tone }}>{value}</div>
     </>
+  )
+}
+
+/** The priority chip: Chip's shape, in the tone the P map gives its level. */
+function PriorityChip({
+  priority,
+}: {
+  priority: { label: string; color: string; background: string }
+}) {
+  return (
+    <span
+      className="qhub-mono"
+      style={{
+        fontSize: 10.5,
+        letterSpacing: ".05em",
+        padding: "4px 8px",
+        borderRadius: 7,
+        color: priority.color,
+        background: priority.background,
+      }}
+    >
+      {priority.label}
+    </span>
   )
 }
 

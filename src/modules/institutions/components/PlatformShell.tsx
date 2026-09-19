@@ -49,9 +49,14 @@ const UNAUTHENTICATED_PATHS = [SIGNIN_PATH, "/platform/set-password"]
  *
  * Read from the build rather than typed in, so it cannot drift into claiming
  * a version that is not deployed.
+ *
+ * `||` rather than `??`: the value arrives through a compose build arg, and
+ * compose resolves an unset `${VAR:-}` to an empty string rather than to
+ * nothing at all. `??` would take that empty string and leave the footer
+ * blank on every deploy that has not set a release label.
  */
 const CONSOLE_VERSION =
-  process.env.NEXT_PUBLIC_CONSOLE_VERSION ?? "estate console"
+  process.env.NEXT_PUBLIC_CONSOLE_VERSION || "estate console"
 
 type NavItem = {
   href: string
@@ -168,6 +173,93 @@ const NAV: NavItem[] = [
 ]
 
 /**
+ * Where the top-bar search sends a query.
+ *
+ * The institutions list is the only searchable index the API exposes, so that
+ * is where every search lands, as `?q=` — the list reads it back from there.
+ * An empty query goes to the unfiltered list rather than to `?q=`, which would
+ * be a filter that matches everything and says it is filtering.
+ */
+export function consoleSearchHref(value: string): string {
+  const q = value.trim()
+
+  return q ? `/platform?q=${encodeURIComponent(q)}` : "/platform"
+}
+
+type ShortcutEvent = Pick<
+  KeyboardEvent,
+  | "key"
+  | "metaKey"
+  | "ctrlKey"
+  | "altKey"
+  | "shiftKey"
+  | "defaultPrevented"
+  | "preventDefault"
+>
+
+/** Whether ⌘ is this machine's modifier, so Ctrl can be left to the system. */
+export function isMacPlatform(platform: string): boolean {
+  return /Mac|iPhone|iPad/.test(platform)
+}
+
+/**
+ * ⌘K on a Mac, Ctrl+K elsewhere — the shortcut the search pill advertises.
+ *
+ * Only ⌘ counts on a Mac. Ctrl+K there is the system delete-to-end-of-line
+ * binding that every text field has, so taking it would swallow an edit
+ * somebody is halfway through in a ticket note or a dialog.
+ *
+ * An event something else has already handled is left alone, the way the
+ * theme hotkey leaves one (theme-provider.tsx): whoever called
+ * preventDefault has decided what the key means in their context.
+ *
+ * `key` is compared rather than lowercased: Chrome's autofill dispatches
+ * keydown events with no `key` at all, and a keydown listener on the document
+ * that throws on those breaks every form in the console.
+ */
+export function isSearchShortcut(e: ShortcutEvent, isMac: boolean): boolean {
+  if (e.defaultPrevented) return false
+
+  return (
+    (isMac ? e.metaKey : e.ctrlKey) &&
+    !e.altKey &&
+    !e.shiftKey &&
+    (e.key === "k" || e.key === "K")
+  )
+}
+
+/**
+ * The document-level keydown listener behind the ⌘K hint.
+ *
+ * With no search box to hand (the sign-in page shares this shell, and a modal
+ * covers the top bar) the key is left alone, so the browser's own Ctrl+K
+ * still works there.
+ */
+export function searchShortcutHandler(
+  getInput: () => Pick<HTMLInputElement, "focus"> | null,
+  isMac: boolean
+) {
+  return (e: ShortcutEvent) => {
+    if (!isSearchShortcut(e, isMac)) return
+
+    const input = getInput()
+    if (!input) return
+
+    e.preventDefault()
+    input.focus()
+  }
+}
+
+/** Enter in the search box navigates to the institutions list with `?q=`. */
+export function searchSubmitHandler(push: (href: string) => void) {
+  return (e: { key: string; currentTarget: { value: string } }) => {
+    if (e.key !== "Enter") return
+
+    push(consoleSearchHref(e.currentTarget.value))
+  }
+}
+
+/**
  * The estate console shell.
  *
  * Sticky 246px sidebar and a fluid main column, per the design. The nav is
@@ -182,6 +274,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const { can } = usePlatformPermissions()
+  const searchRef = useRef<HTMLInputElement>(null)
 
   const isUnauthenticatedRoute = UNAUTHENTICATED_PATHS.includes(pathname)
   const isPlatformUser = session?.user?.isPlatform === true
@@ -199,6 +292,29 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       router.replace(SIGNIN_PATH)
     }
   }, [status, isPlatformUser, isUnauthenticatedRoute, router])
+
+  // Bound once for the life of the shell; the ref is read at keypress, so it
+  // finds the search box whenever one is rendered and does nothing otherwise.
+  //
+  // Not while a dialog is open. The drawer, the confirm and the rest declare
+  // aria-modal and cover the top bar, so the shortcut would move focus into a
+  // box nobody can see — and Enter would then navigate out from under a
+  // dialog that is still on screen. The check is a getter rather than a
+  // branch in the handler so the handler stays pure.
+  useEffect(() => {
+    const isMac = isMacPlatform(navigator.platform)
+    const onKeyDown = searchShortcutHandler(
+      () =>
+        document.querySelector('[aria-modal="true"]')
+          ? null
+          : searchRef.current,
+      isMac
+    )
+
+    document.addEventListener("keydown", onKeyDown)
+
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [])
 
   if (isUnauthenticatedRoute) {
     /*
@@ -409,18 +525,17 @@ export function PlatformShell({ children }: { children: ReactNode }) {
               index the API exposes today. Deliberately not a dead control:
               it goes somewhere real rather than pretending to search
               incidents and admins that have no search endpoint.
+
+              The drawn placeholder ("Search institutions, admins,
+              incidents…") is withheld for that reason — the promise must
+              match the mechanism. D-04 rules this shipped string in: the
+              drawn one, trimmed to what exists.
             */}
               <input
+                ref={searchRef}
                 placeholder="Search institutions…"
                 aria-label="Search institutions"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const q = (e.target as HTMLInputElement).value.trim()
-                    router.push(
-                      q ? `/platform?q=${encodeURIComponent(q)}` : "/platform"
-                    )
-                  }
-                }}
+                onKeyDown={searchSubmitHandler((href) => router.push(href))}
                 style={{
                   border: "none",
                   outline: "none",

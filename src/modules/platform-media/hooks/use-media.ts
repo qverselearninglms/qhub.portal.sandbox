@@ -20,10 +20,27 @@ export function useMediaLibrary(params: {
   kind?: string
   search?: string
   perPage?: number
+  page?: number
 }) {
   return useQuery({
     queryKey: mediaKeys.list(params),
     queryFn: () => mediaService.list(params),
+    // Turning a page keeps the one being left on screen until the next
+    // lands, rather than blanking the rows, the stats and the pager between.
+    // Only a page turn: every other change asks a different question, and
+    // holding the old answer under it would leave the institution drawer
+    // showing the previous kind's rows beneath the chip just pressed.
+    placeholderData: (prev, prevQuery) => {
+      const k = prevQuery?.queryKey[2] as typeof params | undefined
+
+      return k &&
+        k.institution === params.institution &&
+        k.kind === params.kind &&
+        k.search === params.search &&
+        k.perPage === params.perPage
+        ? prev
+        : undefined
+    },
     // A newly uploaded video sits at PROCESSING until the encoder reports
     // back, so the shelf refreshes rather than stranding it there.
     refetchInterval: 15_000,

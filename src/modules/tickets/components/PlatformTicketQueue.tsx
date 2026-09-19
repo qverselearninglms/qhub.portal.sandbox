@@ -19,48 +19,13 @@ export function PlatformTicketQueue() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Support hears about most problems by phone or in a meeting, not
-          through the portal — and the thread still has to exist somewhere the
-          school can see it. The endpoint was built; nothing offered it. */}
-      <div style={{ display: "flex" }}>
-        <button
-          type="button"
-          onClick={() => setLogging(true)}
-          style={{
-            marginLeft: "auto",
-            display: "flex",
-            alignItems: "center",
-            gap: 9,
-            background: "var(--accent)",
-            color: "#fff",
-            fontSize: 13.5,
-            fontWeight: 500,
-            fontFamily: "inherit",
-            border: "none",
-            padding: "11px 18px",
-            borderRadius: 11,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-          }}
-        >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Log ticket for a tenant
-        </button>
-      </div>
-
       {logging && <LogTicketDialog onClose={() => setLogging(false)} />}
 
-      <TicketQueueTable onOpen={setSelectedId} selectedId={selectedId} />
+      <TicketQueueTable
+        onOpen={setSelectedId}
+        selectedId={selectedId}
+        action={<LogTicketButton onClick={() => setLogging(true)} />}
+      />
 
       {selectedId !== null && (
         <TicketDrawer
@@ -69,5 +34,52 @@ export function PlatformTicketQueue() {
         />
       )}
     </div>
+  )
+}
+
+/**
+ * Log ticket for a tenant, on the title row as drawn (MI:2062-2067).
+ *
+ * Support hears about most problems by phone or in a meeting, not through the
+ * portal — and the thread still has to exist somewhere the school can see it.
+ */
+function LogTicketButton({ onClick }: { onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 9,
+        background: hover ? "var(--accent-hover)" : "var(--accent)",
+        color: "#fff",
+        fontSize: 13.5,
+        fontWeight: 500,
+        fontFamily: "inherit",
+        border: "none",
+        padding: "11px 18px",
+        borderRadius: 11,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+      >
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      Log ticket for a tenant
+    </button>
   )
 }

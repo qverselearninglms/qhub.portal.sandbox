@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { Suspense, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
 
 import { dayTimeWat, dayWat } from "@/lib/datetime"
 import { useEstateOverview } from "@/modules/platform-observability/hooks/use-observability"
@@ -16,35 +17,99 @@ const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 40px"
 const PAGE_SIZE = 8
 
 /**
+ * The top-bar search's query, as the console shell writes it to `?q=`.
+ *
+ * Blank and absent are the same thing: no query, the whole estate.
+ */
+export function institutionQuery(params: Pick<URLSearchParams, "get">): string {
+  return params.get("q")?.trim() ?? ""
+}
+
+/**
+ * The rows the table shows for a query and the "issues only" filter.
+ *
+ * Client-side over the rollup the view already holds: `/platform/overview`
+ * returns the whole estate in one response and takes no search parameter.
+ * The match is the tenants endpoint's own search — a case-insensitive
+ * substring of the name or the slug — so a query finds the same institutions
+ * wherever it is asked.
+ */
+export function filterInstitutions(
+  all: EstateInstitution[],
+  { query, issuesOnly }: { query: string; issuesOnly: boolean }
+): EstateInstitution[] {
+  const needle = query.trim().toLowerCase()
+
+  return all.filter(
+    (i) =>
+      (!issuesOnly || i.issues > 0) &&
+      (needle === "" ||
+        i.name.toLowerCase().includes(needle) ||
+        i.slug.toLowerCase().includes(needle))
+  )
+}
+
+/** Which page of a query's results the table is on. */
+export type Paging = { query: string; page: number }
+
+/**
+ * The page is remembered against the query it was turned for, so a new search
+ * starts again at page one rather than on a page its results may not reach.
+ */
+export function pageFor(paging: Paging, query: string): number {
+  return paging.query === query ? paging.page : 1
+}
+
+/**
  * The estate, lifted from the draft.
  *
  * One rollup query feeds both the stat strip and the table — the whole point
  * of the rollup is that this costs the same whether there are five
  * institutions or five hundred.
  */
-export function InstitutionsView({
-  initialOpenId,
-}: {
-  /**
-   * Opens straight into one institution's drawer.
-   *
-   * `/platform/<id>` is a real address people link to and bookmark, and it
-   * should land on the same drawer the list opens rather than a second,
-   * differently-built page for the same institution.
-   */
-  initialOpenId?: number
-} = {}) {
+export function InstitutionsView(
+  props: {
+    /**
+     * Opens straight into one institution's drawer.
+     *
+     * `/platform/<id>` is a real address people link to and bookmark, and it
+     * should land on the same drawer the list opens rather than a second,
+     * differently-built page for the same institution.
+     */
+    initialOpenId?: number
+  } = {}
+) {
+  return (
+    // useSearchParams needs a boundary when a page is prerendered. It never
+    // suspends in the browser, so the fallback is never seen there.
+    <Suspense fallback={null}>
+      <Institutions {...props} />
+    </Suspense>
+  )
+}
+
+function Institutions({ initialOpenId }: { initialOpenId?: number }) {
   const { data, isPending, isError } = useEstateOverview()
   const [openId, setOpenId] = useState<number | null>(initialOpenId ?? null)
 
+  const query = institutionQuery(useSearchParams())
   const [issuesOnly, setIssuesOnly] = useState(false)
-  const [page, setPage] = useState(1)
+  const [paging, setPaging] = useState<Paging>({ query, page: 1 })
 
-  const rows = useMemo(() => {
-    const all = data?.institutions ?? []
+  // Adjusted during render rather than in an effect, which is the React
+  // pattern for state derived from a prop that changed. `paging` is only the
+  // page's memory of which query it was turned for, and leaving a stale query
+  // in it means going back to an earlier one reopens that query's old page:
+  // page 2 of the unfiltered list, say, after a search and a Back.
+  if (paging.query !== query) setPaging({ query, page: 1 })
 
-    return issuesOnly ? all.filter((i) => i.issues > 0) : all
-  }, [data, issuesOnly])
+  const page = pageFor(paging, query)
+  const setPage = (next: number) => setPaging({ query, page: next })
+
+  const rows = useMemo(
+    () => filterInstitutions(data?.institutions ?? [], { query, issuesOnly }),
+    [data, query, issuesOnly]
+  )
 
   const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -268,12 +333,12 @@ export function InstitutionsView({
             <Pager
               label="Previous"
               disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(Math.max(1, page - 1))}
             />
             <Pager
               label="Next"
               disabled={page >= lastPage}
-              onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+              onClick={() => setPage(Math.min(lastPage, page + 1))}
             />
           </div>
         </div>

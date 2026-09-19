@@ -1,7 +1,12 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import type { TicketPriority, TicketStatus } from "@/modules/tickets/types"
+import {
+  priorityLevel,
+  type PriorityLevel,
+  type TicketPriority,
+  type TicketStatus,
+} from "@/modules/tickets/types"
 
 const STATUS_STYLES: Record<TicketStatus, string> = {
   OPEN: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300",
@@ -22,11 +27,10 @@ const STATUS_LABELS: Record<TicketStatus, string> = {
   CLOSED: "Closed",
 }
 
-const PRIORITY_STYLES: Record<TicketPriority, string> = {
-  LOW: "text-muted-foreground",
-  NORMAL: "text-muted-foreground",
-  HIGH: "text-amber-600 dark:text-amber-400",
-  URGENT: "text-red-600 dark:text-red-400",
+const PRIORITY_STYLES: Record<PriorityLevel, string> = {
+  P1: "text-red-600 dark:text-red-400",
+  P2: "text-amber-600 dark:text-amber-400",
+  P3: "text-muted-foreground",
 }
 
 export function TicketStatusBadge({ status }: { status: TicketStatus }) {
@@ -47,13 +51,14 @@ export function TicketPriorityLabel({
 }: {
   priority: TicketPriority
 }) {
-  // Low and Normal are deliberately unstyled — colouring every row leaves
+  // The same map every other ticket surface labels with, so LOW reads as P3
+  // here too. P3 is deliberately unstyled — colouring every row leaves
   // nothing standing out, which defeats the point of a priority.
+  const level = priorityLevel(priority)
+
   return (
-    <span className={cn("text-xs font-medium", PRIORITY_STYLES[priority])}>
-      {priority === "NORMAL" || priority === "LOW"
-        ? priority.toLowerCase()
-        : priority}
+    <span className={cn("text-xs font-medium", PRIORITY_STYLES[level])}>
+      {level}
     </span>
   )
 }

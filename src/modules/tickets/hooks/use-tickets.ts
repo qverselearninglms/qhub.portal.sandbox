@@ -7,15 +7,43 @@ import {
   institutionSupportService,
   platformTicketsService,
   ticketKeys,
+  type BulkTicketAction,
+  type BulkTicketResult,
+  type LogTicketPayload,
+  type TicketQueueParams,
 } from "@/modules/tickets/services/tickets.service"
 import { errorMessage } from "@/lib/api-error"
 
-export function useTicketQueue(
-  params: { status?: string; search?: string; tenantId?: number } = {}
-) {
+/**
+ * Whether a queue request only turns the page of the one before it: the same
+ * filters, a different page or page size.
+ */
+export function isPageTurn(
+  previousKey: readonly unknown[] | undefined,
+  params: TicketQueueParams
+): boolean {
+  const previous = previousKey?.[2]
+
+  if (previous === null || typeof previous !== "object") return false
+
+  const view = (p: TicketQueueParams) => {
+    const { page: _page, perPage: _perPage, ...filters } = p
+
+    return JSON.stringify(Object.entries(filters).sort())
+  }
+
+  return view(previous as TicketQueueParams) === view(params)
+}
+
+export function useTicketQueue(params: TicketQueueParams = {}) {
   return useQuery({
     queryKey: ticketKeys.queue(params),
     queryFn: () => platformTicketsService.queue(params),
+    // Turning a page keeps the page being left on screen until the next
+    // lands, rather than blanking the rows and the pager between. Only a page
+    // turn: another tab or institution must never show the last one's rows.
+    placeholderData: (previous, previousQuery) =>
+      isPageTurn(previousQuery?.queryKey, params) ? previous : undefined,
     // A support queue is only useful if it is current.
     refetchInterval: 60_000,
   })
@@ -50,13 +78,11 @@ export function useLogTicketForTenant() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (payload: {
-      tenantId: number
-      subject: string
-      body: string
-      priority?: string
-      category?: string
-    }) => platformTicketsService.logForTenant(payload),
+    // The payload logTicketPayload builds, not a looser shape of it: the
+    // priority here is the stored enum, so a caller cannot hand a P-label to
+    // a mutation that only the API can refuse.
+    mutationFn: (payload: LogTicketPayload) =>
+      platformTicketsService.logForTenant(payload),
     onSuccess: () => {
       toast.success("Ticket logged")
       queryClient.invalidateQueries({ queryKey: ticketKeys.all })
@@ -68,6 +94,26 @@ export function useLogTicketForTenant() {
   })
 }
 
+/**
+ * The toast after a bulk action, or null when the action reports elsewhere.
+ *
+ * Resolve has none: its result is the banner above the queue, which names the
+ * ticket that was not resolved and why — a toast would vanish before anyone
+ * read which one it was. Assign to me still says what actually happened.
+ * "Done" on a batch where four of twenty were skipped is a lie the operator
+ * finds out about later.
+ */
+export function bulkActionToast(
+  action: BulkTicketAction,
+  result: BulkTicketResult
+): string | null {
+  if (action === "resolve") return null
+
+  return result.failed.length > 0
+    ? `${result.applied} updated · ${result.failed.length} skipped`
+    : `${result.applied} updated`
+}
+
 export function useBulkTicketAction() {
   const queryClient = useQueryClient()
 
@@ -77,16 +123,13 @@ export function useBulkTicketAction() {
       action,
     }: {
       ticketIds: number[]
-      action: "assign_to_me" | "resolve"
+      action: BulkTicketAction
     }) => platformTicketsService.bulk(ticketIds, action),
-    onSuccess: (result) => {
-      // Say what actually happened. "Done" on a batch where four of twenty
-      // were skipped is a lie the operator finds out about later.
-      toast.success(
-        result.skipped > 0
-          ? `${result.updated} updated · ${result.skipped} skipped`
-          : `${result.updated} updated`
-      )
+    onSuccess: (result, variables) => {
+      const message = bulkActionToast(variables.action, result)
+
+      if (message !== null) toast.success(message)
+
       queryClient.invalidateQueries({ queryKey: ticketKeys.all })
     },
     onError: (error) =>

@@ -9,12 +9,20 @@ import type {
 const AUTH = { access_token: true } as const
 
 export const mediaService = {
+  /**
+   * One page of the library.
+   *
+   * `page` is the server's own pager (Laravel reads it off the query string);
+   * without it every request is page one and nothing past the first
+   * `perPage` items can be reached.
+   */
   list: (
     params: {
       institution?: number | ""
       kind?: string
       search?: string
       perPage?: number
+      page?: number
     } = {}
   ) => apiClient.get<MediaList>("/platform/media", { ...AUTH, params }),
 

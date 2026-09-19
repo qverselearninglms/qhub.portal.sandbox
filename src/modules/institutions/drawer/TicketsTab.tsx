@@ -7,9 +7,15 @@ import {
   useTicketQueue,
 } from "@/modules/tickets/hooks/use-tickets"
 import { TicketDrawer } from "@/modules/tickets/components/TicketDrawer"
-import type { Ticket } from "@/modules/tickets/types"
-
-const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const
+import { logTicketPayload } from "@/modules/tickets/services/tickets.service"
+import {
+  PRIORITY_LEVELS,
+  PRIORITY_TO_ENUM,
+  PRIORITY_TONES,
+  priorityDisplay,
+  type PriorityLevel,
+  type Ticket,
+} from "@/modules/tickets/types"
 
 const STATUS_TABS = [
   { key: "open", label: "Open" },
@@ -17,12 +23,32 @@ const STATUS_TABS = [
   { key: "RESOLVED", label: "Resolved" },
 ] as const
 
+/**
+ * Labelled P1–P3 like every other ticket surface, but keyed on the stored
+ * enum the rows carry, through the same map the composer writes with.
+ */
 const PRIORITY_PILLS = [
   { key: "all", label: "Any priority" },
-  { key: "URGENT", label: "Urgent" },
-  { key: "HIGH", label: "High" },
-  { key: "NORMAL", label: "Normal" },
-] as const
+  ...PRIORITY_LEVELS.map((level) => ({
+    key: PRIORITY_TO_ENUM[level],
+    label: level,
+  })),
+]
+
+/**
+ * What Create ticket sends. The composer shows P1–P3 and the API only takes
+ * the stored enum, so the level goes out through the shared map — never as
+ * the label, and never as LOW. The drawer composer has no assignee field, so
+ * the ticket lands unassigned.
+ */
+export function newTicketPayload(form: {
+  tenantId: number
+  subject: string
+  body: string
+  priority: PriorityLevel
+}) {
+  return logTicketPayload({ ...form, assignedTo: null, assignedEmail: "" })
+}
 
 /**
  * This institution's tickets, lifted from the draft.
@@ -46,7 +72,7 @@ export function TicketsTab({
   const [composing, setComposing] = useState(false)
   const [subject, setSubject] = useState("")
   const [body, setBody] = useState("")
-  const [newPriority, setNewPriority] = useState<string>("NORMAL")
+  const [newPriority, setNewPriority] = useState<PriorityLevel>("P2")
 
   const log = useLogTicketForTenant()
 
@@ -167,23 +193,25 @@ export function TicketsTab({
             />
 
             <div style={{ display: "flex", gap: 6 }}>
-              {PRIORITIES.map((p) => {
+              {PRIORITY_LEVELS.map((p) => {
                 const on = newPriority === p
+                const tone = PRIORITY_TONES[p]
 
                 return (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setNewPriority(p)}
+                    aria-pressed={on}
                     className="qhub-mono"
                     style={{
                       fontSize: 11,
                       letterSpacing: ".05em",
                       padding: "9px 12px",
                       borderRadius: 9,
-                      border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
-                      color: on ? "var(--accent)" : "var(--txt3)",
-                      background: on ? "var(--accent-soft)" : "transparent",
+                      border: `1px solid ${on ? tone.color : "var(--line-strong)"}`,
+                      color: on ? tone.color : "var(--txt3)",
+                      background: on ? tone.background : "transparent",
                       cursor: "pointer",
                     }}
                   >
@@ -244,17 +272,17 @@ export function TicketsTab({
                 disabled={!ready || log.isPending}
                 onClick={() =>
                   log.mutate(
-                    {
+                    newTicketPayload({
                       tenantId,
-                      subject: subject.trim(),
-                      body: body.trim(),
+                      subject,
+                      body,
                       priority: newPriority,
-                    },
+                    }),
                     {
                       onSuccess: () => {
                         setSubject("")
                         setBody("")
-                        setNewPriority("NORMAL")
+                        setNewPriority("P2")
                         setComposing(false)
                       },
                     }
@@ -402,7 +430,7 @@ export function TicketsTab({
 }
 
 function Row({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
-  const hot = ticket.priority === "URGENT" || ticket.priority === "HIGH"
+  const priority = priorityDisplay(ticket.priority)
 
   return (
     <div
@@ -446,11 +474,11 @@ function Row({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
             letterSpacing: ".05em",
             padding: "4px 8px",
             borderRadius: 7,
-            color: hot ? "var(--neg)" : "var(--txt3)",
-            background: hot ? "var(--neg-bg)" : "var(--panel)",
+            color: priority.color,
+            background: priority.background,
           }}
         >
-          {ticket.priority}
+          {priority.label}
         </span>
       </div>
 

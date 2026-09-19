@@ -166,11 +166,14 @@ export const gradebookWriteApi = {
   /**
    * One cell. Create-or-update is the server's call: the roster's first
    * keystroke lands on a row with no grade behind it, so the write that ends
-   * NOT_ENTERED is a create.
+   * NOT_ENTERED is a create. Null when nothing was typed into a cell with no
+   * grade behind it: no row is written, so there is nothing to describe.
    */
   mark: (body: MarkPayload) =>
     apiClient
-      .put<{ data: WireMarkResult }>("/results/gradebook/mark", body, AUTH)
+      .put<{
+        data: WireMarkResult | null
+      }>("/results/gradebook/mark", body, AUTH)
       .then((r) => r.data),
 
   /** The head of department passes a mark to the registry's release. */
@@ -184,8 +187,9 @@ export const gradebookWriteApi = {
   /**
    * Sent back to the lecturer with the reason attached.
    *
-   * The reason is not optional here even though the endpoint allows it: the
-   * lecturer reads it verbatim on their row and has nothing else to go on.
+   * The reason is not optional, here or at the endpoint (five characters at
+   * least): the lecturer reads it verbatim on their row and has nothing else
+   * to go on.
    */
   returnToLecturer: (gradeId: number, remarks: string) =>
     apiClient.patch<{ data: unknown }, { remarks: string }>(

@@ -10,6 +10,84 @@ import type { MediaItem, MediaKind } from "@/modules/platform-media/types"
 
 const GRID = "minmax(220px,2fr) 1.4fr 1fr .8fr .9fr 110px"
 
+/** Eight to a page, as drawn. */
+export const MEDIA_PER_PAGE = 8
+
+/** What the list is narrowed by. A page number means nothing outside it. */
+export interface MediaFilters {
+  institution: number | ""
+  search: string
+}
+
+/** What the list shows: its filters and the page turned under them. */
+export interface MediaView {
+  filters: MediaFilters
+  page: number
+}
+
+/** The whole library, from the first page. */
+export const MEDIA_VIEW_START: MediaView = {
+  filters: { institution: "", search: "" },
+  page: 1,
+}
+
+/**
+ * Narrow the list.
+ *
+ * Any change to the search or the institution starts again at page one, as
+ * the draft's pager does (MI:7630-7631) — page 3 of one search is not page 3
+ * of the next, and may not exist at all. The reset is part of the change
+ * itself, so putting a filter back does not bring the old page back.
+ */
+export function refilter(
+  view: MediaView,
+  change: Partial<MediaFilters>
+): MediaView {
+  return { filters: { ...view.filters, ...change }, page: 1 }
+}
+
+/** Turn to a page, held between the first and the last. */
+export function turnPage(
+  view: MediaView,
+  next: number,
+  lastPage: number
+): MediaView {
+  return { ...view, page: Math.min(Math.max(1, next), lastPage) }
+}
+
+/** The request for one page of the library under these filters. */
+export function mediaListParams(filters: MediaFilters, page: number) {
+  const search = filters.search.trim()
+
+  return {
+    institution: filters.institution,
+    search: search === "" ? undefined : search,
+    perPage: MEDIA_PER_PAGE,
+    page,
+  }
+}
+
+/** The pager's label, in the draft's words. */
+export function pageLabel(page: number, lastPage: number): string {
+  return `Page ${page} of ${lastPage}`
+}
+
+/**
+ * The SIZE · LENGTH cell.
+ *
+ * Length is left off until the transcode has measured it. The check is
+ * `!= null` on purpose: a payload that omits the field altogether (undefined)
+ * is just as unmeasured as one that sends null, and letting it through
+ * printed "NaNm" on every row.
+ */
+export function sizeLength(
+  item: Pick<MediaItem, "bytes" | "durationSeconds">
+): string {
+  return item.durationSeconds != null
+    ? `${formatBytes(item.bytes)} · ${runtime(item.durationSeconds)}`
+    : formatBytes(item.bytes)
+}
+
 /**
  * The media library, lifted from the draft.
  *
@@ -18,22 +96,30 @@ const GRID = "minmax(220px,2fr) 1.4fr 1fr .8fr .9fr 110px"
  * visible anywhere else.
  */
 export function MediaLibrary() {
-  const [search, setSearch] = useState("")
-  const [institution, setInstitution] = useState<number | "">("")
+  const [view, setView] = useState<MediaView>(MEDIA_VIEW_START)
   const [layout, setLayout] = useState<"list" | "grid">("list")
   const [uploading, setUploading] = useState(false)
 
   const { data: institutionPage } = useInstitutions()
   const institutions = institutionPage?.data ?? []
-  const { data, isPending } = useMediaLibrary({
-    institution,
-    search: search.trim() === "" ? undefined : search.trim(),
-    perPage: 8,
-  })
+  const { filters, page } = view
+  const { data, isPending, isPlaceholderData } = useMediaLibrary(
+    mediaListParams(filters, page)
+  )
 
   const rows = data?.data ?? []
   const stats = data?.meta.stats
   const total = data?.meta.total ?? 0
+  const lastPage = Math.max(1, data?.meta.lastPage ?? 1)
+
+  const turnTo = (next: number) => setView(turnPage(view, next, lastPage))
+
+  // The library shrank under this page (the list refreshes every 15s), so
+  // fall back to its new last page, as the draft's pager clamps. Only this
+  // list's own answer counts: a placeholder is still the previous request's.
+  if (data !== undefined && !isPlaceholderData && page > lastPage) {
+    setView(turnPage(view, page, lastPage))
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -142,8 +228,10 @@ export function MediaLibrary() {
           }}
         >
           <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={filters.search}
+            onChange={(e) =>
+              setView(refilter(view, { search: e.target.value }))
+            }
             placeholder="Search title, course, uploader…"
             style={{
               width: 280,
@@ -159,10 +247,13 @@ export function MediaLibrary() {
           />
 
           <select
-            value={institution}
+            value={filters.institution}
             onChange={(e) =>
-              setInstitution(
-                e.target.value === "" ? "" : Number(e.target.value)
+              setView(
+                refilter(view, {
+                  institution:
+                    e.target.value === "" ? "" : Number(e.target.value),
+                })
               )
             }
             style={{
@@ -300,9 +391,7 @@ export function MediaLibrary() {
                 </div>
 
                 <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                  {formatBytes(m.bytes)}
-                  {m.durationSeconds !== null &&
-                    ` · ${runtime(m.durationSeconds)}`}
+                  {sizeLength(m)}
                 </div>
 
                 <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
@@ -422,6 +511,31 @@ export function MediaLibrary() {
             No media matches these filters.
           </div>
         )}
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            padding: "12px 12px 6px",
+          }}
+        >
+          <div style={{ fontSize: 12, color: "var(--txt4)" }}>
+            {pageLabel(page, lastPage)}
+          </div>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+            <PageButton
+              label="Prev"
+              disabled={page <= 1}
+              onClick={() => turnTo(page - 1)}
+            />
+            <PageButton
+              label="Next"
+              disabled={page >= lastPage}
+              onClick={() => turnTo(page + 1)}
+            />
+          </div>
+        </div>
       </div>
 
       {uploading && <UploadMediaDialog onClose={() => setUploading(false)} />}
@@ -498,6 +612,38 @@ function LayoutButton({
         fontFamily: "inherit",
         color: on ? "var(--accent)" : "var(--txt3)",
         background: on ? "var(--accent-soft)" : "transparent",
+      }}
+    >
+      {label}
+    </button>
+  )
+}
+
+/** The draft's pager button: muted, and inert, at either end. */
+function PageButton({
+  label,
+  disabled,
+  onClick,
+}: {
+  label: string
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        fontSize: 12.5,
+        fontWeight: 500,
+        padding: "7px 14px",
+        borderRadius: 9,
+        border: "1px solid var(--line-strong)",
+        cursor: "pointer",
+        color: disabled ? "var(--txt4)" : "var(--txt2)",
+        background: "transparent",
+        fontFamily: "inherit",
       }}
     >
       {label}
@@ -598,10 +744,17 @@ function institutionLabel(item: MediaItem): string {
   return item.estateWide ? "All institutions" : (item.institution ?? "—")
 }
 
-/** "1h 42m", or "58m" under the hour — the draft's own shape. */
+/**
+ * "1h 42m", or "58m" under the hour — the draft's own shape.
+ *
+ * The rounding happens once, to whole minutes, before the hours are split
+ * off. Rounding the leftover seconds on their own printed "60m" for 3599 and
+ * "1h 60m" for 7190 — the bogus value G19 rules out of this cell.
+ */
 function runtime(seconds: number): string {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.round((seconds % 3600) / 60)
+  const total = Math.round(seconds / 60)
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
 
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
 }
