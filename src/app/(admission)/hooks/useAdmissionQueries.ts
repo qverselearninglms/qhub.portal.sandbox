@@ -78,17 +78,20 @@ export function useInitiateApplicationPayment() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Verify Application Payment                                          */
+/*  Verify an Admission Payment (any fee type)                        */
+/*                                                                    */
+/*  One verify call whatever the fee: the gateway's callback          */
+/*  carries only a reference, and the API answers for that payment.   */
 /* ------------------------------------------------------------------ */
 
-export function useVerifyApplicationPayment(reference: string) {
+export function useVerifyAdmissionPayment(reference: string) {
   const setStudent = useAdmissionStore((s) => s.setStudent)
   const queryClient = useQueryClient()
 
   return useQuery({
-    ...admissionQueryOptions.verifyApplicationPayment(reference),
+    ...admissionQueryOptions.verifyPayment(reference),
     queryFn: async () => {
-      const result = await admissionService.verifyApplicationPayment(reference)
+      const result = await admissionService.verifyPayment(reference)
       await syncAdmissionStudent(queryClient, setStudent)
       return result
     },
@@ -109,55 +112,12 @@ export function useInitiateAcceptanceFeePayment() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Verify Acceptance Fee Payment                                        */
-/* ------------------------------------------------------------------ */
-
-export function useVerifyAcceptanceFeePayment(reference: string) {
-  const setStudent = useAdmissionStore((s) => s.setStudent)
-  const queryClient = useQueryClient()
-
-  return useQuery({
-    ...admissionQueryOptions.verifyAcceptanceFeePayment(reference),
-    queryFn: async () => {
-      const result =
-        await admissionService.verifyAcceptanceFeePayment(reference)
-      await syncAdmissionStudent(queryClient, setStudent)
-      return result
-    },
-    enabled: !!reference,
-    retry: 2,
-    staleTime: Infinity,
-  })
-}
-
-/* ------------------------------------------------------------------ */
 /*  Initiate Tuition Payment                                             */
 /* ------------------------------------------------------------------ */
 
 export function useInitiateTuitionPayment() {
   return useMutation({
     ...admissionMutationOptions.initiateTuitionPayment(),
-  })
-}
-
-/* ------------------------------------------------------------------ */
-/*  Verify Tuition Payment                                               */
-/* ------------------------------------------------------------------ */
-
-export function useVerifyTuitionPayment(reference: string) {
-  const setStudent = useAdmissionStore((s) => s.setStudent)
-  const queryClient = useQueryClient()
-
-  return useQuery({
-    ...admissionQueryOptions.verifyTuitionPayment(reference),
-    queryFn: async () => {
-      const result = await admissionService.verifyTuitionPayment(reference)
-      await syncAdmissionStudent(queryClient, setStudent)
-      return result
-    },
-    enabled: !!reference,
-    retry: 2,
-    staleTime: Infinity,
   })
 }
 

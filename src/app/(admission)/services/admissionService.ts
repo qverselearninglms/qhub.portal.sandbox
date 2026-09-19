@@ -13,6 +13,11 @@ import apiClient, {
   createApiMutationOptions,
   createApiQueryOptions,
 } from "@/lib/clients/apiClient"
+import {
+  ADMISSION_CALLBACK_PATH,
+  browserCallbackUrl,
+  verifyPaymentPath,
+} from "@/lib/payment-callback"
 import type {
   AdmissionStudent,
   FeeSchedule,
@@ -27,10 +32,16 @@ const AUTH = { access_token: true } as const
 /* ------------------------------------------------------------------ */
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms))
 
+// Every admission payment comes back from the gateway to the one callback
+// page, verify-payments/page.tsx. Undefined (so left out of the body) when
+// there is no browser origin to name; the gateway's default then applies.
+const admissionCallbackUrl = () => browserCallbackUrl(ADMISSION_CALLBACK_PATH)
+
 // POST /fees/payments/verify/:reference (fee_README.md "Payments" table) returns
 // a payment/invoice-shaped body, not the frontend's PaymentVerificationResponse —
-// adapt it here. Shared by all three verify*Payment() methods below since the
-// wrapped payment/invoice shape is identical regardless of fee type.
+// adapt it here. One call for every fee type: the wrapped payment/invoice shape
+// is identical regardless of fee type, and `reference` may be Credo's transRef
+// (what its callback carries) or our own PAY- reference; the API takes both.
 interface RealVerifyPaymentResponse {
   paymentId: number
   status: "COMPLETED" | "FAILED" | "PENDING"
@@ -64,7 +75,7 @@ async function verifyGatewayPayment(
   // payment (the only kind this student-facing flow ever creates) is
   // re-checked server-to-server against Credo regardless, so no body is sent.
   const result = await apiClient.post<RealVerifyPaymentResponse>(
-    `/fees/payments/verify/${reference}`,
+    verifyPaymentPath(reference),
     undefined,
     AUTH
   )
@@ -126,15 +137,13 @@ export const admissionService = {
     // Real API: POST /fees/payments/application/initiate — Bruno: fee/Payments - Initiate Application.bru
     return apiClient.post<PaymentInitiationResponse>(
       "/fees/payments/application/initiate",
-      { method: "GATEWAY" },
+      { method: "GATEWAY", callbackUrl: admissionCallbackUrl() },
       AUTH
     )
   },
 
-  /* ---------- Verify Application Payment ---------- */
-  async verifyApplicationPayment(
-    reference: string
-  ): Promise<PaymentVerificationResponse> {
+  /* ---------- Verify an Admission Payment (any fee type) ---------- */
+  async verifyPayment(reference: string): Promise<PaymentVerificationResponse> {
     // Real API: POST /fees/payments/verify/:reference — Bruno: fee/Payments - Verify.bru
     return verifyGatewayPayment(reference)
   },
@@ -144,17 +153,9 @@ export const admissionService = {
     // Real API: POST /fees/payments/acceptance/initiate — Bruno: fee/Payments - Initiate Acceptance.bru
     return apiClient.post<PaymentInitiationResponse>(
       "/fees/payments/acceptance/initiate",
-      { method: "GATEWAY" },
+      { method: "GATEWAY", callbackUrl: admissionCallbackUrl() },
       AUTH
     )
-  },
-
-  /* ---------- Verify Acceptance Fee Payment ---------- */
-  async verifyAcceptanceFeePayment(
-    reference: string
-  ): Promise<PaymentVerificationResponse> {
-    // Real API: POST /fees/payments/verify/:reference — Bruno: fee/Payments - Verify.bru
-    return verifyGatewayPayment(reference)
   },
 
   /* ---------- Initiate Tuition Payment ---------- */
@@ -169,17 +170,9 @@ export const admissionService = {
     // either start accepting it or this needs a follow-up spec update.
     return apiClient.post<PaymentInitiationResponse>(
       "/fees/payments/tuition/initiate",
-      { method: "GATEWAY", amount },
+      { method: "GATEWAY", amount, callbackUrl: admissionCallbackUrl() },
       AUTH
     )
-  },
-
-  /* ---------- Verify Tuition Payment ---------- */
-  async verifyTuitionPayment(
-    reference: string
-  ): Promise<PaymentVerificationResponse> {
-    // Real API: POST /fees/payments/verify/:reference — Bruno: fee/Payments - Verify.bru
-    return verifyGatewayPayment(reference)
   },
 
   /* ---------- Dev-only: Simulate status changes ---------- */
@@ -321,12 +314,8 @@ export const admissionKeys = {
   all: ["admission"] as const,
   fees: () => [...admissionKeys.all, "fees"] as const,
   student: () => [...admissionKeys.all, "student"] as const,
-  verifyAppPayment: (reference: string) =>
-    [...admissionKeys.all, "verify-app", reference] as const,
-  verifyAccPayment: (reference: string) =>
-    [...admissionKeys.all, "verify-acc", reference] as const,
-  verifyTuiPayment: (reference: string) =>
-    [...admissionKeys.all, "verify-tui", reference] as const,
+  verifyPayment: (reference: string) =>
+    [...admissionKeys.all, "verify", reference] as const,
 }
 
 export const admissionQueryOptions = {
@@ -342,22 +331,10 @@ export const admissionQueryOptions = {
       queryFn: admissionService.fetchStudentAdmission,
     }),
 
-  verifyApplicationPayment: (reference: string) =>
+  verifyPayment: (reference: string) =>
     createApiQueryOptions({
-      queryKey: admissionKeys.verifyAppPayment(reference),
-      queryFn: () => admissionService.verifyApplicationPayment(reference),
-    }),
-
-  verifyAcceptanceFeePayment: (reference: string) =>
-    createApiQueryOptions({
-      queryKey: admissionKeys.verifyAccPayment(reference),
-      queryFn: () => admissionService.verifyAcceptanceFeePayment(reference),
-    }),
-
-  verifyTuitionPayment: (reference: string) =>
-    createApiQueryOptions({
-      queryKey: admissionKeys.verifyTuiPayment(reference),
-      queryFn: () => admissionService.verifyTuitionPayment(reference),
+      queryKey: admissionKeys.verifyPayment(reference),
+      queryFn: () => admissionService.verifyPayment(reference),
     }),
 }
 

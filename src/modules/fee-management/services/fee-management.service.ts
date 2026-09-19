@@ -1,4 +1,9 @@
 import apiClient from "@/lib/clients/apiClient"
+import {
+  STUDENT_FEES_CALLBACK_PATH,
+  browserCallbackUrl,
+  verifyPaymentPath,
+} from "@/lib/payment-callback"
 import type {
   CreateFeeTypeDto,
   FeeTypeResponse,
@@ -154,20 +159,24 @@ export const feeManagementService = {
   // acceptance,tuition}/initiate) belong to the admission module's own
   // service (src/app/(admission)/services/admissionService.ts), not here.
 
+  // callbackUrl brings the payer back from the gateway to this portal's own
+  // callback page (payment-status-panel.tsx); left out when there is no
+  // browser origin to name, and the gateway's default applies.
   initiatePayment: (dto: InitiatePaymentDto) =>
     apiClient.post<InitiatePaymentResponse>(
       `${BASE}/payments/initiate`,
-      dto,
+      { ...dto, callbackUrl: browserCallbackUrl(STUDENT_FEES_CALLBACK_PATH) },
       AUTH
     ),
 
   // Body is only consulted for a manual (non-GATEWAY) verification; this
   // module's only caller (payment-status-panel.tsx) is a post-redirect
   // GATEWAY callback, which the backend re-checks server-to-server
-  // regardless of what's sent — so no body is needed here.
+  // regardless of what's sent — so no body is needed here. `reference` is
+  // either Credo's transRef or our own PAY- reference; the API takes both.
   verifyPayment: (reference: string) =>
     apiClient.post<VerifyPaymentResponse>(
-      `${BASE}/payments/verify/${reference}`,
+      verifyPaymentPath(reference),
       undefined,
       AUTH
     ),
