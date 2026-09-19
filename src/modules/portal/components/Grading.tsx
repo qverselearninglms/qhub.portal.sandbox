@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import {
   columnHead,
@@ -31,9 +31,12 @@ import type { WireCourseAggregate, WireTerm } from "@/services/gradebookApi"
  * them and the total is their plain sum. The release is the registry's, once a
  * semester; the lecturer enters and submits, the head of department approves.
  *
- * EDITS DO NOT PERSIST YET. There is no endpoint behind a cell or behind the
- * submit, so everything below is local state — lifted ahead of the write path
- * deliberately, and not fit to put in front of a lecturer until it lands.
+ * Edits persist. A cell writes through onMark when it is left, and the submit
+ * sends a whole course's drafts; the server owns the status that comes back.
+ * Only a changed mark is written — focusing a cell and leaving it writes
+ * nothing, so tabbing across the roster creates no empty drafts and clears no
+ * head of department's reason. A write that fails leaves the cell as it was
+ * and is sent again the next time the same cell is left.
  */
 
 const GRID = "minmax(0,1.6fr) 90px 110px 110px 80px 70px 130px"
@@ -69,15 +72,134 @@ const INPUT: React.CSSProperties = {
 
 type Edit = { ca?: number | null; exam?: number | null }
 
-/** Digits only, clamped to the cap — a mark above its bound cannot be saved. */
-function clamp(raw: string, cap: number | null): number | null {
-  const digits = raw.replace(/[^0-9]/g, "").slice(0, 3)
+type Field = "ca" | "exam"
 
-  if (digits === "") return null
+/**
+ * A mark, clamped to the cap — a mark above its bound cannot be saved.
+ *
+ * Digits and one decimal point: marks are held to two decimals, so a filter
+ * that dropped the point turned a cell holding 12.5 into 125 the moment
+ * anyone typed in it, and 125 clamps to the cap. Everything else is dropped,
+ * and so are a second point and any figure past the second decimal.
+ */
+export function clamp(raw: string, cap: number | null): number | null {
+  const [whole = "", ...rest] = raw.replace(/[^0-9.]/g, "").split(".")
+  const digits = whole.slice(0, 3)
+  const decimals = rest.join("").slice(0, 2)
 
-  const n = Number(digits)
+  if (digits === "" && decimals === "") return null
+
+  const n = Number(rest.length === 0 ? digits : `${digits}.${decimals}`)
 
   return cap === null ? n : Math.min(cap, n)
+}
+
+const capOf = (r: GradebookRow, k: Field) => (k === "ca" ? r.caCap : r.examCap)
+
+/** The mark the server last returned for a cell — what an edit is read against. */
+const savedOf = (r: GradebookRow, k: Field) =>
+  k === "ca" ? r.caScore : r.examScore
+
+/**
+ * Whether a cell's value is a write at all (Q47: no row created if nothing is
+ * typed).
+ *
+ * A blur fires on every tab through the roster, so a cell left at the mark it
+ * already holds is not an edit. Writing it anyway put an empty DRAFT behind
+ * every NOT ENTERED cell tabbed across — marks with nothing in them that could
+ * travel on to PUBLISHED — and on a RETURNED row cleared the head of
+ * department's reason without a mark having changed (Q58). An empty cell with
+ * no grade behind it has nothing to create either.
+ *
+ * `base` is the mark the server holds for the cell, or is about to hold;
+ * `created` is whether a grade stands behind it, or is about to.
+ */
+function writes(
+  base: number | null,
+  created: boolean,
+  next: number | null
+): boolean {
+  return next !== base && !(!created && next === null)
+}
+
+/**
+ * What each cell last sent, keyed by enrolment and field, until a refetch
+ * shows that value landed.
+ */
+export type SentMarks = Map<string, number | null>
+
+/**
+ * Commits one cell on blur, sending only a value the server does not already
+ * hold.
+ *
+ * The rows lag a write by two round trips — the write, then the refetch it
+ * triggers — so a cell read only against them would take a mark put back
+ * inside that window for no change: the server would keep the mark in between
+ * while the cell showed the one put back, and a cleared cell on a new grade
+ * would leave the grade it had just created. So a cell is read against what
+ * it last sent until the rows catch up with it.
+ *
+ * A write that fails is dropped from the ledger again, so the cell falls back
+ * to the mark the server holds and leaving it on the same value sends it
+ * again. Nothing is drawn for the failure: the cell keeps what was typed, and
+ * the saved mark is unchanged underneath it.
+ */
+export function commitMark(
+  sent: SentMarks,
+  r: GradebookRow,
+  k: Field,
+  raw: string,
+  onMark: (
+    row: GradebookRow,
+    field: Field,
+    value: number | null
+  ) => void | Promise<unknown>
+): void {
+  const key = `${r.enrollmentId}:${k}`
+  const saved = savedOf(r, k)
+
+  // The rows have caught up: the saved mark is the one sent.
+  if (sent.has(key) && sent.get(key) === saved) sent.delete(key)
+
+  const pending = sent.has(key)
+  const base = pending ? (sent.get(key) ?? null) : saved
+  // A cell left exactly as it reads is not an edit at all, whatever it holds,
+  // so it is taken as it stands rather than put through the filter — the
+  // filter is for what somebody typed.
+  const next = raw === String(base ?? "") ? base : clamp(raw, capOf(r, k))
+
+  if (!writes(base, r.gradeId !== null || pending, next)) return
+
+  sent.set(key, next)
+
+  // Only this cell's own entry is dropped, and only while it is still the one
+  // that failed: a later mark on the same cell is the newer truth.
+  void Promise.resolve(onMark(r, k, next)).catch(() => {
+    if (sent.get(key) === next) sent.delete(key)
+  })
+}
+
+/**
+ * A row becomes DRAFT the moment a mark is typed.
+ *
+ * Optimistic only until the write lands — the server owns the status, and a
+ * refetch replaces this. "Typed" is read against the saved mark: a value
+ * brought back to it cannot have made the row a DRAFT, so a RETURNED row keeps
+ * its reason. While a write is still on its way this can be a round trip
+ * behind the server, and the refetch that follows the write corrects it.
+ */
+export function shownStatus(r: GradebookRow, e: Edit | undefined): GradeStatus {
+  const touched = (["ca", "exam"] as const).some((k) => {
+    const edited = k === "ca" ? e?.ca : e?.exam
+
+    return (
+      edited !== undefined && writes(savedOf(r, k), r.gradeId !== null, edited)
+    )
+  })
+
+  return touched && (r.status === "NOT_ENTERED" || r.status === "RETURNED")
+    ? "DRAFT"
+    : r.status
 }
 
 export function Grading({
@@ -109,12 +231,17 @@ export function Grading({
   course: string
   onCourse: (c: string) => void
   onTerm: (id: number) => void
-  /** Persists one cell. The row's status comes back from the server. */
+  /**
+   * Persists one cell. The row's status comes back from the server.
+   *
+   * Returning the write's promise is what lets a failed mark be sent again:
+   * a rejection drops the cell from the ledger — see commitMark.
+   */
   onMark: (
     row: GradebookRow,
     field: "ca" | "exam",
     value: number | null
-  ) => void
+  ) => void | Promise<unknown>
   /** Sends a whole course's drafts, and reports what it skipped. */
   onSubmitCourse: (courseId: number) => void
   saving?: boolean
@@ -124,6 +251,8 @@ export function Grading({
 
   const [termOpen, setTermOpen] = useState(false)
   const [edits, setEdits] = useState<Record<number, Edit>>({})
+  // Read and written by the blur only — see commitMark.
+  const sent = useRef<SentMarks>(new Map())
   const [confirm, setConfirm] = useState<{
     course: string
     n: number
@@ -131,10 +260,7 @@ export function Grading({
     skipped: number
   } | null>(null)
 
-  const capOf = (r: GradebookRow, k: "ca" | "exam") =>
-    k === "ca" ? r.caCap : r.examCap
-
-  const valueOf = (r: GradebookRow, k: "ca" | "exam") => {
+  const valueOf = (r: GradebookRow, k: Field) => {
     const e = edits[r.enrollmentId]
     const edited = k === "ca" ? e?.ca : e?.exam
 
@@ -144,21 +270,11 @@ export function Grading({
   }
 
   /**
-   * A row becomes DRAFT the moment a mark is typed.
-   *
-   * Optimistic only until the write lands — the server owns the status, and a
-   * refetch replaces this. Submitting is not guessed at here at all: the
-   * server says how many it took and how many it skipped.
+   * See shownStatus. Submitting is not guessed at here at all: the server says
+   * how many it took and how many it skipped.
    */
-  const statusOf = (r: GradebookRow): GradeStatus => {
-    const e = edits[r.enrollmentId]
-    const touched =
-      e !== undefined && (e.ca !== undefined || e.exam !== undefined)
-
-    return touched && (r.status === "NOT_ENTERED" || r.status === "RETURNED")
-      ? "DRAFT"
-      : r.status
-  }
+  const statusOf = (r: GradebookRow): GradeStatus =>
+    shownStatus(r, edits[r.enrollmentId])
 
   const totalOf = (r: GradebookRow) => {
     const ca = valueOf(r, "ca")
@@ -657,9 +773,16 @@ export function Grading({
                             }
                             // Committed on blur rather than per keystroke: a
                             // mark is one act, and a request per digit would
-                            // write "2" on the way to "25".
+                            // write "2" on the way to "25". Only a changed
+                            // value is sent — see commitMark().
                             onBlur={(e) =>
-                              onMark(r, k, clamp(e.target.value, capOf(r, k)))
+                              commitMark(
+                                sent.current,
+                                r,
+                                k,
+                                e.target.value,
+                                onMark
+                              )
                             }
                             style={INPUT}
                           />

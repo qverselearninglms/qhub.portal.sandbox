@@ -63,6 +63,18 @@ export function useLiveRoom() {
   const enteredAt = useRef<number | null>(null)
 
   /**
+   * Every listener enter() registered, kept so leave() can take it off again.
+   *
+   * The SDK's emitter outlives the room otherwise, and an event that lands
+   * after the student has left would still move the stage of a room they are
+   * no longer in — a closing session turning into a live one on a screen that
+   * has already gone back to the list.
+   */
+  const listeners = useRef<{ event: string; cb: (payload: never) => void }[]>(
+    []
+  )
+
+  /**
    * The element the SDK attaches the host's video to.
    *
    * Held here rather than in state: the SDK keeps the element it attached to,
@@ -70,6 +82,12 @@ export function useLiveRoom() {
    * drops the stream instead of hiding it.
    */
   const player = useRef<HTMLElement | null>(null)
+
+  /**
+   * Attach the host's video to the player — set once the SDK has joined, and
+   * cleared on leaving, so nothing reaches for a client that has gone.
+   */
+  const attachHost = useRef<(() => Promise<void>) | null>(null)
 
   /** Whether the host's camera is up, and whether the browser paused audio. */
   const [hostVideoOn, setHostVideoOn] = useState(false)
@@ -88,7 +106,34 @@ export function useLiveRoom() {
     return () => clearInterval(tick)
   }, [stage])
 
+  /**
+   * Attach the host's video every time the room becomes live.
+   *
+   * Not only on peer-video-state-change: that fires when a camera turns on or
+   * off, and a reconnect (lost → live) or a host who drops and comes back
+   * (wait → live) turns nothing on — the camera was on throughout, so no event
+   * is coming, and the stage would sit on the avatar card for the rest of the
+   * class. Entering a room whose lecturer is already presenting is the same
+   * case, and it comes through here too.
+   *
+   * Not the only path either: this one runs when React sees the stage change,
+   * and a reconnect that lands in a single render never changes it. The
+   * connection-change handler attaches for itself on Connected.
+   */
+  useEffect(() => {
+    if (stage === "live") void attachHost.current?.()
+  }, [stage])
+
   const leave = useCallback(async () => {
+    // Before anything else, and before the await below: leaving is
+    // asynchronous, and an event that lands during or after the teardown must
+    // not be able to move the stage at all.
+    for (const { event, cb } of listeners.current) {
+      client.current?.off(event, cb)
+    }
+
+    listeners.current = []
+
     try {
       await client.current?.leave()
     } catch {
@@ -98,6 +143,7 @@ export function useLiveRoom() {
     }
 
     client.current = null
+    attachHost.current = null
     enteredAt.current = null
     setSessionId(null)
     setStage(null)
@@ -126,39 +172,27 @@ export function useLiveRoom() {
 
       await zoom.init("en-US", "Global", { patchJsMedia: true })
       client.current = zoom as unknown as typeof client.current
+      listeners.current = []
+
+      /**
+       * Register a listener and keep it, so leave() can take it off again.
+       *
+       * Through the loose signature the client ref declares rather than the
+       * SDK's own `on`, which is typed per event name and so cannot be called
+       * with an event this helper only knows as a string.
+       */
+      const sdk = zoom as unknown as NonNullable<typeof client.current>
+      const bind = (event: string, cb: (payload: never) => void) => {
+        sdk.on(event, cb)
+        listeners.current.push({ event, cb })
+      }
 
       // The name is the server's, from the signed ticket. There is no path by
       // which a student supplies it, which is what "no renaming" means.
       await zoom.join(ticket.topic, ticket.token, ticket.name)
       enteredAt.current = Date.now()
 
-      // Whoever is in the room already decides whether the class has started.
-      // A student who arrives first waits; one who arrives late is live
-      // immediately.
-      const present = zoom.getAllUser()
-      setStage(hostPresent(present, hostIdentity.current) ? "live" : "wait")
-
       const media = zoom.getMediaStream()
-
-      /**
-       * Audio, without asking for a microphone.
-       *
-       * `speakerOnly` is a privacy control rather than a preference: a plain
-       * startAudio() connects the mic and prompts for permission, and a
-       * student in this room is audience. The pilot bar offers no mic at
-       * all — mic and raise hand stay withheld until the hand/grant backend
-       * exists (D20, Q16) — so nothing here may ask for one.
-       */
-      try {
-        await media.startAudio({ speakerOnly: true })
-      } catch {
-        // Browsers refuse to start audio without a gesture. That is the third
-        // stage state, not a failure: the room draws a button and the tap is
-        // the documented recovery.
-        setAudioBlocked(true)
-      }
-
-      zoom.on("auto-play-audio-failed", () => setAudioBlocked(true))
 
       /**
        * Show the host's camera when it is up, and only then.
@@ -167,7 +201,7 @@ export function useLiveRoom() {
        * in the tree for the whole session and CSS decides whether it is
        * visible. Unmounting it would take the stream with it.
        */
-      const showHostVideo = async () => {
+      const attachHostVideo = async () => {
         const host = hostUser(zoom.getAllUser(), hostIdentity.current)
 
         if (host === null || player.current === null) {
@@ -194,19 +228,60 @@ export function useLiveRoom() {
         }
       }
 
-      zoom.on("peer-video-state-change", () => void showHostVideo())
+      // One attach at a time. Entering live and a camera event can ask
+      // together — a host who rejoins with the camera already on — and two
+      // attaches racing on one element could let the loser's failure paint the
+      // avatar card over a stream that did attach. Each one reads the room
+      // afresh when its turn comes, so the last to run is the truth.
+      let attaching: Promise<void> = Promise.resolve()
+      const showHostVideo = (): Promise<void> => {
+        attaching = attaching
+          .then(attachHostVideo)
+          .catch(() => setHostVideoOn(false))
 
-      // The commonest case by far: the lecturer's camera was already on when
-      // the student arrived, so no state-change event is ever coming.
-      void showHostVideo()
+        return attaching
+      }
 
-      zoom.on("user-added", () => {
+      // Before the stage is decided below: the effect that attaches on every
+      // entry to live reads this, and the stage it is about to see may be live
+      // already.
+      attachHost.current = showHostVideo
+
+      bind("peer-video-state-change", () => void showHostVideo())
+
+      // Whoever is in the room already decides whether the class has started.
+      // A student who arrives first waits; one who arrives late is live
+      // immediately.
+      const present = zoom.getAllUser()
+      setStage(hostPresent(present, hostIdentity.current) ? "live" : "wait")
+
+      /**
+       * Audio, without asking for a microphone.
+       *
+       * `speakerOnly` is a privacy control rather than a preference: a plain
+       * startAudio() connects the mic and prompts for permission, and a
+       * student in this room is audience. The pilot bar offers no mic at
+       * all — mic and raise hand stay withheld until the hand/grant backend
+       * exists (D20, Q16) — so nothing here may ask for one.
+       */
+      try {
+        await media.startAudio({ speakerOnly: true })
+      } catch {
+        // Browsers refuse to start audio without a gesture. That is the third
+        // stage state, not a failure: the room draws a button and the tap is
+        // the documented recovery.
+        setAudioBlocked(true)
+      }
+
+      bind("auto-play-audio-failed", () => setAudioBlocked(true))
+
+      bind("user-added", () => {
         if (hostPresent(zoom.getAllUser(), hostIdentity.current)) {
           setStage((s) => (s === "ended" ? s : "live"))
         }
       })
 
-      zoom.on("user-removed", () => {
+      bind("user-removed", () => {
         if (!hostPresent(zoom.getAllUser(), hostIdentity.current)) {
           // The host leaving is not the class ending — they may drop and come
           // back, and the server's window stays open until the session is
@@ -215,7 +290,7 @@ export function useLiveRoom() {
         }
       })
 
-      zoom.on("connection-change", (payload: { state: string }) => {
+      bind("connection-change", (payload: { state: string }) => {
         if (payload.state === "Reconnecting") setStage("lost")
         if (payload.state === "Closed") setStage("ended")
 
@@ -230,6 +305,18 @@ export function useLiveRoom() {
                 ? "live"
                 : "wait"
           )
+
+          // And attach from here, not only from the stage effect above. That
+          // effect runs when React SEES the stage change, and a reconnect need
+          // not change it: Reconnecting and Connected can land in one render,
+          // or Connected can arrive while the stage is already live. Either
+          // way the value never moves, the effect does not re-run, and the
+          // stream this whole file exists to restore never comes back.
+          //
+          // Attaching when nothing changed is safe — it goes through the same
+          // one-at-a-time chain, the SDK reuses the player it already made,
+          // and with no host in the room it just sets hostVideoOn false.
+          void showHostVideo()
         }
       })
     } catch (e) {
@@ -239,6 +326,7 @@ export function useLiveRoom() {
       const reason = errorMessage(e, "The room could not be opened.")
       errorRef.current = reason
       setError(reason)
+      attachHost.current = null
       setSessionId(null)
       setStage(null)
 

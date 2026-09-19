@@ -3,6 +3,21 @@
 import { useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
+import {
+  AVAILABILITY,
+  OPEN_NOW,
+  type Availability,
+  closeDays,
+  openNowWindow,
+  pickedWindow,
+} from "@/modules/portal/data/authoring"
+import {
+  calDays,
+  calLabel,
+  monNext,
+  monPrev,
+} from "@/modules/portal/data/calendar"
+import { liveTime, timeChips } from "@/modules/portal/data/live"
 import { missingKey, type BuilderQuestion } from "@/modules/portal/seed"
 
 /**
@@ -17,7 +32,9 @@ export type ComposedPaper = {
   title: string
   /** The course CODE, as the picker shows it. */
   course: string
-  window: string
+  /** The availability chip, with the days picked behind it — a scheduled
+   * paper's opening and closing, an "Open now" paper's closing alone. */
+  window: Availability
   timer: string
   questions: BuilderQuestion[]
   draft: boolean
@@ -34,14 +51,20 @@ export type ComposedPaper = {
  * The note beside the points chips changes per question type, because "tick
  * the one correct option" and "graded by hand" are different promises about
  * what happens after submission.
+ *
+ * "Exam week" and "Pick dates" open the Q25 date control (README Q127, Q24:
+ * the same component as the live-class and discussion composers) — the day
+ * and WAT time the paper opens, and the day it closes — and a scheduled paper
+ * cannot be saved until those make a real window. Without them it would go
+ * out with no window, which is open from now.
+ *
+ * Every chip carries a closing day, "Open now" included: that one opens at the
+ * moment of saving, and without a deadline the paper would stay sittable for
+ * ever — nothing closes a published paper afterwards — against a timer note
+ * that says the attempt stays open "until the availability window closes".
  */
 
 const TYPES = ["Multiple choice", "Multi-select", "Short answer", "Essay"]
-const WINDOWS = [
-  "Now · 30 min",
-  "Scheduled · exam week",
-  "Draft — no window yet",
-]
 const TIMERS = ["None", "30 min", "1h", "2h", "3h"]
 
 export function AssessmentBuilder({
@@ -80,6 +103,14 @@ export function AssessmentBuilder({
   const [window, setWindow] = useState<string | null>(null)
   const [timer, setTimer] = useState("")
 
+  // The date control behind "Exam week" and "Pick dates". Days are "" until
+  // picked, as the Q25 engine holds them; months count from the current one.
+  const [opensDay, setOpensDay] = useState("")
+  const [opensMon, setOpensMon] = useState(0)
+  const [opensTime, setOpensTime] = useState<string | null>(null)
+  const [closesDay, setClosesDay] = useState("")
+  const [closesMon, setClosesMon] = useState(0)
+
   // The question being composed.
   const [qType, setQType] = useState("Multiple choice")
   const [qPrompt, setQPrompt] = useState("")
@@ -95,11 +126,21 @@ export function AssessmentBuilder({
 
   const noKey = questions.filter(missingKey).length
   const total = questions.reduce((a, q) => a + q.pts, 0)
+  const scheduled = window !== null && window !== OPEN_NOW
+  const dates = { opensDay, opensTime, closesDay }
+  // Whichever chip is pressed, the picked days have to make a real window
+  // before this paper can go out: the opening and the closing for a scheduled
+  // one, the closing alone for "Open now", which opens as it is saved.
+  const windowReady =
+    window !== null &&
+    (scheduled
+      ? pickedWindow(dates) !== null
+      : openNowWindow(closesDay) !== null)
   const ready =
     title.trim().length > 2 &&
     course !== null &&
     questions.length > 0 &&
-    window !== null &&
+    windowReady &&
     noKey === 0
 
   const addQuestion = () => {
@@ -570,7 +611,7 @@ export function AssessmentBuilder({
           )}
           <Label>Availability</Label>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {WINDOWS.map((w) => (
+            {AVAILABILITY.map((w) => (
               <Chip
                 key={w}
                 label={w}
@@ -601,6 +642,278 @@ export function AssessmentBuilder({
           </div>
         </div>
       </div>
+
+      {window !== null && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1.2fr 1fr 1.2fr",
+            gap: 16,
+            marginBottom: 16,
+          }}
+        >
+          {scheduled && (
+            <>
+              {/* The opening: the live-class control (IP:1618-1642). */}
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    marginBottom: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 12, color: "var(--txt3)" }}>Date</div>
+                  <div
+                    style={{
+                      marginLeft: "auto",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpensMon((m) => monPrev(m))}
+                      style={MON_NAV}
+                    >
+                      ‹
+                    </button>
+                    <div
+                      className="portal-mono"
+                      style={{
+                        fontSize: 11,
+                        color: "var(--txt4)",
+                        minWidth: 110,
+                        textAlign: "center",
+                      }}
+                    >
+                      {calLabel(opensMon)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOpensMon((m) => monNext(m))}
+                      style={MON_NAV}
+                    >
+                      ›
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className="portal-mono"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(7, 1fr)",
+                    gap: 2,
+                    fontSize: 9.5,
+                    color: "var(--txt4)",
+                    textAlign: "center",
+                    marginBottom: 4,
+                  }}
+                >
+                  {WEEKDAYS.map((d) => (
+                    <div key={d}>{d}</div>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(7, 1fr)",
+                    gap: 2,
+                  }}
+                >
+                  {calDays(opensMon, opensDay, (iso) => {
+                    setOpensDay(iso)
+                    // An hour already gone by on the newly picked day is dropped,
+                    // and a closing day now before the opening is let go.
+                    setOpensTime((t) => liveTime(iso, t))
+                    setClosesDay((c) => (c !== "" && c < iso ? "" : c))
+                  }).map((d, i) =>
+                    d.n === "" ? (
+                      <div key={`pad${i}`} />
+                    ) : (
+                      <button
+                        key={d.n}
+                        type="button"
+                        onClick={d.onClick}
+                        style={{
+                          textAlign: "center",
+                          fontSize: 11.5,
+                          fontWeight: d.weight,
+                          padding: "6px 0",
+                          borderRadius: 7,
+                          cursor: d.cursor,
+                          color: d.color,
+                          background: d.bg,
+                          border: "none",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        {d.n}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "var(--txt3)",
+                    marginBottom: 8,
+                  }}
+                >
+                  Time · WAT
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 6,
+                  }}
+                >
+                  {timeChips(opensDay, opensTime, (t) => setOpensTime(t)).map(
+                    (c) => (
+                      <button
+                        key={c.label}
+                        type="button"
+                        disabled={c.disabled}
+                        onClick={c.onClick}
+                        className="portal-mono"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 500,
+                          padding: "8px 0",
+                          textAlign: "center",
+                          borderRadius: 9,
+                          cursor: c.cursor,
+                          color: c.color,
+                          background: c.bg,
+                          border: `1px solid ${c.brd}`,
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        {c.label}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* The closing: the discussion control (IP:1671-1684). Every chip
+              carries one — an "Open now" paper opens as it is saved and still
+              closes at the end of the day picked here, so it is the only
+              block a paper opening now needs. */}
+          <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                marginBottom: 6,
+              }}
+            >
+              <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+                Closes on
+              </div>
+              <div
+                style={{
+                  marginLeft: "auto",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setClosesMon((m) => monPrev(m))}
+                  style={MON_NAV}
+                >
+                  ‹
+                </button>
+                <div
+                  className="portal-mono"
+                  style={{
+                    fontSize: 10,
+                    color: "var(--txt4)",
+                    minWidth: 100,
+                    textAlign: "center",
+                  }}
+                >
+                  {calLabel(closesMon)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setClosesMon((m) => monNext(m))}
+                  style={MON_NAV}
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="portal-mono"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(7, 1fr)",
+                gap: 2,
+                fontSize: 9.5,
+                color: "var(--txt4)",
+                textAlign: "center",
+                marginBottom: 4,
+              }}
+            >
+              {WEEKDAYS.map((d) => (
+                <div key={d}>{d}</div>
+              ))}
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(7, 1fr)",
+                gap: 2,
+              }}
+            >
+              {closeDays(
+                closesMon,
+                closesDay,
+                scheduled ? opensDay : "",
+                (iso) => setClosesDay(iso)
+              ).map((d, i) =>
+                d.n === "" ? (
+                  <div key={`pad${i}`} />
+                ) : (
+                  <button
+                    key={d.n}
+                    type="button"
+                    onClick={d.onClick}
+                    style={{
+                      textAlign: "center",
+                      fontSize: 11,
+                      fontWeight: d.weight,
+                      padding: "5px 0",
+                      borderRadius: 6,
+                      cursor: d.cursor,
+                      color: d.color,
+                      background: d.bg,
+                      border: "none",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {d.n}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {refusal !== null && (
         <div
@@ -641,13 +954,38 @@ export function AssessmentBuilder({
           onClick={() => {
             if (!ready || saving) return
 
-            const draft = window!.startsWith("Draft")
+            // The hour can pass while the builder sits open; it is dropped
+            // like one passed over by picking today, and Save waits for a
+            // live one rather than publishing a paper that is already open.
+            if (scheduled && liveTime(opensDay, opensTime) === null) {
+              setOpensTime(null)
+              return
+            }
+
+            // The closing day can pass the same way, and a paper opening now
+            // cannot close on a day already behind us.
+            if (!scheduled && openNowWindow(closesDay) === null) {
+              setClosesDay("")
+              return
+            }
+
+            // Every chip drawn is a way of going out. A draft is its own act
+            // (README Q24), not a window.
+            const draft = false
             onSave(
               {
                 kind,
                 title: title.trim(),
                 course: course!,
-                window: window!,
+                window: {
+                  label: window!,
+                  // A paper opening now carries its closing day and nothing
+                  // else: an opening left behind by a scheduled chip is not
+                  // this paper's, and it does not travel with it.
+                  dates: scheduled
+                    ? dates
+                    : { opensDay: "", opensTime: null, closesDay },
+                },
                 timer,
                 questions,
                 draft,
@@ -722,4 +1060,19 @@ function Label({ children }: { children: React.ReactNode }) {
       {children}
     </div>
   )
+}
+
+/** The Monday-first header over both grids (IP:1629). */
+const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+/** ‹ and › either side of the month (IP:1623, IP:1625). */
+const MON_NAV: React.CSSProperties = {
+  cursor: "pointer",
+  color: "var(--txt3)",
+  padding: "0 4px",
+  border: "none",
+  background: "transparent",
+  // The canvas's glyphs are divs and inherit the row's type; a button does
+  // not unless told to.
+  font: "inherit",
 }

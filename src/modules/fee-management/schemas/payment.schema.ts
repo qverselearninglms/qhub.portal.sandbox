@@ -31,6 +31,10 @@ export const PaymentHistoryItemSchema = z.object({
   method: PaymentMethodSchema,
   referenceNumber: z.string(),
   status: PaymentStatusSchema,
+  // False for a gateway payment whose checkout is not known to have opened
+  // (PAY-12): it never opened, or has not opened yet. Absent from an API that
+  // predates the flag.
+  checkoutOpened: z.boolean().optional(),
   paidAt: z.string().datetime({ offset: true }),
 })
 

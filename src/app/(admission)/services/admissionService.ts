@@ -20,6 +20,7 @@ import {
 } from "@/lib/payment-callback"
 import type {
   AdmissionStudent,
+  FeeItem,
   FeeSchedule,
   PaymentInitiationResponse,
   PaymentVerificationResponse,
@@ -89,6 +90,162 @@ async function verifyGatewayPayment(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Tuition checkout                                                    */
+/*                                                                     */
+/*  What TuitionPaymentSection.tsx shows the payer and asks the API to */
+/*  charge, as plain functions so it is tested without rendering.      */
+/* ------------------------------------------------------------------ */
+
+export type TuitionPlan = "full" | "half" | "custom"
+
+/** The tuition fee as the admission fee list gives it, and what is left. */
+export interface TuitionTerms {
+  /** The fee with its amount as a number, or null when none is listed. */
+  fee: FeeItem | null
+  /** The fee's amount in naira; null when no tuition fee is listed. */
+  total: number | null
+  paid: number
+  /** What is left of the total; null when the total is not known. */
+  remaining: number | null
+  /** Half the total, rounded up to the naira: the least a first part may be. */
+  minimum: number | null
+  /** Something paid and something owed: only the balance can be paid now. */
+  partlyPaid: boolean
+  /** Whether the half and custom plans are offered. */
+  allowInstallments: boolean
+}
+
+/** The plan in force, the amount on the pay button and what is sent. */
+export interface TuitionCheckout {
+  plan: TuitionPlan
+  /** The amount the payer is shown; null when only the API knows it. */
+  shown: number | null
+  /** The initiate body's `amount`: undefined for the whole balance. */
+  amount: number | undefined
+  valid: boolean
+}
+
+/** The three fees the admission fee list carries, as the API slugs them. */
+export type AdmissionFeeSlug =
+  | "application-fee"
+  | "acceptance-fee"
+  | "tuition-fee"
+
+// GET /fees/types?scope=admission names each fee by Laravel's Str::slug of
+// its name, "tuition-fee"; the admission spec wrote "tuition_fee". Both forms
+// are read as the same fee.
+const hyphenated = (slug: string) =>
+  String(slug).replace(/_/g, "-").toLowerCase()
+
+/**
+ * A fee off the admission fee list, the one lookup all three admission
+ * payment sections read. Its amount comes as a decimal string ("195000.00")
+ * and is read as a number, so what a section renders is always a number.
+ *
+ * Null when the institution lists no such fee, or lists one whose amount
+ * cannot be read: nothing stands in for it — the section renders "—" and the
+ * API refuses the checkout (FEE_NOT_CONFIGURED) unless the payer already
+ * holds an invoice.
+ */
+export function feeBySlug(
+  schedule: FeeSchedule,
+  slug: AdmissionFeeSlug
+): FeeItem | null {
+  // First match wins.
+  const listed = schedule.fees.find((f) => hyphenated(f.slug) === slug)
+  const amount = listed === undefined ? NaN : Number(listed.amount)
+
+  return listed === undefined || !Number.isFinite(amount)
+    ? null
+    : { ...listed, amount }
+}
+
+/**
+ * The tuition fee off the admission fee list, and what is left of it. No
+ * listed fee means no known total, and nothing stands in for it.
+ */
+export function tuitionTerms(
+  schedule: FeeSchedule,
+  paid: number
+): TuitionTerms {
+  // The fee list is not scoped to the payer's session or program (the portal
+  // passes no sessionId), while the API invoices the fee whose session
+  // matches the payer. With more than one active Tuition Fee, the total and
+  // allowInstallments read here can belong to another fee than the invoice's;
+  // the API still checks half/custom against the invoice. To be replaced by
+  // the payer's own invoice terms from the API.
+  const fee = feeBySlug(schedule, "tuition-fee")
+  const total = fee === null ? null : fee.amount
+  const remaining = total === null ? null : total - paid
+
+  return {
+    fee,
+    total,
+    paid,
+    remaining,
+    minimum: total === null ? null : Math.ceil(total / 2),
+    partlyPaid: paid > 0 && (remaining === null || remaining > 0),
+    allowInstallments: fee !== null && fee.allowInstallments === true,
+  }
+}
+
+/**
+ * What the chosen plan charges. The half and custom plans are in force only
+ * where the fee allows installments and nothing is paid yet; otherwise the
+ * whole balance is. The whole balance is sent with no `amount`, so the API
+ * charges what the invoice says is outstanding, not a figure worked out here
+ * from the fee list.
+ */
+export function tuitionCheckout(
+  terms: TuitionTerms,
+  selected: TuitionPlan,
+  custom: number
+): TuitionCheckout {
+  const { remaining, minimum } = terms
+  const plan =
+    terms.allowInstallments && !terms.partlyPaid ? selected : ("full" as const)
+
+  switch (plan) {
+    case "full":
+      return {
+        plan,
+        shown: remaining,
+        amount: undefined,
+        valid: remaining === null || remaining > 0,
+      }
+    case "half":
+      return {
+        plan,
+        shown: minimum,
+        amount: minimum ?? undefined,
+        valid: minimum !== null && remaining !== null && minimum <= remaining,
+      }
+    case "custom":
+      return {
+        plan,
+        shown: custom,
+        amount: custom,
+        valid:
+          minimum !== null &&
+          remaining !== null &&
+          custom >= minimum &&
+          custom <= remaining,
+      }
+  }
+}
+
+/**
+ * The line the payer sees when a tuition checkout could not be started: the
+ * section's shipped one, for every refusal. A fee the institution has not set
+ * up (422 FEE_NOT_CONFIGURED) included — D-35 rules that refusal shows this
+ * same shipped line, so nothing here is pending. The API's own message is
+ * written for the institution and is never shown to the payer.
+ */
+export function tuitionInitiateFailureLine(_error: unknown): string {
+  return "Failed to initiate payment. Please try again."
+}
+
+/* ------------------------------------------------------------------ */
 /*  MOCK DATA — dev-only fixtures, see devSimulate*()/devResetAll() below   */
 /* ------------------------------------------------------------------ */
 
@@ -128,8 +285,16 @@ export const admissionService = {
   /* ---------- Student Data ---------- */
   async fetchStudentAdmission(): Promise<AdmissionStudent> {
     // Real API: GET /admission/student — Bruno: admission/Admission - Student Aggregate.bru
-    // Student Admission Progress spec §3. Composed server-side; returns AdmissionStudent directly.
-    return apiClient.get<AdmissionStudent>("/admission/student", AUTH)
+    // Student Admission Progress spec §3. Composed server-side and answered in
+    // a data envelope (AdmissionController::studentAggregate), which apiClient
+    // does not unwrap: read through it here, as /admissions/my is read below.
+    // Left wrapped, every payment status and tuition_amount_paid the sections
+    // and the step derivation read would be undefined.
+    const { data } = await apiClient.get<{ data: AdmissionStudent }>(
+      "/admission/student",
+      AUTH
+    )
+    return data
   },
 
   /* ---------- Initiate Application Payment ---------- */
@@ -160,17 +325,21 @@ export const admissionService = {
 
   /* ---------- Initiate Tuition Payment ---------- */
   async initiateTuitionPayment(
-    amount: number
+    amount?: number
   ): Promise<PaymentInitiationResponse> {
     // Real API: POST /fees/payments/tuition/initiate — Bruno: fee/Payments - Initiate Tuition.bru
-    // The bruno example body only shows {method: "GATEWAY"} (Tuition Fee has no
-    // partial-payment example there) — `amount` is sent defensively so the
-    // frontend's half/custom installment plan (TuitionPaymentSection.tsx) has a
-    // chance of working; if the backend's DTO doesn't accept it yet, it should
-    // either start accepting it or this needs a follow-up spec update.
+    // `amount` is the installment the payer chose, in naira. The API takes it
+    // only where the tuition fee allows installments and refuses anything
+    // else. Left out, the API charges the invoice's whole outstanding balance,
+    // which is what the full plan and a balance payment ask for: the fee list
+    // this portal reads cannot know that balance, so it never sends one.
     return apiClient.post<PaymentInitiationResponse>(
       "/fees/payments/tuition/initiate",
-      { method: "GATEWAY", amount, callbackUrl: admissionCallbackUrl() },
+      {
+        method: "GATEWAY",
+        ...(amount === undefined ? {} : { amount }),
+        callbackUrl: admissionCallbackUrl(),
+      },
       AUTH
     )
   },
@@ -357,7 +526,7 @@ export const admissionMutationOptions = {
     }),
 
   initiateTuitionPayment: () =>
-    createApiMutationOptions<PaymentInitiationResponse, number>({
+    createApiMutationOptions<PaymentInitiationResponse, number | undefined>({
       mutationKey: [...admissionKeys.all, "payments", "tuition", "initiate"],
       mutationFn: admissionService.initiateTuitionPayment,
     }),

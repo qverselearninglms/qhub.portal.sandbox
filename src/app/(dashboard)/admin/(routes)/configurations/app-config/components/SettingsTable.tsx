@@ -11,6 +11,23 @@ const SENSITIVE_KEYS = ["gateway_key", "api_token", "password", "secret"]
 const isSensitive = (key: string) =>
   SENSITIVE_KEYS.some((k) => key.toLowerCase().includes(k))
 
+// ── Credentials the API never sends ──────────
+/**
+ * A credential row: the API answers whether the key is set and never its
+ * value, so it comes back with `set` and no `value` at all.
+ */
+export const isSecretRow = (setting: Setting) =>
+  setting.set !== undefined && setting.value === undefined
+
+/**
+ * What this page lists. Secret entry lives on the console — write-only
+ * fields, entered once, shown never — so the portal leaves the credential
+ * rows out rather than drawing a value it does not have. Out of the list
+ * means out of reach of Edit and Delete too.
+ */
+export const visibleSettings = (settings: Setting[]) =>
+  settings.filter((setting) => !isSecretRow(setting))
+
 // ── Group badge color mapping ─────────────────
 const GROUP_VARIANTS: Record<
   string,
@@ -145,7 +162,10 @@ export function SettingsTable({
 
                 {/* Value */}
                 <td className="px-4 py-3">
-                  <CopyableValue value={setting.value} sensitive={sensitive} />
+                  <CopyableValue
+                    value={setting.value ?? ""}
+                    sensitive={sensitive}
+                  />
                 </td>
 
                 {/* Group (optional) */}

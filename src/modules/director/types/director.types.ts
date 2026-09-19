@@ -101,12 +101,12 @@ export interface FinancialSummary {
     outstanding: number
     studentCount: number
   }[]
-  // Proposed GET /fees/reports/collections-trend — see §2.8. No time-series
-  // aggregate exists anywhere in the Fee module today.
+  // GET /fees/reports/collections-trend, in naira (the service divides the
+  // kobo it is sent by 100). `expected` is null while it is unmeasured.
   monthlyTrend: {
     month: string
     collected: number
-    expected: number
+    expected: number | null
   }[]
 }
 

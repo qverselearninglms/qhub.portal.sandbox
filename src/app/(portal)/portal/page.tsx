@@ -257,9 +257,12 @@ export default function PortalPage() {
   const qc = useQueryClient()
 
   // The roll is real. It stays enabled only while a session exists, so the
-  // sign-in screen never fires a request nobody is authorised to make.
+  // sign-in screen never fires a request nobody is authorised to make. For a
+  // lecturer it is "My students": the server bounds it to the offerings they
+  // teach, and it is its own cache entry, so the whole roll an admin shell read
+  // earlier in this tab is never what it draws (students.roll).
   const studentsQuery = useQuery({
-    ...usersQueryOptions.students.list({ limit: 100 }),
+    ...usersQueryOptions.students.roll(admin, { limit: 100 }),
     enabled: role !== null,
   })
   // The list endpoint answers with a { data, total } envelope, not an array.
@@ -855,7 +858,12 @@ export default function PortalPage() {
   const [openTicket, setOpenTicket] = useState<number | null>(null)
   const openTicketQuery = useQuery({
     ...supportQueryOptions.ticket(openTicket ?? 0),
-    enabled: openTicket !== null,
+    // Role-gated like every other read on the page, not on the opened ticket
+    // alone: sign-out empties the cache, and an observer still enabled when
+    // that happens asks the server again — with the bearer the tab still
+    // holds — so the next person on the tab would be drawn the thread the
+    // last one had open.
+    enabled: role !== null && openTicket !== null,
   })
 
   const serverTickets = (ticketsQuery.data ?? []).map((t) => {
@@ -1008,6 +1016,18 @@ export default function PortalPage() {
         setMe("")
         setShells(NO_SHELLS)
         setView("overview")
+        // The opened ticket closes with the session it was opened in. Its own
+        // read is the one gate on the page that the role does not close on its
+        // own, and an emptied cache under a still-open ticket is a request for
+        // that thread again rather than nothing.
+        setOpenTicket(null)
+        // Whoever signs in next is somebody else, and nothing this person was
+        // shown is theirs to be drawn: the roll, but equally the gradebook,
+        // the messages, the marking queue, the authored assessments, the
+        // discussions and the support tickets, all of which the cache would
+        // otherwise still hold (Providers.tsx keeps them fresh for two
+        // minutes). The whole tab's cache goes.
+        qc.clear()
         // Lands on an empty sign-in card, as /learn does: not the address
         // typed before a forgot trip.
         cardsDispatch({ type: "signOut" })
@@ -1260,8 +1280,11 @@ export default function PortalPage() {
             course={gradeCourse}
             onCourse={setGradeCourse}
             onTerm={setGradeTerm}
+            // The promise is returned, not swallowed: Grading reads a
+            // rejection as "this mark did not land" and lets the same value
+            // be sent again the next time the cell is left.
             onMark={(row, field, value) =>
-              saveMark.mutate({
+              saveMark.mutateAsync({
                 studentId: row.studentId,
                 courseId: row.courseId,
                 semesterId: row.semesterId,

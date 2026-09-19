@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  AVAILABILITY,
+  OPEN_NOW,
+  closeDays,
   isDraftWindow,
+  openNowWindow,
+  pickedWindow,
   toAssessmentRow,
   windowLabel,
   offeringFor,
@@ -51,17 +56,170 @@ describe("timers", () => {
 })
 
 describe("the availability window", () => {
-  it("reads the one label that names a duration", () => {
-    const w = windowFor("Now · 30 min", NOW)
+  // NOW is Monday 7 September 2026, 10:00 WAT. The picked range opens on
+  // Monday 14 September at 10:00 WAT and closes on Friday 18 September at
+  // 23:59 WAT — both instants, so these hold in any zone the suite runs in.
+  const range = {
+    opensDay: "2026-09-14",
+    opensTime: "10:00",
+    closesDay: "2026-09-18",
+  }
+  const SCHEDULED = AVAILABILITY.filter((label) => label !== "Open now")
+  // "Open now" opens as it is saved, so it holds no opening — only the day it
+  // closes, picked on the same "Closes on" grid.
+  const openNow = { opensDay: "", opensTime: null, closesDay: "2026-09-18" }
 
-    expect(w.opensAt).toBe("2026-09-07T09:00:00.000Z")
-    expect(w.closesAt).toBe("2026-09-07T09:30:00.000Z")
+  /** What a call refused with, or "" if it did not refuse at all. */
+  const message = (run: () => unknown): string => {
+    try {
+      run()
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e)
+    }
+
+    return ""
+  }
+
+  it("draws the canvas's three chips, in its order", () => {
+    // IP:2594. "Draft — no window yet" is gone: a draft is its own act
+    // (README Q24), not an availability.
+    expect([...AVAILABILITY]).toEqual(["Open now", "Exam week", "Pick dates"])
   })
 
-  it("invents no dates for a label that carries none", () => {
-    // "Scheduled · exam week" names an intention, not a date. A made-up window
-    // would be a promise about when a paper opens that nobody made.
-    expect(windowFor("Scheduled · exam week", NOW)).toEqual({
+  it("sends the picked dates for Exam week", () => {
+    expect(windowFor({ label: "Exam week", dates: range }, NOW)).toEqual({
+      opensAt: "2026-09-14T09:00:00.000Z",
+      closesAt: "2026-09-18T22:59:00.000Z",
+    })
+  })
+
+  it("sends the picked dates for Pick dates", () => {
+    expect(windowFor({ label: "Pick dates", dates: range }, NOW)).toEqual({
+      opensAt: "2026-09-14T09:00:00.000Z",
+      closesAt: "2026-09-18T22:59:00.000Z",
+    })
+  })
+
+  it("opens an Open now paper at the moment it is saved, and closes it on the picked day", () => {
+    // The deadline is the point: nothing closes a published paper afterwards,
+    // so an "Open now" EXAM with closesAt null stayed sittable for ever —
+    // while the builder's timer note promised the attempt stays open only
+    // "until the availability window closes".
+    expect(windowFor({ label: OPEN_NOW, dates: openNow }, NOW)).toEqual({
+      opensAt: "2026-09-07T09:00:00.000Z",
+      closesAt: "2026-09-18T22:59:00.000Z",
+    })
+  })
+
+  it("refuses an Open now paper with no closing day, in the scheduled words", () => {
+    // The same sentence the scheduled chips throw, not a second one for the
+    // same missing fact.
+    const scheduledSaid = message(() =>
+      windowFor({ label: "Exam week", dates: null }, NOW)
+    )
+
+    expect(scheduledSaid).toMatch(/opens and the day it closes/)
+
+    for (const dates of [null, { ...openNow, closesDay: "" }]) {
+      expect(message(() => windowFor({ label: OPEN_NOW, dates }, NOW))).toBe(
+        scheduledSaid
+      )
+    }
+
+    // A bare label, as a caller that dropped the dates would send.
+    expect(message(() => windowFor(OPEN_NOW, NOW))).toBe(scheduledSaid)
+  })
+
+  it("refuses an Open now paper whose closing day has gone by", () => {
+    // It opens now, so a day behind us closes it before it opens.
+    expect(openNowWindow("2026-09-06", NOW)).toBeNull()
+    expect(() =>
+      windowFor(
+        { label: OPEN_NOW, dates: { ...openNow, closesDay: "2026-09-06" } },
+        NOW
+      )
+    ).toThrow(/opens and the day it closes/)
+  })
+
+  it("lets an Open now paper close at the end of today", () => {
+    // 23:59 WAT on NOW's own day is 14 hours ahead of it.
+    expect(openNowWindow("2026-09-07", NOW)).toEqual({
+      opensAt: "2026-09-07T09:00:00.000Z",
+      closesAt: "2026-09-07T22:59:00.000Z",
+    })
+  })
+
+  it("never sends an empty window for a scheduled paper", () => {
+    // The live break: "Scheduled · exam week" returned no window, and a paper
+    // published with no window is open from now — a lecturer who picked
+    // "scheduled" put the paper in front of students the moment they saved.
+    const unfinished = [
+      null,
+      { ...range, opensDay: "" },
+      { ...range, opensTime: null },
+      { ...range, closesDay: "" },
+    ]
+
+    for (const label of SCHEDULED) {
+      for (const dates of unfinished) {
+        expect(() => windowFor({ label, dates }, NOW)).toThrow(
+          /opens and the day it closes/
+        )
+      }
+
+      // A bare label, as the old builder sent, carries no dates either.
+      expect(() => windowFor(label, NOW)).toThrow()
+    }
+
+    expect(() => windowFor("Scheduled · exam week", NOW)).toThrow()
+  })
+
+  it("refuses an opening that has already gone by", () => {
+    // 08:00 WAT on NOW's own day is two hours ago: that paper would be open
+    // the moment it was saved, which is what scheduling it was meant to stop.
+    const gone = { ...range, opensDay: "2026-09-07", opensTime: "08:00" }
+
+    expect(pickedWindow(gone, NOW)).toBeNull()
+    expect(() => windowFor({ label: "Exam week", dates: gone }, NOW)).toThrow()
+  })
+
+  it("refuses a paper that closes before it opens", () => {
+    const backwards = { ...range, closesDay: "2026-09-11" }
+
+    expect(pickedWindow(backwards, NOW)).toBeNull()
+    expect(() =>
+      windowFor({ label: "Pick dates", dates: backwards }, NOW)
+    ).toThrow()
+  })
+
+  it("lets a paper open and close on the same day", () => {
+    // It closes at 23:59 WAT, after every time chip.
+    expect(pickedWindow({ ...range, closesDay: "2026-09-14" }, NOW)).toEqual({
+      opensAt: "2026-09-14T09:00:00.000Z",
+      closesAt: "2026-09-14T22:59:00.000Z",
+    })
+  })
+
+  it("gives every published paper an opening and a closing", () => {
+    // Whatever chip is pressed, a published paper states when it opens AND
+    // when it shuts. A published paper with closesAt null can be sat for
+    // ever: there is no route that closes one.
+    for (const label of AVAILABILITY) {
+      const w = windowFor({ label, dates: range }, NOW)
+
+      expect(w.opensAt).not.toBeNull()
+      expect(w.closesAt).not.toBeNull()
+    }
+  })
+
+  it("reads the picked WAT clock, not the browser's", () => {
+    // 10:00 on the chip is 09:00Z wherever the lecturer's machine is.
+    expect(pickedWindow(range, NOW)?.opensAt).toBe("2026-09-14T09:00:00.000Z")
+  })
+
+  it("carries no window for a paper that is not going out", () => {
+    expect(windowFor(null, NOW)).toEqual({ opensAt: null, closesAt: null })
+    expect(windowFor({ label: "Draft", dates: null }, NOW)).toEqual({
       opensAt: null,
       closesAt: null,
     })
@@ -70,7 +228,63 @@ describe("the availability window", () => {
   it("knows which label means not yet", () => {
     expect(isDraftWindow("Draft — no window yet")).toBe(true)
     expect(isDraftWindow(null)).toBe(true)
-    expect(isDraftWindow("Now · 30 min")).toBe(false)
+    expect(isDraftWindow("Open now")).toBe(false)
+    expect(isDraftWindow("Exam week")).toBe(false)
+  })
+})
+
+describe("the closing calendar", () => {
+  // Monday 7 September 2026, 10:00 WAT. September starts on a Tuesday, so the
+  // Monday-first grid opens with one blank cell.
+  const cell = (days: ReturnType<typeof closeDays>, n: string) =>
+    days.find((d) => d.n === n)!
+
+  it("mutes the days before the picked opening day", () => {
+    const picked: string[] = []
+    const days = closeDays(0, "", "2026-09-14", (iso) => picked.push(iso), NOW)
+
+    // The 10th is ahead of today but before the opening: past-day treatment.
+    expect(cell(days, "10").color).toBe("var(--txt4)")
+    expect(cell(days, "10").cursor).toBe("default")
+    cell(days, "10").onClick()
+    expect(picked).toEqual([])
+
+    // The opening day itself and the days after it are pickable.
+    cell(days, "14").onClick()
+    cell(days, "18").onClick()
+    expect(picked).toEqual(["2026-09-14", "2026-09-18"])
+  })
+
+  it("is the plain grid until an opening day is picked", () => {
+    const picked: string[] = []
+    const days = closeDays(0, "", "", (iso) => picked.push(iso), NOW)
+
+    expect(days[0]!.n).toBe("")
+    // Yesterday is past; tomorrow is not.
+    expect(cell(days, "6").cursor).toBe("default")
+    cell(days, "8").onClick()
+    expect(picked).toEqual(["2026-09-08"])
+  })
+
+  it("reads the opening across a month boundary", () => {
+    // Opening on 2 October: every September day is before it; in October the
+    // 1st is muted and the 2nd is pickable.
+    const picked: string[] = []
+    const sep = closeDays(0, "", "2026-10-02", (iso) => picked.push(iso), NOW)
+    const oct = closeDays(1, "", "2026-10-02", (iso) => picked.push(iso), NOW)
+
+    expect(
+      sep.filter((d) => d.n !== "").every((d) => d.cursor === "default")
+    ).toBe(true)
+    expect(cell(oct, "1").cursor).toBe("default")
+    cell(oct, "2").onClick()
+    expect(picked).toEqual(["2026-10-02"])
+  })
+
+  it("shows the picked closing day as picked", () => {
+    const days = closeDays(0, "2026-09-18", "2026-09-14", () => {}, NOW)
+
+    expect(cell(days, "18").bg).toBe("var(--accent)")
   })
 })
 

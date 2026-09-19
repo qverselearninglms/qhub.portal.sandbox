@@ -1,4 +1,13 @@
-import { clockWat, dayWat } from "@/modules/portal/data/calendar"
+import { isoDay } from "@/lib/datetime"
+import {
+  type CalDay,
+  calDays,
+  clockWat,
+  dayWat,
+  endOfDayWat,
+  instantWat,
+  todayWat,
+} from "@/modules/portal/data/calendar"
 import type {
   NewQuestion,
   WireAuthorableCourse,
@@ -11,7 +20,7 @@ import type { BuilderQuestion } from "@/modules/portal/seed"
  * Translating what the builder collects into what the server takes.
  *
  * The builder speaks the canvas's words — "Multiple choice", "1h",
- * "Draft — no window yet" — because those are the words a lecturer reads. The
+ * "Exam week" — because those are the words a lecturer reads. The
  * server speaks its own. Neither should learn the other's, so the translation
  * lives here on its own and is tested rather than trusted.
  */
@@ -85,26 +94,182 @@ export function isDraftWindow(window: string | null): boolean {
   return window === null || window.startsWith("Draft")
 }
 
+/** The builder's availability chips, as the canvas draws them (IP:2594). */
+export const AVAILABILITY = ["Open now", "Exam week", "Pick dates"] as const
+
+/** The one chip that opens the paper the moment it is published. */
+export const OPEN_NOW = "Open now"
+
 /**
- * The availability window the label actually carries.
+ * What the date control holds for a paper (README Q127, Q24).
  *
- * Only one of the three drawn labels names a duration. "Scheduled · exam week"
- * names an intention with no dates behind it, so it produces no window rather
- * than a made-up one — a paper published without a window is open from now,
- * which is at least true. Raised with Design; a real date control is the fix.
+ * The opening is the live-class control — an ISO day and a WAT time chip —
+ * and the closing is the discussion control's "Closes on" day, which closes at
+ * 23:59 WAT. The Q25 engine holds a day as "" until one is picked.
+ *
+ * "Open now" opens at the moment of saving, so it holds no opening day or
+ * time; it carries the closing day like every other chip, because a paper that
+ * never closes is a paper students can sit for ever.
+ */
+export type PickedDates = {
+  /** "YYYY-MM-DD", "" until picked. Unused by "Open now". */
+  opensDay: string
+  /** The WAT time chip, "HH:MM", null until picked. Unused by "Open now". */
+  opensTime: string | null
+  /** "YYYY-MM-DD", "" until picked. */
+  closesDay: string
+}
+
+/**
+ * What a paper with no closing day is refused with.
+ *
+ * One sentence for every chip: the closing day is required whichever one was
+ * pressed, and a second wording for "Open now" would be new copy for the same
+ * missing fact. The builder's Save gate keeps it out of sight; if it ever
+ * fires, the caller's refusal box shows it.
+ */
+const NEEDS_DATES =
+  "A scheduled paper needs the day and time it opens and the day it closes — pick them before saving."
+
+/**
+ * The availability a composed paper carries: the chip that was pressed and,
+ * for a scheduled one, the dates behind it. The dates travel WITH the chip so
+ * that nothing between the builder and the request can drop one and keep the
+ * other.
+ */
+export type Availability = {
+  label: string
+  dates: PickedDates | null
+}
+
+/**
+ * The picked dates as the two instants the server stores, or null when they
+ * do not make a window yet.
+ *
+ * Null when a part is missing or unreadable, when the opening has already gone
+ * by — a scheduled paper that opens in the past is a paper open from now,
+ * which is the failure the date control exists to end — and when the paper
+ * would close before it opens.
+ */
+export function pickedWindow(
+  dates: PickedDates,
+  now: Date = new Date()
+): { opensAt: string; closesAt: string } | null {
+  if (dates.opensTime === null) return null
+
+  const opensAt = instantWat(dates.opensDay, dates.opensTime)
+  const closesAt = endOfDayWat(dates.closesDay)
+
+  if (opensAt === null || closesAt === null) return null
+
+  const opens = new Date(opensAt).getTime()
+
+  if (opens < now.getTime()) return null
+  if (new Date(closesAt).getTime() <= opens) return null
+
+  return { opensAt, closesAt }
+}
+
+/**
+ * The window an "Open now" paper carries: open at the moment of saving, shut
+ * at 23:59 WAT on the day picked on the same "Closes on" grid every other chip
+ * uses.
+ *
+ * Null when no closing day has been picked or it has already gone by. "Open
+ * now" used to name no end at all, which on an EXAM meant a paper that stayed
+ * sittable for ever — nothing closes a published paper afterwards — while the
+ * builder's own timer note promised the attempt "stays open until the
+ * availability window closes". The deadline is what makes that sentence true.
+ */
+export function openNowWindow(
+  closesDay: string,
+  now: Date = new Date()
+): { opensAt: string; closesAt: string } | null {
+  const closesAt = endOfDayWat(closesDay)
+
+  if (closesAt === null) return null
+  // The same rule the picked window keeps: a paper cannot close before it
+  // opens, and this one opens now.
+  if (new Date(closesAt).getTime() <= now.getTime()) return null
+
+  return { opensAt: now.toISOString(), closesAt }
+}
+
+/**
+ * The availability window a composed paper actually carries.
+ *
+ * "Open now" opens at the moment of saving and closes at the end of its picked
+ * day. "Exam week" and "Pick dates" carry the dates picked on the date control
+ * (README Q127: a scheduled paper carries real dates) — and nothing else.
+ * Without them this throws rather than returning an empty window: a paper
+ * published with no window is open from now, so an empty window for a
+ * scheduled paper would put it in front of students the moment it was saved.
+ * The builder will not compose one; this is the guard behind that gate.
+ *
+ * No chip at all, or a draft label, carries no window: nothing is going out.
  */
 export function windowFor(
-  label: string | null,
+  window: Availability | string | null,
   now: Date = new Date()
 ): { opensAt: string | null; closesAt: string | null } {
-  if (label === "Now · 30 min") {
-    return {
-      opensAt: now.toISOString(),
-      closesAt: new Date(now.getTime() + 30 * 60_000).toISOString(),
-    }
+  const label = typeof window === "string" ? window : (window?.label ?? null)
+
+  if (isDraftWindow(label)) return { opensAt: null, closesAt: null }
+
+  const dates = typeof window === "string" ? null : (window?.dates ?? null)
+
+  if (label === OPEN_NOW) {
+    const opened = openNowWindow(dates?.closesDay ?? "", now)
+
+    if (opened === null) throw new Error(NEEDS_DATES)
+
+    return opened
   }
 
-  return { opensAt: null, closesAt: null }
+  const picked = dates === null ? null : pickedWindow(dates, now)
+
+  if (picked === null) throw new Error(NEEDS_DATES)
+
+  return picked
+}
+
+/**
+ * The "Closes on" grid's cells (the discussion control, IP:1671-1684).
+ *
+ * The Q25 grid as drawn, except that a day before the picked opening day takes
+ * the past-day treatment — muted, default cursor, a press that does nothing —
+ * because a paper cannot close before it opens. The opening day itself stays
+ * pickable: the paper closes at 23:59 WAT, after every time chip.
+ *
+ * An "Open now" paper passes no opening day: it opens today, so the grid is
+ * the plain one, in which the past is already muted.
+ */
+export function closeDays(
+  monOff: number,
+  closesDay: string,
+  opensDay: string,
+  pick: (iso: string) => void,
+  now: Date = new Date()
+): CalDay[] {
+  const today = todayWat(now).split("-")
+  const base = new Date(Date.UTC(+today[0]!, +today[1]! - 1 + (monOff || 0), 1))
+
+  return calDays(monOff, closesDay, pick, now).map((d) => {
+    if (d.n === "" || opensDay === "") return d
+
+    const iso = isoDay(base.getUTCFullYear(), base.getUTCMonth(), Number(d.n))
+
+    return iso < opensDay
+      ? {
+          n: d.n,
+          weight: 400,
+          cursor: "default",
+          color: "var(--txt4)",
+          bg: "transparent",
+          onClick: () => {},
+        }
+      : d
+  })
 }
 
 /**

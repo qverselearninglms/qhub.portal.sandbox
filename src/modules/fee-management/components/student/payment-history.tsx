@@ -6,6 +6,30 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CurrencyDisplay } from "../shared/currency-display"
 import { useInvoicePaymentHistory } from "../../hooks/use-payment"
+import type { PaymentHistoryItem } from "../../types"
+
+/**
+ * The rows the payer is shown: the API's rows, in the API's order. Never a
+ * payment held in this browser, such as the checkout the payment modal
+ * initiated. The API decides what a payer sees.
+ *
+ * The API leaves out of a student's or applicant's history a checkout that
+ * never opened (PAY-12): a gateway payment Credo gave no checkout for, marked
+ * FAILED though nothing was charged. This is the payer's view whoever opens
+ * it, so a FAILED row that still arrives with checkoutOpened false (the API
+ * sends those to a caller who is neither) is left out here as well.
+ *
+ * Kept: a PENDING row with checkoutOpened false, whose checkout may still be
+ * opening or may have been paid, and a row with no checkoutOpened at all,
+ * from an API that predates the flag.
+ */
+export function payerHistoryRows(
+  rows: readonly PaymentHistoryItem[]
+): PaymentHistoryItem[] {
+  return rows.filter(
+    (p) => !(p.status === "FAILED" && p.checkoutOpened === false)
+  )
+}
 
 // Method display labels
 const METHOD_LABEL: Record<string, string> = {
@@ -28,7 +52,7 @@ export function PaymentHistory({
 }: PaymentHistoryProps) {
   const { data, isLoading } = useInvoicePaymentHistory(invoiceId)
   const printRef = useRef<HTMLDivElement>(null)
-  const payments = data?.data ?? []
+  const payments = payerHistoryRows(data?.data ?? [])
 
   function printReceipt(paymentId: number) {
     const payment = payments.find((p) => p.id === paymentId)

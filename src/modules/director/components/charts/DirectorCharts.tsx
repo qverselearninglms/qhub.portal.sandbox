@@ -230,15 +230,23 @@ export function FacultyPieChart({ data, isLoading }: FacultyPieChartProps) {
 // ─── Monthly Revenue Bar Chart ────────────────────────────────────────────────
 
 interface RevenueBarChartProps {
-  data: { month: string; collected: number; expected: number }[]
+  data: { month: string; collected: number; expected: number | null }[]
   isLoading?: boolean
 }
 
 export function RevenueBarChart({ data, isLoading }: RevenueBarChartProps) {
+  // Nothing in the fee module measures a monthly target, so the trend answers
+  // `expected: null` for every month (ReportController::collectionsTrend). An
+  // unmeasured series is withheld rather than promised: no Expected bar, no
+  // legend entry for it — recharts draws the legend from the bars rendered —
+  // and no target in the title. All three return the month a figure arrives.
+  const hasExpected = data.some((row) => row.expected !== null)
   return (
     <div className="chart-wrap">
       <div className="chart-header">
-        <h3 className="chart-title">Monthly Revenue vs Target</h3>
+        <h3 className="chart-title">
+          {hasExpected ? "Monthly Revenue vs Target" : "Monthly Revenue"}
+        </h3>
         <span className="chart-subtitle">₦ Millions collected per month</span>
       </div>
       {isLoading ? (
@@ -265,13 +273,15 @@ export function RevenueBarChart({ data, isLoading }: RevenueBarChartProps) {
             />
             <Tooltip content={<CustomTooltip formatter={toNgn} />} />
             <Legend wrapperStyle={{ fontSize: "0.78rem" }} />
-            <Bar
-              dataKey="expected"
-              name="Expected"
-              fill={C.muted}
-              radius={[4, 4, 0, 0]}
-              opacity={0.4}
-            />
+            {hasExpected ? (
+              <Bar
+                dataKey="expected"
+                name="Expected"
+                fill={C.muted}
+                radius={[4, 4, 0, 0]}
+                opacity={0.4}
+              />
+            ) : null}
             <Bar
               dataKey="collected"
               name="Collected"

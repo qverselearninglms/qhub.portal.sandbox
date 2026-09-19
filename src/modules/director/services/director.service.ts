@@ -123,12 +123,12 @@ function departmentNameParam(filter?: DirectorFilter): string | undefined {
 
 // ─── Fees composition (shared by Overview + Financial) ──────────────────────
 // Real: GET /fees/reports/outstanding (confirmed shape, grouped by fee type —
-// see payment_README.md). Unconfirmed: GET /fees/reports/summary's response
-// body has no documented shape anywhere (bruno/fee/Reports - Summary.bru has
-// no example). Both are queried in parallel so an unconfirmed/failing summary
-// call doesn't sink the whole tab — totalExpected/totalCollected fall back to
-// summing the fully-real Outstanding data if summary is unavailable or comes
-// back in an unexpected shape.
+// see payment_README.md). GET /fees/reports/summary answers every invoice's
+// totals as { invoiceCount, totalInvoiced, totalCollected }
+// (ReportController::summary); what was invoiced is what is expected. Both
+// are queried in parallel so a failing summary call doesn't sink the whole
+// tab — totalExpected/totalCollected fall back to summing the Outstanding
+// data (unpaid invoices only) if summary is unavailable.
 
 async function fetchFeesSummaryData(filter?: DirectorFilter): Promise<{
   totalExpected: number
@@ -144,7 +144,7 @@ async function fetchFeesSummaryData(filter?: DirectorFilter): Promise<{
   const [summaryRes, outstandingRes] = await Promise.allSettled([
     apiClient.get<{
       data?: {
-        totalExpected?: string | number
+        totalInvoiced?: string | number
         totalCollected?: string | number
       }
     }>("/fees/reports/summary", { ...AUTH, params }),
@@ -176,8 +176,8 @@ async function fetchFeesSummaryData(filter?: DirectorFilter): Promise<{
   const summaryData =
     summaryRes.status === "fulfilled" ? summaryRes.value.data : undefined
   const totalExpected =
-    summaryData?.totalExpected != null
-      ? Number(summaryData.totalExpected)
+    summaryData?.totalInvoiced != null
+      ? Number(summaryData.totalInvoiced)
       : byFeeType.reduce((a, f) => a + f.invoiced, 0)
   const totalCollected =
     summaryData?.totalCollected != null
@@ -305,15 +305,28 @@ export const directorService = {
         ? parseFloat(((totalCollected / totalExpected) * 100).toFixed(1))
         : 0
 
-    // Proposed GET /fees/reports/collections-trend — see §2.8. No time-series
-    // aggregate exists anywhere in the Fee module today; degrades to an empty
-    // chart rather than sinking the whole tab if it 404s.
+    // GET /fees/reports/collections-trend (ReportController::collectionsTrend):
+    // one row a month, oldest first, in integer minor units (kobo) of one
+    // currency, NGN unless asked otherwise. The chart reads naira, so each
+    // amount is divided by 100 here. `expected` is null while nothing
+    // measures a monthly target, and stays null — an unmeasured figure is
+    // never 0. Degrades to an empty chart rather than sinking the whole tab
+    // if the call fails.
     let monthlyTrend: FinancialSummary["monthlyTrend"] = []
     try {
       const res = await apiClient.get<{
-        data: { month: string; collected: number; expected: number }[]
+        data: {
+          month: string
+          collected: number
+          expected: number | null
+          currency: string
+        }[]
       }>("/fees/reports/collections-trend", { ...AUTH, params: { months: 12 } })
-      monthlyTrend = res.data
+      monthlyTrend = res.data.map((row) => ({
+        month: row.month,
+        collected: row.collected / 100,
+        expected: row.expected === null ? null : row.expected / 100,
+      }))
     } catch {
       monthlyTrend = []
     }

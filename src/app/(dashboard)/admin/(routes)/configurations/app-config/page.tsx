@@ -19,7 +19,7 @@ import type {
   CreateSettingPayload,
 } from "@/types/school"
 import { GroupTabs, SETTING_GROUPS } from "./components/GroupTabs"
-import { SettingsTable } from "./components/SettingsTable"
+import { SettingsTable, visibleSettings } from "./components/SettingsTable"
 import { SettingFormModal } from "./components/SettingFormModal"
 import { DeleteSettingModal } from "./components/DeleteSettingModal"
 
@@ -33,7 +33,10 @@ export default function ConfigPage() {
   const [formMode, setFormMode] = useState<"create" | "edit">("create")
 
   // ── Data ───────────────────────────────────
-  const { data: allSettings = [], isLoading } = useSettings()
+  // The credential rows are left out here, so the tabs, the count and the
+  // table all see the same list and neither Edit nor Delete can reach one.
+  const { data: settings = [], isLoading } = useSettings()
+  const allSettings = useMemo(() => visibleSettings(settings), [settings])
   const createSetting = useCreateSetting()
   const updateSetting = useUpdateSetting()
   const deleteSetting = useDeleteSetting()
@@ -59,7 +62,8 @@ export default function ConfigPage() {
       const q = search.toLowerCase()
       list = list.filter(
         (s) =>
-          s.key.toLowerCase().includes(q) || s.value.toLowerCase().includes(q)
+          s.key.toLowerCase().includes(q) ||
+          (s.value ?? "").toLowerCase().includes(q)
       )
     }
     return list

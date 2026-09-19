@@ -92,7 +92,7 @@ export function SettingFormModal({
   // Pre-fill when editing
   useEffect(() => {
     if (open && isEdit && setting) {
-      setValue("value", setting.value)
+      setValue("value", setting.value ?? "")
       setValue("group", setting.group)
     }
     if (!open) reset()

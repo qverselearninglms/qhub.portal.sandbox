@@ -18,6 +18,7 @@ import { announcementsQueryOptions } from "@/services/announcementsApi"
 import {
   institutionMediaApi,
   institutionMediaQueryOptions,
+  openRefusalIsDrawn,
 } from "@/services/institutionMediaApi"
 import { isUnread, toNotice } from "@/modules/learn/data/bell"
 import { toLiveClass } from "@/modules/learn/data/live"
@@ -676,8 +677,10 @@ export default function LearnPage() {
    * The url is asked for per item at the moment it is opened rather than
    * carried in the listing: the listing is every row the student can see, and
    * a signed link is a bearer credential that cannot be recalled once it
-   * leaves. Null until it arrives — and, with no storage provisioned, null for
-   * good, which is the state the viewer is built around.
+   * leaves. Null until it arrives — and, with no object storage provisioned,
+   * it never does: the server refuses the open outright, typed, rather than
+   * minting a link it has nowhere to sign. Null stays null, which is the state
+   * the viewer is built around.
    */
   const [viewing, setViewing] = useState<MediaItem | null>(null)
   const [viewingUrl, setViewingUrl] = useState<string | null>(null)
@@ -685,13 +688,16 @@ export default function LearnPage() {
   const openMedia = useMutation({
     mutationFn: (id: number) => institutionMediaApi.open(id),
     onSuccess: (link) => setViewingUrl(link.url),
-    // 409 is "nothing behind this row yet", which the viewer already draws.
-    // Anything else is the server's own words, on the bell like every other
-    // refusal here.
+    // A refusal the viewer already draws — 409 "nothing behind this row yet",
+    // or the estate having no object storage at all — gets no notice. Anything
+    // else is the server's own words, on the bell like every other refusal
+    // here.
     onError: (e: unknown) => {
-      // "not playable yet" is a state the viewer already draws; saying it
-      // twice, once as a card and once as a notice, reads as two problems.
-      if (errorMessage(e, "").includes("not playable")) return
+      // Saying it twice, once as a card and once as a notice, reads as two
+      // problems. Which refusals the card covers, and why they are recognised
+      // by their code and status rather than by their words, is written down
+      // once beside the endpoint: openRefusalIsDrawn.
+      if (openRefusalIsDrawn(e)) return
 
       setLocalNotices((all) => [
         {
