@@ -48,11 +48,6 @@ export const OUR_PROGRAMS = {
   "Online Courses": false,
 }
 
-// FEE AMOUNTS (could also be fetched from API in real implementation)
-export const APPLICATION_FEE_AMOUNT = 10000
-export const ACCEPTANCE_FEE_AMOUNT = 30000
-export const TUITION_FEE_AMOUNT = 195000
-
 // SITE RELATED INFORMATION
 export const SITE_NAME = "QHUB University Portal"
 export const SITE_DESCRIPTION =

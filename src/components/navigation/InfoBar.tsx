@@ -97,7 +97,10 @@ export default function InfoBar() {
 
             <Divider className="hidden sm:block" />
 
-            <BarLink href="/admissions" className="hidden sm:inline-flex">
+            <BarLink
+              href="/admission-application-form"
+              className="hidden sm:inline-flex"
+            >
               Apply now
               <ArrowRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-0.5" />
             </BarLink>

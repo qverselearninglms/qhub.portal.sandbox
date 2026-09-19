@@ -3,9 +3,15 @@
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useState } from "react"
 
+import { PlatformEnrolment } from "@/app/(platform)/platform/set-password/PlatformEnrolment"
 import { envelopeMessage } from "@/lib/api-error"
-import { setPlatformPassword } from "@/lib/auth/platformAuth"
-import { platformSetPasswordCopy } from "@/lib/auth/platformSetPassword"
+import {
+  isEnrolmentHandoff,
+  platformSetPasswordCopy,
+  setPasswordAndStartEnrolment,
+  setPasswordCardStage,
+  type PlatformPasswordSetResult,
+} from "@/lib/auth/platformSetPassword"
 
 /**
  * Where an invitation or reset link lands.
@@ -15,6 +21,11 @@ import { platformSetPasswordCopy } from "@/lib/auth/platformSetPassword"
  * the token is what proves the person owns the address. Collecting a password
  * against a bare email address — which is what the draft's card does on the
  * sign-in screen — would let anyone take over any account.
+ *
+ * Setting the password does not open the console on its own (D15a). An
+ * account with no authenticator walks from here into enrolment, then its
+ * recovery codes, then the console; one that has an authenticator goes to
+ * sign in, where it is asked for its code.
  */
 
 const C = {
@@ -54,6 +65,15 @@ const labelStyle: React.CSSProperties = {
   marginBottom: 7,
 }
 
+const cardStyle: React.CSSProperties = {
+  position: "relative",
+  width: 400,
+  background: "#FFFFFF",
+  boxShadow: "0 40px 100px rgba(8,12,18,.45)",
+  padding: "34px 34px 30px",
+  color: C.ink,
+}
+
 function SetPasswordCard() {
   const router = useRouter()
   const params = useSearchParams()
@@ -63,7 +83,7 @@ function SetPasswordCard() {
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<PlatformPasswordSetResult | null>(null)
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
@@ -86,12 +106,13 @@ function SetPasswordCard() {
     setBusy(true)
 
     try {
-      await setPlatformPassword({
-        token,
-        password,
-        passwordConfirmation: confirm,
-      })
-      setDone(true)
+      setDone(
+        await setPasswordAndStartEnrolment({
+          token,
+          password,
+          passwordConfirmation: confirm,
+        })
+      )
     } catch (e) {
       setError(
         envelopeMessage(
@@ -104,22 +125,30 @@ function SetPasswordCard() {
     }
   }
 
+  // Which face the card shows is decided in lib/auth, where it is tested.
+  // The "enrol" stage is exactly an enrolment hand-off; the guard narrows it.
+  const stage = setPasswordCardStage(done)
+
+  if (isEnrolmentHandoff(done)) {
+    return (
+      <div style={cardStyle}>
+        <PlatformEnrolment
+          enrolmentToken={done.enrolmentToken}
+          start={done}
+          password={password}
+          onBackToSignin={() => router.replace("/platform/signin")}
+        />
+      </div>
+    )
+  }
+
   return (
-    <div
-      style={{
-        position: "relative",
-        width: 400,
-        background: "#FFFFFF",
-        boxShadow: "0 40px 100px rgba(8,12,18,.45)",
-        padding: "34px 34px 30px",
-        color: C.ink,
-      }}
-    >
+    <div style={cardStyle}>
       <div style={{ fontSize: 21, fontWeight: 600, letterSpacing: "-0.02em" }}>
         {copy.title}
       </div>
 
-      {done ? (
+      {stage === "set" ? (
         <>
           <div
             style={{
@@ -133,17 +162,6 @@ function SetPasswordCard() {
           >
             Your password is set. Every other session on this account has been
             signed out.
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              color: C.label,
-              marginTop: 12,
-              lineHeight: 1.6,
-            }}
-          >
-            You&apos;ll be asked to enrol an authenticator app next — QHub staff
-            accounts require MFA.
           </div>
           <button
             type="button"
@@ -210,10 +228,11 @@ function SetPasswordCard() {
             </div>
           )}
 
-          <div style={{ fontSize: 12, color: C.label, marginTop: 12 }}>
-            You&apos;ll be asked to enrol an authenticator app next — QHub staff
-            accounts require MFA.
-          </div>
+          {copy.enrolNext && (
+            <div style={{ fontSize: 12, color: C.label, marginTop: 12 }}>
+              {copy.enrolNext}
+            </div>
+          )}
 
           <button
             type="button"
@@ -273,6 +292,8 @@ export default function PlatformSetPasswordPage() {
         background: "url('/platform/login-bg.jpg') center / cover no-repeat",
         fontFamily: "var(--font-geist), Geist, 'Helvetica Neue', sans-serif",
         display: "flex",
+        // Column, so the lockup stacks above the card as drawn.
+        flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         padding: 32,
@@ -289,63 +310,23 @@ export default function PlatformSetPasswordPage() {
         aria-hidden="true"
       />
 
-      <div
+      {/*
+        The Qverse lockup, centred above the card at 56px (MI43:71-73), as the
+        sign-in page has it. Supplied artwork, never rebuilt as HTML text.
+      */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- supplied GIF artwork, used verbatim; next/image would resample it */}
+      <img
+        src="/brand/qverse-lockup-color-white.gif"
+        alt="Qverse Technologies"
+        height={56}
         style={{
-          position: "absolute",
-          top: 28,
-          left: 32,
-          display: "flex",
-          alignItems: "center",
-          gap: 11,
+          position: "relative",
+          height: 56,
+          width: "auto",
+          marginBottom: 20,
+          filter: "drop-shadow(0 3px 12px rgba(8,12,18,.45))",
         }}
-      >
-        <div
-          style={{
-            width: 38,
-            height: 38,
-            background: "rgba(255,255,255,.92)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 8px 24px rgba(8,12,18,.25)",
-          }}
-        >
-          <svg
-            style={{ stroke: C.accent }}
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            strokeWidth="1.6"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18M3 12h18" />
-          </svg>
-        </div>
-        <div>
-          <div
-            style={{
-              fontSize: 15,
-              fontWeight: 600,
-              letterSpacing: "-0.01em",
-              color: "#fff",
-              textShadow: "0 1px 8px rgba(8,12,18,.4)",
-            }}
-          >
-            QHub
-          </div>
-          <div
-            style={{
-              fontSize: 11.5,
-              color: "rgba(255,255,255,.85)",
-              textShadow: "0 1px 6px rgba(8,12,18,.4)",
-            }}
-          >
-            Institutions manager
-          </div>
-        </div>
-      </div>
+      />
 
       <Suspense
         fallback={
@@ -387,7 +368,8 @@ export default function PlatformSetPasswordPage() {
           textShadow: "0 1px 6px rgba(8,12,18,.4)",
         }}
       >
-        © 2026 QHub · access is logged to the platform audit trail
+        © 2026 Qverse Technologies · access is logged to the platform audit
+        trail
       </div>
     </div>
   )

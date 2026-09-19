@@ -4,7 +4,15 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { signIn } from "next-auth/react"
 
-import { requestPlatformPasswordReset } from "@/lib/auth/platformAuth"
+import { FirstSignInCard } from "@/app/(platform)/platform/signin/FirstSignInCard"
+import { PlatformEnrolment } from "@/app/(platform)/platform/set-password/PlatformEnrolment"
+import {
+  createPlatformSigninGate,
+  platformSigninNext,
+  requestPlatformPasswordReset,
+  type PlatformSigninNext,
+} from "@/lib/auth/platformAuth"
+import { startPlatformEnrolment } from "@/lib/auth/platformSetPassword"
 
 /**
  * Sign-in for platform staff.
@@ -12,12 +20,15 @@ import { requestPlatformPasswordReset } from "@/lib/auth/platformAuth"
  * Lifted from the QHub estate console design. Every colour, size, weight and
  * sentence here comes from that draft — nothing is improvised.
  *
- * Four states on one square-cornered card, because they are four different
+ * Five states on one square-cornered card, because they are five different
  * conversations and merging any two of them wastes somebody's time:
  *
  *  - **signin** — email and password.
  *  - **mfa** — the password was right and no session exists yet. Distinct on
  *    purpose: the design's line is "no session exists until it's right".
+ *  - **enrol** — the password was right and the account has no authenticator
+ *    (D15a). No session either: the card walks into the drawn enrolment,
+ *    then the recovery codes, then the console.
  *  - **forgot** — a non-disclosing sent state that reveals nothing about
  *    whether the address is registered.
  *  - **invite** — an account that was created but never set up. This is NOT a
@@ -25,8 +36,9 @@ import { requestPlatformPasswordReset } from "@/lib/auth/platformAuth"
  *    answer is "use the link in your invitation" sends them round in circles.
  */
 
-type Mode = "signin" | "mfa" | "forgot" | "invite"
+type Mode = "signin" | "mfa" | "enrol" | "forgot" | "invite"
 type SigninError = "plain" | "unset" | null
+type Enrolment = Extract<PlatformSigninNext, { next: "enrol" }>
 
 // Straight from the design's palette.
 const C = {
@@ -103,51 +115,81 @@ export default function PlatformSigninPage() {
   const [forgotErr, setForgotErr] = useState(false)
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The enrolment token lives here, in memory, for as long as the walk does.
+  const [enrolment, setEnrolment] = useState<Enrolment | null>(null)
+  // One sign-in at a time, from the button or from Enter on any field
+  // (createPlatformSigninGate). Made once, on first render.
+  const [signinGate] = useState(createPlatformSigninGate)
 
   const toSignin = () => {
     setMode("signin")
     setSent(false)
     setError(null)
     setCode("")
+    setEnrolment(null)
   }
 
   /**
    * One call serves both the password step and the code step: the API answers
    * a correct password on an MFA account by asking for the code, and expects
    * the same credentials back with it.
+   *
+   * Where the answer leads is decided in lib/auth (platformSigninNext), where
+   * it is tested; this only applies it.
    */
-  const attempt = async (mfaCode?: string) => {
+  const runAttempt = async (mfaCode?: string, again = false): Promise<void> => {
     setBusy(true)
     setError(null)
 
-    const result = await signIn("platform-credentials", {
-      identifier: email,
-      password,
-      mfaCode: mfaCode ?? "",
-      redirect: false,
-    })
+    let step: PlatformSigninNext
 
-    setBusy(false)
+    try {
+      const result = await signIn("platform-credentials", {
+        identifier: email,
+        password,
+        mfaCode: mfaCode ?? "",
+        redirect: false,
+      })
 
-    if (result?.ok) {
-      router.replace("/platform")
-      router.refresh()
-      return
+      step = await platformSigninNext(
+        result,
+        { identifier: email, password },
+        startPlatformEnrolment
+      )
+    } finally {
+      setBusy(false)
     }
 
-    switch (result?.error) {
-      case "MFA_REQUIRED":
+    switch (step.next) {
+      case "console":
+        router.replace("/platform")
+        router.refresh()
+        return
+      case "mfa":
         setMode("mfa")
         setCode("")
         return
-      case "PASSWORD_NOT_SET":
+      case "enrol":
+        setEnrolment(step)
+        setMode("enrol")
+        return
+      case "unset":
         setMode("signin")
         setError("unset")
+        return
+      case "again":
+        // Once only: a sign-in that keeps changing its answer is refused.
+        // Inside the same gated run, so nothing else can start meanwhile.
+        if (!again) return runAttempt(mfaCode, true)
+        setError("plain")
         return
       default:
         setError("plain")
     }
   }
+
+  const attempt = (mfaCode?: string): Promise<void> =>
+    signinGate(() => runAttempt(mfaCode))
 
   const submitSignin = () => {
     if (!email.trim() || !password) {
@@ -182,8 +224,8 @@ export default function PlatformSigninPage() {
     setBusy(true)
     await requestPlatformPasswordReset(email).catch(() => undefined)
     setBusy(false)
+    // Sent, and still the "Welcome to QHub" card (MI43:93-98).
     setSent(true)
-    setMode("forgot")
   }
 
   const codeReady = code.length === 6
@@ -229,7 +271,7 @@ export default function PlatformSigninPage() {
       {/* eslint-disable-next-line @next/next/no-img-element -- supplied GIF artwork, used verbatim; next/image would resample it */}
       <img
         src="/brand/qverse-lockup-color-white.gif"
-        alt="Qverse"
+        alt="Qverse Technologies"
         height={56}
         style={{
           position: "relative",
@@ -339,63 +381,32 @@ export default function PlatformSigninPage() {
         )}
 
         {mode === "invite" && (
-          <>
-            <div
-              style={{
-                fontSize: 21,
-                fontWeight: 600,
-                letterSpacing: "-0.02em",
-              }}
-            >
-              Welcome to QHub
-            </div>
-            <div style={{ fontSize: 13, color: C.body, marginTop: 5 }}>
-              First sign-in — set your password to activate the account your
-              admin created.
-            </div>
-            <div style={labelStyle}>INVITED EMAIL</div>
-            <input
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void requestInvite()}
-              placeholder="you@qhub.io"
-              style={fieldStyle}
-              aria-label="Invited email"
-            />
-            {inviteErr && (
-              <div
-                style={{
-                  fontSize: 12.5,
-                  color: C.negText,
-                  background: C.negBg,
-                  padding: "9px 12px",
-                  marginTop: 12,
-                }}
-              >
-                Use the invited email address.
-              </div>
-            )}
-            <div style={{ fontSize: 12, color: C.label, marginTop: 12 }}>
-              We send a single-use link to that address — you choose your
-              password there, then enrol an authenticator app. QHub staff
-              accounts require MFA.
-            </div>
-            <button
-              type="button"
-              onClick={() => void requestInvite()}
-              disabled={busy}
-              style={{ ...primaryStyle, marginTop: 16 }}
-            >
-              Send my setup link
-            </button>
-            <button
-              type="button"
-              onClick={toSignin}
-              style={{ ...linkStyle, marginTop: 16, display: "block" }}
-            >
-              ← Back to sign in
-            </button>
-          </>
+          <FirstSignInCard
+            email={email}
+            onEmailChange={setEmail}
+            invalid={inviteErr}
+            sent={sent}
+            busy={busy}
+            onSend={() => void requestInvite()}
+            onBack={toSignin}
+          />
+        )}
+
+        {/*
+          The staff card's enrolment walk (D15a; README 1260-1261), the same
+          steps set-password walks into. Keyed by its token so a new sign-in
+          never shows the last one's QR. from="signin" withholds the drawn
+          sub-line's opening "Your password is set." — nobody set one here.
+        */}
+        {mode === "enrol" && enrolment && (
+          <PlatformEnrolment
+            key={enrolment.enrolmentToken}
+            enrolmentToken={enrolment.enrolmentToken}
+            start={enrolment}
+            password={password}
+            onBackToSignin={toSignin}
+            from="signin"
+          />
         )}
 
         {mode === "mfa" && (
@@ -583,6 +594,7 @@ export default function PlatformSigninPage() {
               type="button"
               onClick={() => {
                 setMode("invite")
+                setSent(false)
                 setInviteErr(false)
               }}
               style={{

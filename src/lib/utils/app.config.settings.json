@@ -115,30 +115,6 @@
       "group": "payment",
       "createdAt": "2024-01-01T00:00:00Z",
       "updatedAt": "2024-01-01T00:00:00Z"
-    },
-    {
-      "id": 15,
-      "key": "payment_application_fee",
-      "value": "10000",
-      "group": "payment",
-      "createdAt": "2024-01-01T00:00:00Z",
-      "updatedAt": "2024-01-01T00:00:00Z"
-    },
-    {
-      "id": 16,
-      "key": "payment_acceptance_fee",
-      "value": "30000",
-      "group": "payment",
-      "createdAt": "2024-01-01T00:00:00Z",
-      "updatedAt": "2024-01-01T00:00:00Z"
-    },
-    {
-      "id": 17,
-      "key": "payment_tuition_fee",
-      "value": "195000",
-      "group": "payment",
-      "createdAt": "2024-01-01T00:00:00Z",
-      "updatedAt": "2024-01-01T00:00:00Z"
     }
   ],
   "moodle": [

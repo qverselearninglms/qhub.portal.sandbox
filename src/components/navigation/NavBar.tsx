@@ -11,13 +11,16 @@ import Logo from "@/components/branding/Logo"
 import { roleDashboardPath, UserRole } from "@/config/nav.config"
 import { cn } from "@/lib/utils"
 
-const PUBLIC_LINKS = [
-  { href: "/about", label: "About" },
-  { href: "/admissions", label: "Admissions" },
-  { href: "/academics", label: "Academics" },
-  { href: "/research", label: "Research" },
-  { href: "/contact", label: "Contact" },
-]
+/**
+ * A tenant host serves no public pages. The template university site the bar
+ * used to name — About, Admissions, Academics, Research, Contact — stated
+ * rankings, staff and testimonials that no institution on the platform ever
+ * claimed, and went with the homepage. The bar keeps its shape for public
+ * pages that get designed; until one exists it names none, because a link to
+ * a route we do not serve is a dead end for the reader and a prefetch of
+ * nothing for the app.
+ */
+const PUBLIC_LINKS: { href: string; label: string }[] = []
 
 const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`)
@@ -119,7 +122,9 @@ export default function NavBar() {
                 "shadow-sm shadow-primary/25 transition-all duration-200",
                 "hover:-translate-y-px hover:shadow-md hover:shadow-primary/35"
               )}
-              href={isAuthenticated ? dashboardHref : "/admissions"}
+              href={
+                isAuthenticated ? dashboardHref : "/admission-application-form"
+              }
             >
               {isAuthenticated ? "Dashboard" : "Apply Now"}
               <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -199,7 +204,11 @@ export default function NavBar() {
 
               <div className="mt-3 flex items-center gap-2 border-t border-border pt-4">
                 <Link
-                  href={isAuthenticated ? dashboardHref : "/admissions"}
+                  href={
+                    isAuthenticated
+                      ? dashboardHref
+                      : "/admission-application-form"
+                  }
                   onClick={closeMenu}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-xs font-bold tracking-[0.08em] text-primary-foreground uppercase"
                 >

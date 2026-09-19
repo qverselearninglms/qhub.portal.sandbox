@@ -12,6 +12,7 @@ import { LockKeyhole, AtSign, ArrowRight, Eye, EyeOff } from "lucide-react"
 import ThemeToggle from "@/components/ThemeToggle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { safeCallback } from "@/lib/auth/safeCallback"
 import { passwordSchema } from "@/lib/validations/zod"
 
 const signInFormSchema = z.object({
@@ -32,8 +33,11 @@ function SignInFormContent() {
     () => searchParams.get("email") ?? "",
     [searchParams]
   )
+  // Only a path on this portal is followed; anything else, or nothing, is
+  // /process-admission. The value comes from the address, so it is checked
+  // before either router.replace below can act on it.
   const callbackUrl = useMemo(
-    () => searchParams.get("callbackUrl") ?? "",
+    () => safeCallback(searchParams.get("callbackUrl")),
     [searchParams]
   )
 
@@ -45,7 +49,7 @@ function SignInFormContent() {
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace(callbackUrl || "/process-admission")
+      router.replace(callbackUrl)
     }
   }, [callbackUrl, router, status])
 
@@ -67,13 +71,12 @@ function SignInFormContent() {
     setSubmitting(true)
 
     const identifier = parsed.data.identifier
-    const nextUrl = callbackUrl || "/process-admission"
 
     const result = await signIn("credentials", {
       identifier,
       password,
       redirect: false,
-      callbackUrl: nextUrl,
+      callbackUrl,
     })
 
     setSubmitting(false)
@@ -85,7 +88,10 @@ function SignInFormContent() {
       return
     }
 
-    router.replace(result.url ?? nextUrl)
+    // The checked path itself, not result.url: that is the same path made
+    // absolute against next-auth's base URL (NEXTAUTH_URL), which need not be
+    // the institution host this page is on.
+    router.replace(callbackUrl)
   }
 
   return (

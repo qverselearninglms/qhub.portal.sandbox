@@ -560,7 +560,10 @@ export type SettingGroup =
 export interface Setting {
   id: number
   key: string
-  value: string
+  /** Absent for a secret: the API answers whether it is set, never its value. */
+  value?: string
+  /** Present only for a secret. */
+  set?: boolean
   group: string
   createdAt: string
   updatedAt: string

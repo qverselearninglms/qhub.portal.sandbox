@@ -2,6 +2,7 @@ import apiClient, {
   createApiMutationOptions,
   createApiQueryOptions,
 } from "@/lib/clients/apiClient"
+import type { QueryClient } from "@tanstack/react-query"
 import type {
   User,
   Student,
@@ -796,6 +797,10 @@ export const usersKeys = {
     all: [...["users"], "students"] as const,
     list: (filters?: StudentQueryFilters) =>
       [...usersKeys.students.all, "list", filters ?? {}] as const,
+    // A lecturer's own roll — see usersQueryOptions.students.roll. Never the
+    // same entry as `list`, which holds the institution's whole roll.
+    mine: (filters?: StudentQueryFilters) =>
+      [...usersKeys.students.all, "mine", filters ?? {}] as const,
     detail: (id: number) => [...usersKeys.students.all, "detail", id] as const,
     me: () => [...usersKeys.students.all, "me"] as const,
   },
@@ -838,6 +843,29 @@ export const usersQueryOptions = {
     list: (filters?: StudentQueryFilters) =>
       createApiQueryOptions({
         queryKey: usersKeys.students.list(filters),
+        queryFn: () => usersApi.listStudents(filters),
+      }),
+    /**
+     * The roll a portal session reads: the admin shell's whole roll, or a
+     * lecturer's "My students" — the students ENROLLED on the offerings they
+     * teach (README: "LECTURER (scoped to own courses)").
+     *
+     * Both are GET /users/students with the same parameters. The lecturer's
+     * bound is the server's: it is decided from who is asking, never from
+     * anything in the query, so there is no parameter here that could widen
+     * it, and none to leave off.
+     *
+     * What differs is the cache entry. The whole roll sits under `list`, and
+     * the query client outlives a sign-out and a shell switch, with a
+     * two-minute staleTime. Were the lecturer's read the same entry, "My
+     * students" would draw the whole roll an admin shell fetched earlier in
+     * the tab — without asking the server at all while that entry was fresh.
+     */
+    roll: (admin: boolean, filters?: StudentQueryFilters) =>
+      createApiQueryOptions({
+        queryKey: admin
+          ? usersKeys.students.list(filters)
+          : usersKeys.students.mine(filters),
         queryFn: () => usersApi.listStudents(filters),
       }),
     detail: (id: number) =>
@@ -885,6 +913,19 @@ export const usersQueryOptions = {
       queryKey: usersKeys.eligibleRoles(),
       queryFn: () => usersApi.getStaffEligibleRoles(),
     }),
+}
+
+/**
+ * Drop every student roll this tab holds, for a sign-out.
+ *
+ * The next person to sign in on the tab is somebody else, and a roll is what
+ * the server let the last person read. Left in the cache, a lecturer signing
+ * in after another lecturer would be drawn that lecturer's students — fresh
+ * for two minutes, so not even refetched. Removed, the next roll is pending
+ * until the server answers for whoever is asking now.
+ */
+export const forgetStudentRolls = (qc: QueryClient): void => {
+  qc.removeQueries({ queryKey: usersKeys.students.all })
 }
 
 // ── Mutation options ────────────────────────

@@ -1,3 +1,4 @@
+import { errorCode, errorStatus } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -31,6 +32,30 @@ export type WireMediaItem = {
 
 const AUTH = { access_token: true } as const
 
+/**
+ * Refusals of `open()` that the viewer's own no-link card already draws.
+ *
+ * That card IS the treatment for an item with nothing behind it — it is drawn,
+ * it says so in its own words, and the open control is absent beside it. A
+ * notice on top of it says the same thing a second time, which reads as two
+ * problems rather than one.
+ *
+ * Two refusals land there. 409 is "nothing behind this row yet": the row is
+ * not READY, or its object has gone. 503 MEDIA_STORAGE_NOT_CONFIGURED is the
+ * estate having no object storage at all — which, today, is every item; its
+ * sentence is addressed to whoever provisions the bucket, not to a student.
+ *
+ * Told apart by the typed code and the status, never by the words. The words
+ * are the server's to reword, and a refusal that quietly stops being swallowed
+ * because a sentence changed is exactly the defect this replaces.
+ */
+export function openRefusalIsDrawn(error: unknown): boolean {
+  return (
+    errorCode(error) === "MEDIA_STORAGE_NOT_CONFIGURED" ||
+    errorStatus(error) === 409
+  )
+}
+
 export const institutionMediaApi = {
   /**
    * A playable link for ONE item, minted now.
@@ -40,8 +65,10 @@ export const institutionMediaApi = {
    * leaves. Asking per item keeps the number of live credentials to the ones
    * somebody actually opened.
    *
-   * 409 when there is nothing behind the row yet — which, with no storage
-   * provisioned, is every item today. The viewer draws that state.
+   * Two refusals, both of which the viewer already draws: 409 when there is
+   * nothing behind the row yet, and 503 MEDIA_STORAGE_NOT_CONFIGURED when the
+   * estate has no object storage at all — which, today, is every item. See
+   * openRefusalIsDrawn above for which of the two a caller is looking at.
    */
   open: (id: number) =>
     apiClient

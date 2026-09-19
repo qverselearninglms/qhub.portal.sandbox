@@ -44,6 +44,56 @@ const hostFromHeaders = (
   return raw.split(",")[0].trim().split(":")[0].toLowerCase() || null
 }
 
+/**
+ * What sessions were signed with before a secret was required. It is in this
+ * file, so it is public, and production refuses it as it refuses no secret.
+ */
+const DEV_SECRET = "qhub-portal-dev-secret-change-me"
+
+/** Next sets NEXT_PHASE to this while `next build` loads modules. */
+const PRODUCTION_BUILD_PHASE = "phase-production-build"
+
+/**
+ * The key every session JWT is signed with.
+ *
+ * Whoever knows it can mint any session: a staff account's, or a platform
+ * console one — isPlatform is just a claim in the token. So production takes
+ * it from NEXTAUTH_SECRET only, and a missing, empty or development value
+ * stops this module loading instead of signing with a string anyone can read.
+ * Sign-in then fails closed, with this message in the server log.
+ *
+ * `next build` also runs with NODE_ENV=production and loads this module while
+ * it collects page data, but the web image is built without its runtime env
+ * (deploy/web.Dockerfile: web.env reaches only the running container). The
+ * build is let through with no secret at all — never the development one —
+ * and the running server checks again when it first loads this module.
+ *
+ * Outside production the development string remains the fallback, so a local
+ * checkout signs in without any setup.
+ */
+function sessionSecret(): string | undefined {
+  const secret = process.env.NEXTAUTH_SECRET
+  const configured = secret?.trim() ? secret : undefined
+
+  if (process.env.NODE_ENV !== "production") {
+    return configured ?? DEV_SECRET
+  }
+
+  if (configured && configured.trim() !== DEV_SECRET) {
+    return configured
+  }
+
+  if (process.env.NEXT_PHASE === PRODUCTION_BUILD_PHASE) {
+    return undefined
+  }
+
+  throw new Error(
+    "NEXTAUTH_SECRET is missing, empty or the development value. In " +
+      "production it must be set to a long random string, e.g. " +
+      "`openssl rand -base64 32`, or anyone could forge a signed-in session."
+  )
+}
+
 export const authOptions: NextAuthOptions = {
   session: {
     strategy: "jwt",
@@ -258,5 +308,5 @@ export const authOptions: NextAuthOptions = {
       return session
     },
   },
-  secret: process.env.NEXTAUTH_SECRET ?? "qhub-portal-dev-secret-change-me",
+  secret: sessionSecret(),
 }
