@@ -13,8 +13,8 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { CurrencyDisplay } from "../shared/currency-display"
 import { InvoiceStatusBadge } from "../shared/invoice-status-badge"
-import { errorStatus } from "@/lib/api-error"
 import { useVerifyPayment } from "../../hooks/use-payment"
+import { paymentOutcome } from "../../payment-outcome"
 
 interface PaymentStatusPanelProps {
   /** Gateway reference from the callback URL query param */
@@ -66,11 +66,15 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
     )
   }
 
-  // Success
-  if (verify.isSuccess) {
-    const { status, invoice } = verify.data
+  // What the check decided (paymentOutcome): only the API's answer decides
+  // that a payment failed, never an error of any status.
+  const outcome = paymentOutcome(verify)
+
+  // Confirmed, or received and still being processed
+  if (verify.isSuccess && (outcome === "confirmed" || outcome === "pending")) {
+    const { invoice } = verify.data
     const isPaid = invoice.status === "PAID"
-    const isCompleted = status === "COMPLETED"
+    const isCompleted = outcome === "confirmed"
 
     return (
       <motion.div
@@ -141,16 +145,11 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
     )
   }
 
-  // Failure / error — distinguish a definite refusal from an unknown outcome.
-  // Only a 4xx is the server deciding about this payment. No status (the
-  // network, a timeout) or a 5xx (the gateway call itself failing) leaves the
-  // outcome unknown, and must not claim the student was not charged.
-  const failureStatus = errorStatus(verify.error)
-  const isDefinitelyFailed =
-    verify.isError &&
-    failureStatus !== null &&
-    failureStatus >= 400 &&
-    failureStatus < 500
+  // Declined, or not checked. Only a FAILED answer is the gateway declining
+  // the payment. Any error — a 404, 401, 403, 408, 422 or 429 as much as a
+  // 5xx, the network or a timeout — is the check not completing, and must not
+  // claim the student was not charged.
+  const isDefinitelyFailed = outcome === "failed"
 
   return (
     <motion.div
