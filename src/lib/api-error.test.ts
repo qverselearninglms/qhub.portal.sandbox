@@ -242,11 +242,6 @@ describe("reading an API failure", () => {
       code: '(error as { message?: string } | null)?.message ?? "Sign-in failed."',
       why: "Server-side sign-in: the browser gets copy chosen by an error code; this feeds the log and the PASSWORD_NOT_SET/ACCOUNT_INACTIVE split.",
     },
-    {
-      file: "modules/timetable/components/ScheduleFormDialog.tsx",
-      code: "(createMutation.error ?? updateMutation.error)?.message ??",
-      why: "The last resort behind envelopeMessage(), which reads the API's words first: the save-error box has no designed generic copy, so with no words it still shows the status text it always has.",
-    },
   ]
 
   function rel(file: string): string {
@@ -346,6 +341,37 @@ describe("reading an API failure", () => {
       reads.map(() => 1)
     )
     expect(notReads.flatMap((code) => failureReads(code))).toEqual([])
+  })
+})
+
+/**
+ * The timetable's save-error box, when the API gave no words.
+ *
+ * It used to show the HTTP status text ("Server error (500)"). The
+ * timetable module ships no failure copy of its own, and the legacy admin
+ * dashboard it sits in is not a Design-drawn surface, so it stands in with its
+ * sibling pages' own fallback — configurations/app-config/page.tsx's
+ * `errorMessage(err, "An error occurred")` — until one is designed.
+ */
+describe("the timetable save-error box", () => {
+  const dialog = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/timetable/components/ScheduleFormDialog.tsx"
+    ),
+    "utf8"
+  )
+
+  it("falls back to the sibling pages' words, never the status text", () => {
+    expect(dialog).toMatch(
+      /\berrorMessage\(\s*createMutation\.error \?\? updateMutation\.error,\s*"An error occurred"\s*\)/
+    )
+  })
+
+  it("still names a double booking, which the API refuses with a 409", () => {
+    expect(dialog).toMatch(
+      /\?\.status === 409\s*\?\s*"This venue or lecturer is already booked for that day and time\."/
+    )
   })
 })
 
