@@ -12,7 +12,9 @@ export type WireInstitutionOverview = {
   teachingStaff: number
   coursesInCatalogue: number | null
   activeThisWeek: number | null
-  mediaStorage: { usedBytes: number; quotaBytes: number } | null
+  // Two nulls, two different unknowns: no file-storage quota is set at all,
+  // or a quota is set and the file tree behind it has never been walked.
+  mediaStorage: { usedBytes: number | null; quotaBytes: number } | null
   registrationCloses: string | null
   academicSession: string | null
 }

@@ -1,7 +1,5 @@
 "use client"
 
-import { useState } from "react"
-
 import { walkPoints } from "@/modules/portal/walk-points"
 
 /**
@@ -91,21 +89,30 @@ export function Overview({
             PLATFORM NOTICE
           </span>
           <div style={{ fontSize: 12.5, color: "var(--txt2)" }}>{notice}</div>
+          {/* README ruling E: platform notices get a quiet dismiss ✕, and no
+              confirm. The canvas drew the word "Dismiss" here (IP:294); the
+              ruling replaces the label and keeps the control where it is.
+              The glyph, its size and its padding are the portal's own ✕ —
+              the one on a lesson block and a builder question (IP:1573,
+              IP:1732) — and "Dismiss" stays as the accessible name, which
+              is what the canvas called this control. */}
           <button
             type="button"
+            aria-label="Dismiss"
             onClick={onDismissNotice}
             style={{
               marginLeft: "auto",
               fontSize: 12,
               color: "var(--txt3)",
               cursor: "pointer",
+              padding: "2px 6px",
               border: "none",
               background: "transparent",
               fontFamily: "inherit",
               flex: "0 0 auto",
             }}
           >
-            Dismiss
+            ✕
           </button>
         </div>
       )}
@@ -450,10 +457,4 @@ function Key({ color, children }: { color: string; children: string }) {
       {children}
     </div>
   )
-}
-
-/** The dismissable platform notice, kept per session as the canvas does. */
-export function useNotice(text: string) {
-  const [gone, setGone] = useState(false)
-  return { notice: gone ? null : text, dismiss: () => setGone(true) }
 }

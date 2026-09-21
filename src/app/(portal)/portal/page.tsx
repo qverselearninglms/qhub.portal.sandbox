@@ -3,12 +3,16 @@
 import { useEffect, useReducer, useState } from "react"
 
 import { errorMessage } from "@/lib/api-error"
-import { Overview, useNotice } from "@/modules/portal/components/Overview"
+import { Overview } from "@/modules/portal/components/Overview"
 import { Announcements } from "@/modules/portal/components/Announcements"
 import { CourseCatalogue } from "@/modules/portal/components/CourseCatalogue"
 import { NewTicket } from "@/modules/portal/components/NewTicket"
 import { Support } from "@/modules/portal/components/Support"
-import { Settings } from "@/modules/portal/components/Settings"
+import {
+  healthRefusal,
+  Settings,
+  settingsLevels,
+} from "@/modules/portal/components/Settings"
 import { Billing } from "@/modules/portal/components/Billing"
 import {
   catalogueFooter,
@@ -18,10 +22,25 @@ import {
 import {
   activeThisWeekFigure,
   registrationLabel,
-  rollFigure,
   storageFigure,
 } from "@/modules/portal/data/overview"
-import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
+import {
+  ENGAGEMENT_TILE,
+  myCoursesTile,
+  myMediaTile,
+  myStudentsTile,
+  rollTile,
+  teachingEngagement,
+  teachingSideRows,
+  teachingStaffTile,
+  unreadThreads,
+} from "@/modules/portal/data/teaching"
+import {
+  bannerNotice,
+  noticeLine,
+  portalBell,
+  toAnnouncementFeed,
+} from "@/modules/portal/data/announcements"
 import {
   acceptedNotice,
   clearHeldClaim,
@@ -48,8 +67,16 @@ import {
   toStaffRow,
   type StaffRow,
 } from "@/modules/portal/data/lecturers"
-import { levelsPresent, toRollStudent } from "@/modules/portal/data/students"
+import {
+  levelChips,
+  rollFilters,
+  ROLL_START,
+  toRollStudent,
+  type RollView,
+} from "@/modules/portal/data/students"
+import { courseStructureQueryOptions } from "@/services/courseStructureApi"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
+import { coursewareQueryOptions } from "@/services/coursewareApi"
 import {
   announcementsApi,
   announcementsQueryOptions,
@@ -80,6 +107,7 @@ import {
   institutionMediaQueryOptions,
 } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
+import { notificationsQueryOptions } from "@/services/notificationsApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import {
   usersKeys,
@@ -88,7 +116,10 @@ import {
 } from "@/services/usersApi"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
-import { Grading } from "@/modules/portal/components/Grading"
+import {
+  GRADEBOOK_PAGE_SIZE,
+  Grading,
+} from "@/modules/portal/components/Grading"
 import { MarkingQueue } from "@/modules/portal/components/MarkingQueue"
 import { Results } from "@/modules/portal/components/Results"
 import {
@@ -138,13 +169,13 @@ import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
   LESSONS,
   LEVELS,
-  TICKETS,
   type MediaItem,
   type BuilderQuestion,
   type Lesson,
 } from "@/modules/portal/seed"
 import {
   portalRoleFor,
+  type PortalNotice,
   type PortalRole,
   type PortalView,
 } from "@/modules/portal/types"
@@ -159,6 +190,9 @@ import {
 } from "@/modules/portal/data/shells"
 import { loginWithBackend, storeAuthTokens } from "@/lib/auth/backendAuth"
 import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
+import { useTenant } from "@/lib/tenant/tenant-context"
+import { academicCalendarQueryOptions } from "@/modules/timetable/services/timetable.service"
+import { portalSettingsQueryOptions } from "@/services/portalSettingsApi"
 
 /**
  * The institution portal, from the bundle 25 canvas.
@@ -169,24 +203,6 @@ import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
  * `?role=lect` for the lecturer. Lifting the canvas's own login would have put
  * a sign-in form that authenticates nobody in front of a real institution.
  */
-
-const NOTICE =
-  "Scheduled maintenance Sunday 02:00–04:00 WAT — the portal pauses for up to two hours; nothing is lost."
-
-const BELL = [
-  {
-    text: "Qverse delivered new media to CSC 201 — visible to 200L now",
-    when: "Today · 09:12",
-  },
-  {
-    text: "Platform maintenance window announced for Sunday 02:00 WAT",
-    when: "28 Aug",
-  },
-  {
-    text: "Ticket TKT-5102 — Qverse support replied",
-    when: "Yesterday · 16:05",
-  },
-]
 
 /**
  * Upload is withheld, not disabled (Q39).
@@ -199,6 +215,16 @@ const BELL = [
  * again when it does.
  */
 const UPLOAD_AVAILABLE = false
+
+/**
+ * Rows one read of the approval queue carries — the endpoint's own ceiling
+ * (GradebookController::index validates limit at most 100).
+ *
+ * Every figure the Results surface prints comes from the read's whole-set
+ * tallies rather than from these rows, so a queue longer than this is
+ * understated nowhere; the card lists the first hundred of it.
+ */
+const APPROVAL_QUEUE_LIMIT = 100
 
 export default function PortalPage() {
   // Null until a session exists. The role comes from that session's roles —
@@ -219,6 +245,12 @@ export default function PortalPage() {
   const chrome = useTenantChrome()
   const emailPlaceholder =
     chrome?.staffEmailPlaceholder ?? staffEmailPlaceholder(null)
+  /**
+   * The same institution, unreduced: Settings shows the record itself — legal
+   * name, the D12 domain rule, the host its links open on — where the sign-in
+   * cards show only the chrome built from it.
+   */
+  const tenant = useTenant()
 
   /**
    * `/portal?view=forgot` opens the forgot card with an empty address — where
@@ -241,7 +273,16 @@ export default function PortalPage() {
   }, [])
 
   const [view, setView] = useState<PortalView>("overview")
-  const { notice, dismiss } = useNotice(NOTICE)
+  /**
+   * Notices waved away in this tab.
+   *
+   * The dismissal is recorded on the server and comes back on the next read
+   * as the row's own `dismissed` flag; this is what hides the banner between
+   * the click and that answer, so the ✕ is not a control that appears to do
+   * nothing. It is deliberately not the only record — a reload reads the
+   * server's.
+   */
+  const [dismissedNotices, setDismissedNotices] = useState<number[]>([])
   const [inviting, setInviting] = useState(false)
   // Lecturers invited in this session sit above the seeded staff, as the
   // canvas concatenates lcMade ahead of its seed.
@@ -249,9 +290,6 @@ export default function PortalPage() {
   const [uploading, setUploading] = useState(false)
   const [uploaded, setUploaded] = useState<MediaItem[]>([])
   const [raising, setRaising] = useState(false)
-  // Seed only, and only for a lecturer — support is admin-only on the
-  // backend, so their request is never made. An admin sees server rows.
-  const tickets = TICKETS
   const [scheduling, setScheduling] = useState(false)
   const [creating, setCreating] = useState(false)
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS)
@@ -260,26 +298,97 @@ export default function PortalPage() {
   const [ocrOpen, setOcrOpen] = useState(false)
   // Questions handed from an OCR pass into the builder it opens.
   const [fromOcr, setFromOcr] = useState<BuilderQuestion[]>([])
-  const [bell, setBell] = useState(BELL)
+  /**
+   * The course a composer opened on (IP:3034-3038 — lsCourse, lvCourse,
+   * dcCourse).
+   *
+   * One value rather than one per composer, because at most one of them is up
+   * and every control that opens one sets it: a catalogue row's action to that
+   * row's code, a screen's own "New…" button — and the OCR pass that opens the
+   * builder behind one — to null. Without the second half the next composer
+   * opened from the Lessons, Live or Assessments screen would arrive carrying
+   * whichever course was last expanded in the catalogue.
+   *
+   * Read by the lesson, live-class and discussion composers. The assessment
+   * builder takes no preselected course yet — it is being edited under
+   * W3-ASMT-3 — so "New quiz or exam" still opens on none; the resets on its
+   * two other entry paths are in place so that it opens on none the day the
+   * prop lands, rather than on the catalogue's last-expanded row.
+   */
+  const [composerCourse, setComposerCourse] = useState<string | null>(null)
+  /**
+   * Receipts this session wrote — a mark released, a payment accepted, a
+   * refusal in the server's own words. They are prepended to the
+   * notifications the server holds (portalBell), never mixed into them: they
+   * live in this tab and nowhere else.
+   */
+  const [bell, setBell] = useState<PortalNotice[]>([])
 
   const admin = role === "admin"
+
+  /**
+   * What this account may do, in the server's own words.
+   *
+   * /auth/me answers it (AuthController::me flattens the roles' permissions)
+   * and loginWithBackend already fetches it; nothing here re-derives it from
+   * the role, because the role names a SHELL and a permission is granted to
+   * whichever roles an institution chose to put it on. Read to decide what is
+   * drawn: a control the server would refuse is not offered (README product
+   * rule 1), and where a whole body depends on one, the refusal names it
+   * (rule 2) rather than showing an empty surface nobody measured.
+   */
+  const [perms, setPerms] = useState<string[]>([])
+  /** The head of department's two actions on Results. */
+  const mayApprove = perms.includes("grades.approve")
+  /** The registry's release — and the permission that writes a mark at all. */
+  const mayRelease = perms.includes("grades.manage")
 
   // Declared here rather than beside its first mutation: three separate
   // blocks below invalidate through it, and the earliest of them is the
   // lecturer rows'.
   const qc = useQueryClient()
 
+  /**
+   * What the roll is asking the server for — the page, the search, the level.
+   * It lives here beside the query rather than inside the table, because it IS
+   * the request: every filter the roll applies is applied by the server before
+   * its limit (README bundle 47), so a level chip reaches the whole
+   * institution and not the ten rows already on screen.
+   */
+  const [rollView, setRollView] = useState<RollView>(ROLL_START)
+
   // The roll is real. It stays enabled only while a session exists, so the
   // sign-in screen never fires a request nobody is authorised to make. For a
   // lecturer it is "My students": the server bounds it to the offerings they
   // teach, and it is its own cache entry, so the whole roll an admin shell read
   // earlier in this tab is never what it draws (students.roll).
+  //
+  // NO placeholderData. Holding the previous answer under a new key would put
+  // one person's students under another person's question: the key here moves
+  // with the shell (list/mine), with every filter AND with the session, and
+  // the placeholder an observer hands back is its own last answer, which
+  // qc.clear() on sign-out does not reach. A level chip would keep 100L's rows
+  // and 100L's total under the 200L chip just pressed, and the next person to
+  // sign in on this tab would open on the last one's roll. The table draws
+  // "Loading…" after 400ms (useDelayed) and holds the empty sentence back
+  // until a response has confirmed emptiness (bundle 33), so there is a drawn
+  // state for the wait and nothing to paper over with stale rows.
   const studentsQuery = useQuery({
-    ...usersQueryOptions.students.roll(admin, { limit: 100 }),
+    ...usersQueryOptions.students.roll(admin, rollFilters(rollView)),
     enabled: role !== null,
   })
   // The list endpoint answers with a { data, total } envelope, not an array.
   const roll = (studentsQuery.data?.data ?? []).map(toRollStudent)
+  // The whole roll under these filters, which is what the footer counts.
+  const rollTotal = studentsQuery.data?.total ?? 0
+
+  // The chips are the registry's levels, not the levels of the page in front
+  // of you: a set derived from ten rows would offer whichever one or two
+  // levels this page happens to hold and hide the rest of the institution.
+  const levelsQuery = useQuery({
+    ...courseStructureQueryOptions.levels.list(),
+    enabled: role !== null,
+  })
 
   const tutorsQuery = useQuery({
     ...usersQueryOptions.tutors.list({ limit: 100 }),
@@ -414,6 +523,32 @@ export default function PortalPage() {
   })
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
 
+  /**
+   * Which catalogue row is expanded.
+   *
+   * It lives here rather than in the table because the figures inside the
+   * expansion are reads addressed to that course's OFFERING — how many lessons
+   * are written on it, how many threads are open — and the table has no
+   * offering to ask about. They were six values keyed on the course code until
+   * now, so every course that was not the canvas's read the same six.
+   *
+   * One course at a time, which is one pair of requests rather than a pair per
+   * row: the expansion is the only thing that shows them.
+   */
+  const [openCourse, setOpenCourse] = useState<string | null>(null)
+
+  const openOffering = offeringFor(openCourse, authorableQuery.data ?? [])
+
+  const openCoursewareQuery = useQuery({
+    ...coursewareQueryOptions.authored(openOffering ?? 0),
+    enabled: role !== null && !admin && openOffering !== null,
+  })
+
+  const openDiscussionsQuery = useQuery({
+    ...discussionsQueryOptions.forOffering(openOffering ?? 0),
+    enabled: role !== null && !admin && openOffering !== null,
+  })
+
   // Two lists, opposite directions: what Qverse has told this institution,
   // and what the institution has told its students. The canvas shows them in
   // one feed with the notices first.
@@ -457,6 +592,65 @@ export default function PortalPage() {
     )?.data ?? []
   )
 
+  /**
+   * The banner over the dashboard.
+   *
+   * The newest live notice from Qverse with a CRITICAL one pinned above the
+   * rest (README ruling E), and nothing at all when there is none. What stood
+   * here was a constant: one maintenance window, on every institution's
+   * Overview, permanently — a sentence the estate could neither act on nor
+   * get rid of.
+   *
+   * The feed above keeps showing a dismissed notice; only the banner drops
+   * it. That is the split the server's own listing is built for.
+   */
+  const banner = bannerNotice(
+    (noticesQuery.data ?? []).filter((n) => !dismissedNotices.includes(n.id))
+  )
+
+  /**
+   * The ✕: a quiet dismissal with no confirm (ruling E).
+   *
+   * Recorded per reader on the server, so it is gone on this person's next
+   * visit and still there for everybody else at the institution. A failed
+   * write says so in the bell rather than silently — and the notice itself
+   * comes back, because the optimistic hide is undone here. Without that
+   * rollback the bell would report a failure the screen contradicts: the
+   * server never recorded the dismissal, so the refetch below returns the
+   * row with `dismissed: false`, but the id would stay in `dismissedNotices`
+   * — which is cleared only on sign-out — and the banner would filter it out
+   * for the rest of the session. A CRITICAL notice is exactly the one ruling
+   * E pins so it cannot be missed; a dropped request must not be able to
+   * suppress it.
+   */
+  const dismissNotice = useMutation({
+    mutationFn: (id: number) => announcementsApi.dismissNotice(id),
+    onError: (e, id) => {
+      setDismissedNotices((ids) => ids.filter((x) => x !== id))
+      setBell((n) => [
+        {
+          text: errorMessage(e, "That notice could not be dismissed."),
+          when: "Just now",
+        },
+        ...n,
+      ])
+    },
+    onSettled: () => void noticesQuery.refetch(),
+  })
+
+  /**
+   * The bell's other half: this user's own notifications.
+   *
+   * Self-scoped server-side — there is no `userId` parameter, so nobody
+   * reads anybody else's through it, an admin included — and IN_APP only,
+   * which `NotificationController::index()` holds rather than this request
+   * asking for it (ruling E). The same service the student app's bell reads.
+   */
+  const notificationsQuery = useQuery({
+    ...notificationsQueryOptions.mine(20),
+    enabled: role !== null,
+  })
+
   // Media the institution can see. Any signed-in member may read it — a
   // lecturer's list is this same data narrowed by course, below.
   const mediaQuery = useQuery({
@@ -476,29 +670,105 @@ export default function PortalPage() {
   const [gradeTerm, setGradeTerm] = useState<number | undefined>(undefined)
   const [gradeCourse, setGradeCourse] = useState("All")
   const [gradeSearch, setGradeSearch] = useState("")
+  /** One-based, as the API counts pages. Every narrowing filter returns to it. */
+  const [gradePage, setGradePage] = useState(1)
 
+  /**
+   * The term's own shape: which courses this reader holds, the schemes over
+   * them, the terms to switch between, and the status tallies the Overview
+   * reads.
+   *
+   * Deliberately asked for WITHOUT the roster's filters. `statusCounts`
+   * narrows to `courseId` when one is sent (GradebookController::index), so
+   * sharing one read with the roster would have let a course chip pressed on
+   * the Grading screen quietly narrow a dashboard card whose own subtitle
+   * says "your grade rows this term" — a count read outside the active
+   * filter is the standing convention (README 527-528). `limit: 1` because
+   * none of what this answers is a row: the aggregates, the schemes and the
+   * tallies all describe the whole readable set.
+   */
   const gradebookQuery = useQuery({
-    ...gradebookQueryOptions.show({
-      semesterId: gradeTerm,
-      search: gradeSearch,
-      limit: 100,
-    }),
-    // Both surfaces read it: Grading for a lecturer, Results for an admin.
-    // One status derivation feeds both, so approving on Results is what turns
-    // the lecturer's row APPROVED rather than a second source of truth.
+    ...gradebookQueryOptions.show({ semesterId: gradeTerm, limit: 1 }),
     enabled: role !== null,
   })
 
   const gradebook = gradebookQuery.data?.data
-  const gradebookSchemes = gradebook?.schemes ?? {}
-  const gradebookRows = (gradebook?.rows ?? []).map((r) =>
+
+  /**
+   * The course the chip names, as the server knows it.
+   *
+   * The chips come from the read's own course aggregate, so a chip always has
+   * an id behind it; "All" has none and sends no parameter.
+   */
+  const gradeCourseId = (gradebook?.courses ?? []).find(
+    (c) => c.courseCode === gradeCourse
+  )?.courseId
+
+  /**
+   * The roster itself — one page of it.
+   *
+   * Course, search and page are all parameters of the read (README bundle 47:
+   * a filter a screen applies is applied by the SERVER before its limit). The
+   * course chip used to narrow the hundred rows one fetch carried, so past a
+   * hundred enrolments a chip drew "No rows for this course yet." over a
+   * roster that was simply on the next page.
+   *
+   * Lecturer-only, because Grading is: an admin's Results reads the approval
+   * queue below instead.
+   */
+  const gradeRosterQuery = useQuery({
+    ...gradebookQueryOptions.show({
+      semesterId: gradeTerm,
+      ...(gradeCourseId === undefined ? {} : { courseId: gradeCourseId }),
+      search: gradeSearch,
+      page: gradePage,
+      limit: GRADEBOOK_PAGE_SIZE,
+    }),
+    enabled: role !== null && !admin,
+  })
+
+  const gradeRoster = gradeRosterQuery.data?.data
+  const gradebookSchemes = gradeRoster?.schemes ?? {}
+  const gradeRowsShown = (gradeRoster?.rows ?? []).map((r) =>
     toGradebookRow(r, gradebookSchemes)
   )
-  // The course filter stays client-side: the whole term is fetched in one page
-  // and the chips come from the server's own course list, so pressing one
-  // cannot remove the others the way a server-side course filter would.
-  const gradeRowsShown = gradebookRows.filter(
-    (r) => gradeCourse === "All" || r.course === gradeCourse
+  const gradeRosterTotal = gradeRosterQuery.data?.meta.total ?? 0
+
+  /**
+   * The approval queue, which asks a different question from the roster.
+   *
+   * `?scope=approval` widens a head of department past their own teaching to
+   * the departments they head, and a holder of grades.manage to the
+   * institution; the server honours it only for grades.approve, so it is not
+   * asked for without it. `status` is applied in SQL before the limit, and
+   * the tallies that come back are computed outside it.
+   *
+   * It is made for grades.manage as well, without the scope parameter, and
+   * for one reason: every figure the Results surface prints — the four stage
+   * tiles and the APPROVED count the release button is gated on — comes from
+   * this read's `statusCounts`. Gating the read on grades.approve alone put
+   * the Release control out of reach of a registry reader holding
+   * grades.manage and not grades.approve, whose whole job it is. The scope is
+   * withheld because the server honours it only for grades.approve
+   * (GradebookController::approvalScope); without it `readableOfferings`
+   * falls back to the caller's own offerings, which for a registry reader
+   * holding no lecturer record is the term entire, and `statusCounts` is
+   * computed outside the status filter either way. The queue body stays
+   * hidden for that reader because Results gates it on `canApprove`.
+   */
+  const approvalQuery = useQuery({
+    ...gradebookQueryOptions.show({
+      semesterId: gradeTerm,
+      ...(mayApprove ? { scope: "approval" as const } : {}),
+      status: "SUBMITTED",
+      limit: APPROVAL_QUEUE_LIMIT,
+    }),
+    enabled: role !== null && admin && (mayApprove || mayRelease),
+  })
+
+  const approval = approvalQuery.data?.data
+  const approvalRows = (approval?.rows ?? []).map((r) =>
+    toGradebookRow(r, approval?.schemes ?? {})
   )
   // Posting an announcement. Created and published in one act, because the
   // composer's only control is "Send now" — a draft it cannot reach again
@@ -571,7 +841,10 @@ export default function PortalPage() {
       void qc.invalidateQueries({ queryKey: ["institution", "media"] })
       setBell((n) => [
         {
-          text: `Removed failed upload — “${r.title}” · nothing was published`,
+          // Q57's line, with the straight quotes it is written in: copy is
+          // design, and "improving" a quote mark while lifting is a
+          // substitution (README:483-484, 536-537).
+          text: `Removed failed upload — '${r.title}' · nothing was published`,
           when: "Just now",
         },
         ...n,
@@ -821,6 +1094,64 @@ export default function PortalPage() {
    */
   const myCodes = admin ? [] : courseChips(gradebook?.courses ?? [])
 
+  /**
+   * The four reads behind the expanded course's figures.
+   *
+   * Null is "nobody has said yet" and reads as an em dash; an empty list is
+   * "read, and there is nothing", which reads as a zero. The papers are
+   * filtered out of the authored list already on hand rather than fetched
+   * again — that list carries every paper this lecturer has set, and the
+   * offering is what narrows it to this course.
+   */
+  const courseDetail = {
+    enrolled:
+      (gradebook?.courses ?? []).find((c) => c.courseCode === openCourse)
+        ?.enrolledCount ?? null,
+    lessons: openCoursewareQuery.data?.lessons ?? null,
+    discussions: openDiscussionsQuery.data ?? null,
+    papers:
+      openOffering === null || authoredQuery.data === undefined
+        ? null
+        : authoredQuery.data.filter((a) => a.offeringId === openOffering),
+  }
+
+  /**
+   * The preselected course, but only where the composer asking can act on it.
+   *
+   * The catalogue's rows are the courses this lecturer may MARK; the live-class
+   * and discussion composers offer the ones they may SET WORK ON, which the
+   * server gates on the teaching assignment and is a different list — a
+   * lecturer can have marks to enter on a course they no longer teach. Handing
+   * one of those in would open the composer on a course that is not among its
+   * own chips, with a Save the server refuses. No course picked is the honest
+   * state there.
+   */
+  const composerCourseHere = (authorableQuery.data ?? []).some(
+    (c) => c.code === composerCourse
+  )
+    ? composerCourse
+    : null
+
+  /**
+   * The media shelf this reader is drawn — everything for an admin, their own
+   * courses' for a lecturer — uploaded-this-session first, per the README's
+   * merge rule. The Media view draws it and the dashboard tile counts it, so
+   * the figure and the shelf it points at cannot disagree.
+   */
+  const mediaShelf = [...uploaded, ...mediaItems].filter(
+    (m) => admin || myCodes.includes(m.course)
+  )
+
+  /**
+   * The same shelf as a source, or nothing yet.
+   *
+   * A lecturer's is narrowed by myCodes, so it is only a count once BOTH the
+   * media and the gradebook that narrows it have answered — otherwise an
+   * unanswered gradebook narrows six items to none and the tile says "0".
+   */
+  const myMediaSource =
+    mediaQuery.data === undefined || gradebook === undefined ? null : mediaShelf
+
   const gradeTermLabel =
     gradebook?.semester === null || gradebook?.semester === undefined
       ? ""
@@ -948,8 +1279,17 @@ export default function PortalPage() {
    * Everything unanswerable until the request lands, which is what the tiles
    * render for a figure with no source anyway — so a dashboard mid-fetch says
    * "not measured yet" rather than a number it is about to replace.
+   *
+   * Two of them did not: the roll and the teaching-staff count are not
+   * nullable on the wire, so the fallback's zeroes went through as figures —
+   * "0" students on the roll and "0" · "all active" teaching staff, asserted
+   * for as long as the request took and for good after it failed. Those two
+   * tiles read the query's own answer (rollTile, teachingStaffTile) and
+   * render the dash until it lands; the rest are null here and already dash
+   * or drop on their own.
    */
-  const figures = overviewQuery.data ?? {
+  const overview = overviewQuery.data
+  const figures = overview ?? {
     roll: { count: 0, joinedThisSession: null },
     teachingStaff: 0,
     coursesInCatalogue: null,
@@ -959,11 +1299,19 @@ export default function PortalPage() {
     academicSession: null,
   }
 
-  // Support is admin-only on the backend, so the request is not made at all
-  // for a lecturer rather than made and refused.
+  /**
+   * Both shells ask (PORTAL-07, README 409-410 and 429: Support belongs to
+   * the lecturer nav as much as the admin's).
+   *
+   * The endpoint narrows the answer rather than the caller: an admin-shell
+   * reader is served the institution's whole history, a lecturer only the
+   * tickets they raised. So there is one request here and one list behind it,
+   * and the role is not read a second time on this side to decide whether to
+   * make it.
+   */
   const ticketsQuery = useQuery({
     ...supportQueryOptions.tickets(),
-    enabled: role !== null && admin,
+    enabled: role !== null,
   })
 
   // The list endpoint strips messages, so a thread arrives only when a ticket
@@ -980,6 +1328,14 @@ export default function PortalPage() {
     enabled: role !== null && openTicket !== null,
   })
 
+  /**
+   * Every ticket on this page is a server row, in either shell. Raising one is
+   * a real request, so there are no user-writes to merge over them — and
+   * nothing is seeded behind a lecturer any more: a lecturer who has raised
+   * nothing is drawn the empty list they actually have, not somebody else's
+   * TKT-5102, and the refs the screen prints are refs the reply endpoint
+   * answers to.
+   */
   const serverTickets = (ticketsQuery.data ?? []).map((t) => {
     const row = toTicket(t)
 
@@ -991,12 +1347,28 @@ export default function PortalPage() {
   })
 
   /**
-   * Every ticket is a server row now that raising one is a real request, so
-   * there are no user-writes to merge over them. A lecturer sees the seed,
-   * since support is admin-only on the backend and their request is never
-   * made.
+   * Settings' own two reads (Q26, product rule 6).
+   *
+   * Only the admin shell draws Settings, and the health read is admin-only on
+   * the server, so neither is asked for until the screen that shows it is
+   * open. The calendar read 404s at a school with no session yet — which is
+   * why its card reads "—" from a failure rather than being told to retry.
    */
-  const supportTickets = admin ? serverTickets : tickets
+  const settingsOpen = view === "settings" && admin
+
+  const calendarQuery = useQuery({
+    ...academicCalendarQueryOptions.current(),
+    // Session first, like every other read on this page: an observer still
+    // enabled when sign-out empties the cache asks the server again, with the
+    // bearer the tab still holds. `settingsOpen` implies a session too, but
+    // the gate is written where every other one is written.
+    enabled: role !== null && settingsOpen,
+  })
+
+  const integrationsQuery = useQuery({
+    ...portalSettingsQueryOptions.integrations(),
+    enabled: role !== null && settingsOpen,
+  })
 
   if (role === null && cards.view === "fpw") {
     return (
@@ -1066,6 +1438,9 @@ export default function PortalPage() {
             })
 
             setMe(user.name.trim() !== "" ? user.name : email)
+            // What the server says this account may do, before anything that
+            // reads it is drawn.
+            setPerms(user.permissions)
             // Before the role, so the pill and the shell it belongs to paint
             // in the same commit.
             setShells(shellsHeld)
@@ -1095,7 +1470,12 @@ export default function PortalPage() {
         // The institution's own record, the same chrome the sign-in cards
         // draw. The canvas's unilag name, host and "UL" are seed data.
         chrome,
-        name: me !== "" ? me : admin ? "R. Osei" : "Dr. F. Adeyemi",
+        // Whoever signed in: their own name, or the address they signed in
+        // with where the record carries none (setMe, above). The canvas's
+        // "R. Osei" and "Dr. F. Adeyemi" are its demo accounts, and the
+        // fallback put one of the two names — and its initials — on every
+        // person in the estate.
+        name: me,
       }}
       onSwitchRole={
         shells.dual
@@ -1104,6 +1484,20 @@ export default function PortalPage() {
               // The ruling's home, not the canvas's "overview" in both
               // directions: the lecturer shell opens on My courses.
               setView(shellHome(shells, next))
+              // The other shell asks a different question of the roll — the
+              // institution's whole register, or the students on the
+              // offerings this person teaches — so it opens on an unfiltered
+              // first page. Carried over, a search and a page number from the
+              // admin shell would ask "My students" for page 5 of a roll of
+              // three: the server answers with nothing, the table prints "No
+              // students match these filters" under a footer that clamps
+              // itself to "Page 1 of 1", and Prev walks back through empty
+              // pages.
+              setRollView(ROLL_START)
+              // For the same reason, the gradebook opens on its first page:
+              // the two shells read different rosters, and a page number from
+              // one of them is answered with nothing by the other.
+              setGradePage(1)
               setBell((n) => [
                 { text: roleSwitchNotice(role), when: "Just now" },
                 ...n,
@@ -1112,29 +1506,50 @@ export default function PortalPage() {
             }
           : undefined
       }
-      notices={bell}
+      notices={portalBell(bell, notificationsQuery.data?.data ?? [])}
       badges={{
         // Same list the Support surface and the session panel count — the
         // canvas derives all three from one ticket list, so a badge cannot
         // disagree with the page it points at.
-        support: supportTickets.filter((t) => t.status === "OPEN").length,
-        // Marks waiting on the head of department, from the same whole-set
-        // tallies the Results pipeline reads — a badge that counted one page
-        // would understate the queue it points at.
+        support: serverTickets.filter((t) => t.status === "OPEN").length,
         ...(admin
-          ? { results: gradebook?.statusCounts?.SUBMITTED ?? 0 }
-          : { msgs: 2 }),
+          ? // Marks waiting on the head of department, from the same
+            // whole-set tallies the Results surface itself reads — the
+            // approval read's, so the badge counts the queue it points at
+            // and not the offerings this person happens to teach, and a
+            // badge that counted one page would understate it.
+            { results: approval?.statusCounts?.SUBMITTED ?? 0 }
+          : // Conversations with something unread in them, from the inbox the
+            // Messages surface itself draws. The literal 2 badged every
+            // lecturer in the estate with two messages they never had.
+            { msgs: unreadThreads(messagesQuery.data?.threads) }),
       }}
       onSignOut={() => {
         setRole(null)
         setMe("")
         setShells(NO_SHELLS)
         setView("overview")
+        // The bell holds this session's receipts now, and a receipt names
+        // what this person did — a payment accepted, a mark released, a
+        // refusal they were given. None of it is the next person's to read,
+        // and neither is what they waved off the top of the dashboard.
+        setBell([])
+        setDismissedNotices([])
         // The opened ticket closes with the session it was opened in. Its own
         // read is the one gate on the page that the role does not close on its
         // own, and an emptied cache under a still-open ticket is a request for
         // that thread again rather than nothing.
         setOpenTicket(null)
+        // The roll's search box, its level chip and its page number are this
+        // person's question, not the next person's. Left standing they would
+        // greet whoever signs in next with a stranger's search term typed
+        // into the box and a page number the new roll may not reach.
+        setRollView(ROLL_START)
+        setGradePage(1)
+        // The permission list belongs to the account that signed in, and the
+        // next one is somebody else: left standing it would decide what the
+        // first render after their sign-in draws.
+        setPerms([])
         // Whoever signs in next is somebody else, and nothing this person was
         // shown is theirs to be drawn: the roll, but equally the gradebook,
         // the messages, the marking queue, the authored assessments, the
@@ -1149,14 +1564,19 @@ export default function PortalPage() {
     >
       {view === "overview" && (
         <Overview
-          notice={notice}
-          onDismissNotice={dismiss}
+          notice={banner === null ? null : noticeLine(banner)}
+          onDismissNotice={() => {
+            if (banner === null) return
+
+            setDismissedNotices((ids) => [...ids, banner.id])
+            dismissNotice.mutate(banner.id)
+          }}
           stats={
             admin
               ? [
                   {
                     label: "Students on the roll",
-                    ...rollFigure(figures),
+                    ...rollTile(overview),
                     deltaTone: "accent",
                   },
                   {
@@ -1167,33 +1587,31 @@ export default function PortalPage() {
                     label: "Teaching staff",
                     // Bundle 34: the lecturer row count. The canvas drew this
                     // count × 569, which it names as a demo device.
-                    value: figures.teachingStaff.toLocaleString(),
-                    delta: mergeStaffRows(invited, staff).some(
-                      (l) => l.status === "INVITED"
-                    )
-                      ? "invites pending"
-                      : "all active",
+                    ...teachingStaffTile(
+                      overview,
+                      mergeStaffRows(invited, staff).some(
+                        (l) => l.status === "INVITED"
+                      )
+                    ),
                   },
                   { label: "Media storage", ...storageFigure(figures) },
                 ]
               : [
+                  // Every lecturer figure was a literal, the same four shown
+                  // to every lecturer in the estate: "2" courses, "2,140"
+                  // students "across both", "6" media and "72%" engagement.
+                  // They read the queries this page already runs now, and the
+                  // one nothing measures says so (teaching.ts).
                   {
                     label: "My courses",
-                    value: "2",
-                    delta: "CSC 201 · CSC 305",
+                    ...myCoursesTile(gradebook === undefined ? null : myCodes),
                   },
                   {
                     label: "My students",
-                    value: "2,140",
-                    delta: "across both",
+                    ...myStudentsTile(gradebook?.courses ?? null),
                   },
-                  { label: "My media", value: "6", delta: "in the library" },
-                  {
-                    label: "Engagement",
-                    value: "72%",
-                    delta: "active this month",
-                    deltaTone: "accent",
-                  },
+                  { label: "My media", ...myMediaTile(myMediaSource) },
+                  { label: "Engagement", ...ENGAGEMENT_TILE },
                 ]
           }
           chartTitle={admin ? "Institution activity" : "My courses — activity"}
@@ -1240,7 +1658,7 @@ export default function PortalPage() {
                     // The canvas counts its own ticket list; ours is the
                     // server's now, so this counts the real queue.
                     v: String(
-                      supportTickets.filter((t) => t.status === "OPEN").length
+                      serverTickets.filter((t) => t.status === "OPEN").length
                     ),
                     tone: "accent" as const,
                   },
@@ -1248,12 +1666,11 @@ export default function PortalPage() {
                   // bundle 34. We have no source, and inventing a health state
                   // on a dashboard is the worst place to invent one.
                 ]
-              : [
-                  { k: "CSC 201 · engagement", v: "78%", tone: "accent" },
-                  { k: "CSC 305 · engagement", v: "64%" },
-                  { k: "Media awaiting transcode", v: "0" },
-                  { k: "Next teaching week", v: "Week 7" },
-                ]
+              : // The same omission rule on this side. Three of the four drawn
+                // rows named two fixture courses' engagement and a teaching
+                // week nothing counts; only the transcode queue is a count of
+                // rows (teachingSideRows).
+                teachingSideRows(myMediaSource)
           }
           quickActions={
             admin
@@ -1290,34 +1707,15 @@ export default function PortalPage() {
                 // measured. Every figure in it was a literal — attendance
                 // by faculty, discussion involvement, assessments in
                 // flight — and a dashboard is the worst place to keep
-                // invented numbers. The lecturer cards below stay: theirs
-                // are real.
+                // invented numbers. The lecturer cards said "theirs are
+                // real"; two of the three were three named classes and three
+                // named threads nobody had opened, and they are derived or
+                // dropped now (teachingEngagement).
                 []
-              : [
-                  {
-                    title: "Live class attendance",
-                    sub: "Your last three classes",
-                    rows: [
-                      { k: "Recursion clinic", v: "84%", pct: 84 },
-                      { k: "Week 5 review", v: "71%", pct: 71 },
-                      { k: "Sorting walkthrough", v: "66%", pct: 66 },
-                    ],
-                  },
-                  {
-                    title: "Discussion involvement",
-                    sub: "Participants who posted",
-                    rows: [
-                      { k: "Quicksort vs mergesort", v: "62%", pct: 62 },
-                      { k: "When does AVL beat a hash?", v: "44%", pct: 44 },
-                      { k: "Week 6 reading questions", v: "37%", pct: 37 },
-                    ],
-                  },
-                  {
-                    title: "Marks by status",
-                    sub: "your grade rows this term",
-                    rows: marksByStatus(gradebook?.statusCounts ?? {}),
-                  },
-                ]
+              : teachingEngagement(
+                  discussions,
+                  marksByStatus(gradebook?.statusCounts ?? {})
+                )
           }
         />
       )}
@@ -1325,7 +1723,10 @@ export default function PortalPage() {
       {view === "students" && (
         <StudentRoll
           students={roll}
-          levels={levelsPresent(roll)}
+          levels={levelChips(levelsQuery.data?.data)}
+          total={rollTotal}
+          view={rollView}
+          onView={setRollView}
           loading={studentsQuery.isPending}
           title={admin ? "Student roll" : "My students"}
           sub={
@@ -1356,10 +1757,22 @@ export default function PortalPage() {
         />
       )}
 
-      {view === "settings" && admin && (
-        // Postgraduate is a level for targeting but not a year of study, so
-        // it sits after the years rather than among them.
-        <Settings levels={[...LEVELS, "Postgraduate"]} />
+      {settingsOpen && (
+        /* Every card is a read now: the institution's own record, its
+           calendar, its level registry — where Postgraduate lands after the
+           years, having no year of study of its own — and the same health
+           checks the console drawer's Integrations card reads (Q26). */
+        <Settings
+          tenant={tenant}
+          levels={settingsLevels(levelsQuery.data?.data)}
+          calendar={calendarQuery.data}
+          checks={integrationsQuery.data}
+          checksLoading={integrationsQuery.isPending}
+          checksError={healthRefusal(
+            integrationsQuery.error,
+            integrationsQuery.isError
+          )}
+        />
       )}
 
       {view === "msgs" && !admin && (
@@ -1396,16 +1809,36 @@ export default function PortalPage() {
 
           <Grading
             rows={gradeRowsShown}
+            total={gradeRosterTotal}
+            page={gradePage}
+            onPage={setGradePage}
             courses={gradebook?.courses ?? []}
             caps={schemeCaps(gradebookSchemes)}
             terms={gradebook?.terms ?? []}
             termLabel={gradeTermLabel}
             termReadOnly={gradebook?.termReadOnly ?? false}
             search={gradeSearch}
-            onSearch={setGradeSearch}
+            // Every narrowing returns to the first page: another search, or
+            // another course, is another roster, and page 3 of the last one
+            // is answered with nothing while the footer clamps itself to
+            // "Page 1 of 1" and Prev walks back through empty pages.
+            onSearch={(q) => {
+              setGradeSearch(q)
+              setGradePage(1)
+            }}
             course={gradeCourse}
-            onCourse={setGradeCourse}
-            onTerm={setGradeTerm}
+            onCourse={(c) => {
+              setGradeCourse(c)
+              setGradePage(1)
+            }}
+            onTerm={(id) => {
+              setGradeTerm(id)
+              setGradePage(1)
+              // Another term is another course list, and a code from the last
+              // one has no id in this one: the chip would stay lit over a
+              // roster the server never narrowed.
+              setGradeCourse("All")
+            }}
             // The promise is returned, not swallowed: Grading reads a
             // rejection as "this mark did not land" and lets the same value
             // be sent again the next time the cell is left.
@@ -1424,17 +1857,36 @@ export default function PortalPage() {
               })
             }
             saving={saveMark.isPending || submitCourse.isPending}
-            loading={gradebookQuery.isPending}
+            loading={gradeRosterQuery.isPending}
           />
         </div>
       )}
 
       {view === "results" && admin && (
         <Results
-          rows={gradebookRows}
-          counts={gradebook?.statusCounts ?? {}}
+          rows={approvalRows}
+          // Null rather than {} while nothing has measured them: the strip
+          // then says "—" instead of claiming a queue of zero to a reader
+          // whose read has not answered, failed, or was never made.
+          counts={approval === undefined ? null : approval.statusCounts}
           termLabel={gradeTermLabel}
-          releasedAt={gradebook?.semester?.resultsReleasedAt ?? null}
+          // The term is one term, whichever read answered for it: a reader
+          // who may not make the approval read still sees whether this
+          // term's results are out.
+          releasedAt={
+            approval?.semester?.resultsReleasedAt ??
+            gradebook?.semester?.resultsReleasedAt ??
+            null
+          }
+          canApprove={mayApprove}
+          canRelease={mayRelease}
+          // A disabled query stays `pending` for ever, so the reader who may
+          // not make this read would otherwise watch a skeleton that never
+          // resolves. It tracks the read's own gate, so the tiles read "—"
+          // rather than a measured-looking zero while the read is out.
+          loading={(mayApprove || mayRelease) && approvalQuery.isPending}
+          failed={approvalQuery.isError}
+          onRetry={() => void approvalQuery.refetch()}
           onApprove={(r) => {
             if (r.gradeId !== null) approveMark.mutate(r.gradeId)
           }}
@@ -1444,7 +1896,7 @@ export default function PortalPage() {
             }
           }}
           onRelease={() => {
-            const id = gradebook?.semester?.id
+            const id = approval?.semester?.id ?? gradebook?.semester?.id
 
             if (id !== undefined) releaseSemester.mutate(id)
           }}
@@ -1463,6 +1915,7 @@ export default function PortalPage() {
           )}
           onOcr={() => setOcrOpen(true)}
           onNew={() => {
+            setComposerCourse(null)
             setFromOcr([])
             setBuilding(true)
           }}
@@ -1473,6 +1926,7 @@ export default function PortalPage() {
         <OcrQuestions
           onClose={() => setOcrOpen(false)}
           onAccept={(questions, text) => {
+            setComposerCourse(null)
             setFromOcr(questions)
             setOcrOpen(false)
             setBuilding(true)
@@ -1526,7 +1980,10 @@ export default function PortalPage() {
       {view === "disc" && !admin && (
         <Discussions
           discussions={discussions}
-          onStart={() => setStarting(true)}
+          onStart={() => {
+            setComposerCourse(null)
+            setStarting(true)
+          }}
           busy={discussionBusy}
           onScore={(id, studentId, score) => {
             setDiscussionBusy(id)
@@ -1546,6 +2003,7 @@ export default function PortalPage() {
           // A chip from the gradebook's list, which is entitlement to MARK,
           // could name a course with no offering to open the thread on.
           courses={(authorableQuery.data ?? []).map((c) => c.code)}
+          initialCourse={composerCourseHere}
           onClose={() => setStarting(false)}
           onStart={(input, text) => {
             // The picked course's own offering, and the picked day as 23:59
@@ -1578,13 +2036,20 @@ export default function PortalPage() {
         <LessonContent
           lessons={lessons}
           courses={myCodes}
-          onCreate={() => setCreating(true)}
+          // Opened from the Lessons screen rather than from a course row, so
+          // it opens on no course — not on whichever one the catalogue was
+          // last expanded at.
+          onCreate={() => {
+            setComposerCourse(null)
+            setCreating(true)
+          }}
         />
       )}
 
       {creating && (
         <CreateLesson
           courses={myCodes}
+          initialCourse={composerCourse}
           onClose={() => setCreating(false)}
           onPublish={(lesson, text) => {
             setLessons((all) => [lesson, ...all])
@@ -1599,7 +2064,10 @@ export default function PortalPage() {
           classes={(liveQuery.data ?? [])
             .map((s) => toStaffLiveClass(s))
             .filter((c) => c !== null)}
-          onSchedule={() => setScheduling(true)}
+          onSchedule={() => {
+            setComposerCourse(null)
+            setScheduling(true)
+          }}
         />
       )}
 
@@ -1611,6 +2079,7 @@ export default function PortalPage() {
           // course_offering_lecturers either way, so the wrong list here is a
           // 403 the lecturer cannot act on.
           courses={(authorableQuery.data ?? []).map((c) => c.code)}
+          initialCourse={composerCourseHere}
           host=""
           onClose={() => setScheduling(false)}
           onSchedule={(c) => {
@@ -1654,13 +2123,18 @@ export default function PortalPage() {
 
       {view === "support" && (
         <Support
-          tickets={supportTickets}
-          loading={admin && ticketsQuery.isPending}
+          tickets={serverTickets}
+          loading={ticketsQuery.isPending}
           onOpen={(ref) =>
             setOpenTicket(serverTickets.find((t) => t.ref === ref)?.id ?? null)
           }
           onNew={() => setRaising(true)}
           onReply={async (ref, text) => {
+            // Every row the screen drew came out of this same list, so the
+            // lookup answers for all of them — in either shell. The guard is
+            // the type's, not a case: the silent return it used to cover was
+            // a lecturer replying to a seeded ticket that existed nowhere but
+            // the browser, and there is no seed behind this screen now.
             const id = serverTickets.find((t) => t.ref === ref)?.id
 
             if (id === undefined) return
@@ -1744,13 +2218,12 @@ export default function PortalPage() {
 
       {view === "media" && (
         <MediaLibrary
-          // Uploaded-this-session first, then the server's, per the README's
-          // merge rule. The lecturer narrowing is the canvas's own and stays
-          // on the client: a server-side "own courses" scope would drop every
-          // estate-wide item, which is the defect this surface just fixed.
-          items={[...uploaded, ...mediaItems].filter(
-            (m) => admin || myCodes.includes(m.course)
-          )}
+          // The shelf the dashboard tile counts (mediaShelf): uploaded-this-
+          // session first, then the server's, narrowed to a lecturer's own
+          // courses on the client — a server-side "own courses" scope would
+          // drop every estate-wide item, which is the defect this surface
+          // just fixed.
+          items={mediaShelf}
           title={admin ? "Media library" : "My media"}
           sub={
             admin
@@ -1770,6 +2243,10 @@ export default function PortalPage() {
               : catalogue.filter((c) => myCodes.includes(c.code))
           }
           isAdmin={admin}
+          // The shelf credits the person who uploaded, which is whoever is
+          // signed in — the sub-line above already promises "uploads are
+          // credited to you".
+          by={me}
           onClose={() => setUploading(false)}
           onUploaded={(item, text) => {
             setUploaded((v) => [item, ...v])
@@ -1791,19 +2268,25 @@ export default function PortalPage() {
           footer={catalogueFooter(admin)}
           isAdmin={admin}
           myCodes={myCodes}
-          onImport={() =>
-            setBell((n) => [
-              {
-                text: "Course import queued — validation report lands in notifications when it finishes",
-                when: "Just now",
-              },
-              ...n,
-            ])
-          }
-          actionsFor={() => [
+          open={openCourse}
+          onOpen={setOpenCourse}
+          detail={courseDetail}
+          // No onImport. "Import courses (CSV)" uploaded nothing and pushed a
+          // notification promising a validation report that was never coming;
+          // the only course import in the estate is the console's
+          // POST /platform/tenants/{tenant}/courses/import, which an
+          // institution's own admin cannot reach. Withheld rather than
+          // disabled, as the media upload is — pass onImport again when a
+          // tenant-side endpoint exists.
+          actionsFor={(c) => [
             {
               label: "Create lesson",
+              // Every one of these carries the course whose row it was pressed
+              // in (IP:3034-3038). They ignored it until now, so a lecturer
+              // who opened CSC 305 and pressed "Create lesson" was asked which
+              // course they meant.
               run: () => {
+                setComposerCourse(c.code)
                 setView("lessons")
                 setCreating(true)
               },
@@ -1811,6 +2294,7 @@ export default function PortalPage() {
             {
               label: "Schedule live class",
               run: () => {
+                setComposerCourse(c.code)
                 setView("live")
                 setScheduling(true)
               },
@@ -1818,6 +2302,7 @@ export default function PortalPage() {
             {
               label: "New quiz or exam",
               run: () => {
+                setComposerCourse(c.code)
                 setView("assess")
                 setFromOcr([])
                 setBuilding(true)
@@ -1826,11 +2311,18 @@ export default function PortalPage() {
             {
               label: "Start discussion",
               run: () => {
+                setComposerCourse(c.code)
                 setView("disc")
                 setStarting(true)
               },
             },
-            { label: "Open gradebook", run: () => setView("grades") },
+            {
+              label: "Open gradebook",
+              run: () => {
+                setGradeCourse(c.code)
+                setView("grades")
+              },
+            },
           ]}
         />
       )}

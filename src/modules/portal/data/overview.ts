@@ -81,18 +81,36 @@ export function activeThisWeekFigure(
   }
 }
 
-/** Bytes used against the platform-set quota. */
+/**
+ * Bytes used against the platform-set FILE-storage quota.
+ *
+ * The delta names which quota it is a share of. Two ceilings exist —
+ * file storage and the database — and a bare "of 15 GB · 62%" beside a
+ * dashboard that also reports a database limit lets one be read as the
+ * other: comfortable against a ceiling that does not govern you, or warned
+ * by one you are nowhere near.
+ */
 export function storageFigure(o: WireInstitutionOverview): OverviewFigure {
   if (o.mediaStorage === null) {
     return { value: EMPTY, delta: "no quota set" }
   }
 
   const { usedBytes, quotaBytes } = o.mediaStorage
+
+  // A quota with no reading behind it. The file tree is only walked by the
+  // platform's own sweep, so an institution can hold a quota and files for
+  // months with nothing measured — and "0 GB · 0%" is a stronger claim than
+  // a blank: it says the school is storing nothing. No share, so no warn
+  // tint either; there is nothing to be 85% of.
+  if (usedBytes === null) {
+    return { value: EMPTY, delta: "not measured yet" }
+  }
+
   const share = Math.round((usedBytes / quotaBytes) * 100)
 
   return {
     value: formatGb(usedBytes),
-    delta: `of ${formatGb(quotaBytes)} · ${share}%`,
+    delta: `of the ${formatGb(quotaBytes)} file-storage quota · ${share}% — database quota is separate`,
     // The canvas draws this tile in warn tone; bundle 34 says at 85%, so
     // below that it reads like any other figure.
     ...(usedBytes / quotaBytes >= STORAGE_WARN_AT

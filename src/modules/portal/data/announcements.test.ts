@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { describe, expect, it } from "vitest"
 
 import {
   announcementWhen,
+  bannerNotice,
+  noticeLine,
   ourMeta,
   PLATFORM_META,
+  portalBell,
   toAnnouncementFeed,
   toNotice,
   toOurAnnouncement,
@@ -14,6 +20,7 @@ import {
   type WireAnnouncement,
   type WirePlatformNotice,
 } from "@/services/announcementsApi"
+import type { WireNotification } from "@/services/notificationsApi"
 
 /**
  * Timestamps are written without an offset throughout, so they parse as local
@@ -292,5 +299,253 @@ describe("ANNOUNCEMENT_PRIORITIES", () => {
     // a 422 with no clue in it.
     expect(ANNOUNCEMENT_PRIORITIES).toEqual(["low", "normal", "high", "urgent"])
     ANNOUNCEMENT_PRIORITIES.forEach((p) => expect(p).toBe(p.toLowerCase()))
+  })
+})
+
+const notification = (
+  over: Partial<WireNotification> = {}
+): WireNotification => ({
+  id: 91,
+  subject: "Second-semester registration closes Friday",
+  body: "Students who have not completed course registration lose portal access until the add/drop window.",
+  topic: "ANNOUNCEMENT",
+  channel: "IN_APP",
+  status: "SENT",
+  sentAt: "2026-08-28T09:12:00.000000Z",
+  readAt: null,
+  createdAt: "2026-08-28T09:12:00.000000Z",
+  ...over,
+})
+
+describe("bannerNotice", () => {
+  it("is nothing at all when there are no notices", () => {
+    // The banner is hidden, not drawn around a sentence of its own. What
+    // stood in its place was a constant every institution saw permanently.
+    expect(bannerNotice([])).toBeNull()
+  })
+
+  it("is nothing at all when every notice has been dismissed", () => {
+    expect(
+      bannerNotice([
+        notice({ id: 1, dismissed: true }),
+        notice({ id: 2, dismissed: true }),
+      ])
+    ).toBeNull()
+  })
+
+  it("carries the newest live notice", () => {
+    const chosen = bannerNotice([
+      notice({ id: 1, publishedAt: "2026-08-20T09:00:00" }),
+      notice({ id: 2, publishedAt: "2026-08-28T09:00:00" }),
+      notice({ id: 3, publishedAt: "2026-08-25T09:00:00" }),
+    ])
+
+    expect(chosen?.id).toBe(2)
+  })
+
+  it("pins a CRITICAL notice above a newer one", () => {
+    // README ruling E. The critical notice is four days older, and it is
+    // still the one the banner carries.
+    const chosen = bannerNotice([
+      notice({
+        id: 1,
+        severity: "WARNING",
+        publishedAt: "2026-08-28T09:00:00",
+      }),
+      notice({
+        id: 2,
+        severity: "CRITICAL",
+        publishedAt: "2026-08-24T09:00:00",
+      }),
+    ])
+
+    expect(chosen?.id).toBe(2)
+  })
+
+  it("skips a dismissed CRITICAL notice rather than pinning it", () => {
+    const chosen = bannerNotice([
+      notice({ id: 1, severity: "CRITICAL", dismissed: true }),
+      notice({ id: 2, severity: "INFO", dismissed: false }),
+    ])
+
+    expect(chosen?.id).toBe(2)
+  })
+
+  it("leaves the caller's list in the order it arrived", () => {
+    // The Announcements feed is drawn from the same array, in the server's
+    // order. Sorting it in place to find one notice would reorder that list.
+    const notices = [
+      notice({ id: 1, severity: "INFO" }),
+      notice({ id: 2, severity: "CRITICAL" }),
+    ]
+
+    bannerNotice(notices)
+
+    expect(notices.map((n) => n.id)).toEqual([1, 2])
+  })
+
+  it("does not fall over on notices with no publication time", () => {
+    const chosen = bannerNotice([
+      notice({ id: 1, publishedAt: null }),
+      notice({ id: 2, publishedAt: null }),
+    ])
+
+    // Undated sorts below dated, and two undated rows compare equal rather
+    // than through a NaN.
+    expect(chosen).not.toBeNull()
+    expect(
+      bannerNotice([
+        notice({ id: 1, publishedAt: null }),
+        notice({ id: 2, publishedAt: "2026-08-20T09:00:00" }),
+      ])?.id
+    ).toBe(2)
+  })
+})
+
+describe("noticeLine", () => {
+  it("joins the headline to what it means, the way the canvas draws it", () => {
+    expect(
+      noticeLine(
+        notice({
+          title: "Scheduled maintenance Sunday 02:00–04:00 WAT",
+          body: "the portal pauses for up to two hours; nothing is lost.",
+        })
+      )
+    ).toBe(
+      "Scheduled maintenance Sunday 02:00–04:00 WAT — the portal pauses for up to two hours; nothing is lost."
+    )
+  })
+
+  it("is the title alone when there is no body", () => {
+    // Never a title with a dash hanging off it.
+    expect(
+      noticeLine(notice({ title: "Registry is closed today", body: "" }))
+    ).toBe("Registry is closed today")
+    expect(
+      noticeLine(notice({ title: "Registry is closed today", body: "   " }))
+    ).toBe("Registry is closed today")
+  })
+})
+
+describe("portalBell", () => {
+  it("lists the notifications the server holds", () => {
+    const rows = portalBell(
+      [],
+      [
+        notification({ id: 91, subject: "Your mark for CSC201 was released" }),
+        notification({ id: 92, subject: "Qverse support replied to TKT-5102" }),
+      ]
+    )
+
+    expect(rows.map((r) => r.text)).toEqual([
+      "Your mark for CSC201 was released",
+      "Qverse support replied to TKT-5102",
+    ])
+  })
+
+  it("dates each one the way the bell writes a date", () => {
+    // Through the student app's own bell, so the two read alike and the
+    // three drawn time forms have one implementation.
+    expect(
+      portalBell(
+        [],
+        [notification({ createdAt: "2026-08-28T09:12:00.000000Z" })]
+      )[0]?.when
+    ).toBe("28 Aug")
+  })
+
+  it("puts this session's receipts above them", () => {
+    const rows = portalBell(
+      [{ text: "Scores released to the gradebook", when: "Just now" }],
+      [notification({ subject: "Qverse support replied to TKT-5102" })]
+    )
+
+    expect(rows.map((r) => r.text)).toEqual([
+      "Scores released to the gradebook",
+      "Qverse support replied to TKT-5102",
+    ])
+  })
+
+  it("is empty when the session wrote nothing and the server holds nothing", () => {
+    // An empty bell is the ordinary state; the shell draws "You're all caught
+    // up." for it. It used to be three invented lines nobody had received.
+    expect(portalBell([], [])).toEqual([])
+  })
+})
+
+/**
+ * The other half of the same rule.
+ *
+ * This suite has no JSX runner (vitest.config.ts), so nothing renders the
+ * page that calls the functions above; these guard that it still calls them,
+ * and that the two fixtures they replaced have not come back.
+ */
+const SRC = path.resolve(process.cwd(), "src")
+
+/** The source with its comments removed, so only code is scanned. */
+function code(rel: string): string {
+  return readFileSync(path.join(SRC, rel), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+}
+
+describe("the portal page's notices and bell", () => {
+  const page = code("app/(portal)/portal/page.tsx")
+
+  it("keeps no fixed notice and no seeded bell in the code", () => {
+    // G16: one maintenance window shown to every institution permanently,
+    // and three notifications nobody had received.
+    expect(page).not.toMatch(/Scheduled maintenance Sunday/)
+    expect(page).not.toMatch(/TKT-5102/)
+    expect(page).not.toMatch(/Qverse delivered new media/)
+    expect(page).not.toMatch(/Platform maintenance window announced/)
+  })
+
+  it("draws the banner from the notices the server sent", () => {
+    expect(page).toContain("const banner = bannerNotice(")
+    expect(page).toContain("noticesQuery.data ?? []")
+    expect(page).toContain(
+      "notice={banner === null ? null : noticeLine(banner)}"
+    )
+  })
+
+  it("records the dismissal rather than only hiding it", () => {
+    expect(page).toContain("announcementsApi.dismissNotice(id)")
+    expect(page).toContain("dismissNotice.mutate(banner.id)")
+  })
+
+  it("puts the notice back when the dismissal fails", () => {
+    // The ✕ hides the banner before the server has answered. When the POST
+    // fails the server holds no dismissal, so the refetch returns the row
+    // with `dismissed: false` — but the optimistic id sits in
+    // `dismissedNotices`, which is cleared only on sign-out, and the banner
+    // filters on it. Without this rollback the bell would say the dismissal
+    // failed while the notice stayed gone for the rest of the session, and a
+    // CRITICAL notice — the one ruling E pins so it cannot be missed — would
+    // be suppressed by a dropped request.
+    const onError = page.slice(
+      page.indexOf("const dismissNotice = useMutation("),
+      page.indexOf("onSettled: () => void noticesQuery.refetch()")
+    )
+    expect(onError).toContain("onError: (e, id) => {")
+    expect(onError).toContain(
+      "setDismissedNotices((ids) => ids.filter((x) => x !== id))"
+    )
+    // The rollback comes with the telling, not instead of it.
+    expect(onError).toContain('"That notice could not be dismissed."')
+  })
+
+  it("empties this session's receipts when the session ends", () => {
+    // A receipt names what this person did. The next person to sign in on
+    // this tab reads their own notifications and nobody else's receipts.
+    expect(page).toContain("setBell([])")
+    expect(page).toContain("setDismissedNotices([])")
+  })
+
+  it("fills the bell from the notifications endpoint", () => {
+    expect(page).toContain("notificationsQueryOptions.mine(20)")
+    expect(page).toContain(
+      "notices={portalBell(bell, notificationsQuery.data?.data ?? [])}"
+    )
   })
 })

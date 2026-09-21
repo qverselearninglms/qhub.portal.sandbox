@@ -47,12 +47,13 @@ export type NoticeType = "GENERAL" | "MAINTENANCE" | "INCIDENT" | "FEATURE"
 /**
  * A notice from Qverse, as an institution sees it.
  *
- * `type` is optional because the tenant-facing presenter does not send it
- * today: `platform_announcements.type` exists and is populated, but
- * AnnouncementService::presentForInstitution() serialises severity and not
- * type, so the field the pill is named after never reaches this host. The
- * shape is typed for the value arriving because the mapper's fallback is the
- * column's own default rather than a guess.
+ * `type` is optional because a reader cannot rely on it: the column is
+ * `NOT NULL DEFAULT 'GENERAL'` and AnnouncementService::presentForInstitution()
+ * does serialise it alongside severity, so it arrives on every row a current
+ * host sends — but the two say different things (what kind of notice it is,
+ * and how loudly), and a mapper that assumed the field would be there has
+ * nothing to fall back on against an older host. Every mapper here falls back
+ * to the column's own default rather than guessing.
  */
 export type WirePlatformNotice = {
   id: number
@@ -166,6 +167,25 @@ export const announcementsApi = {
   /** 204, no body. */
   dismissNotice: (id: number) =>
     apiClient.post<void>(`/platform-notices/${id}/read`, undefined, AUTH),
+
+  /**
+   * Opening an announcement IS reading it (README ruling E).
+   *
+   * There is no "mark read" control anywhere and nothing for the reader to
+   * press: the screen that drew the announcement posts the receipt. It marks
+   * every unread notification this reader holds for that announcement, and
+   * answers with how many it moved — so a client can tell a receipt that
+   * changed something from one that did not without a second request.
+   *
+   * 404 for an announcement this reader cannot see, which is the same answer
+   * as one that does not exist; the two are not distinguished on purpose.
+   */
+  read: (id: number) =>
+    apiClient
+      .post<{
+        data: { id: number; notificationsRead: number }
+      }>(`/content/announcements/${id}/read`, undefined, AUTH)
+      .then((r) => r.data),
 
   /** Published and unexpired only, priority-ordered then newest first. */
   list: (params: AnnouncementListParams = {}) =>

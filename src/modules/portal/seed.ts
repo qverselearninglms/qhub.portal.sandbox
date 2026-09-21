@@ -662,44 +662,17 @@ export type BuilderQuestion = {
   pts: number
   opts: string[]
   correct: Record<number, boolean>
+  /**
+   * 0-100 where a document import read this question, absent where a person
+   * typed it — the scale `ocr_confidence` is stored on.
+   *
+   * It travels with the question rather than beside it because `addQuestion`
+   * reads it as the mark of an import: an unkeyed choice question is refused
+   * unless it carries one (AssessmentAuthoringService::addQuestion), which is
+   * exactly the row an import brings in for a lecturer to key.
+   */
+  ocrConfidence?: number
 }
-
-/** What the OCR pass claims to have found, with its confidence. */
-export const OCR_FOUND: {
-  prompt: string
-  type: string
-  pts: number
-  conf: number
-  opts?: string[]
-}[] = [
-  {
-    prompt: "Define a binary search tree and state its ordering invariant.",
-    type: "Short answer",
-    pts: 5,
-    conf: 96,
-  },
-  {
-    prompt: "Which traversal of a BST yields keys in sorted order?",
-    type: "Multiple choice",
-    pts: 2,
-    conf: 94,
-    opts: ["Pre-order", "In-order", "Post-order", "Level-order"],
-  },
-  {
-    prompt:
-      "A heap is a complete binary tree. True or false — justify in one line.",
-    type: "Short answer",
-    pts: 3,
-    conf: 88,
-  },
-  {
-    prompt:
-      "Insert 42 into the AVL tree shown in figure 3 and give the rotations performed.",
-    type: "Essay",
-    pts: 10,
-    conf: 61,
-  },
-]
 
 /** A choice question with nothing marked correct cannot auto-mark. */
 export function missingKey(q: BuilderQuestion): boolean {
@@ -757,7 +730,7 @@ export type GradebookRow = {
 }
 
 export const GRADE_SCALE =
-  "Bands and letters follow each programme's grading scheme"
+  "Letters derive from each programme's own scheme · pass mark per scheme"
 
 export type StudentMessage = { who: "them" | "me"; when: string; text: string }
 

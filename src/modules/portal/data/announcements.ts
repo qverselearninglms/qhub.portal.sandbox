@@ -1,9 +1,13 @@
+import { toNotice as toBellNotice } from "@/modules/learn/data/bell"
 import { dayWat } from "@/modules/portal/data/calendar"
 import type { Announcement } from "@/modules/portal/seed"
+import type { PortalNotice } from "@/modules/portal/types"
 import type {
+  NoticeSeverity,
   WireAnnouncement,
   WirePlatformNotice,
 } from "@/services/announcementsApi"
+import type { WireNotification } from "@/services/notificationsApi"
 
 /**
  * Announcements, two wire shapes to the one shape the canvas draws.
@@ -195,4 +199,108 @@ export function toAnnouncementFeed(
     ...notices.map(toNotice),
     ...ours.map((a) => toOurAnnouncement(a, provenance)),
   ]
+}
+
+/**
+ * How loudly, in the order the server already lists them.
+ *
+ * `AnnouncementService::liveFor()` orders `FIELD(severity, 'CRITICAL',
+ * 'WARNING', 'INFO')` then newest first, and the rule the banner needs —
+ * "CRITICAL notices pin above the feed" (README ruling E) — is the first step
+ * of that same order. The list is repeated here rather than trusted from the
+ * wire so the one notice the banner lifts out is chosen by a rule this side
+ * can state and test, and it agrees with the server's by construction.
+ */
+const SEVERITY_ORDER: readonly NoticeSeverity[] = [
+  "CRITICAL",
+  "WARNING",
+  "INFO",
+]
+
+function severityRank(n: WirePlatformNotice): number {
+  const at = SEVERITY_ORDER.indexOf(n.severity)
+
+  // A severity this client does not know sorts below the three it does,
+  // rather than above them by accident of indexOf's -1.
+  return at === -1 ? SEVERITY_ORDER.length : at
+}
+
+/**
+ * When it went out, as a number to sort on. 0 — the epoch — for a notice with
+ * no publication time, which sorts it below every dated one and leaves two
+ * undated notices equal rather than producing a NaN comparison.
+ */
+function publishedOrder(n: WirePlatformNotice): number {
+  if (n.publishedAt === null) return 0
+
+  const at = Date.parse(n.publishedAt)
+
+  return Number.isNaN(at) ? 0 : at
+}
+
+/**
+ * The one notice the Overview banner carries, or null.
+ *
+ * The newest live notice from Qverse, with a CRITICAL one pinned above the
+ * rest (README ruling E). Null when there is none — the banner is hidden
+ * rather than drawn around a fixed sentence, which is what it used to hold:
+ * one maintenance window, shown to every institution permanently.
+ *
+ * Dismissed notices are dropped here and nowhere else. The server marks them
+ * rather than withholding them precisely so the Announcements list can still
+ * show what this reader has waved away while the banner filters on the flag.
+ */
+export function bannerNotice(
+  notices: WirePlatformNotice[]
+): WirePlatformNotice | null {
+  return (
+    notices
+      .filter((n) => !n.dismissed)
+      // A copy from filter(), so the caller's list is not reordered.
+      .sort(
+        (a, b) =>
+          severityRank(a) - severityRank(b) ||
+          publishedOrder(b) - publishedOrder(a)
+      )
+      .at(0) ?? null
+  )
+}
+
+/**
+ * The banner's single line: the notice's headline, then what it means.
+ *
+ * The canvas draws one text slot (IP:293) and the string it draws — a
+ * maintenance window followed by " — the portal pauses for up to two hours;
+ * nothing is lost" — is a headline and its consequence in that slot. A
+ * notice carries the two as `title` and `body`, so they are joined the way
+ * the drawn line joins them. A notice with an empty body is its title alone,
+ * never a title with a dangling dash.
+ */
+export function noticeLine(n: WirePlatformNotice): string {
+  const body = n.body.trim()
+
+  return body === "" ? n.title : `${n.title} — ${body}`
+}
+
+/**
+ * What the bell holds: this session's receipts, then the server's own list.
+ *
+ * Two sources, and they are not the same kind of thing. A receipt is what
+ * just happened in this tab — a mark released, a payment accepted, a refusal
+ * the server explained — and it exists only until the page is reloaded; a
+ * notification is a row somebody wrote to this user, which outlives the tab.
+ * The receipts sit on top because they are the newer of the two by
+ * definition.
+ *
+ * The notification side is mapped by the student app's own bell (bell.ts):
+ * one wire shape, one set of drawn time forms, and no second copy of either.
+ * The list arrives IN_APP-only — `NotificationController::index()` serves
+ * that channel and no other — which is the bell's rule (README ruling E)
+ * held server-side rather than filtered again here.
+ */
+export function portalBell(
+  receipts: PortalNotice[],
+  notifications: WireNotification[]
+): PortalNotice[] {
+  return [...receipts, ...notifications.map(toBellNotice)]
 }

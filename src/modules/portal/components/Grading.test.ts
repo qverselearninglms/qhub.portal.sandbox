@@ -10,6 +10,7 @@ import {
   type SentMarks,
 } from "@/modules/portal/components/Grading"
 import type { GradebookRow } from "@/modules/portal/seed"
+import type { WireCourseAggregate } from "@/services/gradebookApi"
 
 /**
  * A mark cell writes only when its value changed (Q47).
@@ -91,6 +92,11 @@ function mount(
   function Probe() {
     tree = Grading({
       rows: [r],
+      // One page that holds the whole filtered roster — the pager's own
+      // behaviour is its sibling suite's (Grading.pager.test.ts).
+      total: 1,
+      page: 1,
+      onPage: () => {},
       courses: [],
       caps: [],
       terms: [],
@@ -434,5 +440,103 @@ describe("the status a row shows while a mark is being typed", () => {
     expect(shownStatus(row({ status: "SUBMITTED" }), undefined)).toBe(
       "SUBMITTED"
     )
+  })
+})
+
+/**
+ * The grouped roster (D19/Q52): the caps are stated once per course group and
+ * nowhere else.
+ *
+ * Rendered to markup rather than probed, because what is on trial is what the
+ * table prints: a column head that carries a cap while the rows under it come
+ * from several schemes is the fault this closes.
+ */
+function markup(props: {
+  rows: GradebookRow[]
+  courses?: WireCourseAggregate[]
+  caps?: { k: string; v: string }[]
+  course?: string
+}) {
+  return renderToStaticMarkup(
+    createElement(Grading, {
+      rows: props.rows,
+      total: props.rows.length,
+      page: 1,
+      onPage: () => {},
+      courses: props.courses ?? [],
+      caps: props.caps ?? [],
+      terms: [],
+      termLabel: "2025/2026 · First semester",
+      termReadOnly: false,
+      search: "",
+      onSearch: () => {},
+      course: props.course ?? "All",
+      onCourse: () => {},
+      onTerm: () => {},
+      onMark: () => {},
+      onSubmitCourse: () => {},
+    })
+  )
+}
+
+const course = (
+  over: Partial<WireCourseAggregate> = {}
+): WireCourseAggregate => ({
+  courseId: 21,
+  courseCode: "CSC 201",
+  rowCount: 2,
+  enrolledCount: 2,
+  draftCount: 0,
+  departedDraftCount: 0,
+  schemeId: 2,
+  mixedSchemes: false,
+  ...over,
+})
+
+describe("the roster grouped by course", () => {
+  it("opens each group with its code and the caps it resolves to", () => {
+    const html = markup({
+      rows: [row(), row({ enrollmentId: 2, course: "GST 101" })],
+      courses: [course(), course({ courseId: 22, courseCode: "GST 101" })],
+    })
+
+    expect(html).toContain("CSC 201")
+    expect(html).toContain("GST 101")
+    expect(
+      html.match(
+        /CA entered out of 30 · exam out of 70 — this course resolves to one scheme/g
+      )
+    ).toHaveLength(2)
+  })
+
+  it("leaves the column heads bare while the separators carry the caps", () => {
+    const html = markup({
+      rows: [row(), row({ enrollmentId: 2, caCap: 50, examCap: 50 })],
+      courses: [course({ schemeId: null, mixedSchemes: true })],
+      caps: [{ k: "CA entered out of", v: "30" }],
+    })
+
+    // The head took row 0's cap, so a table of two schemes printed "CA / 30"
+    // over rows a 50/50 scheme governs. The strip goes the same way: the
+    // separator is the only place caps are stated.
+    expect(html).not.toContain("CA / 30")
+    expect(html).not.toContain("EXAM / 70")
+    expect(html).toContain(">CA<")
+    expect(html).toContain(">EXAM<")
+    expect(html).toContain("— mixed grading schemes · caps shown per row")
+  })
+
+  it("keeps the heads and the strip under a single course chip", () => {
+    const html = markup({
+      rows: [row()],
+      courses: [course()],
+      caps: [{ k: "CA entered out of", v: "30" }],
+      course: "CSC 201",
+    })
+
+    expect(html).toContain("CA / 30")
+    expect(html).toContain("EXAM / 70")
+    expect(html).toContain("CA entered out of")
+    expect(html).not.toContain("this course resolves to one scheme")
   })
 })

@@ -71,8 +71,18 @@ describe("storageFigure", () => {
   it("reads as the canvas draws it", () => {
     expect(storageFigure(wire())).toMatchObject({
       value: "9.3 GB",
-      delta: "of 15 GB · 62%",
+      delta:
+        "of the 15 GB file-storage quota · 62% — database quota is separate",
     })
+  })
+
+  it("names which of the two quotas the share is of", () => {
+    // Bundle 61 t3: the dashboard reports a database limit too, so a bare
+    // "of 15 GB · 62%" lets one ceiling be read as the other.
+    const delta = storageFigure(wire()).delta
+
+    expect(delta).toContain("file-storage quota")
+    expect(delta).toContain("database quota is separate")
   })
 
   it("says there is no quota rather than dividing by one", () => {
@@ -80,6 +90,27 @@ describe("storageFigure", () => {
       value: "—",
       delta: "no quota set",
     })
+  })
+
+  it("says it is unmeasured rather than showing nought against the quota", () => {
+    // A quota with no sweep behind it. "0 GB · 0%" would assert the school
+    // is storing nothing, which is a different claim from not having looked.
+    const f = storageFigure(
+      wire({ mediaStorage: { usedBytes: null, quotaBytes: 15_000_000_000 } })
+    )
+
+    expect(f).toEqual({ value: "—", delta: "not measured yet" })
+    expect(f.delta).not.toContain("0%")
+    expect(f.value).not.toBe("0 GB")
+  })
+
+  it("does not warn on a quota it has taken no reading of", () => {
+    // The 85% tint is a share, and there is no share to be 85% of.
+    expect(
+      storageFigure(
+        wire({ mediaStorage: { usedBytes: null, quotaBytes: 10_000 } })
+      ).tone
+    ).toBeUndefined()
   })
 
   it("warns only from 85% of the quota", () => {

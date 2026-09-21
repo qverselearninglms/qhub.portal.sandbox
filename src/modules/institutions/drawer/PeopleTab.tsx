@@ -113,16 +113,17 @@ export function loadBar(load: number): { pct: number; heavy: boolean } {
  * The programmes offered in the dropdown, drawn as "All programmes" over the
  * roll (MI:6834).
  *
- * KNOWN LIMITATION, and the reason the list can look short: the directory
- * endpoint narrows by `search` and by nothing else — it pages, but it does
- * not filter — and no endpoint lists an institution's programmes.
- * The options are therefore the programmes on the page in front of you, and
- * the filter runs over that page — a student on page 3 reading Law does not
- * appear under Law from page 1. Before this tab paged, that sweep covered the
- * 200 rows it fetched in one go; the filter site in PeopleTab states what
- * paging cost and what closes it. The fix is a `programme` (and `status`)
- * parameter beside `search` on GET /platform/tenants/{tenant}/directory; it
- * is not reachable from this file.
+ * The FILTER reaches the whole roll: `programme` travels as a parameter
+ * beside `search` and `status`, and the server applies it before its limit,
+ * so picking Law lists every Law student the institution holds and the count
+ * beside it is theirs.
+ *
+ * KNOWN LIMITATION, and the reason the list can look short: no endpoint
+ * lists an institution's programmes, so the OPTIONS are still the programmes
+ * on the page in front of you. A programme nobody on this page reads is not
+ * offered until a page that holds one is on screen, and while a programme is
+ * picked the list narrows to it — "All programmes" is the way back. What
+ * closes that is a programmes endpoint, not another predicate.
  */
 export function programmeOptions(
   rows: DirectoryPerson[]
@@ -141,21 +142,6 @@ export function programmeOptions(
   ]
 }
 
-/** Whether a row survives the segment and the programme dropdown. */
-export function matchesFilters(
-  person: DirectoryPerson,
-  filters: { status: string; programme: string }
-): boolean {
-  if (
-    filters.status !== "" &&
-    (person.status ?? "").toUpperCase() !== filters.status
-  ) {
-    return false
-  }
-
-  return filters.programme === "" || person.affiliation === filters.programme
-}
-
 /**
  * The footer under the table: what is on screen, and where in the directory
  * this page sits.
@@ -163,13 +149,14 @@ export function matchesFilters(
  * The position comes from the API's answer rather than the page asked for, so
  * a page past the end reads as the page actually served.
  *
- * The roll's line is the draft's (stFooter, MI:6849) without its closing
- * clause, "· search and filters run against the full roll server-side": the
- * search does run against the full roll, but the segment and the programme
- * dropdown run over this page (see programmeOptions), and a footer that
- * claimed otherwise would be the one line on the tab that is untrue. The
- * faculty line is the draft's in full (lcCount, MI:7423) — that one is now a
- * fact.
+ * The roll's line is the draft's in full now (stFooter, MI:6849), closing
+ * clause and all: search, the status segment and the programme dropdown are
+ * all parameters of the request, applied by the server before its limit, and
+ * the count beside them is `meta.total` — the whole roll under those
+ * filters. The clause was held back while the segment and the dropdown swept
+ * the page in the browser, because it would have been the one line on the tab
+ * that was untrue. The faculty line is the draft's in full too (lcCount,
+ * MI:7423).
  */
 export function peopleFooter(
   kind: "students" | "lecturers",
@@ -182,7 +169,7 @@ export function peopleFooter(
   return {
     summary:
       kind === "students"
-        ? `Showing ${shown} of ${figure(meta?.total)} students`
+        ? `Showing ${shown} of ${figure(meta?.total)} students · search and filters run against the full roll server-side`
         : `Showing ${shown} · the full faculty directory is paginated server-side`,
     label: `Page ${current} of ${figure(meta?.lastPage)}`,
     canPrev: current > 1,
@@ -220,42 +207,63 @@ export function PeopleTab({
   const [perPage, setPerPage] = useState(PAGE_SIZES[0]!)
 
   const { data, isPending } = useQuery({
-    queryKey: ["platform", "directory", tenantId, kind, search, page, perPage],
+    queryKey: [
+      "platform",
+      "directory",
+      tenantId,
+      kind,
+      search,
+      // The segment and the dropdown are part of the question now, so they
+      // are part of the entry the answer is filed under.
+      status,
+      programme,
+      page,
+      perPage,
+    ],
     queryFn: () =>
       operationsService.directory(tenantId, {
         kind,
         ...(search.trim() ? { search: search.trim() } : {}),
+        ...(status ? { status } : {}),
+        ...(programme ? { programme } : {}),
         limit: perPage,
         page,
       }),
-    placeholderData: (previous) => previous,
+    // Turning a page keeps the one being left on screen until the next
+    // lands, rather than blanking the rows and the pager between. ONLY a page
+    // turn: the segment and the dropdown are part of the key now, and holding
+    // the old answer under them would leave the roll showing ACTIVE students
+    // beneath the "Suspended" segment just pressed — the same reading the
+    // browser-side sweep used to give, arrived at a different way.
+    placeholderData: (previous, previousQuery) => {
+      const k = previousQuery?.queryKey
+
+      return k &&
+        k[2] === tenantId &&
+        k[3] === kind &&
+        k[4] === search &&
+        k[5] === status &&
+        k[6] === programme &&
+        k[8] === perPage
+        ? previous
+        : undefined
+    },
   })
 
   const pageRows = data?.data ?? []
 
   /*
-   * The segment and the dropdown are applied to the page the API sent: the
-   * endpoint takes no filter but `search` (see programmeOptions).
+   * The rows are the page the API answered with, already narrowed. The
+   * segment and the dropdown travel as parameters beside `search`
+   * (PlatformTenantDataController::directory, PlatformTenantActionService
+   * ::directory), so a click reaches the whole roll and `meta.total` beside
+   * it is the size of the answer.
    *
-   * Said plainly, because paging made this worse rather than merely
-   * inheriting it: before this slice the tab fetched 200 rows and swept
-   * those, so the same click reached up to 200 people; it now reaches one
-   * page — eight by default. On a page of eight ACTIVE students, "Suspended"
-   * renders the empty line even when the institution holds hundreds of
-   * suspended ones. That loss of reach is the price of paging a list that
-   * previously had no page 2 at all, and it closes only in the backend:
-   * `status` and `programme` beside `search` on
-   * GET /platform/tenants/{tenant}/directory — PlatformTenantDataController
-   * ::directory and PlatformTenantActionService::directory, neither of them
-   * reachable from this slice. It wants scheduling WITH the tickets /
-   * invoice / audit date-filter backend work that the same missing-predicate
-   * defect blocks, not after it. Nothing here needs undoing when it lands:
-   * the two params join the query key and this filter goes.
+   * There is deliberately no sweep here. One applied to the page would reach
+   * eight people: on a page of eight ACTIVE students, "Suspended" would draw
+   * the empty line for an institution holding hundreds of suspended ones.
    */
-  const rows =
-    kind === "students"
-      ? pageRows.filter((p) => matchesFilters(p, { status, programme }))
-      : pageRows
+  const rows = pageRows
 
   const footer = peopleFooter(kind, rows.length, page, data?.meta)
 

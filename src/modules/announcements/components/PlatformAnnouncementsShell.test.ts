@@ -14,20 +14,26 @@ import { describe, expect, it, vi } from "vitest"
  *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
-const { rows, meta } = vi.hoisted(() => ({
+const { rows, meta, asked } = vi.hoisted(() => ({
   rows: { current: [] as unknown[] },
   meta: {
-    current: { liveCount: 0, draftCount: 0, reachableInstitutions: 118 },
+    current:
+      {} as import("@/modules/announcements/types").AnnouncementList["meta"],
   },
+  asked: { current: [] as unknown[] },
 }))
 
 vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
 
 vi.mock("@/modules/announcements/hooks/use-announcements", () => ({
-  useAnnouncements: () => ({
-    data: { data: rows.current, meta: meta.current },
-    isPending: false,
-  }),
+  useAnnouncements: (params: unknown) => {
+    asked.current.push(params)
+
+    return {
+      data: { data: rows.current, meta: meta.current },
+      isPending: false,
+    }
+  },
   useDeleteAnnouncement: () => ({ isPending: false, mutate: vi.fn() }),
   useSendAnnouncementNow: () => ({ isPending: false, mutate: vi.fn() }),
   useCancelAnnouncementSchedule: () => ({ isPending: false, mutate: vi.fn() }),
@@ -46,25 +52,28 @@ vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
 }))
 
 import {
+  PER_PAGE,
   PlatformAnnouncementsShell,
   TYPE_FILTERS,
   audienceDetail,
   audienceText,
-  avgReadRate,
+  avgReadRateText,
   cancelConfirm,
   deleteConfirm,
   deliveryText,
   footerText,
+  listParams,
   nextScheduledText,
   readText,
   sendNowConfirm,
-  sentInLast30Days,
   statusOf,
   subtitle,
   typeLabel,
-  visibleRows,
 } from "@/modules/announcements/components/PlatformAnnouncementsShell"
-import type { PlatformAnnouncementRow } from "@/modules/announcements/types"
+import type {
+  AnnouncementList,
+  PlatformAnnouncementRow,
+} from "@/modules/announcements/types"
 
 function row(
   over: Partial<PlatformAnnouncementRow> = {}
@@ -105,8 +114,42 @@ const sentRow = (over: Partial<PlatformAnnouncementRow> = {}) =>
     ...over,
   })
 
-function render(list: PlatformAnnouncementRow[]) {
+type Meta = AnnouncementList["meta"]
+
+/**
+ * What the API says about the whole console, as against the rows in hand.
+ *
+ * The defaults agree with the list handed to render(), so the assertions that
+ * were written when the page counted its own rows still mean what they meant.
+ * The tests that matter here override them: the page is one page, and every
+ * number drawn around it is about the console.
+ */
+function metaFor(
+  list: PlatformAnnouncementRow[],
+  over: Partial<Meta> = {}
+): Meta {
+  return {
+    liveCount: 0,
+    draftCount: 0,
+    reachableInstitutions: 118,
+    total: list.length,
+    page: 1,
+    perPage: PER_PAGE,
+    lastPage: 1,
+    allCount: list.length,
+    scheduledCount: list.filter((a) => statusOf(a) === "SCHEDULED").length,
+    sentCount: list.filter((a) => statusOf(a) === "SENT").length,
+    nextScheduledFor: null,
+    sentLast30Days: 0,
+    avgReadRatePct: null,
+    ...over,
+  }
+}
+
+function render(list: PlatformAnnouncementRow[], over: Partial<Meta> = {}) {
   rows.current = list
+  meta.current = metaFor(list, over)
+  asked.current = []
 
   return renderToStaticMarkup(createElement(PlatformAnnouncementsShell))
 }
@@ -134,28 +177,41 @@ describe("the type chips", () => {
     }
   })
 
-  it("filters on the announcement's type, not on how loud it is", () => {
-    const incident = sentRow({ id: 2, type: "INCIDENT", severity: "INFO" })
-    const maintenance = scheduledRow({ id: 3, type: "MAINTENANCE" })
+  it("asks for the announcement's type, not for how loud it is", () => {
+    // The chip is sent as the stored TYPE enum. Sending a severity under the
+    // name of a type is the bug the chips were fixed for, and it would be the
+    // same bug on the other side of the wire.
+    expect(listParams("all", "Incident", 1).type).toBe("INCIDENT")
+    expect(listParams("all", "All", 1).type).toBeUndefined()
 
-    expect(
-      visibleRows([incident, maintenance], "all", "Incident").map((a) => a.id)
-    ).toEqual([2])
-    expect(visibleRows([incident, maintenance], "all", "All")).toHaveLength(2)
+    for (const severity of ["INFO", "WARNING", "CRITICAL"]) {
+      expect(listParams("all", "Incident", 1).type).not.toBe(severity)
+    }
   })
 
   it("keeps the tab and the chip independent of each other", () => {
-    const list = [
-      sentRow({ id: 1, type: "FEATURE" }),
-      scheduledRow({ id: 2, type: "FEATURE" }),
-      row({ id: 3, type: "FEATURE" }),
-    ]
+    expect(listParams("scheduled", "Feature", 1)).toEqual({
+      status: "scheduled",
+      type: "FEATURE",
+      page: 1,
+      limit: PER_PAGE,
+    })
+    expect(listParams("sent", "All", 3)).toEqual({
+      status: "sent",
+      type: undefined,
+      page: 3,
+      limit: PER_PAGE,
+    })
+    // "All" is every status, which is no status filter at all.
+    expect(listParams("all", "General", 1).status).toBeUndefined()
+  })
 
-    expect(visibleRows(list, "scheduled", "Feature").map((a) => a.id)).toEqual([
-      2,
+  it("sends the tab, the chip and the page to the API rather than filtering here", () => {
+    render([sentRow({ id: 1, type: "FEATURE" })])
+
+    expect(asked.current).toEqual([
+      { status: undefined, type: undefined, page: 1, limit: PER_PAGE },
     ])
-    expect(visibleRows(list, "sent", "Feature").map((a) => a.id)).toEqual([1])
-    expect(visibleRows(list, "scheduled", "General")).toHaveLength(0)
   })
 
   it("draws each type in its canvas tone (the AN map, MI:5112-5117)", () => {
@@ -317,45 +373,42 @@ describe("the four stats", () => {
   })
 
   it("names the next send in the Scheduled delta", () => {
-    expect(
-      nextScheduledText([
-        scheduledRow({ id: 1, scheduledFor: "2026-09-04T08:00:00.000Z" }),
-        scheduledRow({ id: 2, scheduledFor: "2026-09-01T01:00:00.000Z" }),
-      ])
-    ).toBe("next 1 Sep · 02:00")
+    expect(nextScheduledText("2026-09-01T01:00:00.000Z")).toBe(
+      "next 1 Sep · 02:00"
+    )
   })
 
   it("leaves the Scheduled delta unmeasured when nothing is waiting", () => {
-    expect(nextScheduledText([sentRow()])).toBe("—")
-  })
-
-  it("counts Sent (30d) over thirty days, as the label says", () => {
-    const now = Date.parse("2026-09-19T12:00:00.000Z")
-
-    expect(
-      sentInLast30Days(
-        [
-          sentRow({ id: 1, publishedAt: "2026-09-10T08:00:00.000Z" }),
-          sentRow({ id: 2, publishedAt: "2026-06-01T08:00:00.000Z" }),
-          scheduledRow({ id: 3 }),
-        ],
-        now
-      )
-    ).toBe(1)
-  })
-
-  it("averages the read rate over the sent rows that can be measured", () => {
-    expect(
-      avgReadRate([
-        sentRow({ id: 1, recipientCount: 4, readCount: 3 }),
-        sentRow({ id: 2, recipientCount: 4, readCount: 1 }),
-        scheduledRow({ id: 3 }),
-      ])
-    ).toBe("50%")
+    expect(nextScheduledText(null)).toBe("—")
   })
 
   it("shows an unmeasured average as a dash, never as 0%", () => {
-    expect(avgReadRate([scheduledRow(), row()])).toBe("—")
+    expect(avgReadRateText(null)).toBe("—")
+    expect(avgReadRateText(50)).toBe("50%")
+  })
+
+  /**
+   * The regression these replace: every stat was computed from the rows the
+   * endpoint happened to have returned — its newest hundred — so an estate
+   * past a hundred announcements drew four numbers about a sample and labelled
+   * them as being about the estate. They are counted by the API now, over the
+   * whole console, and the page is eight rows.
+   */
+  it("draws the stats the API counted, not the ones the page could count", () => {
+    const html = render([sentRow({ id: 1, recipientCount: 4, readCount: 4 })], {
+      scheduledCount: 12,
+      sentCount: 140,
+      nextScheduledFor: "2026-09-04T08:00:00.000Z",
+      sentLast30Days: 37,
+      avgReadRatePct: 41,
+    })
+
+    expect(html).toContain(">12</div>")
+    expect(html).toContain("next 4 Sep · 09:00")
+    expect(html).toContain(">37</div>")
+    expect(html).toContain(">41%</div>")
+    // What one sent row, fully read, would have said for itself.
+    expect(html).not.toContain(">100%</div>")
   })
 })
 
@@ -408,6 +461,28 @@ describe("the audience column, the subtitle and the footer", () => {
   it("footers with what is shown out of what there is", () => {
     expect(footerText(5, 12)).toBe("Showing 5 of 12 announcements")
     expect(render([sentRow()])).toContain("Showing 1 of 1 announcements")
+  })
+
+  /**
+   * The footer and the tab counts used to be the length of the rows in hand,
+   * which was the endpoint's newest hundred: an estate with more than that
+   * drew a total it had never been told.
+   */
+  it("footers and counts tabs from the API's totals, not from the page", () => {
+    const html = render([sentRow({ id: 1 }), sentRow({ id: 2 })], {
+      total: 12,
+      allCount: 147,
+      scheduledCount: 9,
+      sentCount: 138,
+      lastPage: 2,
+    })
+
+    expect(html).toContain("Showing 12 of 147 announcements")
+    expect(html).not.toContain("Showing 2 of 2 announcements")
+    expect(html).toContain("Page 1 of 2")
+    expect(html).toContain(
+      "9 scheduled · 138 sent · announcements post to tenant consoles and email digests"
+    )
   })
 })
 

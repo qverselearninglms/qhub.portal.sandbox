@@ -12,6 +12,7 @@ import {
   useSendAnnouncementNow,
 } from "@/modules/announcements/hooks/use-announcements"
 import type {
+  AnnouncementListParams,
   AnnouncementType,
   PlatformAnnouncement,
   PlatformAnnouncementRow,
@@ -133,24 +134,36 @@ export function audienceDetail(
   return "—"
 }
 
+/** One page of rows at a time — the drawn pager's own page size. */
+export const PER_PAGE = 8
+
 /**
- * What the tab and the chips leave on the table.
+ * What the console asks the API for.
+ *
+ * The tab and the chips used to be applied here, over whatever the endpoint
+ * returned — the newest hundred rows — so the footer, the tab counts and the
+ * stats were exact only up to a hundred announcements and the hundred-and-
+ * first could not be paged to at all. They are a request now.
  *
  * The chips filter on the announcement's TYPE. They used to filter on its
  * severity while calling themselves types, so picking "Critical" hid every
- * incident that had been written calmly.
+ * incident that had been written calmly — which is why the chip is sent as
+ * the stored type enum and never as a severity.
  */
-export function visibleRows(
-  rows: PlatformAnnouncementRow[],
+export function listParams(
   tab: Tab,
-  typeFilter: TypeFilter
-): PlatformAnnouncementRow[] {
-  return rows.filter((a) => {
-    if (tab === "scheduled" && statusOf(a) !== "SCHEDULED") return false
-    if (tab === "sent" && statusOf(a) !== "SENT") return false
-
-    return typeFilter === "All" || typeLabel(a.type) === typeFilter
-  })
+  typeFilter: TypeFilter,
+  page: number
+): AnnouncementListParams {
+  return {
+    status: tab === "all" ? undefined : tab,
+    type:
+      typeFilter === "All"
+        ? undefined
+        : (typeFilter.toUpperCase() as AnnouncementType),
+    page,
+    limit: PER_PAGE,
+  }
 }
 
 export function subtitle(scheduled: number, sent: number): string {
@@ -161,44 +174,26 @@ export function footerText(shown: number, total: number): string {
   return `Showing ${shown} of ${total} announcements`
 }
 
-/** The Scheduled stat's delta: the next send that is actually coming. */
-export function nextScheduledText(rows: PlatformAnnouncementRow[]): string {
-  const next = rows
-    .filter((a) => statusOf(a) === "SCHEDULED" && a.scheduledFor !== null)
-    .map((a) => a.scheduledFor as string)
-    .sort()[0]
-
-  return next === undefined ? "—" : `next ${dayTimeWat(next)}`
+/**
+ * The Scheduled stat's delta: the next send that is actually coming.
+ *
+ * Which send that is, is the API's answer — it can see every scheduled
+ * announcement, where this page holds eight rows.
+ */
+export function nextScheduledText(next: string | null): string {
+  return next === null ? "—" : `next ${dayTimeWat(next)}`
 }
 
-const THIRTY_DAYS_MS = 30 * 86_400_000
-
-/** The Sent (30d) stat counts the last thirty days, as its label says. */
-export function sentInLast30Days(
-  rows: PlatformAnnouncementRow[],
-  now: number = Date.now()
-): number {
-  return rows.filter((a) => {
-    if (!a.isPublished || a.publishedAt === null) return false
-
-    const at = Date.parse(a.publishedAt)
-
-    return Number.isFinite(at) && now - at <= THIRTY_DAYS_MS && at <= now
-  }).length
-}
-
-/** The Avg read rate stat, over the sent rows that can be measured at all. */
-export function avgReadRate(rows: PlatformAnnouncementRow[]): string {
-  const measured = rows.filter((a) => a.isPublished && a.recipientCount > 0)
-
-  if (measured.length === 0) return "—"
-
-  const total = measured.reduce(
-    (sum, a) => sum + Math.min(100, (a.readCount / a.recipientCount) * 100),
-    0
-  )
-
-  return `${Math.round(total / measured.length)}%`
+/**
+ * The Avg read rate stat.
+ *
+ * Already averaged and rounded over every sent announcement by the API, which
+ * is the only place that can see them all. Null, never zero, when nothing sent
+ * can be measured: "—" rather than "0%", which would claim a measurement that
+ * was never made.
+ */
+export function avgReadRateText(pct: number | null): string {
+  return pct === null ? "—" : `${pct}%`
 }
 
 // --- The three confirms -----------------------------------------------------
@@ -255,25 +250,25 @@ export function PlatformAnnouncementsShell() {
   const [editing, setEditing] = useState<PlatformAnnouncement | null>(null)
 
   const confirm = useConfirm()
-  const { data, isPending } = useAnnouncements()
+  const { data, isPending } = useAnnouncements(
+    listParams(tab, typeFilter, page)
+  )
   const remove = useDeleteAnnouncement()
   const sendNow = useSendAnnouncementNow()
   const cancelSchedule = useCancelAnnouncementSchedule()
 
-  const all = useMemo(() => data?.data ?? [], [data])
+  // One page of rows, already narrowed to the tab and the chip by the API.
+  const pageRows = useMemo(() => data?.data ?? [], [data])
 
-  const rows = useMemo(
-    () => visibleRows(all, tab, typeFilter),
-    [all, tab, typeFilter]
-  )
-
-  const perPage = 8
-  const lastPage = Math.max(1, Math.ceil(rows.length / perPage))
-  const pageRows = rows.slice((page - 1) * perPage, page * perPage)
-
-  const scheduled = all.filter((a) => statusOf(a) === "SCHEDULED").length
-  const sent = all.filter((a) => statusOf(a) === "SENT").length
-  const reachable = data?.meta.reachableInstitutions ?? 0
+  // Every number drawn around the list is counted over the whole console, not
+  // over the rows in hand — the rows in hand are eight of them.
+  const meta = data?.meta
+  const lastPage = Math.max(1, meta?.lastPage ?? 1)
+  const matching = meta?.total ?? 0
+  const total = meta?.allCount ?? 0
+  const scheduled = meta?.scheduledCount ?? 0
+  const sent = meta?.sentCount ?? 0
+  const reachable = meta?.reachableInstitutions ?? 0
 
   const select = (next: Tab) => {
     setTab(next)
@@ -349,18 +344,18 @@ export function PlatformAnnouncementsShell() {
         <Stat
           label="Scheduled"
           value={String(scheduled)}
-          delta={nextScheduledText(all)}
+          delta={nextScheduledText(meta?.nextScheduledFor ?? null)}
           deltaColor="var(--warn)"
         />
         <Stat
           label="Sent (30d)"
-          value={String(sentInLast30Days(all))}
+          value={String(meta?.sentLast30Days ?? 0)}
           delta="fleet + targeted"
           deltaColor="var(--txt4)"
         />
         <Stat
           label="Avg read rate"
-          value={avgReadRate(all)}
+          value={avgReadRateText(meta?.avgReadRatePct ?? null)}
           delta="of sent"
           deltaColor="var(--accent)"
         />
@@ -392,7 +387,7 @@ export function PlatformAnnouncementsShell() {
         >
           <TabPill
             label="All"
-            count={all.length}
+            count={total}
             active={tab === "all"}
             onClick={() => select("all")}
           />
@@ -490,7 +485,7 @@ export function PlatformAnnouncementsShell() {
             color: "var(--txt3)",
           }}
         >
-          <div>{footerText(rows.length, all.length)}</div>
+          <div>{footerText(matching, total)}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ fontSize: 12, color: "var(--txt4)" }}>
               Page {page} of {lastPage}

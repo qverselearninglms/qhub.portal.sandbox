@@ -7,7 +7,9 @@ import {
   courseList,
   departedLabel,
   gradeTone,
+  headCap,
   marksByStatus,
+  roster,
   schemeCaps,
   statusLabel,
   toGradebookRow,
@@ -27,7 +29,19 @@ const WAEC: WireGradingScheme = {
   topGrade: "A1",
 }
 
+/** A second programme's scheme, so a table can mix caps as a real one does. */
+const HALVES: WireGradingScheme = {
+  id: 3,
+  name: "Even split",
+  caWeight: 50,
+  examWeight: 50,
+  passMark: 40,
+  topGrade: "A",
+}
+
 const SCHEMES = { "2": WAEC }
+
+const BOTH = { "2": WAEC, "3": HALVES }
 
 const wire = (over: Partial<WireGradebookRow> = {}): WireGradebookRow => ({
   enrollmentId: 7,
@@ -49,6 +63,27 @@ const wire = (over: Partial<WireGradebookRow> = {}): WireGradebookRow => ({
   remarks: null,
   schemeId: 2,
   editable: false,
+  ...over,
+})
+
+/** One roster row, as the page holds it. */
+const row = (
+  over: Partial<WireGradebookRow> = {},
+  schemes: Record<string, WireGradingScheme> = SCHEMES
+) => toGradebookRow(wire(over), schemes)
+
+/** The server's reading of a whole course — never of the page. */
+const aggregate = (
+  over: Partial<WireCourseAggregate> = {}
+): WireCourseAggregate => ({
+  courseId: 1,
+  courseCode: "CSC101",
+  rowCount: 2,
+  enrolledCount: 2,
+  draftCount: 0,
+  departedDraftCount: 0,
+  schemeId: 2,
+  mixedSchemes: false,
   ...over,
 })
 
@@ -195,8 +230,17 @@ describe("schemeCaps", () => {
     expect(
       schemeCaps({ "3": { ...WAEC, caWeight: 50, examWeight: 50 } })
     ).toEqual([
-      { k: "CA", v: "entered out of 50" },
-      { k: "Exam", v: "out of 50" },
+      { k: "CA entered out of", v: "50" },
+      { k: "Exam out of", v: "50" },
+    ])
+  })
+
+  it("leaves the cap alone in the value, which is what the strip bolds", () => {
+    // The strip renders `k` plain and `v` bold, so "CA" / "entered out of 30"
+    // put the emphasis on the phrase and left the figure reading as prose.
+    expect(schemeCaps(SCHEMES)).toEqual([
+      { k: "CA entered out of", v: "30" },
+      { k: "Exam out of", v: "70" },
     ])
   })
 
@@ -204,6 +248,127 @@ describe("schemeCaps", () => {
     expect(
       schemeCaps({ "2": WAEC, "3": { ...WAEC, id: 3, caWeight: 50 } })
     ).toEqual([])
+  })
+})
+
+describe("headCap", () => {
+  it("states the cap every row on the page shares", () => {
+    expect(headCap([row(), row({ enrollmentId: 8 })], "ca")).toBe(30)
+    expect(headCap([row(), row({ enrollmentId: 8 })], "exam")).toBe(70)
+  })
+
+  it("leaves the head bare on a page that mixes schemes", () => {
+    // The head used to take row 0's cap, so a mixed page printed "CA / 30"
+    // over rows a 50/50 scheme governs — a head disagreeing with its cells.
+    const page = [row(), row({ enrollmentId: 8, schemeId: 3 }, BOTH)]
+
+    expect(headCap(page, "ca")).toBeUndefined()
+    expect(headCap(page, "exam")).toBeUndefined()
+  })
+
+  it("leaves the head bare where no row has a cap at all", () => {
+    expect(headCap([row({ schemeId: null })], "ca")).toBeUndefined()
+    expect(headCap([], "ca")).toBeUndefined()
+  })
+})
+
+describe("roster", () => {
+  it("opens a course group with its code and the caps it resolves to", () => {
+    const items = roster(
+      [row({ courseCode: "CSC101" }), row({ enrollmentId: 8 })],
+      [aggregate()]
+    )
+
+    expect(items.map((i) => i.kind)).toEqual(["separator", "row", "row"])
+    expect(items[0]).toEqual({
+      kind: "separator",
+      key: "separator:CSC101",
+      course: "CSC101",
+      line: "CA entered out of 30 · exam out of 70 — this course resolves to one scheme",
+    })
+  })
+
+  it("opens a separator at every change of course", () => {
+    const items = roster(
+      [
+        row({ courseCode: "CSC101" }),
+        row({ enrollmentId: 8, courseId: 2, courseCode: "GST101" }),
+        row({ enrollmentId: 9, courseId: 2, courseCode: "GST101" }),
+      ],
+      [aggregate(), aggregate({ courseId: 2, courseCode: "GST101" })]
+    )
+
+    expect(items.map((i) => i.kind)).toEqual([
+      "separator",
+      "row",
+      "separator",
+      "row",
+      "row",
+    ])
+    expect(
+      items.filter((i) => i.kind === "separator").map((i) => i.key)
+    ).toEqual(["separator:CSC101", "separator:GST101"])
+  })
+
+  it("repeats the separator on a page that continues a group", () => {
+    // A group MAY straddle a page boundary (Q52 forward): page 2 opens in the
+    // middle of CSC101, and without the separator repeating, its rows would
+    // sit under whatever the previous page's last separator said.
+    const pageTwo = roster(
+      [
+        row({ enrollmentId: 41, courseCode: "CSC101" }),
+        row({ enrollmentId: 42, courseCode: "CSC101" }),
+      ],
+      [aggregate({ rowCount: 42 })]
+    )
+
+    expect(pageTwo[0].kind).toBe("separator")
+    expect(pageTwo.map((i) => i.kind)).toEqual(["separator", "row", "row"])
+  })
+
+  it("names a mixed course rather than one programme's caps", () => {
+    const items = roster(
+      [row(), row({ enrollmentId: 8, schemeId: 3 }, BOTH)],
+      [aggregate({ schemeId: null, mixedSchemes: true })]
+    )
+
+    expect(items[0]).toMatchObject({
+      course: "CSC101",
+      line: "— mixed grading schemes · caps shown per row",
+    })
+  })
+
+  it("holds a mixed course to its whole self, not to the page in hand", () => {
+    // One page of a mixed course can hold a single programme's students. The
+    // caps still cannot be stated for the course — the other pages disagree.
+    const items = roster([row()], [aggregate({ mixedSchemes: true })])
+
+    expect(items[0]).toMatchObject({
+      line: "— mixed grading schemes · caps shown per row",
+    })
+  })
+
+  it("says the absence in words where the course has no scheme", () => {
+    const items = roster(
+      [row({ schemeId: null })],
+      [aggregate({ schemeId: null })]
+    )
+
+    expect(items[0]).toMatchObject({
+      course: "CSC101",
+      line: "No grading scheme is attached to these students' programmes · marks cannot be entered until the registry sets one",
+    })
+  })
+
+  it("keys a row on its enrolment, as the ungrouped table does", () => {
+    // A key that changed under the grouping would drop an edit in flight.
+    const items = roster([row({ enrollmentId: 41 })], [aggregate()])
+
+    expect(items[1]).toMatchObject({ kind: "row", key: "41" })
+  })
+
+  it("has nothing to open where there are no rows", () => {
+    expect(roster([], [aggregate()])).toEqual([])
   })
 })
 

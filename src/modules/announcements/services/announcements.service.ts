@@ -3,6 +3,7 @@ import type {
   AnnouncementDetail,
   AnnouncementDraft,
   AnnouncementList,
+  AnnouncementListParams,
   AudiencePreview,
   InstitutionNotice,
   PlatformAnnouncement,
@@ -12,7 +13,17 @@ const AUTH = { access_token: true } as const
 
 /** Composing and publishing, from the platform console. */
 export const platformAnnouncementsService = {
-  list: (params: { status?: string } = {}) =>
+  /**
+   * One page of the console list.
+   *
+   * The tab, the chip and the page all go to the API. They used to be applied
+   * in the shell over whatever the endpoint happened to return, which was the
+   * newest hundred rows — so the footer, the tab counts and the stats were
+   * exact only up to a hundred announcements and the hundred-and-first could
+   * not be paged to. The numbers come back in `meta`, counted over the whole
+   * console rather than over the rows in hand.
+   */
+  list: (params: AnnouncementListParams = {}) =>
     apiClient.get<AnnouncementList>("/platform/announcements", {
       ...AUTH,
       params,
@@ -116,24 +127,35 @@ export const platformAnnouncementsService = {
   cancelSchedule: (id: number) =>
     apiClient.delete<void>(`/platform/announcements/${id}/schedule`, AUTH),
 
-  /** Per-institution read stats, for the viewer. */
+  /**
+   * Per-institution read stats, for the viewer.
+   *
+   * Counted in INSTITUTIONS on both sides of the fraction — the same unit as
+   * the list row's `readCount`, and deliberately not the detail's
+   * `dismissalCount`, which is dismissals by person and would print read
+   * rates well over 100% against this denominator. The platform cannot count
+   * an institution's staff without opening its database, so a rate that
+   * quietly meant something else would be worse than none.
+   *
+   * This typed `{recipients, read, institutions[]}` — a shape the endpoint has
+   * never returned, so every field read off it was `undefined` and the
+   * viewer's Read line rendered "undefined of undefined institutions · NaN%".
+   * `ratePct` is null rather than zero when it reached nobody: "no data" and
+   * "nobody read it" are different.
+   */
   reads: async (
     id: number
   ): Promise<{
-    recipients: number
-    read: number
-    institutions: Array<{ id: number; name: string; readAt: string | null }>
+    institutions: number
+    readers: number
+    ratePct: number | null
   }> =>
     (
       await apiClient.get<{
         data: {
-          recipients: number
-          read: number
-          institutions: Array<{
-            id: number
-            name: string
-            readAt: string | null
-          }>
+          institutions: number
+          readers: number
+          ratePct: number | null
         }
       }>(`/platform/announcements/${id}/reads`, AUTH)
     ).data,

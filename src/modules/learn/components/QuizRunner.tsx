@@ -56,6 +56,7 @@ export function QuizRunner({
   questions,
   seconds,
   onSubmit,
+  onLeave,
   initialAnswers = {},
   initialFlags = {},
   resumed = false,
@@ -73,6 +74,22 @@ export function QuizRunner({
   seconds: number
   /** Called on submit, and on the timer reaching zero. */
   onSubmit: (answers: Record<number, QuizAnswer>, auto: boolean) => void
+  /**
+   * Leave the paper without handing it in.
+   *
+   * The back arrow, and the whole of what it does: the attempt stays
+   * IN_PROGRESS on the server with the clock still running, and the
+   * assessments row it returns to says so — "Resume attempt", beside the
+   * "IN PROGRESS · clock running" pill.
+   *
+   * It is not a submit and it is not a cancel. Every answer given is already
+   * on the server's append-only log, so there is nothing here to save and
+   * nothing to discard; leaving is only a change of screen. The runner had no
+   * way out at all before this, which made closing the tab the only way to
+   * stop reading a paper — the same outcome, arrived at by a route that looks
+   * like losing your work.
+   */
+  onLeave: () => void
   /**
    * What the student had already answered and flagged.
    *
@@ -296,6 +313,45 @@ export function QuizRunner({
                 borderBottom: "1px solid var(--line)",
               }}
             >
+              {/* The way out, drawn first in the row because that is where a
+                  student looks for it. Its title IS the explanation — an
+                  arrow on an exam screen reads as "lose this", and the
+                  sentence is the only thing that says otherwise before they
+                  press it. */}
+              <button
+                type="button"
+                onClick={onLeave}
+                title="Leave without submitting — your attempt stays open and the clock keeps running"
+                aria-label="Leave without submitting — your attempt stays open and the clock keeps running"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 9,
+                  border: "1px solid var(--line-strong)",
+                  background: "transparent",
+                  padding: 0,
+                  fontFamily: "inherit",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flex: "0 0 32px",
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--txt3)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+              </button>
+
               <div>
                 <div style={{ fontSize: 16, fontWeight: 600 }}>{title}</div>
                 <div

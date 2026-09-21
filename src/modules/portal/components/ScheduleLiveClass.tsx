@@ -35,11 +35,17 @@ const LENGTHS = ["30m", "45m", "1h", "2h"]
 
 export function ScheduleLiveClass({
   courses,
+  initialCourse = null,
   host,
   onClose,
   onSchedule,
 }: {
   courses: string[]
+  /**
+   * The course this opened on, where it was opened from one — the catalogue's
+   * "Schedule live class" is pressed inside a course's own row.
+   */
+  initialCourse?: string | null
   host: string
   onClose: () => void
   onSchedule: (c: {
@@ -56,7 +62,7 @@ export function ScheduleLiveClass({
   }) => void
 }) {
   const [title, setTitle] = useState("")
-  const [course, setCourse] = useState<string | null>(null)
+  const [course, setCourse] = useState<string | null>(initialCourse)
   // "" until a day is picked, as the canvas's lvDay.
   const [day, setDay] = useState("")
   // Months from the current one, 0..11.

@@ -37,6 +37,19 @@ import {
  * by `--zoom`.
  */
 
+/**
+ * How a nav pill prints its count (Q102, README:629-630).
+ *
+ * One format everywhere: hidden at zero — which the caller's own guard does,
+ * because a badge showing 0 trains people to ignore it — literal from one to
+ * nine, "9+" past nine. The RESULTS badge counts a whole institution's marks
+ * awaiting approval, so the raw number printed "312" into a pill drawn for a
+ * single digit. Same rule the student app's rail draws (LearnShell).
+ */
+export function badgeLabel(n: number): string {
+  return n > 9 ? "9+" : String(n)
+}
+
 export function PortalShell({
   role,
   view,
@@ -288,7 +301,7 @@ export function PortalShell({
                       borderRadius: 999,
                     }}
                   >
-                    {badge}
+                    {badgeLabel(badge)}
                   </span>
                 )}
               </button>

@@ -293,8 +293,12 @@ describe("the portal page's wiring", () => {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 
   it("reads the roll the session's shell is owed", () => {
+    // The filters travel with it (W3-P-3): the roll pages and filters on the
+    // server, so what used to be a fixed first hundred is now whichever page
+    // and filters the table is asking for. `roll`, never `list`, is still what
+    // keeps a lecturer off the cache entry an admin shell filled.
     expect(code).toContain(
-      "...usersQueryOptions.students.roll(admin, { limit: 100 }),"
+      "...usersQueryOptions.students.roll(admin, rollFilters(rollView)),"
     )
     expect(code).not.toMatch(/usersQueryOptions\.students\.list\(/)
   })

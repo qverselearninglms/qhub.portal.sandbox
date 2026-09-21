@@ -219,6 +219,15 @@ export function Grades({
               </div>
             )
           })}
+
+        {/* Who releases a mark, and what to do about one that looks wrong —
+            drawn under the table (SA:970) and absent here until now, so the
+            screen recorded a mark without saying whose decision it was. */}
+        <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
+          Results are released by the registry once per semester — if a mark
+          looks wrong, message the lecturer from the course page; every release
+          is logged.
+        </div>
       </div>
     </div>
   )

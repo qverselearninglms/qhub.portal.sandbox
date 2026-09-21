@@ -8,13 +8,16 @@ import {
   institutionNoticesService,
   platformAnnouncementsService,
 } from "@/modules/announcements/services/announcements.service"
-import type { AnnouncementDraft } from "@/modules/announcements/types"
+import type {
+  AnnouncementDraft,
+  AnnouncementListParams,
+} from "@/modules/announcements/types"
 import { errorMessage } from "@/lib/api-error"
 import { dayTimeWat } from "@/lib/datetime"
 
 // --- Platform console -------------------------------------------------------
 
-export function useAnnouncements(params: { status?: string } = {}) {
+export function useAnnouncements(params: AnnouncementListParams = {}) {
   return useQuery({
     queryKey: announcementKeys.list(params),
     queryFn: () => platformAnnouncementsService.list(params),

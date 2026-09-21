@@ -163,7 +163,7 @@ export function AnnouncementViewer({
               lineHeight: 1.5,
             }}
           >
-            {audienceLabel(a, reads?.recipients ?? a.recipientCount ?? null)}
+            {audienceLabel(a, reads?.institutions ?? a.recipientCount ?? null)}
           </div>
 
           <div style={{ color: "var(--txt4)" }}>Delivery</div>
@@ -199,7 +199,7 @@ function titleCase(value: string): string {
   return value.charAt(0) + value.slice(1).toLowerCase()
 }
 
-function audienceLabel(
+export function audienceLabel(
   a: PlatformAnnouncement,
   recipients: number | null
 ): string {
@@ -233,19 +233,29 @@ function deliveryLabel(a: PlatformAnnouncement): string {
   return `${sent} · ${new Date(a.expiresAt) < new Date() ? "expired" : "expires"} ${stamp(a.expiresAt)}`
 }
 
-function readLabel(
-  reads: { recipients: number; read: number } | null,
+/**
+ * Both sides of the fraction are institutions, and so is the rate — the API
+ * counts distinct tenants, never people. It was read off `recipients`/`read`,
+ * which the endpoint does not return, so this line printed "undefined of
+ * undefined institutions · NaN%" on every published announcement.
+ */
+export function readLabel(
+  reads: {
+    institutions: number
+    readers: number
+    ratePct: number | null
+  } | null,
   a: PlatformAnnouncement
 ): string {
   if (!a.isPublished) return "Nothing delivered yet."
 
   if (reads === null) return "—"
 
-  if (reads.recipients === 0) return "This reached nobody."
+  if (reads.institutions === 0) return "This reached nobody."
 
-  const pct = Math.round((reads.read / reads.recipients) * 100)
+  const pct = Math.round(reads.ratePct ?? 0)
 
-  return `${reads.read} of ${reads.recipients} institutions · ${pct}%`
+  return `${reads.readers} of ${reads.institutions} institutions · ${pct}%`
 }
 
 function stamp(iso: string | null): string {

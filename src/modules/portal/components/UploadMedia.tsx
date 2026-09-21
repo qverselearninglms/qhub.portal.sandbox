@@ -20,12 +20,23 @@ import type { Course, MediaItem } from "@/modules/portal/seed"
 export function UploadMedia({
   courses,
   isAdmin,
+  by,
   onClose,
   onUploaded,
 }: {
   /** An admin can publish to any course; a lecturer only to their own. */
   courses: Course[]
   isAdmin: boolean
+  /**
+   * Who the shelf credits a lecturer's upload to — the signed-in person.
+   *
+   * It was "Dr. F. Adeyemi", the canvas's demo lecturer, so every upload in
+   * the estate was credited to one name nobody here is. Empty where the
+   * record carries no name, which is the mapper's own rule for a missing
+   * tutor (data/media.ts): a shelf row with no credit rather than an invented
+   * one. An admin's upload is the registry's, not a person's.
+   */
+  by: string
   onClose: () => void
   onUploaded: (item: MediaItem, notice: string) => void
 }) {
@@ -101,7 +112,7 @@ export function UploadMedia({
           id: `pm${Date.now()}`,
           type: "Video",
           title: t.trim(),
-          by: isAdmin ? "Uploaded by registry" : "Dr. F. Adeyemi",
+          by: isAdmin ? "Uploaded by registry" : by,
           course: c!,
           target: level,
           // A freshly accepted upload has not been transcoded yet, which is

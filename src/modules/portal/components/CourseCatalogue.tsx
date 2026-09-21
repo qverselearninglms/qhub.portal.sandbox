@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { dayWat } from "@/lib/datetime"
 import { catalogueEmptyLine } from "@/modules/portal/data/courses"
 import { useDelayed } from "@/modules/portal/useDelayed"
 
@@ -17,13 +18,186 @@ import type { Course } from "@/modules/portal/seed"
  *
  * The footer says where rows come from: a bulk import, never typed in here.
  * An admin hunting for an "add course" button should find that sentence
- * instead.
+ * instead — and, until a tenant-side import endpoint exists, an admin hunting
+ * for "Import courses (CSV)" finds it too. That button uploaded nothing and
+ * announced a validation report that was never coming; it is withheld rather
+ * than disabled, the way the media upload is.
  */
 
 const GRID =
   "100px minmax(0,1.8fr) minmax(0,1.2fr) 90px minmax(0,1.2fr) 90px 70px"
 
 export type CourseAction = { label: string; run: () => void }
+
+/**
+ * This product's settled mark for a figure nobody has measured yet. It is not
+ * a zero: an unread offering and an offering with nothing on it are different
+ * facts, and the dash is the one that does not claim the second.
+ */
+const UNMEASURED = "—"
+
+/**
+ * What the server has said about the expanded course.
+ *
+ * Four separate reads, held apart rather than flattened, because each can be
+ * missing on its own — `null` means "not read", which is the dash, and an
+ * empty list means "read, and there is nothing", which is a zero.
+ *
+ * Deliberately structural rather than the wire types themselves: the page
+ * hands the wire rows straight in, and the stats can be tested without
+ * building four whole payloads.
+ */
+export type CourseDetail = {
+  /** The gradebook's own enrolment count for this course, over the term. */
+  enrolled: number | null
+  /** Every lesson authored on the offering, drafts included. */
+  lessons: { status: string }[] | null
+  /** Every discussion on the offering — drafts and closed threads included. */
+  discussions: { status: string; closed: boolean }[] | null
+  /** Every paper authored on the offering. */
+  papers: AuthoredPaper[] | null
+}
+
+type AuthoredPaper = {
+  id: number
+  kind: "QUIZ" | "EXAM"
+  status: string
+  opensAt: string | null
+  closesAt: string | null
+}
+
+/** Nothing read yet — every figure a dash. */
+export const NO_COURSE_DETAIL: CourseDetail = {
+  enrolled: null,
+  lessons: null,
+  discussions: null,
+  papers: null,
+}
+
+/**
+ * Enrolled: the gradebook's count for this course over the whole term, which
+ * is the roll a lecturer marks.
+ *
+ * The catalogue row's own `studentsEnrolled` stands in where the gradebook has
+ * no aggregate for the course — a course with no term running has an enrolment
+ * and no gradebook — and a zero there is the STUDENTS column's dash for the
+ * reason that column gives: the list endpoint reports neither "nobody" nor
+ * "not counted", so it cannot be read as either.
+ */
+export function enrolledStat(
+  enrolled: number | null,
+  rowCount: number
+): string {
+  if (enrolled !== null) return enrolled.toLocaleString()
+
+  return rowCount > 0 ? rowCount.toLocaleString() : UNMEASURED
+}
+
+/**
+ * Lessons: what is published, and what is still being written.
+ *
+ * The canvas draws both forms — "3 published" when there is nothing in draft,
+ * "1 + 1 draft" when there is — and they are the two forms here, counted off
+ * the authored list rather than off the course code. The plural follows the
+ * portal's own "1 student / 2 students" shape; the canvas only ever drew one
+ * draft.
+ */
+export function lessonsStat(lessons: { status: string }[] | null): string {
+  if (lessons === null) return UNMEASURED
+
+  const published = lessons.filter((l) => l.status === "PUBLISHED").length
+  const draft = lessons.length - published
+
+  return draft === 0
+    ? `${published} published`
+    : `${published} + ${draft} draft${draft === 1 ? "" : "s"}`
+}
+
+/**
+ * Open discussions: threads a student can post in today.
+ *
+ * A draft is not open — nobody can see it — and neither is one whose closing
+ * day has gone by, which is the `closed` the server derives from the clock
+ * rather than from a stored flag.
+ */
+export function openDiscussionsStat(
+  discussions: { status: string; closed: boolean }[] | null
+): string {
+  if (discussions === null) return UNMEASURED
+
+  return String(
+    discussions.filter((d) => d.status === "PUBLISHED" && !d.closed).length
+  )
+}
+
+/** "Quiz" / "Exam" — the canvas's own capitalisation. */
+function paperKind(kind: AuthoredPaper["kind"]): string {
+  return kind === "QUIZ" ? "Quiz" : "Exam"
+}
+
+/**
+ * Next assessment: the soonest paper on this offering that students have not
+ * reached yet, as "Quiz · 3 Sep" — day-first Lagos (README bundle 60).
+ *
+ * A published paper is dated by when it opens, or by when it closes where it
+ * opens the moment it is published. One already past is not next. With nothing
+ * scheduled, the canvas's second form names a paper still being written —
+ * "Exam · draft" — and the one named is the oldest, which is the one that has
+ * been waiting longest to go out.
+ */
+export function nextAssessmentStat(
+  papers: AuthoredPaper[] | null,
+  now: Date = new Date()
+): string {
+  if (papers === null) return UNMEASURED
+
+  const soonest = papers
+    .filter((p) => p.status === "PUBLISHED")
+    .map((p) => ({ p, at: p.opensAt ?? p.closesAt }))
+    .filter(
+      (x): x is { p: AuthoredPaper; at: string } =>
+        x.at !== null && Date.parse(x.at) >= now.getTime()
+    )
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .at(0)
+
+  if (soonest !== undefined) {
+    return `${paperKind(soonest.p.kind)} · ${dayWat(soonest.at)}`
+  }
+
+  const draft = papers
+    .filter((p) => p.status === "DRAFT")
+    .sort((a, b) => a.id - b.id)
+    .at(0)
+
+  return draft === undefined ? UNMEASURED : `${paperKind(draft.kind)} · draft`
+}
+
+/**
+ * The six figures in the expansion, in the canvas's own order (IP:3033-3038).
+ *
+ * Every one of them was keyed on the course CODE until now — `c.code === "CSC
+ * 201" ? "78%" : "64%"` and four more like it — so every real course in the
+ * estate read 64% / 1 + 1 draft / 1 / Exam · draft whatever was on it. They
+ * are counted off the offering's own records here.
+ *
+ * Engagement is the one that stays a dash: nothing measures it. A figure
+ * nobody computes is not 64%.
+ */
+export function courseStats(
+  course: Course,
+  detail: CourseDetail,
+  now: Date = new Date()
+): { k: string; v: string }[] {
+  return [
+    { k: "Enrolled", v: enrolledStat(detail.enrolled, course.students) },
+    { k: "Engagement", v: UNMEASURED },
+    { k: "Lessons", v: lessonsStat(detail.lessons) },
+    { k: "Media", v: String(course.media) },
+    { k: "Open discussions", v: openDiscussionsStat(detail.discussions) },
+    { k: "Next assessment", v: nextAssessmentStat(detail.papers, now) },
+  ]
+}
 
 export function CourseCatalogue({
   courses,
@@ -32,6 +206,9 @@ export function CourseCatalogue({
   footer,
   isAdmin,
   myCodes,
+  open,
+  onOpen,
+  detail,
   onImport,
   actionsFor,
   loading = false,
@@ -45,13 +222,26 @@ export function CourseCatalogue({
   isAdmin: boolean
   /** The codes this lecturer teaches; empty for an admin. */
   myCodes: string[]
-  onImport: () => void
+  /**
+   * Which row is expanded. Held by the page rather than here, because the
+   * figures inside the expansion are reads addressed to THAT course's
+   * offering — the table cannot ask for them and the page can.
+   */
+  open: string | null
+  onOpen: (code: string | null) => void
+  /** What those reads answered for the open course. */
+  detail: CourseDetail
+  /**
+   * Absent while there is no tenant-side course-import endpoint. Withheld
+   * rather than disabled, as the media upload is: a control that cannot work
+   * should not occupy the slot.
+   */
+  onImport?: () => void
   actionsFor: (course: Course) => CourseAction[]
 }) {
   const slowLoad = useDelayed(loading)
 
   const [query, setQuery] = useState("")
-  const [open, setOpen] = useState<string | null>(null)
 
   const q = query.trim().toLowerCase()
   const shown = courses.filter(
@@ -107,7 +297,7 @@ export function CourseCatalogue({
               outline: "none",
             }}
           />
-          {isAdmin && (
+          {isAdmin && onImport !== undefined && (
             <button
               type="button"
               onClick={onImport}
@@ -262,11 +452,11 @@ export function CourseCatalogue({
                 role="button"
                 tabIndex={0}
                 aria-expanded={isOpen}
-                onClick={() => setOpen(isOpen ? null : c.code)}
+                onClick={() => onOpen(isOpen ? null : c.code)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault()
-                    setOpen(isOpen ? null : c.code)
+                    onOpen(isOpen ? null : c.code)
                   }
                 }}
               >
@@ -292,23 +482,7 @@ export function CourseCatalogue({
                     marginBottom: 14,
                   }}
                 >
-                  {[
-                    { k: "Enrolled", v: c.students.toLocaleString() },
-                    {
-                      k: "Engagement",
-                      v: c.code === "CSC 201" ? "78%" : "64%",
-                    },
-                    {
-                      k: "Lessons",
-                      v: c.code === "CSC 201" ? "3 published" : "1 + 1 draft",
-                    },
-                    { k: "Media", v: String(c.media) },
-                    { k: "Open discussions", v: "1" },
-                    {
-                      k: "Next assessment",
-                      v: c.code === "CSC 201" ? "Quiz · 3 Sep" : "Exam · draft",
-                    },
-                  ].map((k) => (
+                  {courseStats(c, detail).map((k) => (
                     <div
                       key={k.k}
                       style={{

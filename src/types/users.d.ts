@@ -297,6 +297,10 @@ export interface StudentQueryFilters extends UserQueryFilters {
   status?: StudentStatus
   program_id?: number
   level?: number
+  // The confirmed real level filter — a Level FK, which is what
+  // ListStudentsRequest validates and what the query narrows on. `level`
+  // above is the numeric value (100/200/...), still only a proposal.
+  current_level_id?: number
 }
 
 export interface UserStats {

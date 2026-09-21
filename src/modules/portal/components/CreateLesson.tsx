@@ -55,14 +55,21 @@ const BASE_MODULES: Record<string, number> = { "CSC 201": 2, "CSC 305": 3 }
 
 export function CreateLesson({
   courses,
+  initialCourse = null,
   onClose,
   onPublish,
 }: {
   courses: string[]
+  /**
+   * The course this opened on, where it was opened from one — the catalogue's
+   * "Create lesson" is pressed inside a course's own row, so arriving with no
+   * course picked asked the lecturer a question they had just answered.
+   */
+  initialCourse?: string | null
   onClose: () => void
   onPublish: (lesson: Lesson, notice: string) => void
 }) {
-  const [course, setCourse] = useState<string | null>(null)
+  const [course, setCourse] = useState<string | null>(initialCourse)
   const [module, setModule] = useState("Module 1")
   const [title, setTitle] = useState("")
   const [layout, setLayout] = useState("Video lesson")

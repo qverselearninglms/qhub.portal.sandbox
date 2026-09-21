@@ -126,19 +126,17 @@ export function CourseHub({
                   gap: 3,
                 }}
               >
-                {/* Q99, the same rule the rail follows: unmeasured is a
-                    dashed shape, never a number. Zero would be a measurement,
-                    and nothing measures per-student progress. */}
-                {c.percent === null ? (
-                  <UnmeasuredRing />
-                ) : (
-                  <span
-                    className="learn-mono"
-                    style={{ fontSize: 10, color: "var(--txt4)" }}
-                  >
-                    {c.percent}%
-                  </span>
-                )}
+                {/* Q99, the rule the rail follows: unmeasured is never a
+                    number, because zero would be a measurement and nothing
+                    measures per-student progress. The rail says so in words
+                    over its dashed track (SA:446-447); the 14px dashed ring
+                    is the sidebar list's form, not this one. */}
+                <span
+                  className="learn-mono"
+                  style={{ fontSize: 10, color: "var(--txt4)" }}
+                >
+                  {c.percent === null ? "not measured yet" : `${c.percent}%`}
+                </span>
                 {c.percent === null ? (
                   <UnmeasuredTrack />
                 ) : (

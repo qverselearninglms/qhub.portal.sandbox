@@ -33,10 +33,20 @@ const KIND: Record<string, NewQuestion["kind"]> = {
   Essay: "ESSAY",
 }
 
-/** The canvas's timer chips, in seconds. "None" is untimed, which is null. */
+/**
+ * The canvas's timer chips, in seconds. "None" is untimed, which is null.
+ *
+ * "20m" and "45m" are the chips the builder offers (IP:2595). "30 min" and
+ * "3h" are not offered any more but stay readable: a paper saved with one is
+ * still out there, and `timerLabel` names a stored duration by this map before
+ * it falls back to counting minutes. A chip the map does not know would be
+ * read as untimed — a two-hour exam saved with no limit on it.
+ */
 const TIMER: Record<string, number | null> = {
   "": null,
   None: null,
+  "20m": 1200,
+  "45m": 2700,
   "30 min": 1800,
   "1h": 3600,
   "2h": 7200,
@@ -285,8 +295,15 @@ export function toNewQuestion(q: BuilderQuestion): NewQuestion {
   const kind = questionKind(q.type)
   const isChoice = kind === "MCQ" || kind === "MULTI"
 
+  // A document import's confidence, where there was one. It has to survive
+  // this translation: the server reads its presence as the mark of an import,
+  // and an unkeyed choice question is refused outright without it — which is
+  // precisely the row an import brings in for a lecturer to key.
+  const read =
+    q.ocrConfidence === undefined ? {} : { ocrConfidence: q.ocrConfidence }
+
   if (!isChoice) {
-    return { kind, prompt: q.prompt, points: q.pts }
+    return { kind, prompt: q.prompt, points: q.pts, ...read }
   }
 
   return {
@@ -296,6 +313,7 @@ export function toNewQuestion(q: BuilderQuestion): NewQuestion {
     options: q.opts
       .map((body, index) => ({ body, isCorrect: q.correct[index] === true }))
       .filter((o) => o.body.trim() !== ""),
+    ...read,
   }
 }
 

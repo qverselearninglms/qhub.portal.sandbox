@@ -53,7 +53,6 @@ import {
   daysSeenCell,
   lastActiveCell,
   loadBar,
-  matchesFilters,
   peopleFooter,
   programmeOptions,
 } from "@/modules/institutions/drawer/PeopleTab"
@@ -284,18 +283,30 @@ describe("the roll's status segment (MI:6829, D-06)", () => {
     ])
   })
 
-  it("matches a stored status however it is cased, and lets All through", () => {
-    const filters = { status: "SUSPENDED", programme: "" }
+  it("narrows the roll through the request, never over the page", () => {
+    // The defect this closes: the segment was applied to the rows the API had
+    // already sent, so on a page of eight ACTIVE students "Suspended" drew
+    // the empty line for an institution holding hundreds of suspended ones.
+    // It is a parameter now, applied by the server before its limit.
+    expect(CODE).toContain("...(status ? { status } : {})")
+    expect(CODE).not.toContain("matchesFilters")
+    expect(CODE).not.toContain("pageRows.filter(")
+    expect(CODE).toContain("const rows = pageRows")
+  })
 
-    expect(matchesFilters(person({ status: "SUSPENDED" }), filters)).toBe(true)
-    expect(matchesFilters(person({ status: "suspended" }), filters)).toBe(true)
-    expect(matchesFilters(person({ status: "ACTIVE" }), filters)).toBe(false)
-    expect(
-      matchesFilters(person({ status: "WITHDRAWN" }), {
-        status: "",
-        programme: "",
-      })
-    ).toBe(true)
+  it("files the answer under the segment that asked for it", () => {
+    // Left out of the key, every segment would read the last one's rows.
+    expect(CODE).toContain("kind, search, status, programme, page, perPage,")
+  })
+
+  it("holds the last answer for a page turn and for nothing else", () => {
+    // Now that the segment and the dropdown move the key, an ungated
+    // placeholder would draw ACTIVE students under the "Suspended" segment
+    // just pressed — the browser-side sweep's reading, reached another way.
+    expect(CODE).toContain(
+      "k[2] === tenantId && k[3] === kind && k[4] === search && k[5] === status && k[6] === programme && k[8] === perPage ? previous : undefined"
+    )
+    expect(CODE).not.toContain("placeholderData: (previous) => previous")
   })
 
   it("no longer builds the segments out of whatever the page happened to hold", () => {
@@ -322,13 +333,8 @@ describe("the programmes dropdown (MI:6834)", () => {
     ])
   })
 
-  it("filters the roll by the programme picked", () => {
-    const filters = { status: "", programme: "Law" }
-
-    expect(matchesFilters(person({ affiliation: "Law" }), filters)).toBe(true)
-    expect(matchesFilters(person({ affiliation: "Physics" }), filters)).toBe(
-      false
-    )
+  it("filters the roll by the programme picked, server-side", () => {
+    expect(CODE).toContain("...(programme ? { programme } : {})")
   })
 
   it("is drawn on the roll and not over the staff table", () => {
@@ -348,9 +354,9 @@ describe("server paging", () => {
     expect(CODE).toContain("const PAGE_SIZES = [8, 16, 32]")
   })
 
-  it("varies the query by the page asked for, so a page is not served stale", () => {
+  it("varies the query by everything it asked for, so a page is not served stale", () => {
     expect(CODE).toContain(
-      'queryKey: ["platform", "directory", tenantId, kind, search, page, perPage]'
+      'queryKey: [ "platform", "directory", tenantId, kind, search, status, programme, page, perPage, ]'
     )
   })
 
@@ -382,15 +388,17 @@ describe("the footer under each table", () => {
   it("counts the roll against the institution's own total (MI:6849)", () => {
     expect(
       peopleFooter("students", 8, 1, page({ total: 40_000 })).summary
-    ).toBe("Showing 8 of 40000 students")
+    ).toBe(
+      "Showing 8 of 40000 students · search and filters run against the full roll server-side"
+    )
   })
 
-  it("does not claim the filters run against the full roll", () => {
-    // The search does; the segment and the dropdown run over this page,
-    // because the endpoint takes no filter but `search`. The draft's closing
-    // clause is withheld rather than printed as a falsehood.
-    expect(peopleFooter("students", 8, 1, page()).summary).not.toContain(
-      "server-side"
+  it("says the drawn clause now that every filter is the server's", () => {
+    // Withheld while the segment and the dropdown swept the page here; the
+    // endpoint takes all three narrowings now, so the draft's closing clause
+    // is a fact rather than a falsehood.
+    expect(peopleFooter("students", 8, 1, page()).summary).toContain(
+      "search and filters run against the full roll server-side"
     )
   })
 
@@ -428,7 +436,9 @@ describe("the footer under each table", () => {
   it("never invents a figure an older API did not send", () => {
     const footer = peopleFooter("students", 3, 1, undefined)
 
-    expect(footer.summary).toBe("Showing 3 of — students")
+    expect(footer.summary).toBe(
+      "Showing 3 of — students · search and filters run against the full roll server-side"
+    )
     expect(footer.label).toBe("Page 1 of —")
     expect(footer.canNext).toBe(false)
     expect(footer.canPrev).toBe(false)

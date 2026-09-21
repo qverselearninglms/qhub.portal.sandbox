@@ -85,6 +85,21 @@ export interface AnnouncementDetail extends PlatformAnnouncement {
   dismissalCount: number
 }
 
+/**
+ * What the console asks the list for: a tab, a chip, and a page of rows.
+ *
+ * A type rather than an interface so it satisfies the client's
+ * `Record<string, unknown>` params — an interface carries no index signature.
+ */
+export type AnnouncementListParams = {
+  /** The tab, as the API names it. Omitted for "All". */
+  status?: "live" | "draft" | "scheduled" | "sent"
+  /** The type chip, as the enum spells it. Omitted for "All". */
+  type?: AnnouncementType
+  page?: number
+  limit?: number
+}
+
 export interface AnnouncementList {
   data: PlatformAnnouncementRow[]
   meta: {
@@ -92,6 +107,34 @@ export interface AnnouncementList {
     draftCount: number
     /** Every institution but the archived ones — what an ALL audience reaches. */
     reachableInstitutions: number
+    /**
+     * Rows matching the current tab and chip — the footer's first number.
+     *
+     * Not the length of `data`, which is one page of them.
+     */
+    total: number
+    page: number
+    perPage: number
+    lastPage: number
+    /**
+     * Every announcement in the console, whatever the tab — the footer's
+     * second number and the All tab's count.
+     */
+    allCount: number
+    /** The Scheduled tab and stat. Counted across the console, not the page. */
+    scheduledCount: number
+    /** The Sent tab. Published, which is wider than live. */
+    sentCount: number
+    /** The next send that is actually coming, or null when none is waiting. */
+    nextScheduledFor: string | null
+    /** The Sent (30d) stat, counted over thirty days as its label says. */
+    sentLast30Days: number
+    /**
+     * The Avg read rate stat, already rounded to the whole percent the console
+     * draws. Null, never zero, when nothing sent can be measured at all: "no
+     * data" and "nobody read it" are different.
+     */
+    avgReadRatePct: number | null
   }
 }
 

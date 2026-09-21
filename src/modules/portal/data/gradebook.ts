@@ -125,15 +125,141 @@ export function schemeCaps(
 
   if (all.length !== 1) return []
 
+  // The strip bolds `v`, and the cap is the figure worth the emphasis: with
+  // the split at "CA" / "entered out of 30" the bold ran across the phrase
+  // and the number it was drawn to carry read no louder than the words.
   return [
-    { k: "CA", v: `entered out of ${all[0].caWeight}` },
-    { k: "Exam", v: `out of ${all[0].examWeight}` },
+    { k: "CA entered out of", v: String(all[0].caWeight) },
+    { k: "Exam out of", v: String(all[0].examWeight) },
   ]
 }
 
 /** "CA / 30" in the column head, or plain "CA" when the caps differ. */
 export function columnHead(label: string, cap: number | undefined): string {
   return cap === undefined ? label : `${label} / ${cap}`
+}
+
+/**
+ * The cap a single column head may state: the one every row on the page shares.
+ *
+ * The head used to take row 0's cap, which printed one programme's bound over
+ * another programme's rows the moment the table mixed schemes — a head that
+ * disagrees with the cells under it. A cap the whole page agrees on is the
+ * only one a single head can state; otherwise the head stays bare (D19) and
+ * the caps are stated per course group instead.
+ */
+export function headCap(
+  rows: GradebookRow[],
+  field: "ca" | "exam"
+): number | undefined {
+  const caps = rows.map((r) => (field === "ca" ? r.caCap : r.examCap))
+  const [first] = caps
+
+  if (first === undefined || first === null) return undefined
+
+  return caps.every((c) => c === first) ? first : undefined
+}
+
+/**
+ * The absence, stated in words (Q48).
+ *
+ * A programme with no grading scheme has no cap to bound a mark by, so its
+ * rows take none. Above the table while it applies to every row shown, and on
+ * the course's own separator once the table is grouped (Q53) — never per row.
+ */
+export const NO_SCHEME_SENTENCE =
+  "No grading scheme is attached to these students' programmes · marks cannot be entered until the registry sets one"
+
+/**
+ * What a mixed course's separator says instead of caps (D19).
+ *
+ * It follows the course code, so the line reads "{CODE} — mixed grading
+ * schemes · caps shown per row": the caps belong to the programmes rather
+ * than to the course, and the course cannot state one pair for all of them.
+ */
+export const MIXED_SCHEMES_LINE = "— mixed grading schemes · caps shown per row"
+
+/** A separator opening a course group, and the rows under it. */
+export type RosterItem =
+  | { kind: "separator"; key: string; course: string; line: string }
+  | { kind: "row"; key: string; row: GradebookRow }
+
+/**
+ * The line a course group's separator carries after its code.
+ *
+ * Caps are named only where the course resolves to ONE scheme: naming them on
+ * a mixed course would state one programme's bounds over another's rows, which
+ * is the fault the column head had.
+ */
+export function separatorLine(
+  rows: GradebookRow[],
+  aggregate: WireCourseAggregate | undefined
+): string {
+  const ca = headCap(rows, "ca")
+  const exam = headCap(rows, "exam")
+
+  // `mixedSchemes` is the server's reading of the WHOLE course, so it answers
+  // for the rows on the other pages too: a page that happens to hold one
+  // programme's students is still a page of a mixed course. Without an
+  // aggregate the page's own caps are all there is to read.
+  const mixed =
+    aggregate === undefined
+      ? ca === undefined && rows.some((r) => r.caCap !== null)
+      : aggregate.mixedSchemes
+
+  if (mixed) return MIXED_SCHEMES_LINE
+
+  // A course with no scheme has no cap to name, and says so in words rather
+  // than leaving the separator blank.
+  if (ca === undefined || exam === undefined || aggregate?.schemeId === null) {
+    return NO_SCHEME_SENTENCE
+  }
+
+  return `CA entered out of ${ca} · exam out of ${exam} — this course resolves to one scheme`
+}
+
+/**
+ * The flat roster, with a separator opening every course group (D19/Q52).
+ *
+ * Paging, search and the row count treat the table as one flat list, so a
+ * group MAY straddle a page boundary — which is why a separator is emitted
+ * whenever the course changes and at the top of every page: the first row of a
+ * page either opens a group or continues one, and a continued group with no
+ * separator above it would sit under the previous page's caps.
+ *
+ * The rows arrive ordered by course then surname — the server's own
+ * `orderBy('c.code')->orderBy('u.last_name')` — so a group is contiguous and
+ * this is a walk rather than a sort. Sorting here could only order the page in
+ * hand, which is not the same list the paging cuts.
+ */
+export function roster(
+  rows: GradebookRow[],
+  courses: WireCourseAggregate[]
+): RosterItem[] {
+  const out: RosterItem[] = []
+  let open: string | null = null
+
+  for (const row of rows) {
+    if (row.course !== open) {
+      open = row.course
+
+      out.push({
+        kind: "separator",
+        key: `separator:${row.course}`,
+        course: row.course,
+        line: separatorLine(
+          rows.filter((r) => r.course === row.course),
+          courses.find((c) => c.courseCode === row.course)
+        ),
+      })
+    }
+
+    // Keyed on the enrolment, as the ungrouped table is: a key that changed
+    // under the grouping would lose an edit in flight.
+    out.push({ kind: "row", key: String(row.enrollmentId), row })
+  }
+
+  return out
 }
 
 export function caps(schemes: Record<string, WireGradingScheme>): {

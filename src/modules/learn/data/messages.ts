@@ -91,6 +91,10 @@ export function toThread(
     course: t.courseCode ?? "",
     when: lastAt(t.lastAt, now),
     unread: t.unread,
+    // What an inline reply sends to. The conversation already names both the
+    // person and the course it is about, so answering in it needs nothing
+    // from the recipient list — and cannot land in the wrong thread.
+    replyTo: threadRecipientId(t),
     messages: t.messages.map((m) => toMessage(m, t.name, now)),
   }
 }
@@ -120,7 +124,23 @@ export function toRecipient(r: WireRecipient): Recipient {
  * lecturer would send the second one's message into the first one's thread.
  */
 export function recipientId(r: WireRecipient): string {
-  return `${r.lecturerId ?? r.studentId ?? 0}:${r.offeringId}`
+  return sendKey(r.lecturerId ?? r.studentId ?? 0, r.offeringId)
+}
+
+/**
+ * The same key, read off a conversation instead of the recipient list.
+ *
+ * A thread row carries the other person and the offering already, which is
+ * exactly what a send needs — so the inline reply never has to match a
+ * conversation back to a recipient by name.
+ */
+export function threadRecipientId(t: WireMessageThread): string {
+  return sendKey(t.counterpartId, t.offeringId)
+}
+
+/** One place that decides what the key looks like, so both readers agree. */
+function sendKey(who: number, offeringId: number): string {
+  return `${who}:${offeringId}`
 }
 
 /** Reads that key back into what the send call needs. */

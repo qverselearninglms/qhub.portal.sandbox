@@ -1,8 +1,14 @@
 "use client"
 
-import { useState } from "react"
-
-import { initialsOf, type Student } from "@/modules/portal/seed"
+import {
+  rollFooter,
+  rollPages,
+  statusTone,
+  type LevelChip,
+  type RollStudent,
+  type RollView,
+} from "@/modules/portal/data/students"
+import { initialsOf } from "@/modules/portal/seed"
 import { useDelayed } from "@/modules/portal/useDelayed"
 
 /**
@@ -12,49 +18,42 @@ import { useDelayed } from "@/modules/portal/useDelayed"
  * enrolment, never set by hand. Somebody looking at a SUSPENDED row needs to
  * know there is no button here that would change it — the fix is upstream, in
  * the enrolment record.
+ *
+ * The search box, the level segment and the pager all set `view`, which is the
+ * request: the rows handed down are the page the server answered with, already
+ * filtered, and `total` is how many students match across the whole roll. The
+ * table filters nothing itself — a sweep here would reach only the ten rows in
+ * front of it and report an institution's suspended students as none.
  */
 
 const GRID = "150px minmax(0,1.5fr) minmax(0,1.3fr) 90px 110px 110px"
-
-const STATUS: Record<Student["status"], [string, string]> = {
-  ACTIVE: ["var(--accent)", "var(--accent-soft)"],
-  SUSPENDED: ["var(--warn)", "var(--warn-bg)"],
-  WITHDRAWN: ["var(--txt4)", "var(--panel)"],
-}
 
 export function StudentRoll({
   students,
   title,
   sub,
   levels,
+  total,
+  view,
+  onView,
   loading = false,
 }: {
-  students: Student[]
+  /** The page the server answered with, in its order. */
+  students: RollStudent[]
   title: string
   sub: string
-  /** The levels actually present, so a chip never matches nothing. */
-  levels: string[]
+  /** The registry's levels, so a chip never names one the institution lacks. */
+  levels: LevelChip[]
+  /** Students matching these filters across the whole roll, as the server counts them. */
+  total: number
+  view: RollView
+  onView: (next: RollView) => void
   loading?: boolean
 }) {
   const slowLoad = useDelayed(loading)
 
-  const [query, setQuery] = useState("")
-  const [level, setLevel] = useState("All")
-  const [page, setPage] = useState(0)
-
-  const q = query.trim().toLowerCase()
-  const shown = students.filter(
-    (s) =>
-      (level === "All" || s.level === level) &&
-      (q === "" || `${s.matric} ${s.name} ${s.prog}`.toLowerCase().includes(q))
-  )
-
-  const size = 10
-  const pages = Math.max(1, Math.ceil(shown.length / size))
-  // Clamped rather than reset: narrowing the filter while on page 6 should
-  // land on the last page that exists, not silently show nothing.
-  const p = Math.min(page, pages - 1)
-  const rows = shown.slice(p * size, p * size + size)
+  const pages = rollPages(total)
+  const rows = students
 
   return (
     <div
@@ -91,11 +90,12 @@ export function StudentRoll({
           }}
         >
           <input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setPage(0)
-            }}
+            value={view.query}
+            onChange={(e) =>
+              // Another search is another set of students; page 3 of the old
+              // one is somewhere else entirely in the new.
+              onView({ ...view, query: e.target.value, page: 1 })
+            }
             placeholder="Search name, matric no…"
             style={{
               width: 230,
@@ -118,17 +118,16 @@ export function StudentRoll({
               padding: 3,
             }}
           >
-            {["All", ...levels].map((lv) => {
-              const on = level === lv
+            {[null, ...levels].map((lv) => {
+              const label = lv === null ? "All" : lv.label
+              const on =
+                lv === null ? view.level === null : view.level?.id === lv.id
 
               return (
                 <button
-                  key={lv}
+                  key={label}
                   type="button"
-                  onClick={() => {
-                    setLevel(lv)
-                    setPage(0)
-                  }}
+                  onClick={() => onView({ ...view, level: lv, page: 1 })}
                   style={{
                     fontSize: 12,
                     fontWeight: on ? 600 : 400,
@@ -143,7 +142,7 @@ export function StudentRoll({
                     fontFamily: "inherit",
                   }}
                 >
-                  {lv}
+                  {label}
                 </button>
               )
             })}
@@ -173,7 +172,7 @@ export function StudentRoll({
       </div>
 
       {rows.map((s) => {
-        const [tone, background] = STATUS[s.status]
+        const [tone, background] = statusTone(s.status)
 
         return (
           <div
@@ -285,7 +284,7 @@ export function StudentRoll({
           response has confirmed emptiness. "No students match these filters"
           during a fetch is a different and wrong statement from "not loaded
           yet". */}
-      {!loading && shown.length === 0 && (
+      {!loading && rows.length === 0 && (
         <div
           style={{
             padding: "26px 4px",
@@ -306,21 +305,22 @@ export function StudentRoll({
           paddingTop: 12,
         }}
       >
-        {/* That the full roll paginates server-side is said here, so nobody
-            reads "96" as the size of the institution. */}
+        {/* That the full roll paginates server-side is said here, and it is
+            the server's count that is said beside it — so the number is the
+            size of the institution's roll under these filters, never the size
+            of one fetch. */}
         <div style={{ fontSize: 12, color: "var(--txt4)" }}>
-          Page {p + 1} of {pages} · {shown.length.toLocaleString()} students
-          shown · full roll paginates server-side
+          {rollFooter(view.page, total)}
         </div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
           <PageButton
-            enabled={p > 0}
-            onClick={() => setPage(p - 1)}
+            enabled={view.page > 1}
+            onClick={() => onView({ ...view, page: view.page - 1 })}
             label="Prev"
           />
           <PageButton
-            enabled={p < pages - 1}
-            onClick={() => setPage(p + 1)}
+            enabled={view.page < pages}
+            onClick={() => onView({ ...view, page: view.page + 1 })}
             label="Next"
           />
         </div>

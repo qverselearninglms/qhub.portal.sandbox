@@ -12,6 +12,22 @@ import {
 import { STUDENT_SIGN_IN_FOOTER as FOOTER } from "@/modules/learn/data/auth"
 
 /**
+ * What the matric field shows before the student has typed. SA:65 draws
+ * "UNILAG/2023/41207" there.
+ *
+ * That is seed data, like every other unilag string on the canvas (README D12
+ * FALLBACK) — but unlike the staff card's email placeholder there is no tenant
+ * setting to read in its place. GET /tenant/public serves the name, the short
+ * name, the lettermark, the staff email-domain rule and the link host, and
+ * none of them says how this institution numbers its students. An example
+ * rebuilt from the lettermark would still invent the year, the separator and
+ * the serial, and a format that is not this school's is worse than no example
+ * at all. So the placeholder names what the field wants and no institution —
+ * the shape the staff fallback already takes ("you@your school's domain").
+ */
+export const STUDENT_MATRIC_PLACEHOLDER = "Your matric number"
+
+/**
  * Student sign-in, lifted from the bundle 25 canvas as the presentation layer
  * over the real authentication call.
  *
@@ -213,7 +229,7 @@ export function StudentSignIn({
             onKeyDown={(e) => {
               if (e.key === "Enter") void submit()
             }}
-            placeholder="UNILAG/2023/41207"
+            placeholder={STUDENT_MATRIC_PLACEHOLDER}
             autoComplete="username"
             className="learn-mono"
             style={{ ...FIELD, fontSize: 12.5 }}

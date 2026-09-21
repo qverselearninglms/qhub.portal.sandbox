@@ -7,6 +7,7 @@ import {
   AVAILABILITY,
   OPEN_NOW,
   type Availability,
+  type PickedDates,
   closeDays,
   openNowWindow,
   pickedWindow,
@@ -43,14 +44,23 @@ export type ComposedPaper = {
 /**
  * The assessment builder, lifted from the bundle 25 canvas.
  *
- * The rule the whole screen is built around: a choice question with no correct
- * option marked cannot auto-mark, so it is flagged on its own card, counted in
- * a warning, and blocks publishing outright. Discovering that after students
- * have sat the paper is the failure this prevents.
+ * A choice question with no correct option marked cannot auto-mark, so it is
+ * flagged on its own card and counted in a warning — and that is as far as it
+ * goes. It does NOT block the save (README Q24, IP:2593): the paper goes out
+ * with that question carrying NO ANSWER KEY and its answers queue for the
+ * lecturer to mark by hand, which is exactly what the warning says will
+ * happen. A lecturer may key it later. Refusing the whole paper until every
+ * key is in threw away the rest of an evening's typing to keep one question
+ * tidy, and the server now accepts it too.
+ *
+ * Saving is two acts (README:1300-1301, IP:1787-1788). "Save as draft" files
+ * the paper where students cannot see it and needs only the two things the
+ * request is addressed with — a title and a course. "Save assessment"
+ * publishes, and needs the window as well.
  *
  * The note beside the points chips changes per question type, because "tick
- * the one correct option" and "graded by hand" are different promises about
- * what happens after submission.
+ * the correct option" and "marked by you" are different promises about what
+ * happens after submission.
  *
  * "Exam week" and "Pick dates" open the Q25 date control (README Q127, Q24:
  * the same component as the live-class and discussion composers) — the day
@@ -61,11 +71,210 @@ export type ComposedPaper = {
  * Every chip carries a closing day, "Open now" included: that one opens at the
  * moment of saving, and without a deadline the paper would stay sittable for
  * ever — nothing closes a published paper afterwards — against a timer note
- * that says the attempt stays open "until the availability window closes".
+ * that promises an untimed paper "still closes at its deadline".
  */
 
 const TYPES = ["Multiple choice", "Multi-select", "Short answer", "Essay"]
-const TIMERS = ["None", "30 min", "1h", "2h", "3h"]
+
+/** The timer chips, as the canvas draws them (IP:2595). */
+export const TIMERS = ["None", "20m", "45m", "1h", "2h"]
+
+/** The per-question points chips (IP:2586). */
+export const POINTS = [2, 5, 10, 20]
+
+/**
+ * The label a draft's availability carries.
+ *
+ * `isDraftWindow` reads it, and reading it is how the request ends up with no
+ * opening and no closing — which is the whole of what "not going out yet"
+ * means on the wire.
+ */
+const DRAFT_WINDOW = "Draft"
+
+/**
+ * The note under the option boxes (IP:2585).
+ *
+ * It states what will happen to the answers, which is a different promise per
+ * type and per whether a key has been ticked yet. "Auto-marked against your
+ * model answer at grading time" used to sit under Short answer and was simply
+ * untrue — nothing auto-marks prose (README:472-473), and a lecturer who
+ * believed it would never look in the grading queue for those scripts.
+ */
+export function markNote(type: string, keys: number): string {
+  const choice = type === "Multiple choice" || type === "Multi-select"
+
+  if (!choice) return "Marked by you — lands in the grading queue"
+
+  return keys === 0
+    ? `Tick the correct option${
+        type === "Multi-select" ? "s" : ""
+      } — the system marks instantly against them`
+    : `${keys} correct · auto-marks on submission`
+}
+
+/** The option box's placeholder: A, B, C, D (IP:2581). */
+export function optionPlaceholder(index: number): string {
+  return `Option ${String.fromCharCode(65 + index)}`
+}
+
+/**
+ * The warning over the availability chips when a choice question has no key
+ * (IP:2593).
+ *
+ * It names what happens instead of auto-marking, and says the save is still
+ * the lecturer's to make. The copy it replaced ended "publishing is blocked
+ * until every choice question can auto-mark", which stopped being true when
+ * Q24 superseded the block.
+ */
+export function keyWarning(count: number): string {
+  return `${count} choice question${
+    count === 1 ? " has" : "s have"
+  } no correct answer ticked — they cannot auto-mark and will queue for you instead. Tick the key on each, or save as-is knowingly.`
+}
+
+/**
+ * The note under the timer chips (IP:2596).
+ *
+ * Three states, not two: "None" is a timer decision a lecturer has made, and
+ * no chip pressed is one they have not. Collapsing them told somebody who had
+ * not reached the question that their paper was untimed.
+ */
+export function timerNote(timer: string | null): string {
+  if (timer === "None") {
+    return "Untimed — students submit themselves; the paper still closes at its deadline"
+  }
+
+  if (timer !== null && timer !== "") {
+    return "The clock is the server's · leaving and returning resumes the same attempt"
+  }
+
+  return "No timer picked yet — “None” is a legitimate choice for take-homes"
+}
+
+/**
+ * What a paper needs before it can be published (IP:2566, README Q127).
+ *
+ * The canvas's `pubReady` — a title, a course, at least one question — plus
+ * the window, because a published paper with no window is one students can sit
+ * the moment it is saved. Notably NOT the answer keys: an unkeyed choice
+ * question queues for manual marking rather than blocking the save (Q24).
+ */
+export function publishReady(
+  title: string,
+  course: string | null,
+  questions: BuilderQuestion[],
+  windowReady: boolean
+): boolean {
+  return (
+    title.trim().length > 2 &&
+    course !== null &&
+    questions.length > 0 &&
+    windowReady
+  )
+}
+
+/**
+ * What a draft needs (IP:2599).
+ *
+ * The canvas asks only for a title. A course as well, because the draft is
+ * created against a course offering and there is no request to send without
+ * one — not a second rule, the same one the canvas's chips already express.
+ * No window and no questions: a draft is the paper as far as it has got.
+ */
+export function draftReady(title: string, course: string | null): boolean {
+  return title.trim() !== "" && course !== null
+}
+
+/** The fields both save acts compose from. */
+type Composing = {
+  kind: "QUIZ" | "EXAM"
+  title: string
+  course: string
+  dates: PickedDates
+  timer: string | null
+  questions: BuilderQuestion[]
+}
+
+/**
+ * A draft and the notice it is announced with (IP:2599-2601).
+ *
+ * The window is the one part that is not simply carried over. A scheduled
+ * paper's picked dates survive the save when they make a real window, so that
+ * publishing it later does not start from an empty date control. "Open now"
+ * opens at the moment of PUBLISHING, which a draft has not reached, so it
+ * carries none — and neither does a chip whose dates are still half-picked.
+ * Both fall back to the draft label, which is what tells the request to send
+ * no window at all.
+ */
+export function draftPaper(
+  fields: Composing & { window: string | null },
+  now: Date = new Date()
+): { paper: ComposedPaper; notice: string } {
+  const scheduled = fields.window !== null && fields.window !== OPEN_NOW
+  const title = fields.title.trim()
+  const keeps = scheduled && pickedWindow(fields.dates, now) !== null
+
+  return {
+    paper: {
+      kind: fields.kind,
+      title,
+      course: fields.course,
+      window:
+        keeps && fields.window !== null
+          ? { label: fields.window, dates: fields.dates }
+          : { label: DRAFT_WINDOW, dates: null },
+      timer: fields.timer ?? "",
+      questions: fields.questions,
+      draft: true,
+    },
+    notice: `${title} saved as a draft — students cannot see it; publish when it's ready`,
+  }
+}
+
+/**
+ * A published paper and its notice (IP:2602-2606).
+ *
+ * The notice counts the questions that will queue for manual marking, because
+ * that is the consequence of saving past the key warning and the moment to say
+ * so is the moment it happens.
+ */
+export function publishedPaper(fields: Composing & { window: string }): {
+  paper: ComposedPaper
+  notice: string
+} {
+  const scheduled = fields.window !== OPEN_NOW
+  const title = fields.title.trim()
+  const noKey = fields.questions.filter(missingKey).length
+
+  return {
+    paper: {
+      kind: fields.kind,
+      title,
+      course: fields.course,
+      window: {
+        label: fields.window,
+        // A paper opening now carries its closing day and nothing else: an
+        // opening left behind by a scheduled chip is not this paper's, and it
+        // does not travel with it.
+        dates: scheduled
+          ? fields.dates
+          : {
+              opensDay: "",
+              opensTime: null,
+              closesDay: fields.dates.closesDay,
+            },
+      },
+      timer: fields.timer ?? "",
+      questions: fields.questions,
+      draft: false,
+    },
+    notice: `${fields.kind} saved — “${title}” · ${fields.course} · ${
+      noKey > 0
+        ? `${noKey} question(s) will queue for manual marking`
+        : "choice questions auto-mark"
+    }`,
+  }
+}
 
 export function AssessmentBuilder({
   courses,
@@ -89,9 +298,13 @@ export function AssessmentBuilder({
   /**
    * Why the server refused, in its words.
    *
-   * Shown rather than swallowed: the server gates publishing on every question
-   * having an answer key, and it names the questions. A refusal the lecturer
+   * Shown rather than swallowed, and in the server's own words: it names what
+   * it would not take — a course that is no longer this lecturer's, a paper
+   * with no questions, a window it will not accept. A refusal the lecturer
    * cannot see is a Save button that does nothing.
+   *
+   * A missing answer key is no longer one of them (Q24): the server takes an
+   * unkeyed choice question and queues its answers for manual marking.
    */
   refusal?: string | null
 }) {
@@ -101,7 +314,9 @@ export function AssessmentBuilder({
   const [questions, setQuestions] =
     useState<BuilderQuestion[]>(initialQuestions)
   const [window, setWindow] = useState<string | null>(null)
-  const [timer, setTimer] = useState("")
+  // Null until a chip is pressed: "None" is a decision, no chip is not one,
+  // and the note under the chips says something different for each.
+  const [timer, setTimer] = useState<string | null>(null)
 
   // The date control behind "Exam week" and "Pick dates". Days are "" until
   // picked, as the Q25 engine holds them; months count from the current one.
@@ -136,12 +351,8 @@ export function AssessmentBuilder({
     (scheduled
       ? pickedWindow(dates) !== null
       : openNowWindow(closesDay) !== null)
-  const ready =
-    title.trim().length > 2 &&
-    course !== null &&
-    questions.length > 0 &&
-    windowReady &&
-    noKey === 0
+  const ready = publishReady(title, course, questions, windowReady)
+  const canDraft = draftReady(title, course)
 
   const addQuestion = () => {
     if (!qReady) return
@@ -520,7 +731,7 @@ export function AssessmentBuilder({
                         all.map((x, j) => (j === i ? e.target.value : x))
                       )
                     }
-                    placeholder={`Option ${i + 1}`}
+                    placeholder={optionPlaceholder(i)}
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -542,15 +753,9 @@ export function AssessmentBuilder({
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ fontSize: 11.5, color: "var(--txt4)", flex: 1 }}>
-            {qType === "Multiple choice"
-              ? "Tick the one correct option"
-              : qType === "Multi-select"
-                ? "Tick every correct option"
-                : qType === "Essay"
-                  ? "Graded by hand — lands in your grading queue"
-                  : "Auto-marked against your model answer at grading time"}
+            {markNote(qType, correctN)}
           </div>
-          {[2, 5, 10, 15].map((p) => (
+          {POINTS.map((p) => (
             <Chip
               key={p}
               label={`${p} pts`}
@@ -604,9 +809,7 @@ export function AssessmentBuilder({
                 marginBottom: 14,
               }}
             >
-              {noKey} choice question{noKey > 1 ? "s" : ""} without a marked
-              correct answer — click the correct option on each card; publishing
-              is blocked until every choice question can auto-mark.
+              {keyWarning(noKey)}
             </div>
           )}
           <Label>Availability</Label>
@@ -630,15 +833,13 @@ export function AssessmentBuilder({
                 key={t}
                 label={t}
                 mono
-                active={(timer === "" ? "None" : timer) === t}
-                onClick={() => setTimer(t === "None" ? "" : t)}
+                active={timer === t}
+                onClick={() => setTimer(t)}
               />
             ))}
           </div>
           <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
-            {timer === ""
-              ? "No limit — the attempt stays open until the availability window closes"
-              : `Hard limit — the attempt auto-submits at ${timer}; students see a countdown from the moment they open it`}
+            {timerNote(timer)}
           </div>
         </div>
       </div>
@@ -948,6 +1149,43 @@ export function AssessmentBuilder({
         >
           Cancel
         </button>
+        {/* Save as draft (IP:1787). Its own act, and the one that asks least:
+            a draft is the paper as far as it has got, so it needs neither a
+            window nor a question — only the title it is found by and the
+            course it is filed under. Students cannot see it. */}
+        <button
+          type="button"
+          disabled={!canDraft || saving}
+          onClick={() => {
+            if (!canDraft || saving) return
+
+            const { paper, notice } = draftPaper({
+              kind,
+              title,
+              course: course!,
+              window,
+              dates,
+              timer,
+              questions,
+            })
+
+            onSave(paper, notice)
+          }}
+          style={{
+            marginLeft: "auto",
+            border: "1px solid var(--line-strong)",
+            color: "var(--txt2)",
+            fontSize: 13,
+            fontWeight: 500,
+            padding: "11px 18px",
+            borderRadius: 11,
+            cursor: "pointer",
+            background: "transparent",
+            fontFamily: "inherit",
+          }}
+        >
+          Save as draft
+        </button>
         <button
           type="button"
           disabled={!ready || saving}
@@ -969,34 +1207,21 @@ export function AssessmentBuilder({
               return
             }
 
-            // Every chip drawn is a way of going out. A draft is its own act
-            // (README Q24), not a window.
-            const draft = false
-            onSave(
-              {
-                kind,
-                title: title.trim(),
-                course: course!,
-                window: {
-                  label: window!,
-                  // A paper opening now carries its closing day and nothing
-                  // else: an opening left behind by a scheduled chip is not
-                  // this paper's, and it does not travel with it.
-                  dates: scheduled
-                    ? dates
-                    : { opensDay: "", opensTime: null, closesDay },
-                },
-                timer,
-                questions,
-                draft,
-              },
-              `${kind} “${title.trim()}” ${
-                draft ? "saved as draft" : `published — ${window}`
-              } on ${course}`
-            )
+            // Every chip drawn is a way of going out; a draft is its own act
+            // (README Q24) and its own button, so this one always publishes.
+            const { paper, notice } = publishedPaper({
+              kind,
+              title,
+              course: course!,
+              window: window!,
+              dates,
+              timer,
+              questions,
+            })
+
+            onSave(paper, notice)
           }}
           style={{
-            marginLeft: "auto",
             background:
               ready && !saving ? "var(--accent)" : "var(--line-strong)",
             color: ready && !saving ? "#fff" : "var(--txt4)",

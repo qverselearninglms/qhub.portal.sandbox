@@ -487,15 +487,19 @@ describe("the timer a paper's row states", () => {
   })
 
   it("round-trips every label the builder can set", () => {
-    for (const label of ["30 min", "1h", "2h", "3h"]) {
+    // "20m" and "45m" are the chips the builder offers now (IP:2595); "30 min"
+    // and "3h" are the ones it used to, still readable on papers saved with
+    // them.
+    for (const label of ["20m", "45m", "30 min", "1h", "2h", "3h"]) {
       expect(timerLabel(timerSeconds(label))).toBe(label)
     }
   })
 
   it("states a duration nobody drew a chip for rather than dropping it", () => {
     // A limit written straight into the database is still a limit. "No timer"
-    // and "a timer with no chip" are different facts.
-    expect(timerLabel(2700)).toBe("45 min")
+    // and "a timer with no chip" are different facts. (2700 was this test's
+    // example until "45m" became a chip; it now round-trips above.)
+    expect(timerLabel(2400)).toBe("40 min")
     expect(timerLabel(5400)).toBe("90 min")
     expect(timerLabel(14400)).toBe("4h")
   })

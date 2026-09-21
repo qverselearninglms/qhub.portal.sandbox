@@ -6,7 +6,11 @@ import {
   columnHead,
   courseChips,
   departedLabel,
+  headCap,
+  NO_SCHEME_SENTENCE,
+  roster,
   statusLabel,
+  type RosterItem,
 } from "@/modules/portal/data/gradebook"
 import { useDelayed } from "@/modules/portal/useDelayed"
 import {
@@ -40,6 +44,76 @@ import type { WireCourseAggregate, WireTerm } from "@/services/gradebookApi"
  */
 
 const GRID = "minmax(0,1.6fr) 90px 110px 110px 80px 70px 130px"
+
+/**
+ * Rows a page of the roster holds.
+ *
+ * README 508-511 rules the gradebook "search + pagination + surname sort";
+ * the canvas pages only the student roll, at ten (IP:2050), so that is the
+ * size the product draws and this is the same table's sibling. The server
+ * decides what a page contains — course, search, status and page all travel
+ * as parameters — so this number is the request, not a slice of rows already
+ * in hand.
+ */
+export const GRADEBOOK_PAGE_SIZE = 10
+
+/** Pages the server's count divides into, at the size the roster asks for. */
+export function gradebookPages(total: number): number {
+  return Math.max(1, Math.ceil(total / GRADEBOOK_PAGE_SIZE))
+}
+
+/**
+ * Drafts the search is keeping out of sight, which the submit confirm names.
+ *
+ * The canvas computes it only under a search (IP:2701 — hiddenN when q2), and
+ * only against the whole filtered set. The roster pages now, so the rows in
+ * hand are one page of it: subtracting the drafts among them from the
+ * course's server-side count would count the pages as well as the search and
+ * quote a number that is simply wrong — and README 527-528 rules that a
+ * confirm naming a count must read a true server-side total.
+ *
+ * So it is named only while this page IS the whole filtered set, where the
+ * subtraction is exact. Otherwise it is nothing, and the confirm keeps the
+ * sentence that is always true: the course's own server-side count, which is
+ * the scope the submit honours whatever is typed in the search box.
+ *
+ * @param search  what is in the search box
+ * @param rows    rows on this page
+ * @param total   rows the server holds under the active filter
+ * @param drafts  the course's own server-side draft count
+ * @param shown   drafts among the rows on this page
+ */
+export function hiddenDrafts({
+  search,
+  rows,
+  total,
+  drafts,
+  shown,
+}: {
+  search: string
+  rows: number
+  total: number
+  drafts: number
+  shown: number
+}): number {
+  if (search.trim() === "" || rows < total) return 0
+
+  return Math.max(0, drafts - shown)
+}
+
+/**
+ * The pager's label — the canvas's own form (IP:1960, "Page n of m").
+ *
+ * `m` comes from the server's total under the active filter, so it is the
+ * whole filtered roster rather than the page in hand; the number shown is
+ * clamped into that range, because a page left behind by a narrowing filter
+ * would otherwise read "Page 5 of 1".
+ */
+export function gradebookPageLabel(page: number, total: number): string {
+  const pages = gradebookPages(total)
+
+  return `Page ${Math.min(Math.max(1, page), pages)} of ${pages}`
+}
 
 /** Tones by the band's position in its own scale, never by its letter. */
 const GRADE_TONE: Record<GradeTone, { color: string; background: string }> = {
@@ -204,6 +278,9 @@ export function shownStatus(r: GradebookRow, e: Edit | undefined): GradeStatus {
 
 export function Grading({
   rows,
+  total,
+  page,
+  onPage,
   courses,
   caps,
   terms,
@@ -219,7 +296,17 @@ export function Grading({
   saving = false,
   loading = false,
 }: {
+  /** One page of the roster, as the server answered it. */
   rows: GradebookRow[]
+  /**
+   * Rows the server holds under the active filter — course, search and term.
+   * It is what the count line and the pager are built from, so neither ever
+   * describes the ten rows in hand as the whole roster.
+   */
+  total: number
+  /** One-based, as the API counts pages. */
+  page: number
+  onPage: (page: number) => void
   /** Per course, over the whole term — never the page and never the search. */
   courses: WireCourseAggregate[]
   caps: { k: string; v: string }[]
@@ -293,6 +380,20 @@ export function Grading({
     )
   })
 
+  // D19/Q52: the "All" view is a GROUPED table — a separator opens every
+  // course group and carries that course's caps, so the caps leave both the
+  // column heads and the weights strip: the separator is the only place they
+  // are stated. A single course chip is one course's table again, and keeps
+  // them — from the cap its own rows share, never from row 0's.
+  const grouped = course === "All"
+  const items: RosterItem[] = grouped
+    ? roster(rows, courses)
+    : rows.map((r) => ({
+        kind: "row",
+        key: String(r.enrollmentId),
+        row: r,
+      }))
+
   // Q49: the submit is per course and IGNORES the search, so its numbers come
   // from the server's course aggregate rather than from the rows on screen.
   // Counting what is displayed would offer to submit four while flipping
@@ -304,7 +405,13 @@ export function Grading({
   const visibleDrafts = rows.filter(
     (r) => statusOf(r) === "DRAFT" && r.enrollmentStatus === "ENROLLED"
   )
-  const hidden = Math.max(0, submitCount - visibleDrafts.length)
+  const hidden = hiddenDrafts({
+    search,
+    rows: rows.length,
+    total,
+    drafts: submitCount,
+    shown: visibleDrafts.length,
+  })
 
   const chip = (c: string) => {
     const on = course === c
@@ -560,14 +667,15 @@ export function Grading({
             flexWrap: "wrap",
           }}
         >
-          {caps.map((w) => (
-            <div key={w.k}>
-              {w.k}{" "}
-              <span style={{ fontWeight: 600, color: "var(--txt)" }}>
-                {w.v}
-              </span>
-            </div>
-          ))}
+          {!grouped &&
+            caps.map((w) => (
+              <div key={w.k}>
+                {w.k}{" "}
+                <span style={{ fontWeight: 600, color: "var(--txt)" }}>
+                  {w.v}
+                </span>
+              </div>
+            ))}
           <div style={{ color: "var(--txt4)" }}>
             A row becomes DRAFT the moment a mark is typed — cells are editable
             while DRAFT or RETURNED
@@ -577,20 +685,23 @@ export function Grading({
         {/* Q48/Q53: a programme with no grading scheme has no cap to bound a
             mark by, so those rows take none — and the absence is stated in
             words rather than left as a silent blank. Above the table while it
-            applies to every row shown; it moves onto the course separator once
-            separators land. */}
-        {!loading && rows.length > 0 && rows.every((r) => r.caCap === null) && (
-          <div
-            style={{
-              fontSize: 12,
-              color: "var(--txt4)",
-              margin: "8px 0 4px",
-            }}
-          >
-            No grading scheme is attached to these students&apos; programmes ·
-            marks cannot be entered until the registry sets one
-          </div>
-        )}
+            applies to every row shown; on the grouped table it has moved onto
+            the course's own separator, which is where a course without a
+            scheme now says so. Never per row. */}
+        {!grouped &&
+          !loading &&
+          rows.length > 0 &&
+          rows.every((r) => r.caCap === null) && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--txt4)",
+                margin: "8px 0 4px",
+              }}
+            >
+              {NO_SCHEME_SENTENCE}
+            </div>
+          )}
 
         {/* Bundle 33's rule: blank while the request is in flight, and a
             single centred "Loading…" once it passes the threshold. */}
@@ -607,7 +718,15 @@ export function Grading({
           </div>
         )}
 
-        {!loading && rows.length === 0 && (
+        {/* The server's total, not the page in hand. A page past the end of
+            a roster that has shrunk holds no rows and is not empty: gating
+            this on `rows.length` printed "No rows for this course yet." over
+            a footer reading "4 rows · Page 1 of 1", which is the same fault
+            the course chip's client-side filter used to cause. When `total`
+            is 0 the roster is genuinely empty; when it is not, the reader is
+            merely standing past the end and the footer's Prev is the way
+            back. */}
+        {!loading && total === 0 && (
           <div
             style={{
               padding: "30px 4px",
@@ -639,14 +758,51 @@ export function Grading({
             >
               <div>STUDENT</div>
               <div>COURSE</div>
-              <div>{columnHead("CA", rows[0]?.caCap ?? undefined)}</div>
-              <div>{columnHead("EXAM", rows[0]?.examCap ?? undefined)}</div>
+              <div>
+                {columnHead("CA", grouped ? undefined : headCap(rows, "ca"))}
+              </div>
+              <div>
+                {columnHead(
+                  "EXAM",
+                  grouped ? undefined : headCap(rows, "exam")
+                )}
+              </div>
               <div>TOTAL</div>
               <div>GRADE</div>
               <div>STATUS</div>
             </div>
 
-            {rows.map((r) => {
+            {items.map((item) => {
+              if (item.kind === "separator") {
+                return (
+                  <div
+                    key={item.key}
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: 10,
+                      padding: "12px 4px 6px",
+                      borderBottom: "1px solid var(--line-strong)",
+                    }}
+                  >
+                    <div
+                      className="portal-mono"
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        letterSpacing: ".06em",
+                      }}
+                    >
+                      {item.course}
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--txt4)" }}>
+                      {item.line}
+                    </div>
+                  </div>
+                )
+              }
+
+              const r = item.row
               const status = statusOf(r)
               const sum = totalOf(r)
               const left = departedLabel(r.enrollmentStatus)
@@ -654,7 +810,7 @@ export function Grading({
 
               return (
                 <div
-                  key={r.enrollmentId}
+                  key={item.key}
                   style={{
                     display: "grid",
                     gridTemplateColumns: GRID,
@@ -837,35 +993,61 @@ export function Grading({
                 </div>
               )
             })}
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 14,
-                paddingTop: 12,
-              }}
-            >
-              {/* The rows actually shown. The course chip narrows client
-                  side, so a server total would say four above one row — the
-                  same disagreement the Overview badge was fixed for. */}
-              <div style={{ fontSize: 12, color: "var(--txt4)" }}>
-                {rows.length} row{rows.length === 1 ? "" : "s"} · sorted by
-                surname ·{" "}
-                {termReadOnly ? "read-only — past term" : "current term"}
-              </div>
-              {capBreached && (
-                <div style={{ fontSize: 12, color: "var(--neg)" }}>
-                  A mark exceeds its scheme cap — it cannot be saved above the
-                  bound.
-                </div>
-              )}
-            </div>
           </>
         )}
 
+        {/* Outside the rows, as the roll's own footer is (IP:409-416, drawn
+            right after its empty sentence): a page the roster has since
+            shrunk past would otherwise be a table with nothing in it and no
+            Prev to come back with. Not while a fetch is out, though — this
+            table's answer to that is the single "Loading…" line above. */}
+        {!loading && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              paddingTop: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            {/* The server's count under the active filter, not the rows in
+                hand: the course chip and the search are both parameters of
+                the read now (README 656-658), so the number above ten rows
+                is the size of the roster they are ten of. */}
+            <div style={{ fontSize: 12, color: "var(--txt4)" }}>
+              {total} row{total === 1 ? "" : "s"} · sorted by surname ·{" "}
+              {termReadOnly ? "read-only — past term" : "current term"}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--txt4)" }}>
+              {gradebookPageLabel(page, total)}
+            </div>
+            {capBreached && (
+              <div style={{ fontSize: 12, color: "var(--neg)" }}>
+                A mark exceeds its scheme cap — it cannot be saved above the
+                bound.
+              </div>
+            )}
+            <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+              <PageButton
+                enabled={page > 1}
+                onClick={() => onPage(page - 1)}
+                label="Prev"
+              />
+              <PageButton
+                enabled={page < gradebookPages(total)}
+                onClick={() => onPage(page + 1)}
+                label="Next"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* The interim wording said marks ENTER through the registry, which
+            was true while the cells were read-only. They write now, so the
+            footer names who does what: the lecturer enters and submits. */}
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
-          Marks enter through the registry; the head of department approves; the
+          You enter and submit marks; the head of department approves; the
           registry releases the semester&apos;s results — every step is logged,
           none is automatic.
         </div>
@@ -994,5 +1176,42 @@ export function Grading({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * One step of the pager, in the chrome the canvas draws for the student
+ * roll's (IP:413-414) — the only pager the product draws, and this is the
+ * roll's sibling table. Disabled at each end rather than hidden, so the pair
+ * keeps its place.
+ */
+function PageButton({
+  enabled,
+  onClick,
+  label,
+}: {
+  enabled: boolean
+  onClick: () => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      disabled={!enabled}
+      onClick={onClick}
+      style={{
+        fontSize: 12.5,
+        fontWeight: 500,
+        padding: "7px 14px",
+        borderRadius: 9,
+        border: "1px solid var(--line-strong)",
+        cursor: enabled ? "pointer" : "default",
+        color: enabled ? "var(--txt2)" : "var(--txt4)",
+        background: "transparent",
+        fontFamily: "inherit",
+      }}
+    >
+      {label}
+    </button>
   )
 }

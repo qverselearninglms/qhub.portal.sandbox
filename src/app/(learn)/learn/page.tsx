@@ -13,8 +13,14 @@ import {
   notificationsApi,
   notificationsQueryOptions,
 } from "@/services/notificationsApi"
-import { studentGradesQueryOptions } from "@/services/studentGradesApi"
-import { announcementsQueryOptions } from "@/services/announcementsApi"
+import {
+  gradesTitle,
+  studentGradesQueryOptions,
+} from "@/services/studentGradesApi"
+import {
+  announcementsApi,
+  announcementsQueryOptions,
+} from "@/services/announcementsApi"
 import {
   institutionMediaApi,
   institutionMediaQueryOptions,
@@ -39,6 +45,12 @@ import { Assessments } from "@/modules/learn/components/Assessments"
 import { CourseGrade } from "@/modules/learn/components/CourseGrade"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
 import { LatestMarks } from "@/modules/learn/components/LatestMarks"
+import { TodayCard } from "@/modules/learn/components/TodayCard"
+import {
+  closesSegment,
+  dueSegment,
+  liveSegment,
+} from "@/modules/learn/data/today"
 import {
   SHOWN_KINDS,
   isShown,
@@ -55,7 +67,8 @@ import {
   toRunnerFlags,
   toRunnerQuestions,
 } from "@/modules/learn/data/exam"
-import { toSittableRow } from "@/modules/learn/data/sittable"
+import { toSittableRow, type WireSittable } from "@/modules/learn/data/sittable"
+import { dueThisWeek, dueToday } from "@/modules/learn/data/due"
 import { examApi, type WireAttempt, type WireResult } from "@/services/examApi"
 import { sittableQueryOptions } from "@/services/sittableApi"
 import { Announcements } from "@/modules/learn/components/Announcements"
@@ -143,8 +156,10 @@ import type { Course, ModuleItem } from "@/modules/learn/types"
  * fallback rather than an empty state, because the canvas designs no empty
  * state for a tile and one should not be invented here.
  *
- * "Due this week" stays literal throughout: assessments live in the Moodle
- * sync tables, and nothing has synced for this institution.
+ * "Due this week" reads the papers this student may sit. It was an em dash
+ * under a comment saying assessments lived in the Moodle sync tables, which
+ * stopped being true once papers were authored in QHub — the em-dash state now
+ * means what the rule says it means, that there is nothing to count.
  */
 /**
  * The em dash a tile shows when its figure cannot be computed.
@@ -155,8 +170,18 @@ import type { Course, ModuleItem } from "@/modules/learn/types"
  */
 const EMPTY = "\u2014"
 
-function stats(profile: BackendStudentProfile | null): HomeStat[] {
+/**
+ * @param sittable The papers this student may sit, or null while the list is
+ *   still loading or failed — which is the one case the tile still answers
+ *   with the em dash and "nothing scheduled yet".
+ */
+function stats(
+  profile: BackendStudentProfile | null,
+  sittable: WireSittable[] | null,
+  now: Date = new Date()
+): HomeStat[] {
   const s = profile?.homeStats
+  const due = sittable === null ? null : dueThisWeek(sittable, now)
 
   return [
     {
@@ -169,13 +194,23 @@ function stats(profile: BackendStudentProfile | null): HomeStat[] {
       delta: "progress isn't measured yet",
       tone: "txt4",
     },
-    // No assessment source until Moodle is connected — bundle 30's wording.
-    {
-      label: "Due this week",
-      value: EMPTY,
-      delta: "nothing scheduled yet",
-      tone: "txt4",
-    },
+    // The em dash is the no-source state and nothing else: no list at all, or
+    // a list with no papers on it. Once papers exist the tile counts them,
+    // including the zero — a source that says nothing is due this week is a
+    // different fact from having no source, and the two must not share a face.
+    due === null || sittable === null || sittable.length === 0
+      ? {
+          label: "Due this week",
+          value: EMPTY,
+          delta: "nothing scheduled yet",
+          tone: "txt4",
+        }
+      : {
+          label: "Due this week",
+          value: String(due.length),
+          delta: `${dueToday(sittable, now)} today`,
+          tone: "neg",
+        },
     s?.attendance == null
       ? {
           label: "Attendance",
@@ -277,6 +312,14 @@ const CRUMB: Record<LearnView, string> = {
 
 export default function LearnPage() {
   const [view, setView] = useState<LearnView>("home")
+  /**
+   * The thread the reader asked for, when they arrived by naming one.
+   *
+   * The canvas carries it beside the view (`discOpen`, SA:1295/1546) — the
+   * today card's "Open thread" names a thread, and the discussions screen has
+   * to open that one. Null when the screen was reached any other way.
+   */
+  const [discOpen, setDiscOpen] = useState<string | null>(null)
   /**
    * The session, in three states rather than two.
    *
@@ -583,9 +626,16 @@ export default function LearnPage() {
 
   const progress = progressQuery.data ?? {}
 
-  // Released marks only — the endpoint refuses to hand a student anything
-  // else, so this list is what the registry has actually let out.
-  const gradeRows = (gradesQuery.data ?? []).map(toGradeRow)
+  /**
+   * Released marks only, for the term the student is in.
+   *
+   * The endpoint refuses to hand a student anything else, so this list is what
+   * the registry has actually let out — and it now speaks for one semester
+   * rather than the whole record, so the heading above it and the counts
+   * beside it are measuring the same thing.
+   */
+  const gradeMarks = gradesQuery.data?.rows ?? []
+  const gradeRows = gradeMarks.map(toGradeRow)
 
   /**
    * The four tiles, from what the server actually knows.
@@ -597,23 +647,32 @@ export default function LearnPage() {
    *
    * "Awaiting release" is the difference between the courses a student is
    * graded on and the marks they can actually see — the ones still moving
-   * through approval, which they should not be shown.
+   * through approval, which they should not be shown. Both sides count the
+   * active semester now: the rows used to be every published mark the student
+   * had ever been given, so the subtraction crossed terms and a returning
+   * student's tile could sit at zero with a whole semester unreleased.
    */
   const homeStats = student?.profile?.homeStats ?? null
   const average = homeStats?.semesterAverage ?? null
   const attendance = homeStats?.attendance ?? null
 
+  // One sentence for both empty deltas, and it is the home strip's own
+  // (D-19). "no released marks yet" and "nothing graded yet" were two
+  // phrasings of the same fact, neither of them the drawn one, on tiles that
+  // sit beside each other.
+  const NO_MARKS = "no marks released yet"
+
   const gradeStats: GradeStat[] = [
     {
       label: "Semester average",
       value: average === null ? EMPTY : `${average.percent}%`,
-      delta: average === null ? "no released marks yet" : "so far",
+      delta: average === null ? NO_MARKS : "so far",
       tone: "txt",
     },
     {
       label: "Courses graded",
       value: average === null ? EMPTY : String(average.graded),
-      delta: average === null ? "nothing graded yet" : `of ${average.of}`,
+      delta: average === null ? NO_MARKS : `of ${average.of}`,
       tone: "txt",
     },
     {
@@ -665,7 +724,15 @@ export default function LearnPage() {
       : `${attendance.attended} of ${attendance.of} classes · the register feeds this figure`
 
   const announcementFeed = [
-    ...(noticesQuery.data ?? []).map(toStudentNotice),
+    // A notice this reader has dismissed is gone from their feed. Filtered
+    // here rather than withheld by the server, which marks them and keeps
+    // sending them on purpose — the institution portal's own Announcements
+    // list still shows a registrar what they waved away, and only its banner
+    // filters on the flag. A student's feed IS the list, so for them the ✕
+    // has to take the row with it.
+    ...(noticesQuery.data ?? [])
+      .filter((n) => !n.dismissed)
+      .map(toStudentNotice),
     ...(ourAnnouncementsQuery.data?.data ?? []).map((a) =>
       toStudentAnnouncement(a, institutionName)
     ),
@@ -927,6 +994,46 @@ export default function LearnPage() {
     onSuccess: () => void messagesQuery.refetch(),
   })
 
+  /**
+   * Opening an announcement IS reading it (README ruling E).
+   *
+   * Nothing here is pressed: the feed posts this the moment a row is opened,
+   * once per announcement (`readOnOpen`). What it changes is the badge, so
+   * the badge is what is asked again — the count travels with the bell's own
+   * list, so one refetch moves both and they cannot disagree.
+   *
+   * A failure is silent on purpose. The reader did open it; a receipt that
+   * did not land is not something they can act on, and the badge simply
+   * stays lit until the next open or the next load.
+   */
+  const readAnnouncement = useMutation({
+    mutationFn: (id: number) => announcementsApi.read(id),
+    onSuccess: () => void notificationsQuery.refetch(),
+  })
+
+  /**
+   * The ✕ on a platform notice — quiet, and no confirm (ruling E).
+   *
+   * The row stands until the server has confirmed it is gone, rather than
+   * being hidden here first: a local list of dismissed ids would suppress a
+   * notice for the rest of the session on a request that never landed, and a
+   * CRITICAL notice is exactly the one ruling E pins so it cannot be missed.
+   * The failure is said out loud in the bell, because a ✕ that silently did
+   * nothing is the one outcome the reader would read as success.
+   */
+  const dismissNotice = useMutation({
+    mutationFn: (id: number) => announcementsApi.dismissNotice(id),
+    onError: (e) =>
+      setLocalNotices((all) => [
+        {
+          text: errorMessage(e, "That notice could not be dismissed."),
+          when: "Just now",
+        },
+        ...all,
+      ]),
+    onSettled: () => void noticesQuery.refetch(),
+  })
+
   const completeLesson = useMutation({
     mutationFn: (v: { lessonId: number; pagesRead: number }) =>
       coursewareApi.complete(v.lessonId, v.pagesRead),
@@ -1109,15 +1216,16 @@ export default function LearnPage() {
       }}
       notices={notices}
       unread={unreadCount}
-      // Two of these three have no source. Assessments are Moodle-backed and
-      // nothing is synced; there is no messaging table at all. Announcements
-      // is real — it is the feed this student can actually see. A count with
-      // no source reads as zero rather than as an invented three.
+      // Assessments is the one left without a source: it is Moodle-backed and
+      // nothing is synced. Announcements is real — it is the feed this student
+      // can actually see — and Messages now carries the server's own count. A
+      // count with no source reads as zero rather than as an invented three.
       // Q102: the bell counts notifications, the Announcements badge counts
       // announcements. They were one number until the fan-out started saying
       // what it was about — the two agreed only because announcements were
       // the only producer, and the first other one would have broken it
-      // silently. Messages have no source at all.
+      // silently. Messages is a producer of its own again: its badge counts
+      // the threads waiting on this student, which is not what the bell counts.
       //
       // Assessments now has a LIST source and still no completion source: the
       // canvas turns this badge on for a quiz that is not done, and nothing
@@ -1129,7 +1237,10 @@ export default function LearnPage() {
       // Hidden at zero, literal to nine, "9+" past it.
       badges={{
         assess: 0,
-        msgs: 0,
+        // The server's number, not the page's: meta.unread on GET /messages,
+        // the same read the inbox itself is drawn from. Pending or failed, the
+        // badge is hidden rather than guessed — LearnShell hides it at zero.
+        msgs: messagesQuery.data?.unread ?? 0,
         announce: unreadAnnouncements,
       }}
       onMarkAllRead={() => readAllNotices.mutate()}
@@ -1161,7 +1272,47 @@ export default function LearnPage() {
               programme: student.profile?.programme?.name,
               week: weekLabel(student.profile?.academicWeek),
             })}
-            stats={stats(student.profile)}
+            // Null, not an empty array, while the papers are still being
+            // fetched or the fetch failed: an empty list is the claim that
+            // nothing is scheduled, and a request in flight has not made it.
+            stats={stats(
+              student.profile,
+              sittableQuery.isLoading || sittableQuery.isError
+                ? null
+                : (sittableQuery.data ?? null)
+            )}
+          />
+
+          {/* G31's one long "today" card (SA:270-298). Three lanes, three
+              live sources, and each one drops when its own source is empty —
+              so the card says what today asks of this student and nothing
+              about students in general. All three empty and it is not drawn
+              (D-21). */}
+          <TodayCard
+            due={dueSegment(sittableQuery.data ?? [])}
+            live={liveSegment(liveQuery.data ?? [])}
+            closes={closesSegment(discussionsQuery.data ?? [])}
+            // The same two calls the Quizzes & exams row makes, acting on the
+            // lane's own ids rather than on a paper found by title.
+            onStart={(paper) => {
+              if (paper.resumeAttemptId !== undefined) {
+                void resumeAttempt.mutate(paper.resumeAttemptId)
+
+                return
+              }
+
+              if (paper.paperId !== undefined) {
+                void openAttempt.mutate(paper.paperId)
+              }
+            }}
+            // The canvas opens the thread itself — `goDisc` sets
+            // `{ view: "disc", discOpen: "d1" }` (SA:1546) — so the lane that
+            // named a thread lands on THAT thread, not on whichever one the
+            // list happens to hold first.
+            onOpenThread={(threadId) => {
+              setDiscOpen(threadId)
+              setView("disc")
+            }}
           />
 
           {/* Q106's three-column row, two of three. "My standing" waits for
@@ -1184,8 +1335,11 @@ export default function LearnPage() {
             />
 
             <LatestMarks
-              marks={toLatestMarks(gradesQuery.data ?? [])}
+              marks={toLatestMarks(gradeMarks)}
               onAllGrades={() => setView("grades")}
+              loading={gradesQuery.isLoading}
+              failed={gradesQuery.isError}
+              onRetry={() => void gradesQuery.refetch()}
             />
           </div>
         </div>
@@ -1237,9 +1391,7 @@ export default function LearnPage() {
         selected !== null && (
           <CourseGrade
             cards={courseGradeCards(
-              (gradesQuery.data ?? []).find(
-                (g) => g.courseCode === selected.code
-              ) ?? null
+              gradeMarks.find((g) => g.courseCode === selected.code) ?? null
             )}
           />
         )}
@@ -1340,6 +1492,9 @@ export default function LearnPage() {
       {overlay === null && view === "live" && (
         <LiveClasses
           classes={(liveQuery.data ?? []).map((sn) => toLiveClass(sn))}
+          loading={liveQuery.isLoading}
+          failed={liveQuery.isError}
+          onRetry={() => void liveQuery.refetch()}
           // The real figure, from the same homeStats the tiles read. It was
           // hardcoded to 82 three hundred lines below where the page already
           // had it.
@@ -1381,6 +1536,10 @@ export default function LearnPage() {
         <Discussions
           threads={(discussionsQuery.data ?? []).map((d) => toDiscussion(d))}
           posting={postingIn}
+          openThreadId={discOpen}
+          loading={discussionsQuery.isLoading}
+          failed={discussionsQuery.isError}
+          onRetry={() => void discussionsQuery.refetch()}
           onPost={(threadId, body) => {
             setPostingIn(threadId)
             postToDiscussion.mutate({ id: Number(threadId), body })
@@ -1389,7 +1548,20 @@ export default function LearnPage() {
       )}
 
       {overlay === null && view === "announce" && (
-        <Announcements items={announcementFeed} />
+        <Announcements
+          items={announcementFeed}
+          // Two sources feed one list, so the card is still loading while
+          // EITHER is, and it failed if EITHER did: half a feed rendered as
+          // the whole of it is the same false claim as an empty one.
+          loading={noticesQuery.isLoading || ourAnnouncementsQuery.isLoading}
+          failed={noticesQuery.isError || ourAnnouncementsQuery.isError}
+          onRetry={() => {
+            void noticesQuery.refetch()
+            void ourAnnouncementsQuery.refetch()
+          }}
+          onOpen={(readId) => readAnnouncement.mutate(readId)}
+          onDismiss={(dismissId) => dismissNotice.mutate(dismissId)}
+        />
       )}
 
       {overlay === null && view === "msgs" && (
@@ -1397,6 +1569,9 @@ export default function LearnPage() {
           threads={(messagesQuery.data?.threads ?? []).map((t) => toThread(t))}
           recipients={(recipientsQuery.data ?? []).map(toRecipient)}
           sending={sendMessage.isPending}
+          loading={messagesQuery.isLoading}
+          failed={messagesQuery.isError}
+          onRetry={() => void messagesQuery.refetch()}
           onOpen={(threadId) => readThread.mutate(Number(threadId))}
           onSend={(recipientId, body) => {
             const parts = recipientParts(recipientId)
@@ -1412,7 +1587,11 @@ export default function LearnPage() {
         <Grades
           stats={gradeStats}
           rows={gradeRows}
-          term="Grades — 2026/2027 · 1st semester"
+          // The server's own term, not a literal. "Grades — 2026/2027 · 1st
+          // semester" was hard-coded, so every institution in every session
+          // read the same heading over marks from whichever term they were
+          // actually in.
+          term={gradesTitle(gradesQuery.data?.term ?? null)}
           // Q100: three distinct states. A failed request must not render as
           // "you have no grades", which is what this screen said for every
           // failure until now.
@@ -1487,7 +1666,8 @@ export default function LearnPage() {
                   window.open(viewingUrl, "_blank", "noopener")
                   setLocalNotices((all) => [
                     {
-                      text: `Opened PDF — ${viewing.title} · the open is logged`,
+                      // The canvas's own sentence (SA:1792).
+                      text: `Opened PDF — ${viewing.title} · logged`,
                       when: "Just now",
                     },
                     ...all,
@@ -1559,6 +1739,17 @@ export default function LearnPage() {
             }
           }}
           onSubmit={() => void submitAttempt.mutate(attempt.id)}
+          // The back arrow. Nothing is submitted and nothing is cancelled —
+          // the attempt stays open on the engine with its clock running, and
+          // this only puts the screen back on the list. The refetch is what
+          // makes the row tell the truth about it: the paper that said Start
+          // now says "Resume attempt", beside the IN PROGRESS pill.
+          onLeave={() => {
+            setAttempt(null)
+            setQuizOpen(false)
+            setView("assess")
+            void sittableQuery.refetch()
+          }}
         />
       )}
       {quizDone && selected !== null && (

@@ -2,6 +2,10 @@
 
 import { useState } from "react"
 
+import {
+  TableError,
+  TableSkeleton,
+} from "@/modules/learn/components/TableStates"
 import { initialsOf, type GradebookRow } from "@/modules/portal/seed"
 
 /**
@@ -11,9 +15,23 @@ import { initialsOf, type GradebookRow } from "@/modules/portal/seed"
  * department approves a submitted mark or returns it with a reason, and the
  * registry releases the semester once every approved mark is ready.
  *
- * It reads the same roster the lecturer's Grading screen does, so one status
- * derivation feeds both — approving here is what turns their row APPROVED,
- * and returning is what puts the reason on it.
+ * One status derivation feeds this surface and the lecturer's Grading roster
+ * alike — approving here is what turns their row APPROVED, and returning is
+ * what puts the reason on it — but the two ask the server different
+ * questions. The queue is read with ?scope=approval, which widens a head of
+ * department past their own teaching to the departments they head; the rows
+ * handed here are that read, already narrowed to SUBMITTED by the server.
+ *
+ * Every figure on it comes from the read's own whole-set tallies rather than
+ * from the rows in hand, so a queue longer than one fetch cannot understate
+ * itself. Where nothing has been measured — no answer yet, a failed read, or
+ * a reader who may not make it — the tiles say "—" rather than zero: "no
+ * marks are waiting" and "we did not ask" are different claims.
+ *
+ * Nothing that the server would refuse is drawn (README product rule 1):
+ * approving takes grades.approve and releasing takes grades.manage, and a
+ * reader holding neither is shown the refusal by name rather than a control
+ * that 403s.
  *
  * The release is deliberately hard to do by accident: it names how many marks
  * become visible, says it happens once a semester, and says what it is leaving
@@ -22,48 +40,80 @@ import { initialsOf, type GradebookRow } from "@/modules/portal/seed"
 
 const GRID = "minmax(0,1.6fr) 90px 90px 90px 70px auto"
 
+/**
+ * The permission the approval queue is read with, named in its refusal.
+ *
+ * The release has its own (grades.manage) and names it nowhere: the canvas
+ * draws a button or a pill beside that sentence and nothing else, so a reader
+ * without it is shown the sentence at rest rather than a refusal for a
+ * control that is not there.
+ */
+const APPROVE = "grades.approve"
+
 export function Results({
   rows,
   counts,
   termLabel,
   releasedAt,
+  canApprove,
+  canRelease,
   onApprove,
   onReturn,
   onRelease,
   busy = false,
+  loading = false,
+  failed = false,
+  onRetry,
 }: {
-  /** The whole term's roster, as the lecturer's screen sees it. */
+  /** The approval queue itself: SUBMITTED rows, narrowed by the server. */
   rows: GradebookRow[]
-  counts: Record<string, number>
+  /**
+   * The read's whole-set tallies — computed outside the status filter the
+   * queue was fetched with (README 527-528), so the strip is the term's shape
+   * and not this page's. Null when nothing measured them.
+   */
+  counts: Record<string, number> | null
   termLabel: string
   /** When this term's results were first released; null means never. */
   releasedAt: string | null
+  /** grades.approve: the head of department's two actions. */
+  canApprove: boolean
+  /** grades.manage: the registry's release. */
+  canRelease: boolean
   onApprove: (row: GradebookRow) => void
   onReturn: (row: GradebookRow, reason: string) => void
   onRelease: () => void
   busy?: boolean
+  loading?: boolean
+  failed?: boolean
+  onRetry?: () => void
 }) {
   const [returning, setReturning] = useState<GradebookRow | null>(null)
   const [reason, setReason] = useState("")
   const [confirming, setConfirming] = useState(false)
 
   const n = (...keys: string[]) =>
-    keys.reduce((total, k) => total + (counts[k] ?? 0), 0)
+    keys.reduce((total, k) => total + (counts?.[k] ?? 0), 0)
 
   // Only an enrolled student's mark can be approved: a departed one's draft is
   // skipped on submission, so nothing of theirs should reach this queue.
-  const queue = rows.filter(
-    (r) => r.status === "SUBMITTED" && r.enrollmentStatus === "ENROLLED"
-  )
+  const queue = rows.filter((r) => r.enrollmentStatus === "ENROLLED")
+  // The queue's own size is the server's count of the whole term, never the
+  // rows in hand: the read is one page of them, so counting what arrived
+  // would tell a head of department that 312 marks are 100.
+  const awaiting = n("SUBMITTED")
   const approved = n("APPROVED")
   const published = n("PUBLISHED")
 
   const stages: [string, number][] = [
     ["Draft · with lecturers", n("DRAFT", "NOT_ENTERED", "RETURNED")],
-    ["Awaiting approval", queue.length],
+    ["Awaiting approval", awaiting],
     ["Approved · awaiting release", approved],
     ["Published to students", published],
   ]
+
+  /** Nothing has measured these — the read has not answered, or may not be made. */
+  const unmeasured = counts === null
 
   const reasonReady = reason.trim().length > 4
 
@@ -93,14 +143,19 @@ export function Results({
             >
               {label}
             </div>
+            {/* A figure nobody took is an em dash, never a zero: "no marks
+                are waiting" and "this read did not answer" are different
+                statements, and the second one drawn as the first told a head
+                of department their queue was empty. */}
             <div
               style={{
                 fontSize: 23,
                 fontWeight: 600,
                 letterSpacing: "-0.02em",
+                ...(unmeasured ? { color: "var(--txt4)" } : {}),
               }}
             >
-              {value}
+              {unmeasured ? "—" : value}
             </div>
           </div>
         ))}
@@ -114,10 +169,16 @@ export function Results({
           padding: "20px 22px",
         }}
       >
+        {/* The canvas's two forms (IP:2776), plus the one it has no state
+            for: with nothing measured the drawn phrase keeps its noun and
+            drops the figure, the same way the tiles above drop theirs.
+            "Nothing awaiting approval" would be a count nobody took. */}
         <div style={{ fontSize: 15, fontWeight: 600 }}>
-          {queue.length === 0
-            ? "Nothing awaiting approval"
-            : `${queue.length} mark${queue.length === 1 ? "" : "s"} awaiting approval`}
+          {unmeasured
+            ? "Marks awaiting approval"
+            : awaiting === 0
+              ? "Nothing awaiting approval"
+              : `${awaiting} mark${awaiting === 1 ? "" : "s"} awaiting approval`}
         </div>
         <div
           style={{ fontSize: 12, color: "var(--txt3)", margin: "2px 0 12px" }}
@@ -127,7 +188,33 @@ export function Results({
           attached
         </div>
 
-        {queue.length === 0 && (
+        {/* Q100: the body, and only the body — the heading and the sentence
+            above it stand whatever the read did. A reader who may not make
+            this read is told which permission it takes rather than shown an
+            empty queue, which would be a claim nobody measured. */}
+        {!canApprove && (
+          <div
+            style={{
+              padding: "22px 4px",
+              fontSize: 13,
+              color: "var(--txt4)",
+              textAlign: "center",
+            }}
+          >
+            Missing permission:{" "}
+            <span className="portal-mono" style={{ fontSize: 12 }}>
+              {APPROVE}
+            </span>
+          </div>
+        )}
+
+        {canApprove && loading && <TableSkeleton columns={GRID} />}
+
+        {canApprove && !loading && failed && (
+          <TableError onRetry={onRetry ?? (() => {})} />
+        )}
+
+        {canApprove && !loading && !failed && queue.length === 0 && (
           <div
             style={{
               padding: "22px 4px",
@@ -141,131 +228,134 @@ export function Results({
           </div>
         )}
 
-        {queue.map((r) => (
-          <div
-            key={r.enrollmentId}
-            style={{
-              display: "grid",
-              gridTemplateColumns: GRID,
-              columnGap: 12,
-              alignItems: "center",
-              padding: "11px 4px",
-              fontSize: 13,
-              borderBottom: "1px solid var(--line)",
-            }}
-          >
+        {canApprove &&
+          !loading &&
+          !failed &&
+          queue.map((r) => (
             <div
+              key={r.enrollmentId}
               style={{
-                display: "flex",
+                display: "grid",
+                gridTemplateColumns: GRID,
+                columnGap: 12,
                 alignItems: "center",
-                gap: 9,
-                minWidth: 0,
+                padding: "11px 4px",
+                fontSize: 13,
+                borderBottom: "1px solid var(--line)",
               }}
             >
               <div
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 999,
-                  background: "var(--accent-soft)",
-                  color: "var(--accent)",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 10,
-                  fontWeight: 600,
-                  flex: "0 0 26px",
+                  gap: 9,
+                  minWidth: 0,
                 }}
               >
-                {initialsOf(r.name)}
-              </div>
-              <div style={{ minWidth: 0 }}>
                 <div
                   style={{
-                    fontWeight: 500,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
+                    width: 26,
+                    height: 26,
+                    borderRadius: 999,
+                    background: "var(--accent-soft)",
+                    color: "var(--accent)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 10,
+                    fontWeight: 600,
+                    flex: "0 0 26px",
                   }}
                 >
-                  {r.name}
+                  {initialsOf(r.name)}
                 </div>
-                <div
-                  className="portal-mono"
-                  style={{ fontSize: 10, color: "var(--txt4)" }}
-                >
-                  {r.matric}
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontWeight: 500,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {r.name}
+                  </div>
+                  <div
+                    className="portal-mono"
+                    style={{ fontSize: 10, color: "var(--txt4)" }}
+                  >
+                    {r.matric}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="portal-mono" style={{ fontSize: 11.5 }}>
-              {r.course}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12, color: "var(--txt3)" }}
-            >
-              {r.ca}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12, color: "var(--txt3)" }}
-            >
-              {r.exam}
-            </div>
-            <div
-              className="portal-mono"
-              style={{ fontSize: 12.5, fontWeight: 600 }}
-            >
-              {r.total}
-            </div>
+              <div className="portal-mono" style={{ fontSize: 11.5 }}>
+                {r.course}
+              </div>
+              <div
+                className="portal-mono"
+                style={{ fontSize: 12, color: "var(--txt3)" }}
+              >
+                {r.ca}
+              </div>
+              <div
+                className="portal-mono"
+                style={{ fontSize: 12, color: "var(--txt3)" }}
+              >
+                {r.exam}
+              </div>
+              <div
+                className="portal-mono"
+                style={{ fontSize: 12.5, fontWeight: 600 }}
+              >
+                {r.total}
+              </div>
 
-            <div
-              style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}
-            >
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setReturning(r)
-                  setReason("")
-                }}
-                style={{
-                  border: "1px solid var(--line-strong)",
-                  color: "var(--txt2)",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  padding: "7px 13px",
-                  borderRadius: 9,
-                  cursor: "pointer",
-                  background: "transparent",
-                  fontFamily: "inherit",
-                }}
+              <div
+                style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}
               >
-                Return with reason
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onApprove(r)}
-                style={{
-                  background: "var(--accent)",
-                  color: "#fff",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  padding: "7px 14px",
-                  borderRadius: 9,
-                  cursor: "pointer",
-                  border: "none",
-                  fontFamily: "inherit",
-                }}
-              >
-                Approve
-              </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setReturning(r)
+                    setReason("")
+                  }}
+                  style={{
+                    border: "1px solid var(--line-strong)",
+                    color: "var(--txt2)",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    padding: "7px 13px",
+                    borderRadius: 9,
+                    cursor: "pointer",
+                    background: "transparent",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Return with reason
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onApprove(r)}
+                  style={{
+                    background: "var(--accent)",
+                    color: "#fff",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    padding: "7px 14px",
+                    borderRadius: 9,
+                    cursor: "pointer",
+                    border: "none",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Approve
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
       </div>
 
       <div
@@ -289,20 +379,11 @@ export function Results({
             </div>
           </div>
 
-          {approved === 0 && releasedAt === null && (
-            <div
-              style={{
-                marginLeft: "auto",
-                fontSize: 12,
-                color: "var(--txt4)",
-                whiteSpace: "nowrap",
-              }}
-            >
-              Nothing approved to release yet
-            </div>
-          )}
-
-          {approved > 0 && (
+          {/* IP:975-986 draws two things beside this sentence and no third:
+              the button while there is something to release, the RELEASED
+              pill once the term has been. The resting state is the sentence
+              on its own. */}
+          {approved > 0 && canRelease && (
             <button
               type="button"
               disabled={busy}
@@ -328,7 +409,7 @@ export function Results({
           {/* A recorded fact now, not a guess from the counts: a term with
               published marks in it may have been released last week or filled
               by a fixture, and only this can tell them apart. */}
-          {releasedAt !== null && approved === 0 && (
+          {releasedAt !== null && !(approved > 0 && canRelease) && (
             <span
               className="portal-mono"
               style={{
@@ -508,8 +589,11 @@ export function Results({
                 lineHeight: 1.55,
               }}
             >
-              {queue.length > 0
-                ? `${queue.length} mark${queue.length === 1 ? "" : "s"} still awaiting approval will NOT be released — they follow in the next release.`
+              {/* The server's tally of the term, not the rows on this page:
+                  a queue longer than one fetch would otherwise leave behind
+                  more than the confirm names (README 527-528). */}
+              {awaiting > 0
+                ? `${awaiting} mark${awaiting === 1 ? "" : "s"} still awaiting approval will NOT be released — they follow in the next release.`
                 : "Every submitted mark has been approved — nothing is left behind."}
             </div>
             <div

@@ -43,10 +43,16 @@ import {
 
 export function StartDiscussion({
   courses,
+  initialCourse = null,
   onClose,
   onStart,
 }: {
   courses: string[]
+  /**
+   * The course this opened on, where it was opened from one — the catalogue's
+   * "Start discussion" is pressed inside a course's own row.
+   */
+  initialCourse?: string | null
   onClose: () => void
   /**
    * The fields the lecturer chose, not a whole Discussion.
@@ -73,7 +79,7 @@ export function StartDiscussion({
 }) {
   const [title, setTitle] = useState("")
   const [prompt, setPrompt] = useState("")
-  const [course, setCourse] = useState<string | null>(null)
+  const [course, setCourse] = useState<string | null>(initialCourse)
   const [due, setDue] = useState<string | null>(null)
   // Months from the current one, 0..11.
   const [mon, setMon] = useState(0)

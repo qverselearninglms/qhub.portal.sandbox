@@ -8,6 +8,10 @@ import {
 } from "@/modules/learn/components/JoinLiveClass"
 import { LiveRoom } from "@/modules/learn/components/LiveRoom"
 import { useLiveRoom } from "@/modules/learn/useLiveRoom"
+import {
+  TableError,
+  TableSkeleton,
+} from "@/modules/learn/components/TableStates"
 import { KIND_ICON, KIND_TONE } from "@/modules/learn/types"
 
 /**
@@ -43,6 +47,12 @@ const BADGE_TONE: Record<LiveClass["badge"], [string, string]> = {
   ABSENT: ["var(--neg)", "var(--neg-bg)"],
 }
 
+/**
+ * The skeleton's grid, on the row it stands in for: the kind tile's 34px, the
+ * title and its meta line, then the badge's pill.
+ */
+const SKELETON = "34px 1fr 76px"
+
 export function LiveClasses({
   classes,
   attendancePercent,
@@ -51,6 +61,9 @@ export function LiveClasses({
   matric,
   onLeft,
   onRoomUnavailable,
+  loading = false,
+  failed = false,
+  onRetry,
 }: {
   classes: LiveClass[]
   attendancePercent: number
@@ -68,13 +81,19 @@ export function LiveClasses({
   onLeft: (receipt: string) => void
   /** Called when the room refused to open, with the sentence to show. */
   onRoomUnavailable: (reason: string) => void
+  loading?: boolean
+  /** The SCHEDULE could not be read. Not the room — that is `roomFailed`. */
+  failed?: boolean
+  onRetry?: () => void
 }) {
   // The title of the class whose join dialog is open. The room itself is the
   // hook's business — it owns the connection, so it owns the stage.
   const [joining, setJoining] = useState<string | null>(null)
   // Q103: the dialog stays up and says so, rather than closing on a student
-  // who pressed Continue and watched nothing happen.
-  const [failed, setFailed] = useState(false)
+  // who pressed Continue and watched nothing happen. Named for the ROOM: the
+  // `failed` prop is the schedule's own fetch, and the two are different
+  // failures with different copy.
+  const [roomFailed, setRoomFailed] = useState(false)
   const room = useLiveRoom()
 
   const joined = classes.find((c) => c.title === joining) ?? null
@@ -102,9 +121,16 @@ export function LiveClasses({
           present after 10 minutes in the room
         </div>
 
+        {/* Q100. Loading and error replace the LIST only — the header, the
+            two rules and the attendance strip stay, exactly as they do for
+            Q105's empty state. A schedule that has not arrived, or could not
+            be read, must not say no classes are scheduled. */}
+        {loading && <TableSkeleton columns={SKELETON} />}
+        {!loading && failed && <TableError onRetry={onRetry ?? (() => {})} />}
+
         {/* Q105. The header, the two rules and the attendance strip all stay:
             what is missing is the schedule, not the page. */}
-        {classes.length === 0 && (
+        {!loading && !failed && classes.length === 0 && (
           <div
             style={{
               padding: "24px 4px",
@@ -118,133 +144,137 @@ export function LiveClasses({
           </div>
         )}
 
-        {classes.map((l, i) => {
-          const [tone, background] = BADGE_TONE[l.badge]
+        {!loading &&
+          !failed &&
+          classes.map((l, i) => {
+            const [tone, background] = BADGE_TONE[l.badge]
 
-          return (
-            <div
-              key={i}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 13,
-                padding: "12px 0",
-                borderBottom: "1px solid var(--line)",
-              }}
-            >
+            return (
               <div
+                key={i}
                 style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  background: tileBg,
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center",
-                  flex: "0 0 34px",
+                  gap: 13,
+                  padding: "12px 0",
+                  borderBottom: "1px solid var(--line)",
                 }}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke={tileTone}
-                  strokeWidth={1.8}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d={KIND_ICON.live} />
-                </svg>
-              </div>
-
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{l.title}</div>
                 <div
                   style={{
-                    fontSize: 11.5,
-                    color: "var(--txt4)",
-                    marginTop: 2,
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    background: tileBg,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flex: "0 0 34px",
                   }}
                 >
-                  {l.meta}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke={tileTone}
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d={KIND_ICON.live} />
+                  </svg>
                 </div>
-              </div>
 
-              {/* A join that is not open yet is shown, not hidden: knowing it
-                  opens at 09:45 is the answer to "can I get in?". */}
-              {l.join !== undefined &&
-                (l.join.open ? (
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                    {l.title}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt4)",
+                      marginTop: 2,
+                    }}
+                  >
+                    {l.meta}
+                  </div>
+                </div>
+
+                {/* A join that is not open yet is shown, not hidden: knowing it
+                      opens at 09:45 is the answer to "can I get in?". */}
+                {l.join !== undefined &&
+                  (l.join.open ? (
+                    <button
+                      type="button"
+                      onClick={() => setJoining(l.title)}
+                      style={{
+                        background: "var(--accent)",
+                        color: "#fff",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        fontFamily: "inherit",
+                        border: "none",
+                        padding: "8px 15px",
+                        borderRadius: 9,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {l.join.label}
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        border: "1px solid var(--line-strong)",
+                        color: "var(--txt4)",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        padding: "8px 15px",
+                        borderRadius: 9,
+                      }}
+                    >
+                      {l.join.label}
+                    </div>
+                  ))}
+
+                {/* Bundle 31 gave this an action, so it is a real button now:
+                      it opens the media library, and the open is logged. */}
+                {l.recording === true && (
                   <button
                     type="button"
-                    onClick={() => setJoining(l.title)}
+                    onClick={() => onWatchRecording(l.title)}
                     style={{
-                      background: "var(--accent)",
-                      color: "#fff",
+                      border: "1px solid var(--line-strong)",
+                      color: "var(--txt2)",
                       fontSize: 12,
                       fontWeight: 500,
-                      fontFamily: "inherit",
-                      border: "none",
                       padding: "8px 15px",
                       borderRadius: 9,
                       cursor: "pointer",
+                      background: "transparent",
+                      fontFamily: "inherit",
                     }}
                   >
-                    {l.join.label}
+                    Watch recording
                   </button>
-                ) : (
-                  <div
-                    style={{
-                      border: "1px solid var(--line-strong)",
-                      color: "var(--txt4)",
-                      fontSize: 12,
-                      fontWeight: 500,
-                      padding: "8px 15px",
-                      borderRadius: 9,
-                    }}
-                  >
-                    {l.join.label}
-                  </div>
-                ))}
+                )}
 
-              {/* Bundle 31 gave this an action, so it is a real button now:
-                  it opens the media library, and the open is logged. */}
-              {l.recording === true && (
-                <button
-                  type="button"
-                  onClick={() => onWatchRecording(l.title)}
+                <span
+                  className="learn-mono"
                   style={{
-                    border: "1px solid var(--line-strong)",
-                    color: "var(--txt2)",
-                    fontSize: 12,
-                    fontWeight: 500,
-                    padding: "8px 15px",
-                    borderRadius: 9,
-                    cursor: "pointer",
-                    background: "transparent",
-                    fontFamily: "inherit",
+                    fontSize: 9.5,
+                    letterSpacing: ".07em",
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    color: tone,
+                    background,
                   }}
                 >
-                  Watch recording
-                </button>
-              )}
-
-              <span
-                className="learn-mono"
-                style={{
-                  fontSize: 9.5,
-                  letterSpacing: ".07em",
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  color: tone,
-                  background,
-                }}
-              >
-                {l.badge}
-              </span>
-            </div>
-          )
-        })}
+                  {l.badge}
+                </span>
+              </div>
+            )
+          })}
 
         <div
           style={{
@@ -282,7 +312,7 @@ export function LiveClasses({
       {joining !== null && room.stage === null && (
         <JoinLiveClass
           title={joining}
-          failed={failed}
+          failed={roomFailed}
           onContinue={() => {
             // The row carries the session's id; without one there is no room
             // to enter, and the dialog simply closes rather than opening an
@@ -293,7 +323,7 @@ export function LiveClasses({
               return
             }
 
-            setFailed(false)
+            setRoomFailed(false)
 
             void room.enter(joined.sessionId).then(() => {
               // Q103. The dialog holds and shows the panel — the student is
@@ -309,14 +339,14 @@ export function LiveClasses({
                 // The bell gets the sentence once. Retrying a room that is
                 // still broken is the copy's own instruction, and it must not
                 // cost a line in the bell each time.
-                if (!failed) onRoomUnavailable(ROOM_FAILED)
-                setFailed(true)
+                if (!roomFailed) onRoomUnavailable(ROOM_FAILED)
+                setRoomFailed(true)
               }
             })
           }}
           onClose={() => {
             setJoining(null)
-            setFailed(false)
+            setRoomFailed(false)
           }}
         />
       )}

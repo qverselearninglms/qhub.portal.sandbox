@@ -107,6 +107,25 @@ export type WireGradebookMeta = { total: number; page: number; limit: number }
 export type GradebookQuery = {
   semesterId?: number
   courseId?: number
+  /**
+   * One display status, applied in SQL before the limit.
+   *
+   * Two of the six are derived rather than stored — NOT_ENTERED is an absent
+   * grade row, RETURNED a DRAFT carrying a remark — so the server mirrors its
+   * own derivation (GradebookController::whereDisplayStatus). A client-side
+   * sweep over one fetched page would report "nothing here" over rows the
+   * server never sent (README 656-658).
+   */
+  status?: WireGradeStatus
+  /**
+   * The approval read. Honoured only for a caller holding `grades.approve`,
+   * and it asks a different question from the roster: a head of department
+   * reads the departments they head, a holder of `grades.manage` the
+   * institution. Absent, the read is the caller's own offerings — which for a
+   * teaching head of department hid every colleague's submission from the
+   * queue that is theirs to approve.
+   */
+  scope?: "approval"
   search?: string
   page?: number
   limit?: number
@@ -127,6 +146,8 @@ export const gradebookApi = {
     if (q.semesterId !== undefined)
       params.set("semesterId", String(q.semesterId))
     if (q.courseId !== undefined) params.set("courseId", String(q.courseId))
+    if (q.status !== undefined) params.set("status", q.status)
+    if (q.scope !== undefined) params.set("scope", q.scope)
     if (q.search !== undefined && q.search !== "")
       params.set("search", q.search)
     if (q.page !== undefined) params.set("page", String(q.page))

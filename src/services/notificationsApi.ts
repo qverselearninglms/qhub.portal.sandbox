@@ -72,10 +72,22 @@ export type WireNotificationPage = {
 const AUTH = { access_token: true } as const
 
 export const notificationsApi = {
+  /**
+   * The bell's list, and both badges with it.
+   *
+   * `channel=IN_APP` is asked for rather than assumed. README ruling E: the
+   * bell shows the IN_APP channel only — the other three leave a row behind
+   * as a delivery record (an email that was posted, an SMS that failed for
+   * want of a provider) and none of them is something a reader can open, so
+   * none can ever become READ. `NotificationController::index()` now serves
+   * that channel and no other, so this parameter cannot widen the answer;
+   * it is here so the request says what the screen is asking for instead of
+   * relying on a server-side scope to be the thing it wanted.
+   */
   list: (limit = 20) =>
     apiClient.get<WireNotificationPage>("/notifications", {
       ...AUTH,
-      params: { limit },
+      params: { limit, channel: "IN_APP" },
     }),
 
   markRead: (id: number) =>

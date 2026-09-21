@@ -55,6 +55,11 @@ export const operationsService = {
     params: {
       kind: "lecturers" | "students"
       search?: string
+      // The roll's other two narrowings, applied by the server before its
+      // limit like `search` — never over the page that comes back. Meaning-
+      // less for lecturers, who have neither, and ignored there.
+      status?: string
+      programme?: string
       limit?: number
       page?: number
       offset?: number

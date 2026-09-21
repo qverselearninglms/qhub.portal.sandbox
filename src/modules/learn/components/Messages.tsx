@@ -2,9 +2,20 @@
 
 import { useState } from "react"
 
+import {
+  TableError,
+  TableSkeleton,
+} from "@/modules/learn/components/TableStates"
+
 /**
- * Messages between a student and their lecturers, lifted from the bundle 25
- * canvas.
+ * Messages between a student and their lecturers, re-lifted from SA:1231-1285.
+ *
+ * One card, not two panes. The bundle 25 lift put a 300px conversation list
+ * beside a reading pane and gave the reading pane no way to answer: a student
+ * could only reply by opening "New message" and picking the lecturer they were
+ * already reading out of a list. So the rows toggle open in place and the
+ * conversation carries its own box — SA:1274-1277 — which is the only place a
+ * reply belongs.
  *
  * The rule that only a lecturer on a registered course can be messaged is
  * enforced by the shape of the composer rather than by a validation message:
@@ -26,6 +37,15 @@ export type MessageThread = {
   when: string
   unread: boolean
   messages: Message[]
+  /**
+   * Who an inline reply goes to, in the key `onSend` speaks — the thread's own
+   * counterpart and offering (`messagesApi.send(offeringId, to, body)`).
+   *
+   * The row already knows both, so replying needs no recipient list and no
+   * matching by name: the same lecturer teaching two of your courses has two
+   * threads, and each one answers into itself.
+   */
+  replyTo?: string
 }
 
 export type Recipient = {
@@ -41,12 +61,72 @@ export type Recipient = {
   sub: string
 }
 
+/**
+ * The skeleton's grid, on the conversation row's own: the 30px avatar, the
+ * name with its preview line, then the time on the right.
+ *
+ * The avatar is exact — SA:1245 declares `flex:0 0 30px`. The time track is an
+ * approximation of what "Yesterday" and "26 Aug" draw, on the same footing as
+ * the other cards' last columns.
+ */
+const SKELETON = "30px 1fr 56px"
+
+/**
+ * "FA" from "Dr. F. Adeyemi" — SA:2016 verbatim.
+ *
+ * The title is dropped first, because initialising it gives every lecturer in
+ * the estate the same "DF" or "PC".
+ */
+export function threadInitials(name: string): string {
+  return name
+    .replace(/^(Dr|Prof)\. /, "")
+    .split(" ")
+    .map((x) => x[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+}
+
+/**
+ * The row's one line of conversation: the last thing said in it (SA:2018).
+ *
+ * A thread with nothing in it yet draws no preview rather than a stand-in
+ * sentence — nothing was said, and the row must not claim otherwise.
+ */
+export function threadPreview(thread: MessageThread): string {
+  return thread.messages[thread.messages.length - 1]?.text ?? ""
+}
+
+/**
+ * What the inline Send hands the page, or null when there is nothing to send.
+ *
+ * Both halves have to be there: a body with something in it, and the thread's
+ * own counterpart/offering key. A reply with no key would have to guess which
+ * conversation it belonged to, and a guess lands in the wrong lecturer's
+ * inbox.
+ */
+export function inlineReply(
+  thread: MessageThread,
+  draft: string
+): { recipientId: string; body: string } | null {
+  const body = draft.trim()
+
+  if (body === "") return null
+  if (thread.replyTo === undefined || thread.replyTo === "") return null
+
+  return { recipientId: thread.replyTo, body }
+}
+
 export function Messages({
   threads,
   recipients,
   onSend,
   onOpen,
   sending,
+  openThreadId = null,
+  loading = false,
+  failed = false,
+  onRetry,
 }: {
   threads: MessageThread[]
   recipients: Recipient[]
@@ -58,180 +138,317 @@ export function Messages({
   /** Opening a conversation is what marks what they wrote as read. */
   onOpen: (threadId: string) => void
   sending: boolean
+  /**
+   * The conversation to open, when the reader arrived naming one.
+   *
+   * SA:1576 does exactly that — `goMsgLect` sets `{ view: "msgs", msgOpen:
+   * "th1" }` — so pressing "Message" on a course lands in THAT lecturer's
+   * thread rather than on a list the reader has to find them in again. Null
+   * means nothing was named, and the screen opens on the list.
+   */
+  openThreadId?: string | null
+  loading?: boolean
+  failed?: boolean
+  onRetry?: () => void
 }) {
-  const [openId, setOpenId] = useState(threads[0]?.id ?? null)
+  // SA:1303 opens nothing: the rows carry a preview each, so the list is
+  // readable closed, and opening the first one would mark somebody's message
+  // read because the screen was looked at.
+  const [openId, setOpenId] = useState<string | null>(openThreadId)
+  // One draft, cleared whenever a different conversation opens (SA:2020) —
+  // half a sentence to one lecturer must never turn up addressed to another.
+  const [draft, setDraft] = useState("")
   const [composing, setComposing] = useState(false)
+  // What `openThreadId` last said, so a NEW request to open a conversation is
+  // honoured while the reader's own toggling is not undone on every render.
+  const [named, setNamed] = useState<string | null>(openThreadId)
 
-  const thread = threads.find((t) => t.id === openId) ?? null
+  if (openThreadId !== named) {
+    setNamed(openThreadId)
+    if (openThreadId !== null) {
+      setOpenId(openThreadId)
+      setDraft("")
+    }
+  }
 
   return (
     <>
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "300px 1fr",
-          gap: 16,
-          alignItems: "start",
+          background: "var(--card)",
+          borderRadius: 20,
+          boxShadow: "var(--shadow-card)",
+          padding: "20px 22px",
         }}
       >
-        <div
-          style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            padding: 12,
-          }}
-        >
-          <div
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>Messages</div>
+            <div
+              style={{ fontSize: 12, color: "var(--txt3)", margin: "2px 0 0" }}
+            >
+              Your lecturers reply within 2 working days · conversations stay
+              inside the platform
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setComposing(true)}
             style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "6px 10px 10px",
+              marginLeft: "auto",
+              background: "var(--accent)",
+              color: "#fff",
+              border: "none",
+              fontSize: 12.5,
+              fontWeight: 500,
+              fontFamily: "inherit",
+              padding: "9px 16px",
+              borderRadius: 10,
+              cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Messages</div>
-            <button
-              type="button"
-              onClick={() => setComposing(true)}
-              style={{
-                marginLeft: "auto",
-                background: "var(--accent)",
-                color: "#fff",
-                border: "none",
-                fontSize: 12.5,
-                fontWeight: 500,
-                fontFamily: "inherit",
-                padding: "9px 16px",
-                borderRadius: 10,
-                cursor: "pointer",
-              }}
-            >
-              New message
-            </button>
-          </div>
+            New message
+          </button>
+        </div>
 
-          {threads.map((t) => {
-            const on = t.id === openId
+        <div style={{ height: 14 }} />
+
+        {/* Q100: the conversation list is the body here. Three skeleton rows
+            while the inbox is arriving and the sentence with the retry when it
+            did not — never a list with nothing in it, which tells a student
+            their lecturers have written to them about nothing. */}
+        {loading && <TableSkeleton columns={SKELETON} textColumn={1} />}
+        {!loading && failed && <TableError onRetry={onRetry ?? (() => {})} />}
+
+        {!loading &&
+          !failed &&
+          threads.map((t) => {
+            const open = t.id === openId
+            const reply = inlineReply(t, draft)
 
             return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setOpenId(t.id)
-                  if (t.unread) onOpen(t.id)
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  width: "100%",
-                  padding: "11px 12px",
-                  borderRadius: 13,
-                  border: "none",
-                  background: on ? "var(--accent-soft)" : "transparent",
-                  textAlign: "left",
-                  fontFamily: "inherit",
-                  cursor: "pointer",
-                  marginBottom: 2,
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: t.unread ? 600 : 500,
-                      color: on ? "var(--accent)" : "var(--txt)",
-                    }}
-                  >
-                    {t.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--txt4)" }}>
-                    {t.course} · {t.when}
-                  </div>
-                </div>
-                {t.unread && (
-                  <div
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 999,
-                      background: "var(--accent)",
-                      flex: "0 0 7px",
-                    }}
-                  />
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        <div
-          style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            padding: "20px 22px",
-          }}
-        >
-          {/* The canvas opens the first thread and designs nothing for the
-              no-thread case, so nothing is drawn for it. */}
-          {thread === null ? null : (
-            <>
-              <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                {thread.name}
-              </div>
               <div
+                key={t.id}
                 style={{
-                  fontSize: 11.5,
-                  color: "var(--txt4)",
-                  marginTop: 2,
-                  marginBottom: 14,
+                  padding: "13px 4px",
+                  borderBottom: "1px solid var(--line)",
                 }}
               >
-                {thread.course} · replies within 2 working days
-              </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = open ? null : t.id
 
-              {thread.messages.map((m, i) => (
-                <div
-                  key={i}
+                    setOpenId(next)
+                    setDraft("")
+                    if (next !== null && t.unread) onOpen(t.id)
+                  }}
                   style={{
                     display: "flex",
-                    justifyContent: m.mine ? "flex-end" : "flex-start",
-                    marginBottom: 10,
+                    alignItems: "center",
+                    gap: 10,
+                    width: "100%",
+                    border: "none",
+                    background: "transparent",
+                    padding: 0,
+                    textAlign: "left",
+                    color: "var(--txt)",
+                    fontFamily: "inherit",
+                    cursor: "pointer",
                   }}
                 >
-                  <div style={{ maxWidth: "76%" }}>
+                  <div
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 999,
+                      background: "var(--accent-soft)",
+                      color: "var(--accent)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      flex: "0 0 30px",
+                    }}
+                  >
+                    {threadInitials(t.name)}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
-                        fontSize: 10.5,
-                        color: "var(--txt4)",
-                        marginBottom: 3,
-                        textAlign: m.mine ? "right" : "left",
+                        display: "flex",
+                        alignItems: "baseline",
+                        gap: 9,
                       }}
                     >
-                      {m.who} · {m.when}
+                      <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                        {t.name}
+                      </div>
+                      <div
+                        className="learn-mono"
+                        style={{ fontSize: 10.5, color: "var(--txt3)" }}
+                      >
+                        {t.course}
+                      </div>
+                      {/* SA:2017 — the dot goes out as the conversation
+                          opens, which is the same moment it is marked read. */}
+                      {t.unread && !open && (
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: 999,
+                            background: "var(--series2)",
+                          }}
+                        />
+                      )}
                     </div>
                     <div
                       style={{
-                        background: m.mine
-                          ? "var(--accent-soft)"
-                          : "var(--panel)",
-                        borderRadius: 13,
-                        padding: "11px 14px",
-                        fontSize: 12.5,
-                        color: "var(--txt2)",
-                        lineHeight: 1.55,
+                        fontSize: 12,
+                        color: "var(--txt4)",
+                        marginTop: 2,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
                       }}
                     >
-                      {m.text}
+                      {threadPreview(t)}
                     </div>
                   </div>
-                </div>
-              ))}
-            </>
-          )}
-        </div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt4)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t.when}
+                  </div>
+                </button>
+
+                {open && (
+                  <div
+                    style={{
+                      margin: "12px 0 0 40px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    {t.messages.map((m, i) =>
+                      m.mine ? (
+                        <div
+                          key={i}
+                          style={{
+                            alignSelf: "flex-end",
+                            maxWidth: "70%",
+                            background: "var(--accent-soft)",
+                            border: "1px solid var(--accent-brd)",
+                            borderRadius: "12px 12px 4px 12px",
+                            padding: "9px 13px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 12.5,
+                              color: "var(--txt)",
+                              lineHeight: 1.55,
+                            }}
+                          >
+                            {m.text}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 10.5,
+                              color: "var(--txt4)",
+                              marginTop: 4,
+                            }}
+                          >
+                            You · {m.when}
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          key={i}
+                          style={{
+                            alignSelf: "flex-start",
+                            maxWidth: "70%",
+                            background: "var(--panel)",
+                            borderRadius: "12px 12px 12px 4px",
+                            padding: "9px 13px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 12.5,
+                              color: "var(--txt2)",
+                              lineHeight: 1.55,
+                            }}
+                          >
+                            {m.text}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 10.5,
+                              color: "var(--txt4)",
+                              marginTop: 4,
+                            }}
+                          >
+                            {m.who} · {m.when}
+                          </div>
+                        </div>
+                      )
+                    )}
+
+                    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                      <input
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        placeholder={`Write to ${t.name}…`}
+                        style={{
+                          flex: 1,
+                          background: "var(--panel)",
+                          border: "1px solid var(--line-strong)",
+                          borderRadius: 10,
+                          padding: "9px 13px",
+                          fontSize: 12.5,
+                          color: "var(--txt)",
+                          fontFamily: "inherit",
+                          outline: "none",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={reply === null}
+                        onClick={() => {
+                          if (reply === null) return
+
+                          onSend(reply.recipientId, reply.body)
+                          setDraft("")
+                        }}
+                        style={{
+                          background:
+                            reply === null ? "var(--panel)" : "var(--accent)",
+                          color: reply === null ? "var(--txt4)" : "#fff",
+                          border: "none",
+                          fontSize: 12.5,
+                          fontWeight: 500,
+                          fontFamily: "inherit",
+                          padding: "9px 16px",
+                          borderRadius: 10,
+                          cursor: reply === null ? "default" : "pointer",
+                        }}
+                      >
+                        Send
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
       </div>
 
       {composing && (

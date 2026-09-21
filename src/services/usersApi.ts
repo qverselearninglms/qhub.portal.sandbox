@@ -344,7 +344,9 @@ export const usersApi = {
   // `currentLevelId` (a Level FK), not the numeric value itself; sending
   // `level` directly (100/200/...) alongside it is the ask, so Director's
   // filter bar (which only has the numeric value, not the Level id) works
-  // without an extra lookup once the backend adds support.
+  // without an extra lookup once the backend adds support. `currentLevelId`
+  // is the one of the two the backend honours today (ListStudentsRequest), so
+  // a caller holding the Level id — the portal roll's chips — sends that.
   async listStudents(
     filters?: StudentQueryFilters
   ): Promise<ApiListResponse<Student>> {
@@ -357,6 +359,7 @@ export const usersApi = {
           status: filters?.status,
           programId: filters?.program_id,
           level: filters?.level,
+          currentLevelId: filters?.current_level_id,
           facultyName: filters?.faculty_name,
           departmentName: filters?.department_name,
           page: filters?.page,

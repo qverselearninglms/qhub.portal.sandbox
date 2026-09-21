@@ -14,7 +14,9 @@
 // (only request shapes + prose docs), so two things are assumed rather than
 // confirmed:
 //   1. Response envelope — treated as `{data: ...}` for GETs and mutations,
-//      matching every other integrated module's convention this session.
+//      matching every other integrated module's convention this session. One
+//      confirmed exception: GET /academic-calendar answers UNWRAPPED (see
+//      academicCalendarService.getCurrent below).
 //   2. Whether a schedule row nests `offering`/`lecturer` relations or just
 //      returns raw FK ids. courseOfferingApi.ts's confirmed contract for the
 //      *identical* ClassSchedule table (via /courses/offerings/:id/schedules)
@@ -477,12 +479,16 @@ export const calendarService = {
 // ── academicCalendarService ────────────────────────────────────────────────────
 
 export const academicCalendarService = {
+  // `/academic-calendar` is the one read on this prefix that does NOT wrap.
+  // AcademicCalendarController::current() returns
+  // `response()->json($this->calendar->current())` — a bare
+  // {session, semesters, currentSemester} — while every sibling
+  // (sessions, sessions/active, semesters/active) wraps in `data`.
+  // ApiClient.request returns the raw body and there is no unwrapping response
+  // interceptor, so reading `res.data` here resolved to `undefined` for every
+  // caller of this query. Guarded by timetable.service.test.ts.
   async getCurrent(): Promise<AcademicCalendarMeta> {
-    const res = await apiClient.get<{ data: AcademicCalendarMeta }>(
-      "/academic-calendar",
-      AUTH
-    )
-    return res.data
+    return apiClient.get<AcademicCalendarMeta>("/academic-calendar", AUTH)
   },
 
   async getActiveSemester(): Promise<Semester | null> {

@@ -3,6 +3,7 @@ import type { MediaItem } from "@/modules/learn/components/MediaLibrary"
 import type { ContentKind } from "@/modules/learn/types"
 import { dayWat } from "@/modules/portal/data/calendar"
 import type {
+  NoticeType,
   WireAnnouncement,
   WirePlatformNotice,
 } from "@/services/announcementsApi"
@@ -107,19 +108,47 @@ export function isWatchable(m: WireMediaItem): boolean {
 }
 
 /**
+ * What a platform notice's type is called on the student's screen.
+ *
+ * MAINTENANCE and INCIDENT keep their own tones — README ruling E: an
+ * incident carries the negative one, and it used to collapse into GENERAL
+ * here, so a platform incident reached students in the same blue as a
+ * feature note. FEATURE has no tone of its own on this screen and takes
+ * GENERAL, which is the column's own default rather than a choice made here.
+ */
+const NOTICE_KIND: Record<NoticeType, Announcement["kind"]> = {
+  GENERAL: "GENERAL",
+  MAINTENANCE: "MAINTENANCE",
+  INCIDENT: "INCIDENT",
+  FEATURE: "GENERAL",
+}
+
+/**
  * A notice from Qverse, as the student sees it.
  *
- * MAINTENANCE keeps its own tone; everything else the student's screen can
- * draw is GENERAL, which is the column's own default rather than a choice
- * made here.
+ * The id travels as `dismissId` and never as a read: ruling E gives a
+ * platform notice a quiet ✕ and no confirm, and dismissing it is the whole
+ * of what a reader does with it — there is no notification row of theirs for
+ * it to clear.
+ *
+ * CRITICAL is the one severity that changes where the row is drawn rather
+ * than how: ruling E pins it above the feed. The other two sort no
+ * differently from the order the server sent them in.
  */
 export function toStudentNotice(n: WirePlatformNotice): Announcement {
   return {
-    kind: n.type === "MAINTENANCE" ? "MAINTENANCE" : "GENERAL",
+    // Total by construction, as the ternary it replaces was. The type is
+    // optional on the wire, and a value this client does not know is the
+    // column's own default rather than a row it cannot draw: `kind` picks the
+    // tone, and an unmapped one would leave the row reaching into TONE for a
+    // pair that is not there.
+    kind: NOTICE_KIND[n.type ?? "GENERAL"] ?? "GENERAL",
     title: n.title,
     when: shortDate(n.publishedAt),
     from: "Qverse platform",
     body: n.body,
+    dismissId: n.id,
+    pinned: n.severity === "CRITICAL",
   }
 }
 
@@ -146,6 +175,11 @@ export function toStudentAnnouncement(
       : `to ${a.audience.join(", ")}`
 
   return {
+    // Opening it is reading it (ruling E), and this is what the receipt is
+    // posted against. An announcement id, never the notification's: the
+    // reader may hold several rows for one announcement — one per channel
+    // that was attempted — and reading it clears all of them at once.
+    readId: a.id,
     // A course announcement is a different kind of thing from the registry's,
     // and the canvas has a tone for it.
     kind: a.sentAsCourse === null ? "GENERAL" : "COURSE",

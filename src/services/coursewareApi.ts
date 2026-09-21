@@ -89,6 +89,30 @@ export type WireCourseProgress = {
   of: number
 }
 
+/**
+ * One lesson as its AUTHOR sees it — drafts included.
+ *
+ * The student's read (`WireCoursewareItem`) cannot carry a status, because
+ * everything it can see is published. This one can, which is what "3
+ * published" and "1 + 1 draft" are counted off.
+ */
+export type WireAuthoredLesson = {
+  id: number
+  moduleId: number | null
+  position: number
+  kind: string
+  title: string
+  status: "DRAFT" | "PUBLISHED"
+  publishedAt: string | null
+  assessmentId: number | null
+  pageCount: number
+}
+
+export type WireAuthoredCourseware = {
+  modules: { id: number; position: number; title: string }[]
+  lessons: WireAuthoredLesson[]
+}
+
 export const coursewareApi = {
   forOffering: (offeringId: number) =>
     apiClient
@@ -112,6 +136,19 @@ export const coursewareApi = {
         AUTH
       )
       .then((r) => r.data ?? {}),
+
+  /**
+   * What a lecturer has written on an offering they teach, drafts included.
+   *
+   * Scoped by the server to the teaching assignment, like every other read
+   * here — the offering id can only narrow what they were already entitled to.
+   */
+  authored: (offeringId: number) =>
+    apiClient
+      .get<{
+        data: WireAuthoredCourseware
+      }>(`${BASE}/offerings/${offeringId}/authored`, AUTH)
+      .then((r) => r.data),
 
   lesson: (lessonId: number) =>
     apiClient
@@ -141,6 +178,10 @@ export const coursewareQueryOptions = {
   progress: (semesterId?: number) => ({
     queryKey: ["courseware", "progress", semesterId ?? "all"] as const,
     queryFn: () => coursewareApi.progress(semesterId),
+  }),
+  authored: (offeringId: number) => ({
+    queryKey: ["courseware", "authored", offeringId] as const,
+    queryFn: () => coursewareApi.authored(offeringId),
   }),
   lesson: (lessonId: number) => ({
     queryKey: ["courseware", "lesson", lessonId] as const,
