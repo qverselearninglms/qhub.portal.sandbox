@@ -46,6 +46,15 @@ export function reportRefusal(error: unknown): void {
   if (permission !== null) publish(permission)
 }
 
+/**
+ * Raise the banner for a permission the console already knows it does not
+ * hold — a control the draft draws for everybody and refuses on click, rather
+ * than hiding it and leaving nothing to ask about.
+ */
+export function raiseRefusal(permission: string): void {
+  publish(permission)
+}
+
 export function clearRefusal(): void {
   publish(null)
 }

@@ -515,7 +515,10 @@ export default function PlatformSigninPage() {
               style={fieldStyle}
             />
 
-            <div style={labelStyle}>PASSWORD</div>
+            {/* 16px under the email field, not the 22px the other labels
+                sit at (MI43:162): the two fields of one credential are drawn
+                closer together than the sections around them. */}
+            <div style={{ ...labelStyle, marginTop: 16 }}>PASSWORD</div>
             <input
               type="password"
               value={password}

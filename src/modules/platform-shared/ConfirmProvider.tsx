@@ -28,6 +28,138 @@ export type ConfirmRequest = {
   label: string
   /** Red treatment for anything destructive or hard to reverse. */
   danger?: boolean
+  /**
+   * The one value a confirm is allowed to collect.
+   *
+   * For the rare operation that carries one: the storage quota is set in the
+   * dialog that explains what a quota does, not in a row beside it. The
+   * dialog reports keystrokes through `onChange` rather than in its answer,
+   * so the boolean contract every other caller depends on is untouched.
+   */
+  field?: ConfirmField
+}
+
+export type ConfirmField = {
+  /** Accessible name. The dialog draws no visible label above the input. */
+  label: string
+  /** Drawn after the input, e.g. "GB". */
+  unit?: string
+  /** Drawn under the input, for what an empty value means. */
+  hint?: string
+  /** Drawn inside the empty input, for a field whose prompt is a question. */
+  placeholder?: string
+  /** What the input starts at — usually the value in force today. */
+  initial: string
+  /** A number input rather than text. */
+  numeric?: boolean
+  /** A textarea rather than a one-line input, for a field that holds prose. */
+  multiline?: boolean
+  /**
+   * When the value is good enough to act on.
+   *
+   * Without it the affirmative is always live, which is every caller that
+   * existed before this: a quota confirm means "clear it" when it is empty,
+   * so an empty field is still an answer. A caller that supplies it is saying
+   * the opposite — that the value IS the action (an offboarding reason is the
+   * only record of why an institution was erased), and the affirmative stays
+   * out of reach, and ignores Enter, until this says yes.
+   */
+  ready?: (value: string) => boolean
+  /** Every keystroke, so the caller can read the value once it answers. */
+  onChange: (value: string) => void
+}
+
+/**
+ * Whether the affirmative is reachable at the value typed so far.
+ *
+ * Exported because it is the enforcement point: a field that declares itself
+ * `ready` only above some floor is relying on this and nothing else to hold
+ * the button shut, and that has to be provable in a suite with no DOM in it.
+ * A field that declares no floor — and every field written before this one —
+ * is always ready, so an empty quota still means "clear it".
+ */
+export function affirmativeReady(
+  field: ConfirmField | undefined,
+  value: string
+): boolean {
+  return field?.ready === undefined || field.ready(value)
+}
+
+const fieldInput: React.CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  background: "var(--card)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 10,
+  padding: "9px 13px",
+  fontSize: 13,
+  color: "var(--txt)",
+  outline: "none",
+  fontFamily: "inherit",
+}
+
+/**
+ * Exported because it renders on its own: a dialog that carries a value has
+ * to be provable in a suite with no DOM in it.
+ */
+export function ConfirmFieldRow({
+  field,
+  onSubmit,
+}: {
+  field: ConfirmField
+  onSubmit: () => void
+}) {
+  const [value, setValue] = useState(field.initial)
+
+  const change = (next: string) => {
+    setValue(next)
+    field.onChange(next)
+  }
+
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        {field.multiline === true ? (
+          <textarea
+            autoFocus
+            rows={3}
+            value={value}
+            aria-label={field.label}
+            placeholder={field.placeholder}
+            onChange={(e) => change(e.target.value)}
+            // No Enter-submits here: in a field that holds prose, Enter is a
+            // new line. The affirmative button is the only way out.
+            style={{ ...fieldInput, resize: "vertical" }}
+          />
+        ) : (
+          <input
+            type={field.numeric === true ? "number" : "text"}
+            autoFocus
+            value={value}
+            aria-label={field.label}
+            placeholder={field.placeholder}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={(e) => {
+              // In every other confirm the affirmative button holds focus, so
+              // Enter means "do it". Here the input holds it, and Enter has to
+              // keep meaning the same thing.
+              if (e.key === "Enter") onSubmit()
+            }}
+            style={fieldInput}
+          />
+        )}
+        {field.unit !== undefined && (
+          <div style={{ fontSize: 12, color: "var(--txt3)" }}>{field.unit}</div>
+        )}
+      </div>
+
+      {field.hint !== undefined && (
+        <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 6 }}>
+          {field.hint}
+        </div>
+      )}
+    </div>
+  )
 }
 
 type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>
@@ -46,10 +178,15 @@ export function useConfirm(): ConfirmFn {
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<ConfirmRequest | null>(null)
+  // The field owns its own text; this is the provider's copy of it, and it
+  // exists for one reason: `ready` below is weighed out here, beside the
+  // affirmative it holds shut.
+  const [fieldValue, setFieldValue] = useState("")
   const resolver = useRef<((value: boolean) => void) | null>(null)
 
   const confirm = useCallback<ConfirmFn>((next) => {
     setRequest(next)
+    setFieldValue(next.field?.initial ?? "")
 
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve
@@ -76,6 +213,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   }, [request, settle])
 
   const value = useMemo(() => confirm, [confirm])
+
+  const field = request?.field
+  const ready = affirmativeReady(field, fieldValue)
 
   return (
     <ConfirmContext.Provider value={value}>
@@ -151,6 +291,22 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               {request.body}
             </div>
 
+            {field !== undefined && (
+              <ConfirmFieldRow
+                key={request.title}
+                field={{
+                  ...field,
+                  onChange: (next) => {
+                    setFieldValue(next)
+                    field.onChange(next)
+                  },
+                }}
+                onSubmit={() => {
+                  if (ready) settle(true)
+                }}
+              />
+            )}
+
             <div
               style={{
                 display: "flex",
@@ -179,17 +335,27 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
               <button
                 type="button"
-                autoFocus
-                onClick={() => settle(true)}
+                autoFocus={field === undefined}
+                disabled={!ready}
+                onClick={() => {
+                  if (ready) settle(true)
+                }}
                 style={{
-                  background: request.danger ? "var(--neg)" : "var(--accent)",
-                  color: "#fff",
+                  // Unarmed is the treatment the console already uses for an
+                  // affirmative that is not reachable yet — the offboarding
+                  // tracker's erase button, on this same surface.
+                  background: !ready
+                    ? "var(--line-strong)"
+                    : request.danger
+                      ? "var(--neg)"
+                      : "var(--accent)",
+                  color: ready ? "#fff" : "var(--txt4)",
                   fontSize: 12.5,
                   fontWeight: 500,
                   padding: "9px 18px",
                   borderRadius: 10,
                   border: "none",
-                  cursor: "pointer",
+                  cursor: ready ? "pointer" : "default",
                   fontFamily: "inherit",
                 }}
               >

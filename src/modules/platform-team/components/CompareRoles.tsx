@@ -7,6 +7,50 @@ import type {
   PlatformRole,
 } from "@/modules/platform-team/types"
 
+/*
+ * A superuser role holds no permission rows — it bypasses the check entirely.
+ * Diffing its empty list against a real role would report that it can do
+ * nothing, which is the opposite of true. So it is not on offer at all: the
+ * draft's chip rows list only the roles that can actually be diffed
+ * (MI:6597-6604), which also keeps the panel off the bypass sentence on the
+ * very first look.
+ */
+export function comparableRoles(roles: PlatformRole[]): PlatformRole[] {
+  return roles.filter((r) => r.isSuperuser !== true)
+}
+
+/**
+ * The pair the panel opens on: support against read_only (MI:4680).
+ *
+ * That is the comparison actually made before granting somebody a role, and
+ * the one the heading already names. Falling back to the first two comparable
+ * roles keeps the panel useful on a fleet whose roles were renamed, and never
+ * puts one role on both sides.
+ */
+export function defaultPair(roles: PlatformRole[]): {
+  a: number | null
+  b: number | null
+} {
+  const comparable = comparableRoles(roles)
+  const named = (name: string) =>
+    comparable.find((r) => r.name === name)?.id ?? null
+
+  const a = named("support") ?? comparable[0]?.id ?? null
+  const readOnly = named("read_only")
+  const b =
+    readOnly !== null && readOnly !== a
+      ? readOnly
+      : (comparable.find((r) => r.id !== a)?.id ?? null)
+
+  return { a, b }
+}
+
+/** A is the accent side and B the series2 side, as drawn (MI:6597-6604). */
+const TONE = {
+  A: { ink: "var(--accent)", bg: "var(--accent-soft)" },
+  B: { ink: "var(--series2)", bg: "var(--warn-bg)" },
+} as const
+
 /**
  * Two roles, side by side, lifted from the draft.
  *
@@ -27,8 +71,10 @@ export function CompareRoles({
   catalog: PermissionCatalog
 }) {
   const [open, setOpen] = useState(false)
-  const [a, setA] = useState<number | null>(roles[0]?.id ?? null)
-  const [b, setB] = useState<number | null>(roles[1]?.id ?? null)
+  const [a, setA] = useState<number | null>(() => defaultPair(roles).a)
+  const [b, setB] = useState<number | null>(() => defaultPair(roles).b)
+
+  const comparable = comparableRoles(roles)
 
   const roleA = roles.find((r) => r.id === a) ?? null
   const roleB = roles.find((r) => r.id === b) ?? null
@@ -43,11 +89,6 @@ export function CompareRoles({
   const describe = (name: string) =>
     flat.find((p) => p.name === name)?.description ?? ""
 
-  /*
-   * A superuser role holds no permission rows — it bypasses the check
-   * entirely. Diffing its empty list against a real role would report that it
-   * can do nothing, which is the opposite of true.
-   */
   const bypasses = (r: PlatformRole | null) => r?.isSuperuser === true
 
   const held = (r: PlatformRole | null) => new Set(r?.permissions ?? [])
@@ -114,8 +155,18 @@ export function CompareRoles({
               flexWrap: "wrap",
             }}
           >
-            <ChipRow label="A" roles={roles} selected={a} onSelect={setA} />
-            <ChipRow label="B" roles={roles} selected={b} onSelect={setB} />
+            <ChipRow
+              label="A"
+              roles={comparable}
+              selected={a}
+              onSelect={setA}
+            />
+            <ChipRow
+              label="B"
+              roles={comparable}
+              selected={b}
+              onSelect={setB}
+            />
           </div>
 
           <div
@@ -125,7 +176,7 @@ export function CompareRoles({
               marginTop: 12,
             }}
           >
-            {summary(roleA, roleB, differences.length)}
+            {compareSummary(roleA, roleB, differences.length, flat.length)}
           </div>
 
           {identical && (
@@ -134,7 +185,7 @@ export function CompareRoles({
             </div>
           )}
 
-          {differences.length > 0 && (
+          {roleA !== null && roleB !== null && (
             <>
               <div
                 style={{
@@ -149,8 +200,8 @@ export function CompareRoles({
               >
                 <div>MODULE</div>
                 <div>PERMISSION</div>
-                <div style={{ textAlign: "center" }}>{roleA?.name}</div>
-                <div style={{ textAlign: "center" }}>{roleB?.name}</div>
+                <div style={{ textAlign: "center" }}>{roleA.name}</div>
+                <div style={{ textAlign: "center" }}>{roleB.name}</div>
               </div>
 
               {differences.map((permission) => (
@@ -183,8 +234,8 @@ export function CompareRoles({
                       </span>
                     )}
                   </div>
-                  <Mark held={held(roleA).has(permission)} />
-                  <Mark held={held(roleB).has(permission)} />
+                  <Mark held={held(roleA).has(permission)} ink={TONE.A.ink} />
+                  <Mark held={held(roleB).has(permission)} ink={TONE.B.ink} />
                 </div>
               ))}
             </>
@@ -196,15 +247,21 @@ export function CompareRoles({
 }
 
 /**
- * What the comparison amounts to, in a sentence.
+ * What the comparison amounts to, in a sentence (MI:6610).
  *
- * A superuser is called out rather than diffed: it holds no permission rows
- * because it bypasses the check, so a diff would report it can do nothing.
+ * The draft counts the differences against the whole permission set rather
+ * than on their own: "differ on 3" is a number you cannot read without knowing
+ * what it is 3 out of.
+ *
+ * A superuser cannot be picked on either side, but if one is ever put there it
+ * is called out rather than diffed: it holds no permission rows because it
+ * bypasses the check, so a diff would report it can do nothing.
  */
-function summary(
+export function compareSummary(
   a: PlatformRole | null,
   b: PlatformRole | null,
-  count: number
+  count: number,
+  total: number
 ): string {
   if (a === null || b === null) return "Pick a role on each side."
 
@@ -216,9 +273,7 @@ function summary(
     return `${name} bypasses permission checks entirely, so there is nothing to compare against.`
   }
 
-  if (count === 0) return `${a.name} and ${b.name} are equivalent.`
-
-  return `${count} ${count === 1 ? "permission differs" : "permissions differ"} between ${a.name} and ${b.name}.`
+  return `${a.name} and ${b.name} differ on ${count} of ${total} permissions`
 }
 
 function ChipRow({
@@ -227,11 +282,13 @@ function ChipRow({
   selected,
   onSelect,
 }: {
-  label: string
+  label: "A" | "B"
   roles: PlatformRole[]
   selected: number | null
   onSelect: (id: number) => void
 }) {
+  const tone = TONE[label]
+
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
       <span
@@ -250,9 +307,9 @@ function ChipRow({
             className="qhub-mono"
             style={{
               fontSize: 11,
-              color: on ? "var(--accent)" : "var(--txt3)",
-              border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
-              background: on ? "var(--accent-soft)" : "transparent",
+              color: on ? tone.ink : "var(--txt2)",
+              border: `1px solid ${on ? tone.ink : "var(--line-strong)"}`,
+              background: on ? tone.bg : "transparent",
               padding: "5px 10px",
               borderRadius: 999,
               cursor: "pointer",
@@ -268,13 +325,13 @@ function ChipRow({
 }
 
 /** Held or not. A tick and a dash, never a cross — nothing here has failed. */
-function Mark({ held }: { held: boolean }) {
+function Mark({ held, ink }: { held: boolean; ink: string }) {
   return (
     <div
       style={{
         textAlign: "center",
         fontWeight: 600,
-        color: held ? "var(--accent)" : "var(--txt4)",
+        color: held ? ink : "var(--txt4)",
       }}
     >
       {held ? "✓" : "—"}

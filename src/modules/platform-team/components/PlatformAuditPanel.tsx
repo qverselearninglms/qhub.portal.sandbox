@@ -1,9 +1,20 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { clockSecondsWat } from "@/lib/datetime"
-import { usePlatformAudit } from "@/modules/platform-team/hooks/use-platform-team"
+import {
+  usePlatformAudit,
+  usePlatformAuditLive,
+} from "@/modules/platform-team/hooks/use-platform-team"
+import {
+  AUDIT_DEFAULT_PAGE_SIZE,
+  AUDIT_PAGE_SIZES,
+  matchesAuditFilters,
+  nextAuditCursor,
+  shouldStreamAudit,
+  useAuditLiveStore,
+} from "@/modules/platform-team/store/audit-live"
 import type { PlatformAuditEntry } from "@/modules/platform-team/types"
 
 const ACTORS = ["All", "QHub", "System"] as const
@@ -16,7 +27,6 @@ const CATEGORIES = [
   "Platform",
   "Billing",
 ] as const
-const SIZES = [25, 50, 100] as const
 
 /**
  * The platform audit log, lifted from the draft.
@@ -28,27 +38,117 @@ const SIZES = [25, 50, 100] as const
  * looks like it worked.
  */
 export function PlatformAuditPanel() {
-  const [live, setLive] = useState(true)
+  const live = useAuditLiveStore((state) => state.live)
+  const toggleLive = useAuditLiveStore((state) => state.toggleLive)
+  const setConnected = useAuditLiveStore((state) => state.setConnected)
+
   const [search, setSearch] = useState("")
   const [actor, setActor] = useState<string>("All")
   const [category, setCategory] = useState<string>("All")
   const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState<number>(50)
+  const [perPage, setPerPage] = useState<number>(AUDIT_DEFAULT_PAGE_SIZE)
 
-  const { data, isError, refetch, isFetching } = usePlatformAudit(
-    {
-      page,
-      perPage,
-      ...(search.trim() === "" ? {} : { search: search.trim() }),
-      ...(actor === "All" ? {} : { actorClass: actor }),
-      ...(category === "All" ? {} : { category }),
-    },
-    live
-  )
+  const filtered = search.trim() !== "" || actor !== "All" || category !== "All"
 
-  const rows = data?.data ?? []
+  const {
+    data,
+    dataUpdatedAt,
+    isError,
+    isPlaceholderData,
+    refetch,
+    isFetching,
+  } = usePlatformAudit({
+    page,
+    perPage,
+    ...(search.trim() === "" ? {} : { search: search.trim() }),
+    ...(actor === "All" ? {} : { actorClass: actor }),
+    ...(category === "All" ? {} : { category }),
+  })
+
+  const pageRows = data?.data ?? []
   const meta = data?.meta
   const summary = meta?.summary
+
+  /*
+   * Only an unfiltered page one streams, and only once the page under it is
+   * the real one — see shouldStreamAudit for why each of the four matters.
+   */
+  const streaming = shouldStreamAudit({
+    live,
+    page,
+    placeholder: isPlaceholderData,
+    filtered,
+  })
+
+  /*
+   * Where the run of streamed events starts: the newest row this page holds.
+   *
+   * Until the page has answered there is no id to start after, and "after 0"
+   * means the beginning of the log — it would fetch the oldest forty events in
+   * the estate and mark every one of them as having just arrived. Zero is only
+   * right for a log with genuinely nothing in it, and only unfiltered: under a
+   * filter an empty page says nothing about whether the log is empty.
+   */
+  const from =
+    data === undefined
+      ? null
+      : pageRows.length === 0 && (meta?.total ?? 0) === 0 && !filtered
+        ? 0
+        : nextAuditCursor(null, pageRows)
+
+  const {
+    data: stream,
+    isError: streamDropped,
+    refetch: refetchStream,
+  } = usePlatformAuditLive(from, dataUpdatedAt, streaming)
+
+  const streamed = stream?.rows ?? []
+
+  const lost = isError || (streaming && streamDropped)
+
+  useEffect(() => {
+    setConnected(!lost)
+  }, [lost, setConnected])
+
+  // Leaving the page ends the poll, and a connection nothing is polling cannot
+  // be reported as lost — the nav dot would otherwise keep flagging a drop
+  // that no longer has anything to drop.
+  useEffect(() => () => setConnected(true), [setConnected])
+
+  /*
+   * Events the page below does not already hold.
+   *
+   * A refetch that lands mid-generation brings the streamed events back down
+   * into the page; showing them in both places would count them twice and
+   * print them twice.
+   */
+  const unfolded = streamed.filter(
+    (row) => !pageRows.some((held) => held.id === row.id)
+  )
+
+  const prepended = unfolded.filter((row) =>
+    matchesAuditFilters(row, { search, actor, category })
+  )
+
+  /*
+   * The rows still wearing the fresh mark: the last poll's arrivals, not the
+   * whole run.
+   *
+   * MI:4737 clears `fresh` off every previously streamed event in the same
+   * setState that adds the new one, so at most one tick's worth is marked at a
+   * time. Marking the whole held run instead would leave up to forty rows in
+   * the accent until the next paged fetch — which, now that the table no
+   * longer re-polls itself, may be minutes away.
+   */
+  const latest = new Set(stream?.latest ?? [])
+
+  const security24h =
+    (summary?.security24h ?? 0) +
+    unfolded.filter((row) => row.category === "Security").length
+
+  // The count over the table counts what is on the table: the server's total
+  // as of the last fetch, plus the events that have arrived since.
+  const total = (meta?.total ?? 0) + prepended.length
 
   const reset = () => {
     setSearch("")
@@ -105,7 +205,7 @@ export function PlatformAuditPanel() {
           </div>
         </div>
 
-        {isError && (
+        {lost && (
           <div
             style={{
               display: "flex",
@@ -141,7 +241,10 @@ export function PlatformAuditPanel() {
                 to press. */}
             <button
               type="button"
-              onClick={() => void refetch()}
+              onClick={() => {
+                void refetch()
+                void refetchStream()
+              }}
               disabled={isFetching}
               style={{
                 marginLeft: "auto",
@@ -165,7 +268,7 @@ export function PlatformAuditPanel() {
         <div style={{ marginLeft: "auto" }}>
           <button
             type="button"
-            onClick={() => setLive((l) => !l)}
+            onClick={toggleLive}
             style={{
               display: "flex",
               alignItems: "center",
@@ -197,9 +300,15 @@ export function PlatformAuditPanel() {
           gridTemplateColumns: "repeat(4, 1fr)",
         }}
       >
+        {/*
+          The figures are a snapshot taken when the page was fetched, so the
+          two that a streamed event changes count the streamed events too —
+          otherwise "Events (24h)" would sit still while events visibly
+          arrived underneath it (MI:7734, MI:7735).
+        */}
         <Stat
-          label="Events · 24h"
-          value={summary?.events24h ?? 0}
+          label="Events (24h)"
+          value={(summary?.events24h ?? 0) + unfolded.length}
           delta={live ? "live" : "paused"}
           deltaColor={live ? "var(--accent)" : "var(--warn)"}
         />
@@ -210,14 +319,12 @@ export function PlatformAuditPanel() {
         />
         <Stat
           label="Security events"
-          value={summary?.security24h ?? 0}
+          value={security24h}
           delta="24h"
-          deltaColor={
-            (summary?.security24h ?? 0) > 0 ? "var(--neg)" : "var(--txt4)"
-          }
+          deltaColor={security24h > 0 ? "var(--neg)" : "var(--txt4)"}
         />
         <Stat
-          label="Data events"
+          label="Exports logged"
           value={summary?.dataEvents24h ?? 0}
           delta="all attributed"
         />
@@ -369,8 +476,7 @@ export function PlatformAuditPanel() {
                 whiteSpace: "nowrap",
               }}
             >
-              {(meta?.total ?? 0).toLocaleString()} event
-              {meta?.total === 1 ? "" : "s"}
+              {total.toLocaleString()} event{total === 1 ? "" : "s"}
             </div>
             <button
               type="button"
@@ -413,11 +519,20 @@ export function PlatformAuditPanel() {
             <div>SOURCE IP</div>
           </div>
 
-          {rows.map((entry) => (
-            <Row key={entry.id} entry={entry} />
+          {/*
+            Events that arrived by poll sit above the page they arrived after
+            until the next paged fetch folds them in; the ones the last poll
+            brought carry the fresh mark.
+          */}
+          {prepended.map((entry) => (
+            <Row key={entry.id} entry={entry} fresh={latest.has(entry.id)} />
           ))}
 
-          {rows.length === 0 && (
+          {pageRows.map((entry) => (
+            <Row key={entry.id} entry={entry} fresh={false} />
+          ))}
+
+          {prepended.length + pageRows.length === 0 && (
             <div
               style={{
                 padding: "26px 24px",
@@ -452,7 +567,7 @@ export function PlatformAuditPanel() {
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>Rows:</div>
 
-            {SIZES.map((size) => (
+            {AUDIT_PAGE_SIZES.map((size) => (
               <button
                 key={size}
                 type="button"
@@ -507,7 +622,14 @@ export function PlatformAuditPanel() {
   )
 }
 
-function Row({ entry }: { entry: PlatformAuditEntry }) {
+/**
+ * `fresh` is an event the last poll brought in — MI:4737 takes the mark off
+ * the previous arrivals as it gives it to the new one.
+ *
+ * The leading dot is the mark for it and nothing else — the category already
+ * has the chip four columns over (MI:7760-7761).
+ */
+function Row({ entry, fresh }: { entry: PlatformAuditEntry; fresh: boolean }) {
   const tone = categoryTone(entry.category)
 
   return (
@@ -521,6 +643,7 @@ function Row({ entry }: { entry: PlatformAuditEntry }) {
         padding: "11px 24px",
         fontSize: 12.5,
         borderTop: "1px solid var(--line2)",
+        background: fresh ? "var(--accent-soft)" : "transparent",
         minWidth: 960,
         boxSizing: "border-box",
       }}
@@ -531,7 +654,7 @@ function Row({ entry }: { entry: PlatformAuditEntry }) {
             width: 5,
             height: 5,
             borderRadius: 999,
-            background: tone.color,
+            background: fresh ? "var(--accent)" : "transparent",
             flex: "0 0 5px",
           }}
         />

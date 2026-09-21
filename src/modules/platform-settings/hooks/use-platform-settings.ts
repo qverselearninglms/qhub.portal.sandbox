@@ -81,22 +81,10 @@ export function useConfirmMfa() {
   })
 }
 
-export function useDisableMfa() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (currentPassword: string) =>
-      platformSettingsService.disableMfa(currentPassword),
-    onSuccess: () => {
-      toast.success("Two-factor authentication is off.")
-      void queryClient.invalidateQueries({
-        queryKey: platformSettingsKeys.mfa(),
-      })
-    },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "MFA could not be turned off.")),
-  })
-}
+// There is no useDisableMfa. QHub staff accounts require MFA (G34): Settings
+// draws no turn-off control, and both routes behind the old one answer with a
+// typed refusal. A mutation whose success path announced "Two-factor
+// authentication is off." could now only ever be wrong.
 
 export function useEndSession() {
   const queryClient = useQueryClient()
@@ -116,13 +104,27 @@ export function useEndSession() {
 
 export function useSignOutEverywhere() {
   const queryClient = useQueryClient()
+  const { update } = useSession()
 
   return useMutation({
     mutationFn: () => platformSettingsService.signOutEverywhere(),
-    onSuccess: (ended) => {
-      toast.success(
-        `Signed out everywhere — ${ended} ${ended === 1 ? "session" : "sessions"} ended.`
-      )
+    onSuccess: async ({ message, tokens }) => {
+      // The API says which of the two happened — every other session ended,
+      // or every session including this one, for a client that named none to
+      // keep. Saying "signed out everywhere" here would contradict the beat
+      // the operator just read, which promises this device survives.
+      toast.success(message)
+
+      // Same hand-off as the password change: the NextAuth session still
+      // carries the pair the cutoff ended, and AuthSessionBridge writes
+      // whatever the session holds back into storage.
+      if (tokens) {
+        await update({
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        })
+      }
+
       void queryClient.invalidateQueries({
         queryKey: platformSettingsKeys.sessions(),
       })

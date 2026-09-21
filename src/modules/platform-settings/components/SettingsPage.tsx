@@ -9,7 +9,6 @@ import {
   useBeginMfa,
   useChangePassword,
   useConfirmMfa,
-  useDisableMfa,
   useEndSession,
   useMfaStatus,
   useNotificationPreferences,
@@ -17,8 +16,12 @@ import {
   useSetNotificationPreference,
   useSignOutEverywhere,
 } from "@/modules/platform-settings/hooks/use-platform-settings"
-import type { MfaEnrolment } from "@/modules/platform-settings/types"
-import { NOTIFICATION_KINDS } from "@/modules/platform-notifications/types"
+import type { MfaEnrolment, MfaStatus } from "@/modules/platform-settings/types"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
+import type { NotificationKind } from "@/modules/platform-notifications/types"
 
 const MIN_PASSWORD = 8
 
@@ -340,18 +343,38 @@ function PasswordSection() {
 
 // --- MFA --------------------------------------------------------------------
 
+/**
+ * The status sentence beside the heading (MI:6461).
+ *
+ * Exported because the words are the point: enrolment is a state a staff
+ * member has to be able to read at a glance, and "On"/"Off" — what this said
+ * before — does not say what is enrolled or when the recovery codes were
+ * handed out.
+ *
+ * The date is `mfa_enrolled_at`, which is the moment the codes were issued:
+ * confirming enrolment stamps it and re-issues the ten codes in the same
+ * breath, so there is no second timestamp to read. An account carrying no
+ * stamp shows the console's unmeasured mark rather than a guessed day.
+ */
+export function mfaStatusLine(status: MfaStatus | undefined): string {
+  if (status?.enabled !== true) {
+    return "Not enrolled — QHub staff accounts require MFA"
+  }
+
+  const issued = status.enrolledAt === null ? "" : dayWat(status.enrolledAt)
+
+  return `Enrolled · authenticator app · recovery codes issued ${issued === "" ? "—" : issued}`
+}
+
 function MfaSection() {
   const { data: status, isLoading } = useMfaStatus()
   const begin = useBeginMfa()
   const confirm = useConfirmMfa()
-  const disable = useDisableMfa()
 
   const [enrolment, setEnrolment] = useState<MfaEnrolment | null>(null)
   const [qr, setQr] = useState<{ uri: string; dataUrl: string } | null>(null)
   const [code, setCode] = useState("")
   const [codes, setCodes] = useState<string[] | null>(null)
-  const [disabling, setDisabling] = useState(false)
-  const [password, setPassword] = useState("")
 
   // Rendered client-side from the otpauth URI. The secret never leaves this
   // browser to be turned into an image somewhere else.
@@ -409,90 +432,16 @@ function MfaSection() {
     )
   }
 
-  if (status?.enabled) {
-    return (
-      <Card
-        title="Two-factor authentication"
-        description={`On since ${status.enrolledAt ? dayWat(status.enrolledAt) : "enrolment"} · ${status.recoveryCodesRemaining} recovery ${status.recoveryCodesRemaining === 1 ? "code" : "codes"} left.`}
-        action={
-          <>
-            <span style={{ fontSize: 12.5, color: "var(--accent)" }}>On</span>
-            {!disabling && (
-              <button
-                type="button"
-                onClick={() => setDisabling(true)}
-                style={{
-                  ...ghostButton,
-                  marginLeft: "auto",
-                  color: "var(--neg)",
-                }}
-              >
-                Turn off
-              </button>
-            )}
-          </>
-        }
-      >
-        {disabling && (
-          <div style={{ display: "grid", gap: 12, maxWidth: 380 }}>
-            <div
-              style={{
-                fontSize: 12.5,
-                color: "var(--warn)",
-                background: "var(--warn-bg)",
-                padding: "10px 12px",
-                lineHeight: 1.5,
-              }}
-            >
-              Turning this off leaves your password as the only thing between
-              anyone and this console. Confirm with your password.
-            </div>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Your password"
-              aria-label="Your password"
-              style={field}
-            />
-            <div style={{ display: "flex", gap: 10 }}>
-              <Primary
-                tone="danger"
-                onClick={() =>
-                  disable.mutate(password, {
-                    onSuccess: () => {
-                      setDisabling(false)
-                      setPassword("")
-                    },
-                  })
-                }
-                disabled={!password || disable.isPending}
-              >
-                Turn it off
-              </Primary>
-              <button
-                type="button"
-                onClick={() => {
-                  setDisabling(false)
-                  setPassword("")
-                }}
-                style={{
-                  fontSize: 12.5,
-                  color: "var(--txt3)",
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </Card>
-    )
-  }
+  // One card in both states, as drawn (MI:709-713, states at MI:6461-6463):
+  // the heading, the status sentence beside it, and one action at the far
+  // right — coloured accent when enrolled, neg when not. There is no
+  // turn-off control — QHub staff accounts require MFA, and the two disable
+  // routes behind the old one now answer with a typed refusal (G34).
+  //
+  // "Re-enrol device" opens the same enrolment panel as "Enrol now": begin
+  // mints a new secret while the old authenticator keeps working, and the
+  // code from the new device is what replaces it.
+  const enrolled = status?.enabled === true
 
   return (
     <Card
@@ -500,7 +449,14 @@ function MfaSection() {
       description="MFA is required for QHub staff. The audit log's MFA policy scan flags accounts without it — enrolment here clears the flag."
       action={
         <>
-          <span style={{ fontSize: 12.5, color: "var(--neg)" }}>Off</span>
+          <span
+            style={{
+              fontSize: 12.5,
+              color: enrolled ? "var(--accent)" : "var(--neg)",
+            }}
+          >
+            {mfaStatusLine(status)}
+          </span>
           {!enrolment && (
             <button
               type="button"
@@ -512,7 +468,7 @@ function MfaSection() {
               disabled={begin.isPending}
               style={{ ...ghostButton, marginLeft: "auto" }}
             >
-              Set up
+              {enrolled ? "Re-enrol device" : "Enrol now"}
             </button>
           )}
         </>
@@ -653,11 +609,48 @@ function MfaSection() {
 
 // --- Sessions ---------------------------------------------------------------
 
+/**
+ * The beat before every other device drops, worded as drawn (MI:6481-6485).
+ *
+ * Exported so the copy is readable without a DOM to click in. It says what
+ * happens to whom — every session except this one, mid-task — and what the
+ * action is for, which is the whole reason this is a shared dialog rather
+ * than a warning box beside the button.
+ */
+export const signOutEverywhereConfirm: ConfirmRequest = {
+  title: "Sign out everywhere?",
+  body: "Every session except this one ends immediately — other devices land on the sign-in screen mid-task. Use this if you suspect a device is compromised.",
+  label: "Sign out everywhere",
+  danger: true,
+}
+
+/**
+ * The button's whole job: ask first, and only then end the other sessions.
+ *
+ * A function rather than an inline arrow so the gate itself is testable —
+ * "cancel does nothing" is the half of a confirm that silently rots.
+ *
+ * `pending` refuses a second run while the first request is still out. Two
+ * overlapping requests both carry the refresh token read at send time, so the
+ * later cutoff revokes the pair the earlier one just re-issued and stored, and
+ * answers with no tokens of its own — the browser is left holding revoked
+ * credentials and the operator is signed out of the console, which is the one
+ * outcome the drawn beat promises will not happen.
+ */
+export async function signOutEverywhereHandler(
+  confirm: (request: ConfirmRequest) => Promise<boolean>,
+  signOutAll: () => void,
+  pending = false
+): Promise<void> {
+  if (pending) return
+  if (await confirm(signOutEverywhereConfirm)) signOutAll()
+}
+
 function SessionsSection() {
   const { data: sessions, isLoading } = usePlatformSessions()
   const endSession = useEndSession()
   const signOutAll = useSignOutEverywhere()
-  const [confirming, setConfirming] = useState(false)
+  const confirm = useConfirm()
 
   return (
     <Card
@@ -665,7 +658,14 @@ function SessionsSection() {
       action={
         <button
           type="button"
-          onClick={() => setConfirming(true)}
+          onClick={() =>
+            void signOutEverywhereHandler(
+              confirm,
+              () => signOutAll.mutate(),
+              signOutAll.isPending
+            )
+          }
+          disabled={signOutAll.isPending}
           style={{
             ...ghostButton,
             marginLeft: "auto",
@@ -676,49 +676,6 @@ function SessionsSection() {
         </button>
       }
     >
-      {confirming && (
-        <div
-          style={{
-            background: "var(--warn-bg)",
-            borderRadius: 9,
-            padding: "10px 13px",
-            marginBottom: 12,
-            display: "grid",
-            gap: 10,
-          }}
-        >
-          <div
-            style={{ fontSize: 12.5, color: "var(--warn)", lineHeight: 1.5 }}
-          >
-            This ends every session including this one. You will be signed out
-            and will need to sign in again.
-          </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <Primary
-              tone="danger"
-              onClick={() => signOutAll.mutate()}
-              disabled={signOutAll.isPending}
-            >
-              Sign out everywhere
-            </Primary>
-            <button
-              type="button"
-              onClick={() => setConfirming(false)}
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt3)",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       {isLoading && (
         <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>Loading…</div>
       )}
@@ -805,6 +762,47 @@ function SessionsSection() {
 
 // --- Notification preferences -----------------------------------------------
 
+/**
+ * What each toggle actually mutes (MI:6487-6492).
+ *
+ * Five rows are drawn, and they say what arrives rather than naming the
+ * bucket it arrives in: "Ticket" told an operator nothing about whether
+ * turning it off would lose them an assignment. The user and tenant kinds
+ * carry no drawn row, and are shown here under the names bundle 11 gives
+ * them on the notifications page — a preference screen that silently covers
+ * five of seven kinds is a screen that lies about what the bell can do.
+ *
+ * Drawn order first, then the two carried kinds in the order the tab strip
+ * lists them.
+ */
+const PREFERENCE_LABELS: Record<NotificationKind, string> = {
+  task: "Tasks assigned to me, acceptances, ticked steps",
+  ticket: "Ticket assignments across the team",
+  incident: "Incidents opened and resolved",
+  billing: "Overdue invoices and subscription changes",
+  report: "Reports ready and scheduled runs",
+  user: "User",
+  tenant: "Tenant",
+}
+
+const PREFERENCE_ORDER: NotificationKind[] = [
+  "task",
+  "ticket",
+  "incident",
+  "billing",
+  "report",
+  "user",
+  "tenant",
+]
+
+export const NOTIFICATION_PREFERENCE_ROWS: {
+  kind: NotificationKind
+  label: string
+}[] = PREFERENCE_ORDER.map((kind) => ({
+  kind,
+  label: PREFERENCE_LABELS[kind],
+}))
+
 function NotificationPreferencesSection() {
   const { data: prefs, isLoading } = useNotificationPreferences()
   const setPref = useSetNotificationPreference()
@@ -819,7 +817,7 @@ function NotificationPreferencesSection() {
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {NOTIFICATION_KINDS.map((kind) => {
+        {NOTIFICATION_PREFERENCE_ROWS.map(({ kind, label }) => {
           // The API returns every kind, filling unset ones with true, so an
           // absent key only happens while the request is still in flight.
           const enabled = prefs?.[kind] ?? true
@@ -831,17 +829,11 @@ function NotificationPreferencesSection() {
             >
               <Toggle
                 on={enabled}
-                label={`Notify me about ${kind}`}
+                label={label}
                 onChange={(value) => setPref.mutate({ kind, enabled: value })}
               />
-              <span
-                style={{
-                  fontSize: 13,
-                  color: "var(--txt2)",
-                  textTransform: "capitalize",
-                }}
-              >
-                {kind}
+              <span style={{ fontSize: 13, color: "var(--txt2)" }}>
+                {label}
               </span>
             </div>
           )

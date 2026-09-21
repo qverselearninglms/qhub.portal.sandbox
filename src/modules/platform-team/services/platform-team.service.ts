@@ -9,10 +9,45 @@ import type {
 
 const AUTH = { access_token: true } as const
 
+/**
+ * What a People row shows in place of "last seen" (MI:1316-1325, bundle 61).
+ *
+ * INVITED while the link is still good, EXPIRED once it is not; null is an
+ * account that has been set up — and a revoked one alike — which keeps its
+ * last-seen line. Derived server-side from the latest INVITE token rather
+ * than stored (PlatformAccountSecurityService::invitationStatuses), so a link
+ * that expires while the list sits open reads EXPIRED on the next fetch with
+ * nothing having written a row.
+ */
+export type PlatformInvitationState = "INVITED" | "EXPIRED"
+
+/**
+ * A platform account as the team index presents it.
+ *
+ * `invitation` is not on the zod account schema because that schema is the
+ * shape the invite dialog writes; this is the shape the list reads.
+ */
+export type PlatformTeamMember = PlatformUser & {
+  invitation: PlatformInvitationState | null
+}
+
+/**
+ * A resend answers with the row AND whether the message went.
+ *
+ * Kept beside the row rather than inside it, as the API keeps it: it is not a
+ * fact about the account, it is what happened to one message, once
+ * (PlatformTeamController::resendInvitation).
+ */
+export type ResentInvitation = PlatformTeamMember & { invitationSent: boolean }
+
 export const platformTeamService = {
-  listUsers: async (): Promise<PlatformUser[]> =>
-    (await apiClient.get<{ data: PlatformUser[] }>("/platform/team", AUTH))
-      .data,
+  listUsers: async (): Promise<PlatformTeamMember[]> =>
+    (
+      await apiClient.get<{ data: PlatformTeamMember[] }>(
+        "/platform/team",
+        AUTH
+      )
+    ).data,
 
   createUser: async (
     payload: CreatePlatformUserPayload
@@ -30,6 +65,30 @@ export const platformTeamService = {
     apiClient.patch<PlatformUser, typeof payload>(
       `/platform/team/${id}`,
       payload,
+      AUTH
+    ),
+
+  /**
+   * The People row's Resend (MI:1322): a fresh 24-hour link, and the one
+   * already sent dies. Offered on INVITED and EXPIRED rows alike — an expired
+   * invitation is resent, not re-invited, which is what keeps the person's
+   * roles.
+   */
+  resendInvitation: async (id: number): Promise<ResentInvitation> =>
+    apiClient.post<ResentInvitation, undefined>(
+      `/platform/team/${id}/invitation/resend`,
+      undefined,
+      AUTH
+    ),
+
+  /**
+   * The same row's Revoke (MI:1323): the link dies and the address is free to
+   * be invited again. The row stays on the list, with no invitation state and
+   * no roles.
+   */
+  revokeInvitation: async (id: number): Promise<PlatformTeamMember> =>
+    apiClient.delete<PlatformTeamMember>(
+      `/platform/team/${id}/invitation`,
       AUTH
     ),
 

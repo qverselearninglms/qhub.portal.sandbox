@@ -55,6 +55,15 @@ export const platformAuditEntrySchema = z.object({
 
 export const createPlatformUserSchema = z.object({
   email: z.string().email("Enter a valid email"),
+  /**
+   * Omitted by the drawn dialog, which asks for a NAME and a WORK EMAIL and
+   * nothing else.
+   *
+   * A sign-in handle is an implementation detail of the account, so when none
+   * is sent the API derives one from the email's local part and dedupes it
+   * (PlatformTeamController::deriveUsername). Still accepted, because a
+   * caller that wants to choose one is entitled to.
+   */
   username: z
     .string()
     .min(2)
@@ -62,7 +71,14 @@ export const createPlatformUserSchema = z.object({
     .regex(
       /^[A-Za-z0-9._-]+$/,
       "Letters, digits, dot, underscore and dash only"
-    ),
+    )
+    .optional(),
+  /**
+   * The dialog's single NAME field (MI:4329-4333), which the API splits into
+   * first and last on the last space. Capped at the width of one column
+   * rather than both, matching the API's own rule.
+   */
+  name: z.string().max(100).optional(),
   /**
    * Omitted for an invitation, which is the normal path.
    *

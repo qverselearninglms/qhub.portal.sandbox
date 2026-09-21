@@ -27,6 +27,14 @@ export type ChangePasswordResult = {
   tokens: { accessToken: string; refreshToken: string } | null
 }
 
+export type SignOutEverywhereResult = {
+  /** How many other sessions the cutoff ended. */
+  sessionsEnded: number
+  /** The pair this browser's session continues on; null when none was kept. */
+  tokens: { accessToken: string; refreshToken: string } | null
+  message: string
+}
+
 export const platformSettingsService = {
   /**
    * Change the password and stay signed in on this browser.
@@ -95,18 +103,10 @@ export const platformSettingsService = {
       )
     ).data.recoveryCodes,
 
-  /**
-   * POST rather than DELETE: the password travels in the body, and a DELETE
-   * body is dropped by enough proxies that relying on it would fail in
-   * production and nowhere else.
-   */
-  disableMfa: async (currentPassword: string): Promise<void> => {
-    await apiClient.post(
-      "/platform/settings/mfa/disable",
-      { currentPassword },
-      AUTH
-    )
-  },
+  // There is no disableMfa call. POST /settings/mfa/disable and DELETE
+  // /settings/mfa answer every body with a typed refusal — QHub staff
+  // accounts require MFA (G34) — so a client method for them would only ever
+  // return a 403 dressed as an option.
 
   sessions: async (): Promise<PlatformSession[]> =>
     (
@@ -120,14 +120,41 @@ export const platformSettingsService = {
     await apiClient.delete(`/platform/settings/sessions/${id}`, AUTH)
   },
 
-  signOutEverywhere: async (): Promise<number> =>
-    (
-      await apiClient.post<{ data: { sessionsEnded: number } }>(
-        "/platform/settings/sessions/sign-out-everywhere",
-        {},
-        AUTH
-      )
-    ).data.sessionsEnded,
+  /**
+   * End every session but this one, and stay signed in on this browser.
+   *
+   * Drawn as "Every session except this one ends immediately" (MI:6482), so
+   * this browser's refresh token goes with the request as the one to keep and
+   * the pair that comes back is stored before anything else is sent — the
+   * cutoff already refuses the tokens this request was made with. Exactly the
+   * password change's shape, and for the same reason: a console that signs
+   * itself out is telling the operator the compromised device won.
+   */
+  signOutEverywhere: async (): Promise<SignOutEverywhereResult> => {
+    const response = await apiClient.post<{
+      data: {
+        sessionsEnded: number
+        accessToken?: string
+        refreshToken?: string
+      }
+      message: string
+    }>(
+      "/platform/settings/sessions/sign-out-everywhere",
+      { keepRefreshToken: getStoredRefreshToken() },
+      AUTH
+    )
+
+    const { sessionsEnded, accessToken, refreshToken } = response.data
+    const tokens =
+      accessToken && refreshToken ? { accessToken, refreshToken } : null
+
+    if (tokens) {
+      storeAccessToken(tokens.accessToken)
+      storeRefreshToken(tokens.refreshToken)
+    }
+
+    return { sessionsEnded, tokens, message: response.message }
+  },
 
   notificationPreferences: async (): Promise<NotificationPreferences> =>
     (

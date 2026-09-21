@@ -8,6 +8,7 @@ vi.mock("@/lib/clients/apiClient", () => ({
 }))
 
 import { authOptions } from "@/lib/auth/options"
+import { UserRole } from "@/config/nav.config"
 
 /**
  * The server-side sign-ins: which address the API is told about, and what a
@@ -170,5 +171,87 @@ describe("a throttled sign-in", () => {
     post.mockRejectedValue(refusal(401, { message: "Invalid credentials" }))
 
     await expect(platformSignIn({})).rejects.toThrow(/^INVALID_CREDENTIALS$/)
+  })
+})
+
+/**
+ * The platform role on the wire, and where it lands.
+ *
+ * The API names the role ("owner"), and the console prints it under the email
+ * in the avatar menu (canvas MI:317). It cannot ride `roles`, which is typed
+ * as the tenant-side UserRole enum, so it travels as its own field all the way
+ * to the session. Dropping it here is what left the drawn sub-line rendering
+ * the email alone.
+ */
+describe("the platform role carried into the session", () => {
+  const jwt = authOptions.callbacks!.jwt!
+  const session = authOptions.callbacks!.session!
+
+  type Callbacks = {
+    jwt: (a: { token: Record<string, unknown>; user?: unknown }) => unknown
+    session: (a: {
+      session: { user: Record<string, unknown> }
+      token: Record<string, unknown>
+    }) => unknown
+  }
+
+  const runJwt = (user: unknown) =>
+    (jwt as unknown as Callbacks["jwt"])({ token: {}, user }) as Promise<
+      Record<string, unknown>
+    >
+
+  const runSession = (token: Record<string, unknown>) =>
+    (session as unknown as Callbacks["session"])({
+      session: { user: {} },
+      token,
+    }) as Promise<{ user: Record<string, unknown> }>
+
+  it("names the role the API returned on the platform authorize", async () => {
+    post.mockResolvedValue({
+      ...platformLoginResponse,
+      user: { ...platformLoginResponse.user, roles: ["owner"] },
+    })
+
+    const user = (await platformSignIn({})) as { platformRole?: unknown }
+
+    expect(user.platformRole).toBe("owner")
+  })
+
+  it("is null when the API named no role", async () => {
+    post.mockResolvedValue(platformLoginResponse)
+
+    const user = (await platformSignIn({})) as { platformRole?: unknown }
+
+    expect(user.platformRole).toBeNull()
+  })
+
+  it("survives the jwt and session callbacks", async () => {
+    const token = await runJwt({
+      id: "3",
+      role: UserRole.GUEST,
+      availableRoles: [],
+      roles: [],
+      username: "ops",
+      accessToken: "a",
+      refreshToken: "r",
+      firstName: null,
+      lastName: null,
+      avatar: null,
+      permissions: [],
+      isPlatform: true,
+      platformRole: "owner",
+    })
+
+    expect(token.platformRole).toBe("owner")
+
+    const result = await runSession(token)
+
+    expect(result.user.platformRole).toBe("owner")
+  })
+
+  it("is null on a session whose token carries no platform role", async () => {
+    const result = await runSession({ isPlatform: false })
+
+    expect(result.user.platformRole).toBeNull()
   })
 })

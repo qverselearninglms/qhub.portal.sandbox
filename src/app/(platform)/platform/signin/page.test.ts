@@ -237,6 +237,16 @@ describe("the sign-in page", () => {
     expect(html).not.toContain("<svg")
   })
 
+  it("sets the password label 16px under the email field (MI43:162)", () => {
+    const html = render(createElement(PlatformSigninPage))
+    const labelOf = (text: string) =>
+      html.match(new RegExp(`<div[^>]*>${text}</div>`))?.[0] ?? ""
+
+    expect(labelOf("PASSWORD")).toContain("margin-top:16px")
+    // The section above it keeps the wider gap it is drawn with.
+    expect(labelOf("WORK EMAIL")).toContain("margin-top:24px")
+  })
+
   it("carries the Qverse footer verbatim", () => {
     expect(textOf(render(createElement(PlatformSigninPage)))).toContain(
       canvas("FOOTER")

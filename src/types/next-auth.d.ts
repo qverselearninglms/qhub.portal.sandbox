@@ -21,6 +21,12 @@ declare module "next-auth" {
        * are per-institution concepts.
        */
       isPlatform?: boolean
+      /**
+       * The platform-side role name ("owner", …) for platform staff, null for
+       * everyone else. Separate from `roles` because UserRole is the tenant
+       * enum and cannot hold a central-database role. Display only.
+       */
+      platformRole?: string | null
     }
     error?: string
   }
@@ -38,6 +44,7 @@ declare module "next-auth" {
     permissions: string[]
     avatar?: string | null
     isPlatform?: boolean
+    platformRole?: string | null
   }
 }
 
@@ -55,5 +62,6 @@ declare module "next-auth/jwt" {
     avatar?: string | null
     permissions?: string[]
     isPlatform?: boolean
+    platformRole?: string | null
   }
 }

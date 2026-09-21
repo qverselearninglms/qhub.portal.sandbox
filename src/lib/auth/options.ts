@@ -222,6 +222,12 @@ export const authOptions: NextAuthOptions = {
             role: UserRole.GUEST,
             availableRoles: [],
             roles: [],
+            // The platform role ("owner", "operator", …) is a central-database
+            // concept and does not fit UserRole, which is the tenant enum —
+            // hence its own field rather than a cast into `roles`. The console
+            // only prints it (avatar menu sub-line); permissions are what
+            // actually gate anything.
+            platformRole: user.roles[0] ?? null,
             accessToken: user.accessToken,
             refreshToken: user.refreshToken,
             firstName: user.firstName,
@@ -265,6 +271,7 @@ export const authOptions: NextAuthOptions = {
         token.avatar = user.avatar
         token.permissions = user.permissions
         token.isPlatform = user.isPlatform ?? false
+        token.platformRole = user.platformRole ?? null
         return token
       }
 
@@ -303,6 +310,8 @@ export const authOptions: NextAuthOptions = {
           (token.permissions as string[] | undefined) ?? []
         session.user.isPlatform =
           (token.isPlatform as boolean | undefined) ?? false
+        session.user.platformRole =
+          (token.platformRole as string | null | undefined) ?? null
       }
 
       return session

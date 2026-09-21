@@ -147,17 +147,38 @@ function pickerStates(source: string): string[] {
 }
 
 /**
+ * Whether this file reads the picker on the Lagos clock — either where the
+ * state is, `instantFromDatetimeLocalWat(scheduledFor)`, or one hand-off
+ * later, `instantFromDatetimeLocalWat(form.scheduledFor)`, where a payload
+ * builder in this same file is what the submit calls. The hand-off is still
+ * this file's own code, and the reading is still the only way the typed value
+ * leaves it; what the rule is against is a value that reaches the API without
+ * ever being read on that clock.
+ */
+function readsOnTheWatClock(source: string, name: string): boolean {
+  return new RegExp(
+    `instantFromDatetimeLocalWat\\(\\s*(?:\\w+\\.)?${name}\\b`
+  ).test(source)
+}
+
+/**
  * Where a picker's typed value may appear: its own state, its input, a check
- * for empty, and the WAT reading. Anything else — `new Date(value)`, the value
- * sent as-is — reads it in the browser's or the server's zone.
+ * for empty, the WAT reading, and — when this file reads it through a payload
+ * builder of its own — the shorthand that hands it to that builder. Anything
+ * else — `new Date(value)`, the value sent as-is — reads it in the browser's
+ * or the server's zone.
  */
 function strayPickerUses(source: string, name: string): string[] {
+  const handedToABuilder = new RegExp(
+    `instantFromDatetimeLocalWat\\(\\s*\\w+\\.${name}\\b`
+  ).test(source)
   const allowed = [
     `const [${name},`,
     `value={${name}}`,
     `${name} === ""`,
     `${name} !== ""`,
     `instantFromDatetimeLocalWat(${name})`,
+    ...(handedToABuilder ? [`${name},`, `${name}: string`] : []),
   ]
   const out: string[] = []
 
@@ -238,7 +259,6 @@ describe("console dates", () => {
       .filter((f) => f.source.includes('type="datetime-local"'))
 
     expect(pickers.map((p) => p.file)).toEqual([
-      "src/modules/announcements/components/AnnouncementComposer.tsx",
       "src/modules/institutions/drawer/MaintenanceTab.tsx",
       "src/modules/platform-controls/components/MaintenancePanel.tsx",
       "src/modules/platform-ops-overview/components/LogUpgradeDialog.tsx",
@@ -250,15 +270,17 @@ describe("console dates", () => {
       expect(names.length, file).toBeGreaterThan(0)
 
       for (const name of names) {
-        expect(source, `${file}: ${name}`).toContain(
-          `instantFromDatetimeLocalWat(${name})`
-        )
+        expect(readsOnTheWatClock(source, name), `${file}: ${name}`).toBe(true)
         expect(strayPickerUses(source, name), `${file}: ${name}`).toEqual([])
       }
     }
   })
 
-  it("opens an edited announcement's expiry on the WAT clock", () => {
+  it("schedules an announcement on the WAT clock", () => {
+    // The composer had a datetime-local expiry picker, which is why this used
+    // to check it seeded from datetimeLocalWat. The canvas draws no expiry —
+    // it draws a day on a calendar and a WAT time chip — so what has to be on
+    // the Lagos clock now is the instant those two name.
     const source = readFileSync(
       path.join(
         SRC,
@@ -267,16 +289,17 @@ describe("console dates", () => {
       "utf8"
     )
 
-    expect(source).toContain("datetimeLocalWat(editing.expiresAt)")
+    expect(source).toContain("instantWat(state.date, state.time)")
+    expect(source).not.toContain('type="datetime-local"')
     expect(source).not.toContain(".slice(0, 16)")
   })
 
   it("seeds the report period from Lagos's today", () => {
     const source = readFileSync(
-      path.join(SRC, "modules/platform-reports/components/ReportsPage.tsx"),
+      path.join(SRC, "modules/platform-reports/components/NewReportDialog.tsx"),
       "utf8"
     )
 
-    expect(source).toContain("defaultPeriod()")
+    expect(source).toContain("todayWat(now)")
   })
 })
