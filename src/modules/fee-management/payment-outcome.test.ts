@@ -15,6 +15,18 @@ const answered = (status: unknown) => ({
   },
 })
 
+/** The same, held for a person to decide (PaymentService::verifyShape). */
+const held = (status: unknown) => ({
+  status: "success" as const,
+  data: {
+    paymentId: 7,
+    status,
+    held: true,
+    reference: "PAY-46232-2026-000002",
+    invoice: { id: 3, amountPaid: "0.00", status: "PENDING" },
+  },
+})
+
 /**
  * The call rejected, as `apiClient` rejects it: an `ApiClientError` with the
  * HTTP status when the request reached the server, and none when it did not.
@@ -83,6 +95,25 @@ describe("paymentOutcome", () => {
     ).toBe("inconclusive")
   })
 
+  it("reads a hold before the status it answers under", () => {
+    // A held payment is PENDING with `held` true beside it
+    // (PaymentService::verifyShape); read status-first it would show the
+    // bare "pending" bundle 66 forbids.
+    expect(paymentOutcome(held("PENDING"))).toBe("held")
+    // Only `held` true is a hold; nothing else is read as one.
+    expect(paymentOutcome(answered("PENDING"))).toBe("pending")
+    expect(paymentOutcome({ status: "success", data: { held: false } })).toBe(
+      "pending"
+    )
+    expect(paymentOutcome({ status: "success", data: { held: "yes" } })).toBe(
+      "pending"
+    )
+    // An unsettled call still decides nothing, held flag or not.
+    expect(paymentOutcome({ status: "pending", data: undefined })).toBe(
+      "inconclusive"
+    )
+  })
+
   it("decides nothing before the call has settled", () => {
     expect(paymentOutcome({ status: "idle", data: undefined })).toBe(
       "inconclusive"
@@ -119,8 +150,16 @@ describe("the payment callback panel", () => {
 
   it("draws the answered states only for an answer that is not a decline", () => {
     expect(code).toMatch(
-      /if \(\s*verify\.isSuccess &&\s*\(outcome === "confirmed" \|\| outcome === "pending"\)\s*\)/
+      /if \(\s*verify\.isSuccess &&\s*\(outcome === "confirmed" \|\| outcome === "pending" \|\| outcome === "held"\)\s*\)/
     )
+  })
+
+  it("gives a held payment the ruled sentence, not the pending one", () => {
+    // D-36(1): bundle 66's held copy applies to this panel too. "Your
+    // balance will update shortly" is not true of a held payment, which is
+    // the bare "pending" the ruling forbids.
+    expect(code).toContain('const isHeld = outcome === "held"')
+    expect(code).toContain("heldPayerLine(verify.data.reference ?? reference)")
   })
 
   it("reads neither the error's status nor the payment's status itself", () => {

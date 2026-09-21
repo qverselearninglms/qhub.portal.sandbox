@@ -182,6 +182,38 @@ export const billingService = {
       params,
     }),
 
+  /**
+   * Raise a one-off charge, outside the monthly auto-run.
+   *
+   * `amountMinor` is an integer count of the currency's smallest unit like
+   * every other amount crossing this API — the form takes whole units and the
+   * conversion happens once, on the way out, so nothing downstream has to
+   * guess whether 1500 is fifteen naira or fifteen hundred.
+   *
+   * `currency` is sent rather than left to the server's default. The default
+   * is the tenant's latest subscription plan's currency, which the dialog has
+   * already read and printed beside the figure the operator typed; sending it
+   * makes the code they were shown and the code the invoice is raised in the
+   * same fact rather than two reads that could disagree.
+   *
+   * The API refuses a `dueOn` before today, so the picker disables past days
+   * rather than letting somebody choose one and be refused after the fact.
+   */
+  raiseManualInvoice: async (payload: {
+    tenantId: number
+    description: string
+    amountMinor: number
+    currency?: string
+    dueOn?: string
+  }): Promise<Invoice> =>
+    (
+      await apiClient.post<{ data: Invoice }, typeof payload>(
+        "/platform/billing/invoices/manual",
+        payload,
+        AUTH
+      )
+    ).data,
+
   invoice: async (id: number): Promise<InvoiceDetail> =>
     (
       await apiClient.get<{ data: InvoiceDetail }>(

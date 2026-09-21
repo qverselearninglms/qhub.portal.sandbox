@@ -12,7 +12,8 @@ import {
 } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
-import type { Subscription } from "@/modules/billing/types"
+import type { ConfirmRequest } from "@/modules/platform-shared/ConfirmProvider"
+import type { Subscription, SubscriptionStatus } from "@/modules/billing/types"
 
 const GRID =
   "minmax(0,1.4fr) 90px 100px 130px minmax(0,1fr) 110px minmax(0,1.5fr) 230px"
@@ -95,7 +96,7 @@ export function SubscriptionsTable() {
         )}
 
         {rows.map((s) => {
-          const live = s.status === "ACTIVE" || s.status === "TRIALING"
+          const actions = rowActions(s)
 
           return (
             <div
@@ -220,7 +221,7 @@ export function SubscriptionsTable() {
                     ...statusTone(s.status),
                   }}
                 >
-                  {s.status}
+                  {statusLabel(s.status)}
                 </span>
               </div>
 
@@ -233,7 +234,7 @@ export function SubscriptionsTable() {
                   textOverflow: "ellipsis",
                 }}
               >
-                {note(s)}
+                {subscriptionNote(s)}
               </div>
 
               <div
@@ -243,37 +244,34 @@ export function SubscriptionsTable() {
                   gap: 6,
                 }}
               >
-                {live && s.billedOnDemand && (
+                {actions.raiseBill && (
                   <Action tone="filled" onClick={() => setBilling(s)}>
                     Raise bill…
                   </Action>
                 )}
 
-                {live ? (
-                  <>
-                    <Action onClick={() => setChanging(s)}>Change plan</Action>
+                {actions.changePlan && (
+                  <Action onClick={() => setChanging(s)}>Change plan</Action>
+                )}
 
-                    <Action
-                      tone="muted"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: `Cancel ${s.institution ?? "this subscription"}?`,
-                          body: "Their portal goes read-only at the end of the cycle. Nothing is deleted and every record is kept — subscribing again puts it straight back.",
-                          label: "Cancel subscription",
-                          danger: true,
-                        })
+                {actions.cancel && (
+                  <Action
+                    tone="muted"
+                    onClick={async () => {
+                      const id = await requestCancel(s, confirm)
 
-                        if (ok) cancel.mutate(s.id)
-                      }}
-                    >
-                      Cancel
-                    </Action>
-                  </>
-                ) : (
-                  <Action tone="accent" onClick={() => setChanging(s)}>
-                    Subscribe
+                      if (id !== null) cancel.mutate(id)
+                    }}
+                  >
+                    Cancel
                   </Action>
                 )}
+
+                {/*
+                  The draft's fourth action, Subscribe, has no button here.
+                  There is nothing for it to call: see rowActions() below, and
+                  the escalation that names the two ways to give it one.
+                */}
               </div>
             </div>
           )
@@ -345,7 +343,27 @@ function Action({
   )
 }
 
-function statusTone(status: string): {
+/**
+ * What the pill says, which is not always what the wire calls it.
+ *
+ * The draft draws four states — ACTIVE / TRIAL / LAPSED / CANCELLED — and the
+ * API sends the column name for two of them: TRIALING, which is drawn TRIAL,
+ * and PAST_DUE, which is drawn as the two words it is. LAPSED arrives computed
+ * rather than stored (the API works it out from a trial that ran out), so it
+ * needs nothing here: it is already the word the draft draws.
+ */
+export function statusLabel(status: SubscriptionStatus): string {
+  switch (status) {
+    case "TRIALING":
+      return "TRIAL"
+    case "PAST_DUE":
+      return "PAST DUE"
+    default:
+      return status
+  }
+}
+
+export function statusTone(status: SubscriptionStatus): {
   color: string
   background: string
 } {
@@ -354,19 +372,128 @@ function statusTone(status: string): {
       return { color: "var(--accent)", background: "var(--good-bg)" }
     case "TRIALING":
       return { color: "var(--warn)", background: "var(--warn-bg)" }
+
+    // The warn tone, per the ruling on this state (decisions D-08). What it
+    // must never be is the healthy one: PAST_DUE means an invoice has gone
+    // unpaid, and a row drawn in the ACTIVE tone hides the money it is the
+    // ledger's whole job to show.
     case "PAST_DUE":
+      return { color: "var(--warn)", background: "var(--warn-bg)" }
+    case "LAPSED":
       return { color: "var(--neg)", background: "var(--neg-bg)" }
     default:
       return { color: "var(--txt3)", background: "var(--panel)" }
   }
 }
 
+/**
+ * Which of the drawn row actions this status is allowed.
+ *
+ * Change plan and Cancel on anything still running, and a session plan's
+ * Raise bill… alongside. Two states are empty: CANCELLED, which the draft
+ * draws with an empty action cell, and PAST_DUE, which is ruled to show its
+ * state and no actions (decisions D-08). PAST_DUE having no designed action is
+ * the reason it has none here; it is not an inference from the status itself.
+ *
+ * Two of the draft's conditions are deliberately not reproduced, both because
+ * the server would refuse the control the draft draws:
+ *
+ *  - `subscribe` is false everywhere, including the lapsed row the draft puts
+ *    it on (canvas MI:7476 `onReactivate`, README:211). The canvas's Subscribe
+ *    sets the row ACTIVE; the console has no call that does. The only wiring
+ *    available from here is the Change plan dialog, which posts change-plan —
+ *    BillingService::changePlan writes plan_id and a proration row and touches
+ *    neither `status` nor `trial_ends_on`, so a lapsed trial (stored TRIALING
+ *    with an expired date, Subscription::effectiveStatus) still computes
+ *    LAPSED afterwards and the institution's portal is still read-only, having
+ *    been shown a success. A button that reports work nobody did is worse than
+ *    no button, so the action waits for a reactivation path rather than
+ *    borrowing one. The two candidates are recorded in the slice report.
+ *  - `raiseBill` is false on CANCELLED, where the canvas draws it from the
+ *    interval alone (MI:1429-1434, `sessOn`, outside the `activeOn` block).
+ *    BillingService::raisePerHeadInvoice bills against the tenant's `billable()`
+ *    subscription and CANCELLED is not one of those statuses, so the drawn
+ *    button would answer 422 "has no live subscription to bill against". The
+ *    final bill for a session already served has to be raised before the
+ *    subscription is cancelled, or as a one-off invoice.
+ */
+export function rowActions(s: Subscription): {
+  raiseBill: boolean
+  changePlan: boolean
+  cancel: boolean
+  subscribe: boolean
+} {
+  if (s.status === "CANCELLED" || s.status === "PAST_DUE") {
+    return {
+      raiseBill: false,
+      changePlan: false,
+      cancel: false,
+      subscribe: false,
+    }
+  }
+
+  return {
+    raiseBill: s.billedOnDemand,
+    changePlan: true,
+    cancel: true,
+    subscribe: false,
+  }
+}
+
+/**
+ * The drawn cancel confirm, whole.
+ *
+ * Every sentence the draft carries, including the one that waited: the body
+ * ends "The institution's admin is notified today." because the server now
+ * sends that notice. BillingService::cancelSubscription emails the
+ * institution's primary admin and writes the same text into their portal for
+ * its administrators and bursary, inside the same call that cancels.
+ *
+ * The sentence is load-bearing, not decoration — it is the console promising
+ * the operator that somebody at the institution hears about this today. If
+ * the emitter is ever removed, this sentence goes with it.
+ */
+export function cancelConfirm(s: Subscription): ConfirmRequest {
+  return {
+    title:
+      s.institution === null
+        ? "Cancel this subscription?"
+        : `Cancel ${s.institution}'s subscription?`,
+    body: "The subscription runs to the end of the paid period, then the portal becomes read-only for 90 days before archival. Nothing is deleted. Unpaid invoices remain collectable. The institution's admin is notified today.",
+    label: "Cancel subscription",
+    danger: true,
+  }
+}
+
+/**
+ * Ask before cancelling, and answer with the subscription to cancel.
+ *
+ * Returning the id rather than calling the mutation keeps the beat between
+ * the click and the money provable without a DOM: a refused confirm answers
+ * null, and nothing downstream runs.
+ */
+export async function requestCancel(
+  s: Subscription,
+  confirm: (request: ConfirmRequest) => Promise<boolean>
+): Promise<number | null> {
+  return (await confirm(cancelConfirm(s))) ? s.id : null
+}
+
 /** The one thing about this row worth reading at a glance. */
-function note(s: Subscription): string {
+export function subscriptionNote(s: Subscription): string {
   if (s.status === "CANCELLED") {
     return s.cancelledOn === null
       ? "Cancelled"
       : `Cancelled ${date(s.cancelledOn)}`
+  }
+
+  // Said ahead of everything below it, including a session plan's billing
+  // line: what matters about a lapsed trial is that the institution's portal
+  // has stopped accepting work, not how it would be invoiced if it had not.
+  if (s.status === "LAPSED") {
+    return s.trialEndsOn === null
+      ? "trial ended with no payment method — portal read-only until subscribed"
+      : `trial ended ${date(s.trialEndsOn)} with no payment method — portal read-only until subscribed`
   }
 
   if (s.inTrial) {

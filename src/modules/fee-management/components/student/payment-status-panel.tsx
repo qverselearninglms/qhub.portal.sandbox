@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { CurrencyDisplay } from "../shared/currency-display"
 import { InvoiceStatusBadge } from "../shared/invoice-status-badge"
 import { useVerifyPayment } from "../../hooks/use-payment"
-import { paymentOutcome } from "../../payment-outcome"
+import { heldPayerLine, paymentOutcome } from "../../payment-outcome"
 
 interface PaymentStatusPanelProps {
   /** Gateway reference from the callback URL query param */
@@ -70,11 +70,19 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
   // that a payment failed, never an error of any status.
   const outcome = paymentOutcome(verify)
 
-  // Confirmed, or received and still being processed
-  if (verify.isSuccess && (outcome === "confirmed" || outcome === "pending")) {
+  // Confirmed, received and still being processed, or held for a person to
+  // decide. D-36(1) rules bundle 66's held copy applies to this panel too:
+  // a held payment is PENDING, and the pending line below — "your balance
+  // will update shortly" — is not true of one, which is the bare "pending"
+  // the ruling forbids.
+  if (
+    verify.isSuccess &&
+    (outcome === "confirmed" || outcome === "pending" || outcome === "held")
+  ) {
     const { invoice } = verify.data
     const isPaid = invoice.status === "PAID"
     const isCompleted = outcome === "confirmed"
+    const isHeld = outcome === "held"
 
     return (
       <motion.div
@@ -104,13 +112,19 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
         </div>
 
         <div className="space-y-2">
-          <h2 className="text-lg font-semibold text-foreground">
-            {isCompleted ? "Payment Confirmed" : "Payment Pending"}
-          </h2>
+          {/* A hold has one drawn sentence and no drawn heading, so none is
+              invented for it; the sentence says what happened. */}
+          {!isHeld && (
+            <h2 className="text-lg font-semibold text-foreground">
+              {isCompleted ? "Payment Confirmed" : "Payment Pending"}
+            </h2>
+          )}
           <p className="text-sm text-muted-foreground">
-            {isCompleted
-              ? "Your payment has been verified and applied to your invoice."
-              : "Your payment was received but is still being processed. Your balance will update shortly."}
+            {isHeld
+              ? heldPayerLine(verify.data.reference ?? reference)
+              : isCompleted
+                ? "Your payment has been verified and applied to your invoice."
+                : "Your payment was received but is still being processed. Your balance will update shortly."}
           </p>
         </div>
 

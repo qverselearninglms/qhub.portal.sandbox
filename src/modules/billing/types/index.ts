@@ -14,11 +14,17 @@
  */
 export type BillingInterval = "MONTHLY" | "QUARTERLY" | "ANNUAL" | "SESSION"
 
+/**
+ * LAPSED is never written down: the API works it out on read from a trial
+ * whose end date has passed with nothing to bill against, so it arrives here
+ * as a status like any other while the row itself still says TRIALING.
+ */
 export type SubscriptionStatus =
   | "TRIALING"
   | "ACTIVE"
   | "PAST_DUE"
   | "CANCELLED"
+  | "LAPSED"
 
 export type InvoiceStatus = "DRAFT" | "ISSUED" | "PAID" | "VOID"
 
@@ -48,6 +54,8 @@ export interface Subscription {
   interval: BillingInterval | null
   status: SubscriptionStatus
   inTrial: boolean
+  /** Whether the institution's portal is refusing writes — not the same question as the status. */
+  portalReadOnly: boolean
   startedOn: string | null
   trialEndsOn: string | null
   cancelledOn: string | null
@@ -137,7 +145,19 @@ export interface RevenueRow {
 
 export interface InvoiceList {
   data: Invoice[]
-  meta: { revenue: RevenueRow[] }
+  meta: {
+    revenue: RevenueRow[]
+
+    /**
+     * When the scheduler will next raise invoices by itself, read out of the
+     * console schedule rather than stored twice.
+     *
+     * Null is a real answer: an estate whose schedule holds no billing run has
+     * no next run to promise, and the ledger draws "—" rather than a date
+     * nothing will honour.
+     */
+    nextAutoRunAt: string | null
+  }
 }
 
 export interface BillingRunResult {

@@ -18,6 +18,14 @@ export const InitiatePaymentResponseSchema = z.object({
 export const VerifyPaymentResponseSchema = z.object({
   paymentId: z.number(),
   status: PaymentStatusSchema,
+  // Held for a person to decide: the payment is PENDING and the newest answer
+  // a verify recorded for it does not match what was billed. Derived, never a
+  // status of its own (PaymentService::verifyShape) — so it is read beside
+  // the status, not instead of it. Absent from an API that predates it.
+  held: z.boolean().optional(),
+  // Our own PAY- reference: the string the registry quotes back, and the one
+  // the held copy names. Absent from an API that predates it.
+  reference: z.string().optional(),
   invoice: z.object({
     id: z.number(),
     amountPaid: z.string(),

@@ -40,7 +40,13 @@ const naira = (amount: number | null) =>
   amount === null ? "—" : `₦${amount.toLocaleString()}`
 
 export function TuitionPaymentSection({ student, fees }: StepSectionProps) {
-  const terms = tuitionTerms(fees, student.tuition_amount_paid ?? 0)
+  // The payer's own invoice terms where the API sends them, so the figure on
+  // the button belongs to the fee they are actually charged against.
+  const terms = tuitionTerms(
+    fees,
+    student.tuition_amount_paid ?? 0,
+    student.tuition_terms
+  )
   const initPayment = useInitiateTuitionPayment()
   const { simulateTuitionPaid } = useDevSimulate()
 

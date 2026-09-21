@@ -18,6 +18,12 @@ import {
   browserCallbackUrl,
   verifyPaymentPath,
 } from "@/lib/payment-callback"
+// Bundle 66's payer sentences, shared with the student fees callback panel
+// (D-36(1) rules the held copy applies there too), so they cannot drift.
+import {
+  PAYMENT_PENDING_LINE,
+  heldPayerLine,
+} from "@/modules/fee-management/payment-outcome"
 import type {
   AdmissionStudent,
   FeeItem,
@@ -25,6 +31,8 @@ import type {
   PaymentInitiationResponse,
   PaymentVerificationResponse,
   PaymentStatus,
+  TuitionInvoiceTerms,
+  VerifyPaymentStatus,
 } from "../types/admission"
 const AUTH = { access_token: true } as const
 
@@ -45,7 +53,26 @@ const admissionCallbackUrl = () => browserCallbackUrl(ADMISSION_CALLBACK_PATH)
 // (what its callback carries) or our own PAY- reference; the API takes both.
 interface RealVerifyPaymentResponse {
   paymentId: number
-  status: "COMPLETED" | "FAILED" | "PENDING"
+  /**
+   * The payment's own status, straight off the row (PaymentService::
+   * verifyShape sends `$payment->status`). COMPLETED, FAILED and PENDING are
+   * the three a verify answers today; REFUNDED and REFUND_REQUESTED are in
+   * the same enum and are answered from the database the moment a refund is
+   * recorded. It is read as a string, not a closed union, because the payer
+   * surfaces have to be truthful about an answer they do not know rather
+   * than fail to compile against one.
+   */
+  status: string
+  /** Our own PAY- reference (PaymentService::verifyShape). */
+  reference: string
+  gatewayReference: string | null
+  held: boolean
+  heldSince: string | null
+  heldReason: string[]
+  fee: { name: string | null }
+  session: { name: string } | null
+  amountMinor: number
+  currency: string
   invoice: {
     id: number
     amountPaid: string
@@ -53,21 +80,111 @@ interface RealVerifyPaymentResponse {
   }
 }
 
-const VERIFY_STATUS_MAP: Record<
-  RealVerifyPaymentResponse["status"],
-  PaymentStatus
-> = {
+/**
+ * The three statuses a verify answers with today. REFUNDED and
+ * REFUND_REQUESTED are in the payments enum and are answered straight from
+ * the database once a refund is recorded, so a status this map does not know
+ * is bucketed as unsettled — neither paid nor declined — rather than dropped.
+ *
+ * What it is NOT is "still being confirmed": the API's own status rides along
+ * as `apiStatus`, and both the band's promise and the poll are decided from
+ * that, so an answer this map does not know is never told "this page updates
+ * itself" about a payment nothing is going to confirm.
+ */
+const VERIFY_STATUS_MAP: Partial<Record<string, PaymentStatus>> = {
   COMPLETED: "paid",
   FAILED: "failed",
   PENDING: "pending",
 }
 
-const VERIFY_MESSAGE_MAP: Record<RealVerifyPaymentResponse["status"], string> =
-  {
-    COMPLETED: "Payment verified successfully",
-    FAILED: "Payment failed. Please try again.",
-    PENDING: "Payment is still pending confirmation.",
-  }
+/**
+ * The line each answered status carries. No fallback: a status this map does
+ * not know has no sentence written for it, and an invented one would be a
+ * claim about somebody's money. The payer still gets the title and the
+ * reference row, which are true whatever the answer.
+ */
+const VERIFY_MESSAGE_MAP: Partial<Record<string, string>> = {
+  COMPLETED: "Payment verified successfully",
+  FAILED: "Payment failed. Please try again.",
+  // Bundle 66's sentence, not this map's own: the ruling's copy is what the
+  // amber band shows, and the shipped "Payment is still pending
+  // confirmation." it replaces is struck.
+  PENDING: PAYMENT_PENDING_LINE,
+}
+
+/** The one status the payment is still being confirmed under. */
+export const VERIFY_API_PENDING = "PENDING"
+
+/**
+ * The title where the answer names no fee: while the verify is still in
+ * flight, where the invoice has no fee type to name, and — D-36(2) — on the
+ * missing-reference state, which has no payment to name a fee from. Bundle
+ * 66 ruling 2 strikes it everywhere a fee IS named.
+ */
+export const VERIFY_FALLBACK_TITLE = "Payment Verification"
+
+/**
+ * The verify page's title: "Verifying: {fee name} — {session}" (bundle 66
+ * ruling 2, README:1434-1436). The fee name is shown as stored, per D-36(2),
+ * so "Acceptance Fee" is not re-cased here.
+ *
+ * With no session — which is the ordinary case for an admission fee, whose
+ * invoice, fee type and payer may none of them name one — D-36(2) rules the
+ * title "Verifying: {fee name}" alone.
+ */
+export function verifyTitle(data?: PaymentVerificationResponse): string {
+  const fee = data?.fee?.name
+  if (!fee) return VERIFY_FALLBACK_TITLE
+
+  return data?.session
+    ? `Verifying: ${fee} — ${data.session.name}`
+    : `Verifying: ${fee}`
+}
+
+/** While the payment is still being confirmed, the page asks again this often. */
+export const VERIFY_POLL_MS = 10_000
+/** After VERIFY_POLL_SLOW_AFTER_MS of waiting, this often instead. */
+export const VERIFY_POLL_SLOW_MS = 60_000
+/** How long the fast cadence lasts before it backs off. */
+export const VERIFY_POLL_SLOW_AFTER_MS = 10 * 60 * 1000
+
+/**
+ * How long until the verify page asks again, or false to stop asking.
+ *
+ * It keeps asking only while the payment is still being confirmed, because
+ * that is the only state whose copy promises the page updates itself. It
+ * stops on a held payment (the decision belongs to a person now, and the API
+ * answers a held payment from the database anyway), on any answer the API
+ * gives under a status other than PENDING — paid, declined, refunded, or one
+ * this portal does not know — and before the first answer has arrived.
+ *
+ * It is decided from the retained answer alone, never from the query's
+ * status: a poll that fails after a pending answer leaves react-query in
+ * `status: "error"` with that answer still in `data`, and the payer is still
+ * owed the asking the band promises them. Stopping there would strand a
+ * payer whose money is in flight behind a page that never asks again — the
+ * tab is not refetched on focus either.
+ *
+ * After ten minutes it slows rather than stopping: the promise is that the
+ * page updates itself, and a webhook that is late is still coming.
+ */
+export function verifyRefetchInterval(
+  state: {
+    status: "pending" | "error" | "success"
+    data?: PaymentVerificationResponse
+  },
+  elapsedMs: number
+): number | false {
+  const answer = state.data
+  // Nothing has answered yet: the first call is in flight, not a cadence.
+  if (answer === undefined) return false
+  // `held` first, then the API's own status: a held payment answers PENDING.
+  if (answer.held || answer.apiStatus !== VERIFY_API_PENDING) return false
+
+  return elapsedMs >= VERIFY_POLL_SLOW_AFTER_MS
+    ? VERIFY_POLL_SLOW_MS
+    : VERIFY_POLL_MS
+}
 
 async function verifyGatewayPayment(
   reference: string
@@ -80,12 +197,38 @@ async function verifyGatewayPayment(
     undefined,
     AUTH
   )
+  // A hold is read before the status map: the API answers a held payment
+  // PENDING, with `held` true beside it, and bundle 66 rules the payer's held
+  // copy distinct from pending — mapping the status first would put a held
+  // payment behind the amber "this page updates itself" band, which is the
+  // bare pending the ruling forbids.
+  const held = result.held === true
+  const ourReference = result.reference ?? reference
+  const status: VerifyPaymentStatus = held
+    ? "held"
+    : (VERIFY_STATUS_MAP[result.status] ?? "pending")
+
   return {
     success: result.status === "COMPLETED",
-    status: VERIFY_STATUS_MAP[result.status],
+    status,
+    apiStatus: result.status,
     reference,
     amount: Number(result.invoice.amountPaid),
-    message: VERIFY_MESSAGE_MAP[result.status],
+    // No fallback sentence: a status this portal does not know gets no line
+    // at all rather than the pending promise, which would tell a payer whose
+    // refund has been asked for that their money is being confirmed.
+    message: held
+      ? heldPayerLine(ourReference)
+      : VERIFY_MESSAGE_MAP[result.status],
+    ourReference,
+    gatewayReference: result.gatewayReference ?? null,
+    held,
+    heldSince: result.heldSince ?? null,
+    heldReason: result.heldReason ?? [],
+    fee: { name: result.fee?.name ?? null },
+    session: result.session ?? null,
+    amountMinor: result.amountMinor,
+    currency: result.currency,
   }
 }
 
@@ -137,6 +280,16 @@ export type AdmissionFeeSlug =
 const hyphenated = (slug: string) =>
   String(slug).replace(/_/g, "-").toLowerCase()
 
+/** Kobo to the naira. Every amount the API compares is compared in these. */
+const MINOR_UNITS = 100
+
+/**
+ * A naira amount in minor units, as the API reads one
+ * (PaymentService::minorUnits). The fee list sends decimal strings, so a fee
+ * carrying kobo is only ever exact once it is counted this way.
+ */
+const minorUnits = (naira: number) => Math.round(naira * MINOR_UNITS)
+
 /**
  * A fee off the admission fee list, the one lookup all three admission
  * payment sections read. Its amount comes as a decimal string ("195000.00")
@@ -166,26 +319,66 @@ export function feeBySlug(
  */
 export function tuitionTerms(
   schedule: FeeSchedule,
-  paid: number
+  paid: number,
+  own?: TuitionInvoiceTerms | null
 ): TuitionTerms {
-  // The fee list is not scoped to the payer's session or program (the portal
+  // The payer's own invoice decides, where they hold one: the admission fee
+  // list is scoped to neither their session nor their programme (the portal
   // passes no sessionId), while the API invoices the fee whose session
-  // matches the payer. With more than one active Tuition Fee, the total and
-  // allowInstallments read here can belong to another fee than the invoice's;
-  // the API still checks half/custom against the invoice. To be replaced by
-  // the payer's own invoice terms from the API.
-  const fee = feeBySlug(schedule, "tuition-fee")
-  const total = fee === null ? null : fee.amount
-  const remaining = total === null ? null : total - paid
+  // matches them (PaymentService::createInvoiceForFeeType), so with more than
+  // one active Tuition Fee a fee-list lookup can price another fee than the
+  // one they are charged against. The listed fee is still read, for the
+  // currency and the card's shape, but what it says about the fee is
+  // replaced by the invoice's own wherever the two can disagree.
+  const listed = feeBySlug(schedule, "tuition-fee")
+  // Whether the two are the same fee at all, by id: both sides select on the
+  // exact name "Tuition Fee", so the name never tells them apart. Where they
+  // are not the same fee, the listed description is not true of the amount
+  // printed beside it (FeeInfoCard prints name, description and amount
+  // together), so nothing stands in for it rather than describing fee A
+  // above fee B's price. The name is kept: it is provably the same string.
+  const sameFee =
+    own?.fee_type_id == null ||
+    listed === null ||
+    String(own.fee_type_id) === String(listed.id)
+  const totalMinor =
+    own == null
+      ? listed === null
+        ? null
+        : minorUnits(listed.amount)
+      : own.amount_minor
+  const total = totalMinor === null ? null : totalMinor / MINOR_UNITS
+  const fee =
+    own == null || listed === null || total === null
+      ? listed
+      : {
+          ...listed,
+          amount: total,
+          description: sameFee ? listed.description : undefined,
+        }
+  // Counted in minor units too, so what is left is exact to the kobo rather
+  // than whatever subtracting two naira floats leaves behind.
+  const settledMinor = own == null ? minorUnits(paid) : own.amount_paid_minor
+  const settled = settledMinor / MINOR_UNITS
+  const remaining =
+    totalMinor === null ? null : (totalMinor - settledMinor) / MINOR_UNITS
+  // Half the fee to the kobo, exactly as the API computes the least it will
+  // accept (PaymentService::requireHalfOrTheBalance rounds up on minor
+  // units). Rounded up in naira instead, the figure the button states and
+  // sends drifts above the server's rule for any fee carrying kobo.
+  const minimumMinor = totalMinor === null ? null : Math.ceil(totalMinor / 2)
 
   return {
     fee,
     total,
-    paid,
+    paid: settled,
     remaining,
-    minimum: total === null ? null : Math.ceil(total / 2),
-    partlyPaid: paid > 0 && (remaining === null || remaining > 0),
-    allowInstallments: fee !== null && fee.allowInstallments === true,
+    minimum: minimumMinor === null ? null : minimumMinor / MINOR_UNITS,
+    partlyPaid: settledMinor > 0 && (remaining === null || remaining > 0),
+    allowInstallments:
+      own == null
+        ? listed !== null && listed.allowInstallments === true
+        : own.allowInstallments,
   }
 }
 
@@ -261,6 +454,7 @@ let mockStudent: AdmissionStudent = {
   acceptance_payment_status: "unpaid",
   tuition_payment_status: "unpaid",
   tuition_amount_paid: 0,
+  tuition_terms: null,
   has_applied: false,
   is_admitted: false,
   session: "2025/2026",
@@ -470,6 +664,7 @@ export const admissionService = {
       acceptance_payment_status: "unpaid",
       tuition_payment_status: "unpaid",
       tuition_amount_paid: 0,
+      tuition_terms: null,
       has_applied: false,
       is_admitted: false,
       session: "2025/2026",

@@ -2,23 +2,250 @@
 
 import { useMemo, useState } from "react"
 
-import { dayYearWat, isTodayWat } from "@/lib/datetime"
+import { dayWat, dayYearWat, isTodayWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import {
+  RAISE_INVOICE,
+  RaiseInvoiceDialog,
+} from "@/modules/billing/components/RaiseInvoiceDialog"
 import { SubscriptionsTable } from "@/modules/billing/components/SubscriptionsTable"
 import { formatMinor } from "@/modules/billing/lib/money"
 import {
   useInvoices,
   usePlans,
   useRecordPayment,
-  useRunBilling,
   useSendReminder,
 } from "@/modules/billing/hooks/use-billing"
 import type { Invoice, RevenueRow } from "@/modules/billing/types"
 
 const GRID =
-  "128px minmax(0,1.4fr) minmax(0,1.5fr) 120px 100px 110px 100px 210px"
+  "122px minmax(0,1.4fr) minmax(0,1.6fr) 100px 84px 130px 100px 210px"
+
+const ROW_MIN_WIDTH = 1160
 
 type View = "invoices" | "plans"
+
+/**
+ * The ledger's own copy, lifted from the draft (MI:7432, MI:7566, MI:7583)
+ * rather than written here.
+ */
+export const LEDGER_SUBTITLE =
+  "Every invoice across the fleet · payments arrive by bank transfer and reconcile within a day"
+
+export const SEARCH_PLACEHOLDER = "Search invoice, institution, amount…"
+
+/** The dropdown's unfiltered label (MI:7557). */
+export const ALL_INSTITUTIONS = "All institutions"
+
+/** What the "Next auto-run" stat says under its date (MI:7437). */
+export const AUTO_RUN_NOTE = "monthly platform fees"
+
+/**
+ * The status filter, as drawn (MI:7552) less its fifth segment, "Paid late".
+ *
+ * Paid late needs to know that a settled invoice settled after its due date.
+ * Nothing in the list payload carries that: an invoice arrives with a status,
+ * a due date and `isOverdue`, and `isOverdue` is false for everything already
+ * paid. A segment that could only ever answer "No invoices match these
+ * filters" would tell an operator no institution has ever paid late — a claim
+ * about money nobody has checked — so it waits for the payload to say.
+ */
+export const STATUS_TABS = ["All", "Paid", "Unpaid", "Overdue"] as const
+
+export type StatusTab = (typeof STATUS_TABS)[number]
+
+/**
+ * Which segment an invoice falls under.
+ *
+ * Overdue is derived from the due date and never stored, so an open invoice
+ * past its date belongs under Overdue and not under Unpaid — the draft draws
+ * them as two segments and two colours, and an operator filtering Unpaid is
+ * asking what is still in hand, not what has already gone bad.
+ */
+export function matchesStatusTab(
+  invoice: Pick<Invoice, "status" | "isOverdue">,
+  tab: StatusTab
+): boolean {
+  if (tab === "All") return true
+  if (tab === "Overdue") return invoice.isOverdue
+  if (tab === "Unpaid") return invoice.status === "ISSUED" && !invoice.isOverdue
+
+  return invoice.status === "PAID"
+}
+
+/**
+ * What the ledger asks the endpoint for.
+ *
+ * GET /platform/billing/invoices answers with at most its newest 200 invoices
+ * and has no pagination, so a filter applied in the browser filters that
+ * window rather than the ledger. Past 200 invoices that is a lie about money:
+ * an estate whose only overdue invoices are its oldest would read a real
+ * amount under Overdue and, on clicking the Overdue segment, "No invoices
+ * match these filters" under it. The segment and the institution therefore go
+ * to the server, which applies them BEFORE the cap.
+ *
+ * Both open segments ask for `open`, never `overdue`. The endpoint's overdue
+ * branch is strictly past due (`due_on < today`) while a row's own isOverdue
+ * flag counts an invoice due TODAY as overdue, so asking for `overdue` would
+ * drop a due-today invoice out of Overdue and out of Unpaid at once and leave
+ * it in no segment but All. Unpaid and Overdue split the open set here
+ * instead, where that one flag decides both.
+ *
+ * All with no institution asks for nothing, which is the same request as the
+ * unfiltered ledger below it — one fetch, not two.
+ */
+export function ledgerQueryParams(
+  tab: StatusTab,
+  tenantId: number | null
+): { status?: string; tenantId?: number } {
+  const params: { status?: string; tenantId?: number } = {}
+
+  if (tab === "Paid") params.status = "PAID"
+  if (tab === "Unpaid" || tab === "Overdue") params.status = "open"
+  if (tenantId !== null) params.tenantId = tenantId
+
+  return params
+}
+
+/** The two status reads the stat counts are taken from. */
+export const OPEN_QUERY = { status: "open" } as const
+export const PAID_QUERY = { status: "PAID" } as const
+
+/**
+ * The badge, in the draft's vocabulary (MI:5179-5196): an open invoice reads
+ * UNPAID rather than the API's ISSUED, because the segment above it says
+ * Unpaid and one surface should not name the same state two ways.
+ */
+export function statusLabel(
+  invoice: Pick<Invoice, "status" | "isOverdue">
+): string {
+  if (invoice.isOverdue) return "OVERDUE"
+
+  return invoice.status === "ISSUED" ? "UNPAID" : invoice.status
+}
+
+/**
+ * The due date's colour (MI:7572): overdue reads neg, still open reads warn,
+ * and a settled or voided invoice reads as ordinary text.
+ */
+export function dueTone(
+  invoice: Pick<Invoice, "status" | "isOverdue">
+): string {
+  if (invoice.isOverdue) return "var(--neg)"
+
+  return invoice.status === "ISSUED" ? "var(--warn)" : "var(--txt3)"
+}
+
+/**
+ * A date in the one format the product shows — day first, on the Lagos clock
+ * (README bundle 60 DATES; bundle 63 ruling 8) — the same stamp the
+ * institution drawer's billing tab renders an invoice with. These arrive as
+ * plain ISO days and read as "2026-09-10" if they are printed raw.
+ */
+export function stamp(iso: string | null): string {
+  if (!iso) return "—"
+
+  const day = dayYearWat(iso)
+
+  return day === "" ? "—" : day
+}
+
+/**
+ * "Next auto-run", from the scheduler's own definition of the billing run.
+ *
+ * Null is a real answer — an estate whose schedule holds no billing run has no
+ * next run to promise — and the drawn fallback for anything unmeasured is an
+ * em dash, not a date nothing will honour.
+ */
+export function nextAutoRun(at: string | null | undefined): string {
+  if (!at) return "—"
+
+  const day = dayWat(at)
+
+  return day === "" ? "—" : day
+}
+
+/** "1 invoice", "6 invoices" — the figure beside each stat (MI:7434-7436). */
+export function invoiceCountNote(n: number): string {
+  return `${n} invoice${n === 1 ? "" : "s"}`
+}
+
+/** "12 of 34 invoices", beside Reset in the filter row (MI:7566). */
+export function ledgerCount(shown: number, total: number): string {
+  return `${shown} of ${total} invoices`
+}
+
+/** The footer sentence (MI:7583), word for word. */
+export function ledgerFooter(shown: number, total: number): string {
+  return `Showing ${shown} of ${total} invoices · marking paid posts to the tenant's audit log`
+}
+
+/**
+ * What the period column reads. A one-off has no period, so the draft puts its
+ * description there rather than leaving the cell blank — a blank reads as
+ * missing data rather than as "this one was raised by hand".
+ */
+export function periodText(invoice: Invoice): string {
+  if (invoice.isManual) return invoice.notes ?? "raised by hand"
+
+  if (!invoice.periodStart || !invoice.periodEnd) return "—"
+
+  return `${stamp(invoice.periodStart)} → ${stamp(invoice.periodEnd)}`
+}
+
+/**
+ * What a search matches: what the row actually shows. Typing an amount finds
+ * the invoice whose amount reads that way, which is what the placeholder
+ * promises, and a formatted date finds the period it is printed in.
+ */
+export function searchText(invoice: Invoice): string {
+  return [
+    invoice.number,
+    invoice.institution ?? "",
+    periodText(invoice),
+    formatMinor(invoice.totalMinor, invoice.currency),
+  ]
+    .join(" ")
+    .toLowerCase()
+}
+
+export function matchesQuery(invoice: Invoice, query: string): boolean {
+  const q = query.trim().toLowerCase()
+
+  return q === "" || searchText(invoice).includes(q)
+}
+
+/** An institution the dropdown offers. The id is what the server filters on. */
+export interface LedgerInstitution {
+  tenantId: number
+  name: string
+}
+
+/**
+ * The institutions the dropdown offers, taken from the invoices on the ledger.
+ *
+ * Nothing here names an institution the ledger cannot then show, and the list
+ * is built from the UNFILTERED read — never from the page in front of you —
+ * so picking one does not empty the menu it was picked from.
+ *
+ * Each option carries its tenant id, because picking one narrows the ledger at
+ * the server (`tenantId`) rather than in the browser: filtering by name over a
+ * capped window would hide an institution's older invoices the moment the
+ * estate passed 200.
+ */
+export function institutionsIn(invoices: Invoice[]): LedgerInstitution[] {
+  const byTenant = new Map<number, string>()
+
+  for (const invoice of invoices) {
+    if (invoice.institution !== null) {
+      byTenant.set(invoice.tenantId, invoice.institution)
+    }
+  }
+
+  return [...byTenant]
+    .map(([tenantId, name]) => ({ tenantId, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
 
 /**
  * Billing, lifted from the draft.
@@ -33,32 +260,68 @@ export function BillingLedger() {
   const canManage = can("billing.manage")
 
   const [view, setView] = useState<View>("invoices")
-  const [status, setStatus] = useState("")
+  const [status, setStatus] = useState<StatusTab>("All")
+  const [institution, setInstitution] = useState<LedgerInstitution | null>(null)
+  const [institutionsOpen, setInstitutionsOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [page, setPage] = useState(1)
+  const [raising, setRaising] = useState(false)
 
-  const { data, isPending } = useInvoices(status ? { status } : {})
-  const run = useRunBilling()
+  // The rows. The segment and the institution are applied by the server, which
+  // applies them before its 200-invoice cap — see ledgerQueryParams(). The
+  // client predicates below then do the one thing the endpoint cannot say
+  // (Unpaid against Overdue) and the search, which it has no parameter for.
+  const { data, isPending } = useInvoices(
+    ledgerQueryParams(status, institution?.tenantId ?? null)
+  )
 
-  const invoices = useMemo(() => {
-    const all = data?.data ?? []
-    if (!query.trim()) return all
+  // The ledger whole. The institution menu and "n of m" are statements about
+  // the fleet rather than about the segment in front of you, so neither is
+  // ever read off a filtered page.
+  const { data: ledger } = useInvoices()
 
-    const q = query.toLowerCase()
+  // The stat counts stand beside money that revenueSummary() computes over the
+  // whole table, so they are asked of the server's own status branches rather
+  // than counted inside one capped window: counting the window would let the
+  // Overdue note read "0 invoices" beside a real Overdue amount on an estate
+  // whose overdue invoices are its oldest. `meta.counts` on the summary
+  // payload would collapse these two reads into the one the money arrives on.
+  const { data: openSet } = useInvoices(OPEN_QUERY)
+  const { data: paidSet } = useInvoices(PAID_QUERY)
 
-    return all.filter(
-      (i) =>
-        i.number.toLowerCase().includes(q) ||
-        (i.institution ?? "").toLowerCase().includes(q)
-    )
-  }, [data, query])
+  const all = useMemo(() => ledger?.data ?? [], [ledger])
+
+  const invoices = useMemo(
+    () =>
+      (data?.data ?? []).filter(
+        (i) =>
+          matchesStatusTab(i, status) &&
+          (institution === null || i.tenantId === institution.tenantId) &&
+          matchesQuery(i, query)
+      ),
+    [data, status, institution, query]
+  )
 
   const perPage = 10
   const lastPage = Math.max(1, Math.ceil(invoices.length / perPage))
   const rows = invoices.slice((page - 1) * perPage, page * perPage)
 
-  const revenue = data?.meta.revenue ?? []
-  const overdue = (data?.data ?? []).filter((i) => i.isOverdue)
+  const revenue = ledger?.meta.revenue ?? []
+
+  // Outstanding counts everything still open, overdue included (MI:7434);
+  // Overdue counts the part of that set whose date has gone (MI:7435).
+  const openInvoices = openSet?.data ?? []
+  const openCount = openInvoices.length
+  const overdueCount = openInvoices.filter((i) => i.isOverdue).length
+  const paidCount = paidSet?.data.length ?? 0
+
+  function reset() {
+    setQuery("")
+    setStatus("All")
+    setInstitution(null)
+    setInstitutionsOpen(false)
+    setPage(1)
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -76,8 +339,7 @@ export function BillingLedger() {
             Billing &amp; invoices
           </h1>
           <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-            What institutions owe QHub — separate from the fees their students
-            owe them
+            {LEDGER_SUBTITLE}
           </div>
         </div>
 
@@ -109,11 +371,14 @@ export function BillingLedger() {
             />
           </div>
 
+          {/* One-off charges — add-ons, overages, professional services — are
+              what neither the monthly auto-run nor a per-head seat bill
+              covers. The endpoint behind it is gated on billing.manage, so a
+              reader is not offered a button the API would refuse. */}
           {canManage && (
             <button
               type="button"
-              onClick={() => run.mutate()}
-              disabled={run.isPending}
+              onClick={() => setRaising(true)}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -125,16 +390,43 @@ export function BillingLedger() {
                 padding: "11px 18px",
                 borderRadius: 11,
                 border: "none",
-                cursor: run.isPending ? "default" : "pointer",
+                cursor: "pointer",
                 whiteSpace: "nowrap",
                 fontFamily: "inherit",
               }}
             >
-              {run.isPending ? "Running…" : "Run billing"}
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              {RAISE_INVOICE}
             </button>
           )}
         </div>
       </div>
+
+      {raising && (
+        <RaiseInvoiceDialog
+          onClose={() => setRaising(false)}
+          // The new invoice is the newest row the endpoint holds, so the
+          // ledger drops back to the unfiltered view to show it rather than
+          // leaving the operator looking at a segment it does not fall in
+          // (MI:7613 clears the status and the institution; Reset on this same
+          // surface clears the search with them).
+          onRaised={() => {
+            setRaising(false)
+            reset()
+          }}
+        />
+      )}
 
       {view === "plans" ? (
         <>
@@ -154,26 +446,28 @@ export function BillingLedger() {
             }}
           >
             <Stat
-              label="Invoices"
-              value={String(data?.data.length ?? 0)}
-              note="on record"
+              label="Outstanding"
+              value={perCurrency(revenue, "outstandingMinor")}
+              note={invoiceCountNote(openCount)}
+              noteTone="warn"
             />
             <Stat
               label="Overdue"
-              value={String(overdue.length)}
-              note="past due date"
-              tone={overdue.length > 0 ? "neg" : undefined}
-            />
-            <Stat
-              label="Outstanding"
-              value={perCurrency(revenue, "outstandingMinor")}
-              note="per currency"
-              tone="warn"
+              value={perCurrency(revenue, "overdueMinor")}
+              note={invoiceCountNote(overdueCount)}
+              tone="neg"
+              noteTone="neg"
             />
             <Stat
               label="Collected"
               value={perCurrency(revenue, "paidMinor")}
-              note="per currency"
+              note={invoiceCountNote(paidCount)}
+              noteTone="accent"
+            />
+            <Stat
+              label="Next auto-run"
+              value={nextAutoRun(ledger?.meta.nextAutoRunAt)}
+              note={AUTO_RUN_NOTE}
               last
             />
           </div>
@@ -226,7 +520,7 @@ export function BillingLedger() {
                     setQuery(e.target.value)
                     setPage(1)
                   }}
-                  placeholder="Search invoice or institution…"
+                  placeholder={SEARCH_PLACEHOLDER}
                   aria-label="Search invoices"
                   style={{
                     flex: 1,
@@ -249,23 +543,129 @@ export function BillingLedger() {
                   padding: 3,
                 }}
               >
-                {[
-                  ["", "All"],
-                  ["ISSUED", "Open"],
-                  ["PAID", "Paid"],
-                  ["VOID", "Void"],
-                ].map(([value, label]) => (
+                {STATUS_TABS.map((tab) => (
                   <Segment
-                    key={value || "all"}
-                    label={label}
+                    key={tab}
+                    label={tab}
                     small
-                    active={status === value}
+                    active={status === tab}
                     onClick={() => {
-                      setStatus(value)
+                      setStatus(tab)
                       setPage(1)
                     }}
                   />
                 ))}
+              </div>
+
+              <div style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  onClick={() => setInstitutionsOpen((open) => !open)}
+                  aria-haspopup="listbox"
+                  aria-expanded={institutionsOpen}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: `1px solid ${
+                      institution === null
+                        ? "var(--line-strong)"
+                        : "var(--accent)"
+                    }`,
+                    color:
+                      institution === null ? "var(--txt2)" : "var(--accent)",
+                    background: "var(--card)",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    padding: "8px 12px",
+                    borderRadius: 10,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {institution?.name ?? ALL_INSTITUTIONS}
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+
+                {institutionsOpen && (
+                  <div
+                    role="listbox"
+                    style={{
+                      position: "absolute",
+                      top: "calc(100% + 6px)",
+                      left: 0,
+                      zIndex: 50,
+                      width: 250,
+                      background: "var(--surface-solid)",
+                      border: "1px solid var(--line-strong)",
+                      borderRadius: 12,
+                      boxShadow: "0 16px 44px rgba(8,12,18,.25)",
+                      padding: 5,
+                      maxHeight: 300,
+                      overflow: "auto",
+                    }}
+                  >
+                    {[null, ...institutionsIn(all)].map((option) => (
+                      <InstitutionOption
+                        key={option?.tenantId ?? "all"}
+                        label={option?.name ?? ALL_INSTITUTIONS}
+                        picked={institution?.tenantId === option?.tenantId}
+                        onClick={() => {
+                          setInstitution(option)
+                          setInstitutionsOpen(false)
+                          setPage(1)
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  marginLeft: "auto",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--txt4)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {ledgerCount(invoices.length, all.length)}
+                </div>
+                <button
+                  type="button"
+                  onClick={reset}
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--txt4)",
+                    background: "transparent",
+                    border: "none",
+                    padding: 0,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Reset
+                </button>
               </div>
             </div>
 
@@ -279,11 +679,11 @@ export function BillingLedger() {
                   fontSize: 10.5,
                   letterSpacing: ".09em",
                   color: "var(--txt4)",
-                  minWidth: 1100,
+                  minWidth: ROW_MIN_WIDTH,
                   boxSizing: "border-box",
                 }}
               >
-                <div>REF</div>
+                <div>INVOICE</div>
                 <div>INSTITUTION</div>
                 <div>PERIOD</div>
                 <div>AMOUNT</div>
@@ -319,10 +719,7 @@ export function BillingLedger() {
                 color: "var(--txt3)",
               }}
             >
-              <div>
-                {invoices.length} invoice{invoices.length === 1 ? "" : "s"} ·
-                amounts are per currency and never summed across them
-              </div>
+              <div>{ledgerFooter(invoices.length, all.length)}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div style={{ fontSize: 12, color: "var(--txt4)" }}>
                   Page {page} of {lastPage}
@@ -371,7 +768,7 @@ function InvoiceRow({
         padding: "13px 24px",
         fontSize: 13,
         borderTop: "1px solid var(--line2)",
-        minWidth: 1100,
+        minWidth: ROW_MIN_WIDTH,
         boxSizing: "border-box",
       }}
     >
@@ -404,33 +801,23 @@ function InvoiceRow({
         {/* A one-off has no period. The draft puts the chip and description
             here rather than leaving the cell blank, because blank reads as
             missing data. */}
-        {i.isManual ? (
-          <>
-            <span
-              style={{
-                fontSize: 9,
-                fontWeight: 600,
-                letterSpacing: ".06em",
-                color: "var(--series2)",
-                background: "var(--warn-bg)",
-                padding: "2px 7px",
-                borderRadius: 6,
-                marginRight: 7,
-              }}
-            >
-              ONE-OFF
-            </span>
-            <span style={{ color: "var(--txt2)" }}>
-              {i.notes ?? "raised by hand"}
-            </span>
-          </>
-        ) : (
-          <span style={{ color: "var(--txt2)" }}>
-            {i.periodStart && i.periodEnd
-              ? `${dayYearWat(i.periodStart)} → ${dayYearWat(i.periodEnd)}`
-              : "—"}
+        {i.isManual && (
+          <span
+            style={{
+              fontSize: 9,
+              fontWeight: 600,
+              letterSpacing: ".06em",
+              color: "var(--series2)",
+              background: "var(--warn-bg)",
+              padding: "2px 7px",
+              borderRadius: 6,
+              marginRight: 7,
+            }}
+          >
+            ONE-OFF
           </span>
         )}
+        <span style={{ color: "var(--txt2)" }}>{periodText(i)}</span>
       </div>
 
       <div
@@ -441,17 +828,17 @@ function InvoiceRow({
       </div>
 
       <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-        {i.issuedOn ?? "—"}
+        {stamp(i.issuedOn)}
       </div>
 
       <div
         style={{
           fontSize: 12,
-          color: i.isOverdue ? "var(--neg)" : "var(--txt3)",
+          color: dueTone(i),
           whiteSpace: "nowrap",
         }}
       >
-        {i.dueOn ?? "—"}
+        {stamp(i.dueOn)}
       </div>
 
       <div>
@@ -465,7 +852,7 @@ function InvoiceRow({
             ...invoiceTone(i),
           }}
         >
-          {i.isOverdue ? "OVERDUE" : i.status}
+          {statusLabel(i)}
         </span>
       </div>
 
@@ -665,7 +1052,7 @@ function PlansView({ revenue }: { revenue: RevenueRow[] }) {
 /** Per currency, joined — never added together. */
 function perCurrency(
   revenue: RevenueRow[],
-  key: "outstandingMinor" | "paidMinor"
+  key: "outstandingMinor" | "overdueMinor" | "paidMinor"
 ): string {
   if (revenue.length === 0) return "—"
 
@@ -694,12 +1081,14 @@ function Stat({
   value,
   note,
   tone,
+  noteTone,
   last,
 }: {
   label: string
   value: string
   note: string
   tone?: "neg" | "warn"
+  noteTone?: "neg" | "warn" | "accent"
   last?: boolean
 }) {
   return (
@@ -729,11 +1118,76 @@ function Stat({
         >
           {value}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
+        <div
+          style={{
+            fontSize: 12.5,
+            fontWeight: 500,
+            color:
+              noteTone === "neg"
+                ? "var(--neg)"
+                : noteTone === "warn"
+                  ? "var(--warn)"
+                  : noteTone === "accent"
+                    ? "var(--accent)"
+                    : "var(--txt4)",
+          }}
+        >
           {note}
         </div>
       </div>
     </div>
+  )
+}
+
+/** One row of the institution dropdown (MI:1477-1482). */
+function InstitutionOption({
+  label,
+  picked,
+  onClick,
+}: {
+  label: string
+  picked: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={picked}
+      onClick={onClick}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        width: "100%",
+        padding: "8px 11px",
+        borderRadius: 8,
+        border: "none",
+        background: "transparent",
+        textAlign: "left",
+        fontSize: 12.5,
+        fontWeight: picked ? 600 : 400,
+        color: picked ? "var(--accent)" : "var(--txt)",
+        cursor: "pointer",
+        fontFamily: "inherit",
+      }}
+    >
+      <svg
+        style={{ opacity: picked ? 1 : 0, flexShrink: 0 }}
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 12l5 5L20 6" />
+      </svg>
+      {label}
+    </button>
   )
 }
 

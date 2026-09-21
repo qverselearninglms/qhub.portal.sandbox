@@ -3,6 +3,18 @@
 /* ------------------------------------------------------------------ */
 
 export type PaymentStatus = "unpaid" | "pending" | "partial" | "paid" | "failed"
+
+/**
+ * What a verify answers about the payment itself.
+ *
+ * "held" is not a status the API stores: a held payment is PENDING with
+ * `held` true beside it (PaymentService::verifyShape), because a hold is
+ * derived from the newest verify answer and never written to payments.status.
+ * It is a state of its own to the payer all the same — bundle 66 rules its
+ * copy distinct from pending, and the verify page stops polling on it — so
+ * the adapter reads `held` before the status map and answers "held".
+ */
+export type VerifyPaymentStatus = PaymentStatus | "held"
 export type AdmissionOfferStatus =
   | "pending"
   | "offered"
@@ -30,6 +42,43 @@ export interface FeeSchedule {
   fees: FeeItem[]
 }
 
+/**
+ * The payer's own tuition invoice, as GET /admission/student answers it
+ * (AdmissionController::studentAggregate).
+ *
+ * The admission fee list is scoped to neither the payer's session nor their
+ * programme, while the API invoices the fee whose session matches the payer
+ * (PaymentService::createInvoiceForFeeType), so with more than one active
+ * Tuition Fee the figure a fee-list lookup gives can belong to another fee
+ * than the invoice the payer is actually charged against. These come off that
+ * invoice, so the amount shown, the least a first part may be, and whether
+ * parts are offered at all are the invoice's own.
+ *
+ * Null where the payer holds no tuition invoice yet.
+ */
+export interface TuitionInvoiceTerms {
+  /**
+   * What the invoice bills, in minor units (kobo) — the units every amount
+   * the API compares is compared in, and the units half the fee is rounded
+   * up on (PaymentService::requireHalfOrTheBalance).
+   */
+  amount_minor: number
+  /** What has been paid against it, in minor units (kobo). */
+  amount_paid_minor: number
+  /** Whether the invoice's fee may be paid in parts. */
+  allowInstallments: boolean
+  /**
+   * The id of the fee type the invoice bills; null where it names none.
+   *
+   * It is how the portal tells whether the fee it listed and the fee it is
+   * actually charged against are the same fee: where they are not, the
+   * listed fee's description is not true of the amount printed beside it.
+   * The name cannot tell them apart — both sides select on the exact name
+   * "Tuition Fee" — so identity is the id.
+   */
+  fee_type_id: number | null
+}
+
 /** Student's admission progress from the backend */
 export interface AdmissionStudent {
   id: string
@@ -43,6 +92,8 @@ export interface AdmissionStudent {
   acceptance_payment_status: PaymentStatus
   tuition_payment_status: PaymentStatus
   tuition_amount_paid: number
+  /** The payer's own tuition invoice terms; null where they hold no invoice. */
+  tuition_terms: TuitionInvoiceTerms | null
   has_applied: boolean
   is_admitted: boolean
   session: string
@@ -60,10 +111,53 @@ export interface PaymentInitiationResponse {
 /** Payment verification response from the backend */
 export interface PaymentVerificationResponse {
   success: boolean
-  status: PaymentStatus
+  status: VerifyPaymentStatus
+  /**
+   * The payment's status exactly as the API answered it — COMPLETED, FAILED,
+   * PENDING, or one of the refund statuses the same enum carries. `status`
+   * above buckets an answer this portal does not know as unsettled so the
+   * page still renders; this one keeps the truth, so nothing promises the
+   * payer a confirmation, or keeps asking for one, on a payment whose refund
+   * has already been asked for.
+   */
+  apiStatus: string
+  /**
+   * The reference the gateway returned the payer with — Credo's transRef, or
+   * our own where the payer came back by one. Unchanged: it is what the
+   * verified state has always shown.
+   */
   reference: string
   amount: number
   message?: string
+  /**
+   * Our own PAY- reference, the string the registry quotes. The held copy
+   * names this one, never Credo's transRef, so the payer and the person
+   * looking at the hold are talking about the same payment.
+   */
+  ourReference: string
+  /** Credo's transRef as the API recorded it; null until a verify learns it. */
+  gatewayReference: string | null
+  /** Whether the payment is held for a person to decide (never a status). */
+  held: boolean
+  /** ISO-8601, when the hold began; null while the payment is not held. */
+  heldSince: string | null
+  /**
+   * What the hold was for, as the hold itself named it: "amount",
+   * "currency", "businessRef", "overpayment" or "gateway_refund", more than
+   * one where more than one differed. Empty while not held.
+   */
+  heldReason: string[]
+  /** The fee this payment pays; its name is null where the invoice names none. */
+  fee: { name: string | null }
+  /** The session the fee belongs to, or null where none resolves. */
+  session: { name: string } | null
+  /**
+   * What THIS payment was charged, in minor units — an installment of a
+   * tuition invoice is less than the invoice bills, so this is not
+   * `invoice.amountPaid`.
+   */
+  amountMinor: number
+  currency: string
 }
 
 /** Admission workflow steps (ordered) */

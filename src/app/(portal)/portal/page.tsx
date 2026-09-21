@@ -22,7 +22,15 @@ import {
   storageFigure,
 } from "@/modules/portal/data/overview"
 import { toAnnouncementFeed } from "@/modules/portal/data/announcements"
-import { toInvoice, toStats } from "@/modules/portal/data/billing"
+import {
+  acceptedNotice,
+  clearHeldClaim,
+  refundedNotice,
+  toHeldCard,
+  toInvoice,
+  toStats,
+  type HeldRow,
+} from "@/modules/portal/data/billing"
 import {
   courseChips,
   courseList,
@@ -62,6 +70,11 @@ import {
 import { toStaffThread } from "@/modules/portal/data/messages"
 import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
+import {
+  heldPaymentsApi,
+  heldPaymentsKeys,
+  heldPaymentsQueryOptions,
+} from "@/services/heldPaymentsApi"
 import {
   institutionMediaApi,
   institutionMediaQueryOptions,
@@ -824,6 +837,107 @@ export default function PortalPage() {
     toInvoice(i)
   )
 
+  /**
+   * The student payments held for a person to decide (bundle 66).
+   *
+   * A different ledger from the one above — the institution's own money, not
+   * Qverse's — drawn on the same view because that is where the canvas puts
+   * it (Institution Portal.dc.html:1351-1369).
+   *
+   * Gated on payments.manage, which is not the same set as the accounts that
+   * reach this view: an admin shell is granted to STAFF, HOD, DEAN and
+   * DIRECTOR too, and the endpoint refuses them. Which refusal it is decides
+   * what is drawn — toHeldCard() holds that rule and its reasons — so the
+   * status is read rather than `isError` alone: a 403 withholds the card, a
+   * failure draws it empty-and-silent and says why in the bell.
+   *
+   * A 403 is not retried and a failure is retried once — retryHeldRead(),
+   * which travels with the query options rather than sitting here, because
+   * the app-wide default would otherwise spend four round-trips on a refusal
+   * the first answer already gave (Providers.tsx).
+   */
+  const heldQuery = useQuery({
+    ...heldPaymentsQueryOptions.list(),
+    enabled: role !== null && admin,
+  })
+  const heldCard = toHeldCard(heldQuery)
+  const heldRows: HeldRow[] | null = heldCard.rows
+
+  /**
+   * A queue that could not be read says so.
+   *
+   * Withholding the card on a failure would tell a bursar with held payments
+   * — money already taken from payers who have been told their registry is
+   * looking at it — that there is nothing held, by saying nothing at all.
+   * The server's own words, through the same channel every other refusal on
+   * this page uses.
+   */
+  useEffect(() => {
+    if (!heldCard.failed) return
+
+    setBell(
+      withServerReason(
+        heldQuery.error,
+        "That held-payments queue could not be read."
+      )
+    )
+    // The bell line is owed once per failed read, not once per render: the
+    // error object is a new identity on every retry and would queue a line
+    // each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heldCard.failed])
+
+  // The payment whose decision is with the server — an id, because the
+  // controls it mutes are that row's and a second row can be decided while
+  // the first is in flight. Each mutation clears only its own claim.
+  const [heldBusy, setHeldBusy] = useState<number | null>(null)
+
+  /**
+   * "Accept as paid".
+   *
+   * The amount the confirm named is echoed back, so the write-off is taken
+   * against the figure the person saw; the server re-reads the payment under
+   * a row lock and refuses when anything about it has moved since. The
+   * receipt quotes the server's own `writtenOffMinor` rather than the card's
+   * arithmetic, and the queue is re-read either way — a refusal means the row
+   * is not what it was, which is the one thing worth looking at again.
+   */
+  const acceptHeld = useMutation({
+    mutationFn: (row: HeldRow) =>
+      heldPaymentsApi.accept(row.paymentId, row.receivedMinor ?? 0),
+    onSuccess: (answer, row) =>
+      setBell((n) => [
+        { text: acceptedNotice(row, answer.writtenOffMinor), when: "Just now" },
+        ...n,
+      ]),
+    onError: (e) =>
+      setBell(withServerReason(e, "That payment could not be accepted.")),
+    onSettled: (_answer, _error, row) => {
+      // Only the claim that is settling — clearHeldClaim() has the why.
+      setHeldBusy((b) => clearHeldClaim(b, row.paymentId))
+      void qc.invalidateQueries({ queryKey: heldPaymentsKeys.all })
+    },
+  })
+
+  /**
+   * "Refund & re-invoice" (D-36(4)).
+   *
+   * The answer is not read: the receipt quotes the row's own reference and
+   * fee name, which the card already holds.
+   */
+  const refundHeld = useMutation({
+    mutationFn: (row: HeldRow) => heldPaymentsApi.refund(row.paymentId),
+    onSuccess: (_answer, row) =>
+      setBell((n) => [{ text: refundedNotice(row), when: "Just now" }, ...n]),
+    onError: (e) =>
+      setBell(withServerReason(e, "That refund could not be recorded.")),
+    onSettled: (_answer, _error, row) => {
+      // Only the claim that is settling — clearHeldClaim() has the why.
+      setHeldBusy((b) => clearHeldClaim(b, row.paymentId))
+      void qc.invalidateQueries({ queryKey: heldPaymentsKeys.all })
+    },
+  })
+
   // The dashboard's own figures. Admin-only, like the surfaces it summarises.
   const overviewQuery = useQuery({
     ...institutionOverviewQueryOptions.figures(),
@@ -1227,6 +1341,18 @@ export default function PortalPage() {
           stats={billingStats}
           invoices={billingInvoices}
           loading={billingQuery.isPending}
+          held={heldRows}
+          heldLoading={heldQuery.isFetching}
+          heldFailed={heldCard.failed}
+          heldBusy={heldBusy}
+          onAcceptHeld={(row) => {
+            setHeldBusy(row.paymentId)
+            acceptHeld.mutate(row)
+          }}
+          onRefundHeld={(row) => {
+            setHeldBusy(row.paymentId)
+            refundHeld.mutate(row)
+          }}
         />
       )}
 

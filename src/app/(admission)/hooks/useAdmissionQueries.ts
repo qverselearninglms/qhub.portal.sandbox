@@ -4,6 +4,7 @@
 
 "use client"
 
+import { useEffect, useRef } from "react"
 import {
   useQuery,
   useMutation,
@@ -15,6 +16,7 @@ import {
   admissionMutationOptions,
   admissionQueryOptions,
   admissionService,
+  verifyRefetchInterval,
 } from "../services/admissionService"
 import { useAdmissionStore } from "../store/admissionStore"
 import type { AdmissionStudent } from "../types/admission"
@@ -82,11 +84,25 @@ export function useInitiateApplicationPayment() {
 /*                                                                    */
 /*  One verify call whatever the fee: the gateway's callback          */
 /*  carries only a reference, and the API answers for that payment.   */
+/*                                                                    */
+/*  The pending band tells the payer "this page updates itself"       */
+/*  (bundle 66 ruling 1), so the query polls while the payment is     */
+/*  still being confirmed and stops the moment it is not — paid,      */
+/*  failed, held, or the call itself failing. Never in a hidden tab:  */
+/*  each ask costs the API a Credo call, and a payer who has walked   */
+/*  away is not reading the band.                                     */
 /* ------------------------------------------------------------------ */
 
 export function useVerifyAdmissionPayment(reference: string) {
   const setStudent = useAdmissionStore((s) => s.setStudent)
   const queryClient = useQueryClient()
+  // When this page started waiting on this reference, so the cadence can back
+  // off rather than ask every ten seconds for as long as the tab is open.
+  // Read in an effect, never during render: the clock is not pure.
+  const startedAt = useRef<number | null>(null)
+  useEffect(() => {
+    startedAt.current = Date.now()
+  }, [reference])
 
   return useQuery({
     ...admissionQueryOptions.verifyPayment(reference),
@@ -97,7 +113,12 @@ export function useVerifyAdmissionPayment(reference: string) {
     },
     enabled: !!reference,
     retry: 2,
-    staleTime: Infinity,
+    refetchInterval: (query) =>
+      verifyRefetchInterval(
+        query.state,
+        Date.now() - (startedAt.current ?? Date.now())
+      ),
+    refetchIntervalInBackground: false,
   })
 }
 

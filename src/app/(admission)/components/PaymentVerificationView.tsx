@@ -8,7 +8,18 @@ import { errorMessage } from "@/lib/api-error"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadgeWidget } from "./StatusBadgeWidget"
-import { CheckCircle, Loader2, XCircle, ArrowRight } from "lucide-react"
+import {
+  AlertTriangle,
+  CheckCircle,
+  Loader2,
+  XCircle,
+  ArrowRight,
+} from "lucide-react"
+import {
+  PAYMENT_PENDING_LINE,
+  heldPayerLine,
+} from "@/modules/fee-management/payment-outcome"
+import { VERIFY_API_PENDING } from "../services/admissionService"
 import type { PaymentVerificationResponse } from "../types/admission"
 
 interface PaymentVerificationViewProps {
@@ -104,8 +115,14 @@ export function PaymentVerificationView({
                 </motion.div>
               )}
 
-              {/* ERROR STATE */}
-              {!isLoading && error && (
+              {/* ERROR STATE — only where there is no answer to show.
+                  Once the page is polling, a single failed poll leaves
+                  react-query in `status: "error"` with the pending answer
+                  still in `data`; showing "Verification failed" over it
+                  would tell a payer whose money is in flight that it failed,
+                  and hand them a retry button, which is the paying-twice the
+                  band exists to prevent. */}
+              {!isLoading && error && data === undefined && (
                 <motion.div
                   key="error"
                   initial={{ opacity: 0, y: 10 }}
@@ -212,6 +229,79 @@ export function PaymentVerificationView({
                       <ArrowRight className="size-4" />
                     </Button>
                   </div>
+                </motion.div>
+              )}
+
+              {/* ANSWERED, NOT A SUCCESS — being confirmed, held, or declined.
+                  An answer outlives a later failed poll, so this does not
+                  stand down for `error`: what was answered is still what is
+                  true of the payment. */}
+              {!isLoading && data !== undefined && !data.success && (
+                <motion.div
+                  key="unsettled"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="flex flex-col items-center gap-4 py-6"
+                >
+                  {data.status === "failed" ? (
+                    /* The gateway declined it: the page's own error treatment,
+                       and its shipped line, so a decline is never a bare title
+                       either. */
+                    <>
+                      <div className="rounded-full bg-destructive/10 p-4">
+                        <XCircle className="size-10 text-destructive" />
+                      </div>
+                      <p className="text-center text-sm font-medium text-destructive">
+                        {data.message}
+                      </p>
+                      <Button variant="outline" onClick={handleRedirect}>
+                        Go Back &amp; Retry
+                      </Button>
+                    </>
+                  ) : (
+                    /* Still being confirmed, or held for a person to decide.
+                       One band either way, in this app's shipped pending
+                       treatment (D-36(3)); what tells them apart is the
+                       sentence, which is what bundle 66 rules distinct.
+
+                       The band carries a promise — that nothing more is owed
+                       and the page updates itself — so it is shown only for
+                       an answer that promise is true of: a hold, or a
+                       payment the API still calls PENDING. Any other answer
+                       (a refund asked for, or a status this portal does not
+                       know) keeps the title and the reference row and
+                       promises nothing. */
+                    <>
+                      {(data.held || data.apiStatus === VERIFY_API_PENDING) && (
+                        <div className="w-full rounded-xl bg-yellow-100 px-4 py-3 dark:bg-yellow-900/30">
+                          <div className="flex items-start gap-3">
+                            <AlertTriangle
+                              size={20}
+                              className="mt-0.5 shrink-0 text-yellow-600 dark:text-yellow-400"
+                            />
+                            <p className="text-sm text-yellow-600 dark:text-yellow-400">
+                              {data.held
+                                ? heldPayerLine(data.ourReference)
+                                : PAYMENT_PENDING_LINE}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* The gateway's own reference, beneath the band. A held
+                          payment's sentence already names the reference the
+                          registry quotes, so it is not printed twice. */}
+                      {!data.held && (
+                        <p className="text-sm text-muted-foreground">
+                          Reference:{" "}
+                          <span className="font-mono break-all">
+                            {data.gatewayReference ?? data.reference}
+                          </span>
+                        </p>
+                      )}
+                    </>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

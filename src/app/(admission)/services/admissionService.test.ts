@@ -21,6 +21,10 @@ vi.mock("@/lib/clients/apiClient", () => ({
 }))
 
 import {
+  VERIFY_FALLBACK_TITLE,
+  VERIFY_POLL_MS,
+  VERIFY_POLL_SLOW_AFTER_MS,
+  VERIFY_POLL_SLOW_MS,
   admissionKeys,
   admissionQueryOptions,
   admissionService,
@@ -28,8 +32,20 @@ import {
   tuitionCheckout,
   tuitionInitiateFailureLine,
   tuitionTerms,
+  verifyRefetchInterval,
+  verifyTitle,
 } from "./admissionService"
-import type { AdmissionStudent, FeeItem, FeeSchedule } from "../types/admission"
+import {
+  PAYMENT_PENDING_LINE,
+  heldPayerLine,
+} from "@/modules/fee-management/payment-outcome"
+import type {
+  AdmissionStudent,
+  FeeItem,
+  FeeSchedule,
+  PaymentVerificationResponse,
+  TuitionInvoiceTerms,
+} from "../types/admission"
 
 const AUTH = { access_token: true }
 const CALLBACK = "https://unilag.qhub.ng/verify-payments"
@@ -122,22 +138,56 @@ describe("the admission initiate calls", () => {
   })
 })
 
+/**
+ * What POST /fees/payments/verify/{reference} answers with
+ * (PaymentService::verifyShape): the three keys it always had, and beside
+ * them what bundle 66's verify page shows — the fee and its session for the
+ * title, both references, whether the payment is held and what for, and what
+ * this payment was charged in minor units.
+ */
+const apiVerify = (fields: Record<string, unknown> = {}) => ({
+  paymentId: 9,
+  status: "PENDING",
+  reference: "PAY-46232-2026-000002",
+  gatewayReference: "vs_abc123",
+  held: false,
+  heldSince: null,
+  heldReason: [],
+  fee: { name: "Acceptance Fee" },
+  session: { name: "2026/2027" },
+  amountMinor: 3_000_000,
+  currency: "NGN",
+  invoice: { id: 4, amountPaid: "0.00", status: "PENDING" },
+  ...fields,
+})
+
 describe("admissionService.verifyPayment", () => {
   beforeEach(() => post.mockReset())
 
   it("verifies Credo's transRef, and shows what the API answered", async () => {
-    post.mockResolvedValue({
-      paymentId: 9,
-      status: "COMPLETED",
-      invoice: { id: 4, amountPaid: 10000, status: "PAID" },
-    })
+    post.mockResolvedValue(
+      apiVerify({
+        status: "COMPLETED",
+        invoice: { id: 4, amountPaid: 10000, status: "PAID" },
+      })
+    )
 
     await expect(admissionService.verifyPayment("vs_abc123")).resolves.toEqual({
       success: true,
       status: "paid",
+      apiStatus: "COMPLETED",
       reference: "vs_abc123",
       amount: 10000,
       message: "Payment verified successfully",
+      ourReference: "PAY-46232-2026-000002",
+      gatewayReference: "vs_abc123",
+      held: false,
+      heldSince: null,
+      heldReason: [],
+      fee: { name: "Acceptance Fee" },
+      session: { name: "2026/2027" },
+      amountMinor: 3_000_000,
+      currency: "NGN",
     })
     expect(post).toHaveBeenCalledWith(
       "/fees/payments/verify/vs_abc123",
@@ -147,28 +197,20 @@ describe("admissionService.verifyPayment", () => {
   })
 
   it("verifies our own reference the same way", async () => {
-    post.mockResolvedValue({
-      paymentId: 9,
-      status: "PENDING",
-      invoice: { id: 4, amountPaid: "0.00", status: "PENDING" },
-    })
+    post.mockResolvedValue(apiVerify())
 
     await expect(
-      admissionService.verifyPayment("PAY-2026-000001")
+      admissionService.verifyPayment("PAY-46232-2026-000002")
     ).resolves.toMatchObject({ success: false, status: "pending", amount: 0 })
     expect(post).toHaveBeenCalledWith(
-      "/fees/payments/verify/PAY-2026-000001",
+      "/fees/payments/verify/PAY-46232-2026-000002",
       undefined,
       AUTH
     )
   })
 
   it("sends a crafted reference as one encoded path segment", async () => {
-    post.mockResolvedValue({
-      paymentId: 9,
-      status: "PENDING",
-      invoice: { id: 4, amountPaid: "0.00", status: "PENDING" },
-    })
+    post.mockResolvedValue(apiVerify())
 
     await admissionService.verifyPayment("../../invoices/resolve")
 
@@ -177,6 +219,95 @@ describe("admissionService.verifyPayment", () => {
       undefined,
       AUTH
     )
+  })
+
+  it("gives a payment still being confirmed the ruled sentence, not its own", async () => {
+    post.mockResolvedValue(apiVerify())
+
+    const read = await admissionService.verifyPayment("vs_abc123")
+
+    expect(read.status).toBe("pending")
+    expect(read.held).toBe(false)
+    expect(read.message).toBe(
+      "Payment received — being confirmed. This usually takes a few minutes. You don't need to pay again; this page updates itself."
+    )
+    // The shipped line the ruling replaces is gone.
+    expect(read.message).not.toContain("still pending confirmation")
+  })
+
+  it("reads the hold before the status: a held payment answers PENDING", async () => {
+    post.mockResolvedValue(
+      apiVerify({
+        held: true,
+        heldSince: "2026-09-18T10:15:00.000000Z",
+        heldReason: ["amount"],
+      })
+    )
+
+    const read = await admissionService.verifyPayment("vs_abc123")
+
+    expect(read.status).toBe("held")
+    expect(read.held).toBe(true)
+    expect(read.heldSince).toBe("2026-09-18T10:15:00.000000Z")
+    expect(read.heldReason).toEqual(["amount"])
+    // Never the pending band's promise: nothing updates itself for a hold.
+    expect(read.message).not.toBe(PAYMENT_PENDING_LINE)
+  })
+
+  it("names OUR reference in the held copy, never Credo's transRef", async () => {
+    post.mockResolvedValue(apiVerify({ held: true, heldReason: ["amount"] }))
+
+    const read = await admissionService.verifyPayment("vs_abc123")
+
+    expect(read.message).toBe(
+      "We received a payment but the amount doesn't match this fee. Nobody loses money: your registry has it for review and you'll hear back — reference PAY-46232-2026-000002."
+    )
+    expect(read.message).not.toContain("vs_abc123")
+    expect(read.ourReference).toBe("PAY-46232-2026-000002")
+  })
+
+  it("holds a Credo refund the same way, and tells the payer nothing was lost", async () => {
+    // D-34: the payer sees bundle 66's held copy for a gateway refund too.
+    post.mockResolvedValue(
+      apiVerify({ held: true, heldReason: ["gateway_refund"] })
+    )
+
+    const read = await admissionService.verifyPayment("vs_abc123")
+
+    expect(read.status).toBe("held")
+    expect(read.message).toBe(heldPayerLine("PAY-46232-2026-000002"))
+    expect(read.message).toContain("Nobody loses money")
+  })
+
+  it("keeps an answer it does not know, without calling it still being confirmed", async () => {
+    // W2-B66-4 starts writing REFUND_REQUESTED in this same wave, and
+    // PaymentService::answeredFromDatabase() already short-circuits both
+    // refund statuses, so the verify answers one. It is neither paid nor
+    // declined, so it is kept in the unsettled bucket rather than dropped —
+    // but the pending promise ("you don't need to pay again; this page
+    // updates itself") is not true of a payment whose refund has been asked
+    // for, and the status the API gave is carried so nothing says it.
+    for (const status of ["REFUNDED", "REFUND_REQUESTED", "SOMETHING_NEW"]) {
+      post.mockResolvedValue(apiVerify({ status }))
+
+      const read = await admissionService.verifyPayment("vs_abc123")
+
+      expect(read.success).toBe(false)
+      expect(read.status).toBe("pending")
+      expect(read.apiStatus).toBe(status)
+      expect(read.message).toBeUndefined()
+      expect(read.message).not.toBe(PAYMENT_PENDING_LINE)
+    }
+  })
+
+  it("carries the API's own status beside the one it maps", async () => {
+    post.mockResolvedValue(apiVerify())
+
+    const read = await admissionService.verifyPayment("vs_abc123")
+
+    expect(read.status).toBe("pending")
+    expect(read.apiStatus).toBe("PENDING")
+    expect(read.message).toBe(PAYMENT_PENDING_LINE)
   })
 
   it("is one query per reference, whatever the fee type", () => {
@@ -188,6 +319,300 @@ describe("admissionService.verifyPayment", () => {
       "verify",
       "vs_abc123",
     ])
+  })
+})
+
+/**
+ * The verify page's title (bundle 66 ruling 2, README:1434-1436). The generic
+ * "Payment Verification" is struck everywhere a fee is named; it is kept only
+ * where nothing names one, which D-36(2) rules for the missing-reference
+ * state.
+ */
+describe("verifyTitle", () => {
+  const answered = (
+    fields: Partial<PaymentVerificationResponse> = {}
+  ): PaymentVerificationResponse =>
+    ({
+      success: false,
+      status: "pending",
+      apiStatus: "PENDING",
+      reference: "vs_abc123",
+      amount: 0,
+      ourReference: "PAY-46232-2026-000002",
+      gatewayReference: "vs_abc123",
+      held: false,
+      heldSince: null,
+      heldReason: [],
+      fee: { name: "Acceptance Fee" },
+      session: { name: "2026/2027" },
+      amountMinor: 3_000_000,
+      currency: "NGN",
+      ...fields,
+    }) as PaymentVerificationResponse
+
+  it("names the fee and its session", () => {
+    expect(verifyTitle(answered())).toBe(
+      "Verifying: Acceptance Fee — 2026/2027"
+    )
+  })
+
+  it("shows the fee name as stored, uncased", () => {
+    // D-36(2): "Acceptance Fee" is not re-cased to the ruling's example.
+    expect(verifyTitle(answered())).toContain("Acceptance Fee")
+    expect(verifyTitle(answered())).not.toContain("Acceptance fee")
+  })
+
+  it("names the fee alone where no session resolves", () => {
+    // The ordinary case for an admission fee: neither the invoice, the fee
+    // type nor the payer's admission names a session (D-36(2)).
+    expect(verifyTitle(answered({ session: null }))).toBe(
+      "Verifying: Acceptance Fee"
+    )
+    expect(verifyTitle(answered({ session: null }))).not.toContain("—")
+  })
+
+  it("keeps the generic title only where nothing names a fee", () => {
+    expect(verifyTitle(undefined)).toBe(VERIFY_FALLBACK_TITLE)
+    expect(verifyTitle(answered({ fee: { name: null } }))).toBe(
+      VERIFY_FALLBACK_TITLE
+    )
+    expect(VERIFY_FALLBACK_TITLE).toBe("Payment Verification")
+  })
+})
+
+/**
+ * The pending band promises the page updates itself, so the query polls —
+ * and stops the moment the answer can no longer change by itself.
+ */
+describe("verifyRefetchInterval", () => {
+  const state = (
+    data?: Partial<PaymentVerificationResponse>,
+    status: "pending" | "error" | "success" = "success"
+  ) => ({
+    status,
+    data:
+      data === undefined
+        ? undefined
+        : ({
+            success: false,
+            status: "pending",
+            apiStatus: "PENDING",
+            reference: "vs_abc123",
+            amount: 0,
+            ourReference: "PAY-46232-2026-000002",
+            gatewayReference: "vs_abc123",
+            held: false,
+            heldSince: null,
+            heldReason: [],
+            fee: { name: "Acceptance Fee" },
+            session: null,
+            amountMinor: 3_000_000,
+            currency: "NGN",
+            ...data,
+          } as PaymentVerificationResponse),
+  })
+
+  it("asks again while the payment is still being confirmed", () => {
+    expect(verifyRefetchInterval(state({}), 0)).toBe(VERIFY_POLL_MS)
+    expect(VERIFY_POLL_MS).toBe(10_000)
+  })
+
+  it("stops on a held payment, whose status is still pending", () => {
+    // The hold decides, not the status: a held payment answers PENDING, and
+    // the API answers it from the database from here on anyway.
+    expect(
+      verifyRefetchInterval(state({ held: true, status: "held" }), 0)
+    ).toBe(false)
+    expect(verifyRefetchInterval(state({ held: true }), 0)).toBe(false)
+  })
+
+  it("stops once the payment is paid or declined", () => {
+    expect(
+      verifyRefetchInterval(
+        state({ status: "paid", apiStatus: "COMPLETED", success: true }),
+        0
+      )
+    ).toBe(false)
+    expect(
+      verifyRefetchInterval(state({ status: "failed", apiStatus: "FAILED" }), 0)
+    ).toBe(false)
+  })
+
+  it("stops on an answer the API gave under any other status", () => {
+    // W2-B66-4's REFUND_REQUESTED maps to no status this portal knows, so
+    // `status` is the unsettled bucket "pending" — asking again forever
+    // about a payment whose refund has been asked for is what the API's own
+    // status is carried to prevent.
+    for (const apiStatus of ["REFUND_REQUESTED", "REFUNDED", "SOMETHING_NEW"]) {
+      expect(verifyRefetchInterval(state({ apiStatus }), 0)).toBe(false)
+    }
+  })
+
+  it("does not poll before an answer", () => {
+    expect(verifyRefetchInterval(state(undefined), 0)).toBe(false)
+    expect(verifyRefetchInterval(state(undefined, "pending"), 0)).toBe(false)
+    expect(verifyRefetchInterval(state(undefined, "error"), 0)).toBe(false)
+  })
+
+  it("keeps asking when a poll fails but the pending answer still stands", () => {
+    // react-query keeps `data` and turns `status` to "error" when a
+    // BACKGROUND fetch fails, so a token refresh or a mobile blip would
+    // otherwise stop the page dead — with the band still up promising the
+    // payer it updates itself, and no refetch on focus to rescue it.
+    expect(verifyRefetchInterval(state({}, "error"), 0)).toBe(VERIFY_POLL_MS)
+    // A failed poll does not restart the cadence either.
+    expect(
+      verifyRefetchInterval(state({}, "error"), VERIFY_POLL_SLOW_AFTER_MS)
+    ).toBe(VERIFY_POLL_SLOW_MS)
+    // But a settled answer is still settled, however the last poll went.
+    expect(verifyRefetchInterval(state({ held: true }, "error"), 0)).toBe(false)
+  })
+
+  it("backs off after ten minutes rather than giving up", () => {
+    vi.useFakeTimers()
+    try {
+      const startedAt = Date.now()
+      const now = () => verifyRefetchInterval(state({}), Date.now() - startedAt)
+
+      expect(now()).toBe(VERIFY_POLL_MS)
+      vi.advanceTimersByTime(VERIFY_POLL_SLOW_AFTER_MS - 1)
+      expect(now()).toBe(VERIFY_POLL_MS)
+      vi.advanceTimersByTime(1)
+      expect(now()).toBe(VERIFY_POLL_SLOW_MS)
+      vi.advanceTimersByTime(60 * 60 * 1000)
+      // Still asking an hour later: the copy promises the page updates itself.
+      expect(now()).toBe(VERIFY_POLL_SLOW_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(VERIFY_POLL_SLOW_AFTER_MS).toBe(10 * 60 * 1000)
+    expect(VERIFY_POLL_SLOW_MS).toBe(60_000)
+  })
+})
+
+/**
+ * What the two payer surfaces render, read from their source: this suite is
+ * pure-logic only (vitest.config.ts), so the copy is pinned where it is
+ * written rather than by rendering it.
+ */
+describe("the admission verify page", () => {
+  const ADMISSION_DIR = path.resolve(process.cwd(), "src", "app", "(admission)")
+  const page = readFileSync(
+    path.join(ADMISSION_DIR, "(routes)", "verify-payments", "page.tsx"),
+    "utf8"
+  )
+  const view = readFileSync(
+    path.join(ADMISSION_DIR, "components", "PaymentVerificationView.tsx"),
+    "utf8"
+  )
+
+  it("titles itself from the answer, never with the struck generic title", () => {
+    expect(page).toContain("title={verifyTitle(data)}")
+    expect(page).not.toContain('title="Payment Verification"')
+    // The one place the string is still written is the fallback constant,
+    // which D-36(2) keeps for the missing-reference state.
+    expect(page.match(/Payment Verification/g)).toBeNull()
+    expect(page).toContain("title={VERIFY_FALLBACK_TITLE}")
+  })
+
+  it("answers a pending payment with the band and a gateway-ref row, never a bare title", () => {
+    expect(view).toContain("PAYMENT_PENDING_LINE")
+    expect(view).toContain("data.gatewayReference ?? data.reference")
+    // The band is the app's shipped pending treatment (D-36(3)).
+    expect(view).toContain("bg-yellow-100")
+    expect(view).toContain("text-yellow-600")
+    // A tenant-scoped reference is longer than the drawn sample, so the row
+    // wraps rather than overflowing the card.
+    expect(view).toContain('className="font-mono break-all"')
+  })
+
+  it("gives a held payment its own copy, naming our reference", () => {
+    expect(view).toContain("heldPayerLine(data.ourReference)")
+  })
+
+  it("shows the failure state only where there is no answer to show", () => {
+    // A background poll that fails leaves the pending answer in `data` and
+    // the query in "error": the destructive "Verification failed. Please
+    // try again." plus a retry button over a payment that is in flight is
+    // the paying-twice the band exists to prevent.
+    expect(view).toMatch(/!isLoading\s*&&\s*error\s*&&\s*data === undefined/)
+    // And the answered branch does not stand down for that error.
+    expect(view).toMatch(
+      /!isLoading\s*&&\s*data !== undefined\s*&&\s*!data\.success/
+    )
+    expect(view).not.toMatch(/!isLoading\s*&&\s*!error/)
+  })
+
+  it("promises a confirmation only for an answer it is true of", () => {
+    // The band's sentence says the payer need not pay again and the page
+    // updates itself. That is true of a hold and of a payment the API still
+    // calls PENDING; it is not true of a refund that has been asked for.
+    expect(view).toContain("data.held ||")
+    expect(view).toContain("data.apiStatus === VERIFY_API_PENDING")
+  })
+
+  it("polls from one rule, and never in a hidden tab", () => {
+    const hooks = readFileSync(
+      path.join(ADMISSION_DIR, "hooks", "useAdmissionQueries.ts"),
+      "utf8"
+    )
+
+    expect(hooks).toMatch(/verifyRefetchInterval\(\s*query\.state,/)
+    expect(hooks).toContain("refetchIntervalInBackground: false")
+    // staleTime: Infinity would freeze the page the copy promises updates.
+    expect(hooks).not.toContain("staleTime: Infinity")
+  })
+})
+
+/**
+ * D-36(1): bundle 66's held copy applies to the student fees callback panel
+ * too. Its pending line ("your balance will update shortly") is not true of a
+ * held payment, and that is the bare "pending" the ruling forbids.
+ */
+describe("the student fees callback panel", () => {
+  const panel = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src",
+      "modules",
+      "fee-management",
+      "components",
+      "student",
+      "payment-status-panel.tsx"
+    ),
+    "utf8"
+  )
+
+  it("shows a held payment the ruled copy instead of the pending line", () => {
+    expect(panel).toContain('outcome === "held"')
+    expect(panel).toContain("heldPayerLine(verify.data.reference ?? reference)")
+  })
+
+  it("still tells a genuinely pending payment what it always did", () => {
+    // The panel does not poll, so the verify page's "this page updates
+    // itself" would be false here; only the held copy is shared.
+    expect(panel).toContain(
+      "Your payment was received but is still being processed."
+    )
+    expect(panel).not.toContain("this page updates itself")
+  })
+})
+
+/**
+ * Both payer sentences are written once (payment-outcome.ts) so the two
+ * surfaces cannot drift apart, and both are verbatim.
+ */
+describe("the bundle 66 payer copy", () => {
+  it("is the ruling's pending sentence, word for word", () => {
+    expect(PAYMENT_PENDING_LINE).toBe(
+      "Payment received — being confirmed. This usually takes a few minutes. You don't need to pay again; this page updates itself."
+    )
+  })
+
+  it("is the ruling's held sentence, word for word", () => {
+    expect(heldPayerLine("PAY-88412")).toBe(
+      "We received a payment but the amount doesn't match this fee. Nobody loses money: your registry has it for review and you'll hear back — reference PAY-88412."
+    )
   })
 })
 
@@ -314,7 +739,11 @@ describe("tuitionTerms", () => {
   it("reads the configured amount, whatever it is", () => {
     const terms = tuitionTerms(schedule(tuition({ amount: "250000.50" })), 0)
 
-    expect(terms).toMatchObject({ total: 250000.5, minimum: 125001 })
+    // Half to the kobo, exactly as PaymentService::requireHalfOrTheBalance
+    // rounds it up on minor units. Rounded up in naira this stated ₦125,001
+    // and sent ₦125,001 — more than the server would have taken, from a rule
+    // that was no longer the server's arithmetic.
+    expect(terms).toMatchObject({ total: 250000.5, minimum: 125000.25 })
   })
 
   it("takes installments only from the fee", () => {
@@ -447,6 +876,140 @@ describe("a tuition checkout the API refuses", () => {
     expect(tuitionInitiateFailureLine(refusal)).toBe(
       "Failed to initiate payment. Please try again."
     )
+  })
+})
+
+/**
+ * The payer's own tuition invoice decides, where the API sends it. The
+ * admission fee list is scoped to neither their session nor their programme,
+ * while the invoice is raised against the fee type whose session matches them
+ * (PaymentService::createInvoiceForFeeType), so a fee-list lookup can price a
+ * fee they are not being charged for.
+ */
+describe("tuitionTerms against the payer's own invoice", () => {
+  // A second active Tuition Fee is what the fee list happens to answer with.
+  // Its id is the listed fee's (tuition() ids it "3"), so the invoice's own
+  // fee type id below says which of the two the payer is charged against.
+  const listedElsewhere = schedule(
+    tuition({ amount: "300000.00", description: "Full-year tuition, 2025/26" })
+  )
+  const invoiceTerms = (
+    fields: Partial<TuitionInvoiceTerms> = {}
+  ): TuitionInvoiceTerms => ({
+    amount_minor: 19_500_000,
+    amount_paid_minor: 0,
+    allowInstallments: true,
+    fee_type_id: 3,
+    ...fields,
+  })
+
+  it("prices the invoice, not whatever the fee list answered first", () => {
+    const terms = tuitionTerms(listedElsewhere, 0, invoiceTerms())
+
+    expect(terms.total).toBe(195000)
+    expect(terms.remaining).toBe(195000)
+    expect(terms.minimum).toBe(97500)
+    expect(terms.fee?.amount).toBe(195000)
+  })
+
+  it("prices it to the kobo, the way the API refuses an amount", () => {
+    // ₦195,000.01 is half ₦390,000.02 to the kobo; half rounded up in naira
+    // would have stated and sent ₦195,001, which is not the server's rule.
+    const terms = tuitionTerms(
+      listedElsewhere,
+      0,
+      invoiceTerms({ amount_minor: 39_000_002 })
+    )
+
+    expect(terms.total).toBe(390000.02)
+    expect(terms.minimum).toBe(195000.01)
+  })
+
+  it("keeps the listed description only where it is the same fee", () => {
+    // FeeInfoCard prints name, description and amount together. With two
+    // active Tuition Fees the listed one's description would sit above the
+    // other one's price, describing a fee the payer is not being charged
+    // for; nothing stands in for it. (The NAME is provably the same string:
+    // both sides select on the exact name "Tuition Fee".)
+    const sameFee = tuitionTerms(listedElsewhere, 0, invoiceTerms())
+    const otherFee = tuitionTerms(
+      listedElsewhere,
+      0,
+      invoiceTerms({ fee_type_id: 47 })
+    )
+
+    expect(sameFee.fee?.description).toBe("Full-year tuition, 2025/26")
+    expect(otherFee.fee?.description).toBeUndefined()
+    expect(otherFee.fee?.name).toBe("Tuition Fee")
+    expect(otherFee.fee?.amount).toBe(195000)
+    // An invoice that names no fee type says nothing either way.
+    expect(
+      tuitionTerms(listedElsewhere, 0, invoiceTerms({ fee_type_id: null })).fee
+        ?.description
+    ).toBe("Full-year tuition, 2025/26")
+  })
+
+  it("takes what is paid off the invoice too", () => {
+    const terms = tuitionTerms(
+      listedElsewhere,
+      0,
+      invoiceTerms({ amount_paid_minor: 10_000_000 })
+    )
+
+    expect(terms).toMatchObject({
+      paid: 100000,
+      remaining: 95000,
+      partlyPaid: true,
+    })
+    // Part-paid: the whole balance, never half the fee.
+    expect(tuitionCheckout(terms, "half", 0)).toMatchObject({
+      plan: "full",
+      shown: 95000,
+      amount: undefined,
+    })
+  })
+
+  it("offers parts only where the invoice's own fee allows them", () => {
+    const listed = schedule(tuition({ allowInstallments: true }))
+
+    expect(
+      tuitionTerms(listed, 0, invoiceTerms({ allowInstallments: false }))
+        .allowInstallments
+    ).toBe(false)
+    expect(
+      tuitionTerms(
+        schedule(tuition({ allowInstallments: false })),
+        0,
+        invoiceTerms({ allowInstallments: true })
+      ).allowInstallments
+    ).toBe(true)
+  })
+
+  it("falls back to the fee list where the payer holds no invoice yet", () => {
+    expect(tuitionTerms(schedule(tuition()), 0, null)).toMatchObject({
+      total: 195000,
+      paid: 0,
+      allowInstallments: true,
+    })
+    expect(tuitionTerms(schedule(tuition()), 0)).toMatchObject({
+      total: 195000,
+    })
+  })
+
+  it("is what the tuition section reads", () => {
+    const section = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src",
+        "app",
+        "(admission)",
+        "components",
+        "TuitionPaymentSection.tsx"
+      ),
+      "utf8"
+    )
+
+    expect(section).toContain("student.tuition_terms")
   })
 })
 
