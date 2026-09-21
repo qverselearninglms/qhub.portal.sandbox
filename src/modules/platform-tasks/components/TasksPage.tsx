@@ -1,9 +1,14 @@
 "use client"
 
 import { useState } from "react"
+import { useSession } from "next-auth/react"
 
 import { clockWat, dayTimeWat, dayWat, relDayTimeWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import {
   useAcceptTask,
   useAddTaskStep,
@@ -18,36 +23,147 @@ import {
   TASK_TIMELINES,
   type PlatformTask,
   type TaskScope,
-  type TaskStatusFilter,
   type TaskTimeline,
   type TeamMetric,
 } from "@/modules/platform-tasks/types"
+
+/** The four tabs the draft draws, in its order. */
+export const TASK_TABS = [
+  "All",
+  "Awaiting acceptance",
+  "In progress",
+  "Resolved",
+] as const
+
+export type TaskTab = (typeof TASK_TABS)[number]
+
+/**
+ * Which tab a task belongs under.
+ *
+ * Read off the status the server derives rather than re-derived here from the
+ * timestamps: cancelling does not clear accepted_at, so "accepted and not
+ * resolved" would file a cancelled task under In progress — the one thing
+ * cancelling means it is not. A cancelled or unassigned task appears under
+ * All and nowhere else, which is the truthful place for it.
+ */
+export function matchesTab(
+  task: Pick<PlatformTask, "status">,
+  tab: TaskTab
+): boolean {
+  if (tab === "All") return true
+  if (tab === "Awaiting acceptance")
+    return task.status === "AWAITING_ACCEPTANCE"
+  if (tab === "In progress") return task.status === "ACCEPTED"
+
+  return task.status === "RESOLVED"
+}
+
+/** Every tab counts the whole pool, not the rows the current tab is showing. */
+export function countForTab(
+  pool: Array<Pick<PlatformTask, "status">>,
+  tab: TaskTab
+): number {
+  return pool.filter((task) => matchesTab(task, tab)).length
+}
+
+/**
+ * This account's row of the team table, which is where the individual figures
+ * beside each team average come from.
+ *
+ * Matched on the username the API reports as `staff`, with the platform user
+ * id as the fallback. Undefined where the account has had no task in the
+ * window at all — the caller renders that as an em dash, not as a zero.
+ */
+export function teamRowFor(
+  team: TeamMetric[] | undefined,
+  username?: string | null,
+  userId?: string | null
+): TeamMetric | undefined {
+  return (team ?? []).find(
+    (row) =>
+      (!!username && row.staff === username) ||
+      (!!userId && String(row.id) === userId)
+  )
+}
+
+/** The drawn second figure: the team average beside your own. */
+export function teamDelta(
+  team: TeamMetric[] | undefined,
+  key: "avgAcceptMinutes" | "avgResolveMinutes"
+): string {
+  return `team ${averageOf(team, key)}`
+}
+
+/**
+ * The confirm that cancelling raises.
+ *
+ * Copy is the draft's, word for word. It asks for no reason: the API records
+ * one when it is sent, and the console has nowhere drawn to type it, so
+ * demanding it here is what forced the native prompt this replaced.
+ */
+export function cancelTaskConfirm(reference: string): ConfirmRequest {
+  return {
+    title: `Cancel ${reference}?`,
+    body: "Cancelling writes the cancelled timestamp — status is derived from timestamps, never set by hand. The task keeps its thread and steps, and the assigner is notified.",
+    label: "Cancel task",
+  }
+}
 
 /**
  * My Tasks, lifted from the draft.
  *
  * Status is derived from timestamps server-side, so there is no status picker
- * anywhere here — the controls are accept, tick a step, and resolve.
+ * anywhere here — the controls are accept, tick a step, cancel, and resolve.
  */
 export function TasksPage() {
   const { can } = usePlatformPermissions()
+  const { data: session } = useSession()
   const canSeeEveryone = can("tasks.manage")
 
   const [scope, setScope] = useState<TaskScope>("mine")
-  const [status, setStatus] = useState<TaskStatusFilter>("")
+  const [tab, setTab] = useState<TaskTab>("All")
   const [openId, setOpenId] = useState<number | null>(null)
 
-  const { data, isLoading } = useTasks(scope, status)
+  /*
+    One pool per scope for the three live tabs, filtered here rather than by
+    the API: each of them carries a count of the whole pool, so asking the
+    server for one status at a time would leave the counts counting only the
+    rows the other filter had already excluded — and "In progress" (accepted,
+    not yet resolved) is not one of the statuses the endpoint filters on.
+
+    Resolved keeps its own request. The list endpoint returns at most 200 rows
+    ordered unresolved-first, so a scope holding 200 open tasks would push
+    every resolved row out of the pool and leave the tab reading "Resolved 0"
+    over the empty state while resolved tasks existed. Asking for them
+    separately gives them a window of their own, as the page did before the
+    tabs moved client-side.
+  */
+  const { data, isLoading } = useTasks(scope, "")
+  const { data: resolvedData, isLoading: resolvedLoading } = useTasks(
+    scope,
+    "resolved"
+  )
   const { data: team } = useTeamMetrics()
 
-  const rows = data?.data ?? []
+  // The Resolved tab waits on its own request as well, so its first paint is
+  // the skeleton rather than "Nothing here" over rows still in flight.
+  const loading = isLoading || (tab === "Resolved" && resolvedLoading)
 
-  const tabs: Array<[TaskStatusFilter, string, number | undefined]> = [
-    ["", "All", rows.length],
-    ["open", "Open", data?.meta.openForYou],
-    ["awaiting", "Awaiting acceptance", data?.meta.awaitingAcceptance],
-    ["resolved", "Resolved", undefined],
-  ]
+  const pool = data?.data ?? []
+
+  // `resolved` in the endpoint's sense is "has a resolved timestamp", which a
+  // task cancelled after it was ticked off still has; matchesTab keeps those
+  // out, because cancelled outranks resolved.
+  const resolved = (resolvedData?.data ?? []).filter((task) =>
+    matchesTab(task, "Resolved")
+  )
+  const rows =
+    tab === "Resolved" ? resolved : pool.filter((task) => matchesTab(task, tab))
+
+  // The individual figures are this account's row of the team table; the team
+  // figure beside each one is the average across the whole table.
+  const mine = teamRowFor(team, session?.user.username, session?.user.id)
+  const awaitingMine = mine?.awaitingAcceptance ?? 0
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -81,25 +197,28 @@ export function TasksPage() {
         }}
       >
         <Stat
-          label="Open for you"
+          label="Open tasks (you)"
           value={data?.meta.openForYou ?? 0}
-          note="assigned and unresolved"
+          delta={`${awaitingMine} not yet accepted`}
+          deltaColor={awaitingMine > 0 ? "var(--warn)" : "var(--txt4)"}
         />
         <Stat
-          label="Awaiting acceptance"
+          label="Awaiting acceptance (team)"
           value={data?.meta.awaitingAcceptance ?? 0}
-          note="team-wide"
-          tone={(data?.meta.awaitingAcceptance ?? 0) > 0 ? "warn" : undefined}
+          delta="counts response time"
+          deltaColor="var(--txt4)"
         />
         <Stat
           label="Avg time to accept"
-          value={averageOf(team, "avgAcceptMinutes")}
-          note="last 30 days"
+          value={formatMinutes(mine?.avgAcceptMinutes ?? null)}
+          delta={teamDelta(team, "avgAcceptMinutes")}
+          deltaColor="var(--accent)"
         />
         <Stat
           label="Avg time to resolve"
-          value={averageOf(team, "avgResolveMinutes")}
-          note="last 30 days"
+          value={formatMinutes(mine?.avgResolveMinutes ?? null)}
+          delta={teamDelta(team, "avgResolveMinutes")}
+          deltaColor="var(--accent)"
           last
         />
       </div>
@@ -121,13 +240,17 @@ export function TasksPage() {
             flexWrap: "wrap",
           }}
         >
-          {tabs.map(([value, label, count]) => (
+          {TASK_TABS.map((label) => (
             <TabPill
-              key={value || "all"}
+              key={label}
               label={label}
-              count={count}
-              active={status === value}
-              onClick={() => setStatus(value)}
+              count={
+                label === "Resolved"
+                  ? resolved.length
+                  : countForTab(pool, label)
+              }
+              active={tab === label}
+              onClick={() => setTab(label)}
             />
           ))}
 
@@ -157,7 +280,7 @@ export function TasksPage() {
 
         <div style={{ height: 10 }} />
 
-        {isLoading && (
+        {loading && (
           <div
             style={{
               padding: "26px 24px",
@@ -170,7 +293,7 @@ export function TasksPage() {
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {!loading && rows.length === 0 && (
           <div
             style={{
               padding: "26px 24px",
@@ -223,6 +346,7 @@ function TaskRow({
   const [timeline, setTimeline] = useState<TaskTimeline | null>(null)
   const [stepBody, setStepBody] = useState("")
 
+  const confirm = useConfirm()
   const accept = useAcceptTask()
   const resolve = useResolveTask()
   const cancel = useCancelTask()
@@ -477,18 +601,59 @@ function TaskRow({
             </div>
           )}
 
-          {mine && task.acceptedAt && !task.resolvedAt && (
+          {/* Gated on the derived status, like the tabs: "accepted and not
+              resolved" is still true of a cancelled task — cancelling clears
+              no timestamp — so the timestamp form would offer Cancel task
+              (which 409s) and Mark resolved (which does not) on work that was
+              called off, and a resolved cancelled task then counts toward the
+              avg-time-to-resolve figure at the top of this page. */}
+          {mine && task.status === "ACCEPTED" && (
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-                Accepted {relDayTimeWat(task.acceptedAt)}
+                {/* ACCEPTED carries an accepted timestamp by construction; the
+                    fallback is only there because the type does not say so,
+                    and renders nothing if it ever fired. */}
+                Accepted {relDayTimeWat(task.acceptedAt ?? "")}
                 {task.resolveBy ? ` · due ${dayTimeWat(task.resolveBy)}` : ""}
               </div>
+              {/* Cancelling is not resolving. Resolved means the work was
+                  done; cancelled means it should not have been asked for, and
+                  counting the two together would make the resolution times
+                  measure work nobody did.
+
+                  It goes through the one console confirm, which says what
+                  cancelling does and takes no typing: the dialog the page used
+                  to raise was the browser's own prompt, which no draft draws
+                  and which the rest of the console does not use. */}
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await confirm(cancelTaskConfirm(task.reference))
+
+                  if (ok) cancel.mutate({ id: task.id })
+                }}
+                disabled={cancel.isPending}
+                style={{
+                  marginLeft: "auto",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 9,
+                  background: "transparent",
+                  color: "var(--txt3)",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  padding: "7px 13px",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Cancel task
+              </button>
+
               <button
                 type="button"
                 onClick={() => resolve.mutate(task.id)}
                 disabled={resolve.isPending}
                 style={{
-                  marginLeft: "auto",
                   border: "1px solid var(--line-strong)",
                   borderRadius: 9,
                   background: "transparent",
@@ -501,37 +666,6 @@ function TaskRow({
                 }}
               >
                 Mark resolved
-              </button>
-
-              {/* Cancelling is not resolving. Resolved means the work was
-                  done; cancelled means it should not have been asked for, and
-                  counting the two together would make the resolution times
-                  measure work nobody did. */}
-              <button
-                type="button"
-                onClick={() => {
-                  const reason = window.prompt(
-                    `Why is ${task.reference} being cancelled? Everyone on it sees this.`
-                  )
-
-                  if (reason !== null && reason.trim() !== "") {
-                    cancel.mutate({ id: task.id, reason: reason.trim() })
-                  }
-                }}
-                disabled={cancel.isPending}
-                style={{
-                  border: "1px solid var(--line-strong)",
-                  borderRadius: 9,
-                  background: "transparent",
-                  color: "var(--neg)",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  padding: "7px 13px",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                Cancel task
               </button>
             </div>
           )}
@@ -640,7 +774,9 @@ function TaskRow({
                 ))}
               </div>
 
-              {mine && task.acceptedAt && !task.resolvedAt && (
+              {/* Same derivation as the action row above: a cancelled task is
+                  not work in hand, so it takes no new steps. */}
+              {mine && task.status === "ACCEPTED" && (
                 <div
                   style={{
                     display: "flex",
@@ -861,14 +997,16 @@ function TeamTable({ rows }: { rows: TeamMetric[] }) {
 function Stat({
   label,
   value,
-  note,
-  tone,
+  delta,
+  deltaColor,
   last,
 }: {
   label: string
   value: number | string
-  note: string
-  tone?: "warn"
+  /** Sits beside the figure on the same baseline, not under it. */
+  delta: string
+  /** The draft colours the delta, never the figure. */
+  deltaColor: string
   last?: boolean
 }) {
   return (
@@ -894,13 +1032,13 @@ function Stat({
             fontSize: 23,
             fontWeight: 600,
             letterSpacing: "-0.02em",
-            color: tone === "warn" ? "var(--warn)" : "var(--txt)",
+            color: "var(--txt)",
           }}
         >
           {value}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
-          {note}
+        <div style={{ fontSize: 12.5, fontWeight: 500, color: deltaColor }}>
+          {delta}
         </div>
       </div>
     </div>
@@ -913,8 +1051,10 @@ function TabPill({
   active,
   onClick,
 }: {
-  label: string
-  count?: number
+  label: TaskTab
+  /** Always drawn: a tab with nothing under it says so rather than going
+      blank, which is how "none" and "not counted" stopped looking alike. */
+  count: number
   active: boolean
   onClick: () => void
 }) {
@@ -929,26 +1069,24 @@ function TabPill({
         padding: "9px 15px",
         borderRadius: 999,
         fontSize: 12.5,
-        fontWeight: active ? 600 : 500,
-        color: active ? "var(--accent)" : "var(--txt3)",
-        background: active ? "var(--accent-soft)" : "transparent",
+        fontWeight: active ? 600 : 400,
+        color: active ? "var(--txt)" : "var(--txt3)",
+        background: active ? "var(--panel)" : "transparent",
         border: "none",
         cursor: "pointer",
         fontFamily: "inherit",
       }}
     >
       {label}
-      {typeof count === "number" && (
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: active ? "var(--accent)" : "var(--txt4)",
-          }}
-        >
-          {count}
-        </span>
-      )}
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: active ? "var(--accent)" : "var(--txt4)",
+        }}
+      >
+        {count}
+      </span>
     </button>
   )
 }

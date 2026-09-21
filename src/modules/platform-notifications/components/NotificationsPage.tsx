@@ -10,14 +10,67 @@ import {
   useNotificationCounts,
   useNotificationPage,
 } from "@/modules/platform-notifications/hooks/use-platform-notifications"
+import { markAllReadHandler } from "@/modules/platform-notifications/components/NotificationBell"
 import { NotificationKindBadge } from "@/modules/platform-notifications/components/NotificationKindBadge"
-import {
-  NOTIFICATION_KINDS,
-  type NotificationKind,
-  type PlatformNotification,
+import type {
+  NotificationKind,
+  NotificationKindCount,
+  PlatformNotification,
 } from "@/modules/platform-notifications/types"
 
-type Tab = NotificationKind | "all"
+export type Tab = NotificationKind | "all"
+
+/**
+ * The tab strip, in the order the canvas draws it (MI:6501).
+ *
+ * Its own order, not the kind list's: the console's tabs lead with Task
+ * because the page is read as a work queue first. Eight tabs, always — see
+ * `tabChips`.
+ */
+export const NOTIFICATION_TABS: { key: Tab; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "task", label: "Task" },
+  { key: "ticket", label: "Ticket" },
+  { key: "incident", label: "Incident" },
+  { key: "billing", label: "Billing" },
+  { key: "user", label: "User" },
+  { key: "report", label: "Report" },
+  { key: "tenant", label: "Tenant" },
+]
+
+/**
+ * The chips the strip draws, with the unread number each carries.
+ *
+ * Every kind is a tab whether or not anything of that kind has arrived. The
+ * page used to hide the empty ones, which made the strip's shape depend on
+ * the week: an operator asking "has anything come in about tenants?" found no
+ * tab at all, which reads as a console that cannot answer rather than as an
+ * answer of none.
+ */
+export function tabChips(
+  counts?: NotificationKindCount[]
+): { key: Tab; label: string; unread: number }[] {
+  const rows = counts ?? []
+
+  return NOTIFICATION_TABS.map(({ key, label }) => ({
+    key,
+    label,
+    unread:
+      key === "all"
+        ? rows.reduce((sum, c) => sum + c.unread, 0)
+        : (rows.find((c) => c.kind === key)?.unread ?? 0),
+  }))
+}
+
+/** The line under the title (canvas MI:6512). */
+export function notificationsSubline(meta?: {
+  total: number
+  unread: number
+}): string {
+  return meta
+    ? `${meta.total} notifications · ${meta.unread} unread`
+    : "Everything addressed to you"
+}
 
 /**
  * Everything, tabbed by kind.
@@ -43,9 +96,6 @@ export function NotificationsPage() {
 
   const rows = data?.data ?? []
   const meta = data?.meta
-
-  const countFor = (kind: NotificationKind) =>
-    counts?.find((c) => c.kind === kind)
 
   const select = (next: Tab) => {
     setTab(next)
@@ -73,34 +123,32 @@ export function NotificationsPage() {
             Notifications
           </h1>
           <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-            {meta
-              ? `${meta.total} in total · ${meta.unread} unread`
-              : "Everything addressed to you"}
+            {notificationsSubline(meta)}
           </div>
         </div>
 
-        {(meta?.unread ?? 0) > 0 && (
-          <button
-            type="button"
-            onClick={() => markAllRead.mutate()}
-            disabled={markAllRead.isPending}
-            style={{
-              marginLeft: "auto",
-              border: "1px solid var(--line-strong)",
-              borderRadius: 10,
-              background: "transparent",
-              color: "var(--txt2)",
-              fontSize: 12.5,
-              fontWeight: 500,
-              padding: "9px 16px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              fontFamily: "inherit",
-            }}
-          >
-            Mark all read
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={markAllReadHandler(meta?.unread ?? 0, () =>
+            markAllRead.mutate()
+          )}
+          disabled={markAllRead.isPending}
+          style={{
+            marginLeft: "auto",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 10,
+            background: "transparent",
+            color: "var(--txt2)",
+            fontSize: 12.5,
+            fontWeight: 500,
+            padding: "9px 16px",
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+          }}
+        >
+          Mark all read
+        </button>
       </div>
 
       {/* The draft's kind tabs: one panel-ground pill group, sized to content. */}
@@ -114,26 +162,15 @@ export function NotificationsPage() {
           flexWrap: "wrap",
         }}
       >
-        <TabChip
-          label="All"
-          active={tab === "all"}
-          onClick={() => select("all")}
-          unread={counts?.reduce((sum, c) => sum + c.unread, 0)}
-        />
-        {NOTIFICATION_KINDS.map((kind) => {
-          const c = countFor(kind)
-          if (!c || c.total === 0) return null
-
-          return (
-            <TabChip
-              key={kind}
-              label={kind}
-              active={tab === kind}
-              onClick={() => select(kind)}
-              unread={c.unread}
-            />
-          )
-        })}
+        {tabChips(counts).map(({ key, label, unread }) => (
+          <TabChip
+            key={key}
+            label={label}
+            active={tab === key}
+            onClick={() => select(key)}
+            unread={unread}
+          />
+        ))}
       </div>
 
       <div

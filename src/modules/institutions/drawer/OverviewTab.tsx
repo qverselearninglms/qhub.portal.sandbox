@@ -2,14 +2,19 @@
 
 import { dayTimeWat, dayWat, monthWat } from "@/lib/datetime"
 import { OffboardingTracker } from "@/modules/institutions/drawer/OffboardingTracker"
+import { useInfrastructure } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
+import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 import {
   useInstitutionActivity,
   useInstitutionObservability,
 } from "@/modules/platform-observability/hooks/use-observability"
 import type {
   HealthCheck,
+  HealthStatus,
+  InstitutionObservability,
   MetricPoint,
 } from "@/modules/platform-observability/types"
+import { useTicketQueue } from "@/modules/tickets/hooks/use-tickets"
 import type { Institution } from "@/modules/institutions/types"
 
 /**
@@ -24,7 +29,18 @@ export function OverviewTab({ institution }: { institution: Institution }) {
   const { data: detail } = useInstitutionObservability(institution.id)
   const { data: activity } = useInstitutionActivity(institution.id)
 
-  const metrics = detail?.current
+  // The Storage tile reads the school's FILE storage, which is where the
+  // header's quota chip reads from too — same query key, so the strip and the
+  // chip cannot disagree and the drawer asks once.
+  const { data: infrastructure } = useInfrastructure(institution.id)
+
+  // The same count the drawer's nav badge carries: counted by the API for
+  // THIS tenant, not by filtering a page of the estate-wide queue.
+  const { data: tickets } = useTicketQueue({
+    status: "active",
+    tenantId: institution.id,
+  })
+
   const series = detail?.series ?? []
 
   return (
@@ -41,12 +57,15 @@ export function OverviewTab({ institution }: { institution: Institution }) {
           gridTemplateColumns: "repeat(6, 1fr)",
         }}
       >
-        <Stat label="Students" value={metrics?.students ?? 0} />
-        <Stat label="Lecturers" value={metrics?.lecturers ?? 0} />
-        <Stat label="Programmes" value={metrics?.programs ?? 0} />
-        <Stat label="Courses" value={metrics?.courses ?? 0} />
-        <Stat label="Staff" value={metrics?.staff ?? 0} />
-        <Stat label="Users" value={metrics?.users ?? 0} />
+        {statStrip({
+          current: detail?.current,
+          series,
+          storage: infrastructure?.fileStorage,
+          openTickets: tickets?.meta.total,
+          health: detail?.health,
+        }).map((tile) => (
+          <Stat key={tile.label} tile={tile} />
+        ))}
       </div>
 
       <div
@@ -563,7 +582,7 @@ function RecentActivity({
             borderTop: "1px solid var(--line2)",
           }}
         >
-          Nothing in this institution&rsquo;s audit log yet.
+          Nothing in this institution&apos;s audit log yet.
         </div>
       )}
 
@@ -645,7 +664,151 @@ function Legend({
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+/* ── the stat strip (MI:2274-2285, 8031-8037) ────────────────────── */
+
+/** One of the six tiles across the top of the Overview. */
+export type StatTile = {
+  label: string
+  value: string
+  /**
+   * Empty when nothing measures it.
+   *
+   * The shipped treatment for a figure that cannot be read beside one that
+   * can: the health chart drops its trend span rather than print a blank
+   * percentage, and the file-storage card drops its 30-day movement rather
+   * than claim none.
+   */
+  delta: string
+  deltaColor: string
+  color: string
+}
+
+/**
+ * A slot that is drawn but has nothing measuring it — the same em dash the
+ * estate table draws in its REGION column.
+ */
+const UNMEASURED = "—"
+
+/**
+ * The six tiles, as drawn (MI:8031-8037): Learners, Educators, Active
+ * courses, Storage, Uptime (30d), Open tickets.
+ *
+ * Four of the six deltas are drawn against figures this platform measures and
+ * are computed from the captured window. Two are withheld rather than
+ * invented:
+ *
+ * · "this term" under Active courses would claim a scope the count does not
+ *   have — the metric is every course the tenant holds, not the ones running
+ *   this term.
+ * · "SLA 99.9" under Uptime would name a threshold that does not exist:
+ *   bundle 13 settled that there is no per-institution SLA, which is why the
+ *   chart beside this strip is annotated "vs fleet median". Uptime itself is
+ *   the tile the survey marked ⚠ verify, and the verification came back
+ *   negative: nothing on the platform measures a per-tenant uptime (the
+ *   estate rollup's uptime30d is the whole estate's), so the tile is the em
+ *   dash rather than a fleet figure wearing one school's name.
+ */
+export function statStrip(read: {
+  current: InstitutionObservability["current"] | undefined
+  series: MetricPoint[]
+  storage: Infrastructure["fileStorage"] | undefined
+  openTickets: number | undefined
+  health: HealthStatus | undefined
+}): StatTile[] {
+  const learners = delta(read.series.map((p) => p.students))
+  const educators = change(read.series.map((p) => p.lecturers))
+  const storage = read.storage ?? null
+
+  return [
+    {
+      label: "Learners",
+      value: figure(read.current?.students),
+      delta: pct(learners),
+      deltaColor: trendTone(learners),
+      color: "var(--txt)",
+    },
+    {
+      label: "Educators",
+      value: figure(read.current?.lecturers),
+      delta: educators === null ? "" : signed(educators),
+      deltaColor: trendTone(educators),
+      color: "var(--txt)",
+    },
+    {
+      label: "Active courses",
+      value: figure(read.current?.courses),
+      delta: "",
+      deltaColor: "var(--txt4)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Storage",
+      value: storage === null ? UNMEASURED : bytes(storage.bytesUsed),
+      delta:
+        storage === null || storage.quotaBytes === null
+          ? ""
+          : `of ${bytes(storage.quotaBytes)}`,
+      // Warn-coloured over the warning line, which is where the drawn tile
+      // sits — a school at a tenth of its quota is not a warning.
+      deltaColor:
+        storage !== null && storage.overWarningLine
+          ? "var(--warn)"
+          : "var(--txt4)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Uptime (30d)",
+      value: UNMEASURED,
+      delta: "",
+      deltaColor: "var(--txt4)",
+      color: "var(--txt)",
+    },
+    {
+      label: "Open tickets",
+      value: figure(read.openTickets),
+      delta: "",
+      deltaColor: "var(--neg)",
+      // Drawn red on a degraded institution, which here is a failing health
+      // check — the same reading the estate table's issue count takes.
+      color: read.health === "FAIL" ? "var(--neg)" : "var(--txt)",
+    },
+  ]
+}
+
+/** A read figure with its thousands separators, or the em dash for none. */
+function figure(value: number | undefined): string {
+  return value === undefined ? UNMEASURED : value.toLocaleString()
+}
+
+/** Last value against first, in whole units. Null when there is no window. */
+function change(values: number[]): number | null {
+  if (values.length < 2) return null
+
+  return values[values.length - 1] - values[0]
+}
+
+/**
+ * The colour a movement wears: up is the accent, down is negative, unread is
+ * dimmed — the reading the drawer's health delta already takes (MI:8060).
+ */
+function trendTone(value: number | null): string {
+  if (value === null) return "var(--txt4)"
+
+  return value < 0 ? "var(--neg)" : "var(--accent)"
+}
+
+/** The same formatter the file-storage card uses for the same figure. */
+function bytes(n: number): string {
+  if (n <= 0) return "0 MB"
+
+  const units = ["B", "KB", "MB", "GB", "TB"]
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
+  const value = n / 1024 ** i
+
+  return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`
+}
+
+function Stat({ tile }: { tile: StatTile }) {
   return (
     <div
       style={{
@@ -654,22 +817,38 @@ function Stat({ label, value }: { label: string; value: number }) {
       }}
     >
       <div style={{ fontSize: 12.5, color: "var(--txt3)", marginBottom: 6 }}>
-        {label}
+        {tile.label}
       </div>
       <div
-        className="qhub-mono"
         style={{
           display: "flex",
           alignItems: "baseline",
           gap: 7,
           whiteSpace: "nowrap",
-          fontSize: 21,
-          fontWeight: 600,
-          letterSpacing: "-0.02em",
-          color: "var(--txt)",
         }}
       >
-        {value.toLocaleString()}
+        <div
+          className="qhub-mono"
+          style={{
+            fontSize: 21,
+            fontWeight: 600,
+            letterSpacing: "-0.02em",
+            color: tile.color,
+          }}
+        >
+          {tile.value}
+        </div>
+        {tile.delta !== "" && (
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 500,
+              color: tile.deltaColor,
+            }}
+          >
+            {tile.delta}
+          </div>
+        )}
       </div>
     </div>
   )

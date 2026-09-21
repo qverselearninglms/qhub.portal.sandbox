@@ -24,14 +24,32 @@ export type NavCounts = {
   media: number
 }
 
+/**
+ * The counts, and what the estate is configured to do at all.
+ *
+ * Kept apart from `NavCounts` so a badge can only ever be keyed to a number:
+ * `keyof NavCounts` is what the nav items index with.
+ */
+export type NavCountsResponse = NavCounts & {
+  /**
+   * Whether object storage is configured (D-42). Optional: an API that has
+   * not started sending it leaves the Media item alone rather than hiding a
+   * library that works.
+   */
+  mediaStorageConfigured?: boolean
+}
+
 export function useNavCounts(enabled: boolean) {
   return useQuery({
     queryKey: ["platform", "nav-counts"],
     queryFn: async () =>
       (
-        await apiClient.get<{ data: NavCounts }>("/platform/nav-counts", {
-          access_token: true,
-        })
+        await apiClient.get<{ data: NavCountsResponse }>(
+          "/platform/nav-counts",
+          {
+            access_token: true,
+          }
+        )
       ).data,
     enabled,
     // Same cadence as the bell. These are attention counts; stale ones send

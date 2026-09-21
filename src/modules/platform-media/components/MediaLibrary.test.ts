@@ -17,18 +17,22 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 import {
   MEDIA_PER_PAGE,
   MEDIA_VIEW_START,
+  byLine,
+  countLabel,
   mediaListParams,
+  mediaStatStrip,
   pageLabel,
   refilter,
   sizeLength,
   turnPage,
   type MediaFilters,
 } from "@/modules/platform-media/components/MediaLibrary"
+import { uploadControlHidden } from "@/modules/platform-media/components/UploadMediaDialog"
 import {
   mediaKeys,
   useMediaLibrary,
 } from "@/modules/platform-media/hooks/use-media"
-import type { MediaItem } from "@/modules/platform-media/types"
+import type { MediaItem, MediaStats } from "@/modules/platform-media/types"
 
 const GB = 1024 ** 3
 
@@ -78,6 +82,139 @@ describe("the SIZE · LENGTH cell", () => {
   it("rounds a length under a minute up to 1m", () => {
     expect(sizeLength({ bytes: 12 * 1024 ** 2, durationSeconds: 59 })).toBe(
       "12 MB · 1m"
+    )
+  })
+})
+
+describe("the stat strip", () => {
+  /** What the console API sends with a page of the library. */
+  const STATS: MediaStats = {
+    videos: 9,
+    videosThisWeek: 2,
+    storageBytes: 12.4 * GB,
+    processing: 1,
+    institutionsCovered: 6,
+    estateWide: 3,
+  }
+
+  it("carries the draft's four labels, in the drawn order", () => {
+    expect(mediaStatStrip(STATS).map((c) => c.label)).toEqual([
+      "Videos in the library",
+      "Storage used",
+      "Transcoding now",
+      "Institutions covered",
+    ])
+  })
+
+  it("carries the drawn deltas, the video count's one measured", () => {
+    expect(mediaStatStrip(STATS).map((c) => c.delta)).toEqual([
+      "+2 this week",
+      "of tenant media pool",
+      "flips to READY",
+      "targeted delivery",
+    ])
+  })
+
+  it("reads the delta off the key the API sends it under", () => {
+    // The handshake with the console API: the seven-day count arrives as
+    // meta.stats.videosThisWeek. Read under any other name the delta is a
+    // silent "+0 this week" on a library that gained five videos.
+    const busy = mediaStatStrip({ ...STATS, videosThisWeek: 5 })
+
+    expect(busy[0]?.delta).toBe("+5 this week")
+    expect(mediaStatStrip({ ...STATS, videosThisWeek: 0 })[0]?.delta).toBe(
+      "+0 this week"
+    )
+  })
+
+  it("counts the delta over the same population as the figure", () => {
+    // "+2 this week" under "9": both are videos. The strip is read as one
+    // sentence, and a delta counting every kind would put "+5 this week"
+    // under a library of two videos.
+    const [videos] = mediaStatStrip(STATS)
+
+    expect(videos?.value).toBe("9")
+    expect(videos?.delta).toBe("+2 this week")
+  })
+
+  it("shows the storage figure through the library's own formatter", () => {
+    // The same formatter as the SIZE · LENGTH cells, which drops the decimal
+    // from ten units up — so the draft's seeded "12.4 GB" reads "12 GB" here.
+    // Left as the rows have it rather than given this one cell a rule of its
+    // own; the rounding belongs to whoever owns formatBytes.
+    expect(mediaStatStrip(STATS)[1]?.value).toBe("12 GB")
+    expect(mediaStatStrip({ ...STATS, storageBytes: 8.2 * GB })[1]?.value).toBe(
+      "8.2 GB"
+    )
+  })
+
+  it("tones the transcoding figure only while something is encoding", () => {
+    expect(mediaStatStrip(STATS)[2]).toMatchObject({
+      value: "1",
+      tone: "var(--warn)",
+    })
+    expect(mediaStatStrip({ ...STATS, processing: 0 })[2]?.tone).toBe(undefined)
+  })
+
+  it("gives the last slot to the drawn delta, not the estate-wide count", () => {
+    // G20: "targeted delivery" is what the draft sets there. Estate-wide
+    // reach is stated on the rows that have it, not summed in the strip.
+    expect(JSON.stringify(mediaStatStrip(STATS))).not.toMatch(/estate-wide/i)
+  })
+
+  it("reads zeros, not NaN, before the first page lands", () => {
+    const strip = mediaStatStrip(undefined)
+
+    expect(strip.map((c) => c.value)).toEqual(["0", "0 MB", "0", "0"])
+    expect(strip[0]?.delta).toBe("+0 this week")
+    expect(JSON.stringify(strip)).not.toMatch(/NaN|undefined/)
+  })
+})
+
+describe("the count beside the layout toggle", () => {
+  it("reads as drawn: what is on the page, of what matches", () => {
+    expect(countLabel(8, 37)).toBe("8 of 37 videos")
+  })
+
+  it("keeps the draft's wording for one and for none", () => {
+    expect(countLabel(1, 1)).toBe("1 of 1 videos")
+    expect(countLabel(0, 0)).toBe("0 of 0 videos")
+  })
+})
+
+describe("the row's by-line", () => {
+  it("credits the tutor and names the uploader", () => {
+    expect(byLine({ tutor: "Dr. F. Adeyemi", uploadedBy: "A. Rivera" })).toBe(
+      "Dr. F. Adeyemi · uploaded by A. Rivera"
+    )
+  })
+
+  it("says so plainly when no tutor was credited", () => {
+    expect(byLine({ tutor: null, uploadedBy: "T. Musa" })).toBe(
+      "Uploaded by T. Musa · no tutor credited"
+    )
+    expect(byLine({ tutor: "", uploadedBy: "T. Musa" })).toBe(
+      "Uploaded by T. Musa · no tutor credited"
+    )
+  })
+
+  it("names the tutor alone when the uploader is unknown", () => {
+    expect(byLine({ tutor: "Prof. C. Okonkwo", uploadedBy: null })).toBe(
+      "Prof. C. Okonkwo"
+    )
+  })
+
+  it("renders an em-dash when neither is known", () => {
+    expect(byLine({ tutor: null, uploadedBy: null })).toBe("—")
+    expect(byLine({ tutor: "", uploadedBy: "" })).toBe("—")
+  })
+
+  it("never invents a credit or an uploader", () => {
+    const line = byLine({ tutor: null, uploadedBy: "A. Rivera" })
+
+    expect(line).not.toMatch(/null|undefined/)
+    expect(byLine({ tutor: "Dr. B. Lawal", uploadedBy: null })).not.toMatch(
+      /uploaded by/
     )
   })
 })
@@ -234,6 +371,44 @@ describe("the view's wiring", () => {
     expect(code).not.toMatch(/durationSeconds !== null/)
   })
 
+  it("draws the same size · length on the grid card", () => {
+    // The card printed the size alone; the draft's card (MI:1713) carries
+    // both, as the row does.
+    expect(code.match(/\{sizeLength\(m\)\}/g)).toHaveLength(2)
+    expect(code).not.toMatch(/formatBytes\(m\.bytes\)/)
+  })
+
+  it("draws the strip from the answer's own stats", () => {
+    expect(code).toMatch(/const strip = mediaStatStrip\(data\?\.meta\.stats\)/)
+    expect(code).toMatch(/strip\.map\(\(cell, i\) => \(/)
+    expect(code).toMatch(/<Stat key=\{cell\.label\} cell=\{cell\}/)
+    // No labels left inline where they could drift from the strip.
+    expect(code).not.toMatch(/label="Videos in library"|label="Processing now"/)
+  })
+
+  it("draws each cell's figure and delta", () => {
+    expect(code).toMatch(/\{value\}/)
+    expect(code).toMatch(/\{delta\}/)
+    expect(code).not.toMatch(/\{note\}/)
+  })
+
+  it("counts through countLabel, not as bare items", () => {
+    expect(code).toMatch(/\{countLabel\(rows\.length, total\)\}/)
+    expect(code).not.toMatch(/item\{total === 1/)
+  })
+
+  it("draws the by-line through byLine on every row", () => {
+    expect(code).toMatch(/\{byLine\(m\)\}/)
+    expect(code).not.toMatch(/\{m\.uploadedBy \?\? "—"\}/)
+  })
+
+  it("gives the layout toggle its drawn glyphs and divider", () => {
+    expect(code).toMatch(/label="List"\s+glyph="list"/)
+    expect(code).toMatch(/label="Grid"\s+glyph="grid"\s+divider/)
+    expect(code).toMatch(/d="M4 6h16M4 12h16M4 18h16"/)
+    expect(code).toMatch(/<rect x="13\.5" y="13\.5" width="6\.5"/)
+  })
+
   it("draws the pager: label, Prev and Next", () => {
     expect(code).toMatch(/\{pageLabel\(page, lastPage\)\}/)
     expect(code).toMatch(/label="Prev"\s+disabled=\{page <= 1\}/)
@@ -317,5 +492,51 @@ describe("the list's placeholder", () => {
     )
 
     expect(hook).toMatch(/perPage\?: number\s+page\?: number/)
+  })
+})
+
+describe("the Upload media control when object storage is off (D-42)", () => {
+  const code = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-media/components/MediaLibrary.tsx"
+    ),
+    "utf8"
+  )
+
+  it("hides the control when the API says storage is not configured", () => {
+    expect(uploadControlHidden(false)).toBe(true)
+  })
+
+  it("leaves the control alone when storage is configured", () => {
+    expect(uploadControlHidden(true)).toBe(false)
+  })
+
+  it("leaves the control alone when the API does not send the flag", () => {
+    // Fail open, deliberately: an API that has not started sending the flag
+    // must not take away an upload that works. The nav item and the drawer
+    // tab read it the same way.
+    expect(uploadControlHidden(undefined)).toBe(false)
+  })
+
+  it("wraps the drawn button in that gate", () => {
+    expect(code).toMatch(
+      /\{!uploadControlHidden\(counts\?\.mediaStorageConfigured\) && \(/
+    )
+    // Around the control, not around the dialog: the dialog is opened by the
+    // button's own state, so gating <UploadMediaDialog> instead would leave a
+    // button that opens nothing and hides the 503 one step later.
+    expect(
+      code.indexOf("uploadControlHidden(counts?.mediaStorageConfigured)")
+    ).toBeLessThan(code.indexOf("onClick={() => setUploading(true)}"))
+  })
+
+  it("reads the flag from the shell's own nav-counts query", () => {
+    // Same hook and same query key as PlatformShell, so this is the cached
+    // answer rather than a second request for the same numbers.
+    expect(code).toMatch(
+      /import \{ useNavCounts \} from "@\/modules\/platform-nav\/use-nav-counts"/
+    )
+    expect(code).toMatch(/const \{ data: counts \} = useNavCounts\(true\)/)
   })
 })

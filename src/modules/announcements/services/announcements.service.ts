@@ -88,10 +88,30 @@ export const platformAnnouncementsService = {
     ).data,
 
   /**
-   * Cancel a schedule without deleting the announcement.
+   * Put a draft on the clock.
    *
-   * Distinct from delete on purpose: cancelling returns it to a draft the
-   * operator can fix and re-schedule, and deleting throws the writing away.
+   * The console's SCHEDULED status is this and nothing else — publishing is
+   * "visible now", scheduling is written and waiting.
+   */
+  schedule: async (
+    id: number,
+    scheduledFor: string
+  ): Promise<PlatformAnnouncement> =>
+    (
+      await apiClient.post<
+        { data: PlatformAnnouncement },
+        { scheduledFor: string }
+      >(`/platform/announcements/${id}/schedule`, { scheduledFor }, AUTH)
+    ).data,
+
+  /**
+   * Cancel a scheduled announcement.
+   *
+   * A discard, not a pause: the API marks it cancelled, drops its time and
+   * refuses to publish or re-schedule it afterwards, which is why the console
+   * says so before it happens ("This can't be undone — recreate it if you
+   * change your mind"). It is not returned to a draft, and a cancelled
+   * announcement is not a row on this console at all.
    */
   cancelSchedule: (id: number) =>
     apiClient.delete<void>(`/platform/announcements/${id}/schedule`, AUTH),

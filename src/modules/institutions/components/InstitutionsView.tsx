@@ -1,12 +1,14 @@
 "use client"
 
 import { Suspense, useMemo, useState } from "react"
-import { useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { Search } from "lucide-react"
 
-import { dayTimeWat, dayWat } from "@/lib/datetime"
+import { dayWat } from "@/lib/datetime"
 import { useEstateOverview } from "@/modules/platform-observability/hooks/use-observability"
 import type {
   EstateInstitution,
+  EstateOverview,
   HealthStatus,
 } from "@/modules/platform-observability/types"
 import { ProvisionInstitutionDialog } from "@/modules/institutions/components/ProvisionInstitutionDialog"
@@ -14,7 +16,7 @@ import { InstitutionDrawer } from "@/modules/institutions/drawer/InstitutionDraw
 import { useInstitution } from "@/modules/institutions/hooks/use-institutions"
 
 const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 40px"
-const PAGE_SIZE = 8
+const PAGE_SIZE = 6
 
 /**
  * The top-bar search's query, as the console shell writes it to `?q=`.
@@ -32,7 +34,9 @@ export function institutionQuery(params: Pick<URLSearchParams, "get">): string {
  * returns the whole estate in one response and takes no search parameter.
  * The match is the tenants endpoint's own search — a case-insensitive
  * substring of the name or the slug — so a query finds the same institutions
- * wherever it is asked.
+ * wherever it is asked, plus the primary domain: people look a school up by
+ * the address they visit it on as readily as by its name, and a row found
+ * only by name or slug is a row an operator cannot find at all.
  */
 export function filterInstitutions(
   all: EstateInstitution[],
@@ -45,7 +49,8 @@ export function filterInstitutions(
       (!issuesOnly || i.issues > 0) &&
       (needle === "" ||
         i.name.toLowerCase().includes(needle) ||
-        i.slug.toLowerCase().includes(needle))
+        i.slug.toLowerCase().includes(needle) ||
+        (i.domain ?? "").toLowerCase().includes(needle))
   )
 }
 
@@ -58,6 +63,162 @@ export type Paging = { query: string; page: number }
  */
 export function pageFor(paging: Paging, query: string): number {
   return paging.query === query ? paging.page : 1
+}
+
+/**
+ * The line under the heading, as drawn.
+ *
+ * "on this page" is counted on this page: the canvas computes it from the
+ * whole estate, but with a real pager of six the sentence would then name a
+ * number the reader cannot see. The words are the contract; the mock's
+ * arithmetic is not.
+ */
+export function institutionsSubtitle(counts: {
+  tenants: number
+  healthy: number
+  attentionOnPage: number
+}): string {
+  return `${counts.tenants} tenants · ${counts.healthy} healthy · ${counts.attentionOnPage} on this page need attention right now`
+}
+
+/** The system-issues toggle: what it will do, or what it is already doing. */
+export function issuesToggleLabel(
+  issuesOnly: boolean,
+  needingAttention: number
+): string {
+  return issuesOnly
+    ? "Showing system issues only"
+    : `System issues · ${needingAttention}`
+}
+
+/**
+ * The footer count.
+ *
+ * Filtered to issues, the drawn sentence counts every matching institution
+ * rather than the page — that is what "with open issues" is about. Otherwise
+ * it is this page of the matching set, and the matching set is what the pager
+ * pages through: with `?q=` active, "of 118" would count institutions this
+ * list is not showing and cannot reach.
+ */
+export function institutionsFooter(counts: {
+  issuesOnly: boolean
+  shown: number
+  matching: number
+}): string {
+  return counts.issuesOnly
+    ? `Showing ${counts.matching} institutions with open issues`
+    : `Showing ${counts.shown} of ${counts.matching} institutions`
+}
+
+/**
+ * The OPEN ISSUE cell.
+ *
+ * The design shows the failing check's own detail text ("SIS sync failing
+ * since 02:14"), and the rollup now carries it: `overviewRows()` projects the
+ * worst failing check's `summary` as `openIssue`, sorted the same way the
+ * HEALTH badge beside this cell is computed, so the two halves agree.
+ *
+ * The count survives as the fallback rather than being deleted. `summary` is
+ * nullable, so a check can fail having recorded no words — saying how many
+ * checks are failing is then still true, where a blank cell would read as
+ * nothing being wrong. Nothing failing is "—", as drawn, rather than a word:
+ * the column is about what is wrong, and nothing is.
+ */
+export function openIssueText(
+  row: Pick<EstateInstitution, "issues" | "openIssue">
+): string {
+  return (
+    row.openIssue ??
+    (row.issues > 0
+      ? `${row.issues} failing check${row.issues === 1 ? "" : "s"}`
+      : "—")
+  )
+}
+
+/**
+ * The line under the institution's name.
+ *
+ * The draft puts the registry's email address there, and the rollup now
+ * carries it — `tenants.primary_admin_email`, projected as `contactEmail`.
+ *
+ * Where no admin address was recorded the row shows where the school lives
+ * instead, which is the same kind of fact and the one the search above
+ * matches; and the slug stands in until a domain is recorded, because an
+ * institution provisioned but not yet addressable is still a row that has to
+ * say which one it is.
+ */
+export function institutionSecondaryLine(
+  row: Pick<EstateInstitution, "contactEmail" | "domain" | "slug">
+): string {
+  return row.contactEmail ?? row.domain ?? row.slug
+}
+
+/** One cell of the drawn stat strip. */
+export type EstateStat = {
+  label: string
+  value: string
+  /** Absent where nothing measured can be said about the figure. */
+  note?: string
+  tone?: "neg" | "warn"
+}
+
+/**
+ * The six figures above the table, as drawn.
+ *
+ * Every drawn delta that has no source is withheld rather than invented:
+ * "+4 this quarter", "3 tenants", "+3.1%", "78% of pool" and "6 breaching
+ * SLA" are all quantities the rollup does not carry. Where the figure itself
+ * has no source the value is "—" — "Sync failures (24h)" has none. The queue's
+ * failed jobs are the nearest number the payload holds, and the operations
+ * console already shows them under their own name ("Failed jobs · 24h"):
+ * relabelling that count as sync failures here would make two consoles
+ * disagree about what one number means.
+ */
+export function estateStats(data: EstateOverview | undefined): EstateStat[] {
+  const failing = data?.health.failing ?? 0
+
+  return [
+    {
+      label: "Institutions",
+      value: compact(data?.totals.institutions ?? 0),
+      note: `${data?.totals.active ?? 0} active`,
+    },
+    {
+      label: "Degraded now",
+      value: compact(failing),
+      // Nothing degraded needs no action; the drawn sentence assumes it does.
+      note: failing > 0 ? "needs action" : undefined,
+      tone: "neg",
+    },
+    { label: "Sync failures (24h)", value: "—" },
+    {
+      label: "Learners on platform",
+      value: compact(data?.totals.students ?? 0),
+      note: "estate-wide",
+    },
+    {
+      label: "Storage consumed",
+      value: formatBytes(storageConsumed(data?.institutions ?? [])),
+      note: "estate-wide",
+    },
+    {
+      label: "Open tickets",
+      value: compact(data?.totals.openTickets ?? 0),
+      note: "unresolved",
+    },
+  ]
+}
+
+/**
+ * Files held across the estate.
+ *
+ * The same figure the operations console labels "Storage Consumed" on one
+ * school, added up. The estate has no single pool to compare it against —
+ * a null quota is no ceiling rather than a ceiling of zero — so the drawn
+ * "78% of pool" has nothing to divide by.
+ */
+export function storageConsumed(institutions: EstateInstitution[]): number {
+  return institutions.reduce((sum, i) => sum + i.storage.usedBytes, 0)
 }
 
 /**
@@ -93,6 +254,8 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
   const [openId, setOpenId] = useState<number | null>(initialOpenId ?? null)
 
   const query = institutionQuery(useSearchParams())
+  const router = useRouter()
+  const pathname = usePathname()
   const [issuesOnly, setIssuesOnly] = useState(false)
   const [paging, setPaging] = useState<Paging>({ query, page: 1 })
 
@@ -134,11 +297,12 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
           </h1>
           <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
             {data
-              ? `${data.totals.institutions} onboarded · ${data.totals.active} active · counts from the rollup${
-                  data.lastCapturedAt
-                    ? `, last captured ${dayTimeWat(data.lastCapturedAt)}`
-                    : ""
-                }`
+              ? institutionsSubtitle({
+                  tenants: data.totals.institutions,
+                  healthy: data.health.healthy,
+                  attentionOnPage: pageRows.filter((r) => r.health !== "OK")
+                    .length,
+                })
               : "Every institution onboarded to the platform"}
           </div>
         </div>
@@ -151,6 +315,70 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
             alignItems: "center",
           }}
         >
+          {/*
+            A search narrows this list from the top bar, two rows away, and
+            until now nothing down here said so: an operator who arrived by
+            link, or came back to the tab, read a short list as the whole
+            estate. The active filter is shown and dismissed with the chrome
+            the console already draws for one — the filter chip, and the ✕
+            beside the audit log's date range.
+          */}
+          {query !== "" && (
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 11.5,
+                  fontWeight: 500,
+                  color: "var(--accent)",
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--accent-brd)",
+                  padding: "5px 11px",
+                  borderRadius: 999,
+                  maxWidth: 220,
+                  minWidth: 0,
+                }}
+              >
+                <Search
+                  size={12}
+                  aria-hidden="true"
+                  style={{ flex: "0 0 12px" }}
+                />
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {query}
+                </span>
+              </span>
+              <button
+                type="button"
+                // The address is what the list filters on, so clearing is a
+                // navigation rather than local state — the top bar's box is
+                // keyed on `?q=` and empties with it.
+                onClick={() => router.push(pathname)}
+                aria-label="Clear search"
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt4)",
+                  padding: "4px 7px",
+                  cursor: "pointer",
+                  background: "transparent",
+                  border: "none",
+                  fontFamily: "inherit",
+                  lineHeight: 1,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -168,7 +396,7 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
               cursor: "pointer",
               color: issuesOnly ? "var(--neg)" : "var(--txt2)",
               background: issuesOnly ? "var(--neg-bg)" : "transparent",
-              border: `1px solid ${issuesOnly ? "var(--neg)" : "var(--line-strong)"}`,
+              border: `1px solid ${issuesOnly ? "transparent" : "var(--line-strong)"}`,
               whiteSpace: "nowrap",
               fontFamily: "inherit",
             }}
@@ -181,9 +409,7 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
                 background: "var(--neg)",
               }}
             />
-            {issuesOnly
-              ? "Showing issues only"
-              : `Issues only · ${needingAttention}`}
+            {issuesToggleLabel(issuesOnly, needingAttention)}
           </button>
 
           <ProvisionInstitutionDialog />
@@ -200,39 +426,9 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
           gridTemplateColumns: "repeat(6, 1fr)",
         }}
       >
-        <Stat
-          label="Institutions"
-          value={data?.totals.institutions ?? 0}
-          note={`${data?.totals.active ?? 0} active`}
-        />
-        <Stat
-          label="Needing attention"
-          value={needingAttention}
-          note="failing or warning"
-          tone={needingAttention > 0 ? "neg" : undefined}
-        />
-        <Stat
-          label="Learners"
-          value={data?.totals.students ?? 0}
-          note="estate-wide"
-        />
-        <Stat
-          label="Lecturers"
-          value={data?.totals.lecturers ?? 0}
-          note="estate-wide"
-        />
-        <Stat
-          label="Programmes"
-          value={data?.totals.programs ?? 0}
-          note="estate-wide"
-        />
-        <Stat
-          label="Never captured"
-          value={data?.health.unknown ?? 0}
-          note="check the scheduler"
-          tone={(data?.health.unknown ?? 0) > 0 ? "warn" : undefined}
-          last
-        />
+        {estateStats(data).map((stat, i, all) => (
+          <Stat key={stat.label} stat={stat} last={i === all.length - 1} />
+        ))}
       </div>
 
       <div
@@ -255,7 +451,7 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
           }}
         >
           <div>INSTITUTION</div>
-          <div>PLAN</div>
+          <div>REGION</div>
           <div>LEARNERS</div>
           <div>LAST SYNC</div>
           <div>OPEN ISSUE</div>
@@ -323,8 +519,11 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
           }}
         >
           <div>
-            {rows.length} institution{rows.length === 1 ? "" : "s"}
-            {issuesOnly ? " with open issues" : ""}
+            {institutionsFooter({
+              issuesOnly,
+              shown: pageRows.length,
+              matching: rows.length,
+            })}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ fontSize: 12, color: "var(--txt4)" }}>
@@ -439,12 +638,18 @@ function InstitutionRow({
               textOverflow: "ellipsis",
             }}
           >
-            {row.slug}
+            {/* The registry's address, or where the school lives. */}
+            {institutionSecondaryLine(row)}
           </span>
         </span>
       </span>
 
-      <span style={{ color: "var(--txt2)" }}>{row.plan ?? "—"}</span>
+      {/*
+        REGION. No region or country is recorded against a tenant anywhere in
+        the platform — not on the tenant record, not in the rollup — so the
+        column is drawn and left unmeasured rather than filled with a guess.
+      */}
+      <span style={{ color: "var(--txt2)" }}>—</span>
 
       <span
         className="qhub-mono"
@@ -460,15 +665,13 @@ function InstitutionRow({
       <span
         style={{
           fontSize: 12.5,
-          color: row.issues > 0 ? "var(--neg)" : "var(--txt3)",
+          color: issueTone(row.health),
           whiteSpace: "nowrap",
           overflow: "hidden",
           textOverflow: "ellipsis",
         }}
       >
-        {row.issues > 0
-          ? `${row.issues} failing check${row.issues === 1 ? "" : "s"}`
-          : "none"}
+        {openIssueText(row)}
       </span>
 
       <span>
@@ -512,11 +715,38 @@ function InstitutionRow({
 
 // --- Small pieces -----------------------------------------------------------
 
+/** 1.24M rather than 1,240,000 — the strip has six columns to fit. */
+function compact(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`
+
+  return n.toLocaleString()
+}
+
+/** 1.8 TB, not 1980000000000. */
+function formatBytes(n: number): string {
+  if (n <= 0) return "0 MB"
+
+  const units = ["B", "KB", "MB", "GB", "TB"]
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
+  const value = n / 1024 ** i
+
+  return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`
+}
+
 function dotFor(health: HealthStatus): string {
   if (health === "FAIL") return "var(--neg)"
   if (health === "WARN") return "var(--warn)"
 
   return "var(--accent)"
+}
+
+/** The OPEN ISSUE cell takes its colour from how bad the row is, as drawn. */
+function issueTone(health: HealthStatus): string {
+  if (health === "FAIL") return "var(--neg)"
+  if (health === "WARN") return "var(--warn)"
+
+  return "var(--txt4)"
 }
 
 function healthTone(health: HealthStatus) {
@@ -537,19 +767,7 @@ function healthLabel(health: HealthStatus): string {
   return "HEALTHY"
 }
 
-function Stat({
-  label,
-  value,
-  note,
-  tone,
-  last,
-}: {
-  label: string
-  value: number
-  note: string
-  tone?: "neg" | "warn"
-  last?: boolean
-}) {
+function Stat({ stat, last }: { stat: EstateStat; last?: boolean }) {
   return (
     <div
       style={{
@@ -558,7 +776,7 @@ function Stat({
       }}
     >
       <div style={{ fontSize: 13, color: "var(--txt3)", marginBottom: 7 }}>
-        {label}
+        {stat.label}
       </div>
       <div
         style={{
@@ -575,18 +793,22 @@ function Stat({
             fontWeight: 600,
             letterSpacing: "-0.02em",
             color:
-              tone === "neg"
+              stat.tone === "neg"
                 ? "var(--neg)"
-                : tone === "warn"
+                : stat.tone === "warn"
                   ? "var(--warn)"
                   : "var(--txt)",
           }}
         >
-          {value.toLocaleString()}
+          {stat.value}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
-          {note}
-        </div>
+        {stat.note !== undefined && (
+          <div
+            style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}
+          >
+            {stat.note}
+          </div>
+        )}
       </div>
     </div>
   )

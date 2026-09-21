@@ -1,13 +1,16 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
-import { dayTimeWat, dayWat, dayYearWat } from "@/lib/datetime"
+import { dayTimeWat, dayWat } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
+import {
   useDeleteReport,
-  useGenerateReport,
   useReportRuns,
   useReportSchedules,
   useReportTemplates,
@@ -16,18 +19,58 @@ import {
 } from "@/modules/platform-reports/hooks/use-platform-reports"
 import { platformReportsService } from "@/modules/platform-reports/services/platform-reports.service"
 import type {
-  ReportFormat,
   ReportRun,
   ReportSchedule,
   ReportTemplate,
 } from "@/modules/platform-reports/types"
+import { NewReportDialog } from "@/modules/platform-reports/components/NewReportDialog"
 import { ReportViewer } from "@/modules/platform-reports/components/ReportViewer"
-import { defaultPeriod, formatPeriod } from "@/modules/platform-reports/period"
+import { formatPeriod } from "@/modules/platform-reports/period"
 
 const RUN_GRID =
   "minmax(0,1.8fr) minmax(0,1.1fr) 120px 110px 110px 64px 110px 170px"
 const SCHED_GRID =
   "minmax(0,1.5fr) minmax(0,1.2fr) 130px minmax(0,1.3fr) 64px 100px 100px"
+
+/**
+ * The drawn status filter, in the drawn order.
+ *
+ * "Scheduled" is the console's name for a run the backend is still holding as
+ * QUEUED — the two names are for the same state, and the segment sends the
+ * wire one so the server filters on a status it actually stores.
+ */
+export const REPORT_STATUS_SEGMENTS: ReadonlyArray<{
+  value: "" | ReportRun["status"]
+  label: string
+}> = [
+  { value: "", label: "All" },
+  { value: "READY", label: "Ready" },
+  { value: "RUNNING", label: "Running" },
+  { value: "QUEUED", label: "Scheduled" },
+  { value: "FAILED", label: "Failed" },
+]
+
+/**
+ * The list footer states the retention rather than counting the rows: the
+ * count is already on the pager beside it, and how long a report survives is
+ * the thing a reader cannot work out from the screen.
+ */
+export const REPORTS_FOOTER =
+  "Reports are kept 12 months · every generation and download is logged to the audit trail"
+
+/**
+ * Deleting a report removes the artefact, not the history. The body says so,
+ * because the two things a reader fears here — losing the audit record and
+ * killing the schedule that produced it — are both untrue.
+ */
+export function deleteReportConfirm(name: string): ConfirmRequest {
+  return {
+    title: "Delete this report?",
+    body: `“${name}” is removed from the console for everyone. The generation record stays in the audit log, and a scheduled report's future runs are not affected.`,
+    label: "Delete report",
+    danger: true,
+  }
+}
 
 /**
  * Reports, lifted from the draft.
@@ -96,7 +139,14 @@ export function ReportsPage() {
         {canManage && (
           <button
             type="button"
-            onClick={() => setBuilderOpen((v) => !v)}
+            onClick={() => {
+              // New report opens on no template, as the draft does (rbNewBtn,
+              // MI:6167); a card's "Use template" is the only thing that seeds
+              // one, and a seed left over from the last open would make the
+              // two buttons do the same thing.
+              setSeedTemplate(null)
+              setBuilderOpen(true)
+            }}
             style={{
               marginLeft: "auto",
               display: "flex",
@@ -185,7 +235,7 @@ export function ReportsPage() {
       )}
 
       {canManage && builderOpen && catalog && (
-        <Builder
+        <NewReportDialog
           templates={catalog.templates}
           formats={catalog.formats}
           seedTemplate={seedTemplate}
@@ -267,18 +317,13 @@ export function ReportsPage() {
               padding: 3,
             }}
           >
-            {[
-              ["", "All"],
-              ["RUNNING", "Running"],
-              ["READY", "Ready"],
-              ["FAILED", "Failed"],
-            ].map(([value, label]) => (
+            {REPORT_STATUS_SEGMENTS.map((segment) => (
               <Segment
-                key={value || "all"}
-                label={label}
-                active={status === value}
+                key={segment.value || "all"}
+                label={segment.label}
+                active={status === segment.value}
                 onClick={() => {
-                  setStatus(value)
+                  setStatus(segment.value)
                   setPage(1)
                 }}
               />
@@ -353,11 +398,7 @@ export function ReportsPage() {
             color: "var(--txt3)",
           }}
         >
-          <div>
-            {runs?.meta.total ?? 0} report
-            {(runs?.meta.total ?? 0) === 1 ? "" : "s"} · kept until their
-            retention date
-          </div>
+          <div>{REPORTS_FOOTER}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ fontSize: 12, color: "var(--txt4)" }}>
               Page {runs?.meta.currentPage ?? 1} of {runs?.meta.lastPage ?? 1}
@@ -378,58 +419,58 @@ export function ReportsPage() {
         </div>
       </div>
 
-      {schedules && schedules.length > 0 && (
+      {/* Always on screen, even with nothing scheduled: the card is where a
+          reader goes to find out whether anything recurs, and hiding it makes
+          "no schedules" and "no such feature" look the same. */}
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 20,
+          boxShadow: "var(--shadow-card)",
+          overflow: "hidden",
+        }}
+      >
         <div
           style={{
-            background: "var(--card)",
-            borderRadius: 20,
-            boxShadow: "var(--shadow-card)",
-            overflow: "hidden",
+            display: "flex",
+            alignItems: "center",
+            padding: "16px 24px 4px",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "16px 24px 4px",
-            }}
-          >
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
-              Scheduled reports
-            </div>
-            <div
-              style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}
-            >
-              Recurring runs land in Generated reports and go to their
-              recipients
-            </div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
+            Scheduled reports
           </div>
-
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: SCHED_GRID,
-              columnGap: 14,
-              padding: "12px 24px 10px",
-              fontSize: 10.5,
-              letterSpacing: ".09em",
-              color: "var(--txt4)",
-            }}
+            style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}
           >
-            <div>REPORT</div>
-            <div>FREQUENCY</div>
-            <div>NEXT RUN</div>
-            <div>RECIPIENTS</div>
-            <div>FMT</div>
-            <div>STATUS</div>
-            <div />
+            Recurring runs land in Generated reports and go to their recipients
           </div>
-
-          {schedules.map((s) => (
-            <ScheduleRow key={s.id} schedule={s} canManage={canManage} />
-          ))}
         </div>
-      )}
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: SCHED_GRID,
+            columnGap: 14,
+            padding: "12px 24px 10px",
+            fontSize: 10.5,
+            letterSpacing: ".09em",
+            color: "var(--txt4)",
+          }}
+        >
+          <div>REPORT</div>
+          <div>FREQUENCY</div>
+          <div>NEXT RUN</div>
+          <div>RECIPIENTS</div>
+          <div>FMT</div>
+          <div>STATUS</div>
+          <div />
+        </div>
+
+        {(schedules ?? []).map((s) => (
+          <ScheduleRow key={s.id} schedule={s} canManage={canManage} />
+        ))}
+      </div>
 
       {viewing !== null && (
         <ReportViewer runId={viewing} onClose={() => setViewing(null)} />
@@ -512,242 +553,6 @@ function TemplateCard({
   )
 }
 
-// --- Builder ----------------------------------------------------------------
-
-function Builder({
-  templates,
-  formats,
-  seedTemplate,
-  onClose,
-}: {
-  templates: ReportTemplate[]
-  formats: ReportFormat[]
-  seedTemplate: string | null
-  onClose: () => void
-}) {
-  const generate = useGenerateReport()
-
-  const [templateKey, setTemplateKey] = useState(
-    seedTemplate ?? templates[0]?.key ?? ""
-  )
-  const [excluded, setExcluded] = useState<string[]>([])
-  const [format, setFormat] = useState<ReportFormat>(formats[0] ?? "HTML")
-  // Seeded once from the same Lagos today, so both ends agree.
-  const [initialPeriod] = useState(() => defaultPeriod())
-  const [periodStart, setPeriodStart] = useState(initialPeriod.start)
-  const [periodEnd, setPeriodEnd] = useState(initialPeriod.end)
-
-  const template = useMemo(
-    () => templates.find((t) => t.key === templateKey),
-    [templates, templateKey]
-  )
-
-  const included = (template?.sections ?? []).filter(
-    (s) => !excluded.includes(s)
-  )
-
-  return (
-    <div
-      style={{
-        background: "var(--card)",
-        borderRadius: 20,
-        boxShadow: "var(--shadow-card)",
-        padding: "20px 24px",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
-          Build a report
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          style={{
-            marginLeft: "auto",
-            fontSize: 12.5,
-            color: "var(--txt3)",
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            fontFamily: "inherit",
-          }}
-        >
-          Close
-        </button>
-      </div>
-
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 14 }}>
-        {templates.map((t) => (
-          <Chip
-            key={t.key}
-            label={t.title}
-            active={templateKey === t.key}
-            onClick={() => {
-              setTemplateKey(t.key)
-              setExcluded([])
-            }}
-          />
-        ))}
-      </div>
-
-      {template && (
-        <div style={{ marginTop: 14 }}>
-          <div
-            style={{
-              fontSize: 10.5,
-              letterSpacing: ".09em",
-              color: "var(--txt4)",
-            }}
-          >
-            SECTIONS · {included.length} OF {template.sections.length} INCLUDED
-          </div>
-          <div
-            style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}
-          >
-            {template.sections.map((s) => {
-              const off = excluded.includes(s)
-
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() =>
-                    setExcluded((prev) =>
-                      prev.includes(s)
-                        ? prev.filter((x) => x !== s)
-                        : [...prev, s]
-                    )
-                  }
-                  style={{
-                    padding: "6px 13px",
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 500,
-                    border: `1px solid ${off ? "var(--line-strong)" : "var(--accent-brd)"}`,
-                    background: off ? "transparent" : "var(--accent-soft)",
-                    color: off ? "var(--txt4)" : "var(--accent)",
-                    textDecoration: off ? "line-through" : "none",
-                    cursor: "pointer",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  {s}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-          gap: 12,
-          marginTop: 16,
-        }}
-      >
-        <Field label="PERIOD START">
-          <input
-            type="date"
-            value={periodStart}
-            onChange={(e) => setPeriodStart(e.target.value)}
-            style={fieldStyle}
-          />
-        </Field>
-        <Field label="PERIOD END">
-          <input
-            type="date"
-            value={periodEnd}
-            onChange={(e) => setPeriodEnd(e.target.value)}
-            style={fieldStyle}
-          />
-        </Field>
-        <Field label="FORMAT">
-          <select
-            value={format}
-            onChange={(e) => setFormat(e.target.value as ReportFormat)}
-            style={fieldStyle}
-          >
-            {formats.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      {format === "HTML" && (
-        <p style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 8 }}>
-          HTML opens anywhere and prints to PDF from the browser. There is no
-          PDF library on this deployment, and offering a format we cannot
-          produce would be worse than not offering it.
-        </p>
-      )}
-
-      {/* The draft's live summary: what will happen, before it does. */}
-      <p
-        style={{
-          fontSize: 12.5,
-          color: "var(--txt2)",
-          marginTop: 14,
-          lineHeight: 1.6,
-        }}
-      >
-        Generating <strong>{template?.title ?? "a report"}</strong> as {format},
-        covering {dayYearWat(periodStart)} to {dayYearWat(periodEnd)}, with{" "}
-        {included.length} of {template?.sections.length ?? 0} sections.
-      </p>
-
-      <div
-        style={{
-          marginTop: 12,
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() =>
-            generate.mutate(
-              {
-                template: templateKey,
-                sections: included,
-                periodStart,
-                periodEnd,
-                format,
-              },
-              { onSuccess: onClose }
-            )
-          }
-          disabled={!templateKey || included.length === 0 || generate.isPending}
-          style={{
-            background:
-              included.length > 0 ? "var(--accent)" : "var(--line-strong)",
-            color: included.length > 0 ? "#fff" : "var(--txt4)",
-            fontSize: 13,
-            fontWeight: 500,
-            padding: "11px 18px",
-            borderRadius: 11,
-            border: "none",
-            cursor: included.length > 0 ? "pointer" : "default",
-            fontFamily: "inherit",
-          }}
-        >
-          Generate
-        </button>
-        {included.length === 0 && (
-          <span style={{ fontSize: 12, color: "var(--txt4)" }}>
-            Include at least one section.
-          </span>
-        )}
-      </div>
-    </div>
-  )
-}
-
 // --- Rows -------------------------------------------------------------------
 
 function RunRow({
@@ -759,9 +564,9 @@ function RunRow({
   canManage: boolean
   onView: (id: number) => void
 }) {
+  const confirm = useConfirm()
   const rerun = useRerunReport()
   const remove = useDeleteReport()
-  const [confirming, setConfirming] = useState(false)
 
   return (
     <div style={{ borderTop: "1px solid var(--line2)" }}>
@@ -854,7 +659,7 @@ function RunRow({
               ...statusTone(run.status),
             }}
           >
-            {run.status}
+            {statusLabel(run.status)}
           </span>
         </div>
 
@@ -879,7 +684,9 @@ function RunRow({
             </Ghost>
           )}
 
-          {canManage && run.status !== "RUNNING" && (
+          {/* A run that has not started has nothing to re-run: only a
+              finished one — ready or failed — offers it. */}
+          {canManage && (run.status === "READY" || run.status === "FAILED") && (
             <Ghost
               onClick={() => rerun.mutate(run.id)}
               disabled={rerun.isPending}
@@ -888,23 +695,21 @@ function RunRow({
             </Ghost>
           )}
 
-          {canManage &&
-            (confirming ? (
-              <>
-                <Ghost
-                  tone="danger"
-                  onClick={() => remove.mutate(run.id)}
-                  disabled={remove.isPending}
-                >
-                  Delete the file too
-                </Ghost>
-                <Ghost onClick={() => setConfirming(false)}>Cancel</Ghost>
-              </>
-            ) : (
-              <Ghost tone="muted" onClick={() => setConfirming(true)}>
-                Delete
-              </Ghost>
-            ))}
+          {canManage && (
+            <Ghost
+              tone="muted"
+              onClick={() => {
+                void confirm(
+                  deleteReportConfirm(run.title ?? run.reference)
+                ).then((ok) => {
+                  if (ok) remove.mutate(run.id)
+                })
+              }}
+              disabled={remove.isPending}
+            >
+              Delete
+            </Ghost>
+          )}
         </div>
       </div>
 
@@ -949,7 +754,7 @@ function ScheduleRow({
         {schedule.frequency}
       </div>
       <div style={{ fontSize: 12.5, color: "var(--txt2)" }}>
-        {schedule.nextRunAt ? dayTimeWat(schedule.nextRunAt) : "—"}
+        {scheduleNextRun(schedule)}
       </div>
       <div
         style={{
@@ -975,10 +780,7 @@ function ScheduleRow({
             letterSpacing: ".05em",
             padding: "4px 8px",
             borderRadius: 7,
-            color: schedule.isActive ? "var(--accent)" : "var(--txt3)",
-            background: schedule.isActive
-              ? "var(--accent-soft)"
-              : "var(--panel)",
+            ...scheduleTone(schedule.isActive),
           }}
         >
           {schedule.isActive ? "ACTIVE" : "PAUSED"}
@@ -1002,20 +804,7 @@ function ScheduleRow({
 
 // --- Small pieces -----------------------------------------------------------
 
-const fieldStyle: React.CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  background: "var(--panel)",
-  border: "1px solid var(--line-strong)",
-  borderRadius: 10,
-  padding: "9px 12px",
-  fontSize: 13,
-  color: "var(--txt)",
-  outline: "none",
-  fontFamily: "inherit",
-}
-
-function statusTone(status: ReportRun["status"]) {
+export function statusTone(status: ReportRun["status"]) {
   if (status === "READY") {
     return { color: "var(--accent)", background: "var(--accent-soft)" }
   }
@@ -1023,7 +812,33 @@ function statusTone(status: ReportRun["status"]) {
     return { color: "var(--neg)", background: "var(--neg-bg)" }
   }
 
+  // RUNNING and QUEUED share the warn treatment: both are "not finished yet",
+  // and neither is a failure.
   return { color: "var(--warn)", background: "var(--warn-bg)" }
+}
+
+/**
+ * QUEUED is the wire name; the console says SCHEDULED, the same word the
+ * status filter uses, so the pill and the segment that found it agree.
+ */
+export function statusLabel(status: ReportRun["status"]) {
+  return status === "QUEUED" ? "SCHEDULED" : status
+}
+
+/**
+ * A paused schedule has no next run — showing the date it would have used
+ * would be a promise the scheduler is not keeping.
+ */
+export function scheduleNextRun(schedule: ReportSchedule) {
+  if (!schedule.isActive || !schedule.nextRunAt) return "—"
+
+  return dayTimeWat(schedule.nextRunAt)
+}
+
+export function scheduleTone(isActive: boolean) {
+  return isActive
+    ? { color: "var(--accent)", background: "var(--good-bg)" }
+    : { color: "var(--txt3)", background: "var(--panel)" }
 }
 
 function Stat({
@@ -1077,61 +892,6 @@ function Stat({
         </div>
       </div>
     </div>
-  )
-}
-
-function Field({
-  label,
-  children,
-}: {
-  label: string
-  children: React.ReactNode
-}) {
-  return (
-    <label style={{ display: "block" }}>
-      <span
-        style={{
-          display: "block",
-          fontSize: 10.5,
-          letterSpacing: ".09em",
-          color: "var(--txt4)",
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </span>
-      {children}
-    </label>
-  )
-}
-
-function Chip({
-  label,
-  active,
-  onClick,
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={{
-        padding: "7px 14px",
-        borderRadius: 999,
-        fontSize: 12,
-        fontWeight: active ? 600 : 500,
-        border: `1px solid ${active ? "var(--accent-brd)" : "var(--line-strong)"}`,
-        background: active ? "var(--accent-soft)" : "transparent",
-        color: active ? "var(--accent)" : "var(--txt3)",
-        cursor: "pointer",
-        fontFamily: "inherit",
-      }}
-    >
-      {label}
-    </button>
   )
 }
 

@@ -7,6 +7,7 @@ import {
   useProvisioningProgress,
   useResumeProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
+import type { ProvisioningProgress } from "@/modules/institutions/types"
 import {
   announcedRunCompletions,
   claimRunCompletion,
@@ -16,6 +17,31 @@ import {
   provisionedTitle,
   provisioningReadyToast,
 } from "@/modules/institutions/wizardAdmin"
+
+/**
+ * The failed state's title (MI:3550).
+ *
+ * The drawn title names the step as well as its number — "… of 11 —
+ * {{ pvFailLabel }}" — because "step 7 of 11" on its own tells an operator
+ * nothing about what broke, and the whole point of this state is that it is
+ * readable without opening the audit trail. The label comes off the run's own
+ * step list, keyed on the step it stopped in, so it is the same wording as the
+ * ✕ line above it rather than a second vocabulary for the same operations.
+ *
+ * A run that stopped without naming a step — a worker killed between two of
+ * them — gets the number alone. A dash with nothing after it would read as a
+ * missing label rather than as a run that never recorded one.
+ */
+export function provisioningFailedTitle(data?: ProvisioningProgress): string {
+  const title = `Provisioning failed at step ${(data?.completed ?? 0) + 1} of ${
+    data?.total ?? 10
+  }`
+
+  const failedAt = data?.failedAt
+  const label = data?.steps.find((s) => s.key === failedAt)?.label
+
+  return label === undefined ? title : `${title} — ${label}`
+}
 
 /**
  * A provisioning run in flight, lifted from the draft.
@@ -32,6 +58,7 @@ export function ProvisioningPanel({
   domain,
   onDone,
   onBackToForm,
+  onRetry,
 }: {
   tenantId: number
   name: string
@@ -41,11 +68,19 @@ export function ProvisioningPanel({
   domain: string
   onDone: () => void
   onBackToForm: () => void
+  /**
+   * Re-submits the answers this run was started with, unchanged (MI:3555).
+   *
+   * The panel does not own them — it was handed a tenant id, not a form — so
+   * the dialog keeps the submitted payload and sends it again itself.
+   */
+  onRetry: () => void
 }) {
   const { data } = useProvisioningProgress(tenantId)
   const resume = useResumeProvisioning(tenantId)
 
   const [password, setPassword] = useState("")
+  const [retryHover, setRetryHover] = useState(false)
 
   const percent = data?.percent ?? 0
   const current = data?.steps.find((s) => !s.done)?.label ?? "Finishing up"
@@ -364,7 +399,7 @@ export function ProvisioningPanel({
                 fontFamily: "inherit",
               }}
             >
-              {resume.isPending ? "Resuming…" : "Store in vault & resume"}
+              {resume.isPending ? "Resuming…" : "Store encrypted & resume"}
             </button>
           </div>
 
@@ -404,7 +439,7 @@ export function ProvisioningPanel({
             </span>
             <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
               Paused 7 days with no credential — the tenant record was removed.
-              Start the wizard again; the form&rsquo;s answers are kept for 30
+              Start the wizard again; the form&apos;s answers are kept for 30
               days and prefill.
             </div>
           </div>
@@ -422,8 +457,7 @@ export function ProvisioningPanel({
           }}
         >
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--neg)" }}>
-            Provisioning failed at step {(data?.completed ?? 0) + 1} of{" "}
-            {data?.total ?? 10}
+            {provisioningFailedTitle(data)}
           </div>
           <div
             style={{
@@ -458,6 +492,36 @@ export function ProvisioningPanel({
               }}
             >
               Back to the form
+            </button>
+
+            {/*
+              The second way out of a failure, drawn beside the first
+              (MI:3555). "Fix the inputs and retry" is the line above it;
+              this is the other case — nothing to fix, the step that broke was
+              not the answers (a server that refused a connection, a migration
+              that timed out) — and re-typing five screens of a form to say so
+              is a punishment for the run's failure rather than a fix for it.
+              Ghost rather than accent: the run rolled back, so neither button
+              is the dangerous one, and the form is still the likelier answer.
+            */}
+            <button
+              type="button"
+              onClick={onRetry}
+              onMouseEnter={() => setRetryHover(true)}
+              onMouseLeave={() => setRetryHover(false)}
+              style={{
+                background: retryHover ? "var(--ghost-hover)" : "transparent",
+                border: "1px solid var(--line-strong)",
+                color: "var(--txt2)",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "8px 14px",
+                borderRadius: 10,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Retry as-is
             </button>
           </div>
         </div>

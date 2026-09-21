@@ -1,5 +1,7 @@
 "use client"
 
+import { mediaTabOffered } from "@/modules/institutions/drawer/MediaTab"
+import { useNavCounts } from "@/modules/platform-nav/use-nav-counts"
 import { useTicketQueue } from "@/modules/tickets/hooks/use-tickets"
 
 export type DrawerTab =
@@ -92,11 +94,22 @@ export function DrawerMenu({
   // Only the ticket count is knowable without opening a tab, so only it
   // carries a badge — an invented number beside a menu item is worse than no
   // number.
-  const { data: tickets } = useTicketQueue({ status: "active" })
+  // Counted by the API, not by filtering one page of the estate-wide queue:
+  // that page holds the most urgent tickets across every tenant, so as soon
+  // as the estate had more open tickets than a page holds, this badge
+  // silently undercounted — and a tenant with tickets could read as none.
+  const { data: tickets } = useTicketQueue({ status: "active", tenantId })
 
-  const openTickets = (tickets?.data ?? []).filter(
-    (t) => t.tenantId === tenantId
-  ).length
+  const openTickets = tickets?.meta.total ?? 0
+
+  // D-42: with no object storage configured there is no library behind the
+  // Media tab, so the drawer does not offer it — the same gate, read from the
+  // same answer, as the console nav's Media item.
+  const { data: counts } = useNavCounts(true)
+  const items = ITEMS.filter(
+    (item) =>
+      item.key !== "media" || mediaTabOffered(counts?.mediaStorageConfigured)
+  )
 
   return (
     <nav
@@ -111,7 +124,7 @@ export function DrawerMenu({
       }}
       aria-label="Institution sections"
     >
-      {ITEMS.map((item) => {
+      {items.map((item) => {
         const on = tab === item.key
         const count = item.key === "tickets" ? openTickets : 0
 

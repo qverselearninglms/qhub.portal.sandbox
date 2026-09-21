@@ -18,7 +18,12 @@ export type ReportRun = {
   periodStart: string | null
   periodEnd: string | null
   format: ReportFormat
-  status: "RUNNING" | "READY" | "FAILED"
+  /**
+   * The four the backend holds (PlatformReportRun::STATUSES). QUEUED is a run
+   * that has not started yet — the console draws it as SCHEDULED, which is the
+   * name the status filter uses.
+   */
+  status: "QUEUED" | "RUNNING" | "READY" | "FAILED"
   /** Shown inline on the row — a failure nobody can act on is just a red badge. */
   failureReason: string | null
   fileBytes: number | null

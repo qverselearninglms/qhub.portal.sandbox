@@ -12,13 +12,232 @@ import {
   useSendAnnouncementNow,
 } from "@/modules/announcements/hooks/use-announcements"
 import type {
-  AnnouncementSeverity,
+  AnnouncementType,
   PlatformAnnouncement,
+  PlatformAnnouncementRow,
 } from "@/modules/announcements/types"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 
 const GRID = "108px minmax(0,1.8fr) minmax(0,1.1fr) 168px 108px 92px 160px"
 
-type Tab = "all" | "scheduled" | "sent"
+export type Tab = "all" | "scheduled" | "sent"
+
+/** The drawn type chips, in the drawn order (canvas MI:7324). */
+export const TYPE_FILTERS = [
+  "All",
+  "General",
+  "Maintenance",
+  "Incident",
+  "Feature",
+] as const
+
+export type TypeFilter = (typeof TYPE_FILTERS)[number]
+
+/** The chip tones, straight off the canvas AN map (MI:5112-5117). */
+const TYPE_TONE: Record<
+  AnnouncementType,
+  { color: string; background: string }
+> = {
+  MAINTENANCE: { color: "var(--warn)", background: "var(--warn-bg)" },
+  INCIDENT: { color: "var(--neg)", background: "var(--neg-bg)" },
+  FEATURE: { color: "var(--accent)", background: "var(--accent-soft)" },
+  GENERAL: { color: "var(--txt3)", background: "var(--panel)" },
+}
+
+/**
+ * What a row's STATUS pill says.
+ *
+ * SCHEDULED means a clock is holding it, and nothing else. An unpublished
+ * announcement nobody has put on a clock is a draft — calling that SCHEDULED
+ * told operators a send was coming that nothing would ever trigger.
+ */
+export type RowStatus = "SENT" | "SCHEDULED" | "DRAFT"
+
+const STATUS_TONE: Record<RowStatus, { color: string; background: string }> = {
+  SENT: { color: "var(--accent)", background: "var(--good-bg)" },
+  SCHEDULED: { color: "var(--warn)", background: "var(--warn-bg)" },
+  // No draft row is drawn; this is the console's own neutral pill, the tone
+  // the canvas gives a General chip and the portal gives a DRAFT mark.
+  DRAFT: { color: "var(--txt3)", background: "var(--panel)" },
+}
+
+export function statusOf(a: PlatformAnnouncement): RowStatus {
+  if (a.isPublished) return "SENT"
+  if (a.isScheduled) return "SCHEDULED"
+
+  return "DRAFT"
+}
+
+/** "General", "Maintenance" — the stored enum as the chips spell it. */
+export function typeLabel(type: AnnouncementType): string {
+  return type.charAt(0) + type.slice(1).toLowerCase()
+}
+
+/**
+ * The READ column.
+ *
+ * Both sides of the fraction are institutions: `readCount` is how many of them
+ * have read it, `recipientCount` how many it went to. Nothing unsent has a
+ * read rate, and neither has anything that reached nobody — those are "—"
+ * rather than "0% read", which would claim a measurement that was never made.
+ */
+export function readText(a: PlatformAnnouncementRow): string {
+  if (!a.isPublished || a.recipientCount <= 0) return "—"
+
+  // Capped because the two counts are gathered separately: an institution
+  // archived after reading stays in the numerator and leaves the denominator,
+  // and "104% read" would be read as a bug in the count rather than in the
+  // estate.
+  const pct = Math.min(100, Math.round((a.readCount / a.recipientCount) * 100))
+
+  return `${pct}% read`
+}
+
+/** The DELIVERY column: when it went, or when it is going. */
+export function deliveryText(a: PlatformAnnouncement): string {
+  if (a.publishedAt !== null) return dayTimeWat(a.publishedAt)
+  if (a.scheduledFor !== null) return dayTimeWat(a.scheduledFor)
+
+  return "not sent"
+}
+
+/** The AUDIENCE column's first line. */
+export function audienceText(a: PlatformAnnouncementRow): string {
+  if (a.audience === "ALL") return "All institutions"
+
+  return `${a.recipientCount} institution${a.recipientCount === 1 ? "" : "s"}`
+}
+
+/**
+ * The AUDIENCE column's second line.
+ *
+ * The canvas names the targeted institutions here. The list payload carries
+ * how many an announcement reaches but not which — resolving names per row is
+ * a query per row, which is why the endpoint does not — so a targeted row
+ * shows "—" rather than a count repeated in two lines. A CATEGORY audience
+ * does have something true to say, and says it in this surface's own words.
+ */
+export function audienceDetail(
+  a: PlatformAnnouncementRow,
+  reachable: number
+): string {
+  if (a.audience === "ALL") return `Fleet-wide · ${reachable} tenants`
+
+  if (a.audience === "CATEGORY" && a.audienceCategory !== null) {
+    return `Category · ${a.audienceCategory}`
+  }
+
+  return "—"
+}
+
+/**
+ * What the tab and the chips leave on the table.
+ *
+ * The chips filter on the announcement's TYPE. They used to filter on its
+ * severity while calling themselves types, so picking "Critical" hid every
+ * incident that had been written calmly.
+ */
+export function visibleRows(
+  rows: PlatformAnnouncementRow[],
+  tab: Tab,
+  typeFilter: TypeFilter
+): PlatformAnnouncementRow[] {
+  return rows.filter((a) => {
+    if (tab === "scheduled" && statusOf(a) !== "SCHEDULED") return false
+    if (tab === "sent" && statusOf(a) !== "SENT") return false
+
+    return typeFilter === "All" || typeLabel(a.type) === typeFilter
+  })
+}
+
+export function subtitle(scheduled: number, sent: number): string {
+  return `${scheduled} scheduled · ${sent} sent · announcements post to tenant consoles and email digests`
+}
+
+export function footerText(shown: number, total: number): string {
+  return `Showing ${shown} of ${total} announcements`
+}
+
+/** The Scheduled stat's delta: the next send that is actually coming. */
+export function nextScheduledText(rows: PlatformAnnouncementRow[]): string {
+  const next = rows
+    .filter((a) => statusOf(a) === "SCHEDULED" && a.scheduledFor !== null)
+    .map((a) => a.scheduledFor as string)
+    .sort()[0]
+
+  return next === undefined ? "—" : `next ${dayTimeWat(next)}`
+}
+
+const THIRTY_DAYS_MS = 30 * 86_400_000
+
+/** The Sent (30d) stat counts the last thirty days, as its label says. */
+export function sentInLast30Days(
+  rows: PlatformAnnouncementRow[],
+  now: number = Date.now()
+): number {
+  return rows.filter((a) => {
+    if (!a.isPublished || a.publishedAt === null) return false
+
+    const at = Date.parse(a.publishedAt)
+
+    return Number.isFinite(at) && now - at <= THIRTY_DAYS_MS && at <= now
+  }).length
+}
+
+/** The Avg read rate stat, over the sent rows that can be measured at all. */
+export function avgReadRate(rows: PlatformAnnouncementRow[]): string {
+  const measured = rows.filter((a) => a.isPublished && a.recipientCount > 0)
+
+  if (measured.length === 0) return "—"
+
+  const total = measured.reduce(
+    (sum, a) => sum + Math.min(100, (a.readCount / a.recipientCount) * 100),
+    0
+  )
+
+  return `${Math.round(total / measured.length)}%`
+}
+
+// --- The three confirms -----------------------------------------------------
+
+/** How many institutions a confirm says it is about to reach. */
+function reach(a: PlatformAnnouncementRow, reachable: number): string {
+  return a.audience === "ALL"
+    ? `all ${reachable} institutions`
+    : `${a.recipientCount} institutions`
+}
+
+export function sendNowConfirm(
+  a: PlatformAnnouncementRow,
+  reachable: number
+): ConfirmRequest {
+  return {
+    title: "Send this announcement now?",
+    body: `“${a.title}” goes to ${reach(a, reachable)} immediately instead of its scheduled time. Sent announcements cannot be recalled.`,
+    label: "Send now",
+  }
+}
+
+export function cancelConfirm(a: PlatformAnnouncementRow): ConfirmRequest {
+  return {
+    title: "Cancel this scheduled announcement?",
+    body: `“${a.title}” will not be sent. Recipients are never notified of a cancellation. This can't be undone — recreate it if you change your mind.`,
+    label: "Cancel announcement",
+    danger: true,
+  }
+}
+
+export function deleteConfirm(a: PlatformAnnouncementRow): ConfirmRequest {
+  return {
+    title: "Delete this announcement?",
+    body: `“${a.title}” disappears from this console and from tenant consoles. Copies already delivered by email cannot be recalled. The send stays in the audit log.`,
+    label: "Delete announcement",
+    danger: true,
+  }
+}
 
 /**
  * Announcements from the platform to the institutions it hosts, lifted from
@@ -29,12 +248,13 @@ type Tab = "all" | "scheduled" | "sent"
  */
 export function PlatformAnnouncementsShell() {
   const [tab, setTab] = useState<Tab>("all")
-  const [severity, setSeverity] = useState<AnnouncementSeverity | "">("")
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("All")
   const [page, setPage] = useState(1)
   const [composing, setComposing] = useState(false)
   const [viewing, setViewing] = useState<PlatformAnnouncement | null>(null)
   const [editing, setEditing] = useState<PlatformAnnouncement | null>(null)
 
+  const confirm = useConfirm()
   const { data, isPending } = useAnnouncements()
   const remove = useDeleteAnnouncement()
   const sendNow = useSendAnnouncementNow()
@@ -42,23 +262,18 @@ export function PlatformAnnouncementsShell() {
 
   const all = useMemo(() => data?.data ?? [], [data])
 
-  const rows = useMemo(() => {
-    let list = all
-
-    if (tab === "scheduled") list = list.filter((a) => !a.isPublished)
-    if (tab === "sent") list = list.filter((a) => a.isPublished)
-    if (severity) list = list.filter((a) => a.severity === severity)
-
-    return list
-  }, [all, tab, severity])
+  const rows = useMemo(
+    () => visibleRows(all, tab, typeFilter),
+    [all, tab, typeFilter]
+  )
 
   const perPage = 8
   const lastPage = Math.max(1, Math.ceil(rows.length / perPage))
   const pageRows = rows.slice((page - 1) * perPage, page * perPage)
 
-  const scheduled = all.filter((a) => !a.isPublished).length
-  const sent = all.filter((a) => a.isPublished).length
-  const live = data?.meta.liveCount ?? 0
+  const scheduled = all.filter((a) => statusOf(a) === "SCHEDULED").length
+  const sent = all.filter((a) => statusOf(a) === "SENT").length
+  const reachable = data?.meta.reachableInstitutions ?? 0
 
   const select = (next: Tab) => {
     setTab(next)
@@ -81,7 +296,7 @@ export function PlatformAnnouncementsShell() {
             Announcements
           </h1>
           <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-            From the platform to its institutions · {live} live right now
+            {subtitle(scheduled, sent)}
           </div>
         </div>
 
@@ -131,18 +346,29 @@ export function PlatformAnnouncementsShell() {
           gridTemplateColumns: "repeat(4, 1fr)",
         }}
       >
-        <Stat label="Live now" value={live} note="visible to institutions" />
         <Stat
           label="Scheduled"
-          value={scheduled}
-          note="not sent yet"
-          tone={scheduled > 0 ? "warn" : undefined}
+          value={String(scheduled)}
+          delta={nextScheduledText(all)}
+          deltaColor="var(--warn)"
         />
-        <Stat label="Sent" value={sent} note="all time" />
         <Stat
-          label="Reached"
-          value={all.reduce((sum, a) => sum + (a.recipientCount ?? 0), 0)}
-          note="institution deliveries"
+          label="Sent (30d)"
+          value={String(sentInLast30Days(all))}
+          delta="fleet + targeted"
+          deltaColor="var(--txt4)"
+        />
+        <Stat
+          label="Avg read rate"
+          value={avgReadRate(all)}
+          delta="of sent"
+          deltaColor="var(--accent)"
+        />
+        <Stat
+          label="Reachable institutions"
+          value={String(reachable)}
+          delta="all regions"
+          deltaColor="var(--txt4)"
           last
         />
       </div>
@@ -184,13 +410,13 @@ export function PlatformAnnouncementsShell() {
           />
 
           <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-            {(["", "INFO", "WARNING", "CRITICAL"] as const).map((s) => (
+            {TYPE_FILTERS.map((label) => (
               <TypeChip
-                key={s || "any"}
-                label={s === "" ? "All types" : titleCase(s)}
-                active={severity === s}
+                key={label}
+                label={label}
+                active={typeFilter === label}
                 onClick={() => {
-                  setSeverity(s)
+                  setTypeFilter(label)
                   setPage(1)
                 }}
               />
@@ -231,11 +457,22 @@ export function PlatformAnnouncementsShell() {
             <Row
               key={a.id}
               announcement={a}
+              reachable={reachable}
               onView={() => setViewing(a)}
               onEdit={() => setEditing(a)}
-              onSendNow={() => sendNow.mutate(a.id)}
-              onCancelSchedule={() => cancelSchedule.mutate(a.id)}
-              onDelete={() => remove.mutate(a.id)}
+              onSendNow={async () => {
+                if (await confirm(sendNowConfirm(a, reachable))) {
+                  sendNow.mutate(a.id)
+                }
+              }}
+              onCancelSchedule={async () => {
+                if (await confirm(cancelConfirm(a))) {
+                  cancelSchedule.mutate(a.id)
+                }
+              }}
+              onDelete={async () => {
+                if (await confirm(deleteConfirm(a))) remove.mutate(a.id)
+              }}
               deleting={remove.isPending}
               sending={sendNow.isPending}
             />
@@ -253,10 +490,7 @@ export function PlatformAnnouncementsShell() {
             color: "var(--txt3)",
           }}
         >
-          <div>
-            {rows.length} announcement{rows.length === 1 ? "" : "s"} · email
-            copies cannot be recalled
-          </div>
+          <div>{footerText(rows.length, all.length)}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ fontSize: 12, color: "var(--txt4)" }}>
               Page {page} of {lastPage}
@@ -299,6 +533,7 @@ export function PlatformAnnouncementsShell() {
 
 function Row({
   announcement: a,
+  reachable,
   onView,
   onEdit,
   onSendNow,
@@ -307,7 +542,8 @@ function Row({
   deleting,
   sending,
 }: {
-  announcement: PlatformAnnouncement
+  announcement: PlatformAnnouncementRow
+  reachable: number
   onView: () => void
   onEdit: () => void
   onSendNow: () => void
@@ -316,7 +552,7 @@ function Row({
   deleting: boolean
   sending: boolean
 }) {
-  const [confirming, setConfirming] = useState<"send" | "delete" | null>(null)
+  const status = statusOf(a)
 
   return (
     <div
@@ -339,10 +575,10 @@ function Row({
             fontWeight: 500,
             padding: "4px 9px",
             borderRadius: 7,
-            ...severityTone(a.severity),
+            ...TYPE_TONE[a.type],
           }}
         >
-          {titleCase(a.severity)}
+          {typeLabel(a.type)}
         </span>
       </div>
 
@@ -374,7 +610,7 @@ function Row({
 
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 12.5, color: "var(--txt2)" }}>
-          {audienceLabel(a)}
+          {audienceText(a)}
         </div>
         <div
           style={{
@@ -386,16 +622,14 @@ function Row({
             textOverflow: "ellipsis",
           }}
         >
-          {a.recipientCount !== null
-            ? `${a.recipientCount} institution${a.recipientCount === 1 ? "" : "s"}`
-            : "audience not resolved yet"}
+          {audienceDetail(a, reachable)}
         </div>
       </div>
 
       <div
         style={{ fontSize: 12.5, color: "var(--txt2)", whiteSpace: "nowrap" }}
       >
-        {a.publishedAt ? dayTimeWat(a.publishedAt) : "not sent"}
+        {deliveryText(a)}
       </div>
 
       <div>
@@ -406,19 +640,17 @@ function Row({
             letterSpacing: ".05em",
             padding: "4px 8px",
             borderRadius: 7,
-            ...statusTone(a),
+            ...STATUS_TONE[status],
           }}
         >
-          {a.isPublished ? (a.isLive ? "LIVE" : "SENT") : "SCHEDULED"}
+          {status}
         </span>
       </div>
 
       <div
         style={{ fontSize: 12.5, color: "var(--txt3)", whiteSpace: "nowrap" }}
       >
-        {a.notifiedCount !== null && a.recipientCount
-          ? `${Math.round((a.notifiedCount / Math.max(1, a.recipientCount)) * 100)}%`
-          : "—"}
+        {readText(a)}
       </div>
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
@@ -459,39 +691,28 @@ function Row({
           </svg>
         </button>
 
-        {!a.isPublished &&
-          (confirming === "send" ? (
-            <>
-              <Ghost onClick={onSendNow} disabled={sending} tone="accent">
-                Send it now
-              </Ghost>
-              <Ghost onClick={() => setConfirming(null)}>Keep waiting</Ghost>
-            </>
-          ) : (
-            <>
-              <Ghost onClick={onEdit}>Edit</Ghost>
-              <Ghost onClick={() => setConfirming("send")}>Send now</Ghost>
-              {/* Cancel returns it to a draft; Delete throws the writing away.
-                  Two different things, so two different buttons. */}
-              <Ghost tone="danger" onClick={onCancelSchedule}>
-                Cancel
-              </Ghost>
-            </>
-          ))}
+        {/* Edit is the one action a draft has here: it is not on a clock, so
+            there is no schedule to cancel and nothing to send ahead of. */}
+        {status === "DRAFT" && <Ghost onClick={onEdit}>Edit</Ghost>}
 
-        {a.isPublished &&
-          (confirming === "delete" ? (
-            <>
-              <Ghost onClick={onDelete} disabled={deleting} tone="danger">
-                Delete — email copies stay sent
-              </Ghost>
-              <Ghost onClick={() => setConfirming(null)}>Keep it</Ghost>
-            </>
-          ) : (
-            <Ghost tone="muted" onClick={() => setConfirming("delete")}>
-              Delete
+        {status === "SCHEDULED" && (
+          <>
+            <Ghost onClick={onEdit}>Edit</Ghost>
+            <Ghost onClick={onSendNow} disabled={sending}>
+              Send now
             </Ghost>
-          ))}
+            {/* Cancelling discards it — the confirm says so before it happens. */}
+            <Ghost tone="danger" onClick={onCancelSchedule}>
+              Cancel
+            </Ghost>
+          </>
+        )}
+
+        {status === "SENT" && (
+          <Ghost tone="muted" onClick={onDelete} disabled={deleting}>
+            Delete
+          </Ghost>
+        )}
       </div>
     </div>
   )
@@ -499,52 +720,17 @@ function Row({
 
 // --- Small pieces -----------------------------------------------------------
 
-function titleCase(value: string): string {
-  return value.charAt(0) + value.slice(1).toLowerCase()
-}
-
-function audienceLabel(a: PlatformAnnouncement): string {
-  if (a.audience === "ALL") return "All institutions"
-  if (a.audience === "CATEGORY") {
-    return `Category · ${a.audienceCategory ?? "unset"}`
-  }
-
-  return "Selected institutions"
-}
-
-function severityTone(severity: AnnouncementSeverity) {
-  if (severity === "CRITICAL") {
-    return { color: "var(--neg)", background: "var(--neg-bg)" }
-  }
-  if (severity === "WARNING") {
-    return { color: "var(--warn)", background: "var(--warn-bg)" }
-  }
-
-  return { color: "var(--accent)", background: "var(--accent-soft)" }
-}
-
-function statusTone(a: PlatformAnnouncement) {
-  if (!a.isPublished) {
-    return { color: "var(--warn)", background: "var(--warn-bg)" }
-  }
-  if (a.isLive) {
-    return { color: "var(--accent)", background: "var(--accent-soft)" }
-  }
-
-  return { color: "var(--txt3)", background: "var(--panel)" }
-}
-
 function Stat({
   label,
   value,
-  note,
-  tone,
+  delta,
+  deltaColor,
   last,
 }: {
   label: string
-  value: number
-  note: string
-  tone?: "warn"
+  value: string
+  delta: string
+  deltaColor: string
   last?: boolean
 }) {
   return (
@@ -557,20 +743,27 @@ function Stat({
       <div style={{ fontSize: 13, color: "var(--txt3)", marginBottom: 7 }}>
         {label}
       </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 8,
+          whiteSpace: "nowrap",
+        }}
+      >
         <div
           className="qhub-mono"
           style={{
             fontSize: 23,
             fontWeight: 600,
             letterSpacing: "-0.02em",
-            color: tone === "warn" ? "var(--warn)" : "var(--txt)",
+            color: "var(--txt)",
           }}
         >
-          {value.toLocaleString()}
+          {value}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
-          {note}
+        <div style={{ fontSize: 12.5, fontWeight: 500, color: deltaColor }}>
+          {delta}
         </div>
       </div>
     </div>

@@ -44,6 +44,12 @@ export interface MediaItem {
 
 export interface MediaStats {
   videos: number
+  /**
+   * Videos added in the last seven days — the "+N this week" delta the strip
+   * draws under the count (MI:7625). Counted over the same population as
+   * `videos`, so the two can be read together.
+   */
+  videosThisWeek: number
   storageBytes: number
   processing: number
   institutionsCovered: number

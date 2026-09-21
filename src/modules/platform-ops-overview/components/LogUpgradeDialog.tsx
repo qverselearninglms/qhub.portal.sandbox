@@ -5,26 +5,62 @@ import { useState } from "react"
 import { instantFromDatetimeLocalWat } from "@/lib/datetime"
 import { useLogUpgrade } from "@/modules/platform-ops-overview/hooks/use-ops-overview"
 
-/** The components an upgrade can touch, as drawn. */
+/** The components an upgrade can touch, as drawn (luCompChips, MI:5921). */
 const COMPONENTS = [
-  "API",
-  "Console",
-  "Moodle bridge",
-  "Database",
-  "Payments",
-  "Reports",
+  "Core",
+  "Media",
+  "Analytics",
+  "Exports",
+  "Identity",
+  "Integrations",
 ]
 
-const ROLLOUT: Array<{ key: string; label: string }> = [
+/**
+ * How far a rollout reaches, as drawn (luRollSeg, MI:5925).
+ *
+ * The keys are the values the API validates (PlatformUpgrade::SCOPES). They
+ * used to read SELECTED and CANARY here, which is what "Cohort" and "Single
+ * tenant" were called before the console named them; the central migration
+ * 2026_09_20_000005 renamed the stored rows to match, so sending the old two
+ * now gets a 422.
+ */
+export const ROLLOUT: Array<{ key: string; label: string }> = [
   { key: "FLEET_WIDE", label: "Fleet-wide" },
-  { key: "SELECTED", label: "Selected" },
-  { key: "CANARY", label: "Canary" },
+  { key: "COHORT", label: "Cohort" },
+  { key: "SINGLE_TENANT", label: "Single tenant" },
 ]
 
 const WHEN: Array<{ key: string; label: string }> = [
   { key: "ROLLING_OUT", label: "Rolling out" },
   { key: "SCHEDULED", label: "Scheduled" },
 ]
+
+/**
+ * What POST /platform/upgrades is asked for. Exported so the payload can be
+ * read in a test without a DOM.
+ */
+export function upgradePayload(form: {
+  title: string
+  component: string
+  version: string
+  scope: string
+  status: string
+  scheduledFor: string
+}) {
+  return {
+    title: form.title.trim(),
+    component: form.component,
+    version: form.version.trim() === "" ? null : form.version.trim(),
+    rolloutScope: form.scope,
+    status: form.status,
+    // Read on the WAT clock the upgrades table shows it back on, never the
+    // browser's or the server's zone (bundle 63 ruling 8).
+    scheduledFor:
+      form.status === "SCHEDULED"
+        ? instantFromDatetimeLocalWat(form.scheduledFor)
+        : null,
+  }
+}
 
 /**
  * Log an upgrade, lifted from the draft.
@@ -89,7 +125,7 @@ export function LogUpgradeDialog({ onClose }: { onClose: () => void }) {
           Log upgrade
         </div>
         <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 4 }}>
-          Tracked here and posted to affected tenants&rsquo; consoles when it
+          Tracked here and posted to affected tenants&apos; consoles when it
           starts rolling out.
         </div>
 
@@ -171,20 +207,14 @@ export function LogUpgradeDialog({ onClose }: { onClose: () => void }) {
               disabled={!ready || log.isPending}
               onClick={() =>
                 log.mutate(
-                  {
-                    title: title.trim(),
+                  upgradePayload({
+                    title,
                     component: component as string,
-                    version: version.trim() === "" ? null : version.trim(),
-                    rolloutScope: scope,
+                    version,
+                    scope,
                     status,
-                    // Read on the WAT clock the upgrades table shows it back
-                    // on, never the browser's or the server's zone (bundle 63
-                    // ruling 8).
-                    scheduledFor:
-                      status === "SCHEDULED"
-                        ? instantFromDatetimeLocalWat(scheduledFor)
-                        : null,
-                  },
+                    scheduledFor,
+                  }),
                   { onSuccess: () => onClose() }
                 )
               }
@@ -263,7 +293,9 @@ function Chip({
         fontSize: 12,
         fontWeight: 500,
         padding: "7px 12px",
-        borderRadius: 9,
+        // The drawn COMPONENT pill (MI:4219-4222), the same shape the
+        // incident dialog's AFFECTED row draws.
+        borderRadius: 999,
         cursor: "pointer",
         fontFamily: "inherit",
         color: on ? "var(--accent)" : "var(--txt2)",

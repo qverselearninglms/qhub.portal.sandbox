@@ -14,8 +14,6 @@ const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 
 vi.mock("@/lib/clients/apiClient", () => ({ default: { post } }))
 
-import { platformTeamKeys } from "@/modules/platform-team/services/platform-team.service"
-import { staffDirectoryQuery } from "@/modules/tickets/components/LogTicketDialog"
 import {
   emailWins,
   logTicketPayload,
@@ -249,33 +247,16 @@ describe("platformTicketsService.logForTenant", () => {
 })
 
 /**
- * The ASSIGN TO pills come from GET /platform/team, which needs team.read.
- * The seeded support role logs tickets but does not hold it, so every open
- * of the dialog used to earn a 403 and three retries of it.
+ * The ASSIGN TO pills used to come from GET /platform/team, which needs
+ * team.read — a permission the seeded support role, the one that logs
+ * tickets, does not hold. They now come from GET /platform/tickets/assignees
+ * under tickets.manage; what that query promises is pinned beside the hook
+ * it lives in, in hooks/assignees.test.ts. What is left here is the one
+ * thing this file is about: the dialog reads the list and does not filter it
+ * again.
  */
 describe("the ASSIGN TO staff directory", () => {
-  it("is not asked for without team.read", () => {
-    expect(staffDirectoryQuery(false).enabled).toBe(false)
-    expect(staffDirectoryQuery(true).enabled).toBe(true)
-  })
-
-  it("does not retry a refusal, and keeps the default retries otherwise", () => {
-    const retry = staffDirectoryQuery(true).retry as (
-      failures: number,
-      error: unknown
-    ) => boolean
-
-    expect(retry(0, { status: 403 })).toBe(false)
-    expect(retry(0, { status: 500 })).toBe(true)
-    expect(retry(2, { status: 500 })).toBe(true)
-    expect(retry(3, { status: 500 })).toBe(false)
-  })
-
-  it("shares the team page's cache entry", () => {
-    expect(staffDirectoryQuery(true).queryKey).toEqual(platformTeamKeys.users())
-  })
-
-  it("is gated on the session's team.read in the dialog", () => {
+  it("offers what the endpoint returned, unfiltered", () => {
     const code = readFileSync(
       path.resolve(
         process.cwd(),
@@ -286,10 +267,10 @@ describe("the ASSIGN TO staff directory", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 
-    expect(code).toMatch(/const \{ can \} = usePlatformPermissions\(\)/)
-    expect(code).toMatch(
-      /useQuery\(staffDirectoryQuery\(can\("team\.read"\)\)\)/
-    )
+    // The route returns active accounts only, so a second isActive filter
+    // here would be a rule kept true in two places.
+    expect(code).toMatch(/const staff = team \?\? \[\]/)
+    expect(code).not.toMatch(/isActive/)
     expect(code).not.toMatch(/usePlatformUsers\(/)
   })
 })

@@ -16,14 +16,29 @@ export function FileStorageCard({
   storage,
   onMigrate,
   migrating,
+  writesEnabled = true,
+  onBlocked,
 }: {
   storage: Storage | null
   onMigrate: () => void
   migrating: boolean
+  /**
+   * Whether this drawer session has its 30-minute writes window open.
+   *
+   * Migrating is an operation like the named ones beside it, and the API
+   * refuses it with a 409 while the window is shut. Optional, and open by
+   * default: a card that has not been told about the window must not claim a
+   * read-only session it cannot see.
+   */
+  writesEnabled?: boolean
+  /** Raises the tab's read-only band when a gated control is pressed. */
+  onBlocked?: () => void
 }) {
   if (storage === null) {
     return null
   }
+
+  const press = () => pressMigrate({ writesEnabled, onMigrate, onBlocked })
 
   return (
     <div
@@ -43,6 +58,10 @@ export function FileStorageCard({
         }}
       >
         <div style={{ fontSize: 14, fontWeight: 600 }}>File storage</div>
+        <span style={{ fontSize: 10, color: "var(--series2)" }}>+ net-new</span>
+        {/* The provider is decided, so this line states the decision rather
+            than reading config back: AWS S3, one prefix per school, Cape Town
+            — a displayed fact, never a chooser. */}
         <span
           style={{
             marginLeft: "auto",
@@ -50,9 +69,12 @@ export function FileStorageCard({
             color: "var(--txt3)",
           }}
         >
-          {storage.providerConfigured
-            ? `${storage.bucket ?? "object storage"} · ${storage.region ?? "region unset"}`
-            : "not provisioned yet"}
+          AWS S3 · per-school prefix{" "}
+          <span style={{ color: "var(--series2)" }}>+ net-new</span> · region
+          Cape Town{" "}
+          <span style={{ color: "var(--txt3)" }}>
+            ⚠ pending NDPA legal read
+          </span>
         </span>
       </div>
 
@@ -68,9 +90,9 @@ export function FileStorageCard({
           {storage.providerConfigured ? (
             <button
               type="button"
-              onClick={onMigrate}
+              onClick={press}
               disabled={migrating}
-              style={ghost}
+              style={writesEnabled ? ghost : gatedGhost}
             >
               {migrating ? "Starting…" : "Migrate to object storage…"}
             </button>
@@ -195,14 +217,23 @@ export function FileStorageCard({
           {/* Resumes rather than restarts — the batch number is why. */}
           <button
             type="button"
-            onClick={onMigrate}
+            onClick={press}
             disabled={migrating}
-            style={{
-              ...ghost,
-              background: "var(--accent)",
-              color: "#fff",
-              border: "1px solid var(--accent)",
-            }}
+            style={
+              writesEnabled
+                ? {
+                    ...ghost,
+                    background: "var(--accent)",
+                    color: "#fff",
+                    border: "1px solid var(--accent)",
+                  }
+                : {
+                    ...ghost,
+                    background: "var(--line-strong)",
+                    color: "var(--txt4)",
+                    border: "1px solid var(--line-strong)",
+                  }
+            }
           >
             {migrating
               ? "Retrying…"
@@ -238,14 +269,17 @@ export function FileStorageCard({
               className="qhub-mono"
               style={{ fontSize: 11, color: "var(--txt2)" }}
             >
-              {storage.bucket !== null
-                ? `s3://${storage.bucket}/${storage.prefix ?? ""}`
-                : (storage.prefix ?? "—")}
+              {storage.prefix === null
+                ? "—"
+                : `s3://qhub-tenants/${storage.prefix.replace(/\/+$/, "")}/`}
             </div>
 
             <div style={{ color: "var(--txt2)" }}>Region</div>
             <div style={{ fontSize: 12, color: "var(--txt2)" }}>
-              {storage.region ?? "—"}
+              af-south-1 · Cape Town{" "}
+              <span style={{ fontSize: 10, color: "var(--txt4)" }}>
+                ⚠ pending legal read
+              </span>
             </div>
 
             <div style={{ color: "var(--txt2)" }}>Quota</div>
@@ -257,9 +291,10 @@ export function FileStorageCard({
               }}
             >
               {/* No ceiling is not 0% full — a bar drawn at zero and no bar at
-                  all say opposite things. */}
+                  all say opposite things. The usage still shows, and the row
+                  says what having no ceiling actually costs. */}
               {storage.quotaBytes === null
-                ? "No ceiling set"
+                ? `${bytes(storage.bytesUsed)} / — · no quota set — nothing warns before the disk does; set one from Named operations`
                 : `${bytes(storage.bytesUsed)} / ${bytes(storage.quotaBytes)} · ${storage.usedPercent}%`}
             </div>
           </div>
@@ -303,7 +338,7 @@ export function FileStorageCard({
           lineHeight: 1.5,
         }}
       >
-        One credential per school, scoped to its prefix — policy, not
+        One IAM credential per school, scoped to its prefix — S3 policy, not
         convention. The database-per-school rule, applied to files.
       </div>
     </div>
@@ -336,8 +371,41 @@ function Bar({ percent, colour }: { percent: number; colour: string }) {
 function quotaTone(storage: Storage): string {
   if (storage.full) return "var(--neg)"
   if (storage.overWarningLine) return "var(--series2)"
+  // Nothing to be a percentage of, so the row carries no weight.
+  if (storage.quotaBytes === null) return "var(--txt4)"
 
   return "var(--txt2)"
+}
+
+/**
+ * What a press on a migrate control does.
+ *
+ * Exported because the gate is the behaviour worth pinning, and the suite
+ * renders to a string with no DOM to click.
+ */
+export function pressMigrate({
+  writesEnabled,
+  onMigrate,
+  onBlocked,
+}: {
+  writesEnabled: boolean
+  onMigrate: () => void
+  onBlocked?: () => void
+}): void {
+  // Shut window: the API refuses this and logs the attempt anyway. Raising
+  // the tab's read-only band says so without the round trip — the same thing
+  // a press on a named operation does.
+  //
+  // A tab that dims the control without handing over a way to raise the band
+  // gets the press back rather than a dead button: the tab holds the same
+  // gate in front of the mutation.
+  if (!writesEnabled && onBlocked !== undefined) {
+    onBlocked()
+
+    return
+  }
+
+  onMigrate()
 }
 
 const ghost: React.CSSProperties = {
@@ -352,6 +420,13 @@ const ghost: React.CSSProperties = {
   borderRadius: 9,
   cursor: "pointer",
   fontFamily: "inherit",
+}
+
+/** The dimmed treatment the named operations wear while writes are shut. */
+const gatedGhost: React.CSSProperties = {
+  ...ghost,
+  border: "1px solid var(--line2)",
+  color: "var(--txt4)",
 }
 
 function bytes(n: number): string {

@@ -51,15 +51,16 @@ export const platformTasksService = {
   /**
    * Cancel rather than resolve.
    *
-   * The reason is required by the API and not optional here either — a
-   * cancelled task with no explanation is indistinguishable later from one
-   * that was simply dropped.
+   * The reason is optional, as it is on the API: the console cancels through
+   * the shared confirm, which explains what cancelling does and collects no
+   * text. An empty one is not sent at all — a stored blank would read later
+   * as a reason that was given and says nothing.
    */
-  cancel: async (id: number, reason: string): Promise<PlatformTask> =>
+  cancel: async (id: number, reason?: string): Promise<PlatformTask> =>
     (
-      await apiClient.post<{ data: PlatformTask }, { reason: string }>(
+      await apiClient.post<{ data: PlatformTask }, { reason?: string }>(
         `/platform/tasks/${id}/cancel`,
-        { reason },
+        reason?.trim() ? { reason: reason.trim() } : {},
         AUTH
       )
     ).data,

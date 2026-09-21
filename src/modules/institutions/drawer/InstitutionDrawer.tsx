@@ -1,18 +1,30 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
-import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import { dayWat, dayYearWat } from "@/lib/datetime"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import {
   SupportSessionDialog,
   SupportSessionFrame,
   type SupportSession,
 } from "@/modules/platform-shared/SupportSessionDialog"
 import { EscalateDialog } from "@/modules/institutions/drawer/EscalateDialog"
+import {
+  ExportProfileDialog,
+  useProfileExport,
+} from "@/modules/institutions/drawer/ExportProfileDialog"
+import { useInstitutionObservability } from "@/modules/platform-observability/hooks/use-observability"
+import { useInfrastructure } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
+import type { Infrastructure } from "@/modules/platform-infrastructure/types"
+import type { MetricPoint } from "@/modules/platform-observability/types"
 
 import type { Institution } from "@/modules/institutions/types"
 import {
@@ -48,17 +60,47 @@ export function InstitutionDrawer({
   const [tab, setTab] = useState<DrawerTab>("overview")
   const [openingSession, setOpeningSession] = useState(false)
   const [escalating, setEscalating] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [session, setSession] = useState<SupportSession | null>(null)
   const [reason, setReason] = useState("")
+
+  // Read back once the offboarding confirm settles — the same ref the quota
+  // confirm uses to carry its value out of the shared dialog.
+  const why = useRef("")
 
   const confirm = useConfirm()
   const queryClient = useQueryClient()
 
+  // The suspend beat names how many learners lose access mid-session, so it
+  // has to read the same count the Overview stat strip reads rather than
+  // guess at one. Same query key, so opening the drawer does not fetch twice.
+  const {
+    data: observability,
+    isPending: countPending,
+    refetch: refetchCount,
+  } = useInstitutionObservability(institution.id)
+
+  // What this institution runs on: the header's data-residency line and its
+  // storage chip both read it, and bundle 13 puts that line in the header
+  // rather than in the tab. The Infrastructure tab asks for the same key, so
+  // opening the tab does not fetch it twice. A reader without
+  // infrastructure.read gets no answer and no chip — the header simply says
+  // less, rather than raising a refusal over a line nobody asked for.
+  const { data: infrastructure } = useInfrastructure(institution.id)
+
+  // Held here rather than inside the modal, so that the drawn "Safe to close"
+  // is true: closing the modal mid-run leaves the run going, and reopening it
+  // lands back on the run or on the link it produced.
+  const profileExport = useProfileExport(institution.id)
+
   const act = useMutation({
-    mutationFn: async (path: string) =>
+    mutationFn: async (input: {
+      path: string
+      body?: Record<string, unknown>
+    }) =>
       apiClient.post(
-        `/platform/tenants/${institution.id}/${path}`,
-        {},
+        `/platform/tenants/${institution.id}/${input.path}`,
+        input.body ?? {},
         { access_token: true }
       ),
     onSuccess: () => {
@@ -91,6 +133,7 @@ export function InstitutionDrawer({
   }, [onClose])
 
   const badge = lifecycleBadge(institution.status)
+  const chip = storageChip(infrastructure?.fileStorage)
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
@@ -205,9 +248,41 @@ export function InstitutionDrawer({
                 whiteSpace: "nowrap",
               }}
             >
-              {institution.slug}
-              {institution.plan ? ` · ${institution.plan}` : ""}
-              {institution.regulator ? ` · ${institution.regulator}` : ""}
+              {headerMeta(institution, lastCapture(observability?.series))}
+            </div>
+
+            {/* Where this school's data actually sits (bundle 13, README:1510
+                -1513). The canvas draws it under the meta line behind the
+                database cylinder, and the drawn icon is lifted with it. */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 11.5,
+                color: "var(--txt4)",
+                marginTop: 3,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--txt4)"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <ellipse cx="12" cy="6" rx="7" ry="2.6" />
+                <path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6" />
+                <path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
+              </svg>
+              {dataHome(
+                infrastructure?.database,
+                institution.dedicatedDatabaseServer
+              )}
             </div>
           </div>
 
@@ -271,6 +346,35 @@ export function InstitutionDrawer({
             )}
             {institution.maintenance?.active && (
               <Pill tone="warn">IN MAINTENANCE</Pill>
+            )}
+
+            {/* The file-storage warning, drawn beside the lifecycle chips and
+                clickable through to the tab that can do something about it
+                (MI:2199). It appears only over the warning line, so a chip in
+                the header always means a school worth looking at. */}
+            {chip !== null && (
+              <button
+                type="button"
+                onClick={() => setTab("infra")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  background: "var(--neg-bg)",
+                  color: "var(--neg)",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  letterSpacing: ".05em",
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  whiteSpace: "nowrap",
+                  border: "none",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {chip}
+              </button>
             )}
 
             <div
@@ -386,7 +490,7 @@ export function InstitutionDrawer({
               whiteSpace: "nowrap",
             }}
           >
-            {institution.slug}
+            {tenantRef(institution.uuid)}
           </div>
           <div
             style={{
@@ -395,10 +499,7 @@ export function InstitutionDrawer({
               whiteSpace: "nowrap",
             }}
           >
-            DPA signed · data resides on{" "}
-            {institution.dedicatedDatabaseServer
-              ? "this institution's own database server"
-              : "the shared cluster"}
+            {`DPA signed · data resides in ${UNMEASURED}`}
           </div>
 
           <div
@@ -409,6 +510,10 @@ export function InstitutionDrawer({
               gap: 8,
             }}
           >
+            <FooterAction onClick={() => setExporting(true)}>
+              Export profile
+            </FooterAction>
+
             <FooterAction onClick={() => setTab("audit")}>
               View audit log
             </FooterAction>
@@ -427,14 +532,17 @@ export function InstitutionDrawer({
                 <FooterAction
                   tone="neg"
                   onClick={async () => {
-                    const ok = await confirm({
-                      title: `Suspend ${institution.name}?`,
-                      body: "Their portal closes on the next request. Nothing is deleted and every record is kept — resuming puts it straight back.",
-                      label: "Suspend tenant",
-                      danger: true,
-                    })
+                    const students = await suspendLearners(
+                      countPending,
+                      observability?.current.students,
+                      async () => (await refetchCount()).data?.current.students
+                    )
 
-                    if (ok) act.mutate("suspend")
+                    const ok = await confirm(
+                      suspendConfirm(institution.name, students)
+                    )
+
+                    if (ok) act.mutate({ path: "suspend" })
                   }}
                 >
                   Suspend tenant
@@ -442,14 +550,9 @@ export function InstitutionDrawer({
 
                 <FooterAction
                   onClick={async () => {
-                    const ok = await confirm({
-                      title: `Archive ${institution.name}?`,
-                      body: "They come off the estate and their records are retained for 24 months, restorable throughout. This is not deletion.",
-                      label: "Archive",
-                      danger: true,
-                    })
+                    const ok = await confirm(archiveConfirm(institution.name))
 
-                    if (ok) act.mutate("archive")
+                    if (ok) act.mutate({ path: "archive" })
                   }}
                 >
                   Archive
@@ -458,10 +561,42 @@ export function InstitutionDrawer({
             )}
 
             {institution.status !== "ACTIVE" && (
-              <FooterAction tone="accent" onClick={() => act.mutate("resume")}>
+              <FooterAction
+                tone="accent"
+                onClick={async () => {
+                  const ok = await confirm(resumeConfirm(institution.name))
+
+                  if (ok) act.mutate({ path: "resume" })
+                }}
+              >
                 {institution.status === "ARCHIVED"
                   ? "Restore"
                   : "Resume tenant"}
+              </FooterAction>
+            )}
+
+            {/*
+              Drawn beside Resume for a suspended tenant too (MI:3359-3360),
+              but withheld there: requestOffboarding refuses anything that is
+              not ARCHIVED ("Archive this institution first."), so the drawn
+              suspended placement is a control that can only ever be refused.
+            */}
+            {institution.status === "ARCHIVED" && (
+              <FooterAction
+                tone="neg"
+                onClick={async () => {
+                  why.current = ""
+
+                  const ok = await confirm(
+                    offboardRequest(institution.name, (value) => {
+                      why.current = value
+                    })
+                  )
+
+                  if (ok) act.mutate(offboardPost(why.current))
+                }}
+              >
+                Offboard…
               </FooterAction>
             )}
           </div>
@@ -496,8 +631,304 @@ export function InstitutionDrawer({
           onClose={() => setEscalating(false)}
         />
       )}
+
+      {exporting && (
+        <ExportProfileDialog
+          name={institution.name}
+          profileExport={profileExport}
+          onClose={() => {
+            setExporting(false)
+            profileExport.dismiss()
+          }}
+        />
+      )}
     </div>
   )
+}
+
+/* ── the drawer's chrome, as drawn (MI:2170-2203, 8038-8040) ──────────── */
+
+/**
+ * A slot that is drawn but has nothing measuring it.
+ *
+ * The same em dash the estate table draws in its REGION column
+ * (InstitutionsView.tsx) and the suspend beat draws for a learner count it
+ * could not read: drawn, left unmeasured, never filled with a guess.
+ */
+const UNMEASURED = "—"
+
+/**
+ * The line under the institution's name (MI:8038):
+ * "{country} · {email} · prod · tenant since {date} · last sync {date}".
+ *
+ * Country is the one slot with nothing behind it — no country or region is
+ * recorded against a tenant anywhere in the platform, which is why bundle 16
+ * dropped REGION from the estate table (README:1577) and why the table's own
+ * region cell is an em dash — so it renders as the em dash rather than as a
+ * guess off the regulator or a domain suffix.
+ *
+ * The rest are read: the school's support address, the day it was
+ * provisioned, and the day of the last metric capture. "prod" is drawn and
+ * stays: it is a statement about this console, which manages production
+ * tenants and nothing else, not a figure about the school.
+ *
+ * The last-sync slot takes the em dash, never the word "never", when there is
+ * no day to show. The series behind it is the drawer's 30-day window
+ * (useInstitutionObservability defaults to days = 30, and the endpoint filters
+ * captured_at to that window), so an empty series cannot tell a tenant that
+ * has never been captured from one whose captures stopped five weeks ago. The
+ * estate table's LAST CAPTURE reads a different, unwindowed source — the
+ * newest metric row per tenant with no date filter — so saying "never" here
+ * would contradict the very row this drawer was opened from. The em dash says
+ * only what is true: this drawer cannot read a last sync.
+ */
+export function headerMeta(
+  institution: Institution,
+  lastSync: string | null
+): string {
+  const provisioned = institution.provisionedAt ?? institution.createdAt
+  const since = provisioned === null ? "" : dayYearWat(provisioned)
+
+  return [
+    UNMEASURED,
+    institution.supportEmail ?? UNMEASURED,
+    "prod",
+    `tenant since ${since === "" ? UNMEASURED : since}`,
+    `last sync ${lastSync ?? UNMEASURED}`,
+  ].join(" · ")
+}
+
+/**
+ * The day of the most recent metric capture in the window this drawer asked
+ * for, or null when the window holds none.
+ *
+ * Null is "nothing to show", not "never captured": the window is the last
+ * thirty days, so a tenant last captured in July comes back empty here while
+ * the estate row it was opened from still reads that July day. The meta line
+ * therefore draws the em dash for this null rather than a word that would
+ * claim more than the window can support.
+ */
+export function lastCapture(series: MetricPoint[] | undefined): string | null {
+  const at = series?.[series.length - 1]?.capturedAt ?? null
+
+  if (at === null) return null
+
+  const day = dayWat(at)
+
+  return day === "" ? null : day
+}
+
+/**
+ * Where this institution's data lives (MI:6871), the data-residency line
+ * bundle 13 puts in the drawer header (README:1510-1513).
+ *
+ * Read from the infrastructure answer where there is one, and from the
+ * institution's own dedicated-server flag before it lands — the record knows
+ * WHETHER, never where ("the API deliberately does not send the host"), so
+ * the host waits for the tab's own endpoint.
+ *
+ * Two departures from the drawn string, both forced by what is true here:
+ * the region is the em dash, because nothing on the platform records one; and
+ * the CA segment takes the Infrastructure tab's own two-sided wording
+ * ("CA verified" / "no CA bundle") rather than asserting a verified bundle
+ * that may not exist. "tenant-run backups" on a dedicated server is the
+ * position the console already states in the provisioning wizard — "Their
+ * hardware, their region, their backups".
+ */
+export function dataHome(
+  database: Infrastructure["database"] | undefined,
+  dedicated: boolean
+): string {
+  if (!(database?.dedicated ?? dedicated)) {
+    return `Shared cluster · ${UNMEASURED} region · managed backups`
+  }
+
+  const ca =
+    database === undefined
+      ? UNMEASURED
+      : database.sslVerified
+        ? "CA verified"
+        : "no CA bundle"
+
+  return [
+    "Dedicated server",
+    database?.host ?? UNMEASURED,
+    `${UNMEASURED} region`,
+    ca,
+    "tenant-run backups",
+  ].join(" · ")
+}
+
+/**
+ * The header's storage chip (MI:2199), or null when there is nothing to warn
+ * about.
+ *
+ * FILE storage, not the database: they have separate ceilings, and a school
+ * can have a small database and a full bucket. The line is the API's own —
+ * `warnAtPercent` is served precisely so no screen hardcodes 85 — and the
+ * percentage it warns at is the one the chip shows.
+ *
+ * Null with no quota set, because a percentage of no ceiling is not a
+ * percentage: that school's exposure is drawn on the Infrastructure tab as
+ * "no quota set — nothing warns before the disk does", which is a different
+ * sentence from this one.
+ */
+export function storageChip(
+  storage: Infrastructure["fileStorage"] | undefined
+): string | null {
+  if (storage === undefined || storage === null) return null
+
+  const percent = storage.usedPercent
+
+  if (percent === null || percent < storage.warnAtPercent) return null
+
+  return `STORAGE ${percent}% · quota`
+}
+
+/**
+ * The footer's tenant reference (MI:8039): "TEN-2F6F0F · prod".
+ *
+ * Off the uuid rather than the numeric id, because the reference an operator
+ * reads out to somebody else should not be a row number, and the uuid is the
+ * identifier that survives a database move.
+ */
+export function tenantRef(uuid: string): string {
+  return `TEN-${uuid.replace(/-/g, "").toUpperCase().slice(0, 6)} · prod`
+}
+
+/**
+ * The count the suspend beat quotes.
+ *
+ * "—" is the sentence for a count that could not be READ — the tenant
+ * database did not answer, and the stat strip says so — not for one that has
+ * simply not arrived yet. The first read takes a moment, and an operator who
+ * clicks inside it is owed the number, not the em dash, so a click that
+ * arrives early waits for the read instead of quoting a gap that isn't one.
+ */
+export async function suspendLearners(
+  pending: boolean,
+  read: number | undefined,
+  reread: () => Promise<number | undefined>
+): Promise<number | undefined> {
+  return pending ? await reread() : read
+}
+
+/**
+ * The beat before an institution's portal closes, worded as drawn (MI:6241).
+ *
+ * Exported so the words can be read without a DOM to click in. They are the
+ * point: what closes, when it closes, that nothing is lost, and that somebody
+ * on the other end is told. The count is the same one the Overview stat strip
+ * shows, because "how many people is this about" is the first thing the
+ * operator weighs.
+ */
+export function suspendConfirm(
+  institution: string,
+  students: number | undefined
+): ConfirmRequest {
+  return {
+    title: `Suspend ${institution}?`,
+    body: `Suspension closes the tenant portal on its very next request — ${learnerCount(students)} learners and all staff lose access mid-session. Data, billing and history are untouched. You can resume at any time; resuming is immediate. This action is logged and the tenant's primary admin is notified.`,
+    label: "Suspend tenant",
+    danger: true,
+  }
+}
+
+/** An unread count is "—", never a zero that reads like a measurement. */
+export function learnerCount(students: number | undefined): string {
+  return students === undefined ? "—" : students.toLocaleString()
+}
+
+/** Archiving, worded as drawn (MI:6255) — the good-standing exit, not deletion. */
+export function archiveConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Archive ${institution}?`,
+    body: "Archiving is for institutions leaving the platform in good standing: the portal closes, data is kept in full for 24 months (NDPR retention), invoices remain collectable, and the tenant can be restored without loss. After 24 months data is erased on schedule.",
+    label: "Archive tenant",
+    danger: true,
+  }
+}
+
+/**
+ * Reopening, worded as drawn (MI:6247-6249).
+ *
+ * The draft wires this same confirm to Resume (suspended) and Restore
+ * (archived) — one reopening, asked for the same way — and it is not drawn in
+ * the danger tone, because reopening a portal is not the dangerous direction.
+ */
+export function resumeConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Resume ${institution}?`,
+    body: "The portal reopens immediately for all learners and staff. The suspension stays in the audit history.",
+    label: "Resume tenant",
+  }
+}
+
+/** Asking for an offboarding, worded as drawn (MI:6261-6263). */
+export function offboardConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Request offboarding of ${institution}?`,
+    body: "Requesting only asks — no clock starts. A second owner must approve (you cannot approve your own request); approval starts the 30-day clock; a full export must be delivered to the institution before erasure is even possible; erasure writes a certificate counting everything destroyed. Cancelling is available right up to erasure.",
+    label: "Request offboarding",
+    danger: true,
+  }
+}
+
+/**
+ * The reason is what the second owner weighs, so it has to say something.
+ *
+ * Five characters is the same floor the portal's "Return with reason" modal
+ * holds a returned mark to (Results.tsx), for the same reason: a one-letter
+ * reason is not a reason, and this is the only path that ends in erasure.
+ */
+export function offboardReasonReady(reason: string): boolean {
+  return reason.trim().length > 4
+}
+
+/**
+ * What the request actually posts.
+ *
+ * The reason is not optional at the other end — requestOffboarding validates
+ * it `required` — so a request that left it behind would be refused with a
+ * generic failure toast and the operator would have no idea which field they
+ * were supposed to have filled. It rides trimmed, because the whitespace the
+ * gate above ignores is not part of anybody's reason.
+ */
+export function offboardPost(reason: string): {
+  path: string
+  body: Record<string, unknown>
+} {
+  return { path: "offboard", body: { reason: reason.trim() } }
+}
+
+/**
+ * The offboarding request, drawn as a confirm and collecting the one thing
+ * the drawn confirm does not: why (D-43).
+ *
+ * It goes through the ONE shared confirm, like every other consequential act
+ * on this console — the drawn confirm is itself a `confirm({…})` call
+ * (MI:6261), and a second dialog hand-copied beside it is the drift the
+ * shared one exists to prevent. The field is the drawn "Return with reason"
+ * modal's field (Institution Portal.dc.html:997): a textarea, a placeholder
+ * that asks the question and names who reads the answer, and an affirmative
+ * that stays out of reach until the reason is long enough to be one.
+ */
+export function offboardRequest(
+  institution: string,
+  onChange: (value: string) => void
+): ConfirmRequest {
+  return {
+    ...offboardConfirm(institution),
+    field: {
+      label: "Why this institution is being offboarded",
+      placeholder:
+        "Why is this institution being offboarded? The second owner reads this before approving.",
+      initial: "",
+      multiline: true,
+      ready: offboardReasonReady,
+      onChange,
+    },
+  }
 }
 
 /** One control in the drawer's footer bar. */

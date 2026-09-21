@@ -1,16 +1,12 @@
 "use client"
 
-import { queryOptions, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { errorStatus } from "@/lib/api-error"
-import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { useEstateOverview } from "@/modules/platform-observability/hooks/use-observability"
 import {
-  platformTeamKeys,
-  platformTeamService,
-} from "@/modules/platform-team/services/platform-team.service"
-import { useLogTicketForTenant } from "@/modules/tickets/hooks/use-tickets"
+  useLogTicketForTenant,
+  useTicketAssignees,
+} from "@/modules/tickets/hooks/use-tickets"
 import {
   emailWins,
   logTicketPayload,
@@ -34,30 +30,14 @@ import {
  * stores, and sends whichever assignee won.
  */
 
-/**
- * Who the ASSIGN TO pills offer.
- *
- * The only staff directory is GET /platform/team, gated on team.read — which
- * the seeded support role, the one that logs tickets, does not hold. Asking
- * anyway earned a 403, and React Query's default retried it three more times,
- * on every open. So the dialog asks only when the session holds team.read,
- * and a refusal (a grant revoked mid-session) is not retried: asking again
- * cannot change the answer. Without the directory, Unassigned and
- * assign-by-email still work.
- */
-export function staffDirectoryQuery(canReadTeam: boolean) {
-  return queryOptions({
-    queryKey: platformTeamKeys.users(),
-    queryFn: () => platformTeamService.listUsers(),
-    enabled: canReadTeam,
-    retry: (failures, error) => errorStatus(error) !== 403 && failures < 3,
-  })
-}
-
 export function LogTicketDialog({ onClose }: { onClose: () => void }) {
   const { data: estate } = useEstateOverview()
-  const { can } = usePlatformPermissions()
-  const { data: team } = useQuery(staffDirectoryQuery(can("team.read")))
+  // Who the ASSIGN TO pills offer. GET /platform/tickets/assignees, under
+  // tickets.manage — the permission the seeded support role actually holds.
+  // Asking GET /platform/team instead earned that role a 403 on every open
+  // and an empty row of pills; without a directory at all, Unassigned and
+  // assign-by-email still work.
+  const { data: team } = useTicketAssignees()
   const log = useLogTicketForTenant()
 
   const [tenantId, setTenantId] = useState<number | null>(null)
@@ -71,8 +51,9 @@ export function LogTicketDialog({ onClose }: { onClose: () => void }) {
   const institutions = estate?.institutions ?? []
   const tenant = institutions.find((i) => i.id === tenantId)
 
-  // A deactivated account cannot sign in to pick the thread up.
-  const staff = (team ?? []).filter((u) => u.isActive)
+  // The endpoint returns active accounts only — a deactivated one cannot
+  // sign in to pick the thread up — so there is nothing left to filter here.
+  const staff = team ?? []
 
   // The draft's rule: an address with an "@" in it wins, and no pill shows
   // as chosen while it does. The same test the payload sends by.

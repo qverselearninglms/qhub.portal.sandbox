@@ -14,25 +14,37 @@ import { describe, expect, it, vi } from "vitest"
  * canvas P map on the rows, the P-labels on the pills, and the write going
  * back out as the enum.
  *
+ * They also pin what the tab filters by: the drawn date presets and the
+ * shared custom range, which clear each other, over one page of the API's
+ * answer rather than the whole queue.
+ *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
-const { rows } = vi.hoisted(() => ({ rows: { current: [] as unknown[] } }))
+const { rows, asked, meta } = vi.hoisted(() => ({
+  rows: { current: [] as unknown[] },
+  asked: { current: null as Record<string, unknown> | null },
+  meta: { current: null as Record<string, number> | null },
+}))
 
 vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
 
 vi.mock("@/modules/tickets/hooks/use-tickets", () => ({
-  useTicketQueue: () => ({
-    data: {
-      data: rows.current,
-      meta: {
-        total: rows.current.length,
-        currentPage: 1,
-        lastPage: 1,
-        openCount: rows.current.length,
-        unassignedCount: 0,
+  useTicketQueue: (params: Record<string, unknown>) => {
+    asked.current = params
+
+    return {
+      data: {
+        data: rows.current,
+        meta: meta.current ?? {
+          total: rows.current.length,
+          currentPage: 1,
+          lastPage: 1,
+          openCount: rows.current.length,
+          unassignedCount: 0,
+        },
       },
-    },
-  }),
+    }
+  },
   useLogTicketForTenant: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
@@ -41,10 +53,31 @@ vi.mock("@/modules/tickets/components/TicketDrawer", () => ({
 }))
 
 import {
+  DATE_PRESETS,
   TicketsTab,
+  chooseRange,
+  choosePreset,
+  clearRange,
   newTicketPayload,
+  tabFooter,
+  withinDateFilter,
+  type DateFilter,
 } from "@/modules/institutions/drawer/TicketsTab"
 import type { Ticket, TicketPriority } from "@/modules/tickets/types"
+
+const SOURCE = readFileSync(
+  path.resolve(process.cwd(), "src/modules/institutions/drawer/TicketsTab.tsx"),
+  "utf8"
+)
+
+/** The source with its line breaks flattened, so prettier's wrapping is not a test. */
+const FLAT = SOURCE.replace(/\s+/g, " ")
+
+/**
+ * The same, with whole-line comments dropped first, so a handler reads as the
+ * calls it makes and the sentence explaining why is not part of the assertion.
+ */
+const CODE = SOURCE.replace(/^[ \t]*\/\/.*$/gm, "").replace(/\s+/g, " ")
 
 function ticket(id: number, priority: TicketPriority): Ticket {
   return {
@@ -60,19 +93,21 @@ function ticket(id: number, priority: TicketPriority): Ticket {
   }
 }
 
-/** The PRIORITY column chip of each rendered row, in row order. */
-function priorityChips(...priorities: TicketPriority[]) {
-  rows.current = priorities.map((p, i) => ticket(i + 1, p))
-
-  const html = renderToStaticMarkup(
+function render() {
+  return renderToStaticMarkup(
     createElement(TicketsTab, {
       tenantId: 7,
       institution: "University of Lagos",
     })
   )
+}
+
+/** The PRIORITY column chip of each rendered row, in row order. */
+function priorityChips(...priorities: TicketPriority[]) {
+  rows.current = priorities.map((p, i) => ticket(i + 1, p))
 
   return [
-    ...html.matchAll(
+    ...render().matchAll(
       /<span class="qhub-mono" style="font-size:10px;[^"]*color:([^;"]+);background:([^;"]+)">([^<]*)<\/span>/g
     ),
   ].map(([, color, background, label]) => ({ label, color, background }))
@@ -97,20 +132,240 @@ describe("the drawer Tickets tab PRIORITY column", () => {
       { label: "P3", color: "var(--txt3)", background: "var(--panel)" },
     ])
   })
+})
 
-  it("labels the priority filter pills P1–P3, not the enum's words", () => {
+describe("the tab's filter row", () => {
+  it("offers the drawn date presets, in the drawn order (ddTabs)", () => {
     rows.current = []
 
-    const html = renderToStaticMarkup(
-      createElement(TicketsTab, { tenantId: 7, institution: "Makerere" })
-    )
+    const html = render()
 
-    for (const level of ["P1", "P2", "P3"]) {
-      expect(html).toContain(`>${level}</button>`)
+    expect(DATE_PRESETS).toEqual([
+      "All time",
+      "Today",
+      "Last 7 days",
+      "Last 30 days",
+    ])
+    for (const preset of DATE_PRESETS) {
+      expect(html).toContain(`>${preset}</button>`)
     }
+    expect(html).toContain("Custom range")
+  })
+
+  /**
+   * The "Any priority / P1 / P2 / P3" row this tab used to draw is in no
+   * canvas: the draft puts the date presets and the range chip in that spot
+   * (MI:2735-2746). The rows' own chips still carry the stored enum through
+   * the shared map — that is what the PRIORITY column cases above pin — but
+   * no filter pill is keyed on it here, because there is no such filter.
+   */
+  it("drops the undrawn priority filter row, pills and enum keys alike", () => {
+    rows.current = []
+
+    const html = render()
+
+    expect(html).not.toContain(">Any priority</button>")
+    expect(html).not.toContain(">P1</button>")
+    expect(FLAT).not.toContain("PRIORITY_PILLS")
+    expect(FLAT).not.toContain("PRIORITY_TO_ENUM")
     for (const word of ["Urgent", "High", "Normal"]) {
       expect(html).not.toContain(`>${word}</button>`)
     }
+  })
+})
+
+describe("a preset and a custom range clear each other", () => {
+  const range = { from: "2026-09-03", to: "2026-09-09" }
+
+  it("drops the range when a preset is picked (ddTabs, MI:7268)", () => {
+    expect(choosePreset("Last 7 days")).toEqual({
+      preset: "Last 7 days",
+      range: null,
+    })
+  })
+
+  it("resets the preset to All time when a range is applied (rgApply)", () => {
+    expect(chooseRange(range)).toEqual({ preset: "All time", range })
+  })
+
+  it("leaves nothing filtered once the range chip is cleared", () => {
+    expect(clearRange({ preset: "All time", range })).toEqual({
+      preset: "All time",
+      range: null,
+    })
+  })
+
+  it("never lights a preset pill while a range is on", () => {
+    // What the row draws from: the pill is on only when its preset is the
+    // chosen one AND no range has taken over.
+    expect(FLAT).toContain(
+      "const on = dates.preset === preset && dates.range === null"
+    )
+  })
+})
+
+describe("which tickets the date filter keeps", () => {
+  const now = new Date("2026-09-19T09:00:00Z")
+
+  function opened(createdAt: string | null): Ticket {
+    return { ...ticket(1, "NORMAL"), createdAt }
+  }
+
+  function keeps(filter: DateFilter, createdAt: string | null): boolean {
+    return withinDateFilter(opened(createdAt), filter, now)
+  }
+
+  const allTime: DateFilter = { preset: "All time", range: null }
+
+  it("keeps everything on All time with no range", () => {
+    expect(keeps(allTime, "2020-01-01T00:00:00Z")).toBe(true)
+    expect(keeps(allTime, null)).toBe(true)
+  })
+
+  it("reads the preset on the Lagos day the ticket was opened", () => {
+    const today: DateFilter = { preset: "Today", range: null }
+
+    // 23:30Z on the 18th is already the 19th in Lagos.
+    expect(keeps(today, "2026-09-18T23:30:00Z")).toBe(true)
+    expect(keeps(today, "2026-09-18T09:00:00Z")).toBe(false)
+  })
+
+  it("reaches back the drawn number of days, and no further", () => {
+    const week: DateFilter = { preset: "Last 7 days", range: null }
+
+    expect(keeps(week, "2026-09-12T09:00:00Z")).toBe(true)
+    expect(keeps(week, "2026-09-11T09:00:00Z")).toBe(false)
+  })
+
+  it("takes both ends of a custom range", () => {
+    const filter: DateFilter = {
+      preset: "All time",
+      range: { from: "2026-09-03", to: "2026-09-09" },
+    }
+
+    expect(keeps(filter, "2026-09-03T06:00:00Z")).toBe(true)
+    expect(keeps(filter, "2026-09-09T22:00:00Z")).toBe(true)
+    expect(keeps(filter, "2026-09-10T06:00:00Z")).toBe(false)
+  })
+
+  it("never claims a ticket with no readable opening time for a range", () => {
+    const filter: DateFilter = {
+      preset: "All time",
+      range: { from: "2026-09-03", to: "2026-09-09" },
+    }
+
+    expect(keeps(filter, null)).toBe(false)
+    expect(keeps({ preset: "Today", range: null }, null)).toBe(false)
+  })
+})
+
+describe("the tab reads one page of the API's answer", () => {
+  it("asks for a page of this tenant's tickets, not the first 32 of all", () => {
+    rows.current = []
+    render()
+
+    expect(asked.current).toEqual({
+      tenantId: 7,
+      status: "open",
+      page: 1,
+      perPage: 8,
+    })
+  })
+
+  it("draws the pager, worded off the API's own counts", () => {
+    rows.current = [ticket(1, "HIGH")]
+    meta.current = {
+      total: 23,
+      currentPage: 2,
+      lastPage: 3,
+      openCount: 90,
+      unassignedCount: 4,
+    }
+
+    const html = render()
+
+    expect(html).toContain("Showing 1 of 23 tickets in view · Open")
+    expect(html).toContain("Page 2 of 3")
+
+    meta.current = null
+  })
+
+  it("reads its position from the answer, not from the page asked for", () => {
+    expect(
+      tabFooter(
+        8,
+        4,
+        {
+          total: 23,
+          currentPage: 2,
+          lastPage: 3,
+          openCount: 0,
+          unassignedCount: 0,
+        },
+        "Open"
+      )
+    ).toEqual({
+      summary: "Showing 8 of 23 tickets in view · Open",
+      label: "Page 2 of 3",
+      canPrev: true,
+      canNext: true,
+    })
+  })
+
+  it("shows a dash for a count the API did not send, never a zero", () => {
+    expect(tabFooter(0, 1, undefined, "All")).toEqual({
+      summary: "Showing 0 of — tickets in view · All",
+      label: "Page 1 of —",
+      canPrev: false,
+      canNext: false,
+    })
+  })
+})
+
+/**
+ * Every control in the filter row narrows the list to a different set of
+ * tickets, so every one of them has to send the reader back to page 1.
+ *
+ * The date filter used to be the exception. Because it is applied in the
+ * browser to the page the API served, picking "Today" from page 3 filtered
+ * page 3 alone and drew "No tickets match these filters." while today's
+ * tickets sat on page 1 — the one screen where the filter looks broken rather
+ * than merely narrow.
+ *
+ * The suite runs with no DOM (vitest.config.ts: environment "node", and the
+ * React plugin cannot install against this dependency tree), so the handlers
+ * cannot be clicked. These pin the wiring in the source instead, all five
+ * resets together, so the next control added to the row has a shape to copy.
+ */
+describe("narrowing the list puts the reader back on page 1", () => {
+  it("resets the page when the status tab changes", () => {
+    expect(CODE).toContain("setStatus(t.key) setPage(1)")
+  })
+
+  it("resets the page when a date preset is picked", () => {
+    expect(CODE).toContain("setDates(choosePreset(preset)) setPage(1)")
+  })
+
+  it("resets the page when the range chip is cleared", () => {
+    expect(CODE).toContain("setDates(clearRange(dates)) setPage(1)")
+  })
+
+  it("resets the page when a custom range is applied", () => {
+    expect(CODE).toContain("setDates(chooseRange(range)) setPage(1)")
+  })
+
+  it("resets the page when the page size changes", () => {
+    expect(CODE).toContain("setPerPage(n) setPage(1)")
+  })
+
+  it("leaves no date-filter write that forgets the page", () => {
+    // Everything each setDates call is followed by, within the handler.
+    const tails = CODE.split("setDates(")
+      .slice(1)
+      .map((tail) => tail.slice(0, 80))
+
+    expect(tails.length).toBe(3)
+    expect(tails.filter((t) => !t.includes("setPage(1)"))).toEqual([])
   })
 })
 
@@ -136,16 +391,42 @@ describe("the drawer composer's Create ticket", () => {
   })
 
   it("sends what newTicketPayload builds, starting on the drawn P2", () => {
-    const code = readFileSync(
-      path.resolve(
-        process.cwd(),
-        "src/modules/institutions/drawer/TicketsTab.tsx"
-      ),
-      "utf8"
-    )
+    expect(SOURCE).toMatch(/log\.mutate\(\s*newTicketPayload\(/)
+    expect(SOURCE).toMatch(/useState<PriorityLevel>\("P2"\)/)
+    expect(SOURCE).not.toMatch(/"LOW"/)
+  })
 
-    expect(code).toMatch(/log\.mutate\(\s*newTicketPayload\(/)
-    expect(code).toMatch(/useState<PriorityLevel>\("P2"\)/)
-    expect(code).not.toMatch(/"LOW"/)
+  /**
+   * The composer's pills are the level's own tone, not the accent every other
+   * pill on the surface uses: P1 red, P2 amber, P3 grey, so the priority
+   * being written is readable from the pill rather than only from its letter.
+   */
+  it("draws the composer pills in the level's tone, not the accent", () => {
+    expect(FLAT).toContain("const tone = PRIORITY_TONES[p]")
+    expect(FLAT).toContain('color: on ? tone.color : "var(--txt3)"')
+    expect(FLAT).toContain('background: on ? tone.background : "transparent"')
+    expect(FLAT).toContain(
+      'border: `1px solid ${on ? tone.color : "var(--line-strong)"}`'
+    )
+  })
+
+  it("greys the disabled Create button on --line-strong, as drawn", () => {
+    expect(FLAT).toContain(
+      'background: ready ? "var(--accent)" : "var(--line-strong)"'
+    )
+  })
+
+  it("drops the draft on Cancel rather than keeping it (ntCancel)", () => {
+    expect(FLAT).toMatch(
+      /const discardDraft = \(\) => \{ setComposing\(false\) setSubject\(""\) setBody\(""\) setNewPriority\("P2"\) \}/
+    )
+    expect(FLAT).toContain("onClick={discardDraft}")
+  })
+
+  it("says what creating the ticket starts, in the drawn words", () => {
+    expect(FLAT).toContain(
+      "Opens against {institution} · first-response SLA starts when you create it"
+    )
+    expect(FLAT).not.toContain("as raised by us, not by them")
   })
 })

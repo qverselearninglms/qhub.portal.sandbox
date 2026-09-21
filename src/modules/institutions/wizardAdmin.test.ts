@@ -1,8 +1,36 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
+/*
+ * The provisioning mutations are exercised at the bottom of this file, which
+ * needs three stand-ins. The suite is node-only (vitest.config.ts), so
+ * react-query is replaced by an identity useMutation — what is under test is
+ * the mutationFn each hook builds, which is the function react-query calls —
+ * sonner by silent spies, and the api client by a spy that records the
+ * request instead of making it. Nothing else in this file touches any of the
+ * three.
+ */
+const { apiPost } = vi.hoisted(() => ({ apiPost: vi.fn() }))
+
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}))
+
+vi.mock("@tanstack/react-query", () => ({
+  useMutation: (options: unknown) => options,
+  useQuery: (options: unknown) => options,
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
+vi.mock("@/lib/clients/apiClient", () => ({ default: { post: apiPost } }))
+
+import {
+  retryProvisioningPath,
+  useProvisionInstitution,
+  useRetryProvisioning,
+} from "@/modules/institutions/hooks/use-institution-mutations"
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
@@ -16,9 +44,15 @@ import {
   adminEmailRefusal,
   announcedRunCompletions,
   claimRunCompletion,
+  COURSES_NOTE,
+  DEFAULT_LEVELS,
+  DEFAULT_ROLL_METHOD,
   HOST_HINT,
   HOST_LABEL,
   HOST_PLACEHOLDER,
+  LEVEL_OPTIONS,
+  LEVELS_LABEL,
+  levelsNote,
   OFFICIAL_DOMAIN_CAPTION,
   OFFICIAL_DOMAIN_LABEL,
   OFFICIAL_DOMAIN_PLACEHOLDER,
@@ -34,6 +68,10 @@ import {
   PROVISIONING_QUEUED_TOAST,
   provisioningReadyToast,
   provisionPayload,
+  ROLL_METHOD_CARDS,
+  ROLL_METHOD_LABEL,
+  ROLL_METHOD_NOTE,
+  rollMethodLabel,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
@@ -54,6 +92,8 @@ const filled = (
   regulator: "NUC",
   calendarUnit: "SEMESTER",
   periodsPerSession: 2,
+  levels: ["100L", "200L", "300L", "400L"],
+  rollMethod: "CSV",
   tagline: "",
   websiteUrl: "",
   logoUrl: "",
@@ -710,5 +750,344 @@ describe("the wizard's success says only what is true (bundles 64 and 65)", () =
       /setProvisionedDomain\(provisionedHost\(institution\)\)\s*setProvisioningId\(institution\.id\)/
     )
     expect(dialog).toMatch(/domain=\{provisionedDomain\}/)
+  })
+})
+
+/**
+ * MI-044-26 and G02 — the Levels (groups) chips on the Academic profile step
+ * and the student-onboarding chooser on Infrastructure.
+ *
+ * Copy is compared code point for code point against the canvas, as the rest
+ * of this suite is: the em dash U+2014 and the middle dot U+00B7 do not
+ * survive a retype, and both appear in nearly every string below.
+ */
+describe("Levels (groups) — the drawn chips (MI-044-26)", () => {
+  it("lifts the label (MI:3641) and the count line (MI:8116)", () => {
+    expect(codePoints(LEVELS_LABEL)).toEqual(
+      codePoints("Levels (groups) — how their students are grouped")
+    )
+    expect(codePoints(levelsNote(4))).toEqual(
+      codePoints(
+        "4 selected · media, announcements and cohort reports target these groups"
+      )
+    )
+    expect(levelsNote(0)).toMatch(/^0 selected · /)
+  })
+
+  it("draws the seven chips in their drawn order (MI:8112-8115)", () => {
+    expect([...LEVEL_OPTIONS]).toEqual([
+      "100L",
+      "200L",
+      "300L",
+      "400L",
+      "Year 5",
+      "Year 6",
+      "Postgraduate",
+    ])
+  })
+
+  /** MI:4703 seeds 100L–400L; README:166-167 calls it "Year 1–4 preselected". */
+  it("opens with Year 1–4 picked", () => {
+    expect([...DEFAULT_LEVELS]).toEqual(["100L", "200L", "300L", "400L"])
+  })
+
+  /**
+   * D-07: Academics carries bundle 63 #7, "The catalogue fills from a bulk
+   * import — nothing is typed in by hand." The canvas's SIS-sync clause
+   * (MI:3651) is what Q26 purged, so it must not survive anywhere in the note.
+   */
+  it("carries bundle 63 #7 and no SIS claim (D-07)", () => {
+    expect(COURSES_NOTE).toContain(
+      "The catalogue fills from a bulk import — nothing is typed in by hand."
+    )
+    expect(COURSES_NOTE).not.toMatch(/SIS/)
+    expect(COURSES_NOTE).not.toContain("arrives from")
+    // The drawn framing around the replaced clause is untouched.
+    expect(COURSES_NOTE.startsWith("Courses are not created here")).toBe(true)
+    expect(
+      COURSES_NOTE.endsWith(
+        "This step only sets the structures courses hang from: programs and levels."
+      )
+    ).toBe(true)
+  })
+
+  it("validates the levels on the Academic profile step, where they are picked", () => {
+    expect(WIZARD_STEP_FIELDS[1]).toContain("levels")
+    expect(WIZARD_STEP_FIELDS[2]).not.toContain("levels")
+  })
+
+  it("accepts only the API's allow-list, and never an empty answer", () => {
+    expect(provisionInstitutionSchema.safeParse(filled()).success).toBe(true)
+    expect(
+      provisionInstitutionSchema.safeParse(
+        filled({ levels: [...LEVEL_OPTIONS] })
+      ).success
+    ).toBe(true)
+    expect(issuesAt(filled({ levels: [] }), "levels")).toEqual([
+      "Select at least one level",
+    ])
+    // "Year 1" is how the README names the chip; "100L" is what the API takes.
+    expect(
+      provisionInstitutionSchema.safeParse(filled({ levels: ["Year 1"] }))
+        .success
+    ).toBe(false)
+    expect(
+      provisionInstitutionSchema.safeParse(filled({ levels: ["500L"] })).success
+    ).toBe(false)
+  })
+})
+
+describe("Student onboarding — how the roll arrives after go-live (G02)", () => {
+  it("lifts the label (MI:3676) and the note under the cards (MI:3685)", () => {
+    expect(codePoints(ROLL_METHOD_LABEL)).toEqual(
+      codePoints("Student onboarding — how the roll arrives after go-live")
+    )
+    expect(codePoints(ROLL_METHOD_NOTE)).toEqual(
+      codePoints(
+        "No student data is collected here — provisioning never waits on the registry. The institution lands in ROLL PENDING with this method pre-armed."
+      )
+    )
+  })
+
+  it("draws the three cards against the values the API stores (MI:8119-8121)", () => {
+    expect(ROLL_METHOD_CARDS.map((c) => c.value)).toEqual([
+      "CSV",
+      "QHUB_API",
+      "SCHOOL_SIS",
+    ])
+    // The same pairing Tenant::ROLL_METHOD_LABELS holds on the API side.
+    expect(ROLL_METHOD_CARDS.map((c) => codePoints(c.label))).toEqual([
+      codePoints("Excel / CSV upload"),
+      codePoints("QHub-provided API"),
+      codePoints("School's own API / SIS"),
+    ])
+    expect(codePoints(rollMethodLabel("QHUB_API"))).toEqual(
+      codePoints("QHub-provided API")
+    )
+  })
+
+  it("lifts the card subs (MI:8119-8121)", () => {
+    expect(codePoints(ROLL_METHOD_CARDS[0].sub)).toEqual(
+      codePoints(
+        "The REGISTRY owns the import, on their portal's Students screen; this console runs the same flow on their behalf when asked — their primary admin is notified with the run ref and counts."
+      )
+    )
+    expect(codePoints(ROLL_METHOD_CARDS[1].sub)).toEqual(
+      codePoints(
+        "We issue keys; their IT pushes students to our enrolment endpoint as they register."
+      )
+    )
+  })
+
+  /**
+   * MI:8121's sub ends "— pairs with the connector above", pointing at the
+   * canvas's "Student information system" chooser. Production does not draw
+   * one (Q26 purged the SIS survivals and nothing builds it), so the clause is
+   * withheld rather than sending an operator to look for a missing control.
+   */
+  it("withholds the clause that points at a control production does not draw", () => {
+    expect(codePoints(ROLL_METHOD_CARDS[2].sub)).toEqual(
+      codePoints("We pull from their SIS on a schedule.")
+    )
+    expect(ROLL_METHOD_CARDS[2].sub).not.toContain("connector above")
+  })
+
+  /**
+   * MI:4703 seeds `roll: "Excel / CSV upload"`, MI:8136's Review row falls
+   * back to it, and TenantProvisioningService defaults an absent method to
+   * Tenant::ROLL_METHOD_CSV — so the picked card is what gets stored.
+   */
+  it("opens on Excel / CSV upload, which is also what the API defaults to", () => {
+    expect(DEFAULT_ROLL_METHOD).toBe("CSV")
+    expect(rollMethodLabel(DEFAULT_ROLL_METHOD)).toBe("Excel / CSV upload")
+  })
+
+  it("validates the method on the Infrastructure step, where it is picked", () => {
+    expect(WIZARD_STEP_FIELDS[2]).toContain("rollMethod")
+    expect(WIZARD_STEP_FIELDS[1]).not.toContain("rollMethod")
+  })
+
+  it("accepts only the three stored values", () => {
+    for (const method of ["CSV", "QHUB_API", "SCHOOL_SIS"]) {
+      expect(
+        provisionInstitutionSchema.safeParse(filled({ rollMethod: method }))
+          .success
+      ).toBe(true)
+    }
+    // The card TITLE is not the stored value.
+    expect(
+      provisionInstitutionSchema.safeParse(
+        filled({ rollMethod: "Excel / CSV upload" })
+      ).success
+    ).toBe(false)
+    expect(
+      provisionInstitutionSchema.safeParse(filled({ rollMethod: undefined }))
+        .success
+    ).toBe(false)
+  })
+})
+
+/** The slice's named test: both answers reach the wire. */
+describe("the wizard's step payload", () => {
+  it("sends the levels and the method the operator picked", () => {
+    const wire = JSON.parse(
+      JSON.stringify(
+        provisionPayload(
+          provisionInstitutionSchema.parse(
+            filled({
+              levels: ["100L", "200L", "Postgraduate"],
+              rollMethod: "SCHOOL_SIS",
+            })
+          ) as ProvisionInstitutionPayload
+        )
+      )
+    ) as Record<string, unknown>
+
+    expect(wire.levels).toEqual(["100L", "200L", "Postgraduate"])
+    expect(wire.rollMethod).toBe("SCHOOL_SIS")
+  })
+
+  it("sends the defaults when the operator changes nothing", () => {
+    const body = provisionPayload(
+      provisionInstitutionSchema.parse(
+        filled({ levels: [...DEFAULT_LEVELS], rollMethod: DEFAULT_ROLL_METHOD })
+      ) as ProvisionInstitutionPayload
+    )
+
+    expect(body.levels).toEqual(["100L", "200L", "300L", "400L"])
+    expect(body.rollMethod).toBe("CSV")
+  })
+})
+
+describe("the two answers, as the dialog draws them", () => {
+  const dialog = code(
+    "modules/institutions/components/ProvisionInstitutionDialog.tsx"
+  )
+
+  it("opens the form on the drawn defaults", () => {
+    expect(dialog).toMatch(/levels: \[\.\.\.DEFAULT_LEVELS\],/)
+    expect(dialog).toMatch(/rollMethod: DEFAULT_ROLL_METHOD,/)
+  })
+
+  it("draws the levels chips with the drawn label, count line and note", () => {
+    expect(dialog).toMatch(/name="levels"/)
+    expect(dialog).toMatch(
+      /label=\{LEVELS_LABEL\}\s*hint=\{levelsNote\(\(field\.value \?\? \[\]\)\.length\)\}\s*error=\{errors\.levels\?\.message\}/
+    )
+    expect(dialog).toMatch(/options=\{LEVEL_OPTIONS\.map\(/)
+    expect(dialog).toMatch(/\{COURSES_NOTE\}/)
+  })
+
+  it("draws the three method cards with the drawn label and note", () => {
+    expect(dialog).toMatch(/name="rollMethod"/)
+    expect(dialog).toMatch(
+      /label=\{ROLL_METHOD_LABEL\}\s*hint=\{ROLL_METHOD_NOTE\}\s*error=\{errors\.rollMethod\?\.message\}/
+    )
+    expect(dialog).toMatch(/cards=\{ROLL_METHOD_CARDS\}/)
+  })
+
+  /** No retyped copy: every sentence comes from the module beside this test. */
+  it("retypes none of the drawn copy", () => {
+    expect(dialog).not.toMatch(/Levels \(groups\)/)
+    expect(dialog).not.toMatch(/Student onboarding/)
+    expect(dialog).not.toMatch(/Courses are not created here/)
+    expect(dialog).not.toMatch(/ROLL PENDING/)
+    expect(dialog).not.toMatch(/connector above/)
+  })
+})
+
+/*
+ * Not a render: useMutation is mocked at the top of this file, so each call
+ * below reads back the options the hook builds rather than mounting anything.
+ */
+/* eslint-disable react-hooks/rules-of-hooks */
+
+type Mutation<TVars> = { mutationFn: (vars: TVars) => Promise<unknown> }
+
+const retrying = (tenantId: number) =>
+  useRetryProvisioning(tenantId) as unknown as Mutation<void>
+
+const registering = () =>
+  useProvisionInstitution() as unknown as Mutation<ProvisionInstitutionPayload>
+
+/**
+ * "Retry as-is" (MI:3555), as a request.
+ *
+ * The thing worth pinning is not that a button exists — it did before — but
+ * WHERE it posts. It used to go back through the register endpoint with the
+ * wizard's answers, which could never succeed: a FAILED build keeps the
+ * tenant row (ARCHIVED) and the tenant_domains row created with it, and both
+ * unique rules on that endpoint are unscoped, so the same slug and the same
+ * domain 422'd every time. The retry endpoint names the tenant instead and
+ * carries no answers at all — the run already has them.
+ */
+describe("Retry as-is, as a request", () => {
+  beforeEach(() => {
+    apiPost.mockReset()
+    apiPost.mockResolvedValue({ data: { status: "QUEUED" } })
+  })
+
+  it("names the retry endpoint with the failed run's tenant id", () => {
+    expect(retryProvisioningPath(42)).toBe(
+      "/platform/tenants/42/provisioning/retry"
+    )
+    expect(retryProvisioningPath(7)).toBe(
+      "/platform/tenants/7/provisioning/retry"
+    )
+  })
+
+  it("posts the retry to that path, for the tenant the panel is watching", async () => {
+    await retrying(42).mutationFn()
+
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(apiPost.mock.calls[0]?.[0]).toBe(
+      "/platform/tenants/42/provisioning/retry"
+    )
+    // The register endpoint, which this must never be.
+    expect(apiPost.mock.calls[0]?.[0]).not.toBe("/platform/tenants")
+  })
+
+  it("sends no slug and no domain — no body at all", async () => {
+    await retrying(42).mutationFn()
+
+    expect(apiPost.mock.calls[0]?.[1]).toBeUndefined()
+    // Names as well as values: a future body shaped like the wizard's answers
+    // would be the same defect wearing different field names.
+    const sent = JSON.stringify(apiPost.mock.calls[0])
+    expect(sent).not.toMatch(/slug/i)
+    expect(sent).not.toMatch(/domain/i)
+    expect(sent).not.toMatch(/unilag/i)
+    expect(sent).not.toMatch(/adminEmail|staffEmailDomain|programCategories/)
+  })
+
+  it("carries the platform token, like every other call on this surface", async () => {
+    await retrying(42).mutationFn()
+
+    expect(apiPost.mock.calls[0]?.[2]).toEqual({ access_token: true })
+  })
+
+  it("unwraps the run the API answers with", async () => {
+    apiPost.mockResolvedValue({ data: { status: "RUNNING", percent: 11 } })
+
+    await expect(retrying(42).mutationFn()).resolves.toEqual({
+      status: "RUNNING",
+      percent: 11,
+    })
+  })
+
+  /** The other half: the register path is untouched and still sends them. */
+  it("leaves the register path posting the wizard's answers", async () => {
+    const payload = provisionInstitutionSchema.parse(
+      filled()
+    ) as ProvisionInstitutionPayload
+
+    await registering().mutationFn(payload)
+
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(apiPost.mock.calls[0]?.[0]).toBe("/platform/tenants")
+
+    const body = apiPost.mock.calls[0]?.[1] as ProvisionInstitutionPayload
+    expect(body.slug).toBe("unilag")
+    expect(body.domain).toBe("unilag.qhub.localhost")
   })
 })

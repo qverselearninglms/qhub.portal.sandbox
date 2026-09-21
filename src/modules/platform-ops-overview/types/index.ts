@@ -45,5 +45,8 @@ export type UsageAnomaly = {
    */
   reAlertedAt: string | null
   acknowledgedDeviationPct: number | null
+  /** A name, not a login: "T. Banda". */
   previouslyAcknowledgedBy: string | null
+  /** When that judgement was made, so the row can date it. */
+  previouslyAcknowledgedAt: string | null
 }

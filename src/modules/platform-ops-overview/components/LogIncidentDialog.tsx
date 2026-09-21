@@ -5,18 +5,56 @@ import { useState } from "react"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
 import { useOpenIncident } from "@/modules/platform-ops-overview/hooks/use-ops-overview"
 
-const SEVERITIES: Array<{ key: string; label: string; note: string }> = [
-  { key: "SEV1", label: "SEV-1", note: "Students cannot work" },
-  { key: "SEV2", label: "SEV-2", note: "Badly degraded" },
-  { key: "SEV3", label: "SEV-3", note: "Noticeable, not blocking" },
+/**
+ * The severities the draft offers, as the segmented control drawn beside the
+ * title input (MI:4182-4188) and in the canvas tones (SEVC, MI:5361).
+ *
+ * The key is what the API validates (PlatformIncident::SEVERITIES); the label
+ * is what the canvas prints. The one-line glosses this list used to carry
+ * ("Students cannot work", "Badly degraded", "Noticeable, not blocking") are
+ * in no canvas and are gone with the block of cards that held them.
+ */
+const SEVERITIES: Array<{
+  key: string
+  label: string
+  tone: string
+  bg: string
+}> = [
+  { key: "SEV1", label: "SEV-1", tone: "var(--neg)", bg: "var(--neg-bg)" },
+  { key: "SEV2", label: "SEV-2", tone: "var(--warn)", bg: "var(--warn-bg)" },
+  { key: "SEV3", label: "SEV-3", tone: "var(--txt3)", bg: "var(--panel)" },
 ]
 
 /**
- * Open a platform incident, lifted from the draft.
+ * What POST /platform/incidents is asked for. Exported so the payload can be
+ * read in a test without a DOM.
+ *
+ * No detail field: the free-text "what is known so far" box this dialog used
+ * to carry is in no canvas, and the incident's running account is written as
+ * updates once it is open.
+ */
+export function incidentPayload(form: {
+  title: string
+  severity: string
+  platformWide: boolean
+  tenantIds: number[]
+}) {
+  return {
+    title: form.title.trim(),
+    severity: form.severity,
+    isPlatformWide: form.platformWide,
+    // Platform-wide is a different kind of incident, not "every institution
+    // listed" — the chips go, rather than being expanded into a list.
+    tenantIds: form.platformWide ? [] : form.tenantIds,
+  }
+}
+
+/**
+ * Open a platform incident, lifted from the draft (MI:4175-4205).
  *
  * Opening one is not a private note: affected institutions see a banner in
- * their own console. So the dialog says who will see it before the button is
- * pressed, and platform-wide is a deliberate choice rather than the default —
+ * their own console while it is open, which is what the footer says and why
+ * Platform-wide is a chip that has to be picked rather than the default —
  * telling every university that something is broken when it affects two of
  * them costs trust that is hard to earn back.
  */
@@ -26,18 +64,11 @@ export function LogIncidentDialog({ onClose }: { onClose: () => void }) {
   const open = useOpenIncident()
 
   const [title, setTitle] = useState("")
-  const [detail, setDetail] = useState("")
   const [severity, setSeverity] = useState("SEV2")
   const [platformWide, setPlatformWide] = useState(false)
   const [tenantIds, setTenantIds] = useState<number[]>([])
 
   const ready = title.trim() !== "" && (platformWide || tenantIds.length > 0)
-
-  const audience = platformWide
-    ? "Every institution will see a banner in its console."
-    : tenantIds.length === 0
-      ? "Pick who is affected — or mark it platform-wide."
-      : `${tenantIds.length} institution${tenantIds.length === 1 ? "" : "s"} will see a banner.`
 
   return (
     <div
@@ -62,7 +93,7 @@ export function LogIncidentDialog({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Log incident"
+        aria-label="Log platform incident"
         style={{
           position: "relative",
           width: 560,
@@ -80,199 +111,126 @@ export function LogIncidentDialog({ onClose }: { onClose: () => void }) {
         <div
           style={{ fontSize: 17, fontWeight: 600, letterSpacing: "-0.015em" }}
         >
-          Log incident
+          Log platform incident
         </div>
         <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 4 }}>
-          Opens as Investigating, owned by you. Affected institutions see a
-          banner in their own console.
+          Opens as Investigating, owned by you. Monitoring alarms open SEV-1s
+          automatically.
         </div>
 
         <Label>WHAT IS HAPPENING</Label>
-        <input
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Grade exports failing for large cohorts"
-          maxLength={200}
-          style={{ ...field, width: "100%" }}
-        />
-
-        <textarea
-          value={detail}
-          onChange={(e) => setDetail(e.target.value)}
-          placeholder="What is known so far. Institutions do not see this — it is the internal record."
-          rows={3}
-          maxLength={5000}
-          style={{ ...field, width: "100%", marginTop: 8, resize: "vertical" }}
-        />
-
-        <Label>SEVERITY</Label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {SEVERITIES.map((s) => {
-            const on = severity === s.key
-
-            return (
-              <button
-                key={s.key}
-                type="button"
-                onClick={() => setSeverity(s.key)}
-                style={{
-                  textAlign: "left",
-                  padding: "8px 13px",
-                  borderRadius: 10,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  background: on ? "var(--accent-soft)" : "transparent",
-                  border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
-                }}
-              >
-                <div
-                  className="qhub-mono"
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: on ? "var(--accent)" : "var(--txt2)",
-                  }}
-                >
-                  {s.label}
-                </div>
-                <div style={{ fontSize: 11, color: "var(--txt4)" }}>
-                  {s.note}
-                </div>
-              </button>
-            )
-          })}
-        </div>
-
-        <Label>WHO IS AFFECTED</Label>
-        <button
-          type="button"
-          onClick={() => {
-            setPlatformWide((p) => !p)
-            setTenantIds([])
-          }}
-          style={{
-            width: "100%",
-            textAlign: "left",
-            padding: "10px 13px",
-            borderRadius: 11,
-            cursor: "pointer",
-            fontFamily: "inherit",
-            background: platformWide ? "var(--warn-bg)" : "transparent",
-            border: `1px solid ${platformWide ? "var(--series2)" : "var(--line-strong)"}`,
-          }}
-        >
-          <div
-            style={{
-              fontSize: 13,
-              fontWeight: 600,
-              color: platformWide ? "var(--series2)" : "var(--txt)",
-            }}
-          >
-            Platform-wide
-          </div>
-          <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 1 }}>
-            Every institution is told. Only when it genuinely affects all of
-            them.
-          </div>
-        </button>
-
-        {!platformWide && (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, 1fr)",
-              gap: 8,
-              marginTop: 8,
-            }}
-          >
-            {institutions.map((i) => {
-              const on = tenantIds.includes(i.id)
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Video delivery failing in the Lagos PoP"
+            maxLength={200}
+            style={{ ...field, flex: 1, minWidth: 0 }}
+          />
+          <div style={{ display: "flex", gap: 6 }}>
+            {SEVERITIES.map((s) => {
+              const on = severity === s.key
 
               return (
                 <button
-                  key={i.id}
+                  key={s.key}
                   type="button"
-                  onClick={() =>
-                    setTenantIds((prev) =>
-                      on ? prev.filter((p) => p !== i.id) : [...prev, i.id]
-                    )
-                  }
+                  onClick={() => setSeverity(s.key)}
+                  className="qhub-mono"
                   style={{
-                    textAlign: "left",
-                    padding: "9px 12px",
-                    borderRadius: 10,
+                    fontSize: 10.5,
+                    letterSpacing: ".05em",
+                    padding: "9px 11px",
+                    borderRadius: 9,
                     cursor: "pointer",
-                    fontFamily: "inherit",
-                    background: on ? "var(--accent-soft)" : "transparent",
-                    border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    color: on ? "var(--accent)" : "var(--txt2)",
+                    color: on ? s.tone : "var(--txt3)",
+                    background: on ? s.bg : "transparent",
+                    border: `1px solid ${on ? s.tone : "var(--line-strong)"}`,
                   }}
                 >
-                  {i.name}
+                  {s.label}
                 </button>
               )
             })}
           </div>
-        )}
+        </div>
 
-        <div
-          style={{
-            fontSize: 11.5,
-            color: ready ? "var(--txt4)" : "var(--series2)",
-            marginTop: 14,
-            lineHeight: 1.55,
-          }}
-        >
-          {audience}
+        <Label>AFFECTED</Label>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {/* Platform-wide leads the row, as drawn, and is exclusive of the
+              institution chips: the payload drops them when it is on, so a
+              chip that stayed lit would be lit for nothing. */}
+          <Chip
+            on={platformWide}
+            onClick={() => {
+              setPlatformWide((p) => !p)
+              setTenantIds([])
+            }}
+            label="Platform-wide"
+          />
+          {institutions.map((i) => (
+            <Chip
+              key={i.id}
+              on={tenantIds.includes(i.id)}
+              onClick={() => {
+                setPlatformWide(false)
+                setTenantIds((prev) =>
+                  prev.includes(i.id)
+                    ? prev.filter((p) => p !== i.id)
+                    : [...prev, i.id]
+                )
+              }}
+              label={i.name}
+            />
+          ))}
         </div>
 
         <div
           style={{
             display: "flex",
-            justifyContent: "flex-end",
-            gap: 8,
-            marginTop: 18,
-            paddingTop: 14,
+            alignItems: "center",
+            gap: 10,
+            marginTop: 22,
+            paddingTop: 16,
             borderTop: "1px solid var(--line)",
+            flexWrap: "wrap",
           }}
         >
-          <button type="button" onClick={onClose} style={ghost}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!ready || open.isPending}
-            onClick={() =>
-              open.mutate(
-                {
-                  title: title.trim(),
-                  detail: detail.trim() === "" ? null : detail.trim(),
-                  severity,
-                  isPlatformWide: platformWide,
-                  tenantIds: platformWide ? [] : tenantIds,
-                },
-                { onSuccess: () => onClose() }
-              )
-            }
-            style={{
-              border: "1px solid var(--neg)",
-              background: "var(--neg)",
-              color: "#fff",
-              fontSize: 12.5,
-              fontWeight: 500,
-              padding: "8px 16px",
-              borderRadius: 10,
-              cursor: ready && !open.isPending ? "pointer" : "not-allowed",
-              opacity: ready && !open.isPending ? 1 : 0.55,
-              fontFamily: "inherit",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {open.isPending ? "Opening…" : "Open incident"}
-          </button>
+          <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+            Affected tenants see a status banner in their console while the
+            incident is open.
+          </div>
+
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+            <button type="button" onClick={onClose} style={ghost}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!ready || open.isPending}
+              onClick={() =>
+                open.mutate(
+                  incidentPayload({ title, severity, platformWide, tenantIds }),
+                  { onSuccess: () => onClose() }
+                )
+              }
+              style={{
+                border: `1px solid ${ready ? "var(--accent)" : "var(--line-strong)"}`,
+                background: ready ? "var(--accent)" : "var(--line-strong)",
+                color: ready ? "#fff" : "var(--txt4)",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "8px 16px",
+                borderRadius: 10,
+                cursor: ready && !open.isPending ? "pointer" : "not-allowed",
+                fontFamily: "inherit",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {open.isPending ? "Opening…" : "Open incident"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -316,5 +274,37 @@ function Label({ children }: { children: React.ReactNode }) {
     >
       {children}
     </div>
+  )
+}
+
+/** The drawn AFFECTED pill (MI:4192-4195). */
+function Chip({
+  on,
+  onClick,
+  label,
+}: {
+  on: boolean
+  onClick: () => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        fontSize: 12,
+        fontWeight: 500,
+        padding: "7px 12px",
+        borderRadius: 999,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+        color: on ? "var(--accent)" : "var(--txt2)",
+        background: on ? "var(--accent-soft)" : "transparent",
+        border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
+      }}
+    >
+      {label}
+    </button>
   )
 }

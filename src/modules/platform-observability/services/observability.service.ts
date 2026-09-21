@@ -48,5 +48,9 @@ export const observabilityKeys = {
   trends: (days: number) => [...observabilityKeys.all, "trends", days] as const,
   institution: (id: number, days: number) =>
     [...observabilityKeys.all, "institution", id, days] as const,
-  activity: (id: number) => [...observabilityKeys.all, "activity", id] as const,
+  // The window is part of the key: two surfaces reading the same institution
+  // over different windows are two different answers, and sharing one cache
+  // entry between them would let the shorter one overwrite the longer.
+  activity: (id: number, limit = 25) =>
+    [...observabilityKeys.all, "activity", id, limit] as const,
 }

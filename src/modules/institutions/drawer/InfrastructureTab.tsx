@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
-import { clockWat, dayTimeWat } from "@/lib/datetime"
+import { dayTimeWat } from "@/lib/datetime"
 import {
   useInfrastructure,
   useMigrateStorage,
@@ -10,7 +10,10 @@ import {
   useInfrastructureOperation,
   useSetStorageQuota,
 } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
-import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import { useMfaStatus } from "@/modules/platform-settings/hooks/use-platform-settings"
 import { ComputeCard } from "@/modules/institutions/drawer/ComputeCard"
 import type {
@@ -19,12 +22,24 @@ import type {
 } from "@/modules/platform-infrastructure/types"
 import { CustomDomainCard } from "@/modules/institutions/drawer/CustomDomainCard"
 import { FileStorageCard } from "@/modules/institutions/drawer/FileStorageCard"
+import { SecretsCard } from "@/modules/institutions/drawer/SecretsCard"
 
 type Op = {
   kind: "backup" | "migrate" | "rotate" | "quota"
   label: string
   mark: "✓ existing" | "+ net-new"
   note: string
+}
+
+/**
+ * Named on its own because the quota is the one operation that carries a
+ * value, so its confirm is the one that asks for it (D-30).
+ */
+const QUOTA_OP: Op = {
+  kind: "quota",
+  label: "Set storage quota",
+  mark: "+ net-new",
+  note: "soft ceiling with a warning at 85%",
 }
 
 const OPS: Op[] = [
@@ -44,15 +59,229 @@ const OPS: Op[] = [
     kind: "rotate",
     label: "Rotate DB credentials",
     mark: "+ net-new",
-    note: "new secret to the vault; old one valid 24h",
+    // The vault IS the encrypted tenant record (bundle 15): the promise the
+    // copy makes has to match the mechanism that keeps it.
+    note: "new secret to encrypted storage; old one valid 24h",
   },
-  {
-    kind: "quota",
-    label: "Set storage quota",
-    mark: "+ net-new",
-    note: "soft ceiling with a warning at 85%",
-  },
+  QUOTA_OP,
 ]
+
+/**
+ * Opening the write window is itself a consequential act, so it takes the
+ * same beat every operation behind it takes. Without this the switch is the
+ * one unconfirmed thing on a tab whose whole point is that nothing here
+ * happens by accident.
+ */
+export function enableWritesConfirm(institution: string): ConfirmRequest {
+  return {
+    title: "Enable writes for this session?",
+    body: `Infrastructure operations open read-only, like a support session. Enabling writes lets the named operations below run against ${institution}'s live database for the next 30 minutes. The switch, and every operation, is written to the audit trail.`,
+    label: "Enable writes · 30 min",
+    danger: true,
+  }
+}
+
+/**
+ * Each operation states its own effect, not a generic one.
+ *
+ * "This runs against the live database" is true of all four and therefore
+ * tells an operator nothing about the one they are about to run — what a
+ * rotation does to open connections is the thing worth reading.
+ */
+export function operationConfirm(
+  op: Op,
+  institution: string,
+  databaseName: string
+): ConfirmRequest {
+  const body: Record<Op["kind"], string> = {
+    backup: `A full snapshot of ${databaseName} is written to the backup store. The tenant is not interrupted.`,
+    migrate:
+      "Pending migrations run in order and stop at the first failure. Nothing is rolled back — a failed migration leaves the schema where it stopped, logged.",
+    rotate:
+      "A new secret is generated into encrypted storage and the tenant's connections cut over on their next cycle. The old credential stays valid for 24 hours, then dies.",
+    quota:
+      "The quota is a soft ceiling: the tenant is warned at 85% and blocked from new uploads at 100%. Existing data is never touched.",
+  }
+
+  return {
+    title: `${op.label} — ${institution}?`,
+    body: body[op.kind],
+    label: op.label,
+    danger: false,
+  }
+}
+
+type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>
+
+export type QuotaInstruction = { set: number } | { clear: true }
+
+/**
+ * What a typed quota means.
+ *
+ * Empty clears the ceiling — `null` on the wire, which is what the API's
+ * nullable `bytes` has always meant. Anything that is not a positive number
+ * is not an instruction at all: zero would mean "allowed nothing", which is
+ * never what anyone means by removing a quota.
+ */
+export function quotaInstruction(raw: string): QuotaInstruction | null {
+  const trimmed = raw.trim()
+
+  if (trimmed === "") return { clear: true }
+
+  const gb = Number(trimmed)
+
+  if (!Number.isFinite(gb) || gb <= 0) return null
+
+  return { set: Math.round(gb * 1_000_000_000) }
+}
+
+/**
+ * The quota is the one operation that carries a value, so its confirm is the
+ * one that collects it (D-30). Title, body and label are the drawn per-
+ * operation confirm, unchanged — the input is the only addition.
+ *
+ * An empty field clears the ceiling. A quota that can be set but never lifted
+ * is a trap: a school that buys more capacity would stay blocked at 100% with
+ * no control on this screen able to help it.
+ */
+export function quotaConfirm(
+  institution: string,
+  databaseName: string,
+  initialGb: string,
+  onChange: (value: string) => void
+): ConfirmRequest {
+  return {
+    ...operationConfirm(QUOTA_OP, institution, databaseName),
+    field: {
+      label: "Storage quota in gigabytes",
+      unit: "GB",
+      hint: "Leave empty to clear it.",
+      initial: initialGb,
+      numeric: true,
+      onChange,
+    },
+  }
+}
+
+/**
+ * The one place an operation is allowed to start.
+ *
+ * Two conditions, in this order and never either one alone: the write window
+ * is open, and the operator has read what this particular operation does and
+ * said yes. Keeping both in a single function is what stops a later control
+ * from being wired straight to its mutation — the way the migrate button
+ * was.
+ *
+ * The window is read as a function rather than a boolean because a confirm
+ * can sit open for longer than the window has left. Re-reading it once the
+ * dialog settles is what puts the read-only band in front of the operator
+ * rather than a generic failure toast from a refusal they could not predict.
+ */
+export async function permitted(
+  writesEnabled: () => boolean,
+  request: ConfirmRequest,
+  confirm: ConfirmFn,
+  onBlocked: () => void
+): Promise<boolean> {
+  if (!writesEnabled()) {
+    // The API refuses and logs this anyway. Saying so here saves a round
+    // trip and explains what to do about it.
+    onBlocked()
+
+    return false
+  }
+
+  const ok = await confirm(request)
+
+  if (!ok) return false
+
+  if (!writesEnabled()) {
+    onBlocked()
+
+    return false
+  }
+
+  return true
+}
+
+/**
+ * Which way the write switch moves, and what it costs to move it.
+ *
+ * Closing the window takes no beat — it can only ever make the tab safer.
+ * Opening one takes the confirm, so there is no path from a single click to
+ * an open window.
+ */
+export async function nextWritesOperation(
+  writesEnabled: boolean,
+  institution: string,
+  confirm: ConfirmFn
+): Promise<"enableWrites" | "disableWrites" | null> {
+  if (writesEnabled) return "disableWrites"
+
+  const ok = await confirm(enableWritesConfirm(institution))
+
+  return ok ? "enableWrites" : null
+}
+
+/** The file move is a named operation too, and asks like one. */
+export function migrateStorageConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Migrate ${institution}'s files to object storage?`,
+    body: "A one-time move. During it the school's files exist in two places and reads keep serving from local disk — nothing goes missing mid-move. Local copies are deleted only after every file verifies at the destination. It can be safely retried from where it stopped.",
+    label: "Start migration",
+    danger: false,
+  }
+}
+
+/**
+ * What the toggle says.
+ *
+ * An open window counts down rather than naming a clock time: "12 min left"
+ * is the fact an operator acts on, and it is the reason the query refetches.
+ */
+export function writesToggleLabel(
+  writes: Infrastructure["writes"] | undefined,
+  now: number = Date.now()
+): string {
+  if (writes?.enabled !== true) {
+    return "Read-only · enable writes for this session"
+  }
+
+  return `Writes enabled · ${minutesLeft(writes.expiresAt, now)} min left · turn off`
+}
+
+/**
+ * Whether the write window is open right now — not whether it was open when
+ * the click happened.
+ *
+ * A confirm dialog can sit on screen for longer than the window has left, and
+ * the 30 minutes are the point of the window.
+ */
+export function writesStillOpen(
+  writes: Infrastructure["writes"] | undefined,
+  now: number = Date.now()
+): boolean {
+  if (writes?.enabled !== true) return false
+  if (writes.expiresAt === null) return true
+
+  const expiry = Date.parse(writes.expiresAt)
+
+  // An unreadable expiry is not evidence the window shut; the API is the
+  // authority on that and refuses anything it should.
+  if (!Number.isFinite(expiry)) return true
+
+  return expiry > now
+}
+
+function minutesLeft(expiresAt: string | null, now: number): number {
+  if (expiresAt === null) return 0
+
+  const remaining = Date.parse(expiresAt) - now
+
+  if (!Number.isFinite(remaining) || remaining <= 0) return 0
+
+  return Math.ceil(remaining / 60_000)
+}
 
 /**
  * What one institution runs on, lifted from the draft.
@@ -79,46 +308,91 @@ export function InfrastructureTab({
   const setQuota = useSetStorageQuota(tenantId)
 
   const [blocked, setBlocked] = useState(false)
+  const quotaGb = useRef("")
 
   const writes = data?.writes
   const enabled = writes?.enabled === true
 
+  // A click handler holds the `writes` of the render it was created in, so a
+  // dialog left open across a refetch would answer from a stale window. The
+  // ref is what the gate reads instead.
+  const writesRef = useRef(writes)
+
+  useEffect(() => {
+    writesRef.current = writes
+  }, [writes])
+
+  const windowOpen = () => writesStillOpen(writesRef.current)
+
+  const blockedBanner = () => setBlocked(true)
+  const databaseName = data?.database.name ?? "—"
+  const opBusy = run.isPending || setQuota.isPending
+
+  // The value is typed into the confirm that explains what a quota does, not
+  // into a browser prompt beside it — a prompt cannot be styled, and it asks
+  // for the number before saying what the number will do.
+  const onSetQuota = async () => {
+    const inForce = data?.quota.bytes
+
+    quotaGb.current =
+      inForce === null || inForce === undefined
+        ? ""
+        : String(Math.round(inForce / 1_000_000_000))
+
+    const ok = await permitted(
+      windowOpen,
+      quotaConfirm(institution, databaseName, quotaGb.current, (value) => {
+        quotaGb.current = value
+      }),
+      confirm,
+      blockedBanner
+    )
+
+    if (!ok) return
+
+    const instruction = quotaInstruction(quotaGb.current)
+
+    if (instruction === null) return
+
+    setQuota.mutate("clear" in instruction ? null : instruction.set)
+  }
+
   const onOp = async (op: Op) => {
-    if (!enabled) {
-      // The API refuses and logs this anyway. Saying so here saves a round
-      // trip and explains what to do about it.
-      setBlocked(true)
-
-      return
-    }
-
     if (op.kind === "quota") {
-      const raw = window.prompt(
-        `Soft ceiling for ${institution}, in gigabytes. Leave empty to clear it.`,
-        data?.quota.bytes === null || data?.quota.bytes === undefined
-          ? ""
-          : String(Math.round(data.quota.bytes / 1_000_000_000))
-      )
-
-      if (raw === null) return
-
-      const gb = raw.trim() === "" ? null : Number(raw.trim())
-
-      if (gb !== null && (!Number.isFinite(gb) || gb <= 0)) return
-
-      setQuota.mutate(gb === null ? null : Math.round(gb * 1_000_000_000))
+      await onSetQuota()
 
       return
     }
 
-    const ok = await confirm({
-      title: op.label,
-      body: `${op.note}. This runs against ${institution}'s live database and is written to the audit trail.`,
-      label: op.label,
-      danger: op.kind === "rotate",
-    })
+    const ok = await permitted(
+      windowOpen,
+      operationConfirm(op, institution, databaseName),
+      confirm,
+      blockedBanner
+    )
 
     if (ok) run.mutate({ kind: op.kind })
+  }
+
+  // Since the window closed this by default, an ungated click here only ever
+  // earned a 409 toast. It asks the same two questions everything else does.
+  const onMigrateStorage = async () => {
+    const ok = await permitted(
+      windowOpen,
+      migrateStorageConfirm(institution),
+      confirm,
+      blockedBanner
+    )
+
+    if (ok) migrateStorage.mutate()
+  }
+
+  const onToggleWrites = async () => {
+    setBlocked(false)
+
+    const next = await nextWritesOperation(enabled, institution, confirm)
+
+    if (next !== null) run.mutate({ kind: next })
   }
 
   return (
@@ -135,17 +409,14 @@ export function InfrastructureTab({
 
         <button
           type="button"
-          onClick={() => {
-            setBlocked(false)
-            run.mutate({ kind: enabled ? "disableWrites" : "enableWrites" })
-          }}
+          onClick={() => void onToggleWrites()}
           style={{
             marginLeft: "auto",
             display: "flex",
             alignItems: "center",
             gap: 8,
-            border: `1px solid ${enabled ? "var(--warn)" : "var(--line-strong)"}`,
-            color: enabled ? "var(--warn)" : "var(--txt2)",
+            border: `1px solid ${enabled ? "var(--neg)" : "var(--line-strong)"}`,
+            color: enabled ? "var(--neg)" : "var(--txt2)",
             background: "transparent",
             fontSize: 12,
             fontWeight: 500,
@@ -155,9 +426,7 @@ export function InfrastructureTab({
             fontFamily: "inherit",
           }}
         >
-          {enabled
-            ? `Writes open · until ${clock(writes?.expiresAt ?? null)}`
-            : "Enable writes for this session"}
+          {writesToggleLabel(writes)}
         </button>
       </div>
 
@@ -210,15 +479,44 @@ export function InfrastructureTab({
             onRetry={() => retryDomain.mutate()}
             retrying={retryDomain.isPending}
           />
+          {/* The card dims its own migrate and retry controls while the
+              window is shut, and hands the press back so exactly one
+              read-only band is raised. */}
           <FileStorageCard
             storage={data?.fileStorage ?? null}
-            onMigrate={() => migrateStorage.mutate()}
+            onMigrate={() => void onMigrateStorage()}
             migrating={migrateStorage.isPending}
+            writesEnabled={enabled}
+            onBlocked={blockedBanner}
           />
           <DatabaseCard data={data} loading={isPending} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {/* Above the named operations, as drawn (MI:2882) — and outside
+              the write window on purpose: a credential that can only be
+              replaced during an open 30-minute window is a credential nobody
+              can replace at three in the morning (Q23). The served host is
+              the one this tab already reads; the webhook URLs are built on
+              it (Q13, until D5's instant address is switched on).
+
+              The host is passed whatever state the domain is in, decided
+              rather than left open: `state` on this read is the onboarding
+              tracker CustomDomainCard draws in the very same column, three
+              cards up, so an operator looking at these URLs is already being
+              told in drawn copy whether the hostname resolves yet. Gating the
+              block on LIVE would withhold the one place in the product that
+              names these URLs from every school whose certificate has not
+              landed — and the URL is not wrong in the meantime, only early:
+              it is the same URL the moment the host comes up. What the drawn
+              line over-claims for a PENDING domain is the word "live", and
+              there is no drawn sub-state to say otherwise; that gap is
+              carried, not improvised around. */}
+          <SecretsCard
+            tenantId={tenantId}
+            host={data?.customDomain?.host ?? null}
+          />
+
           <div
             style={{
               background: "var(--card)",
@@ -248,11 +546,15 @@ export function InfrastructureTab({
                   key={op.kind}
                   type="button"
                   onClick={() => void onOp(op)}
+                  // Two accepted confirms on a rotation are two rotations,
+                  // and the second one silently breaks the 24-hour promise
+                  // the first one made. The server does not deduplicate.
+                  disabled={opBusy}
                   style={{
                     border: `1px solid ${enabled ? "var(--line-strong)" : "var(--line2)"}`,
                     borderRadius: 11,
                     padding: "10px 13px",
-                    cursor: "pointer",
+                    cursor: opBusy ? "default" : "pointer",
                     background: "transparent",
                     textAlign: "left",
                     fontFamily: "inherit",
@@ -556,11 +858,15 @@ function BackupsCard({ backups }: { backups: InfraBackup[] }) {
 }
 
 /**
- * What this console cannot show, said plainly.
+ * What is still open, said plainly.
  *
- * Dimmed and dashed rather than absent, because the honest answer to "where
- * are this school's buckets" is that there are none — and a blank space would
- * read as a screen that failed to load.
+ * Dimmed and dashed rather than absent, because the honest answer to "which
+ * region is this school's data in" is that it is not settled — and a blank
+ * space would read as a screen that failed to load.
+ *
+ * The provider row is gone: files are AWS S3 and compute is DigitalOcean.
+ * What remains open is a legal read, a commercial decision and an account
+ * move, none of which a button on this screen can close.
  */
 function NotProvisioned() {
   return (
@@ -573,8 +879,8 @@ function NotProvisioned() {
       }}
     >
       <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--txt3)" }}>
-        ⚠ Not provisioned — needs an infrastructure decision before any of this
-        is real
+        Provider decided — files AWS S3, compute DigitalOcean. Three opens
+        remain:
       </div>
 
       <div
@@ -589,22 +895,23 @@ function NotProvisioned() {
         }}
       >
         <div>
-          <b style={{ color: "var(--txt3)" }}>Object storage / buckets</b>
+          <b style={{ color: "var(--txt3)" }}>Region ⚠</b>
           <br />
-          None exist — uploads land on the shared droplet disk. Own bucket vs
-          shared prefix, and who pays, is a commercial decision.
+          Cape Town is the candidate, shown above as a displayed fact — never a
+          chooser. Pending an NDPA legal read.
         </div>
         <div>
-          <b style={{ color: "var(--txt3)" }}>Per-school volumes / droplets</b>
+          <b style={{ color: "var(--txt3)" }}>Who pays</b>
           <br />
-          One shared volume today. Splitting it is the same decision, larger.
+          {
+            "Per-school storage appears on someone's invoice. Commercial decision, unresolved."
+          }
         </div>
         <div>
-          <b style={{ color: "var(--txt3)" }}>DigitalOcean API</b>
+          <b style={{ color: "var(--txt3)" }}>Accounts</b>
           <br />
-          No integration exists. It means holding a token with
-          create-and-destroy rights — wants its own confirmation flow before it
-          is designed.
+          The current DO account is temporary; production moves. Nothing on
+          these screens names an account, deliberately.
         </div>
       </div>
     </div>
@@ -633,12 +940,6 @@ function bytes(value: number): string {
   if (value >= 1_000) return `${(value / 1_000).toFixed(0)} KB`
 
   return `${value} B`
-}
-
-function clock(iso: string | null): string {
-  if (iso === null) return "—"
-
-  return clockWat(iso)
 }
 
 function stamp(iso: string | null): string {

@@ -1,13 +1,16 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { dayTimeWat, dayWat } from "@/lib/datetime"
+import { dayTimeWat, dayWat, relDayTimeWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { errorMessage } from "@/lib/api-error"
-import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import {
   TableFooter,
   useTablePage,
@@ -710,12 +713,7 @@ function HealthTab() {
               onOpenConsole={() => setConsole(r)}
               onEscalate={() => setEscalating(r)}
               onSuspend={async () => {
-                const ok = await confirm({
-                  title: `Suspend ${r.name}?`,
-                  body: "Their portal closes on the next request. Nothing is deleted and every record is kept — resuming puts it straight back.",
-                  label: "Suspend tenant",
-                  danger: true,
-                })
+                const ok = await confirm(suspendConfirm(r.name, r.students))
 
                 if (ok) lifecycle.mutate({ id: r.id, action: "suspend" })
               }}
@@ -823,6 +821,106 @@ function formatBytes(n: number): string {
   return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`
 }
 
+/**
+ * An internal note, as GET /platform/tenants/{id}/notes returns it
+ * (PlatformTenantControlController::notes).
+ *
+ * The relation is ordered by id descending, so the first row is the latest —
+ * which is the one the panel shows (README 131-133).
+ */
+export type TenantNote = {
+  id: number
+  body: string
+  /** Null where the author's account is gone. */
+  author: string | null
+  createdAt: string | null
+}
+
+/**
+ * Which ceiling the storage figure is measured against (D16b: README
+ * 1159-1161, canvas MI:463-464).
+ *
+ * The number above it counts FILE bytes, and the database has a ceiling of
+ * its own; printing one figure against one unnamed limit read as a single
+ * quota that neither of them is. So the sentence names its own limit and says
+ * where the other one lives.
+ *
+ * A quota nobody has set is "—" — the unmeasured mark this console uses
+ * everywhere — never a ceiling of zero and never a silent blank.
+ */
+export function storageQuotaLine(quotaBytes: number | null): string {
+  const quota = quotaBytes === null ? "—" : formatBytes(quotaBytes)
+
+  return `(files · of ${quota} file-storage quota — the database quota is separate, in the drawer)`
+}
+
+/**
+ * What no quota actually means, drawn with the Addis Ababa seed (README
+ * 1311-1313; canvas MI:7070).
+ *
+ * The drawn no-quota state is usage, a quota of "—", and this sentence on its
+ * own line — so it is rendered that way here too, under the line that names
+ * the limit.
+ */
+export const NO_QUOTA_NOTE =
+  "no quota set — nothing warns before the disk does; set one from Named operations"
+
+/**
+ * The dated header over the latest note: "(3 Aug · 15:17)" (canvas MI:469).
+ *
+ * Empty when there is no note to date, because an undated header would be a
+ * heading over nothing.
+ */
+export function noteStamp(note: TenantNote | null): string {
+  if (note === null || note.createdAt === null) return ""
+
+  return `(${dayTimeWat(note.createdAt)})`
+}
+
+/**
+ * The latest note itself: "{text} — {who}, {when}" (canvas MI:473).
+ *
+ * Same discipline as the re-alert line — a fact the API has not sent is left
+ * out rather than guessed at, so a note whose author's account is gone still
+ * says the true half.
+ */
+export function latestNoteLine(
+  note: TenantNote,
+  now: Date = new Date()
+): string {
+  const who = note.author ?? ""
+  const when = note.createdAt === null ? "" : relDayTimeWat(note.createdAt, now)
+  const by = [who, when].filter((part) => part !== "").join(", ")
+
+  return by === "" ? note.body : `${note.body} — ${by}`
+}
+
+/**
+ * The beat before suspending, from the health panel (canvas MI:4884-4885).
+ *
+ * The panel's body is the short form of the drawer's: it still says who loses
+ * access and that nothing is lost, and it still names the two facts an
+ * operator is accountable for — the act is logged, and the institution's
+ * primary admin hears about it. Both are true of the endpoint this calls:
+ * PlatformTenantControlController::suspend writes the TENANT_SUSPENDED audit
+ * entry and notifies the primary admin on the transition into suspension.
+ */
+export function suspendConfirm(
+  institution: string,
+  students: number
+): ConfirmRequest {
+  return {
+    title: `Suspend ${institution}?`,
+    body:
+      "Suspension closes the tenant portal on its very next request — " +
+      `${students.toLocaleString()} learners and all staff lose access ` +
+      "mid-session. Data, billing and history are untouched; resuming is " +
+      "immediate. Logged, and the primary admin is notified.",
+    label: "Suspend tenant",
+    danger: true,
+  }
+}
+
 function HealthRowPanel({
   institution,
   onNote,
@@ -839,6 +937,28 @@ function HealthRowPanel({
   onResume: () => void
 }) {
   const suspended = institution.status === "SUSPENDED"
+
+  /*
+   * The notes for the row that is open, and only that row.
+   *
+   * The panel mounts when its row is expanded and unmounts when it closes, so
+   * this asks for one institution's notes at a time rather than every
+   * institution's up front. The key sits under ["platform"], which is what
+   * NoteDialog invalidates when a note is saved, so writing one puts it
+   * straight into this panel.
+   */
+  const notes = useQuery({
+    queryKey: ["platform", "tenant-notes", institution.id],
+    queryFn: async () =>
+      (
+        await apiClient.get<{ data: TenantNote[] }>(
+          `/platform/tenants/${institution.id}/notes`,
+          { access_token: true }
+        )
+      ).data,
+  })
+
+  const latestNote = notes.data?.[0] ?? null
 
   return (
     <div
@@ -890,22 +1010,10 @@ function HealthRowPanel({
             ))}
           </div>
 
-          <div style={{ color: "var(--txt3)" }}>SIS Integration</div>
-          <div>
-            {institution.integrations.sis ? (
-              <>
-                <b style={{ fontWeight: 600 }}>
-                  {institution.integrations.sis.name}
-                </b>{" "}
-                <span style={{ color: "var(--txt3)" }}>
-                  ({institution.integrations.sis.detail})
-                </span>
-              </>
-            ) : (
-              /* No integration is a fact about the school, not a blank. */
-              <span style={{ color: "var(--txt3)" }}>None connected</span>
-            )}
-          </div>
+          {/* The SIS Integration row is gone with the rest of the SIS
+              survivals (README Q26): QHub runs no student-information-system
+              sync, so a row naming one — "Banner ERP (nightly sync · last
+              02:14)" in the draft — described a thing that does not exist. */}
 
           <div
             style={{
@@ -918,14 +1026,19 @@ function HealthRowPanel({
             Storage Consumed <AiBadge />
           </div>
           <div>
-            <b style={{ fontWeight: 600 }}>
-              {formatBytes(institution.storage.usedBytes)}
-            </b>{" "}
-            <span style={{ color: "var(--txt3)" }}>
-              {institution.storage.quotaBytes === null
-                ? "(no ceiling set)"
-                : `(of ${formatBytes(institution.storage.quotaBytes)} plan)`}
-            </span>
+            <div>
+              <b style={{ fontWeight: 600 }}>
+                {formatBytes(institution.storage.usedBytes)}
+              </b>{" "}
+              <span style={{ color: "var(--txt3)" }}>
+                {storageQuotaLine(institution.storage.quotaBytes)}
+              </span>
+            </div>
+            {institution.storage.quotaBytes === null && (
+              <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 4 }}>
+                {NO_QUOTA_NOTE}
+              </div>
+            )}
           </div>
 
           <div
@@ -941,8 +1054,11 @@ function HealthRowPanel({
           <div>
             {institution.healthScore === null ? (
               /* Never scored is not zero: the collector has not run for this
-                 institution yet, and 0 would read as "in trouble". */
-              <span style={{ color: "var(--txt3)" }}>Not yet scored</span>
+                 institution yet, and 0 would read as "in trouble". The mark
+                 for it is the em dash this console uses for everything
+                 unmeasured — the same one the OPEN ISSUES column shows — not
+                 a sentence of its own. */
+              <span style={{ color: "var(--txt3)" }}>—</span>
             ) : (
               <>
                 <b style={{ fontWeight: 600 }}>{institution.healthScore}</b>{" "}
@@ -957,6 +1073,11 @@ function HealthRowPanel({
         <div style={{ fontSize: 13.5 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontWeight: 600 }}>Note</span>
+            {latestNote !== null && (
+              <span style={{ color: "var(--txt3)" }}>
+                {noteStamp(latestNote)}
+              </span>
+            )}
           </div>
           <p
             style={{
@@ -968,6 +1089,25 @@ function HealthRowPanel({
           >
             Internal and timestamped. The institution never sees these.
           </p>
+          {/* The latest note, drawn (MI:471-474) as the panel's memory: what
+              the last person who touched this institution wrote, with their
+              name and the day against it. Nothing stands here until the notes
+              have arrived, because a placeholder note is a note. */}
+          {latestNote !== null && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--txt3)",
+                marginBottom: 10,
+                borderLeft: "2px solid var(--accent-brd)",
+                paddingLeft: 10,
+                lineHeight: 1.55,
+                textWrap: "pretty",
+              }}
+            >
+              {latestNoteLine(latestNote)}
+            </div>
+          )}
           <button
             type="button"
             onClick={onNote}
@@ -1312,7 +1452,9 @@ function ProvisioningRow({
       <MutedCell>{data?.owner ?? "Unassigned"}</MutedCell>
       <MutedCell mono>{data?.environment ?? "—"}</MutedCell>
       <div>
-        <StatusPill label={data?.status ?? "QUEUED"} />
+        <StatusPill
+          pill={pillFor(PROVISIONING_STATUS, data?.status ?? "QUEUED")}
+        />
       </div>
     </TableRow>
   )
@@ -1454,10 +1596,10 @@ function IncidentsTab() {
 function IncidentRow({ incident }: { incident: Incident }) {
   const sev =
     incident.severity === "SEV1"
-      ? { c: "var(--neg)", bg: "var(--neg-bg)" }
+      ? NEG
       : incident.severity === "SEV2"
-        ? { c: "var(--warn)", bg: "var(--warn-bg)" }
-        : { c: "var(--txt3)", bg: "var(--panel)" }
+        ? WARN
+        : MUTED
 
   return (
     <TableRow grid={INCIDENT_GRID}>
@@ -1484,11 +1626,11 @@ function IncidentRow({ incident }: { incident: Incident }) {
             background: sev.bg,
           }}
         >
-          {incident.severity}
+          {SEVERITY_LABEL[incident.severity] ?? incident.severity}
         </span>
       </div>
       <div>
-        <StatusPill label={incident.status} />
+        <StatusPill pill={pillFor(INCIDENT_STATUS, incident.status)} />
       </div>
       <MutedCell>{incident.owner ?? "Unassigned"}</MutedCell>
     </TableRow>
@@ -1505,19 +1647,110 @@ function shortWhen(iso: string | null): string {
   return dayTimeWat(iso)
 }
 
+/**
+ * A chip as the draft draws it: the words somebody reads, and the pair of
+ * colours behind them (MI:5361-5364, the SEVC/INCS/UPS/PRS maps).
+ *
+ * The word a table stores is not the word a row shows. "ROLLING_OUT" is a
+ * column in a database; "Rolling out" is what the console writes. Each table
+ * maps its own values, so nothing reaches a reader as an enum — and the tones
+ * are per-status rather than guessed from the letters in it, which is how
+ * Investigating came out warn when the draft has it red.
+ */
+export type Pill = { label: string; c: string; bg: string }
+
+const NEG = { c: "var(--neg)", bg: "var(--neg-bg)" }
+const WARN = { c: "var(--warn)", bg: "var(--warn-bg)" }
+const GOOD = { c: "var(--accent)", bg: "var(--good-bg)" }
+const SOFT = { c: "var(--accent)", bg: "var(--accent-soft)" }
+const MUTED = { c: "var(--txt3)", bg: "var(--panel)" }
+
+/** "SEV-1", hyphenated, not the stored "SEV1" (MI:5345-5348). */
+export const SEVERITY_LABEL: Record<string, string> = {
+  SEV1: "SEV-1",
+  SEV2: "SEV-2",
+  SEV3: "SEV-3",
+}
+
+export const INCIDENT_STATUS: Record<string, Pill> = {
+  INVESTIGATING: { label: "Investigating", ...NEG },
+  // IDENTIFIED is not in the rows the draft ships, so it takes the same pill
+  // pattern as the ones that are: a cause that is known but not yet fixed is
+  // the Monitoring tone (decision D-02).
+  IDENTIFIED: { label: "Identified", ...WARN },
+  MONITORING: { label: "Monitoring", ...WARN },
+  RESOLVED: { label: "Resolved", ...GOOD },
+}
+
+export const UPGRADE_STATUS: Record<string, Pill> = {
+  SCHEDULED: { label: "Scheduled", ...WARN },
+  ROLLING_OUT: { label: "Rolling out", ...SOFT },
+  COMPLETE: { label: "Complete", ...MUTED },
+  // Also undrawn, and red for the same reason an incident is: a rollout that
+  // had to be reversed is the bad outcome of this table (decision D-02).
+  ROLLED_BACK: { label: "Rolled back", ...NEG },
+}
+
+export const PROVISIONING_STATUS: Record<string, Pill> = {
+  // An onboarding that is queued has not stopped being an onboarding in
+  // flight: the draft writes both states "In progress" and only distinguishes
+  // them in the stage column beside it.
+  QUEUED: { label: "In progress", ...WARN },
+  RUNNING: { label: "In progress", ...WARN },
+
+  // A real, reachable run status (TenantProvisioningRun::STATUS_PAUSED),
+  // undrawn on this canvas because the draft's Provisioning seed has no
+  // paused row. Not "In progress" — the run has stopped dead — and not
+  // "Failed": nothing went wrong, a person simply has to supply the
+  // credential. Rather than invent copy, these are the words and the tone the
+  // console already ships for this exact stop on the tenant's own
+  // provisioning surface (ProvisioningPanel.tsx:246, whose paused block is
+  // warn at :307-327).
+  PAUSED_AWAITING_CREDENTIAL: {
+    label: "Waiting for the database password",
+    ...WARN,
+  },
+
+  SUCCEEDED: { label: "Live", ...GOOD },
+  FAILED: { label: "Failed", ...NEG },
+}
+
+/** The scopes the "Log upgrade" dialog offers, spelled as that dialog spells them. */
+export const ROLLOUT_SCOPE_LABEL: Record<string, string> = {
+  FLEET_WIDE: "Fleet-wide",
+  COHORT: "Cohort",
+  SINGLE_TENANT: "Single tenant",
+}
+
+/**
+ * A stored value no map covers — a status added to the API and not yet drawn.
+ * It gets the neutral chip and its own word, which is honest, rather than a
+ * colour that would claim something about it.
+ */
+export function pillFor(map: Record<string, Pill>, value: string): Pill {
+  return map[value] ?? { label: value, ...MUTED }
+}
+
+/**
+ * The ROLLOUT column: "Fleet-wide", or how far it reaches — the draft writes
+ * a cohort as "3 tenants" rather than listing them (MI:5350-5353).
+ */
+export function rolloutLabel(upgrade: Upgrade): string {
+  if (upgrade.rolloutScope === "FLEET_WIDE") {
+    return ROLLOUT_SCOPE_LABEL.FLEET_WIDE
+  }
+
+  const reach = upgrade.institutions.length
+
+  if (reach > 0) return `${reach} ${reach === 1 ? "tenant" : "tenants"}`
+
+  return upgrade.rolloutScope === null
+    ? "—"
+    : (ROLLOUT_SCOPE_LABEL[upgrade.rolloutScope] ?? upgrade.rolloutScope)
+}
+
 /** The status chip every table's last-but-one column uses. */
-function StatusPill({ label }: { label: string }) {
-  const upper = label.toUpperCase()
-
-  const tone =
-    upper.includes("RESOLV") || upper.includes("COMPLETE")
-      ? { c: "var(--accent)", bg: "var(--good-bg)" }
-      : upper.includes("FAIL")
-        ? { c: "var(--neg)", bg: "var(--neg-bg)" }
-        : upper.includes("SCHEDUL") || upper.includes("QUEUE")
-          ? { c: "var(--txt3)", bg: "var(--panel)" }
-          : { c: "var(--warn)", bg: "var(--warn-bg)" }
-
+function StatusPill({ pill }: { pill: Pill }) {
   return (
     <span
       style={{
@@ -1525,12 +1758,12 @@ function StatusPill({ label }: { label: string }) {
         fontWeight: 500,
         padding: "4px 9px",
         borderRadius: 7,
-        color: tone.c,
-        background: tone.bg,
+        color: pill.c,
+        background: pill.bg,
         whiteSpace: "nowrap",
       }}
     >
-      {label}
+      {pill.label}
     </span>
   )
 }
@@ -1577,14 +1810,9 @@ function UpgradeRow({ upgrade }: { upgrade: Upgrade }) {
       <TitleCell>{upgrade.title}</TitleCell>
       <MutedCell>{upgrade.component ?? "—"}</MutedCell>
       <MutedCell mono>{upgrade.version ?? "—"}</MutedCell>
-      <MutedCell>
-        {upgrade.rolloutScope ??
-          (upgrade.institutions.length > 0
-            ? upgrade.institutions.join(", ")
-            : "—")}
-      </MutedCell>
+      <MutedCell>{rolloutLabel(upgrade)}</MutedCell>
       <div>
-        <StatusPill label={upgrade.status} />
+        <StatusPill pill={pillFor(UPGRADE_STATUS, upgrade.status)} />
       </div>
     </TableRow>
   )
@@ -1608,8 +1836,17 @@ function AnomaliesTab() {
   const all = data ?? []
   const { rows, footer } = useTablePage(all)
 
-  const newCount = all.filter((a) => a.acknowledgedAt === null).length
-  const reAlerted = all.filter((a) => a.reAlertedAt !== null).length
+  // The three statuses are exclusive, so BOTH counts go through
+  // anomalyStatus rather than through the raw columns. A re-alerted anomaly
+  // is unacknowledged on the server, so counting "new" by acknowledged_at
+  // would report five rows as six; and a re-alert that has since been
+  // acknowledged keeps re_alerted_at forever, so counting "re-alerted" by
+  // that column would never let the tally fall. The draft counts by status
+  // for the same reason (MI:5862).
+  const newCount = all.filter((a) => anomalyStatus(a).label === "New").length
+  const reAlerted = all.filter(
+    (a) => anomalyStatus(a).label === "Re-alerted"
+  ).length
 
   return (
     <>
@@ -1645,6 +1882,117 @@ function AnomaliesTab() {
   )
 }
 
+/**
+ * A magnitude that keeps its sign: a collapse in sign-ins and a spike in
+ * storage are both anomalies and are not the same problem.
+ */
+export function signedPct(pct: number): string {
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(0)}%`
+}
+
+/**
+ * The MAGNITUDE cell.
+ *
+ * A re-alert carries both numbers — what the deviation is now, and what
+ * somebody judged expected — because the second is the reason the first is
+ * back in front of anybody (MI:5352, "+310% · was +140% when acknowledged").
+ */
+export function anomalyMagnitude(anomaly: UsageAnomaly): string {
+  const now = signedPct(anomaly.deviationPct)
+
+  if (
+    anomaly.reAlertedAt === null ||
+    anomaly.acknowledgedDeviationPct === null
+  ) {
+    return now
+  }
+
+  return `${now} · was ${signedPct(anomaly.acknowledgedDeviationPct)} when acknowledged`
+}
+
+/**
+ * The line under a re-alerted anomaly's name: who signed it off, when, and at
+ * what magnitude (MI:5352 prevAck).
+ *
+ * A fact the API has not sent is left out rather than guessed at — an older
+ * row acknowledged before those columns existed still says the true half.
+ */
+export function reAlertLine(anomaly: UsageAnomaly): string {
+  const who =
+    anomaly.previouslyAcknowledgedBy === null
+      ? "previously acknowledged"
+      : `Acknowledged by ${anomaly.previouslyAcknowledgedBy}`
+
+  const when =
+    anomaly.previouslyAcknowledgedAt === null
+      ? ""
+      : dayWat(anomaly.previouslyAcknowledgedAt)
+
+  const at =
+    anomaly.acknowledgedDeviationPct === null
+      ? ""
+      : `at ${signedPct(anomaly.acknowledgedDeviationPct)}`
+
+  // "24 Aug, at +140%" is one clause about one judgement, so the date and the
+  // magnitude are separated by a comma and the rest by the row's dot.
+  const judged = when !== "" && at !== "" ? `${when}, ${at}` : when + at
+
+  return ["Came back worse", who, judged].filter((p) => p !== "").join(" · ")
+}
+
+/**
+ * New / Acknowledged / Re-alerted, with the draft's tones (MI:584).
+ *
+ * "New", not "Open": a re-alert clears the acknowledgement on the server, so
+ * an unacknowledged row is either one nobody has looked at or one that came
+ * back worse, and those two must not read the same.
+ *
+ * The acknowledgement is tested FIRST, and that order is load-bearing. The
+ * server never clears the re-alert flag — acknowledgeAnomaly() writes only
+ * acknowledged_at / acknowledged_by / acknowledged_deviation_pct
+ * (PlatformOperationsService.php:398-404) and the presenter emits
+ * re_alerted_at unconditionally — so a re-alert somebody has since signed off
+ * carries BOTH timestamps. Reading the re-alert first would leave that row
+ * red and still offering its Acknowledge button for good, and the second
+ * click 409s on "already acknowledged". The draft resolves the same pair the
+ * same way: acknowledging swaps the status to "Acknowledged" outright
+ * (MI:5360).
+ */
+export function anomalyStatus(anomaly: UsageAnomaly): Pill {
+  if (anomaly.acknowledgedAt !== null) {
+    return { label: "Acknowledged", ...MUTED }
+  }
+
+  if (anomaly.reAlertedAt !== null) return { label: "Re-alerted", ...NEG }
+
+  return { label: "New", ...WARN }
+}
+
+/**
+ * The beat before acknowledging (MI:5844-5854).
+ *
+ * Acknowledging is not a harmless click: it stops the alerting and it writes
+ * somebody's name against the judgement. The dialog says both, and says what
+ * acknowledging does not mean.
+ */
+export function acknowledgeConfirm(anomaly: UsageAnomaly): {
+  title: string
+  body: string
+  label: string
+} {
+  const where = anomaly.institution ?? "Unknown institution"
+
+  return {
+    title: "Acknowledge this anomaly?",
+    body:
+      `“${anomaly.metric}” at ${where} (${anomalyMagnitude(anomaly)}) stops ` +
+      "alerting. Acknowledging records your name against it — it means “seen " +
+      "and judged expected”, not “fixed”. It re-alerts if the deviation " +
+      "doubles.",
+    label: "Acknowledge",
+  }
+}
+
 function AnomalyRow({
   anomaly,
   canManage,
@@ -1653,14 +2001,15 @@ function AnomalyRow({
   canManage: boolean
 }) {
   const acknowledge = useAcknowledgeAnomaly()
-  const reAlerted = anomaly.reAlertedAt !== null
-  const sign = anomaly.deviationPct > 0 ? "+" : ""
+  const confirm = useConfirm()
 
-  const tone = reAlerted
-    ? { c: "var(--neg)", bg: "var(--neg-bg)" }
-    : anomaly.acknowledgedAt !== null
-      ? { c: "var(--txt3)", bg: "var(--panel)" }
-      : { c: "var(--warn)", bg: "var(--warn-bg)" }
+  // Only while it is still outstanding. Acknowledging a re-alert does not
+  // clear re_alerted_at on the server, so gating the sub-line on that column
+  // alone would keep "Came back worse" under a row somebody has since judged
+  // — the draft blanks that line on acknowledge (MI:5360, `prevAck: ""`).
+  const reAlerted =
+    anomaly.reAlertedAt !== null && anomaly.acknowledgedAt === null
+  const status = anomalyStatus(anomaly)
 
   return (
     <TableRow grid={ANOMALY_GRID}>
@@ -1692,44 +2041,27 @@ function AnomalyRow({
               textOverflow: "ellipsis",
             }}
           >
-            Came back worse ·{" "}
-            {anomaly.previouslyAcknowledgedBy ?? "previously acknowledged"}
+            {reAlertLine(anomaly)}
           </div>
         )}
       </div>
-      <div className="qhub-mono" style={{ fontSize: 11.5, color: tone.c }}>
-        {sign}
-        {anomaly.deviationPct.toFixed(0)}%
-        {reAlerted && anomaly.acknowledgedDeviationPct !== null && (
-          <span style={{ color: "var(--txt4)" }}>
-            {" "}
-            (was {anomaly.acknowledgedDeviationPct.toFixed(0)}%)
-          </span>
-        )}
+      <div className="qhub-mono" style={{ fontSize: 11.5, color: status.c }}>
+        {anomalyMagnitude(anomaly)}
       </div>
       <MutedCell>{anomaly.likelyCause ?? "—"}</MutedCell>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: 500,
-            padding: "4px 9px",
-            borderRadius: 7,
-            color: tone.c,
-            background: tone.bg,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {reAlerted
-            ? "Re-alerted"
-            : anomaly.acknowledgedAt !== null
-              ? "Acknowledged"
-              : "Open"}
-        </span>
-        {canManage && (anomaly.acknowledgedAt === null || reAlerted) && (
+        <StatusPill pill={status} />
+        {/* One condition, because acknowledged_at is the column the endpoint
+            itself guards on: it 409s when it is already set. The draft offers
+            the button on exactly New and Re-alerted (MI:5847). */}
+        {canManage && anomaly.acknowledgedAt === null && (
           <button
             type="button"
-            onClick={() => acknowledge.mutate(anomaly.id)}
+            onClick={async () => {
+              if (await confirm(acknowledgeConfirm(anomaly))) {
+                acknowledge.mutate(anomaly.id)
+              }
+            }}
             disabled={acknowledge.isPending}
             style={{
               border: "1px solid var(--line-strong)",

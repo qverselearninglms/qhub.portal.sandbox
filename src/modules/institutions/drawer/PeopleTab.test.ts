@@ -1,0 +1,453 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+/**
+ * The institution drawer's People tab: the student roll and the teaching
+ * staff table (G27).
+ *
+ * These pin what the draft draws and the shipped tab did not — the title
+ * "Teaching staff", the staff-ID placeholder, "DAYS SEEN · MONTH" read as
+ * "{n} of {days in the Lagos month}", the live dot beside LAST ACTIVE, the
+ * drawn load scale in the --warn token, the status segment keyed on the
+ * status an institution actually stores (with no "Probation", D-06), the
+ * programmes dropdown, and a pager that asks the API for a page instead of
+ * reading two hundred rows and slicing them here.
+ *
+ * Rendered to a string on the server — no DOM, no JSX in this file.
+ */
+const { answer, asked } = vi.hoisted(() => ({
+  answer: { current: null as unknown },
+  asked: { current: null as Record<string, unknown> | null },
+}))
+
+vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
+
+vi.mock("@tanstack/react-query", () => ({
+  // Calling the query function is what records the page the tab asked the API
+  // for; the answer is handed back synchronously.
+  useQuery: ({ queryFn }: { queryFn: () => unknown }) => {
+    queryFn()
+
+    return { data: answer.current, isPending: false }
+  },
+}))
+
+vi.mock("@/modules/platform-operations/services/operations.service", () => ({
+  operationsService: {
+    directory: (_tenantId: number, params: Record<string, unknown>) => {
+      asked.current = params
+
+      return Promise.resolve(answer.current)
+    },
+  },
+}))
+
+import {
+  PeopleTab,
+  STUDENT_STATUSES,
+  daysInMonthWat,
+  daysSeenCell,
+  lastActiveCell,
+  loadBar,
+  matchesFilters,
+  peopleFooter,
+  programmeOptions,
+} from "@/modules/institutions/drawer/PeopleTab"
+import type {
+  DirectoryPage,
+  DirectoryPerson,
+} from "@/modules/platform-operations/types"
+
+const SOURCE = readFileSync(
+  path.resolve(process.cwd(), "src/modules/institutions/drawer/PeopleTab.tsx"),
+  "utf8"
+)
+
+/** The source with its line breaks flattened, so prettier's wrapping is not a test. */
+const FLAT = SOURCE.replace(/\s+/g, " ")
+
+/**
+ * The same, with whole-line comments dropped first, so a handler reads as the
+ * calls it makes and the sentence explaining why is not part of the assertion.
+ */
+const CODE = SOURCE.replace(/^[ \t]*\/\/.*$/gm, "").replace(/\s+/g, " ")
+
+function person(over: Partial<DirectoryPerson> = {}): DirectoryPerson {
+  return {
+    id: 1,
+    identifier: "UNN/2023/40112",
+    name: "Ada Obi",
+    email: null,
+    affiliation: "Computer Science",
+    status: "ACTIVE",
+    level: "200",
+    cgpa: 4.12,
+    lastActive: null,
+    faculty: "Faculty of Physical Sciences",
+    teachingCount: 3,
+    teachingCodes: ["CSC 201"],
+    studentLoad: 420,
+    mediaCount: 2,
+    daysSeenThisMonth: 12,
+    ...over,
+  }
+}
+
+function page(over: Partial<DirectoryPage> = {}): DirectoryPage {
+  return {
+    total: 4,
+    perPage: 8,
+    currentPage: 1,
+    lastPage: 1,
+    windowLimited: false,
+    ...over,
+  }
+}
+
+function render(
+  kind: "students" | "lecturers",
+  rows: DirectoryPerson[] = [],
+  meta: DirectoryPage = page()
+) {
+  answer.current = { data: rows, total: meta.total, meta }
+
+  return renderToStaticMarkup(createElement(PeopleTab, { tenantId: 7, kind }))
+}
+
+describe("the teaching staff table's drawn strings (G27, MI:2579-2591)", () => {
+  it("is titled Teaching staff, not Lecturers", () => {
+    const markup = render("lecturers", [person()])
+
+    expect(markup).toContain("Teaching staff")
+    expect(markup).not.toContain(">Lecturers<")
+  })
+
+  it("searches by staff ID, as the canvas writes the placeholder", () => {
+    const markup = render("lecturers", [person()])
+
+    expect(markup).toContain('placeholder="Search name, staff ID, department…"')
+    expect(markup).not.toContain("staff no")
+  })
+
+  it("names the month the days were seen in, in the column head", () => {
+    const markup = render("lecturers", [person()])
+
+    expect(markup).toContain("DAYS SEEN · MONTH")
+    expect(markup).not.toContain(">DAYS SEEN<")
+  })
+
+  it("keeps the roll's own title and placeholder", () => {
+    const markup = render("students", [person()])
+
+    expect(markup).toContain("Student roll")
+    expect(markup).toContain('placeholder="Search name, matric no, programme…"')
+  })
+})
+
+describe("DAYS SEEN · MONTH (MI:7418)", () => {
+  it("reads the count against the days that month has", () => {
+    // 19 Sep 2026: September has 30.
+    expect(daysSeenCell(12, new Date("2026-09-19T09:00:00Z"))).toBe("12 of 30")
+  })
+
+  it("counts the month the Lagos clock is in, not the browser's", () => {
+    // 23:30Z on 31 January is already 1 February in Lagos — a 28-day month,
+    // not January's 31.
+    expect(daysInMonthWat(new Date("2026-01-31T23:30:00Z"))).toBe(28)
+    expect(daysInMonthWat(new Date("2026-01-31T21:30:00Z"))).toBe(31)
+  })
+
+  it("knows a leap February from an ordinary one", () => {
+    expect(daysInMonthWat(new Date("2024-02-10T09:00:00Z"))).toBe(29)
+    expect(daysInMonthWat(new Date("2026-02-10T09:00:00Z"))).toBe(28)
+  })
+
+  it("says nothing it was not told, and never prints a nought", () => {
+    expect(daysSeenCell(null, new Date("2026-09-19T09:00:00Z"))).toBe("—")
+    expect(daysSeenCell(0, new Date("2026-09-19T09:00:00Z"))).toBe("—")
+  })
+
+  it("renders the cell in the row, mono and grey", () => {
+    const markup = render("lecturers", [person({ daysSeenThisMonth: 12 })])
+    const month = daysInMonthWat()
+
+    expect(markup).toContain(`12 of ${month}`)
+    expect(markup).not.toMatch(/>12<\/div>/)
+  })
+})
+
+describe("the live dot beside LAST ACTIVE (MI:2616-2618)", () => {
+  it("takes the accent for somebody seen today", () => {
+    const cell = lastActiveCell(
+      "2026-09-19T08:00:00Z",
+      new Date("2026-09-19T17:00:00Z")
+    )
+
+    expect(cell.dot).toBe("var(--accent)")
+  })
+
+  it("reads 'today' on the Lagos calendar, not the browser's", () => {
+    // 23:30Z on the 18th is 00:30 on the 19th in Lagos, so a reader looking
+    // on the 19th sees somebody who has been seen today.
+    const cell = lastActiveCell(
+      "2026-09-18T23:30:00Z",
+      new Date("2026-09-19T10:00:00Z")
+    )
+
+    expect(cell.dot).toBe("var(--accent)")
+  })
+
+  it("mutes the dot for somebody seen before today", () => {
+    const cell = lastActiveCell(
+      "2026-09-17T08:00:00Z",
+      new Date("2026-09-19T10:00:00Z")
+    )
+
+    expect(cell).toEqual({ text: "17 Sep", dot: "var(--txt4)" })
+  })
+
+  it("says plainly when somebody has never signed in", () => {
+    expect(lastActiveCell(null)).toEqual({
+      text: "never",
+      dot: "var(--txt4)",
+    })
+  })
+
+  it("draws the dot on the staff row and leaves the roll's cell alone", () => {
+    const staff = render("lecturers", [
+      person({ lastActive: new Date().toISOString() }),
+    ])
+
+    expect(staff).toContain(
+      'style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 6px"'
+    )
+
+    const roll = render("students", [
+      person({ lastActive: new Date().toISOString() }),
+    ])
+
+    expect(roll).not.toContain(
+      "border-radius:999px;background:var(--accent);flex:0 0 6px"
+    )
+  })
+})
+
+describe("STUDENT LOAD's scale and its amber (MI:7415-7416)", () => {
+  it("runs the bar against the drawn ceiling of 2,500", () => {
+    expect(loadBar(2500).pct).toBe(100)
+    expect(loadBar(1250).pct).toBe(50)
+    expect(loadBar(3000).pct).toBe(100)
+  })
+
+  it("goes amber past 1,800, not at it", () => {
+    expect(loadBar(1800).heavy).toBe(false)
+    expect(loadBar(1801).heavy).toBe(true)
+  })
+
+  it("colours the bar in the --warn token and never the count", () => {
+    const markup = render("lecturers", [person({ studentLoad: 2000 })])
+
+    expect(markup).toContain("background:var(--warn)")
+    expect(markup).not.toContain("var(--series2)")
+    expect(markup).toContain(">2,000</div>")
+    expect(FLAT).not.toContain("series2")
+  })
+})
+
+describe("the roll's status segment (MI:6829, D-06)", () => {
+  it("offers the four drawn segments and no Probation", () => {
+    const markup = render("students", [person()])
+
+    expect(markup).toContain(">All</button>")
+    expect(markup).toContain(">Active</button>")
+    expect(markup).toContain(">Suspended</button>")
+    expect(markup).toContain(">Graduated</button>")
+    expect(markup).not.toContain("Probation")
+  })
+
+  it("is keyed on the status the institution stores, not on the label", () => {
+    expect(STUDENT_STATUSES.map((s) => s.key)).toEqual([
+      "",
+      "ACTIVE",
+      "SUSPENDED",
+      "GRADUATED",
+    ])
+    expect(STUDENT_STATUSES.map((s) => s.label)).toEqual([
+      "All",
+      "Active",
+      "Suspended",
+      "Graduated",
+    ])
+  })
+
+  it("matches a stored status however it is cased, and lets All through", () => {
+    const filters = { status: "SUSPENDED", programme: "" }
+
+    expect(matchesFilters(person({ status: "SUSPENDED" }), filters)).toBe(true)
+    expect(matchesFilters(person({ status: "suspended" }), filters)).toBe(true)
+    expect(matchesFilters(person({ status: "ACTIVE" }), filters)).toBe(false)
+    expect(
+      matchesFilters(person({ status: "WITHDRAWN" }), {
+        status: "",
+        programme: "",
+      })
+    ).toBe(true)
+  })
+
+  it("no longer builds the segments out of whatever the page happened to hold", () => {
+    // The shipped tab read its segments off the rows, so a page without a
+    // graduated student on it offered no Graduated segment at all.
+    expect(CODE).not.toContain("new Set((data?.data ?? []).map")
+    expect(CODE).toContain("STUDENT_STATUSES.map")
+  })
+})
+
+describe("the programmes dropdown (MI:6834)", () => {
+  it("opens on 'All programmes' and lists each programme once, in order", () => {
+    expect(
+      programmeOptions([
+        person({ affiliation: "Law" }),
+        person({ affiliation: "Computer Science" }),
+        person({ affiliation: "Law" }),
+        person({ affiliation: null }),
+      ])
+    ).toEqual([
+      { key: "", label: "All programmes" },
+      { key: "Computer Science", label: "Computer Science" },
+      { key: "Law", label: "Law" },
+    ])
+  })
+
+  it("filters the roll by the programme picked", () => {
+    const filters = { status: "", programme: "Law" }
+
+    expect(matchesFilters(person({ affiliation: "Law" }), filters)).toBe(true)
+    expect(matchesFilters(person({ affiliation: "Physics" }), filters)).toBe(
+      false
+    )
+  })
+
+  it("is drawn on the roll and not over the staff table", () => {
+    expect(render("students", [person()])).toContain("All programmes")
+    expect(render("lecturers", [person()])).not.toContain("All programmes")
+  })
+})
+
+describe("server paging", () => {
+  it("asks the API for a page rather than two hundred rows", () => {
+    render("lecturers", [person()])
+
+    expect(asked.current).toEqual({ kind: "lecturers", limit: 8, page: 1 })
+  })
+
+  it("pages at the sizes the console pages at everywhere (D-41)", () => {
+    expect(CODE).toContain("const PAGE_SIZES = [8, 16, 32]")
+  })
+
+  it("varies the query by the page asked for, so a page is not served stale", () => {
+    expect(CODE).toContain(
+      'queryKey: ["platform", "directory", tenantId, kind, search, page, perPage]'
+    )
+  })
+
+  it("steps from the page the API says it served, not the one asked for", () => {
+    expect(CODE).toContain(
+      "prev={() => setPage((data?.meta?.currentPage ?? page) - 1)}"
+    )
+    expect(CODE).toContain(
+      "next={() => setPage((data?.meta?.currentPage ?? page) + 1)}"
+    )
+  })
+
+  it("returns to the first page whenever the set of people changes", () => {
+    // Four handlers change what is being paged through: the search box, the
+    // status segment, the programme dropdown and the page size.
+    expect(CODE.match(/setPage\(1\)/g) ?? []).toHaveLength(4)
+  })
+
+  it("offers Previous and Next as the draft draws them", () => {
+    const markup = render("lecturers", [person()], page({ lastPage: 3 }))
+
+    expect(markup).toContain(">Previous</button>")
+    expect(markup).toContain(">Next</button>")
+    expect(markup).toContain("Page 1 of 3")
+  })
+})
+
+describe("the footer under each table", () => {
+  it("counts the roll against the institution's own total (MI:6849)", () => {
+    expect(
+      peopleFooter("students", 8, 1, page({ total: 40_000 })).summary
+    ).toBe("Showing 8 of 40000 students")
+  })
+
+  it("does not claim the filters run against the full roll", () => {
+    // The search does; the segment and the dropdown run over this page,
+    // because the endpoint takes no filter but `search`. The draft's closing
+    // clause is withheld rather than printed as a falsehood.
+    expect(peopleFooter("students", 8, 1, page()).summary).not.toContain(
+      "server-side"
+    )
+  })
+
+  it("says of the faculty what is now true of it (MI:7423)", () => {
+    expect(peopleFooter("lecturers", 4, 1, page()).summary).toBe(
+      "Showing 4 · the full faculty directory is paginated server-side"
+    )
+  })
+
+  it("reads its place from the answer, not from the page asked for", () => {
+    const footer = peopleFooter(
+      "students",
+      8,
+      9,
+      page({ currentPage: 3, lastPage: 250 })
+    )
+
+    expect(footer.label).toBe("Page 3 of 250")
+    expect(footer.canPrev).toBe(true)
+    expect(footer.canNext).toBe(true)
+  })
+
+  it("greys Next at the last page the endpoint will answer", () => {
+    const footer = peopleFooter(
+      "students",
+      8,
+      250,
+      page({ currentPage: 250, lastPage: 250 })
+    )
+
+    expect(footer.canNext).toBe(false)
+    expect(footer.canPrev).toBe(true)
+  })
+
+  it("never invents a figure an older API did not send", () => {
+    const footer = peopleFooter("students", 3, 1, undefined)
+
+    expect(footer.summary).toBe("Showing 3 of — students")
+    expect(footer.label).toBe("Page 1 of —")
+    expect(footer.canNext).toBe(false)
+    expect(footer.canPrev).toBe(false)
+  })
+})
+
+describe("what the tab still says when it has nothing", () => {
+  it("keeps the drawn empty lines", () => {
+    expect(render("students", [])).toContain("match these")
+    expect(render("lecturers", [])).toContain("match these")
+  })
+
+  it("reports an unreadable institution database rather than an empty roll", () => {
+    answer.current = { data: [], total: 0, error: "SQLSTATE[HY000]" }
+
+    const markup = renderToStaticMarkup(
+      createElement(PeopleTab, { tenantId: 7, kind: "students" })
+    )
+
+    expect(markup).toContain("could not be read")
+  })
+})

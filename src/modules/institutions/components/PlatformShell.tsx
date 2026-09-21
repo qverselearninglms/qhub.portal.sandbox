@@ -1,13 +1,20 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import { signOut, useSession } from "next-auth/react"
 import { useTheme } from "next-themes"
 import {
   Activity,
-  Bell,
   Building2,
   FileBarChart,
   ListChecks,
@@ -16,13 +23,14 @@ import {
   PlaySquare,
   ScrollText,
   Search,
-  Settings,
   Sun,
   Ticket,
   Users,
   Wallet,
 } from "lucide-react"
 
+import { errorCode } from "@/lib/api-error"
+import apiClient from "@/lib/clients/apiClient"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { NotificationBell } from "@/modules/platform-notifications/components/NotificationBell"
 import { ConsoleRail } from "@/modules/platform-rail/ConsoleRail"
@@ -31,6 +39,7 @@ import {
   useNavCounts,
   type NavCounts,
 } from "@/modules/platform-nav/use-nav-counts"
+import { useAuditLiveDotColor } from "@/modules/platform-team/store/audit-live"
 import "@/modules/institutions/components/platform-tokens.css"
 
 const SIGNIN_PATH = "/platform/signin"
@@ -73,9 +82,26 @@ type NavItem = {
    * thing read and it should not have to be decoded.
    */
   tone?: "neg" | "warn" | "accent"
+  /**
+   * Whether this item carries the audit feed's live dot (MI:247).
+   *
+   * One item does. The audit log is the only section of the console that is
+   * either arriving or not while you are standing somewhere else, so it is
+   * the only one with a state worth drawing in the nav. A badge and a dot
+   * both take `margin-left:auto`, so nothing here carries both.
+   */
+  liveDot?: boolean
 }
 
-const NAV: NavItem[] = [
+/**
+ * The sidebar, as the console canvas draws it (MI:188-256).
+ *
+ * It ends at Audit log. Notifications and Settings are not sidebar
+ * destinations: the bell's "View all notifications →" reaches one and the
+ * avatar menu reaches the other, and duplicating them in the nav gave the
+ * estate two doors to the same room.
+ */
+export const NAV: NavItem[] = [
   {
     href: "/platform/overview",
     label: "Systems Overview",
@@ -119,7 +145,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/platform/tasks",
-    label: "My tasks",
+    label: "My Tasks",
     Icon: ListChecks,
     permission: "tasks.read",
     badge: "tasks",
@@ -135,7 +161,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/platform/team",
-    label: "Roles & permissions",
+    label: "Roles & Permissions",
     Icon: Users,
     permission: "team.read",
     badge: "team",
@@ -143,7 +169,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/platform/media",
-    label: "Media",
+    label: "Media library",
     Icon: PlaySquare,
     permission: "media.read",
     badge: "media",
@@ -153,24 +179,70 @@ const NAV: NavItem[] = [
     label: "Audit log",
     Icon: ScrollText,
     permission: "audit.read",
-  },
-  {
-    href: "/platform/notifications",
-    label: "Notifications",
-    Icon: Bell,
-    // Ungated: a notification belongs to one account and there is no view
-    // here of anybody else's.
-    permission: null,
-  },
-  {
-    href: "/platform/settings",
-    label: "Settings",
-    Icon: Settings,
-    // Your own password, MFA and sessions. Needing a grant to change your own
-    // password would be the wrong shape.
-    permission: null,
+    liveDot: true,
   },
 ]
+
+/**
+ * The nav this account sees.
+ *
+ * Two gates. What the account may do — the API enforces every one of these
+ * independently, so hiding a section is a courtesy and never the control. And
+ * what the estate is configured to do at all: with no object storage there is
+ * no library behind the Media item (D-42), so it is not offered. A flag the
+ * API has not sent yet is not a configured "off": the item stays.
+ */
+export function consoleNavItems(
+  can: (permission: string) => boolean,
+  mediaStorageConfigured: boolean | undefined
+): NavItem[] {
+  return NAV.filter((item) => {
+    if (item.href === "/platform/media" && mediaStorageConfigured === false) {
+      return false
+    }
+
+    return item.permission === null || can(item.permission)
+  })
+}
+
+/**
+ * What the console does with a refusal that means the session cannot continue.
+ *
+ * `MFA_ENROLMENT_REQUIRED` is every authenticated console route's answer once
+ * PLATFORM_MFA_ENROLMENT_REQUIRED is on and this account has no authenticator
+ * (RequirePlatformMfaEnrolled). Nothing on this screen can fix that, so the
+ * session ends and the sign-in card takes it from there — its password step
+ * walks straight into enrolment. The server's sentence is never shown: it is
+ * addressed to the console, not to the person reading it.
+ */
+export function platformForbiddenHandler(endSession: () => void) {
+  return (error: unknown): void => {
+    if (errorCode(error) !== "MFA_ENROLMENT_REQUIRED") return
+
+    endSession()
+  }
+}
+
+/**
+ * The line under the name in the avatar menu (canvas MI:317).
+ *
+ * A platform account's role reaches the session as `platformRole` — the API
+ * returns it, and it is carried separately from `roles` because UserRole is
+ * the tenant enum and cannot hold "owner". The shell passes that field and
+ * nothing else: `roles` on a console session is the inert tenant-side [GUEST]
+ * placeholder, and on a tenant session it would be an institution role, which
+ * is not what this line means. The GUEST guard below stays as belt and braces
+ * — printing "guest" under a platform owner's email would be worse than
+ * printing nothing.
+ */
+export function accountSubLine(
+  email: string | null | undefined,
+  roles: readonly string[] | null | undefined
+): string {
+  const role = (roles?.[0] ?? "").trim().toLowerCase()
+
+  return [email ?? "", role === "guest" ? "" : role].filter(Boolean).join(" · ")
+}
 
 /**
  * Where the top-bar search sends a query.
@@ -316,6 +388,24 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKeyDown)
   }, [])
 
+  // A console request refused for want of an authenticator ends the session,
+  // wherever in the console it was made from. Once: every query on screen is
+  // refused by the same guard, and one sign-out is enough.
+  useEffect(() => {
+    let ended = false
+
+    apiClient.setHooks({
+      onForbidden: platformForbiddenHandler(() => {
+        if (ended) return
+        ended = true
+
+        void signOut({ callbackUrl: SIGNIN_PATH })
+      }),
+    })
+
+    return () => apiClient.setHooks({ onForbidden: undefined })
+  }, [])
+
   if (isUnauthenticatedRoute) {
     /*
      * Zoomed like the rest of the console.
@@ -360,9 +450,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     )
   }
 
-  const items = NAV.filter(
-    (item) => item.permission === null || can(item.permission)
-  )
+  const items = consoleNavItems(can, counts?.mediaStorageConfigured)
 
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href)
@@ -419,7 +507,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             {/* eslint-disable-next-line @next/next/no-img-element -- supplied GIF artwork, used verbatim */}
             <img
               src="/brand/qverse-lockup-color-dark.gif"
-              alt="Qverse"
+              alt="Qverse Technologies"
               height={38}
               className="qhub-lockup-light"
               // No inline `display`: it would beat the class rule that swaps
@@ -429,7 +517,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             {/* eslint-disable-next-line @next/next/no-img-element -- supplied GIF artwork, used verbatim */}
             <img
               src="/brand/qverse-lockup-color-white.gif"
-              alt="Qverse"
+              alt="Qverse Technologies"
               height={38}
               className="qhub-lockup-dark"
               style={{ height: 38, width: "auto" }}
@@ -521,31 +609,18 @@ export function PlatformShell({ children }: { children: ReactNode }) {
                 />
               </span>
               {/*
-              Wired to the institutions list, which is the only searchable
-              index the API exposes today. Deliberately not a dead control:
-              it goes somewhere real rather than pretending to search
-              incidents and admins that have no search endpoint.
-
-              The drawn placeholder ("Search institutions, admins,
-              incidents…") is withheld for that reason — the promise must
-              match the mechanism. D-04 rules this shipped string in: the
-              drawn one, trimmed to what exists.
+              Reads ?q, so the box and the list below it never disagree.
+              Suspended because useSearchParams is a client-only read: with
+              the box itself inside the boundary the layout around it still
+              prerenders, and the fallback is nothing because the pill is
+              already drawn.
             */}
-              <input
-                ref={searchRef}
-                placeholder="Search institutions…"
-                aria-label="Search institutions"
-                onKeyDown={searchSubmitHandler((href) => router.push(href))}
-                style={{
-                  border: "none",
-                  outline: "none",
-                  background: "transparent",
-                  fontFamily: "inherit",
-                  fontSize: 14.5,
-                  color: "var(--txt)",
-                  width: "100%",
-                }}
-              />
+              <Suspense fallback={null}>
+                <ConsoleSearchBox
+                  searchRef={searchRef}
+                  onKeyDown={searchSubmitHandler((href) => router.push(href))}
+                />
+              </Suspense>
               <kbd
                 style={{
                   fontSize: 11.5,
@@ -566,7 +641,10 @@ export function PlatformShell({ children }: { children: ReactNode }) {
 
             <AccountMenu
               username={session?.user?.username ?? "Platform"}
-              email={session?.user?.email ?? undefined}
+              subLine={accountSubLine(
+                session?.user?.email,
+                session?.user?.platformRole ? [session.user.platformRole] : []
+              )}
             />
           </div>
 
@@ -579,6 +657,87 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       </div>
     </ConfirmProvider>
   )
+}
+
+/**
+ * The top bar's search box, seeded from the query it is filtering by.
+ *
+ * Uncontrolled, and keyed on `q`: an uncontrolled input keeps whatever was
+ * last typed into it, so arriving at /platform?q=unilag — from a search, from
+ * a link, or by going Back — would otherwise leave the box showing the
+ * previous screen's text, or nothing, over a list that is filtered. The key
+ * remounts it whenever the query changes, which is what makes the seed take.
+ *
+ * The drawn placeholder ("Search institutions, admins, incidents…") is
+ * withheld: this is wired to the institutions list, the only searchable index
+ * the API exposes, and the promise must match the mechanism. D-04 rules this
+ * shipped string in — the drawn one, trimmed to what exists.
+ */
+function ConsoleSearchBox({
+  searchRef,
+  onKeyDown,
+}: {
+  searchRef: RefObject<HTMLInputElement | null>
+  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void
+}) {
+  const q = useSearchParams().get("q") ?? ""
+
+  return (
+    <input
+      ref={searchRef}
+      key={q}
+      defaultValue={q}
+      placeholder="Search institutions…"
+      aria-label="Search institutions"
+      onKeyDown={onKeyDown}
+      style={{
+        border: "none",
+        outline: "none",
+        background: "transparent",
+        fontFamily: "inherit",
+        fontSize: 14.5,
+        color: "var(--txt)",
+        width: "100%",
+      }}
+    />
+  )
+}
+
+/**
+ * The dot itself, exactly as the canvas draws it (MI:247):
+ * `margin-left:auto; width:7px; height:7px; border-radius:999px;
+ * background:{{ gaLiveColor }}`.
+ *
+ * Separated from the element so the geometry can be read back in a test: this
+ * suite runs in node with no React plugin behind it (vitest.config.ts says
+ * why), so a rendered dot is not something it can look at.
+ */
+export function auditLiveDotStyle(color: string): CSSProperties {
+  return {
+    marginLeft: "auto",
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    background: color,
+  }
+}
+
+/**
+ * The audit feed's live/paused/lost state, drawn in the nav.
+ *
+ * Its own component rather than a line inside NavLink, so that only this span
+ * subscribes to the feed store. A feed dropping and coming back re-renders one
+ * dot, not all ten nav items and their badges.
+ *
+ * `aria-hidden`: the canvas draws the dot bare, with no label of any kind, and
+ * the same fact is already carried in words where the feed lives — the
+ * LIVE / PAUSED pill (MI:1885) and the designed connection-lost banner
+ * (README:352-354). Naming the three states here would be copy nobody drew.
+ */
+function AuditLiveDot() {
+  const color = useAuditLiveDotColor()
+
+  return <span aria-hidden="true" style={auditLiveDotStyle(color)} />
 }
 
 function NavLink({
@@ -631,6 +790,7 @@ function NavLink({
         aria-hidden="true"
       />
       {item.label}
+      {item.liveDot && <AuditLiveDot />}
       {showBadge && (
         <span
           style={{
@@ -731,12 +891,15 @@ function ThemeButton({
  */
 function AccountMenu({
   username,
-  email,
+  subLine,
 }: {
   username: string
-  email?: string
+  subLine: string
 }) {
   const [open, setOpen] = useState(false)
+  // Which row the pointer is over. The canvas washes each row on hover and
+  // there is no stylesheet behind these inline styles to do it.
+  const [hovered, setHovered] = useState<"settings" | "signout" | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -809,16 +972,16 @@ function AccountMenu({
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--txt)" }}>
               {username}
             </div>
-            {email && (
+            {subLine && (
               <div
                 style={{
-                  fontSize: 11.5,
+                  fontSize: 11,
                   color: "var(--txt4)",
                   marginTop: 2,
                   wordBreak: "break-all",
                 }}
               >
-                {email}
+                {subLine}
               </div>
             )}
           </div>
@@ -827,29 +990,41 @@ function AccountMenu({
             href="/platform/settings"
             role="menuitem"
             onClick={() => setOpen(false)}
+            onMouseEnter={() => setHovered("settings")}
+            onMouseLeave={() => setHovered(null)}
             style={{
               display: "block",
               padding: "11px 16px",
               fontSize: 13,
               color: "var(--txt2)",
               textDecoration: "none",
+              background:
+                hovered === "settings" ? "var(--panel)" : "transparent",
             }}
           >
             Settings
           </Link>
 
+          {/*
+            Drawn in the negative tone, with the negative wash behind it on
+            hover (canvas MI:318): it is the one item here that ends what you
+            are doing, and it should not read like the one above it.
+          */}
           <button
             type="button"
             role="menuitem"
             onClick={() => signOut({ callbackUrl: SIGNIN_PATH })}
+            onMouseEnter={() => setHovered("signout")}
+            onMouseLeave={() => setHovered(null)}
             style={{
               display: "block",
               width: "100%",
               textAlign: "left",
               padding: "11px 16px",
               fontSize: 13,
-              color: "var(--txt2)",
-              background: "none",
+              color: "var(--neg)",
+              background:
+                hovered === "signout" ? "var(--neg-bg)" : "transparent",
               border: "none",
               borderTop: "1px solid var(--line2)",
               cursor: "pointer",

@@ -10,6 +10,7 @@ import {
 } from "@/modules/announcements/services/announcements.service"
 import type { AnnouncementDraft } from "@/modules/announcements/types"
 import { errorMessage } from "@/lib/api-error"
+import { dayTimeWat } from "@/lib/datetime"
 
 // --- Platform console -------------------------------------------------------
 
@@ -126,15 +127,46 @@ export function useSendAnnouncementNow() {
   })
 }
 
+/**
+ * Put a written announcement on the clock.
+ *
+ * The composer's other half: an announcement either goes now or goes at a
+ * named time, and this is the verb for the second. The toast repeats the time
+ * back in the console's own format, because the one thing worth checking after
+ * scheduling is that the clock reads what the operator meant.
+ */
+export function useScheduleAnnouncement() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, scheduledFor }: { id: number; scheduledFor: string }) =>
+      platformAnnouncementsService.schedule(id, scheduledFor),
+    onSuccess: (announcement) => {
+      toast.success(
+        announcement.scheduledFor === null
+          ? "Scheduled"
+          : `Scheduled for ${dayTimeWat(announcement.scheduledFor)}`
+      )
+      void queryClient.invalidateQueries({ queryKey: announcementKeys.all })
+    },
+    onError: (error) =>
+      toast.error("Could not schedule that", {
+        description: errorMessage(error, "It was not put on the clock."),
+      }),
+  })
+}
+
 export function useCancelAnnouncementSchedule() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: (id: number) => platformAnnouncementsService.cancelSchedule(id),
     onSuccess: () => {
-      // Cancelling returns it to a draft rather than throwing the writing
-      // away — say which of the two happened.
-      toast.success("Schedule cancelled — it is a draft again")
+      // Cancelling is a discard: the API marks it cancelled, drops its time
+      // and refuses to publish it afterwards, and it leaves this console
+      // altogether. It is NOT returned to a draft, and saying so sent
+      // operators looking for a row that was gone.
+      toast.success("Announcement cancelled")
       void queryClient.invalidateQueries({ queryKey: announcementKeys.all })
     },
     onError: (error) =>
@@ -158,9 +190,16 @@ export function useDeleteAnnouncement() {
   return useMutation({
     mutationFn: (id: number) => platformAnnouncementsService.remove(id),
     onSuccess: () => {
-      toast.success("Draft deleted")
+      // Not "Draft deleted": the canvas puts Delete on sent rows only
+      // (MI:2031-2033), so a draft is the one thing this never deletes.
+      toast.success("Announcement deleted")
       queryClient.invalidateQueries({ queryKey: announcementKeys.all })
     },
+    // The API's own words, not "Try again.". destroy no longer refuses a sent
+    // row — it withdraws it and deletes it in the one call the single confirm
+    // covers — so what reaches here is a refusal the operator cannot guess at
+    // (a missing permission, a row someone else already deleted). errorMessage()
+    // lifts it off the body; the generic fallback would bury it.
     onError: (error) =>
       toast.error("Could not delete that", {
         description: errorMessage(error, "Try again."),

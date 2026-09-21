@@ -2,15 +2,25 @@
 
 import { useState } from "react"
 
+import { daysFromToday, watDay } from "@/lib/datetime"
+import {
+  DateRangeChip,
+  DateRangeModal,
+  inDateRange,
+  type DateRange,
+} from "@/modules/platform-shared/DateRangeModal"
+import { TableFooter } from "@/modules/platform-shared/TableFooter"
 import {
   useLogTicketForTenant,
   useTicketQueue,
 } from "@/modules/tickets/hooks/use-tickets"
 import { TicketDrawer } from "@/modules/tickets/components/TicketDrawer"
-import { logTicketPayload } from "@/modules/tickets/services/tickets.service"
+import {
+  logTicketPayload,
+  type TicketQueuePage,
+} from "@/modules/tickets/services/tickets.service"
 import {
   PRIORITY_LEVELS,
-  PRIORITY_TO_ENUM,
   PRIORITY_TONES,
   priorityDisplay,
   type PriorityLevel,
@@ -23,17 +33,108 @@ const STATUS_TABS = [
   { key: "RESOLVED", label: "Resolved" },
 ] as const
 
+/** Rows a page, as bundle 12 states them (D-41), same as the queue's. */
+const PAGE_SIZES = [8, 16, 32]
+
+/** The date presets drawn in this row (ddTabs, MI:7265). */
+export const DATE_PRESETS = [
+  "All time",
+  "Today",
+  "Last 7 days",
+  "Last 30 days",
+] as const
+export type DatePreset = (typeof DATE_PRESETS)[number]
+
+/** How far back each preset reaches, in whole days (MI:5055). */
+const PRESET_DAYS: Record<DatePreset, number | null> = {
+  "All time": null,
+  Today: 0,
+  "Last 7 days": 7,
+  "Last 30 days": 30,
+}
+
 /**
- * Labelled P1–P3 like every other ticket surface, but keyed on the stored
- * enum the rows carry, through the same map the composer writes with.
+ * The tab's date filter: a preset pill, or a custom range — never both.
+ *
+ * The draft holds them as two pieces of state that clear each other
+ * (ddTabs MI:7268, rgApply MI:7233), so a chip reading "26 Aug – 3 Sep" can
+ * never sit beside a lit "Last 7 days" pill describing a different set of
+ * days from the one on screen.
  */
-const PRIORITY_PILLS = [
-  { key: "all", label: "Any priority" },
-  ...PRIORITY_LEVELS.map((level) => ({
-    key: PRIORITY_TO_ENUM[level],
-    label: level,
-  })),
-]
+export type DateFilter = { preset: DatePreset; range: DateRange | null }
+
+/** Picking a preset clears the custom range (ddTabs, MI:7268). */
+export function choosePreset(preset: DatePreset): DateFilter {
+  return { preset, range: null }
+}
+
+/** Applying a range resets the preset to "All time" (rgApply, MI:7233). */
+export function chooseRange(range: DateRange): DateFilter {
+  return { preset: "All time", range }
+}
+
+/** Clearing the chip leaves the preset where it is — back to all time. */
+export function clearRange(filter: DateFilter): DateFilter {
+  return { preset: filter.preset, range: null }
+}
+
+/**
+ * Whether a ticket was opened inside the date filter.
+ *
+ * Read on the Lagos day it was opened, like every other date the console
+ * shows. A ticket whose opening time cannot be read passes only when nothing
+ * is being filtered for: it cannot be claimed for a range it might not be in.
+ */
+export function withinDateFilter(
+  ticket: Ticket,
+  filter: DateFilter,
+  now: Date = new Date()
+): boolean {
+  const day = ticket.createdAt === null ? "" : watDay(ticket.createdAt)
+
+  if (day === "") return filter.preset === "All time" && filter.range === null
+
+  const days = PRESET_DAYS[filter.preset]
+
+  if (days !== null && -daysFromToday(day, now) > days) return false
+
+  return inDateRange(day, filter.range)
+}
+
+/** A figure the API sent, or "—" for one it did not. Never zero for unknown. */
+function figure(n: number | undefined): string {
+  return typeof n === "number" ? String(n) : "—"
+}
+
+/**
+ * The footer under this tenant's tickets, worded as the queue's is
+ * (queueFooter, MI:7909): what is on screen, out of the set the API filtered,
+ * and where in it this page sits.
+ *
+ * The position comes from the API's answer rather than the page asked for, so
+ * a page past the end reads as the page actually served.
+ */
+export function tabFooter(
+  shown: number,
+  page: number,
+  meta: TicketQueuePage["meta"] | undefined,
+  statusLabel: string
+): { summary: string; label: string; canPrev: boolean; canNext: boolean } {
+  const current = meta?.currentPage ?? page
+
+  return {
+    summary:
+      "Showing " +
+      shown +
+      " of " +
+      figure(meta?.total) +
+      " tickets in view · " +
+      statusLabel,
+    label: "Page " + current + " of " + figure(meta?.lastPage),
+    canPrev: current > 1,
+    canNext: meta !== undefined && current < meta.lastPage,
+  }
+}
 
 /**
  * What Create ticket sends. The composer shows P1–P3 and the API only takes
@@ -57,6 +158,10 @@ export function newTicketPayload(form: {
  * before the institution reports them. The API records those as channel
  * PLATFORM, so the queue can tell "they asked us" from "we noticed", which
  * are different facts about the same institution.
+ *
+ * The list is paged by the API rather than read as one unpaged page: an
+ * institution with more tickets than a page holds had the rest of them
+ * unreachable from here, with nothing on screen saying so.
  */
 export function TicketsTab({
   tenantId,
@@ -66,7 +171,13 @@ export function TicketsTab({
   institution: string
 }) {
   const [status, setStatus] = useState<string>("open")
-  const [priority, setPriority] = useState<string>("all")
+  const [dates, setDates] = useState<DateFilter>({
+    preset: "All time",
+    range: null,
+  })
+  const [picking, setPicking] = useState(false)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(PAGE_SIZES[0]!)
   const [openId, setOpenId] = useState<number | null>(null)
 
   const [composing, setComposing] = useState(false)
@@ -79,17 +190,32 @@ export function TicketsTab({
   const { data: queue } = useTicketQueue({
     tenantId,
     ...(status === "" ? {} : { status }),
+    page,
+    perPage,
   })
 
-  const rows = (queue?.data ?? []).filter((t) =>
-    priority === "all" ? true : t.priority === priority
-  )
+  // The API has no date filter, so the dates are applied to the page it
+  // served. The pager's sentence counts the set the API filtered, which is
+  // what "in view" means there.
+  const rows = (queue?.data ?? []).filter((t) => withinDateFilter(t, dates))
 
   const unresolved = rows.filter(
     (t) => t.status !== "RESOLVED" && t.status !== "CLOSED"
   ).length
 
+  const statusLabel = STATUS_TABS.find((t) => t.key === status)?.label ?? "Open"
+
+  const footer = tabFooter(rows.length, page, queue?.meta, statusLabel)
+
   const ready = subject.trim().length > 0 && body.trim().length > 0
+
+  /** Cancel drops the draft rather than keeping it (ntCancel, MI:7237). */
+  const discardDraft = () => {
+    setComposing(false)
+    setSubject("")
+    setBody("")
+    setNewPriority("P2")
+  }
 
   return (
     <div
@@ -245,13 +371,14 @@ export function TicketsTab({
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-              Logged against {institution} as raised by us, not by them.
+              Opens against {institution} · first-response SLA starts when you
+              create it
             </div>
 
             <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
               <button
                 type="button"
-                onClick={() => setComposing(false)}
+                onClick={discardDraft}
                 style={{
                   border: "1px solid var(--line-strong)",
                   color: "var(--txt2)",
@@ -289,7 +416,7 @@ export function TicketsTab({
                   )
                 }
                 style={{
-                  background: ready ? "var(--accent)" : "var(--panel)",
+                  background: ready ? "var(--accent)" : "var(--line-strong)",
                   color: ready ? "#fff" : "var(--txt4)",
                   border: "none",
                   fontSize: 12.5,
@@ -331,7 +458,12 @@ export function TicketsTab({
               <button
                 key={t.key}
                 type="button"
-                onClick={() => setStatus(t.key)}
+                onClick={() => {
+                  setStatus(t.key)
+                  // Another filter is another set of tickets: page 3 of the
+                  // old one is nowhere in particular in the new one.
+                  setPage(1)
+                }}
                 style={{
                   fontSize: 12,
                   fontWeight: on ? 600 : 400,
@@ -354,18 +486,24 @@ export function TicketsTab({
         <div style={{ width: 1, height: 18, background: "var(--divider)" }} />
 
         <div style={{ display: "flex", gap: 6 }}>
-          {PRIORITY_PILLS.map((p) => {
-            const on = priority === p.key
+          {DATE_PRESETS.map((preset) => {
+            const on = dates.preset === preset && dates.range === null
 
             return (
               <button
-                key={p.key}
+                key={preset}
                 type="button"
-                onClick={() => setPriority(p.key)}
+                onClick={() => {
+                  setDates(choosePreset(preset))
+                  // Same reason as the status tabs: a narrower date is a
+                  // different set of tickets, and page 3 of the old one is
+                  // nowhere in particular in the new one.
+                  setPage(1)
+                }}
                 style={{
                   fontSize: 11.5,
                   fontWeight: 500,
-                  color: on ? "var(--accent)" : "var(--txt2)",
+                  color: on ? "var(--accent)" : "var(--txt3)",
                   border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
                   background: on ? "var(--accent-soft)" : "transparent",
                   padding: "5px 11px",
@@ -375,11 +513,20 @@ export function TicketsTab({
                   fontFamily: "inherit",
                 }}
               >
-                {p.label}
+                {preset}
               </button>
             )
           })}
         </div>
+
+        <DateRangeChip
+          range={dates.range}
+          onOpen={() => setPicking(true)}
+          onClear={() => {
+            setDates(clearRange(dates))
+            setPage(1)
+          }}
+        />
       </div>
 
       <div
@@ -420,6 +567,33 @@ export function TicketsTab({
         >
           No tickets match these filters.
         </div>
+      )}
+
+      <TableFooter
+        {...footer}
+        prev={() => setPage((queue?.meta.currentPage ?? page) - 1)}
+        next={() => setPage((queue?.meta.currentPage ?? page) + 1)}
+        size={perPage}
+        sizes={PAGE_SIZES}
+        setSize={(n) => {
+          setPerPage(n)
+          // Back to the first page: page 4 at eight a page is somewhere else
+          // entirely at thirty-two.
+          setPage(1)
+        }}
+      />
+
+      {picking && (
+        <DateRangeModal
+          target="tix"
+          value={dates.range}
+          onCancel={() => setPicking(false)}
+          onApply={(range) => {
+            setDates(chooseRange(range))
+            setPage(1)
+            setPicking(false)
+          }}
+        />
       )}
 
       {openId !== null && (

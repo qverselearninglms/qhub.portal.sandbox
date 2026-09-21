@@ -9,6 +9,12 @@ import {
   offDomainRefusal,
 } from "@/modules/portal/data/inviteLecturer"
 
+/** One of the seven drawn level chips, as the request carries it. */
+export type InstitutionLevel = ProvisionInstitutionPayload["levels"][number]
+
+/** One of the three drawn onboarding methods, as the request carries it. */
+export type RollMethod = ProvisionInstitutionPayload["rollMethod"]
+
 /**
  * The onboarding wizard's primary admin (D8a) — MI39's drawn copy and the pure
  * pieces the dialog is built from.
@@ -221,8 +227,9 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "regulator",
     "calendarUnit",
     "periodsPerSession",
+    "levels",
   ],
-  ["dbHost", "dbPort", "dbUsername", "dbSslCa"],
+  ["dbHost", "dbPort", "dbUsername", "dbSslCa", "rollMethod"],
   [
     "tagline",
     "websiteUrl",
@@ -233,6 +240,128 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
   ],
   ["adminName", "adminEmail"],
 ]
+
+/* ── Levels (groups), on the Academic profile step ─────────────────────── */
+
+/** MI:3641. */
+export const LEVELS_LABEL = "Levels (groups) — how their students are grouped"
+
+/**
+ * The seven drawn chips (MI:8112-8115), in their drawn order.
+ *
+ * Label and stored value are the same string: the API's allow-list is these
+ * labels (Tenant::LEVELS), each of which becomes a row in the institution's
+ * own `levels` table with the drawn ladder as its ordering value.
+ */
+export const LEVEL_OPTIONS: ReadonlyArray<InstitutionLevel> = [
+  "100L",
+  "200L",
+  "300L",
+  "400L",
+  "Year 5",
+  "Year 6",
+  "Postgraduate",
+]
+
+/**
+ * What the wizard opens with: the canvas's own seed (MI:4703 — `levels: {
+ * "100L": true, "200L": true, "300L": true, "400L": true }`), which is
+ * README:166-167's "Year 1–4 preselected".
+ */
+export const DEFAULT_LEVELS: ReadonlyArray<InstitutionLevel> = [
+  "100L",
+  "200L",
+  "300L",
+  "400L",
+]
+
+/** MI:8116 — the count line under the chips. */
+export function levelsNote(count: number): string {
+  return `${count} selected · media, announcements and cohort reports target these groups`
+}
+
+/**
+ * The info note beside the chips (MI:3651), with D-07 applied.
+ *
+ * The canvas sentence claims the catalogue "arrives from the SIS sync or a
+ * bulk import after go-live", which Q26 (course-text SIS survivals purged)
+ * and bundle 63 #7 overtook. D-07 rules that Academics carries bundle 63 #7:
+ * "The catalogue fills from a bulk import — nothing is typed in by hand."
+ * That sentence is lifted whole, so the drawn clause it replaces becomes a
+ * sentence of its own rather than being spliced around another em dash; the
+ * drawn opening and the drawn closing sentence are untouched.
+ */
+export const COURSES_NOTE =
+  "Courses are not created here. The catalogue fills from a bulk import — nothing is typed in by hand. This step only sets the structures courses hang from: programs and levels."
+
+/* ── Student onboarding method, on the Infrastructure step ─────────────── */
+
+/**
+ * MI:3676. Drawn on the canvas's Platform step, which production splits into
+ * Infrastructure (README:1302-1303 sanctions the 5-step split).
+ */
+export const ROLL_METHOD_LABEL =
+  "Student onboarding — how the roll arrives after go-live"
+
+/**
+ * The three cards (MI:8119-8121), in their drawn order, against the values
+ * the API stores (Tenant::ROLL_METHOD_LABELS holds the same pairing, so the
+ * drawer's ROLL PENDING method line and this chooser name the method
+ * identically).
+ *
+ * The third sub is drawn as "We pull from their SIS on a schedule — pairs
+ * with the connector above." The clause after the dash points at the
+ * canvas's "Student information system" chooser, which production does not
+ * draw and no slice builds (Q26 purged the course-text SIS survivals and the
+ * Review's "Integrations · SIS" row goes with them), so it is WITHHELD: it
+ * would send an operator looking for a control that is not there. The rest of
+ * every sub is verbatim.
+ */
+export const ROLL_METHOD_CARDS: ReadonlyArray<{
+  value: RollMethod
+  label: string
+  sub: string
+}> = [
+  {
+    value: "CSV",
+    label: "Excel / CSV upload",
+    sub: "The REGISTRY owns the import, on their portal's Students screen; this console runs the same flow on their behalf when asked — their primary admin is notified with the run ref and counts.",
+  },
+  {
+    value: "QHUB_API",
+    label: "QHub-provided API",
+    sub: "We issue keys; their IT pushes students to our enrolment endpoint as they register.",
+  },
+  {
+    value: "SCHOOL_SIS",
+    label: "School's own API / SIS",
+    sub: "We pull from their SIS on a schedule.",
+  },
+]
+
+/** MI:3685 — the note under the three cards. */
+export const ROLL_METHOD_NOTE =
+  "No student data is collected here — provisioning never waits on the registry. The institution lands in ROLL PENDING with this method pre-armed."
+
+/**
+ * What the wizard opens with. The canvas seeds `roll: "Excel / CSV upload"`
+ * (MI:4703) and its Review row falls back to the same string (MI:8136); the
+ * API defaults an absent method to the same value. One card is therefore
+ * always selected, and what the operator sees chosen is what gets stored.
+ */
+export const DEFAULT_ROLL_METHOD: RollMethod = "CSV"
+
+/**
+ * The card title for a stored method — so the Review row, the drawer's
+ * ROLL PENDING line and anything else that names a method read the drawn
+ * string from here rather than retyping it.
+ */
+export function rollMethodLabel(method: RollMethod): string {
+  return (
+    ROLL_METHOD_CARDS.find((card) => card.value === method)?.label ??
+    ROLL_METHOD_CARDS[0].label
+  )
+}
 
 /** MI39:3584-3586 — the D12 rule's field, its placeholder and its caption. */
 export const OFFICIAL_DOMAIN_LABEL = "Official domain"

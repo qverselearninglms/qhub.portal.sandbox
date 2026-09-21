@@ -1,10 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useSession } from "next-auth/react"
+import { useEffect, useRef, useState } from "react"
 
 import { dayTimeWat } from "@/lib/datetime"
+import { AssignTicketDialog } from "@/modules/tickets/components/AssignTicketDialog"
 import {
   useAcceptTicket,
+  useAssignTicket,
   usePlatformTicket,
   useReplyToTicket,
   useUpdateTicket,
@@ -34,14 +37,25 @@ export function TicketDrawer({
   onOpenTenant?: (tenantId: number) => void
 }) {
   const { data: ticket } = usePlatformTicket(ticketId)
+  const { data: session } = useSession()
 
   const reply = useReplyToTicket(ticketId)
   const update = useUpdateTicket(ticketId)
   const accept = useAcceptTicket(ticketId)
+  const assign = useAssignTicket(ticketId)
 
   const [shown, setShown] = useState(false)
   const [internal, setInternal] = useState(false)
   const [draft, setDraft] = useState("")
+  const [attachments, setAttachments] = useState<File[]>([])
+  const [assigning, setAssigning] = useState(false)
+
+  const filePicker = useRef<HTMLInputElement>(null)
+
+  // The signed-in platform account, as the session carries it: a string id.
+  const meId = Number(session?.user?.id)
+  const me = Number.isFinite(meId) && meId > 0 ? meId : null
+  const mine = me !== null && ticket?.assignedToId === me
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setShown(true))
@@ -200,6 +214,73 @@ export function TicketDrawer({
               </button>
             )}
 
+            {ticket && (
+              <>
+                {/* Take it on. Already yours is a state, not a second write:
+                    assigning resets the acceptance, so clicking this on a
+                    ticket you have accepted would quietly un-accept it. */}
+                <button
+                  type="button"
+                  disabled={mine || me === null || assign.isPending}
+                  onClick={() => assign.mutate({ assignedTo: me as number })}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "var(--accent-soft)",
+                    color: "var(--accent)",
+                    fontSize: 13,
+                    fontWeight: 500,
+                    padding: "10px 16px",
+                    borderRadius: 10,
+                    border: "none",
+                    cursor: mine || me === null ? "default" : "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {mine ? "Assigned to you" : "Assign to me"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAssigning(true)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    border: "1px solid var(--line-strong)",
+                    background: "transparent",
+                    color: "var(--txt2)",
+                    fontSize: 13,
+                    fontWeight: 500,
+                    padding: "10px 16px",
+                    borderRadius: 10,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M19 8v6M22 11h-6" />
+                  </svg>
+                  Assign to staff…
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={() =>
@@ -356,6 +437,94 @@ export function TicketDrawer({
                 style={{
                   display: "flex",
                   alignItems: "center",
+                  gap: 6,
+                  marginTop: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                {attachments.map((file, i) => (
+                  <span
+                    key={`${file.name}-${i}`}
+                    className="qhub-mono"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 10.5,
+                      color: "var(--txt2)",
+                      border: "1px solid var(--line-strong)",
+                      background: "var(--card)",
+                      padding: "4px 9px",
+                      borderRadius: 999,
+                    }}
+                  >
+                    📎 {file.name}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachments((current) =>
+                          withoutAttachment(current, i)
+                        )
+                      }
+                      aria-label={`Remove ${file.name}`}
+                      style={{
+                        cursor: "pointer",
+                        color: "var(--txt4)",
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        font: "inherit",
+                        lineHeight: 1,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => filePicker.current?.click()}
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--txt3)",
+                    border: "1px dashed var(--line-strong)",
+                    background: "transparent",
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  + Attach file
+                </button>
+
+                <input
+                  ref={filePicker}
+                  type="file"
+                  multiple
+                  // The allow-list TicketService::ATTACHMENT_MIME_TYPES keeps:
+                  // documents and images, nothing a browser or a server would
+                  // try to execute. A hint to the file dialog only — the
+                  // filter that decides what becomes a chip is
+                  // withAttachments, against ATTACHMENT_MIME_TYPES.
+                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.xlsx,.docx,.xls,.doc"
+                  onChange={(e) => {
+                    setAttachments((current) =>
+                      withAttachments(current, Array.from(e.target.files ?? []))
+                    )
+                    // So picking the same file twice in a row still fires a
+                    // change event the second time.
+                    e.target.value = ""
+                  }}
+                  style={{ display: "none" }}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
                   gap: 10,
                   marginTop: 9,
                 }}
@@ -371,8 +540,17 @@ export function TicketDrawer({
                   disabled={draft.trim().length === 0 || reply.isPending}
                   onClick={() =>
                     reply.mutate(
-                      { body: draft.trim(), isInternal: internal },
-                      { onSuccess: () => setDraft("") }
+                      {
+                        body: draft.trim(),
+                        isInternal: internal,
+                        attachments,
+                      },
+                      {
+                        onSuccess: () => {
+                          setDraft("")
+                          setAttachments([])
+                        },
+                      }
                     )
                   }
                   style={{
@@ -430,17 +608,7 @@ export function TicketDrawer({
                   }
                 />
                 <Field label="Opened" value={stamp(ticket?.createdAt)} />
-                <Field
-                  label="Assignee"
-                  value={
-                    ticket?.assignedTo ?? ticket?.assignedEmail ?? "Nobody yet"
-                  }
-                  tone={
-                    ticket?.awaitingAcceptance === true
-                      ? "var(--warn)"
-                      : undefined
-                  }
-                />
+                <AssigneeField ticket={ticket} />
               </div>
             </Panel>
 
@@ -537,8 +705,66 @@ export function TicketDrawer({
           </div>
         </div>
       </div>
+
+      {assigning && ticket && (
+        <AssignTicketDialog
+          ticket={ticket}
+          onClose={() => setAssigning(false)}
+        />
+      )}
     </div>
   )
+}
+
+/* ── composer attachments ────────────────────────────────────────────── */
+
+/**
+ * What the API keeps, as TicketService::ATTACHMENT_MIME_TYPES lists it.
+ *
+ * The same allow-list the picker's `accept` names, written in the vocabulary
+ * a picked File carries. Documents and images, nothing a browser or a server
+ * would try to execute.
+ */
+export const ATTACHMENT_MIME_TYPES: readonly string[] = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/msword",
+]
+
+/**
+ * The composer's chips after "+ Attach file" hands back a pick.
+ *
+ * Added to what is already there rather than replacing it: the picker only
+ * ever returns the files chosen in that one visit, and attaching a second
+ * screenshot should not silently drop the first.
+ *
+ * Anything outside the allow-list is dropped here rather than carried to the
+ * server, because a reply is NOT transactional with its attachments:
+ * PlatformTicketController::reply writes the message — delivering it to the
+ * institution, setting first_responded_at, logging TICKET_REPLIED — and only
+ * then calls attachFiles, which aborts 422 on a type outside the list. The
+ * console would report failure over a reply that had already landed, keep the
+ * draft, and the operator would send it twice. `accept` on the input is a hint
+ * to the file dialog, not a filter on what arrives here; this is the filter.
+ */
+export function withAttachments(current: File[], picked: File[]): File[] {
+  return [
+    ...current,
+    ...picked.filter((file) => ATTACHMENT_MIME_TYPES.includes(file.type)),
+  ]
+}
+
+/** The chips after one chip's ✕, by position — two files can share a name. */
+export function withoutAttachment(current: File[], index: number): File[] {
+  return current.filter((_file, i) => i !== index)
 }
 
 /* ── pieces ──────────────────────────────────────────────────────────── */
@@ -728,6 +954,52 @@ function Field({
     <>
       <div style={{ color: "var(--txt3)" }}>{label}</div>
       <div style={{ fontWeight: 500, color: tone }}>{value}</div>
+    </>
+  )
+}
+
+/**
+ * Who has the ticket.
+ *
+ * A bare address is a real assignment to somebody with no staff account, and
+ * it is drawn as such: the address itself in mono, under it what that means.
+ * Rendering it as a name would suggest a colleague the console could route
+ * anything else to, which is exactly what it is not.
+ */
+function AssigneeField({ ticket }: { ticket: Ticket | undefined }) {
+  const awaiting = ticket?.awaitingAcceptance === true
+
+  return (
+    <>
+      <div style={{ color: "var(--txt3)" }}>Assignee</div>
+      {ticket?.assignedEmail ? (
+        <div style={{ minWidth: 0 }}>
+          <div
+            className="qhub-mono"
+            style={{
+              fontSize: 11,
+              color: awaiting ? "var(--warn)" : "var(--txt2)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {ticket.assignedEmail}
+          </div>
+          <div style={{ fontSize: 10, color: "var(--txt4)", marginTop: 2 }}>
+            by email · no staff account
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            fontWeight: 500,
+            color: awaiting ? "var(--warn)" : undefined,
+          }}
+        >
+          {ticket?.assignedTo ?? "Nobody yet"}
+        </div>
+      )}
     </>
   )
 }

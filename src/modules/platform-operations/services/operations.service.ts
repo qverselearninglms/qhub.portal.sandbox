@@ -43,9 +43,22 @@ export const operationsService = {
     ).data
   },
 
+  /**
+   * One page of an institution's people.
+   *
+   * The endpoint pages server-side and names the place in the list two ways:
+   * `page` is the 1-based form the console's pager counts in, `offset` the
+   * exact one. A caller that sends neither gets the first page.
+   */
   directory: (
     tenantId: number,
-    params: { kind: "lecturers" | "students"; search?: string; limit?: number }
+    params: {
+      kind: "lecturers" | "students"
+      search?: string
+      limit?: number
+      page?: number
+      offset?: number
+    }
   ): Promise<DirectoryResult> =>
     apiClient.get<DirectoryResult>(`/platform/tenants/${tenantId}/directory`, {
       ...AUTH,

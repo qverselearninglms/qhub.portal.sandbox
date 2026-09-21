@@ -127,6 +127,30 @@ export const regulatorSchema = z.enum([
 
 export const calendarUnitSchema = z.enum(["SEMESTER", "TERM", "MODULE"])
 
+/**
+ * "Levels (groups) — how their students are grouped" (MI:3641), the chips at
+ * MI:8112-8115. The seven drawn labels, mirroring the API's allow-list
+ * (Tenant::LEVELS) exactly: each accepted label is seeded as a row in the
+ * institution's own `levels` table, and a label outside the list has no
+ * numeric value to seed, so the API refuses it.
+ */
+export const institutionLevelSchema = z.enum([
+  "100L",
+  "200L",
+  "300L",
+  "400L",
+  "Year 5",
+  "Year 6",
+  "Postgraduate",
+])
+
+/**
+ * "Student onboarding — how the roll arrives after go-live" (MI:3676) — the
+ * METHOD only, never any student data. The three stored values behind the
+ * three drawn cards (MI:8119-8121), mirroring Tenant::ROLL_METHODS.
+ */
+export const rollMethodSchema = z.enum(["CSV", "QHUB_API", "SCHOOL_SIS"])
+
 const hexColor = z
   .string()
   .regex(
@@ -186,6 +210,25 @@ const provisionInstitutionFields = z.object({
   regulator: regulatorSchema,
   calendarUnit: calendarUnitSchema,
   periodsPerSession: z.number().int().min(1).max(6),
+
+  /*
+   * How their students are grouped (MI-044-26). Seeded as the institution's
+   * own level rows at provisioning, which is why at least one is required —
+   * the API's rule is `array|min:1` for the same reason, and an empty answer
+   * to "how are their students grouped" is not one.
+   */
+  levels: z
+    .array(institutionLevelSchema)
+    .min(1, "Select at least one level")
+    .max(institutionLevelSchema.options.length),
+
+  /*
+   * How the roll arrives after go-live (G02). Required here although the API
+   * takes it as optional: the API defaults an absent method to CSV
+   * (TenantProvisioningService:136), so a wizard that sent nothing would
+   * store a method the operator never saw chosen.
+   */
+  rollMethod: rollMethodSchema,
 
   tagline: z.string().max(200).optional().or(z.literal("")),
   websiteUrl: z.string().url("Enter a valid URL").optional().or(z.literal("")),

@@ -3,9 +3,13 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { dayWat } from "@/lib/datetime"
+import { dayWat, isTodayWat, watDay } from "@/lib/datetime"
 import { operationsService } from "@/modules/platform-operations/services/operations.service"
-import type { DirectoryPerson } from "@/modules/platform-operations/types"
+import type {
+  DirectoryPage,
+  DirectoryPerson,
+} from "@/modules/platform-operations/types"
+import { TableFooter } from "@/modules/platform-shared/TableFooter"
 
 const STUDENT_GRID =
   "140px minmax(0,1.4fr) minmax(0,1.2fr) 70px 70px 100px 110px"
@@ -13,16 +17,193 @@ const STUDENT_GRID =
 const LECTURER_GRID =
   "120px minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) 120px 70px 90px 110px"
 
+/** Rows a page (D-41, bundle 12), same as every other console table. */
+const PAGE_SIZES = [8, 16, 32]
+
 /**
- * The drawer's Students and Lecturers tabs, lifted from the draft.
+ * The segment over the roll, drawn at MI:6829.
+ *
+ * The labels are the draft's; the keys are the status the institution
+ * actually stores (tenant students.status: ACTIVE, GRADUATED, WITHDRAWN,
+ * SUSPENDED, RUSTICATED, DEFERRED), because a segment keyed on its own label
+ * would filter nothing.
+ *
+ * "Probation" is drawn beside these and is deliberately not here: no such
+ * student status exists, so the segment would always come back empty (D-06).
+ */
+export const STUDENT_STATUSES = [
+  { key: "", label: "All" },
+  { key: "ACTIVE", label: "Active" },
+  { key: "SUSPENDED", label: "Suspended" },
+  { key: "GRADUATED", label: "Graduated" },
+] as const
+
+/** A figure the API sent, or "—" for one it did not. Never zero for unknown. */
+function figure(n: number | undefined): string {
+  return typeof n === "number" ? String(n) : "—"
+}
+
+/** How many days the Lagos calendar month an instant falls in has. */
+export function daysInMonthWat(now: Date = new Date()): number {
+  const day = watDay(now)
+  const year = Number(day.slice(0, 4))
+  const month = Number(day.slice(5, 7))
+
+  // Day 0 of the next month is the last day of this one.
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+/**
+ * DAYS SEEN · MONTH — "12 of 30" (MI:7418).
+ *
+ * The count is only readable against the month it was counted in: "12" alone
+ * is a different fact in February than in August, and the month is the Lagos
+ * one, like every other date in the console.
+ *
+ * Grey and never coloured, and an em-dash for none: a count of sign-ins is a
+ * measurement, not a verdict on a named member of staff.
+ */
+export function daysSeenCell(
+  daysSeen: number | null,
+  now: Date = new Date()
+): string {
+  if (daysSeen === null || daysSeen === 0) return "—"
+
+  const inMonth = daysInMonthWat(now)
+
+  // A clock we cannot read leaves the bare count rather than a made-up month.
+  if (!Number.isFinite(inMonth)) return String(daysSeen)
+
+  return `${daysSeen} of ${inMonth}`
+}
+
+/**
+ * LAST ACTIVE, with the live dot the draft puts beside it (MI:2616-2618).
+ *
+ * The dot takes the accent for somebody seen today — the Lagos day, like the
+ * rest of the console — and the muted tone otherwise, so a table of dates
+ * reads at a glance as who is here now.
+ */
+export function lastActiveCell(
+  lastActive: string | null,
+  now: Date = new Date()
+): { text: string; dot: string } {
+  if (lastActive === null || lastActive === "") {
+    return { text: "never", dot: "var(--txt4)" }
+  }
+
+  return {
+    text: dayWat(lastActive),
+    dot: isTodayWat(lastActive, now) ? "var(--accent)" : "var(--txt4)",
+  }
+}
+
+/**
+ * STUDENT LOAD: how far the bar runs, and whether it has gone amber.
+ *
+ * Scaled against a fixed ceiling rather than the biggest value on the page
+ * (MI:7415): a relative bar makes the busiest person look saturated even when
+ * the whole department is quiet, which is the opposite of what it is for.
+ */
+export function loadBar(load: number): { pct: number; heavy: boolean } {
+  return { pct: Math.min(100, Math.round(load / 25)), heavy: load > 1800 }
+}
+
+/**
+ * The programmes offered in the dropdown, drawn as "All programmes" over the
+ * roll (MI:6834).
+ *
+ * KNOWN LIMITATION, and the reason the list can look short: the directory
+ * endpoint narrows by `search` and by nothing else — it pages, but it does
+ * not filter — and no endpoint lists an institution's programmes.
+ * The options are therefore the programmes on the page in front of you, and
+ * the filter runs over that page — a student on page 3 reading Law does not
+ * appear under Law from page 1. Before this tab paged, that sweep covered the
+ * 200 rows it fetched in one go; the filter site in PeopleTab states what
+ * paging cost and what closes it. The fix is a `programme` (and `status`)
+ * parameter beside `search` on GET /platform/tenants/{tenant}/directory; it
+ * is not reachable from this file.
+ */
+export function programmeOptions(
+  rows: DirectoryPerson[]
+): { key: string; label: string }[] {
+  const names = Array.from(
+    new Set(
+      rows
+        .map((p) => p.affiliation)
+        .filter((name): name is string => name !== null && name !== "")
+    )
+  ).sort((a, b) => a.localeCompare(b))
+
+  return [
+    { key: "", label: "All programmes" },
+    ...names.map((name) => ({ key: name, label: name })),
+  ]
+}
+
+/** Whether a row survives the segment and the programme dropdown. */
+export function matchesFilters(
+  person: DirectoryPerson,
+  filters: { status: string; programme: string }
+): boolean {
+  if (
+    filters.status !== "" &&
+    (person.status ?? "").toUpperCase() !== filters.status
+  ) {
+    return false
+  }
+
+  return filters.programme === "" || person.affiliation === filters.programme
+}
+
+/**
+ * The footer under the table: what is on screen, and where in the directory
+ * this page sits.
+ *
+ * The position comes from the API's answer rather than the page asked for, so
+ * a page past the end reads as the page actually served.
+ *
+ * The roll's line is the draft's (stFooter, MI:6849) without its closing
+ * clause, "· search and filters run against the full roll server-side": the
+ * search does run against the full roll, but the segment and the programme
+ * dropdown run over this page (see programmeOptions), and a footer that
+ * claimed otherwise would be the one line on the tab that is untrue. The
+ * faculty line is the draft's in full (lcCount, MI:7423) — that one is now a
+ * fact.
+ */
+export function peopleFooter(
+  kind: "students" | "lecturers",
+  shown: number,
+  page: number,
+  meta?: DirectoryPage
+): { summary: string; label: string; canPrev: boolean; canNext: boolean } {
+  const current = meta?.currentPage ?? page
+
+  return {
+    summary:
+      kind === "students"
+        ? `Showing ${shown} of ${figure(meta?.total)} students`
+        : `Showing ${shown} · the full faculty directory is paginated server-side`,
+    label: `Page ${current} of ${figure(meta?.lastPage)}`,
+    canPrev: current > 1,
+    canNext: meta !== undefined && current < meta.lastPage,
+  }
+}
+
+/**
+ * The drawer's Students and Teaching staff tabs, lifted from the draft.
  *
  * Both are read-only and say so: the institution owns its records, and the
  * console is looking at them, not editing them.
  *
- * The lecturer table shows platform facts only — staff number, department and
- * when they were last seen. No employment status, because the platform does
- * not manage institution staff and a column implying otherwise would invite
+ * The staff table shows platform facts only — staff ID, department and when
+ * they were last seen. No employment status, because the platform does not
+ * manage institution staff and a column implying otherwise would invite
  * somebody to try.
+ *
+ * The list is paged by the API rather than read as one long page: an
+ * institution with more people than a page holds had the rest of them
+ * nowhere.
  */
 export function PeopleTab({
   tenantId,
@@ -33,25 +214,50 @@ export function PeopleTab({
 }) {
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("")
+  const [programme, setProgramme] = useState("")
+  const [progOpen, setProgOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(PAGE_SIZES[0]!)
 
   const { data, isPending } = useQuery({
-    queryKey: ["platform", "directory", tenantId, kind, search],
+    queryKey: ["platform", "directory", tenantId, kind, search, page, perPage],
     queryFn: () =>
       operationsService.directory(tenantId, {
         kind,
         ...(search.trim() ? { search: search.trim() } : {}),
-        limit: 200,
+        limit: perPage,
+        page,
       }),
     placeholderData: (previous) => previous,
   })
 
-  const rows = (data?.data ?? []).filter(
-    (p) => !status || (p.status ?? "").toUpperCase() === status
-  )
+  const pageRows = data?.data ?? []
 
-  const statuses = Array.from(
-    new Set((data?.data ?? []).map((p) => (p.status ?? "").toUpperCase()))
-  ).filter(Boolean)
+  /*
+   * The segment and the dropdown are applied to the page the API sent: the
+   * endpoint takes no filter but `search` (see programmeOptions).
+   *
+   * Said plainly, because paging made this worse rather than merely
+   * inheriting it: before this slice the tab fetched 200 rows and swept
+   * those, so the same click reached up to 200 people; it now reaches one
+   * page — eight by default. On a page of eight ACTIVE students, "Suspended"
+   * renders the empty line even when the institution holds hundreds of
+   * suspended ones. That loss of reach is the price of paging a list that
+   * previously had no page 2 at all, and it closes only in the backend:
+   * `status` and `programme` beside `search` on
+   * GET /platform/tenants/{tenant}/directory — PlatformTenantDataController
+   * ::directory and PlatformTenantActionService::directory, neither of them
+   * reachable from this slice. It wants scheduling WITH the tickets /
+   * invoice / audit date-filter backend work that the same missing-predicate
+   * defect blocks, not after it. Nothing here needs undoing when it lands:
+   * the two params join the query key and this filter goes.
+   */
+  const rows =
+    kind === "students"
+      ? pageRows.filter((p) => matchesFilters(p, { status, programme }))
+      : pageRows
+
+  const footer = peopleFooter(kind, rows.length, page, data?.meta)
 
   return (
     <div
@@ -70,7 +276,7 @@ export function PeopleTab({
         }}
       >
         <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
-          {kind === "students" ? "Student roll" : "Lecturers"}
+          {kind === "students" ? "Student roll" : "Teaching staff"}
         </div>
         <div style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}>
           Read-only — the institution owns its records
@@ -113,11 +319,16 @@ export function PeopleTab({
           </svg>
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              // Another search is another set of people; page 3 of the old
+              // one is somewhere else entirely in the new.
+              setPage(1)
+            }}
             placeholder={
               kind === "students"
                 ? "Search name, matric no, programme…"
-                : "Search name, staff no, department…"
+                : "Search name, staff ID, department…"
             }
             aria-label="Search"
             style={{
@@ -133,7 +344,7 @@ export function PeopleTab({
           />
         </div>
 
-        {kind === "students" && statuses.length > 0 && (
+        {kind === "students" && (
           <div
             style={{
               display: "flex",
@@ -142,17 +353,20 @@ export function PeopleTab({
               padding: 3,
             }}
           >
-            {["", ...statuses].map((s) => (
+            {STUDENT_STATUSES.map((s) => (
               <button
-                key={s || "all"}
+                key={s.key || "all"}
                 type="button"
-                onClick={() => setStatus(s)}
+                onClick={() => {
+                  setStatus(s.key)
+                  setPage(1)
+                }}
                 style={{
                   fontSize: 12,
-                  fontWeight: status === s ? 600 : 500,
-                  color: status === s ? "var(--txt)" : "var(--txt3)",
-                  background: status === s ? "var(--card)" : "transparent",
-                  boxShadow: status === s ? "var(--shadow-sm)" : "none",
+                  fontWeight: status === s.key ? 600 : 400,
+                  color: status === s.key ? "var(--txt)" : "var(--txt3)",
+                  background: status === s.key ? "var(--card)" : "transparent",
+                  boxShadow: status === s.key ? "var(--shadow-sm)" : "none",
                   padding: "6px 11px",
                   borderRadius: 8,
                   border: "none",
@@ -161,9 +375,116 @@ export function PeopleTab({
                   fontFamily: "inherit",
                 }}
               >
-                {s || "All"}
+                {s.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {kind === "students" && (
+          <div style={{ marginLeft: "auto", position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setProgOpen((open) => !open)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                border: `1px solid ${
+                  programme ? "var(--accent)" : "var(--line-strong)"
+                }`,
+                color: programme ? "var(--accent)" : "var(--txt2)",
+                background: "var(--card)",
+                fontSize: 12,
+                fontWeight: 500,
+                padding: "8px 12px",
+                borderRadius: 10,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                fontFamily: "inherit",
+              }}
+            >
+              {programme || "All programmes"}
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+
+            {progOpen && (
+              <div
+                role="menu"
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 6px)",
+                  right: 0,
+                  zIndex: 50,
+                  width: 230,
+                  background: "var(--surface-solid)",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 12,
+                  boxShadow: "0 16px 44px rgba(8,12,18,.25)",
+                  padding: 5,
+                  maxHeight: 280,
+                  overflow: "auto",
+                }}
+              >
+                {programmeOptions(pageRows).map((o) => (
+                  <button
+                    key={o.key || "all"}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProgramme(o.key)
+                      setProgOpen(false)
+                      setPage(1)
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      width: "100%",
+                      padding: "8px 11px",
+                      borderRadius: 8,
+                      fontSize: 12.5,
+                      fontWeight: programme === o.key ? 600 : 400,
+                      color:
+                        programme === o.key ? "var(--accent)" : "var(--txt)",
+                      background: "transparent",
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    <svg
+                      style={{ opacity: programme === o.key ? 1 : 0 }}
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 12l5 5L20 6" />
+                    </svg>
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -201,7 +522,7 @@ export function PeopleTab({
               <div>TEACHING</div>
               <div>STUDENT LOAD</div>
               <div>MEDIA</div>
-              <div>DAYS SEEN</div>
+              <div>DAYS SEEN · MONTH</div>
               <div>LAST ACTIVE</div>
             </>
           )}
@@ -227,22 +548,19 @@ export function PeopleTab({
         ))}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "11px 22px",
-          borderTop: "1px solid var(--line2)",
-          fontSize: 12,
-          color: "var(--txt3)",
+      <TableFooter
+        {...footer}
+        prev={() => setPage((data?.meta?.currentPage ?? page) - 1)}
+        next={() => setPage((data?.meta?.currentPage ?? page) + 1)}
+        size={perPage}
+        sizes={PAGE_SIZES}
+        setSize={(n) => {
+          setPerPage(n)
+          // Back to the first page: page 4 at eight a page is somewhere else
+          // entirely at thirty-two.
+          setPage(1)
         }}
-      >
-        <div>
-          {rows.length} shown
-          {data && data.total > rows.length ? ` of ${data.total}` : ""}
-        </div>
-      </div>
+      />
     </div>
   )
 }
@@ -254,6 +572,8 @@ function Row({
   person: DirectoryPerson
   kind: "students" | "lecturers"
 }) {
+  const lastActive = lastActiveCell(p.lastActive)
+
   return (
     <div
       style={{
@@ -384,9 +704,7 @@ function Row({
             className="qhub-mono"
             style={{ fontSize: 12, color: "var(--txt3)" }}
           >
-            {p.daysSeenThisMonth === null || p.daysSeenThisMonth === 0
-              ? "—"
-              : p.daysSeenThisMonth}
+            {daysSeenCell(p.daysSeenThisMonth)}
           </div>
         </>
       )}
@@ -408,9 +726,32 @@ function Row({
         </>
       )}
 
-      <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-        {p.lastActive ? dayWat(p.lastActive) : "never"}
-      </div>
+      {kind === "lecturers" ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+            fontSize: 12,
+            color: "var(--txt3)",
+          }}
+        >
+          <div
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 999,
+              background: lastActive.dot,
+              flex: "0 0 6px",
+            }}
+          />
+          {lastActive.text}
+        </div>
+      ) : (
+        <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+          {lastActive.text}
+        </div>
+      )}
 
       {kind === "students" && (
         <div>
@@ -479,30 +820,20 @@ function Empty({
 /**
  * How many students are in front of this lecturer.
  *
- * The bar is scaled against a ceiling rather than the biggest value on the
- * page: a relative bar makes the busiest person look saturated even when the
- * whole department is quiet, which is the opposite of what it is for.
+ * The count is never coloured (MI:7414): the bar carries the reading, amber
+ * past the drawn threshold, and a red number against a named member of staff
+ * would read as a judgement on them rather than a measurement of their week.
  */
 function StudentLoad({ load }: { load: number | null }) {
   if (load === null) {
     return <span style={{ color: "var(--txt4)" }}>—</span>
   }
 
-  const CEILING = 2400
-  const HEAVY = 1800
-
-  const pct = Math.min(100, Math.round((load / CEILING) * 100))
-  const heavy = load >= HEAVY
+  const { pct, heavy } = loadBar(load)
 
   return (
     <div style={{ minWidth: 0 }}>
-      <div
-        className="qhub-mono"
-        style={{
-          fontSize: 12,
-          color: heavy ? "var(--series2)" : "var(--txt2)",
-        }}
-      >
+      <div className="qhub-mono" style={{ fontSize: 12, color: "var(--txt2)" }}>
         {load.toLocaleString()}
       </div>
       <div
@@ -518,7 +849,7 @@ function StudentLoad({ load }: { load: number | null }) {
           style={{
             height: "100%",
             width: `${pct}%`,
-            background: heavy ? "var(--series2)" : "var(--accent)",
+            background: heavy ? "var(--warn)" : "var(--accent)",
             borderRadius: 999,
           }}
         />

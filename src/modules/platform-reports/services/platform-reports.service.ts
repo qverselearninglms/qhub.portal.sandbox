@@ -11,6 +11,46 @@ import type {
 
 const AUTH = { access_token: true } as const
 
+/**
+ * The two routes the builder can post to.
+ *
+ * Named here rather than written twice, because which of them a submission
+ * goes to is the whole difference between Once and Weekly/Monthly: the
+ * builder decides the route and this file makes the call, and a string typed
+ * out in both places is a route that can drift in one of them.
+ */
+export const REPORT_RUNS_PATH = "/platform/reports"
+export const REPORT_SCHEDULES_PATH = "/platform/reports/schedules"
+
+/**
+ * What POST /platform/reports is asked for.
+ *
+ * The generate payload plus the builder's optional recipients — who this
+ * one-off is addressed to. A schedule keeps its own list; a run asked for
+ * once had nowhere to put one until the backend grew this field.
+ */
+export type CreateReportPayload = GenerateReportPayload & {
+  recipients?: string[]
+}
+
+/**
+ * What POST /platform/reports/schedules is asked for.
+ *
+ * No period: a schedule's window is the frequency it runs at, and the
+ * backend derives it per run. `title` is required here and optional on a run
+ * — a schedule's rows are the only place its name is ever written.
+ */
+export type ScheduleReportPayload = {
+  template: string
+  title: string
+  sections?: string[]
+  frequency: "WEEKLY" | "MONTHLY"
+  format?: ReportFormat
+  recipients?: string[]
+  /** Empty is every institution, as it is on a run. */
+  tenantIds?: number[]
+}
+
 export const platformReportKeys = {
   all: ["platform", "reports"] as const,
   templates: () => [...platformReportKeys.all, "templates"] as const,
@@ -46,10 +86,10 @@ export const platformReportsService = {
     )
   },
 
-  generate: async (payload: GenerateReportPayload): Promise<ReportRun> =>
+  generate: async (payload: CreateReportPayload): Promise<ReportRun> =>
     (
-      await apiClient.post<{ data: ReportRun }, GenerateReportPayload>(
-        "/platform/reports",
+      await apiClient.post<{ data: ReportRun }, CreateReportPayload>(
+        REPORT_RUNS_PATH,
         payload,
         AUTH
       )
@@ -87,7 +127,25 @@ export const platformReportsService = {
   schedules: async (): Promise<ReportSchedule[]> =>
     (
       await apiClient.get<{ data: ReportSchedule[] }>(
-        "/platform/reports/schedules",
+        REPORT_SCHEDULES_PATH,
+        AUTH
+      )
+    ).data,
+
+  /**
+   * Ask for a recurring report.
+   *
+   * The response is the new schedule's id and nothing else, so the card is
+   * refreshed from the list rather than from what came back — the scheduler
+   * sets the first next-run time, and only the list has it.
+   */
+  createSchedule: async (
+    payload: ScheduleReportPayload
+  ): Promise<{ id: number }> =>
+    (
+      await apiClient.post<{ data: { id: number } }, ScheduleReportPayload>(
+        REPORT_SCHEDULES_PATH,
+        payload,
         AUTH
       )
     ).data,

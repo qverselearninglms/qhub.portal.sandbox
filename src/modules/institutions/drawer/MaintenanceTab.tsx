@@ -7,7 +7,10 @@ import {
   useClearMaintenance,
   useScheduleMaintenance,
 } from "@/modules/platform-controls/hooks/use-controls"
-import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import type { Institution } from "@/modules/institutions/types"
 
 /**
@@ -87,7 +90,7 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
                 background: live ? "var(--neg-bg)" : "var(--warn-bg)",
               }}
             >
-              {live ? "PORTAL CLOSED" : "ANNOUNCED"}
+              {live ? "PORTAL CLOSED NOW" : "ANNOUNCED · portal still open"}
             </span>
             <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>
               {formatWhen(window.startsAt)} → {formatWhen(window.endsAt)}
@@ -178,12 +181,9 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
                 <Outline
                   tone="neg"
                   onClick={async () => {
-                    const ok = await confirm({
-                      title: `Close ${institution.name}'s portal now?`,
-                      body: "Every learner and staff member sees the maintenance page immediately, instead of when the window was due to start.",
-                      label: "Close the portal now",
-                      danger: true,
-                    })
+                    const ok = await confirm(
+                      closePortalConfirm(institution.name)
+                    )
 
                     if (ok) {
                       schedule.mutate({
@@ -201,19 +201,14 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
               </>
             )}
 
+            {/*
+             * Reopening takes no confirmation beat: the canvas draws mwReopen
+             * acting straight away (MI:7161-7163), and it is the harmless
+             * direction of the pair — it ends an outage rather than starting
+             * one, and re-closing is one click away.
+             */}
             {live && (
-              <Outline
-                tone="accent"
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: `Reopen ${institution.name}'s portal?`,
-                    body: "The maintenance page comes down and the portal serves again on the next request.",
-                    label: "Reopen now",
-                  })
-
-                  if (ok) clear.mutate()
-                }}
-              >
+              <Outline tone="accent" onClick={() => clear.mutate()}>
                 Reopen now
               </Outline>
             )}
@@ -301,6 +296,22 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
       )}
     </div>
   )
+}
+
+/**
+ * The beat before the portal closes, worded as drawn (MI:7154-7157).
+ *
+ * It is exported so a test can read the copy without a DOM to click in: the
+ * words are the point — "immediately" rather than at the scheduled start, and
+ * what the tenant's people actually lose.
+ */
+export function closePortalConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Close ${institution}'s portal for maintenance now?`,
+    body: "Every learner and staff member sees the branded maintenance page immediately, with your message and the reopening time. Active sessions are ended gracefully.",
+    label: "Close portal",
+    danger: true,
+  }
 }
 
 const field: React.CSSProperties = {

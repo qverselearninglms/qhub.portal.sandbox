@@ -25,10 +25,18 @@ export function useInstitutionObservability(id: number, days = 30) {
   })
 }
 
-export function useInstitutionActivity(id: number) {
+/**
+ * An institution's own audit log.
+ *
+ * The window is a parameter because the endpoint serves one page and takes no
+ * filter but `limit` — a caller that filters what it was given (the drawer's
+ * Audit tab) has to say how much of the log it wants to filter over, while the
+ * callers that only show the most recent few keep the short default.
+ */
+export function useInstitutionActivity(id: number, limit = 25) {
   return useQuery({
-    queryKey: observabilityKeys.activity(id),
-    queryFn: () => observabilityService.activity(id),
+    queryKey: observabilityKeys.activity(id, limit),
+    queryFn: () => observabilityService.activity(id, limit),
     enabled: Number.isFinite(id) && id > 0,
   })
 }

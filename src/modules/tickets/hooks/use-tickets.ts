@@ -1,18 +1,25 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import {
   institutionSupportService,
   platformTicketsService,
   ticketKeys,
+  type AssignTicketPayload,
   type BulkTicketAction,
   type BulkTicketResult,
   type LogTicketPayload,
   type TicketQueueParams,
 } from "@/modules/tickets/services/tickets.service"
 import { errorMessage } from "@/lib/api-error"
+import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 
 /**
  * Whether a queue request only turns the page of the one before it: the same
@@ -49,6 +56,40 @@ export function useTicketQueue(params: TicketQueueParams = {}) {
   })
 }
 
+/**
+ * Who a ticket may be handed to, and the rule about who may ask.
+ *
+ * Gated on tickets.manage rather than team.read: the seeded SUPPORT role —
+ * the one that works the queue — holds the first and not the second, so
+ * asking GET /platform/team earned it a 403 and an empty Assign dialog. This
+ * route answers the same question with less in it, under the permission the
+ * assignment itself needs.
+ *
+ * A refusal is not retried. A 403 here is an answer, not a transport failure:
+ * asking three more times cannot change it, and the dialog already has a path
+ * that works without a directory — type the full address.
+ */
+export function ticketAssigneesQuery(canManageTickets: boolean) {
+  return queryOptions({
+    queryKey: ticketKeys.assignees(),
+    queryFn: () => platformTicketsService.assignees(),
+    enabled: canManageTickets,
+    retry: false,
+  })
+}
+
+/**
+ * The assignee directory for the dialogs that hand a ticket over.
+ *
+ * The permission test lives here rather than at each call site, so the two
+ * dialogs cannot drift apart about who is allowed to see the list.
+ */
+export function useTicketAssignees() {
+  const { can } = usePlatformPermissions()
+
+  return useQuery(ticketAssigneesQuery(can("tickets.manage")))
+}
+
 export function usePlatformTicket(id: number) {
   return useQuery({
     queryKey: ticketKeys.detail(id),
@@ -61,8 +102,16 @@ export function useReplyToTicket(id: number) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ body, isInternal }: { body: string; isInternal: boolean }) =>
-      platformTicketsService.reply(id, body, isInternal),
+    mutationFn: ({
+      body,
+      isInternal,
+      attachments,
+    }: {
+      body: string
+      isInternal: boolean
+      /** The composer's chips, sent with the message rather than after it. */
+      attachments?: File[]
+    }) => platformTicketsService.reply(id, body, isInternal, attachments ?? []),
     onSuccess: (_ticket, variables) => {
       toast.success(variables.isInternal ? "Note added" : "Reply sent")
       queryClient.invalidateQueries({ queryKey: ticketKeys.all })
@@ -151,6 +200,46 @@ export function useAcceptTicket(id: number) {
     onError: (error) =>
       toast.error("Could not accept that ticket", {
         description: errorMessage(error, "Try again."),
+      }),
+  })
+}
+
+/**
+ * Hand the ticket to somebody.
+ *
+ * The note travels with the assignment rather than as a second write: one
+ * request either assigns and records why, or does neither. Two would leave a
+ * ticket whose thread says it moved when it did not.
+ */
+export function useAssignTicket(id: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: AssignTicketPayload) =>
+      platformTicketsService.assign(id, payload),
+    onSuccess: () => {
+      toast.success("Ticket assigned")
+      queryClient.invalidateQueries({ queryKey: ticketKeys.all })
+    },
+    onError: (error) =>
+      toast.error("Could not assign that ticket", {
+        description: errorMessage(error, "Nothing was changed."),
+      }),
+  })
+}
+
+export function useUnassignTicket(id: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => platformTicketsService.unassign(id),
+    onSuccess: () => {
+      toast.success("Ticket unassigned")
+      queryClient.invalidateQueries({ queryKey: ticketKeys.all })
+    },
+    onError: (error) =>
+      toast.error("Could not unassign that ticket", {
+        description: errorMessage(error, "Nothing was changed."),
       }),
   })
 }

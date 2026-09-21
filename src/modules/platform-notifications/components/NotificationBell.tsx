@@ -14,6 +14,39 @@ import { NotificationKindBadge } from "@/modules/platform-notifications/componen
 import type { PlatformNotification } from "@/modules/platform-notifications/types"
 
 /**
+ * What the dropdown's header says beside the word "Notifications"
+ * (canvas MI:6070, `ntfHeader`).
+ *
+ * The count is the answer to the question that opened the panel, so it is
+ * stated before the list rather than left to be counted off the rows; with
+ * nothing unread the panel says so outright, which is what "All caught up"
+ * is for — an empty-looking list and a silent header read the same as a
+ * broken feed.
+ */
+export function bellHeaderLabel(unread: number): string {
+  return unread > 0 ? `${unread} unread` : "All caught up"
+}
+
+/**
+ * "Mark all read" is drawn whether or not anything is unread (canvas MI:287,
+ * MI:902), so the guard lives in the handler rather than in whether the
+ * control exists.
+ *
+ * With nothing unread there is nothing to write: the request would mark no
+ * row, and its success would still invalidate every notification query and
+ * blink the panel and the page for an operator who changed nothing.
+ */
+export function markAllReadHandler(
+  unread: number,
+  markAll: () => void
+): () => void {
+  return () => {
+    if (unread < 1) return
+    markAll()
+  }
+}
+
+/**
  * The bell, and the dropdown behind it.
  *
  * Polls every fifteen seconds. Shows the latest fourteen — the design's
@@ -133,7 +166,7 @@ export function NotificationBell() {
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
+              gap: 10,
               padding: "14px 18px",
               borderBottom: "1px solid var(--line2)",
             }}
@@ -141,24 +174,42 @@ export function NotificationBell() {
             <div style={{ fontSize: 14, fontWeight: 600, color: "var(--txt)" }}>
               Notifications
             </div>
-            {unread > 0 && (
-              <button
-                type="button"
-                onClick={() => markAllRead.mutate()}
-                disabled={markAllRead.isPending}
-                style={{
-                  fontSize: 11.5,
-                  color: "var(--accent)",
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  padding: 0,
-                  fontFamily: "inherit",
-                }}
-              >
-                Mark all read
-              </button>
-            )}
+            <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+              {bellHeaderLabel(unread)}
+            </div>
+            <button
+              type="button"
+              onClick={markAllReadHandler(unread, () => markAllRead.mutate())}
+              disabled={markAllRead.isPending}
+              style={{
+                marginLeft: "auto",
+                fontSize: 11.5,
+                color: "var(--accent)",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: 0,
+                fontFamily: "inherit",
+              }}
+            >
+              Mark all read
+            </button>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setOpen(false)}
+              style={{
+                fontSize: 13,
+                color: "var(--txt4)",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: "0 2px",
+                fontFamily: "inherit",
+              }}
+            >
+              ✕
+            </button>
           </div>
 
           <div style={{ maxHeight: 420, overflow: "auto" }}>
@@ -250,26 +301,39 @@ export function NotificationBell() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              router.push("/platform/notifications")
-            }}
+          <div
             style={{
-              padding: "11px 14px",
-              borderTop: "1px solid var(--line)",
-              fontSize: 12.5,
-              color: "var(--accent)",
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              textAlign: "left",
-              fontFamily: "inherit",
+              display: "flex",
+              alignItems: "center",
+              padding: "11px 18px",
             }}
           >
-            View all notifications →
-          </button>
+            <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+              Polled every 15s · never your own actions · visible to everyone.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                router.push("/platform/notifications")
+              }}
+              style={{
+                marginLeft: "auto",
+                fontSize: 12,
+                fontWeight: 500,
+                color: "var(--accent)",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                padding: 0,
+                textAlign: "left",
+                whiteSpace: "nowrap",
+                fontFamily: "inherit",
+              }}
+            >
+              View all notifications →
+            </button>
+          </div>
         </div>
       )}
     </div>

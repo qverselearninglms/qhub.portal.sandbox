@@ -11,7 +11,13 @@ export type ProvisioningStep = {
 }
 
 export type ProvisioningProgress = {
-  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED"
+  /** Every value TenantProvisioningRun::progress() reports — widen both together. */
+  status:
+    | "QUEUED"
+    | "RUNNING"
+    | "PAUSED_AWAITING_CREDENTIAL"
+    | "SUCCEEDED"
+    | "FAILED"
   /** Who is running it, and where it is going. Both drawn as columns. */
   owner: string | null
   environment: string | null

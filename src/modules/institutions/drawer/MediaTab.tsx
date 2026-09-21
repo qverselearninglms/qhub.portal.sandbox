@@ -2,8 +2,10 @@
 
 import { useState } from "react"
 
+import { sizeLength } from "@/modules/platform-media/components/MediaLibrary"
 import { useMediaLibrary } from "@/modules/platform-media/hooks/use-media"
 import type { MediaItem, MediaKind } from "@/modules/platform-media/types"
+import { useNavCounts } from "@/modules/platform-nav/use-nav-counts"
 
 const GRID = "minmax(200px,2fr) .8fr 1fr .8fr 100px"
 
@@ -13,6 +15,90 @@ const FILTERS: Array<{ key: "" | MediaKind; label: string }> = [
   { key: "AUDIO", label: "Audio" },
   { key: "PDF", label: "PDF" },
 ]
+
+/**
+ * The footnote, in the draft's words (MI:3243).
+ *
+ * A constant rather than JSX text so the apostrophe is the straight one the
+ * canvas draws: `&rsquo;` is what JSX needs to carry an apostrophe in text,
+ * and it renders a curly quote this surface never asked for.
+ */
+export const MEDIA_TAB_FOOTNOTE =
+  "Delivery follows the level targeting · opening any item from the tenant side is written to the school's audit log"
+
+/**
+ * The subtitle under the tab title (MI:6852).
+ *
+ * The count is the school's whole shelf, not the rows on this page: the
+ * drawer asks for 32 at a time and a school can hold more than that, so
+ * counting what came back would understate it.
+ *
+ * It does not move with the chips, because the sentence it sits in does not
+ * narrow with them: the draft builds this line from a list filtered only by
+ * institution (MI:6852) while the rows beside it add the type filter
+ * (MI:6858). Counting the filtered list would have the tab describe three
+ * audio files as "video, audio and PDF", and redefine the number every time
+ * a chip moved.
+ */
+export function mediaSubtitle(total: number): string {
+  return `${total} items · video, audio and PDF · uploaded from the platform media library`
+}
+
+/**
+ * The TARGET cell (MI:6860).
+ *
+ * An estate-wide item's levels are prefixed with "All institutions · ", so
+ * one cell carries both halves of where it lands: every school, and which
+ * levels inside them. The marker used to sit in the by-line under the title,
+ * where it read as though "all institutions" were the credit.
+ */
+export function targetCell(
+  item: Pick<MediaItem, "estateWide" | "levelLabels">
+): string {
+  const levels = item.levelLabels.join(" · ")
+
+  if (!item.estateWide) return levels === "" ? "—" : levels
+
+  // No trailing separator with nothing after it: the prefix is the whole
+  // answer when no level is recorded.
+  return levels === "" ? "All institutions" : `All institutions · ${levels}`
+}
+
+/**
+ * The row's by-line: who is credited, and who put it there (G21; the drawn
+ * shapes are MI:5375 and MI:7706, drawn into this row at MI:3230).
+ *
+ * The draft credits the tutor and names the uploader in one line, and says
+ * so plainly when no tutor was credited — an upload with no lecturer behind
+ * it is a fact about the recording, not a blank. Neither known is the only
+ * case that renders "—": inventing a credit is worse than admitting one is
+ * missing, and claiming an uploader we were not told is inventing one.
+ */
+export function byLine(item: Pick<MediaItem, "tutor" | "uploadedBy">): string {
+  const tutor = item.tutor ?? ""
+  const uploadedBy = item.uploadedBy ?? ""
+
+  if (uploadedBy === "") return tutor === "" ? "—" : tutor
+
+  return tutor === ""
+    ? `Uploaded by ${uploadedBy} · no tutor credited`
+    : `${tutor} · uploaded by ${uploadedBy}`
+}
+
+/**
+ * Whether the drawer offers its Media tab at all (D-42).
+ *
+ * With no object storage configured there is no library behind the tab —
+ * every upload and every play refuses with MEDIA_STORAGE_NOT_CONFIGURED — so
+ * it is not offered, the same gate the console nav puts on the Media item
+ * (PlatformShell.consoleNavItems). A flag the API has not sent yet is not a
+ * configured "off": the tab stays.
+ */
+export function mediaTabOffered(
+  mediaStorageConfigured: boolean | undefined
+): boolean {
+  return mediaStorageConfigured !== false
+}
 
 /**
  * What this school can see, lifted from the draft.
@@ -25,11 +111,26 @@ const FILTERS: Array<{ key: "" | MediaKind; label: string }> = [
 export function MediaTab({ tenantId }: { tenantId: number }) {
   const [kind, setKind] = useState<"" | MediaKind>("")
 
+  // The same answer the nav reads — one query key, so this is the cached one
+  // the shell already holds rather than a second request.
+  const { data: counts } = useNavCounts(true)
+
   const { data, isPending } = useMediaLibrary({
     institution: tenantId,
     kind: kind === "" ? undefined : kind,
     perPage: 32,
   })
+
+  // The shelf the subtitle counts: this school's media, whatever chip is
+  // pressed. A question of its own, asked separately, so pressing Audio
+  // cannot rewrite the sentence — one row is fetched and thrown away; only
+  // meta.total is read.
+  const { data: shelf } = useMediaLibrary({
+    institution: tenantId,
+    perPage: 1,
+  })
+
+  if (!mediaTabOffered(counts?.mediaStorageConfigured)) return null
 
   const rows = data?.data ?? []
 
@@ -54,9 +155,14 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
           <div style={{ fontSize: 15, fontWeight: 600 }}>
             Media attached to this school
           </div>
-          <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-            Uploaded from the library and targeted here, or to all institutions
-          </div>
+          {/* Nothing is said until the count is known: a subtitle reading
+              "0 items" while the first page is still in flight states
+              something false about the shelf. */}
+          {shelf !== undefined && (
+            <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+              {mediaSubtitle(shelf.meta.total)}
+            </div>
+          )}
         </div>
 
         <div style={{ marginLeft: "auto", display: "flex", gap: 7 }}>
@@ -146,11 +252,7 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
                 {m.title}
               </div>
               <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-                {m.uploadedBy ?? "—"}
-                {/* Says where it came from: a lecture that reaches this school
-                    because it was sent to everybody is a different fact from
-                    one uploaded for this school alone. */}
-                {m.estateWide ? " · all institutions" : ""}
+                {byLine(m)}
               </div>
             </div>
           </div>
@@ -162,14 +264,17 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
             {m.kind}
           </div>
 
+          {/* Says where it lands: a lecture that reaches this school because
+              it was sent to everybody is a different fact from one uploaded
+              for this school alone. */}
           <div
             style={{ fontSize: 12, color: "var(--accent)", fontWeight: 500 }}
           >
-            {m.levelLabels.join(" · ")}
+            {targetCell(m)}
           </div>
 
           <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-            {formatBytes(m.bytes)}
+            {sizeLength(m)}
           </div>
 
           <div style={{ textAlign: "right" }}>
@@ -206,8 +311,7 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
       )}
 
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 12 }}>
-        Delivery follows the level targeting · opening any item from the tenant
-        side is written to the school&rsquo;s audit log
+        {MEDIA_TAB_FOOTNOTE}
       </div>
     </div>
   )
@@ -243,17 +347,4 @@ function statusTone(status: MediaItem["status"]): {
     default:
       return { color: "var(--neg)", background: "var(--neg-bg)" }
   }
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 MB"
-
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  const i = Math.min(
-    units.length - 1,
-    Math.floor(Math.log(bytes) / Math.log(1024))
-  )
-  const value = bytes / 1024 ** i
-
-  return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`
 }

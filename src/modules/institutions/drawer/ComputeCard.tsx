@@ -2,9 +2,29 @@
 
 import { useState } from "react"
 
-import { clockWat } from "@/lib/datetime"
 import { useComputeGate } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
+
+/**
+ * Whether an institution has a volume behind this card for these operations
+ * to act on. It does not, which is what the header says out loud.
+ *
+ * The API carries the compute gate and nothing else: the only compute routes
+ * registered are POST and DELETE
+ * /platform/tenants/{tenant}/infrastructure/compute/writes. There is no
+ * resize, no detach and no destroy endpoint, and no per-school volume has
+ * been provisioned for one to be pointed at — bundle 19 closed the provider
+ * question (compute stays DigitalOcean) and left the account itself open.
+ *
+ * So the three operations render as what they are: named, explained and
+ * inert. A control that reports an action and does nothing is worse than one
+ * that plainly cannot act yet — no dead controls, and no arming step for an
+ * act that has nothing to run.
+ *
+ * Flip this when the volume operations exist. The gate above it is real and
+ * unaffected: opening compute writes still costs a second factor.
+ */
+const VOLUMES_PROVISIONED = false
 
 const OPS = [
   {
@@ -25,14 +45,57 @@ const OPS = [
 ] as const
 
 /**
+ * Whole minutes left on an open compute window, as the lock control counts
+ * them.
+ *
+ * Rounded up, so a window with forty seconds on it still reads "1 min left"
+ * while it is genuinely open rather than "0 min left". Null when the server
+ * did not say when it expires — the label then carries the em-dash the
+ * console uses for anything unmeasured, never a guessed number.
+ */
+export function minutesLeft(
+  iso: string | null,
+  now: Date = new Date()
+): number | null {
+  if (iso === null) return null
+
+  const expires = Date.parse(iso)
+
+  if (Number.isNaN(expires)) return null
+
+  return Math.max(0, Math.ceil((expires - now.getTime()) / 60_000))
+}
+
+/**
+ * What the lock control says in each of its two states.
+ *
+ * Locked, it names its own price and its own length, so nobody presses it to
+ * find out what it costs. Open, it counts down and says how to close it
+ * again — the window is the dangerous state, not the closed one.
+ */
+export function lockLabel(
+  compute: Infrastructure["compute"] | undefined,
+  now: Date = new Date()
+): string {
+  if (compute?.enabled !== true) {
+    return "Locked · verify a 6-digit code to open · 10 min"
+  }
+
+  const left = minutesLeft(compute.expiresAt ?? null, now)
+
+  return `Compute writes open · ${left === null ? "—" : left} min left · close`
+}
+
+/**
  * Compute and storage, behind a second factor, lifted from the draft.
  *
  * A gate parallel to the tab's own — never merged with it. Opening storage
  * writes changes an institution's rows; opening compute can destroy its
  * estate, so it costs a code even inside an already-open write window.
  *
- * Nothing here is wired until a provider is chosen. The card says so rather
- * than offering buttons that cannot work.
+ * Compute stays DigitalOcean, and no screen here names an account. The
+ * operations themselves wait on a provisioned volume: see
+ * VOLUMES_PROVISIONED above for why they are inert rather than absent.
  */
 export function ComputeCard({
   tenantId,
@@ -71,8 +134,10 @@ export function ComputeCard({
           Compute &amp; storage
         </div>
         <span style={{ fontSize: 10, color: "var(--txt3)" }}>
-          ⚠ verify — provider undecided (S3-compatible either way); nothing here
-          is wired until it is
+          compute stays DigitalOcean · never names an account{" "}
+          <span style={{ color: "var(--txt3)" }}>
+            ⚠ volumes not provisioned yet
+          </span>
         </span>
 
         <button
@@ -116,16 +181,14 @@ export function ComputeCard({
             <rect x="5" y="10" width="14" height="10" rx="2" />
             <path d="M8 10V7a4 4 0 018 0v3" />
           </svg>
-          {open
-            ? `Compute open · until ${clock(compute?.expiresAt ?? null)}`
-            : "Unlock compute"}
+          {lockLabel(compute)}
         </button>
       </div>
 
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 4 }}>
         A second gate, not the same one: opening compute writes requires a
         6-digit code even inside an open write window. One challenge per
-        10-minute window; only Destroy asks again.
+        10-minute window; only Destroy re-challenges.
       </div>
 
       {challenging && !open && !mfaEnrolled && (
@@ -345,61 +408,81 @@ export function ComputeCard({
             OPERATIONS · ALL + NET-NEW
           </div>
 
-          {OPS.map((op) => (
-            <button
-              key={op.label}
-              type="button"
-              onClick={() => {
-                if (!open) {
-                  setChallenging(true)
+          {OPS.map((op) => {
+            // Live only once there is a volume to act on. Until then the row
+            // keeps its drawn name and note and refuses the press outright —
+            // no pointer, no challenge, no arming.
+            const live = VOLUMES_PROVISIONED && open
 
-                  return
+            return (
+              <button
+                key={op.label}
+                type="button"
+                disabled={!VOLUMES_PROVISIONED}
+                onClick={
+                  VOLUMES_PROVISIONED
+                    ? () => {
+                        if (!open) {
+                          setChallenging(true)
+
+                          return
+                        }
+
+                        if (op.danger) setDestroying(true)
+                      }
+                    : undefined
                 }
-
-                if (op.danger) setDestroying(true)
-              }}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                border: `1px solid ${
-                  open
-                    ? op.danger
-                      ? "var(--neg)"
-                      : "var(--line-strong)"
-                    : "var(--line2)"
-                }`,
-                borderRadius: 10,
-                padding: "8px 12px",
-                marginBottom: 7,
-                cursor: "pointer",
-                background: "transparent",
-                fontFamily: "inherit",
-              }}
-            >
-              <div
                 style={{
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  color: open
-                    ? op.danger
-                      ? "var(--neg)"
-                      : "var(--txt)"
-                    : "var(--txt4)",
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  border: `1px solid ${
+                    live
+                      ? op.danger
+                        ? "var(--neg)"
+                        : "var(--line-strong)"
+                      : "var(--line2)"
+                  }`,
+                  borderRadius: 10,
+                  padding: "8px 12px",
+                  marginBottom: 7,
+                  cursor: VOLUMES_PROVISIONED ? "pointer" : "default",
+                  background: "transparent",
+                  fontFamily: "inherit",
                 }}
               >
-                {op.label}
-              </div>
-              <div
-                style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 1 }}
-              >
-                {op.note}
-              </div>
-            </button>
-          ))}
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    color: live
+                      ? op.danger
+                        ? "var(--neg)"
+                        : "var(--txt)"
+                      : "var(--txt4)",
+                  }}
+                >
+                  {op.label}
+                </div>
+                <div
+                  style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 1 }}
+                >
+                  {op.note}
+                </div>
+              </button>
+            )
+          })}
         </div>
       </div>
 
+      {/*
+        The drawn arming step. Only the Destroy row opens it, and that row is
+        inert while VOLUMES_PROVISIONED is false — so nothing reaches this
+        panel today. It is kept, with its copy, because it is the pattern the
+        destroy operation comes back with: typed institution name to arm, the
+        audit line written before the act, refused without a fresh backup. Its
+        submit button stays without a handler until that endpoint exists.
+      */}
       {destroying && (
         <div
           style={{
@@ -422,12 +505,12 @@ export function ComputeCard({
             }}
           >
             The audit line is written <b>before</b> the act. Type the
-            institution&rsquo;s name —{" "}
-            <span className="qhub-mono" style={{ fontSize: 11.5 }}>
+            institution&apos;s name —{" "}
+            <span className="qhub-mono" style={{ fontSize: 11 }}>
               {institution}
             </span>{" "}
-            — to arm it. Refused outright if there is no completed backup from
-            the last 24 hours.
+            — to arm the button. A fresh backup is required within the last 24h
+            or this is refused.
           </div>
           <div
             style={{
@@ -513,10 +596,4 @@ function resources(institution: string): Array<{ name: string; what: string }> {
       what: "Object storage · per-school prefix or bucket",
     },
   ]
-}
-
-function clock(iso: string | null): string {
-  if (iso === null) return "—"
-
-  return clockWat(iso)
 }

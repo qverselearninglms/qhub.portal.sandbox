@@ -2,12 +2,16 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useSession } from "next-auth/react"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
-import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import {
+  useConfirm,
+  type ConfirmRequest,
+} from "@/modules/platform-shared/ConfirmProvider"
 import { ErasureCertificate } from "@/modules/institutions/drawer/ErasureCertificate"
 
 export type Offboarding = {
@@ -29,17 +33,158 @@ export type Offboarding = {
   certificate: Record<string, unknown> | null
 }
 
+/** The notice period the API counts from approval (30 days, bundle 12). */
+const OFFBOARD_NOTICE_DAYS = 30
+
+/** How far along the draft's four-step run a status sits; 0 is off the run. */
+const STAGE: Record<Offboarding["status"], number> = {
+  REQUESTED: 1,
+  APPROVED: 2,
+  EXPORTED: 3,
+  ERASED: 4,
+  CANCELLED: 0,
+}
+
+/**
+ * The day erasure becomes possible, in Lagos with its year.
+ *
+ * Approval is what sets the date, and the confirm that asks for approval has
+ * to name it before it exists — so until the API carries it, this is the same
+ * 30 days the API counts (TenantLifecycleService::OFFBOARD_NOTICE_DAYS).
+ */
+export function offboardingEraseDate(
+  o: Offboarding,
+  now: number = Date.now()
+): string {
+  const at = o.eraseAfter ?? new Date(now + OFFBOARD_NOTICE_DAYS * 86_400_000)
+
+  return dayYearWat(at) || "—"
+}
+
+/** One card of the four-step run, with the draft's tones for its state. */
+export type OffboardingStep = {
+  /** "✓" once the step is behind you, else its number. */
+  n: string
+  label: string
+  sub: string
+  color: string
+  brd: string
+  bg: string
+  dotBg: string
+  dotColor: string
+}
+
+/**
+ * The four steps as drawn: the labels and their sub-lines are the draft's own
+ * sentences, saying what each step *is* rather than reporting a timestamp,
+ * and the current step is ringed (the erasure step in the negative tone).
+ */
+export function offboardingSteps(o: Offboarding): OffboardingStep[] {
+  const stage = STAGE[o.status] ?? 0
+
+  return (
+    [
+      ["Requested", `${o.requestedBy ?? "—"} asked · asks only, no clock`],
+      [
+        "Second-owner approval",
+        "A different owner signs · starts the 30-day clock",
+      ],
+      [
+        "Export delivered",
+        "Their full data, handed over · erasure refused before this",
+      ],
+      ["Erasure", "Permanent · writes the certificate"],
+    ] as const
+  ).map(([label, sub], i) => {
+    const done = stage > i + 1 || (i === 3 && stage === 4)
+    const cur = stage === i + 1
+    const last = i === 3
+
+    return {
+      n: done ? "✓" : String(i + 1),
+      label,
+      sub,
+      color: done || cur ? "var(--txt)" : "var(--txt4)",
+      brd: cur ? (last ? "var(--neg)" : "var(--accent)") : "var(--line2)",
+      bg: cur ? (last ? "var(--neg-bg)" : "var(--accent-soft)") : "transparent",
+      dotBg: done
+        ? "var(--accent)"
+        : cur
+          ? last
+            ? "var(--neg)"
+            : "var(--accent)"
+          : "var(--panel)",
+      dotColor: done || cur ? "#fff" : "var(--txt4)",
+    }
+  })
+}
+
+/**
+ * Whether the signed-in operator is the one who asked for this offboarding.
+ *
+ * The API presents the requester as their username and the platform session
+ * carries the operator's, so the two compare directly — no extra field, and
+ * the same person the API refuses at
+ * TenantLifecycleService::approveOffboarding. An operator we cannot name is
+ * not treated as the requester: the screen then offers the control and the
+ * API refuses it, rather than telling somebody they asked for something they
+ * did not.
+ */
+export function operatorIsRequester(
+  o: Offboarding,
+  operator: string | null | undefined
+): boolean {
+  const me = (operator ?? "").trim()
+
+  return me !== "" && me === (o.requestedBy ?? "").trim()
+}
+
+/** The second owner's approval confirm, as drawn. */
+export function approveConfirm(
+  o: Offboarding,
+  eraseDate: string
+): ConfirmRequest {
+  return {
+    title: `Approve offboarding of ${o.institution}?`,
+    body: `You are the second owner. Approving starts the 30-day clock — erasure becomes possible on ${eraseDate}, and only after the export is delivered. The requester could not do this; that is the point. Reference ${o.reference}.`,
+    label: "Approve · start the 30-day clock",
+    danger: true,
+  }
+}
+
+/** The cancel confirm, as drawn — available right up until erasure. */
+export function cancelConfirm(): ConfirmRequest {
+  return {
+    title: "Cancel this offboarding?",
+    body: "Available right up until erasure — day 29 is not too late. The request, approval and any delivered export stay in the audit history; the institution stays.",
+    label: "Cancel offboarding",
+  }
+}
+
+/** The last confirm before erasure, as drawn. */
+export function eraseConfirm(o: Offboarding): ConfirmRequest {
+  return {
+    title: `Erase ${o.institution} permanently?`,
+    body: "Every learner record, course, file and setting is destroyed. The export already delivered is the only copy that survives, along with the erasure certificate. This cannot be undone by anyone, including us.",
+    label: "Erase — final",
+    danger: true,
+  }
+}
+
 /**
  * The four-step offboarding tracker, lifted from the draft.
  *
  * Requested → second-owner approval → export delivered → erasure. The
  * dominant state while waiting for approval is "waiting for somebody who
  * isn't you", because the requester cannot approve their own request and the
- * screen should say so rather than showing a button that will be refused.
+ * screen should say so rather than showing a button that will be refused —
+ * so the requester reads the draft's sentence and is offered no approve
+ * control at all.
  */
 export function OffboardingTracker({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const { data: session } = useSession()
   const [typed, setTyped] = useState("")
   const [showingCertificate, setShowingCertificate] = useState(false)
 
@@ -71,44 +216,15 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
 
   if (!data || data.status === "CANCELLED") return null
 
-  const steps = [
-    {
-      n: 1,
-      label: "Requested",
-      sub: data.requestedBy
-        ? `by ${data.requestedBy}`
-        : "asked for, no clock yet",
-      done: true,
-    },
-    {
-      n: 2,
-      label: "Second-owner approval",
-      sub: data.approvedBy ? `by ${data.approvedBy}` : "not yet signed",
-      done: data.approvedAt !== null,
-    },
-    {
-      n: 3,
-      label: "Export delivered",
-      sub: data.exportedAt
-        ? dayYearWat(data.exportedAt)
-        : "erasure refused until this happens",
-      done: data.exportedAt !== null,
-    },
-    {
-      n: 4,
-      label: "Erasure",
-      sub: data.erasedAt
-        ? dayYearWat(data.erasedAt)
-        : data.eraseAfter
-          ? `unlocks ${dayYearWat(data.eraseAfter)}`
-          : "clock not started",
-      done: data.erasedAt !== null,
-    },
-  ]
+  const steps = offboardingSteps(data)
 
   // The draft's erasure date carries its year — "Sep 25, 2026" (MI39:6290),
   // day first here (bundle 63) — and so does every date on this tracker.
-  const eraseDate = data.eraseAfter ? dayYearWat(data.eraseAfter) : "—"
+  const eraseDate = offboardingEraseDate(data)
+
+  // Nobody is asked to approve their own request, so the requester is never
+  // shown the control the API would refuse.
+  const isRequester = operatorIsRequester(data, session?.user?.username)
 
   return (
     <div
@@ -135,11 +251,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
           <button
             type="button"
             onClick={async () => {
-              const ok = await confirm({
-                title: "Cancel this offboarding?",
-                body: `${data.institution} stays on the estate and nothing is erased. The record of the request and its approvals is kept.`,
-                label: "Cancel offboarding",
-              })
+              const ok = await confirm(cancelConfirm())
 
               if (ok) act.mutate({ path: "cancel" })
             }}
@@ -171,10 +283,10 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
       >
         {steps.map((s) => (
           <div
-            key={s.n}
+            key={s.label}
             style={{
-              border: `1px solid ${s.done ? "var(--accent-brd)" : "var(--line-strong)"}`,
-              background: s.done ? "var(--accent-soft)" : "transparent",
+              border: `1px solid ${s.brd}`,
+              background: s.bg,
               borderRadius: 12,
               padding: "11px 14px",
             }}
@@ -186,8 +298,8 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
                   height: 18,
                   flex: "0 0 18px",
                   borderRadius: 999,
-                  background: s.done ? "var(--accent)" : "var(--panel)",
-                  color: s.done ? "#fff" : "var(--txt4)",
+                  background: s.dotBg,
+                  color: s.dotColor,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -201,7 +313,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: s.done ? "var(--accent)" : "var(--txt3)",
+                  color: s.color,
                 }}
               >
                 {s.label}
@@ -236,39 +348,47 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
             color: "var(--txt2)",
           }}
         >
-          <div>
-            Waiting for <b>a second owner</b> — whoever requested this cannot
-            approve it. No clock is running yet; nothing happens until someone
-            else signs.
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await confirm({
-                title: `Approve offboarding for ${data.institution}?`,
-                body: `This starts the 30-day clock. Erasure is still refused until the export has been delivered, and cancelling stays available right up to erasure.`,
-                label: "Approve and start the clock",
-                danger: true,
-              })
+          {isRequester ? (
+            <div>
+              Waiting for <b>a second owner</b> — you requested this, so you
+              cannot approve it. No clock is running yet; nothing happens until
+              someone else signs.
+            </div>
+          ) : (
+            <div>
+              Waiting for <b>a second owner</b> — whoever requested this cannot
+              approve it. No clock is running yet; nothing happens until someone
+              else signs.
+            </div>
+          )}
 
-              if (ok) act.mutate({ path: "approve" })
-            }}
-            style={{
-              marginLeft: "auto",
-              border: "1px solid var(--accent)",
-              borderRadius: 9,
-              background: "transparent",
-              color: "var(--accent)",
-              fontSize: 11.5,
-              fontWeight: 500,
-              padding: "6px 12px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              fontFamily: "inherit",
-            }}
-          >
-            Approve as a second owner
-          </button>
+          {/* Offered to the other owners only. The requester gets the
+              sentence above and nothing to press. */}
+          {!isRequester && (
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await confirm(approveConfirm(data, eraseDate))
+
+                if (ok) act.mutate({ path: "approve" })
+              }}
+              style={{
+                marginLeft: "auto",
+                border: "1px solid var(--accent)",
+                borderRadius: 9,
+                background: "transparent",
+                color: "var(--accent)",
+                fontSize: 11.5,
+                fontWeight: 500,
+                padding: "6px 12px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                fontFamily: "inherit",
+              }}
+            >
+              Approve
+            </button>
+          )}
         </div>
       )}
 
@@ -365,12 +485,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
                 typed !== data.reference || !data.erasable || act.isPending
               }
               onClick={async () => {
-                const ok = await confirm({
-                  title: `Erase ${data.institution} permanently?`,
-                  body: "Every learner record, course and file is destroyed. This cannot be undone. The erasure certificate — who asked, who approved, what was destroyed, counted by table — is kept indefinitely.",
-                  label: "Erase permanently",
-                  danger: true,
-                })
+                const ok = await confirm(eraseConfirm(data))
 
                 if (ok)
                   act.mutate({ path: "complete", body: { confirm: typed } })

@@ -1,0 +1,634 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+/**
+ * The institution drawer's Audit tab.
+ *
+ * Two things are pinned here. The filter row the draft draws over this log —
+ * four actor classes, seven category chips, three date presets, the shared
+ * custom range and a Reset that puts all of them back (MI:3293-3325) — and
+ * the support-session history above it, where a session that is running now
+ * says when it ends rather than how long it has been going (README 1518-1519,
+ * ssHist MI:6867).
+ *
+ * Rendered to a string on the server — no DOM, no JSX in this file.
+ */
+const { sessions, events, asked, requests, queries } = vi.hoisted(() => ({
+  sessions: { current: [] as unknown[] },
+  events: { current: [] as unknown[] },
+  /** What the tab asked the activity hook for, last render. */
+  asked: { current: null as { id: number; limit: number | undefined } | null },
+  /** Every request the observability service put on the wire. */
+  requests: { current: [] as { url: string; options: unknown }[] },
+  /** Every query the react-query stub was handed. */
+  queries: {
+    current: [] as { queryKey: unknown; queryFn: () => Promise<unknown> }[],
+  },
+}))
+
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: {
+    get: (url: string, options: unknown) => {
+      requests.current.push({ url, options })
+
+      return Promise.resolve({ data: [] })
+    },
+  },
+}))
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: {
+    queryKey: unknown
+    queryFn: () => Promise<unknown>
+  }) => {
+    queries.current.push(options)
+
+    return { data: sessions.current }
+  },
+}))
+
+vi.mock("@/modules/platform-observability/hooks/use-observability", () => ({
+  useInstitutionActivity: (id: number, limit?: number) => {
+    asked.current = { id, limit }
+
+    return { data: events.current, isPending: false }
+  },
+}))
+
+import {
+  AUDIT_ACTORS,
+  AUDIT_CATEGORIES,
+  AUDIT_DATE_PRESETS,
+  AUDIT_FILTERS_CLEARED,
+  AUDIT_WINDOW,
+  AuditTab,
+  actorClass,
+  auditCategory,
+  auditCount,
+  chooseAuditPreset,
+  chooseAuditRange,
+  clearAuditRange,
+  matchesAuditFilters,
+  supportDuration,
+  withinAuditDates,
+  type AuditFilters,
+} from "@/modules/institutions/drawer/AuditTab"
+import {
+  observabilityKeys,
+  observabilityService,
+} from "@/modules/platform-observability/services/observability.service"
+import type { ActivityEntry } from "@/modules/platform-observability/types"
+
+const SOURCE = readFileSync(
+  path.resolve(process.cwd(), "src/modules/institutions/drawer/AuditTab.tsx"),
+  "utf8"
+)
+
+/** The source with its line breaks flattened, so prettier's wrapping is not a test. */
+const FLAT = SOURCE.replace(/\s+/g, " ")
+
+/** A support-session row, as the endpoint returns one. */
+function session(over: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    reference: "SUP-0001",
+    by: "A. Rivera",
+    reason: "Verifying the SIS sync failure the registry reported",
+    readOnly: true,
+    startedAt: "2026-09-19T08:12:00Z",
+    expiresAt: "2026-09-19T08:42:00Z",
+    endedAt: null,
+    live: true,
+    ip: "10.0.4.2",
+    ...over,
+  }
+}
+
+/** One row of the institution's own log. */
+function event(over: Partial<ActivityEntry> = {}): ActivityEntry {
+  return {
+    id: 1,
+    action: "CREATE",
+    actor: "registry",
+    entityType: "Student",
+    entityId: "44",
+    ipAddress: "197.210.44.12",
+    createdAt: "2026-09-19T06:10:44Z",
+    ...over,
+  }
+}
+
+function render() {
+  return renderToStaticMarkup(createElement(AuditTab, { tenantId: 7 }))
+}
+
+describe("a live support session says when it ends (B13)", () => {
+  it("reads LIVE · ends HH:MM on the Lagos clock", () => {
+    expect(supportDuration(session())).toBe("LIVE · ends 09:42")
+  })
+
+  it("falls back to LIVE when no expiry came back", () => {
+    expect(supportDuration(session({ expiresAt: null }))).toBe("LIVE")
+  })
+
+  it("falls back to LIVE rather than print half an expiry", () => {
+    expect(supportDuration(session({ expiresAt: "not a time" }))).toBe("LIVE")
+  })
+
+  it("keeps the minutes on a session that has ended", () => {
+    expect(
+      supportDuration(session({ live: false, endedAt: "2026-09-19T08:34:00Z" }))
+    ).toBe("22m")
+  })
+
+  it("has stopped counting minutes at a live session", () => {
+    sessions.current = [session()]
+
+    expect(FLAT).not.toContain("m · live")
+    expect(render()).not.toContain("· live")
+  })
+
+  it("shows it in the live tone beside the red dot", () => {
+    sessions.current = [session()]
+
+    const html = render()
+
+    expect(html).toContain("LIVE · ends 09:42")
+    expect(html).toContain("color:var(--neg)")
+    expect(html).toContain('title="Live now"')
+  })
+
+  it("reads — for an unstarted session that is not live", () => {
+    expect(supportDuration(session({ live: false, startedAt: null }))).toBe("—")
+  })
+})
+
+describe("the filter row over the log, as drawn", () => {
+  it("offers the four drawn actor classes, in order (aActors)", () => {
+    sessions.current = []
+    events.current = []
+
+    const html = render()
+
+    expect([...AUDIT_ACTORS]).toEqual(["All", "Tenant", "QHub", "System"])
+    for (const actor of AUDIT_ACTORS) {
+      expect(html).toContain(`>${actor}</button>`)
+    }
+    // The pair this tab used to key the segment on is gone with it.
+    expect(html).not.toContain(">All actors</button>")
+    expect(html).not.toContain(">Institution</button>")
+    expect(html).not.toContain(">QHub support</button>")
+  })
+
+  it("offers the seven drawn category chips, in order (aCats)", () => {
+    events.current = []
+
+    const html = render()
+
+    expect([...AUDIT_CATEGORIES]).toEqual([
+      "All",
+      "Data",
+      "Sync",
+      "Security",
+      "Access",
+      "Platform",
+      "Billing",
+    ])
+    for (const category of AUDIT_CATEGORIES) {
+      expect(html).toContain(`>${category}</button>`)
+    }
+  })
+
+  it("offers the three drawn date presets — no fourth (aDates)", () => {
+    events.current = []
+
+    const html = render()
+
+    expect([...AUDIT_DATE_PRESETS]).toEqual([
+      "All time",
+      "Today",
+      "Last 7 days",
+    ])
+    for (const preset of AUDIT_DATE_PRESETS) {
+      expect(html).toContain(`>${preset}</button>`)
+    }
+    expect(html).not.toContain(">Last 30 days</button>")
+  })
+
+  it("carries the shared custom-range chip and the Reset", () => {
+    events.current = []
+
+    const html = render()
+
+    expect(html).toContain("Custom range")
+    expect(html).toContain(">Reset</button>")
+  })
+
+  it("scopes the range modal to this tenant's audit events", () => {
+    expect(FLAT).toContain('target="audit"')
+  })
+})
+
+describe("who a row belongs to", () => {
+  it("calls a support-session row QHub's, whoever it names", () => {
+    expect(
+      actorClass(event({ action: "SUPPORT_SESSION_OPENED", actor: null }))
+    ).toBe("QHub")
+  })
+
+  it("calls the support principal's own writes QHub's", () => {
+    expect(actorClass(event({ action: "UPDATE", actor: "qhub_support" }))).toBe(
+      "QHub"
+    )
+  })
+
+  it("calls a row with no actor System — a collector or the scheduler", () => {
+    expect(actorClass(event({ action: "SYNC", actor: null }))).toBe("System")
+  })
+
+  it("calls everything else the institution's own", () => {
+    expect(actorClass(event({ action: "LOGIN", actor: "f.bello" }))).toBe(
+      "Tenant"
+    )
+  })
+})
+
+describe("what category an action falls in", () => {
+  /*
+   * The backend has already ruled on these strings (AuditCategory::for). A row
+   * that reads Security in the fleet log and Platform in the drawer would make
+   * both filters untrustworthy, so the same answers are pinned on both sides.
+   */
+  it("agrees with the backend on the actions both logs carry", () => {
+    expect(auditCategory("SUPPORT_SESSION_OPENED")).toBe("Security")
+    expect(auditCategory("MFA_POLICY_SCAN")).toBe("Security")
+    expect(auditCategory("TENANT_DATA_EXPORT")).toBe("Data")
+    expect(auditCategory("TENANT_COURSES_IMPORTED")).toBe("Sync")
+    expect(auditCategory("PLATFORM_ROLE_UPDATED")).toBe("Access")
+    expect(auditCategory("INVOICE_VOID")).toBe("Billing")
+  })
+
+  it("classifies the verbs the institution's own log writes", () => {
+    expect(auditCategory("CREATE")).toBe("Data")
+    expect(auditCategory("ENROLL")).toBe("Data")
+    expect(auditCategory("BULK_IMPORT")).toBe("Data")
+    expect(auditCategory("SYNC")).toBe("Sync")
+    expect(auditCategory("LOGIN")).toBe("Access")
+    expect(auditCategory("LOGOUT")).toBe("Access")
+    expect(auditCategory("PAYMENT")).toBe("Billing")
+  })
+
+  it("puts an action nobody has classified under Platform, not nowhere", () => {
+    expect(auditCategory("TENANT_SUSPENDED")).toBe("Platform")
+    expect(auditCategory("SOMETHING_ADDED_NEXT_YEAR")).toBe("Platform")
+  })
+
+  /** A chip nothing can ever fall under is a filter that always empties. */
+  it("can reach every chip the row offers", () => {
+    const reachable = new Set(
+      [
+        "CREATE",
+        "SYNC",
+        "SUPPORT_SESSION_OPENED",
+        "LOGIN",
+        "TENANT_SUSPENDED",
+        "PAYMENT",
+      ].map(auditCategory)
+    )
+
+    for (const category of AUDIT_CATEGORIES) {
+      if (category === "All") continue
+
+      expect([...reachable]).toContain(category)
+    }
+  })
+})
+
+describe("a preset and a custom range clear each other", () => {
+  const range = { from: "2026-09-03", to: "2026-09-09" }
+
+  it("drops the range when a preset is picked (aDates)", () => {
+    expect(chooseAuditPreset("Last 7 days")).toEqual({
+      preset: "Last 7 days",
+      range: null,
+    })
+  })
+
+  it("resets the preset to All time when a range is applied (rgApply)", () => {
+    expect(chooseAuditRange(range)).toEqual({ preset: "All time", range })
+  })
+
+  it("leaves nothing filtered once the range chip is cleared", () => {
+    expect(clearAuditRange({ preset: "All time", range })).toEqual({
+      preset: "All time",
+      range: null,
+    })
+  })
+
+  it("never lights a preset pill while a range is on", () => {
+    expect(FLAT).toContain(
+      "filters.dates.preset === preset && filters.dates.range === null"
+    )
+  })
+})
+
+describe("Reset puts every filter back", () => {
+  it("clears the search, the actor, the category and the date", () => {
+    expect(AUDIT_FILTERS_CLEARED).toEqual({
+      query: "",
+      actor: "All",
+      category: "All",
+      dates: { preset: "All time", range: null },
+    })
+  })
+
+  /*
+   * The draft's Reset sets the date back to "All time", and its own preset
+   * pills drop the custom range whenever they set the date. Applied
+   * consistently, that means Reset drops the range too — otherwise the chip
+   * would still read "3 Sep – 9 Sep" with nothing left to turn it off.
+   */
+  it("takes the custom range with it", () => {
+    expect(AUDIT_FILTERS_CLEARED.dates.range).toBeNull()
+  })
+
+  it("is what the Reset button sets", () => {
+    expect(FLAT).toContain("onClick={() => setFilters(AUDIT_FILTERS_CLEARED)}")
+  })
+})
+
+describe("which events the filters keep", () => {
+  const now = new Date("2026-09-19T09:00:00Z")
+  const all: AuditFilters = AUDIT_FILTERS_CLEARED
+
+  it("keeps everything with nothing filtered", () => {
+    expect(matchesAuditFilters(event(), all, now)).toBe(true)
+  })
+
+  it("keeps only the picked actor class", () => {
+    const filters: AuditFilters = { ...all, actor: "QHub" }
+
+    expect(
+      matchesAuditFilters(
+        event({ action: "SUPPORT_SESSION_OPENED" }),
+        filters,
+        now
+      )
+    ).toBe(true)
+    expect(
+      matchesAuditFilters(
+        event({ action: "LOGIN", actor: "f.bello" }),
+        filters,
+        now
+      )
+    ).toBe(false)
+  })
+
+  it("keeps only the picked category", () => {
+    const filters: AuditFilters = { ...all, category: "Sync" }
+
+    expect(matchesAuditFilters(event({ action: "SYNC" }), filters, now)).toBe(
+      true
+    )
+    expect(matchesAuditFilters(event({ action: "CREATE" }), filters, now)).toBe(
+      false
+    )
+  })
+
+  it("searches the action, the actor, the category and the IP", () => {
+    const row = event({
+      action: "SYNC",
+      actor: "system",
+      ipAddress: "10.0.4.2",
+    })
+
+    for (const q of ["sync", "SYSTEM", "10.0.4", "Sync"]) {
+      expect(matchesAuditFilters(row, { ...all, query: q }, now)).toBe(true)
+    }
+    expect(matchesAuditFilters(row, { ...all, query: "gradebook" }, now)).toBe(
+      false
+    )
+  })
+
+  it("reads Today as the Lagos day, not the browser's", () => {
+    const dates = chooseAuditPreset("Today")
+
+    // 23:30 WAT on the 19th is 22:30Z — still today in Lagos.
+    expect(
+      withinAuditDates({ createdAt: "2026-09-19T22:30:00Z" }, dates, now)
+    ).toBe(true)
+    // 00:30 WAT on the 19th is 23:30Z on the 18th — yesterday everywhere else.
+    expect(
+      withinAuditDates({ createdAt: "2026-09-18T23:30:00Z" }, dates, now)
+    ).toBe(true)
+    expect(
+      withinAuditDates({ createdAt: "2026-09-18T12:00:00Z" }, dates, now)
+    ).toBe(false)
+  })
+
+  it("reaches back seven whole days for Last 7 days", () => {
+    const dates = chooseAuditPreset("Last 7 days")
+
+    expect(
+      withinAuditDates({ createdAt: "2026-09-12T08:00:00Z" }, dates, now)
+    ).toBe(true)
+    expect(
+      withinAuditDates({ createdAt: "2026-09-11T08:00:00Z" }, dates, now)
+    ).toBe(false)
+  })
+
+  it("keeps both ends of a custom range inside it", () => {
+    const dates = chooseAuditRange({ from: "2026-09-03", to: "2026-09-09" })
+
+    expect(
+      withinAuditDates({ createdAt: "2026-09-03T08:00:00Z" }, dates, now)
+    ).toBe(true)
+    expect(
+      withinAuditDates({ createdAt: "2026-09-09T20:00:00Z" }, dates, now)
+    ).toBe(true)
+    expect(
+      withinAuditDates({ createdAt: "2026-09-10T08:00:00Z" }, dates, now)
+    ).toBe(false)
+  })
+
+  it("never claims an unreadable time for a date filter", () => {
+    expect(withinAuditDates({ createdAt: null }, all.dates, now)).toBe(true)
+    expect(
+      withinAuditDates({ createdAt: null }, chooseAuditPreset("Today"), now)
+    ).toBe(false)
+  })
+})
+
+describe("the count beside the filters", () => {
+  it("says the answer out of the log, not just the answer (aCount)", () => {
+    expect(auditCount(3, 10)).toBe("3 of 10 events")
+  })
+
+  it("keeps the drawn wording for a log of one", () => {
+    expect(auditCount(1, 1)).toBe("1 of 1 events")
+  })
+
+  it("is what the row prints", () => {
+    events.current = [
+      event({ id: 1, action: "CREATE" }),
+      event({ id: 2, action: "SYNC", actor: null }),
+    ]
+
+    expect(render()).toContain("2 of 2 events")
+  })
+})
+
+describe("the drawn columns", () => {
+  it("heads the five drawn columns, CATEGORY and SOURCE IP among them", () => {
+    events.current = []
+
+    const html = render()
+
+    for (const head of ["WHEN", "ACTOR", "ACTION", "CATEGORY", "SOURCE IP"]) {
+      expect(html).toContain(`>${head}</div>`)
+    }
+    expect(html).toContain(
+      "grid-template-columns:150px 150px minmax(0,1.6fr) 110px 120px"
+    )
+  })
+
+  it("chips each row's category in the tone the fleet log uses", () => {
+    events.current = [
+      event({ id: 1, action: "SUPPORT_SESSION_OPENED", actor: null }),
+      event({ id: 2, action: "CREATE" }),
+      event({ id: 3, action: "LOGIN" }),
+      event({ id: 4, action: "TENANT_SUSPENDED" }),
+    ]
+
+    const chips = [
+      ...render().matchAll(
+        /<span style="font-size:10\.5px;[^"]*color:([^;"]+);background:([^;"]+)">([^<]*)<\/span>/g
+      ),
+    ].map(([, color, background, label]) => ({ label, color, background }))
+
+    expect(chips).toEqual([
+      { label: "Security", color: "var(--neg)", background: "var(--neg-bg)" },
+      { label: "Data", color: "var(--warn)", background: "var(--warn-bg)" },
+      {
+        label: "Access",
+        color: "var(--accent)",
+        background: "var(--accent-soft)",
+      },
+      { label: "Platform", color: "var(--txt3)", background: "var(--panel)" },
+    ])
+  })
+
+  it("says nothing matched in the drawn words", () => {
+    events.current = []
+
+    expect(render()).toContain("No audit events match these filters.")
+  })
+})
+
+/**
+ * How much of the log the filters get to see.
+ *
+ * The endpoint takes no filter but `limit`, so the window it serves is the
+ * whole of what the four drawn filters can find — and the drawn empty state
+ * speaks for the window while reading as though it spoke for the log. The
+ * server-side filter that would close that is on a controller this slice may
+ * not touch; what is testable here is that the tab asks for the widest window
+ * the endpoint will answer with rather than the short default meant for the
+ * surfaces that only show the most recent few.
+ */
+describe("the window the filters run over", () => {
+  it("asks for the clamp the endpoint applies, not the short default", () => {
+    // PlatformObservabilityController::activity — min(200, max(1, limit)).
+    expect(AUDIT_WINDOW).toBe(200)
+    expect(AUDIT_WINDOW).toBeGreaterThan(25)
+  })
+
+  it("asks the hook for that window every render", () => {
+    asked.current = null
+    events.current = []
+
+    render()
+
+    expect(asked.current).toEqual({ id: 7, limit: AUDIT_WINDOW })
+  })
+
+  it("hands the window through the hook to the key and the fetch", async () => {
+    // The real hook, not the stub the rest of this file renders against.
+    const { useInstitutionActivity } = await vi.importActual<
+      typeof import("@/modules/platform-observability/hooks/use-observability")
+    >("@/modules/platform-observability/hooks/use-observability")
+
+    queries.current = []
+    requests.current = []
+
+    useInstitutionActivity(7, AUDIT_WINDOW)
+
+    const query = queries.current.at(-1)
+
+    expect(query?.queryKey).toEqual(observabilityKeys.activity(7, AUDIT_WINDOW))
+
+    await query?.queryFn()
+
+    expect(requests.current[0]?.options).toEqual({
+      access_token: true,
+      params: { limit: AUDIT_WINDOW },
+    })
+  })
+
+  it("puts the window on the wire as the endpoint's own parameter", async () => {
+    requests.current = []
+
+    await observabilityService.activity(7, AUDIT_WINDOW)
+
+    expect(requests.current).toEqual([
+      {
+        url: "/platform/tenants/7/activity",
+        options: { access_token: true, params: { limit: 200 } },
+      },
+    ])
+  })
+
+  it("leaves the short default alone for the callers that did not ask", async () => {
+    requests.current = []
+
+    await observabilityService.activity(7)
+
+    expect(requests.current[0]?.options).toEqual({
+      access_token: true,
+      params: { limit: 25 },
+    })
+  })
+
+  it("keys the two windows apart so neither overwrites the other", () => {
+    expect(observabilityKeys.activity(7, AUDIT_WINDOW)).not.toEqual(
+      observabilityKeys.activity(7, 25)
+    )
+    expect(observabilityKeys.activity(7)).toEqual(
+      observabilityKeys.activity(7, 25)
+    )
+  })
+
+  it("keeps both windows under the prefix the console invalidates", () => {
+    for (const key of [
+      observabilityKeys.activity(7, AUDIT_WINDOW),
+      observabilityKeys.activity(7, 25),
+    ]) {
+      expect(key.slice(0, observabilityKeys.all.length)).toEqual([
+        ...observabilityKeys.all,
+      ])
+    }
+  })
+
+  it("counts the window it read, and says so in the drawn words", () => {
+    events.current = Array.from({ length: 30 }, (_, i) =>
+      event({ id: i + 1, action: i < 4 ? "SYNC" : "CREATE" })
+    )
+
+    expect(render()).toContain(auditCount(30, 30))
+    expect(auditCount(4, AUDIT_WINDOW)).toBe("4 of 200 events")
+  })
+})

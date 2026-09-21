@@ -66,6 +66,70 @@ export function logTicketPayload(form: {
   return payload
 }
 
+/**
+ * The reply as it goes on the wire, in whichever encoding the files decide.
+ *
+ * With no attachments it stays JSON — the shipped path, unchanged. With them
+ * it has to be multipart: that is the only way a file reaches PHP, and
+ * PlatformTicketController::reply reads them straight off `attachments[]`.
+ *
+ * `isInternal` goes out as "1"/"0", never "true"/"false". Every multipart
+ * field arrives at PHP as a string and the controller casts it with `(bool)`,
+ * under which the string "false" is TRUE — a reply meant for the institution
+ * would be filed as an internal note nobody there ever sees. "0" casts false,
+ * which is the only encoding of the two that survives the cast.
+ */
+export function replyBody(input: {
+  body: string
+  isInternal: boolean
+  attachments: File[]
+}): FormData | { body: string; isInternal: boolean } {
+  if (input.attachments.length === 0) {
+    return { body: input.body, isInternal: input.isInternal }
+  }
+
+  const form = new FormData()
+
+  form.append("body", input.body)
+  form.append("isInternal", input.isInternal ? "1" : "0")
+  // The array name the validator expects: `attachments` / `attachments.*`.
+  input.attachments.forEach((file) => form.append("attachments[]", file))
+
+  return form
+}
+
+/** POST /platform/tickets/{id}/assign, in the names the API validates. */
+export type AssignTicketPayload = {
+  assignedTo?: number
+  assignedEmail?: string
+  note?: string
+}
+
+/**
+ * Who gets the ticket, and the note the assignment leaves on the thread.
+ *
+ * The draft commits as soon as a row is picked and writes an internal note
+ * saying who now has it (MI:5168-5170) — "Assigned to {name}." — rather
+ * than asking anyone to type one. TicketService::assign files `note` as an
+ * internal message, so the note the draft draws is the note the API stores,
+ * and the README's "assign-to-staff (with note)" is that note.
+ *
+ * A typed address is assigned as an address: the same split Log ticket sends
+ * by, because a colleague and a bare email are different kinds of assignment
+ * and the API stores them in different columns.
+ */
+export function assignTicketPayload(
+  pick: { assignedTo: number; name: string } | { assignedEmail: string }
+): AssignTicketPayload {
+  if ("assignedEmail" in pick) {
+    const email = pick.assignedEmail.trim()
+
+    return { assignedEmail: email, note: `Assigned to ${email}.` }
+  }
+
+  return { assignedTo: pick.assignedTo, note: `Assigned to ${pick.name}.` }
+}
+
 export type BulkTicketAction = "assign_to_me" | "resolve"
 
 /** A ticket the batch did not act on, named so the operator can find it. */
@@ -125,6 +189,22 @@ export type TicketQueuePage = {
   }
 }
 
+/**
+ * A person a ticket can be handed to, as GET /platform/tickets/assignees
+ * returns them.
+ *
+ * Narrower than the team directory on purpose. {id, username, email} is all
+ * "who can I give this to" needs; it carries no roles, no last-seen and no
+ * invitation state, which is what makes it safe to hand to tickets.manage
+ * where team.read is refused. Nothing here names a role, so the surfaces that
+ * draw one show the unmeasured dash rather than a guess.
+ */
+export type TicketAssignee = {
+  id: number
+  username: string
+  email: string
+}
+
 /** The platform team's queue across every institution. */
 export const platformTicketsService = {
   queue: (params: TicketQueueParams = {}) =>
@@ -134,16 +214,49 @@ export const platformTicketsService = {
     (await apiClient.get<{ data: Ticket }>(`/platform/tickets/${id}`, AUTH))
       .data,
 
+  /**
+   * Who this console may hand a ticket to.
+   *
+   * The other staff directory, GET /platform/team, is gated on team.read,
+   * which PlatformRbacSeeder.php:115-126 does not grant SUPPORT — the role
+   * that actually works the queue. So the assignee list has a route of its
+   * own under tickets.manage: holding the permission that assigns a ticket is
+   * what earns the list of people to assign it to. The API returns active
+   * accounts only; a deactivated one cannot sign in to pick the thread up.
+   */
+  assignees: async (): Promise<TicketAssignee[]> =>
+    (
+      await apiClient.get<{ data: TicketAssignee[] }>(
+        "/platform/tickets/assignees",
+        AUTH
+      )
+    ).data,
+
+  /**
+   * Answer the institution, or leave a note only the platform team reads.
+   *
+   * Files ride with the message rather than being uploaded beside it: an
+   * attachment belongs to what was said in the same breath, and an internal
+   * note's files inherit that note's invisibility for free.
+   *
+   * A reply carrying files gets the upload budget operations.service.ts uses,
+   * not the client's 10s default: the API takes up to ATTACHMENT_MAX_FILES (5)
+   * of ATTACHMENT_MAX_BYTES (10MB) each, and one 3MB screenshot on a domestic
+   * uplink already needs longer than ten seconds. Aborting mid-upload reads to
+   * the operator as "could not send" with the reply still in the box.
+   */
   reply: async (
     id: number,
     body: string,
-    isInternal: boolean
+    isInternal: boolean,
+    attachments: File[] = []
   ): Promise<Ticket> =>
     (
-      await apiClient.post<
-        { data: Ticket },
-        { body: string; isInternal: boolean }
-      >(`/platform/tickets/${id}/reply`, { body, isInternal }, AUTH)
+      await apiClient.post<{ data: Ticket }, ReturnType<typeof replyBody>>(
+        `/platform/tickets/${id}/reply`,
+        replyBody({ body, isInternal, attachments }),
+        attachments.length > 0 ? { ...AUTH, timeout: 120_000 } : AUTH
+      )
     ).data,
 
   /**
@@ -188,6 +301,31 @@ export const platformTicketsService = {
     (
       await apiClient.post<{ data: Ticket }, Record<string, never>>(
         `/platform/tickets/${id}/accept`,
+        {},
+        AUTH
+      )
+    ).data,
+
+  /**
+   * Hand the ticket to a colleague, or to an address with no staff account.
+   *
+   * Assigning clears the acceptance: whoever it lands on has not taken it on
+   * yet, which is the amber "NOT ACCEPTED YET" state the queue draws.
+   */
+  assign: async (id: number, payload: AssignTicketPayload): Promise<Ticket> =>
+    (
+      await apiClient.post<{ data: Ticket }, AssignTicketPayload>(
+        `/platform/tickets/${id}/assign`,
+        payload,
+        AUTH
+      )
+    ).data,
+
+  /** Back to the grab queue: no colleague, no address, nobody expected. */
+  unassign: async (id: number): Promise<Ticket> =>
+    (
+      await apiClient.post<{ data: Ticket }, Record<string, never>>(
+        `/platform/tickets/${id}/unassign`,
         {},
         AUTH
       )
@@ -246,4 +384,5 @@ export const ticketKeys = {
   queue: (params: object) => [...ticketKeys.all, "queue", params] as const,
   detail: (id: number) => [...ticketKeys.all, "detail", id] as const,
   mine: () => [...ticketKeys.all, "mine"] as const,
+  assignees: () => [...ticketKeys.all, "assignees"] as const,
 }

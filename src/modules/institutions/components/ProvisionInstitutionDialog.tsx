@@ -4,7 +4,10 @@ import { useEffect, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm, useWatch } from "react-hook-form"
 
-import { useProvisionInstitution } from "@/modules/institutions/hooks/use-institution-mutations"
+import {
+  useProvisionInstitution,
+  useRetryProvisioning,
+} from "@/modules/institutions/hooks/use-institution-mutations"
 import { ProvisioningPanel } from "@/modules/institutions/components/ProvisioningPanel"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
@@ -22,14 +25,23 @@ import {
   ADMIN_NAME_LABEL,
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
+  COURSES_NOTE,
+  DEFAULT_LEVELS,
+  DEFAULT_ROLL_METHOD,
   HOST_HINT,
   HOST_LABEL,
   HOST_PLACEHOLDER,
+  LEVEL_OPTIONS,
+  LEVELS_LABEL,
+  levelsNote,
   OFFICIAL_DOMAIN_CAPTION,
   OFFICIAL_DOMAIN_LABEL,
   OFFICIAL_DOMAIN_PLACEHOLDER,
   provisionedHost,
   provisionPayload,
+  ROLL_METHOD_CARDS,
+  ROLL_METHOD_LABEL,
+  ROLL_METHOD_NOTE,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
@@ -68,6 +80,9 @@ export function ProvisionInstitutionDialog() {
       regulator: "NUC",
       calendarUnit: "SEMESTER",
       periodsPerSession: 2,
+      // Year 1–4 and Excel / CSV, as the canvas seeds them (MI:4703).
+      levels: [...DEFAULT_LEVELS],
+      rollMethod: DEFAULT_ROLL_METHOD,
       tagline: "",
       websiteUrl: "",
       logoUrl: "",
@@ -105,6 +120,10 @@ export function ProvisionInstitutionDialog() {
   // The new institution's primary host, from the POST's answer, for the run's
   // done state (MI40:3571).
   const [provisionedDomain, setProvisionedDomain] = useState("")
+
+  // "Retry as-is" re-runs the run the tenant already has. It takes the tenant
+  // id and nothing else — the wizard's answers are the API's to remember.
+  const retry = useRetryProvisioning(provisioningId)
 
   // Suggest a slug from the name until the operator edits it themselves — the
   // slug becomes the database name, so a sane default avoids most validation
@@ -161,8 +180,14 @@ export function ProvisionInstitutionDialog() {
     setOpen(false)
   }
 
-  const onSubmit = form.handleSubmit(async (values) => {
-    await provision.mutateAsync(provisionPayload(values), {
+  /**
+   * How the wizard registers an institution.
+   *
+   * Only the submit comes through here. "Retry as-is" does not: it re-runs
+   * the run the tenant already has and never registers a second one.
+   */
+  const send = async (payload: ProvisionInstitutionPayload) => {
+    await provision.mutateAsync(payload, {
       // Hand off to the progress panel rather than closing. The run may
       // still stop and wait for a database credential, and that prompt is
       // the only place it is ever accepted — closing here would strand it.
@@ -172,6 +197,10 @@ export function ProvisionInstitutionDialog() {
       },
       onError: () => {},
     })
+  }
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    await send(provisionPayload(values))
   })
 
   const isLastStep = step === STEPS.length - 1
@@ -345,6 +374,28 @@ export function ProvisionInstitutionDialog() {
                 setProvisioningId(null)
                 setStep(0)
               }}
+              /*
+                "Retry as-is" (MI:3555) re-runs the run this tenant already
+                has — the retry endpoint takes the tenant id and no body, and
+                the API re-dispatches the answers it stored when the run was
+                created. It deliberately does NOT go back through the register
+                endpoint: that resubmit carried the same slug and domain, and
+                a FAILED build frees neither (the rollback drops only the
+                half-built database and keeps the tenant row, ARCHIVED, with
+                its tenant_domains row), so every click 422'd on both fields.
+                MI:8172 draws the same thing — the failure clears and the SAME
+                run goes again, rather than a second institution being
+                registered.
+
+                The guard is not a drawn state — the canvas gives this button
+                one treatment — it only stops a second click during the POST
+                from queueing the run twice.
+              */
+              onRetry={() => {
+                if (retry.isPending) return
+
+                retry.mutate()
+              }}
             />
           ) : (
             <>
@@ -473,6 +524,70 @@ export function ProvisionInstitutionDialog() {
                     )}
                   />
 
+                  {/*
+                    Levels (groups), MI:3641-3647 — drawn immediately under
+                    Programs, with the info note between them and the calendar.
+                  */}
+                  <Controller
+                    control={form.control}
+                    name="levels"
+                    render={({ field }) => (
+                      <Field
+                        label={LEVELS_LABEL}
+                        hint={levelsNote((field.value ?? []).length)}
+                        error={errors.levels?.message}
+                      >
+                        <Chips
+                          options={LEVEL_OPTIONS.map((level) => ({
+                            value: level,
+                            label: level,
+                          }))}
+                          selected={field.value ?? []}
+                          multiple
+                          onPick={(value) => {
+                            const current = field.value ?? []
+
+                            field.onChange(
+                              current.includes(value as never)
+                                ? current.filter((v) => v !== value)
+                                : [...current, value]
+                            )
+                          }}
+                        />
+                      </Field>
+                    )}
+                  />
+
+                  {/* MI:3649-3652, with D-07's sentence (see COURSES_NOTE). */}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 10,
+                      background: "var(--panel)",
+                      borderRadius: 11,
+                      padding: "12px 14px",
+                      fontSize: 12,
+                      color: "var(--txt3)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      style={{ flex: "0 0 14px", marginTop: 1 }}
+                      aria-hidden="true"
+                    >
+                      <path d="M12 16v-5M12 8v.5" />
+                      <circle cx="12" cy="12" r="9" />
+                    </svg>
+                    <div>{COURSES_NOTE}</div>
+                  </div>
+
                   <Controller
                     control={form.control}
                     name="calendarUnit"
@@ -566,6 +681,30 @@ export function ProvisionInstitutionDialog() {
                 <div
                   style={{ display: "flex", flexDirection: "column", gap: 18 }}
                 >
+                  {/*
+                    The student onboarding method (G02), drawn on the canvas's
+                    Platform step above the Database segment (MI:3675-3685).
+                    The METHOD only — no student data is collected here, and
+                    provisioning never waits on the registry.
+                  */}
+                  <Controller
+                    control={form.control}
+                    name="rollMethod"
+                    render={({ field }) => (
+                      <Field
+                        label={ROLL_METHOD_LABEL}
+                        hint={ROLL_METHOD_NOTE}
+                        error={errors.rollMethod?.message}
+                      >
+                        <MethodCards
+                          cards={ROLL_METHOD_CARDS}
+                          selected={field.value}
+                          onPick={(value) => field.onChange(value)}
+                        />
+                      </Field>
+                    )}
+                  />
+
                   <Field
                     label="Database"
                     hint={
@@ -942,6 +1081,79 @@ const Text = function Text({
         fontFamily: "inherit",
       }}
     />
+  )
+}
+
+/**
+ * The three onboarding-method cards (MI:3677-3684): a three-column grid of
+ * title-plus-explanation cards, taking the canvas's own chip() pair for the
+ * picked card (MI:4907) — accent text on `--accent-soft` inside
+ * `--accent-brd`, against `--txt2` inside `--line-strong` unpicked.
+ *
+ * A button rather than the drawn div, so the choice is reachable from the
+ * keyboard and announced; the left alignment and the inherited family undo
+ * the UA's button chrome, which is what makes it read as the drawn card.
+ */
+function MethodCards({
+  cards,
+  selected,
+  onPick,
+}: {
+  cards: ReadonlyArray<{ value: string; label: string; sub: string }>
+  selected: string
+  onPick: (value: string) => void
+}) {
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "1fr 1fr 1fr",
+        gap: 8,
+      }}
+    >
+      {cards.map((card) => {
+        const on = card.value === selected
+
+        return (
+          <button
+            key={card.value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(card.value)}
+            style={{
+              border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+              background: on ? "var(--accent-soft)" : "transparent",
+              borderRadius: 12,
+              padding: "12px 14px",
+              cursor: "pointer",
+              textAlign: "left",
+              fontFamily: "inherit",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 13,
+                fontWeight: 500,
+                color: on ? "var(--accent)" : "var(--txt2)",
+              }}
+            >
+              {card.label}
+            </div>
+
+            <div
+              style={{
+                fontSize: 11.5,
+                color: "var(--txt4)",
+                marginTop: 4,
+                lineHeight: 1.45,
+              }}
+            >
+              {card.sub}
+            </div>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

@@ -1,10 +1,27 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+
+import { errorMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import {
   useReportRun,
   useRerunReport,
 } from "@/modules/platform-reports/hooks/use-platform-reports"
+import { formatPeriod } from "@/modules/platform-reports/period"
+import { platformReportsService } from "@/modules/platform-reports/services/platform-reports.service"
+import type {
+  ReportRun,
+  ReportRunDetail,
+} from "@/modules/platform-reports/types"
+
+/**
+ * How long the drawer takes to leave, in milliseconds — the .26s the draft
+ * gives its transform (MI:4359), and the same 260ms the draft waits before
+ * taking the panel out of the tree (MI:6143).
+ */
+export const VIEWER_EXIT_MS = 260
 
 /**
  * A generated report, rendered, lifted from the draft.
@@ -15,6 +32,12 @@ import {
  *
  * Opening it is written to the audit log, which the footer says out loud
  * rather than leaving somebody to discover.
+ *
+ * A read that fails says so. The drawer used to show only `data` and
+ * `isPending`, so a 403, a 500 or a dropped connection sat on "Building the
+ * report…" through react-query's three silent retries and then for ever —
+ * under a footer promising that what was on screen is what downloads, with
+ * nothing on screen at all.
  */
 export function ReportViewer({
   runId,
@@ -23,13 +46,39 @@ export function ReportViewer({
   runId: number
   onClose: () => void
 }) {
-  const { data, isPending } = useReportRun(runId)
+  const { data, isPending, error } = useReportRun(runId)
+  const failure = viewerFailure(error)
   const rerun = useRerunReport()
+
+  const [shown, setShown] = useState(false)
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Mounted off the right edge, then slid in on the next frame: setting the
+  // final transform in the same paint as the mount would show no movement.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true))
+
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (leaving.current !== null) clearTimeout(leaving.current)
+    },
+    []
+  )
+
+  // Guarded: a second click during the exit would queue a second unmount.
+  const close = () => {
+    if (leaving.current !== null) return
+
+    leaving.current = scheduleClose(() => setShown(false), onClose)
+  }
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 290 }}>
       <div
-        onClick={onClose}
+        onClick={close}
         style={{
           position: "absolute",
           inset: 0,
@@ -50,6 +99,8 @@ export function ReportViewer({
           background: "var(--surface-solid)",
           borderLeft: "1px solid var(--line-strong)",
           boxShadow: "-30px 0 80px rgba(8,12,18,.35)",
+          transform: shown ? "translateX(0)" : "translateX(105%)",
+          transition: "transform .26s cubic-bezier(.32,.72,.28,1)",
           padding: 26,
           overflowY: "auto",
           color: "var(--txt)",
@@ -66,11 +117,8 @@ export function ReportViewer({
             >
               {data?.title ?? data?.template ?? "Report"}
             </div>
-            <div
-              className="qhub-mono"
-              style={{ fontSize: 12, color: "var(--txt3)", marginTop: 4 }}
-            >
-              {meta(data)}
+            <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 4 }}>
+              {viewerMeta(data)}
             </div>
           </div>
 
@@ -82,27 +130,61 @@ export function ReportViewer({
               flex: "0 0 auto",
             }}
           >
+            {/* Withheld until the run is loaded: the file is named from the
+                run's own reference and format, and a download offered before
+                those are known would be a promise about a file we cannot
+                name. Withheld on a failure for the same reason — the run we
+                could not read is the run we cannot name a file for. */}
+            {data !== undefined && failure === null && (
+              <button
+                type="button"
+                onClick={() => void downloadRun(data)}
+                style={link}
+              >
+                Download
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => rerun.mutate(runId)}
+              onClick={() =>
+                rerun.mutate(runId, {
+                  // The draft leaves on a re-run: the answer is the new run in
+                  // the list behind, not this one, which has not changed.
+                  onSuccess: () => close(),
+                })
+              }
               disabled={rerun.isPending}
               style={ghost}
             >
-              {rerun.isPending ? "Re-running…" : "Re-run"}
+              {rerun.isPending ? "Re-running…" : "Re-run now"}
             </button>
-            <button type="button" onClick={onClose} style={ghost}>
-              Close
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Close"
+              style={dismiss}
+            >
+              ✕
             </button>
           </div>
         </div>
 
-        {isPending && (
+        {/* Read before the building state: a read that failed is not a report
+            still being built. There is no second failure panel — the sentence
+            takes the drawer's own accent-barred note treatment, the one the
+            backend's "contents were not kept" sentence already arrives in. */}
+        {failure !== null && (
+          <div style={{ ...note, marginTop: 20 }}>{failure}</div>
+        )}
+
+        {failure === null && isPending && (
           <div style={{ fontSize: 13, color: "var(--txt4)", marginTop: 20 }}>
             Building the report…
           </div>
         )}
 
-        {data !== undefined && (
+        {failure === null && data !== undefined && (
           <>
             {(data.sections ?? []).length > 0 && (
               <div
@@ -272,16 +354,7 @@ export function ReportViewer({
                 }}
               >
                 {data.notes.map((n, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      fontSize: 12.5,
-                      color: "var(--txt2)",
-                      lineHeight: 1.6,
-                      borderLeft: "2px solid var(--accent-brd)",
-                      paddingLeft: 12,
-                    }}
-                  >
+                  <div key={i} style={note}>
                     {n}
                   </div>
                 ))}
@@ -315,7 +388,7 @@ export function ReportViewer({
                       fontSize: 12.5,
                     }}
                   >
-                    <div style={{ flex: "0 0 110px", color: "var(--txt4)" }}>
+                    <div style={{ flex: "0 0 90px", color: "var(--txt4)" }}>
                       {when(d.occurredAt)}
                     </div>
                     <div style={{ color: "var(--txt2)" }}>
@@ -339,7 +412,8 @@ export function ReportViewer({
               )}
             </div>
 
-            {/* Said out loud rather than left to be discovered. */}
+            {/* Said out loud rather than left to be discovered — and only as
+                far as it is true of what is on screen. */}
             <div
               style={{
                 fontSize: 11.5,
@@ -348,14 +422,153 @@ export function ReportViewer({
                 lineHeight: 1.6,
               }}
             >
-              This preview renders the artefact itself — what you download is
-              exactly this. Opening it was logged.
+              {viewerFooter(rendersArtefact(data))}
             </div>
           </>
         )}
       </div>
     </div>
   )
+}
+
+/**
+ * What the drawer says when the read gave no words of its own.
+ *
+ * Reached only then: a refusal from this endpoint carries a sentence written
+ * for whoever is reading it, and `errorMessage` prefers that sentence.
+ */
+export const VIEWER_FAILED = "That report could not be opened."
+
+/**
+ * The failure to show in place of the report, or null while nothing is wrong.
+ *
+ * `errorMessage` rather than the module's `envelopeMessage`: the reads this
+ * drawer makes include ones that never reach the server at all, and
+ * api-error.ts rules globally that those speak for themselves ("Only an error
+ * that never reached it — no status — speaks for itself"). W2-TEAM-7 made the
+ * same call on the console's People rows for the same reason, so a dead
+ * network reads alike on both surfaces. Refusals that did reach the server are
+ * unaffected: both helpers answer those with the envelope's own message.
+ */
+export function viewerFailure(error: unknown): string | null {
+  if (error === null || error === undefined) return null
+
+  return errorMessage(error, VIEWER_FAILED)
+}
+
+/** The drawn footer (MI:4410), written for a drawer showing the report. */
+export const VIEWER_FOOTER =
+  "This preview renders the HTML artefact itself — what you download is exactly this (XLSX/CSV runs carry the same tables as data). Opening it was logged."
+
+/**
+ * All of the footer that survives when the report is not on screen.
+ *
+ * Opening the run is still recorded — PlatformReportController::show()
+ * records the PREVIEW delivery whatever it found — so that half stays true.
+ */
+export const VIEWER_FOOTER_UNRENDERED = "Opening it was logged."
+
+/**
+ * The footer, as far as it is true.
+ *
+ * The drawn sentence is unconditional and is false of a finished run whose
+ * contents were not kept: the drawer shows the backend's sentence explaining
+ * that, and underneath it claimed that what was on screen is exactly what
+ * downloads. The claim is dropped rather than reworded — there is no drawn
+ * variant of it, and the half that is still true is drawn copy already.
+ */
+export function viewerFooter(rendered: boolean): string {
+  return rendered ? VIEWER_FOOTER : VIEWER_FOOTER_UNRENDERED
+}
+
+/**
+ * Is the report itself on screen?
+ *
+ * `contentsStored` is the backend's own answer: true when the preview is the
+ * run's stored contents, false when a finished run kept none, null when the
+ * run never finished and so has none either way. Only true is the artefact.
+ */
+export function rendersArtefact(
+  run:
+    | (Pick<ReportRunDetail, "kpis" | "tables"> & {
+        contentsStored?: boolean | null
+      })
+    | undefined
+): boolean {
+  if (run === undefined) return false
+
+  // An answer with no such field is read off what did arrive, so a server that
+  // does not send it never silently strips the drawn sentence from a drawer
+  // that is in fact rendering a report.
+  if (run.contentsStored === undefined) {
+    return run.kpis.length > 0 || run.tables.length > 0
+  }
+
+  return run.contentsStored === true
+}
+
+/**
+ * Slide out, then unmount.
+ *
+ * The exit is a transition on the panel's own transform, so the parent has to
+ * keep it mounted until the transition has run: unmounting on the click would
+ * make the drawer vanish rather than leave.
+ */
+export function scheduleClose(
+  hide: () => void,
+  onClose: () => void
+): ReturnType<typeof setTimeout> {
+  hide()
+
+  return setTimeout(onClose, VIEWER_EXIT_MS)
+}
+
+/**
+ * The artefact, fetched with the bearer token and handed to the browser.
+ *
+ * The same call the list's Download makes rather than a second one, so both
+ * are audited the same way and both name the file the same way.
+ */
+export async function downloadRun(
+  run: Pick<ReportRun, "id" | "reference" | "format">
+): Promise<void> {
+  try {
+    await platformReportsService.download(run)
+  } catch {
+    toast.error("That file could not be downloaded.")
+  }
+}
+
+/**
+ * The line under the title: what was run, over what, for when, for whom, in
+ * what format (MI:6143).
+ *
+ * Scope and requester fall back the way the list's own columns fall back — a
+ * run with no scope is the whole estate, and an unattributed one prints the
+ * unmeasured dash — so the drawer and the row behind it never disagree.
+ */
+export function viewerMeta(
+  run:
+    | Pick<
+        ReportRun,
+        | "template"
+        | "scope"
+        | "periodStart"
+        | "periodEnd"
+        | "requestedBy"
+        | "format"
+      >
+    | undefined
+): string {
+  if (run === undefined) return ""
+
+  return [
+    run.template,
+    run.scope ?? "All institutions",
+    formatPeriod(run.periodStart, run.periodEnd),
+    `requested by ${run.requestedBy ?? "—"}`,
+    run.format,
+  ].join(" · ")
 }
 
 const ghost: React.CSSProperties = {
@@ -371,26 +584,41 @@ const ghost: React.CSSProperties = {
   whiteSpace: "nowrap",
 }
 
-function meta(
-  run:
-    | {
-        reference?: string
-        periodStart?: string | null
-        periodEnd?: string | null
-        requestedBy?: string | null
-      }
-    | undefined
-): string {
-  if (run === undefined) return ""
+const dismiss: React.CSSProperties = {
+  border: "1px solid var(--line-strong)",
+  background: "transparent",
+  color: "var(--txt3)",
+  fontSize: 13,
+  padding: "7px 11px",
+  borderRadius: 9,
+  cursor: "pointer",
+  fontFamily: "inherit",
+}
 
-  const period =
-    run.periodStart !== null && run.periodStart !== undefined
-      ? `${when(run.periodStart)} – ${when(run.periodEnd ?? null)}`
-      : null
+/**
+ * The accent-barred note, drawn once.
+ *
+ * The analyst notes and a failure both wear it: a failure is a sentence about
+ * the report in the slot the report's own sentences use, not a second panel.
+ */
+const note: React.CSSProperties = {
+  fontSize: 12.5,
+  color: "var(--txt2)",
+  lineHeight: 1.6,
+  borderLeft: "2px solid var(--accent-brd)",
+  paddingLeft: 12,
+}
 
-  return [run.reference, period, run.requestedBy]
-    .filter((p) => p !== null && p !== undefined && p !== "")
-    .join("  ·  ")
+const link: React.CSSProperties = {
+  alignSelf: "center",
+  background: "none",
+  border: "none",
+  color: "var(--accent)",
+  fontSize: 12.5,
+  padding: 0,
+  cursor: "pointer",
+  fontFamily: "inherit",
+  whiteSpace: "nowrap",
 }
 
 function when(iso: string | null): string {

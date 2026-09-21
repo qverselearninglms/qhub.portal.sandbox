@@ -2,26 +2,171 @@
 
 import { useState } from "react"
 
-import { dayYearWat } from "@/lib/datetime"
+import { dayYearWat, todayWat, watDay } from "@/lib/datetime"
 import {
   useInvoices,
   useSubscriptions,
 } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
 import type { Invoice } from "@/modules/billing/types"
+import {
+  DateRangeChip,
+  DateRangeModal,
+  inDateRange,
+  monthSerial,
+  type DateRange,
+} from "@/modules/platform-shared/DateRangeModal"
 
-const STATUS_TABS = [
-  { key: "", label: "All" },
-  { key: "open", label: "Open" },
-  { key: "overdue", label: "Overdue" },
-  { key: "PAID", label: "Paid" },
+/**
+ * The status segments, as drawn (iStatusTabs, MI:7198) less "Paid late".
+ *
+ * Paid late needs to know that a settled invoice settled *after* its due date,
+ * and nothing in the list payload carries that: an invoice arrives with a
+ * status, a due date and `isOverdue`, and `isOverdue` is false for everything
+ * already paid (PlatformBillingController::presentInvoice). A segment that
+ * could only ever answer "No invoices match these filters." would tell an
+ * operator this institution has never paid late — a claim about money nobody
+ * has checked — so it waits for the payload to say, exactly as the fleet
+ * ledger's own segment does.
+ *
+ * Overdue takes the fourth place rather than leaving three: it is derived from
+ * the due date, it is the segment this tab already shipped, and it is the
+ * fourth segment the ledger draws over the very same invoices.
+ */
+export const STATUS_TABS = ["All", "Paid", "Unpaid", "Overdue"] as const
+
+export type StatusTab = (typeof STATUS_TABS)[number]
+
+/**
+ * Which segment an invoice falls under — the ledger's rule, because one
+ * invoice cannot be Unpaid on one console screen and Overdue on another.
+ *
+ * Overdue is derived from the due date and never stored, so an open invoice
+ * past its date belongs under Overdue and not under Unpaid: an operator
+ * filtering Unpaid is asking what is still in hand, not what has already gone
+ * bad.
+ */
+export function matchesStatus(
+  invoice: Pick<Invoice, "status" | "isOverdue">,
+  tab: StatusTab
+): boolean {
+  if (tab === "All") return true
+  if (tab === "Overdue") return invoice.isOverdue
+  if (tab === "Unpaid") return invoice.status === "ISSUED" && !invoice.isOverdue
+
+  return invoice.status === "PAID"
+}
+
+/** The period presets drawn beside them (iPeriodTabs, MI:7202). */
+export const PERIOD_PRESETS = [
+  "All time",
+  "Last 3 months",
+  "Last 6 months",
 ] as const
 
-const TYPE_TABS = [
-  { key: "all", label: "All types" },
-  { key: "run", label: "Billing run" },
-  { key: "manual", label: "One-off" },
-] as const
+export type PeriodPreset = (typeof PERIOD_PRESETS)[number]
+
+/**
+ * How far back each preset reaches, in whole months (invShown, MI:5086).
+ *
+ * Counted in months rather than days because an invoice is filed under the
+ * month it bills for: "Last 3 months" is this month and the two before it,
+ * whole, which is how the draft counts them and how a bursar reads a ledger.
+ */
+const PRESET_MONTHS: Record<PeriodPreset, number | null> = {
+  "All time": null,
+  "Last 3 months": 3,
+  "Last 6 months": 6,
+}
+
+/**
+ * The tab's date filter: a preset segment, or a custom range — never both.
+ *
+ * The draft holds them as two pieces of state that clear each other
+ * (iPeriodTabs MI:7204, rgApply MI:7233), so a chip reading "26 Aug – 3 Sep"
+ * can never sit beside a lit "Last 3 months" segment describing a different
+ * set of invoices from the one on screen.
+ */
+export type PeriodFilter = { preset: PeriodPreset; range: DateRange | null }
+
+/** Nothing filtered: where the tab opens, and where Reset puts it back. */
+export const NO_PERIOD: PeriodFilter = { preset: "All time", range: null }
+
+/** Picking a preset clears the custom range (iPeriodTabs, MI:7204). */
+export function choosePeriod(preset: PeriodPreset): PeriodFilter {
+  return { preset, range: null }
+}
+
+/** Applying a range resets the preset to "All time" (rgApply, MI:7233). */
+export function chooseRange(range: DateRange): PeriodFilter {
+  return { preset: "All time", range }
+}
+
+/** Clearing the chip leaves the preset where it is. */
+export function clearRange(filter: PeriodFilter): PeriodFilter {
+  return { preset: filter.preset, range: null }
+}
+
+/**
+ * The day a date filter reads an invoice on: the start of the period it bills
+ * for, or — for a one-off, which has no period — the day it was issued.
+ *
+ * The draft filters on the invoice's own billing month (invShown,
+ * MI:5083-5088); a hand-raised invoice has no such month, and the day it was
+ * raised is the only date about it an operator could be thinking of. Empty
+ * when neither is readable.
+ */
+export function invoiceDay(
+  invoice: Pick<Invoice, "periodStart" | "issuedOn">
+): string {
+  const source = invoice.periodStart ?? invoice.issuedOn
+
+  return source === null ? "" : watDay(source)
+}
+
+/**
+ * Whether an invoice falls inside the date filter.
+ *
+ * Read on the Lagos day, like every other date the console shows. An invoice
+ * whose date cannot be read passes only when nothing is being filtered for:
+ * it cannot be claimed for a period it might not be in.
+ */
+export function withinPeriod(
+  invoice: Pick<Invoice, "periodStart" | "issuedOn">,
+  filter: PeriodFilter,
+  now: Date = new Date()
+): boolean {
+  const day = invoiceDay(invoice)
+
+  if (day === "") return filter.preset === "All time" && filter.range === null
+
+  const months = PRESET_MONTHS[filter.preset]
+  const back = monthSerial(todayWat(now)) - monthSerial(day)
+
+  if (months !== null && back >= months) return false
+
+  return inDateRange(day, filter.range)
+}
+
+/** "4 of 17 invoices" — the figure beside Reset (iCount, MI:7196). */
+export function invoiceCount(shown: number, total: number): string {
+  return `${shown} of ${total} invoices`
+}
+
+/**
+ * What the PERIOD column reads.
+ *
+ * A one-off has no period, so the draft puts its description there rather than
+ * leaving the cell blank — a blank reads as missing data rather than as "this
+ * one was raised by hand" (bundle 11).
+ */
+export function periodText(invoice: Invoice): string {
+  if (invoice.isManual) return invoice.notes ?? "raised by hand"
+
+  if (!invoice.periodStart || !invoice.periodEnd) return "—"
+
+  return `${stamp(invoice.periodStart)} – ${stamp(invoice.periodEnd)}`
+}
 
 /**
  * This institution's billing, lifted from the draft.
@@ -31,21 +176,26 @@ const TYPE_TABS = [
  * Money is per-currency and never summed — an institution billed in two
  * currencies gets two totals, because adding them would invent an exchange
  * rate nobody chose.
+ *
+ * The filters run over this tenant's invoices in the browser rather than
+ * through the list endpoint. Unpaid and Overdue are two segments here and the
+ * endpoint's `status=open` cannot tell them apart, the period presets have no
+ * parameter to send at all, and the count beside Reset reads "{shown} of
+ * {total}" — which needs the unfiltered set to be on screen to count.
  */
 export function BillingTab({ tenantId }: { tenantId: number }) {
-  const [status, setStatus] = useState<string>("")
-  const [type, setType] = useState<string>("all")
+  const [status, setStatus] = useState<StatusTab>("All")
+  const [period, setPeriod] = useState<PeriodFilter>(NO_PERIOD)
+  const [picking, setPicking] = useState(false)
 
   const { data: subscriptions } = useSubscriptions({ tenantId })
-  const { data: invoices } = useInvoices({
-    tenantId,
-    ...(status === "" ? {} : { status }),
-  })
+  const { data: invoices } = useInvoices({ tenantId })
 
   const subscription = subscriptions?.[0] ?? null
 
-  const rows = (invoices?.data ?? []).filter((i) =>
-    type === "all" ? true : type === "manual" ? i.isManual : !i.isManual
+  const all = invoices?.data ?? []
+  const rows = all.filter(
+    (i) => matchesStatus(i, status) && withinPeriod(i, period)
   )
 
   return (
@@ -130,28 +280,43 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
               padding: 3,
             }}
           >
-            {STATUS_TABS.map((t) => (
-              <Seg
-                key={t.key}
-                on={status === t.key}
-                onClick={() => setStatus(t.key)}
-              >
-                {t.label}
+            {STATUS_TABS.map((tab) => (
+              <Seg key={tab} on={status === tab} onClick={() => setStatus(tab)}>
+                {tab}
               </Seg>
             ))}
           </div>
 
-          <div style={{ display: "flex", gap: 6 }}>
-            {TYPE_TABS.map((t) => (
-              <Pill
-                key={t.key}
-                on={type === t.key}
-                onClick={() => setType(t.key)}
-              >
-                {t.label}
-              </Pill>
-            ))}
+          <div
+            style={{
+              display: "flex",
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: 3,
+            }}
+          >
+            {PERIOD_PRESETS.map((preset) => {
+              // The segment is lit only when it is the chosen preset AND no
+              // range has taken over — two date filters cannot both be on.
+              const on = period.preset === preset && period.range === null
+
+              return (
+                <Seg
+                  key={preset}
+                  on={on}
+                  onClick={() => setPeriod(choosePeriod(preset))}
+                >
+                  {preset}
+                </Seg>
+              )
+            })}
           </div>
+
+          <DateRangeChip
+            range={period.range}
+            onOpen={() => setPicking(true)}
+            onClear={() => setPeriod(clearRange(period))}
+          />
 
           <div
             style={{
@@ -168,13 +333,15 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
                 whiteSpace: "nowrap",
               }}
             >
-              {rows.length} invoice{rows.length === 1 ? "" : "s"}
+              {invoiceCount(rows.length, all.length)}
             </div>
             <button
               type="button"
               onClick={() => {
-                setStatus("")
-                setType("all")
+                setStatus("All")
+                // The custom range goes with the presets: a Reset that leaves
+                // a chip lit has not reset the list it sits above.
+                setPeriod(NO_PERIOD)
               }}
               style={{
                 fontSize: 11.5,
@@ -226,6 +393,18 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           </div>
         )}
       </div>
+
+      {picking && (
+        <DateRangeModal
+          target="inv"
+          value={period.range}
+          onCancel={() => setPicking(false)}
+          onApply={(range) => {
+            setPeriod(chooseRange(range))
+            setPicking(false)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -250,10 +429,35 @@ function Row({ invoice }: { invoice: Invoice }) {
         {invoice.number}
       </div>
 
-      <div style={{ color: "var(--txt2)" }}>
-        {invoice.isManual
-          ? `ONE-OFF · ${invoice.notes ?? "raised by hand"}`
-          : period(invoice)}
+      <div
+        style={{
+          minWidth: 0,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {/* A one-off has no period. The chip and the description go here
+            rather than leaving the cell blank, because blank reads as missing
+            data — the same chip the fleet ledger draws, so one invoice does
+            not announce itself two ways on two screens. */}
+        {invoice.isManual && (
+          <span
+            style={{
+              fontSize: 9,
+              fontWeight: 600,
+              letterSpacing: ".06em",
+              color: "var(--series2)",
+              background: "var(--warn-bg)",
+              padding: "2px 7px",
+              borderRadius: 6,
+              marginRight: 7,
+            }}
+          >
+            ONE-OFF
+          </span>
+        )}
+        <span style={{ color: "var(--txt2)" }}>{periodText(invoice)}</span>
       </div>
 
       <div className="qhub-mono" style={{ fontSize: 12.5, fontWeight: 500 }}>
@@ -397,37 +601,6 @@ function Seg({
   )
 }
 
-function Pill({
-  on,
-  onClick,
-  children,
-}: {
-  on: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={{
-        fontSize: 11.5,
-        fontWeight: 500,
-        color: on ? "var(--accent)" : "var(--txt2)",
-        border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
-        background: on ? "var(--accent-soft)" : "transparent",
-        padding: "5px 11px",
-        borderRadius: 999,
-        cursor: "pointer",
-        whiteSpace: "nowrap",
-        fontFamily: "inherit",
-      }}
-    >
-      {children}
-    </button>
-  )
-}
-
 /**
  * Outstanding across the shown invoices.
  *
@@ -452,12 +625,6 @@ function outstanding(invoices: Invoice[]): string {
   return [...byCurrency.entries()]
     .map(([currency, minor]) => formatMinor(minor, currency))
     .join(" · ")
-}
-
-function period(invoice: Invoice): string {
-  if (!invoice.periodStart || !invoice.periodEnd) return "—"
-
-  return `${stamp(invoice.periodStart)} – ${stamp(invoice.periodEnd)}`
 }
 
 function stamp(iso: string | null): string {

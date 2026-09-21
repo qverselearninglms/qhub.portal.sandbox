@@ -4,9 +4,17 @@ import { useState } from "react"
 
 import { dayWat } from "@/lib/datetime"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
-import { UploadMediaDialog } from "@/modules/platform-media/components/UploadMediaDialog"
+import {
+  UploadMediaDialog,
+  uploadControlHidden,
+} from "@/modules/platform-media/components/UploadMediaDialog"
 import { useMediaLibrary } from "@/modules/platform-media/hooks/use-media"
-import type { MediaItem, MediaKind } from "@/modules/platform-media/types"
+import type {
+  MediaItem,
+  MediaKind,
+  MediaStats,
+} from "@/modules/platform-media/types"
+import { useNavCounts } from "@/modules/platform-nav/use-nav-counts"
 
 const GRID = "minmax(220px,2fr) 1.4fr 1fr .8fr .9fr 110px"
 
@@ -88,6 +96,96 @@ export function sizeLength(
     : formatBytes(item.bytes)
 }
 
+/** One cell of the stat strip: a figure, and the drawn line beside it. */
+export interface MediaStatCell {
+  label: string
+  value: string
+  /** The line the draft sets beside the figure (MI:7625-7628). */
+  delta: string
+  /** Set only where the draft tones the figure itself. */
+  tone?: string
+}
+
+/**
+ * The stat strip, in the draft's labels and deltas (MI:7625-7628).
+ *
+ * Three of the four deltas are fixed prose — they say what the figure above
+ * them means rather than how it moved — and only the video count carries a
+ * measured one, `stats.videosThisWeek` counted over the same population as
+ * the figure it sits under.
+ *
+ * The figures read zero rather than "—" before the first page lands: the
+ * strip is drawn from the same answer as the rows, so em-dashes here would
+ * only ever flash for the length of one request, and a library that really
+ * holds nothing does read zero.
+ *
+ * The estate-wide count that used to ride on the last cell is gone: the
+ * draft gives that slot to "targeted delivery" (G20), and the reach of
+ * estate-wide uploads is stated on every row that has it ("All institutions"
+ * in the INSTITUTION · TARGET cell) rather than summed here.
+ */
+export function mediaStatStrip(stats: MediaStats | undefined): MediaStatCell[] {
+  const processing = stats?.processing ?? 0
+
+  return [
+    {
+      label: "Videos in the library",
+      value: String(stats?.videos ?? 0),
+      delta: `+${stats?.videosThisWeek ?? 0} this week`,
+    },
+    {
+      label: "Storage used",
+      value: formatBytes(stats?.storageBytes ?? 0),
+      delta: "of tenant media pool",
+    },
+    {
+      label: "Transcoding now",
+      value: String(processing),
+      delta: "flips to READY",
+      // Toned only while something is actually in the encoder, as drawn.
+      ...(processing > 0 ? { tone: "var(--warn)" } : {}),
+    },
+    {
+      label: "Institutions covered",
+      value: String(stats?.institutionsCovered ?? 0),
+      delta: "targeted delivery",
+    },
+  ]
+}
+
+/**
+ * The count beside the layout toggle (MI:7633).
+ *
+ * "{shown} of {matching} videos": the rows on the page, and everything the
+ * filters match. The draft counts against the whole library because its list
+ * is in the browser; here the pager is the server's, and the only two numbers
+ * on the wire are this page and the matching total — so the denominator is
+ * the one the filters produced, which is also the library total when nothing
+ * is filtered.
+ */
+export function countLabel(shown: number, matching: number): string {
+  return `${shown} of ${matching} videos`
+}
+
+/**
+ * The row's by-line: who is credited, and who put it there (G21, MI:7706).
+ *
+ * The draft credits the tutor and names the uploader in one line, and says
+ * plainly when no tutor was credited — an upload with no lecturer behind it
+ * is a fact about the recording, not a blank. Neither known is the only case
+ * that renders "—": claiming an uploader we were not told is inventing one.
+ */
+export function byLine(item: Pick<MediaItem, "tutor" | "uploadedBy">): string {
+  const tutor = item.tutor ?? ""
+  const uploadedBy = item.uploadedBy ?? ""
+
+  if (uploadedBy === "") return tutor === "" ? "—" : tutor
+
+  return tutor === ""
+    ? `Uploaded by ${uploadedBy} · no tutor credited`
+    : `${tutor} · uploaded by ${uploadedBy}`
+}
+
 /**
  * The media library, lifted from the draft.
  *
@@ -100,6 +198,9 @@ export function MediaLibrary() {
   const [layout, setLayout] = useState<"list" | "grid">("list")
   const [uploading, setUploading] = useState(false)
 
+  // The shell's nav already asks for these and shares this query key, so
+  // this reads the cached answer rather than firing a second request.
+  const { data: counts } = useNavCounts(true)
   const { data: institutionPage } = useInstitutions()
   const institutions = institutionPage?.data ?? []
   const { filters, page } = view
@@ -108,7 +209,7 @@ export function MediaLibrary() {
   )
 
   const rows = data?.data ?? []
-  const stats = data?.meta.stats
+  const strip = mediaStatStrip(data?.meta.stats)
   const total = data?.meta.total ?? 0
   const lastPage = Math.max(1, data?.meta.lastPage ?? 1)
 
@@ -140,41 +241,45 @@ export function MediaLibrary() {
           </div>
         </div>
 
-        <div style={{ marginLeft: "auto" }}>
-          <button
-            type="button"
-            onClick={() => setUploading(true)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              background: "var(--accent)",
-              color: "#fff",
-              fontSize: 13.5,
-              fontWeight: 500,
-              padding: "11px 18px",
-              borderRadius: 11,
-              border: "none",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              fontFamily: "inherit",
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#fff"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
+        {/* Object storage off: no control to open a dialog whose submit
+            takes a typed 503 MEDIA_STORAGE_NOT_CONFIGURED (D-42). */}
+        {!uploadControlHidden(counts?.mediaStorageConfigured) && (
+          <div style={{ marginLeft: "auto" }}>
+            <button
+              type="button"
+              onClick={() => setUploading(true)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 13.5,
+                fontWeight: 500,
+                padding: "11px 18px",
+                borderRadius: 11,
+                border: "none",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                fontFamily: "inherit",
+              }}
             >
-              <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />
-            </svg>
-            Upload media
-          </button>
-        </div>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#fff"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />
+              </svg>
+              Upload media
+            </button>
+          </div>
+        )}
       </div>
 
       <div
@@ -187,28 +292,9 @@ export function MediaLibrary() {
           gridTemplateColumns: "repeat(4, 1fr)",
         }}
       >
-        <Stat label="Videos in library" value={stats?.videos ?? 0} />
-        <Stat
-          label="Storage used"
-          value={formatBytes(stats?.storageBytes ?? 0)}
-        />
-        <Stat
-          label="Processing now"
-          value={stats?.processing ?? 0}
-          tone={stats && stats.processing > 0 ? "var(--series2)" : undefined}
-        />
-        <Stat
-          label="Institutions covered"
-          value={stats?.institutionsCovered ?? 0}
-          // Estate-wide uploads reach every school without naming one, so
-          // the count alone would understate reach.
-          note={
-            stats && stats.estateWide > 0
-              ? `+ ${stats.estateWide} estate-wide`
-              : undefined
-          }
-          last
-        />
+        {strip.map((cell, i) => (
+          <Stat key={cell.label} cell={cell} last={i === strip.length - 1} />
+        ))}
       </div>
 
       <div
@@ -284,7 +370,7 @@ export function MediaLibrary() {
             }}
           >
             <div style={{ fontSize: 12, color: "var(--txt4)" }}>
-              {total} item{total === 1 ? "" : "s"}
+              {countLabel(rows.length, total)}
             </div>
 
             <div
@@ -299,11 +385,14 @@ export function MediaLibrary() {
                 on={layout === "list"}
                 onClick={() => setLayout("list")}
                 label="List"
+                glyph="list"
               />
               <LayoutButton
                 on={layout === "grid"}
                 onClick={() => setLayout("grid")}
                 label="Grid"
+                glyph="grid"
+                divider
               />
             </div>
           </div>
@@ -365,7 +454,7 @@ export function MediaLibrary() {
                       {m.title}
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-                      {m.uploadedBy ?? "—"}
+                      {byLine(m)}
                     </div>
                   </div>
                 </div>
@@ -489,9 +578,10 @@ export function MediaLibrary() {
                     }}
                   >
                     <span className="qhub-mono">{m.course ?? "—"}</span>
-                    <span style={{ marginLeft: "auto" }}>
-                      {formatBytes(m.bytes)}
-                    </span>
+                    {/* The card carries the same SIZE · LENGTH as the row
+                        (MI:1713) — the length is half of what tells a
+                        two-minute clip from a two-hour lecture. */}
+                    <span style={{ marginLeft: "auto" }}>{sizeLength(m)}</span>
                   </div>
                 </div>
               </div>
@@ -543,19 +633,9 @@ export function MediaLibrary() {
   )
 }
 
-function Stat({
-  label,
-  value,
-  note,
-  tone,
-  last,
-}: {
-  label: string
-  value: number | string
-  note?: string
-  tone?: string
-  last?: boolean
-}) {
+function Stat({ cell, last }: { cell: MediaStatCell; last?: boolean }) {
+  const { label, value, delta, tone } = cell
+
   return (
     <div
       style={{
@@ -575,26 +655,42 @@ function Stat({
         }}
       >
         <span
-          style={{ fontSize: 22, fontWeight: 600, color: tone ?? "var(--txt)" }}
+          style={{
+            fontSize: 23,
+            fontWeight: 600,
+            letterSpacing: "-0.02em",
+            color: tone ?? "var(--txt)",
+          }}
         >
           {value}
         </span>
-        {note !== undefined && (
-          <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>{note}</span>
-        )}
+        <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--txt4)" }}>
+          {delta}
+        </span>
       </div>
     </div>
   )
 }
 
+/**
+ * One half of the layout toggle, glyph and all (MI:1666-1670).
+ *
+ * The glyphs carry the meaning here — the words beside them are small and the
+ * pair is read at a glance — so the rules are drawn as rules and the cards as
+ * four squares, in the button's own colour.
+ */
 function LayoutButton({
   on,
   onClick,
   label,
+  glyph,
+  divider,
 }: {
   on: boolean
   onClick: () => void
   label: string
+  glyph: "list" | "grid"
+  divider?: boolean
 }) {
   return (
     <button
@@ -609,13 +705,48 @@ function LayoutButton({
         padding: "7px 12px",
         cursor: "pointer",
         border: "none",
+        borderLeft:
+          divider === true ? "1px solid var(--line-strong)" : undefined,
         fontFamily: "inherit",
         color: on ? "var(--accent)" : "var(--txt3)",
         background: on ? "var(--accent-soft)" : "transparent",
       }}
     >
+      <LayoutGlyph glyph={glyph} />
       {label}
     </button>
+  )
+}
+
+function LayoutGlyph({ glyph }: { glyph: "list" | "grid" }) {
+  return glyph === "list" ? (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  ) : (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <rect x="4" y="4" width="6.5" height="6.5" />
+      <rect x="13.5" y="4" width="6.5" height="6.5" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" />
+    </svg>
   )
 }
 

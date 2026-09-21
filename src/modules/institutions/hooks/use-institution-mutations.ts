@@ -12,6 +12,7 @@ import type {
   UpdateInstitutionStatusPayload,
 } from "@/modules/institutions/types"
 import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
+import apiClient from "@/lib/clients/apiClient"
 import { envelopeMessage, errorMessage } from "@/lib/api-error"
 
 export function useProvisionInstitution() {
@@ -90,6 +91,66 @@ export function useProvisioningProgress(tenantId: number | null) {
 
       return settled ? false : 3_000
     },
+  })
+}
+
+/**
+ * Where a retry is posted.
+ *
+ * Its own function because the tenant id is the whole difference between a
+ * retry and a second registration, and because it makes the path assertable
+ * without a renderer.
+ */
+export function retryProvisioningPath(tenantId: number): string {
+  return `/platform/tenants/${tenantId}/provisioning/retry`
+}
+
+/**
+ * Re-run the failed run that already exists.
+ *
+ * Not a second registration. The wizard's answers are not resent — the run's
+ * own stored payload is what the API re-dispatches — so this request carries
+ * no body at all, and in particular neither `slug` nor `domain`. That is the
+ * point of it: a FAILED build keeps the tenant row (ARCHIVED) and the
+ * tenant_domains row created with it, and both unique rules on the register
+ * endpoint are unscoped, so resubmitting the wizard 422s on both fields every
+ * time. The canvas draws the same thing (MI:8172 re-runs the SAME run), and
+ * the progress endpoint already reads for it ("Returns the LATEST run, so a
+ * retry after a failure is what the console follows").
+ */
+export function useRetryProvisioning(tenantId: number | null) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (): Promise<ProvisioningProgress> =>
+      (
+        await apiClient.post<{ data: ProvisioningProgress }>(
+          retryProvisioningPath(tenantId as number),
+          undefined,
+          { access_token: true }
+        )
+      ).data,
+    onSuccess: () => {
+      // The same moment the register's 202 is — a run queued, nothing built
+      // yet — so it gets ruling 9(a)'s toast rather than a second sentence
+      // saying the same thing.
+      toast.success(PROVISIONING_QUEUED_TOAST)
+      // The panel's poll stops itself on a settled run (useProvisioningProgress
+      // returns false for FAILED), so without this the re-dispatched run would
+      // never be watched.
+      void queryClient.invalidateQueries({
+        queryKey: ["platform", "provisioning", tenantId],
+      })
+      // The failed build left the institution ARCHIVED; re-running moves it,
+      // so the list behind the dialog is stale either way.
+      void queryClient.invalidateQueries({ queryKey: institutionKeys.lists() })
+    },
+    onError: (error) =>
+      toast.error("Could not retry provisioning", {
+        // The refusal's own words, which sit only inside the error envelope —
+        // as with resume, whose refusals this endpoint is gated beside.
+        description: envelopeMessage(error, "The run is unchanged."),
+      }),
   })
 }
 

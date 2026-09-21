@@ -10,6 +10,52 @@ import { envelopeMessage } from "@/lib/api-error"
 import type { InstitutionFeature } from "@/modules/platform-controls/types"
 
 /**
+ * The line under the title, as drawn (MI:7095, 7119).
+ *
+ * "{on} of {all} on" left the reader to infer what was being counted from a
+ * bare preposition; the draft counts features and says so, and says in the
+ * same breath that a switch here is immediate and recorded.
+ */
+export function featuresEnabledLine(on: number, all: number): string {
+  return `${on} of ${all} features enabled · changes apply immediately and are logged`
+}
+
+/**
+ * The badge on a state that differs from what the catalogue intended
+ * (MI:7119) — so somebody can tell a deliberate exception from the default
+ * without opening the catalogue. Null when the state is the default one.
+ *
+ * Drawn in mixed case: the switch's own state shouts, the default it departs
+ * from does not. The shipped badge uppercased both halves, which read as two
+ * states of equal weight.
+ */
+export function nonDefaultBadge(
+  feature: Pick<InstitutionFeature, "enabled" | "defaultEnabled">
+): string | null {
+  if (feature.enabled === feature.defaultEnabled) return null
+
+  return feature.enabled ? "ON · default off" : "OFF · default on"
+}
+
+/**
+ * The prerequisite note at the end of a row (MI:7122).
+ *
+ * The catalogue declares dependencies by key, and the draft prints the names —
+ * the same reason the server's refusals name labels rather than keys: nothing
+ * else on this screen writes a key down, so `live_classes` would be the one
+ * place an operator has to translate. Falls back to the key when the
+ * catalogue carries no entry for it, which is the honest thing to show.
+ */
+export function dependencyNote(
+  dependencies: readonly string[],
+  labels: ReadonlyMap<string, string>
+): string | null {
+  if (dependencies.length === 0) return null
+
+  return `needs ${dependencies.map((key) => labels.get(key) ?? key).join(", ")}`
+}
+
+/**
  * Feature flags for one institution, lifted from the draft.
  *
  * The dependency graph is enforced server-side — enabling refuses while a
@@ -44,6 +90,12 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
 
   const onCount = (features ?? []).filter((f) => f.enabled).length
 
+  // Keys are what the catalogue declares a dependency by; names are what the
+  // row shows.
+  const labels = new Map<string, string>(
+    (features ?? []).map((f) => [f.key, f.label])
+  )
+
   return (
     <div
       style={{
@@ -66,8 +118,7 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
           Feature flags
         </div>
         <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-          {onCount} of {features?.length ?? 0} on · changes apply immediately
-          and are logged
+          {featuresEnabledLine(onCount, features?.length ?? 0)}
         </div>
 
         <div
@@ -252,12 +303,7 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
                     {f.label}
                   </div>
 
-                  {/*
-                    A state that differs from what the catalogue intended is
-                    badged, so somebody can tell a deliberate exception from
-                    the default without opening the catalogue.
-                  */}
-                  {f.enabled !== f.defaultEnabled && (
+                  {nonDefaultBadge(f) && (
                     <span
                       style={{
                         fontSize: 9,
@@ -270,11 +316,11 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {f.enabled ? "ON · DEFAULT OFF" : "OFF · DEFAULT ON"}
+                      {nonDefaultBadge(f)}
                     </span>
                   )}
 
-                  {f.dependencies.length > 0 && (
+                  {dependencyNote(f.dependencies, labels) && (
                     <div
                       style={{
                         marginLeft: "auto",
@@ -283,7 +329,7 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      needs {f.dependencies.join(", ")}
+                      {dependencyNote(f.dependencies, labels)}
                     </div>
                   )}
                 </div>

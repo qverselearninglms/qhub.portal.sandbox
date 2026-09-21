@@ -9,7 +9,41 @@ import {
 import type {
   CourseImportPreview,
   CourseImportResult,
+  CourseImportRow,
 } from "@/modules/platform-operations/types"
+
+/**
+ * What the server actually accepts.
+ *
+ * The canvas sub-line says "up to 50MB" (MI:3164), but
+ * PlatformTenantDataController::validatedFile validates the upload with
+ * `max:5120` — 5MB in kilobytes — so 50MB is a number this API refuses. The
+ * drawn sentence carries the real ceiling instead of the drawn one.
+ */
+const UPLOAD_CEILING = "5MB"
+
+/**
+ * Columns of the errored-rows file.
+ *
+ * The template's columns (public/templates/courses.csv) plus the reason each
+ * row was skipped, so a fixed file re-imports unchanged: the server maps
+ * headers by their letters and digits alone, and ignores ones it does not
+ * know — "row" and "reason" are carried for the operator and dropped by the
+ * parser. `description` is one of them: validateCourseRow() returns it on
+ * both the preview and the commit rows, and importCourses() writes it, so a
+ * file that dropped it would blank the descriptions the operator uploaded.
+ */
+const ERRORED_ROW_COLUMNS = [
+  "row",
+  "code",
+  "title",
+  "credit_units",
+  "course_type",
+  "level",
+  "department",
+  "description",
+  "reason",
+]
 
 /**
  * Bulk import into one institution, lifted from the draft.
@@ -55,6 +89,34 @@ export function BulkImportTab({
   const updates =
     preview?.rows.filter((r) => r.valid && r.outcome === "update").length ?? 0
 
+  const errored = erroredRowsFrom(result, preview)
+
+  /**
+   * Hand the errored rows back as a file to fix and re-import.
+   *
+   * Built here rather than fetched: the rows are already in hand from the
+   * commit, and the API has no endpoint that hands the same rows back — a
+   * second upload to get them would re-parse the file the operator is trying
+   * to correct.
+   */
+  const downloadErroredRows = () => {
+    // The BOM is what the audit export writes, and for the same reason:
+    // without it Excel reads a UTF-8 CSV as Latin-1.
+    const url = URL.createObjectURL(
+      new Blob([`\uFEFF${erroredRowsCsv(errored)}`], {
+        type: "text/csv;charset=utf-8",
+      })
+    )
+    const link = document.createElement("a")
+
+    link.href = url
+    link.download = erroredRowsFileName(file?.name ?? null)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <div
       style={{
@@ -64,6 +126,26 @@ export function BulkImportTab({
         padding: "18px 22px",
       }}
     >
+      {/* The draft's link treatment (MI:60-61), for the two links this tab
+          draws. The errored-rows one is a button, because it builds its file
+          on the spot rather than pointing at a URL — this makes it read as
+          the link it is drawn as. */}
+      <style>{`
+        .qhub-import-link {
+          color: var(--accent);
+          text-decoration: none;
+          background: none;
+          border: none;
+          padding: 0;
+          font: inherit;
+          cursor: pointer;
+        }
+        .qhub-import-link:hover {
+          color: var(--accent-link-hover);
+          text-decoration: underline;
+        }
+      `}</style>
+
       <div style={{ fontSize: 15, fontWeight: 600 }}>
         Bulk import — courses &amp; mappings
       </div>
@@ -85,30 +167,56 @@ export function BulkImportTab({
       />
 
       {preview === null && result === null && !parse.isPending && (
-        <button
-          type="button"
+        /*
+         * The drawn box is one click target with a link inside it
+         * (MI:3162-3165). A link cannot live inside a button, so the box
+         * carries the click and the button inside it keeps the keyboard route
+         * to the picker — its click bubbles up to the same handler, so the
+         * picker opens once either way, and the template link stops the event
+         * so downloading the template does not also open it.
+         */
+        <div
           onClick={() => input.current?.click()}
           style={{
-            display: "block",
-            width: "100%",
             border: "1.5px dashed var(--line-strong)",
             borderRadius: 14,
             padding: 34,
             textAlign: "center",
             marginTop: 16,
             cursor: "pointer",
-            background: "transparent",
             color: "var(--txt)",
-            fontFamily: "inherit",
           }}
         >
-          <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+          <button
+            type="button"
+            style={{
+              display: "block",
+              width: "100%",
+              border: "none",
+              background: "transparent",
+              padding: 0,
+              color: "inherit",
+              cursor: "pointer",
+              fontFamily: "inherit",
+              fontSize: 13.5,
+              fontWeight: 500,
+            }}
+          >
             Drop a file here or click to browse
-          </div>
+          </button>
           <div style={{ fontSize: 12, color: "var(--txt4)", marginTop: 5 }}>
-            courses.csv · imported into {institution} only
+            courses.csv · imported into {institution} only · up to{" "}
+            {UPLOAD_CEILING} · a template with the required columns is{" "}
+            <a
+              className="qhub-import-link"
+              href="/templates/courses.csv"
+              download="courses.csv"
+              onClick={(e) => e.stopPropagation()}
+            >
+              here
+            </a>
           </div>
-        </button>
+        </div>
       )}
 
       {parse.isPending && (
@@ -244,7 +352,8 @@ export function BulkImportTab({
             }}
           >
             <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-              Errored rows are skipped — the import still commits.
+              Errored rows are skipped and returned as a downloadable file — the
+              import still commits.
             </div>
 
             <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
@@ -328,6 +437,20 @@ export function BulkImportTab({
               {result.created} created, {result.updated} updated,{" "}
               {result.skipped} skipped.
             </b>
+            {errored.length > 0 && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="qhub-import-link"
+                  onClick={downloadErroredRows}
+                >
+                  Download the {errored.length} errored row
+                  {errored.length === 1 ? "" : "s"}
+                </button>{" "}
+                to fix and re-import.
+              </>
+            )}
           </div>
 
           <button
@@ -353,6 +476,66 @@ export function BulkImportTab({
       )}
     </div>
   )
+}
+
+/**
+ * The rows that were skipped, from whichever record describes them.
+ *
+ * The committed result is preferred: it carries the rows the preview rejected
+ * AND any row the database refused on write, which the preview could not have
+ * known about. Before a commit — and if a result somehow carries no rows —
+ * the preview is what there is.
+ */
+export function erroredRowsFrom(
+  result: CourseImportResult | null,
+  preview: CourseImportPreview | null
+): CourseImportRow[] {
+  const committed = (result?.rows ?? []).filter((row) => !row.valid)
+
+  if (committed.length > 0) return committed
+
+  return (preview?.rows ?? []).filter((row) => !row.valid)
+}
+
+/**
+ * The errored rows as a CSV the operator can fix and re-import.
+ *
+ * Every field is quoted and inner quotes doubled — the same shape the audit
+ * export writes — because a course title with a comma in it would otherwise
+ * become two columns, and a reason like `No level named "Year 7"` carries
+ * quotes of its own.
+ */
+export function erroredRowsCsv(rows: CourseImportRow[]): string {
+  const cells = (row: CourseImportRow) => [
+    row.row,
+    row.code,
+    row.title,
+    row.creditUnits,
+    row.courseType,
+    row.level ?? "",
+    row.department ?? "",
+    row.description ?? "",
+    row.errors.join("; "),
+  ]
+
+  return [ERRORED_ROW_COLUMNS, ...rows.map(cells)]
+    .map((row) =>
+      row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+    )
+    .join("\n")
+}
+
+/**
+ * Name the file after the one it came from.
+ *
+ * An operator re-importing a corrected file should be able to tell which
+ * upload it came out of — three imports in an afternoon otherwise leave three
+ * identically named files in Downloads.
+ */
+export function erroredRowsFileName(source: string | null): string {
+  const stem = (source ?? "").replace(/\.[^.]+$/, "").trim()
+
+  return stem === "" ? "errored-rows.csv" : `${stem}-errored-rows.csv`
 }
 
 /**

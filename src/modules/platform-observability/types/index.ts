@@ -4,11 +4,38 @@ export type EstateInstitution = {
   id: number
   name: string
   slug: string
+
+  /**
+   * The institution's primary host.
+   *
+   * Null where none is recorded yet — provisioned, but not yet addressable.
+   * The console's search matches it, because people look a school up by the
+   * address they visit it on as readily as by its name.
+   */
+  domain: string | null
+
   status: string
   plan: string | null
   programCategories: string[]
   health: HealthStatus
   issues: number
+
+  /**
+   * What is wrong, in the worst failing check's own words.
+   *
+   * The OPEN ISSUE column is drawn as a sentence, not a count. Null when every
+   * check passes — and also when the worst failing one recorded no summary, in
+   * which case the count is still the honest thing to say.
+   */
+  openIssue: string | null
+
+  /**
+   * The registry's address for this institution, drawn under its name.
+   *
+   * Null where provisioning recorded no admin address; the row then falls back
+   * to where the school lives.
+   */
+  contactEmail: string | null
   students: number
   lecturers: number
   programs: number

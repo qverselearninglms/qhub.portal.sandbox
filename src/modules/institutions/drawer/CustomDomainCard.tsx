@@ -88,7 +88,7 @@ export function CustomDomainCard({
           {domain.host}
         </div>
         <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-          the school&rsquo;s own domain — we never create it and cannot
+          the school&apos;s own domain — we never create it and cannot
         </div>
       </div>
 
@@ -102,8 +102,9 @@ export function CustomDomainCard({
               lineHeight: 1.55,
             }}
           >
-            Waiting on the university&rsquo;s IT department to create one DNS
-            record. Nothing for QHub to do until they have.
+            Waiting on the university&apos;s IT department to create one DNS
+            record. Nothing for QHub to do or retry — hand them this and watch
+            for it:
           </div>
 
           <CnameRow
@@ -114,8 +115,8 @@ export function CustomDomainCard({
 
           <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 8 }}>
             Forwardable version: &ldquo;Please add a CNAME record pointing{" "}
-            {domain.host} to {domain.cnameTarget} — one entry, nothing else
-            changes.&rdquo;
+            {domain.host} to {domain.cnameTarget} — one entry in your DNS panel;
+            nothing else changes.&rdquo;
           </div>
 
           {domain.waitingDays !== null && (
@@ -132,9 +133,11 @@ export function CustomDomainCard({
                 style={{
                   fontSize: 12,
                   fontWeight: 500,
-                  // Amber only once it has been long enough to act on.
-                  // Colouring day one would make the normal case look wrong.
-                  color: domain.worthChasing ? "var(--series2)" : "var(--txt3)",
+                  // Amber from the first day, as drawn (MI:2826, cdWaitColor
+                  // is var(--warn) unconditionally). An elapsed wait is the
+                  // one number on this card nobody at QHub can shorten, so
+                  // the draft colours it whatever it reads.
+                  color: "var(--warn)",
                 }}
               >
                 Waiting {domain.waitingDays}{" "}
@@ -143,17 +146,6 @@ export function CustomDomainCard({
               <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
                 · a week of silence means somebody should telephone the registry
               </div>
-            </div>
-          )}
-
-          {/* The common mistake: pointed, but at the wrong server. Invisible
-              unless the card says what it actually saw. */}
-          {domain.resolvedTo !== null && (
-            <div
-              className="qhub-mono"
-              style={{ fontSize: 11, color: "var(--txt4)", marginTop: 8 }}
-            >
-              Last lookup resolved to {domain.resolvedTo} — not us
             </div>
           )}
         </>
@@ -183,8 +175,8 @@ export function CustomDomainCard({
             style={{ fontSize: 12.5, color: "var(--txt2)", lineHeight: 1.55 }}
           >
             DNS resolves to us — that is the proof of ownership. Issuing the
-            certificate for exactly this hostname; seconds to a minute, and
-            nothing is required of anybody.
+            certificate for exactly this hostname; seconds to a minute, nothing
+            required of anybody.
           </div>
         </div>
       )}
@@ -247,7 +239,7 @@ export function CustomDomainCard({
               rebuild a school that is perfectly healthy. */}
           <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 6 }}>
             The institution is provisioned and healthy throughout — only its
-            public address is not ready. This is not a failed onboarding, and
+            public address is not ready. This is not a failed onboarding;
             nothing needs rebuilding.
           </div>
 
@@ -324,7 +316,7 @@ function CnameRow({
           fontFamily: "inherit",
         }}
       >
-        {copied ? "Copied" : "Copy"}
+        {copied ? "Copied" : "Copy CNAME"}
       </button>
     </div>
   )
@@ -344,17 +336,25 @@ function label(state: Domain["state"]): string {
   }
 }
 
+/**
+ * The badge's tone, one per drawn state (MI:2899-2900, cdTone / cdBg).
+ *
+ * Pointed-and-securing is drawn in the accent, not amber: nobody is being
+ * waited on any more, and an amber badge would keep an operator chasing a
+ * university that has already done its part. Only the pending state — the
+ * one with somebody outside the company still to act — is warm.
+ */
 function stateTone(state: Domain["state"]): {
   color: string
   background: string
 } {
   switch (state) {
-    case "LIVE":
-      return { color: "var(--accent)", background: "var(--good-bg)" }
+    case "PENDING":
+      return { color: "var(--warn)", background: "var(--warn-bg)" }
     case "FAILED":
       return { color: "var(--neg)", background: "var(--neg-bg)" }
     default:
-      return { color: "var(--series2)", background: "var(--warn-bg)" }
+      return { color: "var(--accent)", background: "var(--accent-soft)" }
   }
 }
 
