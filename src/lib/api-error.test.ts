@@ -347,11 +347,13 @@ describe("reading an API failure", () => {
 /**
  * The timetable's save-error box, when the API gave no words.
  *
- * It used to show the HTTP status text ("Server error (500)"). The
- * timetable module ships no failure copy of its own, and the legacy admin
- * dashboard it sits in is not a Design-drawn surface, so it stands in with its
- * sibling pages' own fallback — configurations/app-config/page.tsx's
- * `errorMessage(err, "An error occurred")` — until one is designed.
+ * It used to show the HTTP status text ("Server error (500)"), and then stood
+ * in with the sibling pages' undesigned "An error occurred". UX-01 settled it
+ * on the portal's ruled save-failure line, so the box now reuses a shipped
+ * string instead of standing in with one. The box's own two lines, and which
+ * failure gets which, are tested next to the dialog in
+ * src/modules/timetable/components/ScheduleFormDialog.test.ts; what this file
+ * still cares about is only that the box never shows the status text.
  */
 describe("the timetable save-error box", () => {
   const dialog = readFileSync(
@@ -362,15 +364,18 @@ describe("the timetable save-error box", () => {
     "utf8"
   )
 
-  it("falls back to the sibling pages' words, never the status text", () => {
+  it("falls back to the ruled save-failure line, never the status text", () => {
+    expect(dialog).toMatch(/\berrorMessage\(error, SAVE_FAILED_LINE\)/)
     expect(dialog).toMatch(
-      /\berrorMessage\(\s*createMutation\.error \?\? updateMutation\.error,\s*"An error occurred"\s*\)/
+      /SAVE_FAILED_LINE = "That could not be saved just now — try again\."/
     )
+    expect(dialog).not.toContain('"An error occurred"')
   })
 
   it("still names a double booking, which the API refuses with a 409", () => {
+    expect(dialog).toMatch(/\.status === 409\) return DOUBLE_BOOKING_LINE/)
     expect(dialog).toMatch(
-      /\?\.status === 409\s*\?\s*"This venue or lecturer is already booked for that day and time\."/
+      /DOUBLE_BOOKING_LINE =\s*"This venue or lecturer is already booked for that day and time\."/
     )
   })
 })

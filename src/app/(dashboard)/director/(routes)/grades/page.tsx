@@ -1,12 +1,7 @@
 "use client"
 
 import React, { useState } from "react"
-import {
-  AlertTriangle,
-  RefreshCw,
-  ChevronDown,
-  ChevronRight,
-} from "lucide-react"
+import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react"
 import {
   useDirectorGrades,
   StatusBadge,
@@ -67,14 +62,11 @@ export default function GradeReportsPage() {
               and level
             </p>
           </div>
-          <button
-            className="btn-refresh"
-            onClick={() => refetch()}
-            disabled={isLoading}
-          >
-            <RefreshCw size={15} className={isLoading ? "spin" : ""} />
-            <span>Refresh</span>
-          </button>
+          {/* Refresh stood here. There is nothing left to refresh: the
+              report came from GET /results/reports/director-grade-summary, a
+              route the API never registered — see the note in
+              modules/director/hooks/use-director-grades.ts. Every figure below
+              reads "—" until something measures it. */}
         </div>
 
         {error && (

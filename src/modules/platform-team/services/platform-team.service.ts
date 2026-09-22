@@ -156,6 +156,17 @@ export const platformTeamService = {
         currentPage: number
         lastPage: number
         perPage: number
+        /**
+         * Where the live feed should carry on from: the largest
+         * `platform_audit_logs` id the server holds, unfiltered
+         * (PlatformTeamController::auditLog).
+         *
+         * The feed merges two id spaces now — QHub's trail and the mirror of
+         * the institutions' own — and only one of them is an id the cursor
+         * endpoint understands, so the newest row on a page is no longer a
+         * cursor. The server names the cursor instead.
+         */
+        liveCursor: number
         summary: {
           events24h: number
           actors24h: number

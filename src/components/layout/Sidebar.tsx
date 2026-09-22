@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { navConfig, NavItem, NavGroup } from "@/config/nav.config"
 import { useFeatureFlags } from "@/hooks/useFeatureFlags"
 import { filterNavGroupsByFeatureFlags } from "@/lib/feature-flags/featureAccess"
+import { legacyChromeHome } from "@/lib/legacy/routeMap"
 import { useAppStore, useSidebarStore } from "@/store"
 import Logo from "@/components/branding/Logo"
 import { UNIVERSITY_NAME } from "@/config/global.config"
@@ -327,7 +328,7 @@ export default function Sidebar() {
       >
         <div ref={logoRef}>
           <Logo
-            href="/"
+            href={legacyChromeHome(user.role)}
             showText={false}
             imageWidth={32}
             imageHeight={32}

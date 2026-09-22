@@ -37,6 +37,7 @@ export function StudentRoll({
   view,
   onView,
   loading = false,
+  onImport,
 }: {
   /** The page the server answered with, in its order. */
   students: RollStudent[]
@@ -49,6 +50,16 @@ export function StudentRoll({
   view: RollView
   onView: (next: RollView) => void
   loading?: boolean
+  /**
+   * Open the roll import (IP:388).
+   *
+   * Withheld rather than disabled when this session cannot import — the
+   * canvas draws the control for an admin, and the server gates every verb
+   * behind it on `users.manage`, so a session holding neither is not offered
+   * a button it would be refused. "My students" never carries it: a lecturer
+   * is looking at their own teaching, not the register of record.
+   */
+  onImport?: () => void
 }) {
   const slowLoad = useDelayed(loading)
 
@@ -147,6 +158,27 @@ export function StudentRoll({
               )
             })}
           </div>
+
+          {onImport !== undefined && (
+            <button
+              type="button"
+              onClick={onImport}
+              style={{
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "9px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Import roll
+            </button>
+          )}
         </div>
       </div>
 

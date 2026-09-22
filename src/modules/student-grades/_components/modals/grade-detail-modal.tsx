@@ -80,20 +80,46 @@ function GradeBar({
   )
 }
 
+/**
+ * Whether a rejection reason is long enough to send.
+ *
+ * A reason too short to be useful cannot be sent: the lecturer reads it
+ * verbatim on the returned mark and has nothing else to go on. Five
+ * characters is the same floor the portal's "Return with reason" modal holds
+ * (modules/portal/components/Results.tsx) and the one RejectGradeRequest
+ * enforces with `min:5` — which used to answer 422 here, because this modal
+ * only checked that the field was non-empty.
+ */
+export function rejectionReasonReady(reason: string): boolean {
+  return reason.trim().length > 4
+}
+
 interface GradeDetailModalProps {
   open: boolean
   onClose: () => void
   canManage?: boolean
+  /**
+   * Whether to offer "Submit for Approval". Defaults to false, because the
+   * surfaces that render this modal by default are the admin and manager
+   * Results pages: PATCH /results/grades/{id}/submit runs assertMaySubmit,
+   * which calls assertTeachesOffering, so a registry admin or an HOD who does
+   * not teach the offering is refused with 403 no matter what the button
+   * looks like. The tutor grade book passes true.
+   */
+  canSubmit?: boolean
 }
 
 export function GradeDetailModal({
   open,
   onClose,
   canManage = false,
+  canSubmit = false,
 }: GradeDetailModalProps) {
   const { selectedGrade, updateGradeInStore } = useGradesStore()
   const [rejectRemarks, setRejectRemarks] = useState("")
   const [showRejectForm, setShowRejectForm] = useState(false)
+
+  const reasonReady = rejectionReasonReady(rejectRemarks)
 
   const submitMutation = useSubmitGrade()
   const approveMutation = useApproveGrade()
@@ -113,7 +139,7 @@ export function GradeDetailModal({
   }
 
   const handleReject = async () => {
-    if (!rejectRemarks.trim()) return
+    if (!reasonReady) return
     const result = await rejectMutation.mutateAsync({
       id: grade.id,
       remarks: rejectRemarks.trim(),
@@ -127,8 +153,9 @@ export function GradeDetailModal({
     submitMutation.isPending ||
     approveMutation.isPending ||
     rejectMutation.isPending
-  // Only show submit if the user manages this grade and it's still a DRAFT
-  const canSubmit = canManage && grade.status === "DRAFT"
+  // Only show submit if the caller's surface may submit at all (see
+  // canSubmit above), the user manages this grade, and it's still a DRAFT
+  const showSubmit = canSubmit && canManage && grade.status === "DRAFT"
   // Only show approve/reject if user has manage permission AND grade is in SUBMITTED status
   const canApprove = canManage && grade.status === "SUBMITTED"
   const canReject = canManage && grade.status === "SUBMITTED"
@@ -154,9 +181,9 @@ export function GradeDetailModal({
       title="Grade Details"
       subtitle={`${grade.studentName} · ${grade.courseCode}`}
       footer={
-        canSubmit || canApprove || canReject ? (
+        showSubmit || canApprove || canReject ? (
           <div className="flex flex-wrap items-center gap-2">
-            {canSubmit && (
+            {showSubmit && (
               <button
                 onClick={handleSubmit}
                 disabled={loading}
@@ -341,7 +368,7 @@ export function GradeDetailModal({
               </button>
               <button
                 onClick={handleReject}
-                disabled={!rejectRemarks.trim() || loading}
+                disabled={!reasonReady || loading}
                 className="flex items-center gap-1.5 rounded-xl bg-destructive px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               >
                 {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}

@@ -1,9 +1,7 @@
 "use client"
 
-import { useState } from "react"
 import { motion } from "framer-motion"
 import { Plus, ShieldCheck } from "lucide-react"
-import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
@@ -17,8 +15,7 @@ import DeleteConfirmModal from "./DeleteConfirmModal"
 
 export default function RolesPanel() {
   const router = useRouter()
-  const { roles, loading, createRole, updateRole, deleteRole, duplicateRole } =
-    useRoles()
+  const { roles, loading, createRole, updateRole, deleteRole } = useRoles()
   const { permissions } = usePermissions()
   const { activeModal, openModal, closeModal, selectedRole, setSelectedRole } =
     useRolesStore()
@@ -30,14 +27,6 @@ export default function RolesPanel() {
   const handleEdit = (role: Role) => {
     setSelectedRole(role)
     openModal("edit-role")
-  }
-
-  const handleDuplicate = async (role: Role) => {
-    try {
-      await duplicateRole(role.id)
-    } catch {
-      toast.error("Failed to duplicate role")
-    }
   }
 
   const handleDeleteClick = (role: Role) => {
@@ -143,7 +132,6 @@ export default function RolesPanel() {
               index={i}
               onView={handleView}
               onEdit={handleEdit}
-              onDuplicate={handleDuplicate}
               onDelete={handleDeleteClick}
             />
           ))}

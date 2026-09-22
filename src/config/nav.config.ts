@@ -4,7 +4,6 @@ import {
   BarChart,
   CalendarCheck2,
   ChartNetwork,
-  ClapperboardIcon,
   ColumnsSettingsIcon,
   ListChecks,
   ListChevronsUpDown,
@@ -597,12 +596,6 @@ const superAdminNav: NavGroup[] = [
             href: "/admin/configurations/roles",
             matchExactOnly: true,
             icon: ShieldCheck,
-          },
-          {
-            title: "Admission Config",
-            href: "/admin/configurations/admission-config",
-            matchExactOnly: true,
-            icon: ClapperboardIcon,
           },
           {
             title: "Features Registry",

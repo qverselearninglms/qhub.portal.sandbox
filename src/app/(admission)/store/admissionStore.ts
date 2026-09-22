@@ -23,16 +23,19 @@ interface AdmissionState {
   /* Actions */
   setStudent: (student: AdmissionStudent) => void
   setFees: (fees: FeeSchedule) => void
-  setStepConfig: (enabledKeys: Set<string>) => void
   computeStep: () => void
   reset: () => void
 }
 
 /**
- * Derives the current step from the student's data and the admin-configured
- * set of enabled process steps (src/lib/admissionConfig.ts). Disabled,
- * non-required stages (e.g. Acceptance Fee) are treated as already satisfied.
- * This is the single source of truth for which section to display.
+ * Derives the current step from the student's data and the hard-wired set of
+ * enabled process steps (src/lib/admissionConfig.ts). Disabled, non-required
+ * stages (e.g. Acceptance Fee) are treated as already satisfied. This is the
+ * single source of truth for which section to display.
+ *
+ * enabledStepKeys has exactly one writer — the initializer below. Nothing may
+ * overwrite it at runtime: a narrower set would skip a payment gate and call
+ * an unpaid applicant COMPLETED.
  */
 function deriveStep(
   student: AdmissionStudent | null,
@@ -90,11 +93,6 @@ export const useAdmissionStore = create<AdmissionState>()(
       },
 
       setFees: (fees) => set({ fees }),
-
-      setStepConfig: (enabledKeys) => {
-        set({ enabledStepKeys: enabledKeys })
-        set({ currentStep: deriveStep(get().student, enabledKeys) })
-      },
 
       computeStep: () => {
         const { student, enabledStepKeys } = get()

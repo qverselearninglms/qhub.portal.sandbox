@@ -8,17 +8,22 @@ import {
   dueLabel,
   dueNote,
   gradingNote,
+  mergeStaffDiscussions,
   openedReceipt,
   pickGrading,
   postMeta,
+  staffTally,
   toNewDiscussion,
   toStaffDiscussion,
   toStaffPost,
+  toStaffPosts,
+  toStaffReply,
 } from "@/modules/portal/data/discussions"
 import type { WireAuthorableCourse } from "@/services/assessmentAuthoringApi"
 import type {
   WireDiscussion,
   WireDiscussionPost,
+  WireDiscussionReply,
 } from "@/services/discussionsApi"
 
 const post = (over: Partial<WireDiscussionPost> = {}): WireDiscussionPost => ({
@@ -29,6 +34,21 @@ const post = (over: Partial<WireDiscussionPost> = {}): WireDiscussionPost => ({
   body: "Quicksort wins on cache locality.",
   postedAt: "2026-09-07T10:00:00.000000Z",
   replyCount: 0,
+  isYou: false,
+  score: null,
+  replies: [],
+  ...over,
+})
+
+const reply = (
+  over: Partial<WireDiscussionReply> = {}
+): WireDiscussionReply => ({
+  id: 90,
+  studentId: 4,
+  matric: "UNILAG/2023/44890",
+  name: "Ngozi Eze",
+  body: "On linked lists the picture flips completely.",
+  postedAt: "2026-09-07T11:00:00.000000Z",
   isYou: false,
   score: null,
   ...over,
@@ -112,6 +132,176 @@ describe("a poster on the staff row", () => {
     expect(postMeta(post({ replyCount: 3 }))).toBe("3 replies")
     expect(postMeta(post({ replyCount: 1 }))).toBe("1 reply")
     expect(postMeta(post({ replyCount: 0 }))).toBe("")
+  })
+})
+
+describe("a reply on the staff row", () => {
+  it("names who it answers", () => {
+    expect(toStaffReply(reply(), "Adaeze Okafor").meta).toBe(
+      "replied to Adaeze Okafor"
+    )
+  })
+
+  it("is marked a reply, so the row indents under its bar", () => {
+    expect(toStaffReply(reply(), "Adaeze Okafor").isReply).toBe(true)
+    expect(toStaffPost(post()).isReply).toBe(false)
+  })
+
+  it("carries who to score and the mark they have", () => {
+    // A reply IS taking part (D21): the replier is scoreable exactly like a
+    // poster, which is the whole point of the row carrying a studentId.
+    const r = toStaffReply(reply({ studentId: 4, score: 8 }), "Adaeze Okafor")
+
+    expect(r.studentId).toBe(4)
+    expect(r.score).toBe(8)
+  })
+
+  it("carries no student for a lecturer's own reply", () => {
+    const r = toStaffReply(
+      reply({ studentId: null, matric: null }),
+      "Adaeze Okafor"
+    )
+
+    expect(r.studentId).toBeNull()
+    expect(r.matric).toBe("")
+  })
+})
+
+describe("a thread's rows", () => {
+  it("puts each post's replies beneath it, in the order written", () => {
+    const rows = toStaffPosts([
+      post({
+        id: 1,
+        name: "Adaeze Okafor",
+        replyCount: 2,
+        replies: [
+          reply({ id: 2, name: "Ngozi Eze" }),
+          reply({ id: 3, name: "Tunde Balogun" }),
+        ],
+      }),
+      post({ id: 4, name: "Ibrahim Lawal" }),
+    ])
+
+    expect(rows.map((r) => [r.id, r.name, r.isReply])).toEqual([
+      ["1", "Adaeze Okafor", false],
+      ["2", "Ngozi Eze", true],
+      ["3", "Tunde Balogun", true],
+      ["4", "Ibrahim Lawal", false],
+    ])
+  })
+
+  it("names each reply's own parent, not the first post in the thread", () => {
+    const rows = toStaffPosts([
+      post({ id: 1, name: "Adaeze Okafor", replies: [reply({ id: 2 })] }),
+      post({
+        id: 3,
+        name: "Ibrahim Lawal",
+        replies: [reply({ id: 4 })],
+      }),
+    ])
+
+    expect(rows[1]?.meta).toBe("replied to Adaeze Okafor")
+    expect(rows[3]?.meta).toBe("replied to Ibrahim Lawal")
+  })
+
+  it("is on the thread, so the drawer draws the replies it was served", () => {
+    const d = toStaffDiscussion(
+      thread({ posts: [post({ id: 1, replyCount: 1, replies: [reply()] })] })
+    )
+
+    expect(d.postList).toHaveLength(2)
+    expect(d.postList[1]?.isReply).toBe(true)
+  })
+})
+
+describe("who is left to score", () => {
+  it("counts students, not rows", () => {
+    // One student who posted and then replied is one person to score, and
+    // the server holds one mark for them.
+    const rows = toStaffPosts([
+      post({ id: 1, studentId: 4, replies: [reply({ id: 2, studentId: 4 })] }),
+    ])
+
+    expect(staffTally(rows)).toEqual({ posters: 1, scored: 0 })
+  })
+
+  it("counts a replier nobody has marked yet", () => {
+    const rows = toStaffPosts([
+      post({ id: 1, studentId: 4, score: 8, replies: [] }),
+      post({
+        id: 2,
+        studentId: 5,
+        score: 6,
+        replies: [reply({ id: 3, studentId: 6, score: null })],
+      }),
+    ])
+
+    expect(staffTally(rows)).toEqual({ posters: 3, scored: 2 })
+  })
+
+  it("counts a student marked on one row as marked on all of them", () => {
+    const rows = toStaffPosts([
+      post({
+        id: 1,
+        studentId: 4,
+        score: null,
+        replies: [reply({ id: 2, studentId: 4, score: 8 })],
+      }),
+    ])
+
+    expect(staffTally(rows)).toEqual({ posters: 1, scored: 1 })
+  })
+
+  it("leaves the lecturer's own rows out", () => {
+    const rows = toStaffPosts([post({ id: 1, studentId: null, matric: null })])
+
+    expect(staffTally(rows)).toEqual({ posters: 0, scored: 0 })
+  })
+})
+
+describe("every course's threads in one table", () => {
+  it("merges the reads, keeping each row's own course", () => {
+    const merged = mergeStaffDiscussions([
+      {
+        code: "CSC 201",
+        threads: [
+          thread({ id: 1, courseCode: "CSC 201", title: "Quicksort" }),
+          thread({ id: 2, courseCode: "CSC 201", title: "Introduce yourself" }),
+        ],
+      },
+      {
+        code: "CSC 305",
+        threads: [
+          thread({ id: 3, courseCode: "CSC 305", title: "Round-robin" }),
+        ],
+      },
+    ])
+
+    // Three rows across two courses. Reading only the first offering — what
+    // the screen did — showed the first two and lost the third for good:
+    // it could not be opened, scored or released from anywhere.
+    expect(merged.map((d) => [d.id, d.course, d.title])).toEqual([
+      ["1", "CSC 201", "Quicksort"],
+      ["2", "CSC 201", "Introduce yourself"],
+      ["3", "CSC 305", "Round-robin"],
+    ])
+  })
+
+  it("contributes nothing for a course whose read has not answered", () => {
+    const merged = mergeStaffDiscussions([
+      { code: "CSC 201", threads: undefined },
+      { code: "CSC 305", threads: [thread({ id: 3 })] },
+    ])
+
+    expect(merged.map((d) => d.id)).toEqual(["3"])
+  })
+
+  it("falls back to the offering's course code where the wire names none", () => {
+    const merged = mergeStaffDiscussions([
+      { code: "CSC 305", threads: [thread({ id: 3, courseCode: null })] },
+    ])
+
+    expect(merged[0]?.course).toBe("CSC 305")
   })
 })
 

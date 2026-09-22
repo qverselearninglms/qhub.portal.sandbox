@@ -98,7 +98,9 @@ export function AdmissionStatusSection({
   useEffect(() => {
     if (isDeclined || isExpired) {
       const timer = setTimeout(() => {
-        logoutFromBackend().finally(() => signOut({ callbackUrl: "/" }))
+        logoutFromBackend().finally(() =>
+          signOut({ callbackUrl: "/auth/signin" })
+        )
       }, 2500)
       return () => clearTimeout(timer)
     }

@@ -41,12 +41,18 @@ function markup(state: {
   classes?: LiveClass[]
   loading?: boolean
   failed?: boolean
+  /** Q99: null is a real value here, so `??` would swallow the case. */
+  attendancePercent?: number | null
+  attendanceNote?: string
 }): string {
   return renderToStaticMarkup(
     createElement(LiveClasses, {
       classes: state.classes ?? [],
-      attendancePercent: 82,
-      attendanceNote: "9 of 11 classes · the register feeds this figure",
+      attendancePercent:
+        state.attendancePercent === undefined ? 82 : state.attendancePercent,
+      attendanceNote:
+        state.attendanceNote ??
+        "9 of 11 classes · the register feeds this figure",
       onWatchRecording: vi.fn(),
       matric: "UNILAG/2023/41207",
       onLeft: vi.fn(),
@@ -140,5 +146,59 @@ describe("LiveClasses table states (Q100 against Q105)", () => {
     expect(rendered).not.toContain(EMPTY)
     expect(skeletonRows(rendered)).toBe(0)
     expect(rendered).not.toContain(ERROR)
+  })
+})
+
+/** The attendance strip, cut out of the card so --txt4 elsewhere cannot answer for it. */
+function strip(rendered: string): string {
+  const at = rendered.indexOf(ATTENDANCE)
+
+  return at === -1 ? "" : rendered.slice(Math.max(0, at - 400), at + 400)
+}
+
+describe("the attendance strip (Q99)", () => {
+  it("draws a figure it has in the accent", () => {
+    const shown = strip(markup({ classes: [] }))
+
+    expect(shown).toContain("82%")
+    expect(shown).toContain("color:var(--accent)")
+  })
+
+  it("draws an em dash, not a nought, when nothing has been measured", () => {
+    // "Your attendance this semester 0%" is a claim about a student whose
+    // institution has taken no register. Zero is a measurement.
+    const shown = strip(
+      markup({
+        classes: [],
+        attendancePercent: null,
+        attendanceNote: "no register taken yet",
+      })
+    )
+
+    expect(shown).toContain("—")
+    expect(shown).not.toContain("0%")
+    expect(shown).toContain("no register taken yet")
+    // In --txt4, so it does not wear the accent a real figure earns.
+    expect(shown).toContain("color:var(--txt4)")
+    expect(shown).not.toContain("color:var(--accent)")
+  })
+})
+
+describe("a finished class the register never measured", () => {
+  const UNMEASURED: LiveClass[] = [
+    {
+      title: "Week 5 review",
+      meta: "BIO 102 · 19 Aug · no register taken yet",
+      badge: "—",
+    },
+  ]
+
+  it("wears the neutral pill rather than the ABSENT one", () => {
+    const rendered = markup({ classes: UNMEASURED })
+
+    expect(rendered).toContain("no register taken yet")
+    // The ABSENT pill's pair. A verdict the student never earned.
+    expect(rendered).not.toContain("var(--neg-bg)")
+    expect(rendered).toContain("var(--panel)")
   })
 })

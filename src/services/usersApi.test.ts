@@ -16,15 +16,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  * which is the query client's cache, not the request.
  */
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, patch } = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }))
 
 vi.mock("@/lib/clients/apiClient", () => ({
-  default: { get },
+  default: { get, patch },
   createApiQueryOptions: <T>(options: T) => options,
   createApiMutationOptions: <T>(options: T) => options,
 }))
 
-import { forgetStudentRolls, usersKeys, usersQueryOptions } from "./usersApi"
+import {
+  forgetStudentRolls,
+  usersApi,
+  usersKeys,
+  usersQueryOptions,
+} from "./usersApi"
 
 const AUTH = { access_token: true }
 const LIMIT = { limit: 100 }
@@ -350,5 +355,90 @@ describe("the portal page's wiring", () => {
     for (const block of blocks) {
       expect(block).toMatch(/enabled:\s*role !== null/)
     }
+  })
+})
+
+/**
+ * One student, read one at a time.
+ *
+ * The roll is a list read and unwraps its own body (`res.data`, `res.meta`).
+ * A single student does not come back the same way, and the difference is the
+ * whole of this block: `GET /users/students/{id}` and its PATCH both end in
+ * BaseUserController::resourceResponse —
+ * `response()->json(['data' => $resource->resolve()])` — which the API's own
+ * LecturerStudentScopeTest pins as `data.matricNumber`. The portal's client
+ * hands back the raw body (ApiClient.request ends `return response.data`, and
+ * the response interceptor returns the response untouched), so nothing
+ * unwraps the envelope unless the caller does.
+ *
+ * Read the wrapper as if it were the student and `mapStudent` maps `{data}` —
+ * every field lands `undefined`, silently, and the call still RESOLVES, so a
+ * caller watching `isError` is told it worked.
+ *
+ * `/auth/me` is the exception that makes the pair worth pinning: it is built
+ * by hand in AuthController::me, flat, `student` at the top level.
+ */
+describe("a single student read against the envelope the server sends", () => {
+  beforeEach(() => {
+    get.mockReset()
+    patch.mockReset()
+  })
+
+  const ONE = wireStudent(7, "Ngozi", "Eze", "CSC/2021/0007")
+
+  it("getStudentById reads the student out of `data`", async () => {
+    get.mockResolvedValue({ data: ONE })
+
+    const result = await usersApi.getStudentById(7)
+
+    expect(get).toHaveBeenCalledWith("/users/students/7", AUTH)
+    expect(result.data.id).toBe(7)
+    expect(result.data.matric_number).toBe("CSC/2021/0007")
+    expect(result.data.status).toBe("ACTIVE")
+  })
+
+  it("getMyStudent takes the id from flat /auth/me and the record from `data`", async () => {
+    get
+      .mockResolvedValueOnce({ id: 107, email: "n@x.test", student: { id: 7 } })
+      .mockResolvedValueOnce({ data: ONE })
+
+    const result = await usersApi.getMyStudent()
+
+    expect(get).toHaveBeenNthCalledWith(1, "/auth/me", AUTH)
+    expect(get).toHaveBeenNthCalledWith(2, "/users/students/7", AUTH)
+    expect(result.data.id).toBe(7)
+    expect(result.data.matric_number).toBe("CSC/2021/0007")
+  })
+
+  it("resolves an id use-my-student-id can actually hold", async () => {
+    // The hook reads `query.data?.data.id ?? null`. Mapping the wrapper gives
+    // it `undefined` and it falls to null — the state the wave-1 addendum was
+    // raised to end, reached without an error to notice it by.
+    get
+      .mockResolvedValueOnce({ student: { id: 7 } })
+      .mockResolvedValueOnce({ data: ONE })
+
+    const query = { data: await usersApi.getMyStudent() }
+
+    expect(query.data?.data.id ?? null).toBe(7)
+  })
+
+  it("getMyStudent throws for an account with no student record", async () => {
+    get.mockResolvedValueOnce({ id: 1, student: null })
+
+    await expect(usersApi.getMyStudent()).rejects.toThrow(
+      "This account has no student record."
+    )
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it("updateStudent reads the saved student out of `data`", async () => {
+    patch.mockResolvedValue({ data: { ...ONE, status: "SUSPENDED" } })
+
+    const result = await usersApi.updateStudent(7, { status: "SUSPENDED" })
+
+    expect(result.data.id).toBe(7)
+    expect(result.data.status).toBe("SUSPENDED")
+    expect(result.message).toBe("Student updated")
   })
 })

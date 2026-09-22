@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import EmptyState from "@/components/custom/EmptyState"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
 import { useSyncCategories } from "../../hooks/use-sync-categories"
-import { usePushCategory, usePushSubtree } from "../../hooks/use-sync-mutations"
+import { usePushCategory } from "../../hooks/use-sync-mutations"
 import { useMoodleSyncUiStore } from "../../store/moodle-sync-ui.store"
 import { SyncStatusBadge } from "../shared/sync-status-badge"
 import { SyncDirectionBadge } from "../shared/sync-direction-badge"
@@ -60,7 +60,6 @@ function TreeNode({ node, depth, byParent }: TreeNodeProps) {
   )
   const toggleExpanded = useMoodleSyncUiStore((s) => s.toggleCategoryExpanded)
   const pushCategory = usePushCategory()
-  const pushSubtree = usePushSubtree()
   const Icon = TYPE_ICON[node.unitTypeCode] ?? Network
   const hasChildren = children.length > 0
 
@@ -102,26 +101,15 @@ function TreeNode({ node, depth, byParent }: TreeNodeProps) {
         <SyncStatusBadge status={node.syncStatus} />
 
         <div className="flex shrink-0 items-center gap-1">
-          {hasChildren && (
-            <PermissionGate
-              require={{ resource: "moodle-sync", action: "push" }}
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
-                disabled={pushSubtree.isPending}
-                onClick={() => pushSubtree.mutate(node.academicUnitId)}
-                title="Push this node and its whole subtree"
-              >
-                {pushSubtree.isPending ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  "Push Subtree"
-                )}
-              </Button>
-            </PermissionGate>
-          )}
+          {/* "Push Subtree" stood here. It was the only caller of POST
+              /moodle-sync/categories/push-subtree/:rootUnitId, which
+              routes/api/moodle_sync.php never registered. The shipped
+              /categories/push-hierarchy/:facultyId is not the same call — it
+              does Faculty::findOrFail on the id it is given and walks only
+              Faculty to Departments to Programs, so it cannot be rooted at an
+              arbitrary node and does not take an AcademicUnit id. Pushing one
+              node at a time still works: that is the real POST
+              /moodle-sync/categories/push beside it. */}
           {node.syncStatus !== "SYNCED" && (
             <PermissionGate
               require={{ resource: "moodle-sync", action: "push" }}

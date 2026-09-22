@@ -88,7 +88,6 @@ export default function AdminAssessmentsPage() {
         <AssessmentBrowseList
           items={items}
           isLoading={isLoading}
-          showVisibilityToggle
           baseHref="/admin/assessments"
         />
       </div>

@@ -54,7 +54,7 @@ export default function ForgotPasswordPage() {
       <div className="pointer-events-none absolute -top-10 -left-10 h-44 w-44 rounded-full bg-primary/15 blur-3xl" />
 
       <Link
-        href="/"
+        href="/auth/signin"
         className="absolute top-4 left-4 z-20 flex items-center gap-3 rounded-2xl border border-border/80 bg-card/90 px-3 py-2 shadow-lg backdrop-blur sm:top-6 sm:left-6"
       >
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25">

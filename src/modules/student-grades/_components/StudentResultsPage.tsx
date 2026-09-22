@@ -3,12 +3,7 @@
 import { motion } from "framer-motion"
 import { Award, BookOpen, TrendingUp, Clock, GraduationCap } from "lucide-react"
 import { useMyStudentId } from "@/hooks/use-my-student-id"
-import { useProgram } from "@/hooks/useCourseStructure"
-import {
-  useMyTermResults,
-  useStudentTranscript,
-} from "../hooks/use-grades-data"
-import { TermResultsView } from "./TermResultsView"
+import { useStudentTranscript } from "../hooks/use-grades-data"
 import type { Grade, CgpaHistoryEntry } from "../types/grades.types"
 
 // ─── Grade colour map ──────────────────────────────────────────────────────────
@@ -148,22 +143,17 @@ function CgpaHistorySection({ history }: { history: CgpaHistoryEntry[] }) {
 
 // ─── Main page ─────────────────────────────────────────────────────────────────
 
+// The SECONDARY_SCHOOL branch is gone. It read GET /students/me/results —
+// a route that was never built — to show a simple average and class position
+// per term instead of a credit-weighted GPA. Nothing measures that today, and
+// /student/results, the only page that reaches this component, is redirected
+// to the student app by src/lib/legacy/routeMap.ts. What remains is the CGPA
+// transcript, which reads the real GET /results/grades/student/{id}.
 export default function StudentResultsPage() {
-  const { studentId, programId } = useMyStudentId()
-  const { data: programData, isLoading: programLoading } = useProgram(programId)
-  // SECONDARY_SCHOOL programs use a simple average + class position per
-  // term (TermResultsView below), not a credit-weighted GPA — every other
-  // category keeps the CGPA transcript view unchanged. See
-  // sandbox/schema-moodel-sync-refactor/api-v2.md §"GET /students/me/results".
-  const isSecondarySchool =
-    programData?.data.programCategory === "SECONDARY_SCHOOL"
+  const { studentId } = useMyStudentId()
 
-  const { transcript, loading: transcriptLoading } = useStudentTranscript(
-    !programLoading && !isSecondarySchool ? studentId : null
-  )
-  const { data: terms, loading: termsLoading } = useMyTermResults(
-    !programLoading && isSecondarySchool
-  )
+  const { transcript, loading: transcriptLoading } =
+    useStudentTranscript(studentId)
 
   // Group grades by semester (most recent first)
   const bySemester =
@@ -193,10 +183,7 @@ export default function StudentResultsPage() {
     })
     .sort((a, b) => b.semesterId - a.semesterId) // most recent first
 
-  if (
-    programLoading ||
-    (isSecondarySchool ? termsLoading : transcriptLoading)
-  ) {
+  if (transcriptLoading) {
     return (
       <div className="animate-pulse space-y-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -207,20 +194,6 @@ export default function StudentResultsPage() {
         {[1, 2, 3].map((i) => (
           <div key={i} className="h-40 rounded-2xl bg-muted/50" />
         ))}
-      </div>
-    )
-  }
-
-  if (isSecondarySchool) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-2">
-          <TrendingUp size={15} className="text-muted-foreground" />
-          <h2 className="text-sm font-semibold text-foreground">
-            Term Results
-          </h2>
-        </div>
-        <TermResultsView terms={terms} loading={termsLoading} />
       </div>
     )
   }

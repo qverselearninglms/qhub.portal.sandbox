@@ -1,10 +1,8 @@
 "use client"
 
-import { useState } from "react"
-import { motion, AnimatePresence } from "framer-motion"
-import { ArrowLeft, Pencil, Users, Key, Shield, Check } from "lucide-react"
+import { motion } from "framer-motion"
+import { ArrowLeft, Pencil, Key, Shield, Check } from "lucide-react"
 import { useRouter } from "next/navigation"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import StatusBadge from "@/components/custom/StatusBadge"
 import EmptyState from "@/components/custom/EmptyState"
@@ -24,12 +22,12 @@ const moduleColors: Record<
   students: "warning",
 }
 
+// Permissions only. `GET /auth/roles/{id}/users` never existed and the API
+// has no route that answers "which users hold this role" — the Users tab it
+// filled is gone with the call behind it (see services/rolesApi.ts).
 export default function RoleDetailView({ roleId }: RoleDetailViewProps) {
   const router = useRouter()
-  const [activeSection, setActiveSection] = useState<"permissions" | "users">(
-    "permissions"
-  )
-  const { role, permissions, users, groupedPermissions, loading } =
+  const { role, permissions, groupedPermissions, loading } =
     useRoleDetail(roleId)
 
   if (loading) {
@@ -135,11 +133,6 @@ export default function RoleDetailView({ roleId }: RoleDetailViewProps) {
             <span className="text-muted-foreground">permissions</span>
           </div>
           <div className="flex items-center gap-2 text-sm">
-            <Users size={14} className="text-muted-foreground" />
-            <span className="font-medium text-foreground">{users.length}</span>
-            <span className="text-muted-foreground">users assigned</span>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Created</span>
             <span className="font-medium text-foreground">
               {new Date(role.created_at).toLocaleDateString()}
@@ -148,180 +141,82 @@ export default function RoleDetailView({ roleId }: RoleDetailViewProps) {
         </div>
       </motion.div>
 
-      {/* Section toggle */}
-      <div className="flex w-fit items-center gap-0.5 rounded-xl bg-muted p-1">
-        {(["permissions", "users"] as const).map((section) => (
-          <button
-            key={section}
-            onClick={() => setActiveSection(section)}
-            className={cn(
-              "relative flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition-colors",
-              activeSection === section
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {activeSection === section && (
-              <motion.div
-                layoutId="role-detail-tab"
-                className="absolute inset-0 rounded-lg border border-border bg-card shadow-sm"
-                transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              />
-            )}
-            <span className="relative z-10 flex items-center gap-1.5">
-              {section === "permissions" ? (
-                <Key size={14} />
-              ) : (
-                <Users size={14} />
-              )}
-              <span className="capitalize">{section}</span>
-              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-                {section === "permissions" ? permissions.length : users.length}
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
-
       {/* Permissions section */}
-      <AnimatePresence mode="wait">
-        {activeSection === "permissions" ? (
-          <motion.div
-            key="permissions"
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            transition={{ duration: 0.2 }}
-            className="space-y-4"
-          >
-            {Object.keys(groupedPermissions).length === 0 ? (
-              <EmptyState
-                icon={Key}
-                title="No permissions assigned"
-                description="This role doesn't have any permissions yet. Edit the role to assign permissions."
-                action={
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      router.push(`/admin/configurations/roles/${roleId}/edit`)
-                    }
-                  >
-                    <Pencil size={14} className="mr-1.5" />
-                    Assign Permissions
-                  </Button>
+      <motion.div
+        initial={{ opacity: 0, x: -12 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.2 }}
+        className="space-y-4"
+      >
+        {Object.keys(groupedPermissions).length === 0 ? (
+          <EmptyState
+            icon={Key}
+            title="No permissions assigned"
+            description="This role doesn't have any permissions yet. Edit the role to assign permissions."
+            action={
+              <Button
+                size="sm"
+                onClick={() =>
+                  router.push(`/admin/configurations/roles/${roleId}/edit`)
                 }
-              />
-            ) : (
-              Object.entries(groupedPermissions).map(([module, perms], i) => (
-                <motion.div
-                  key={module}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.08 }}
-                  className="overflow-hidden rounded-2xl border border-border bg-card"
-                >
-                  <div className="flex items-center justify-between border-b border-border bg-muted/30 px-5 py-3">
-                    <div className="flex items-center gap-2">
-                      <StatusBadge
-                        label={module}
-                        variant={moduleColors[module] ?? "default"}
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        {perms.length} permission
-                        {perms.length !== 1 ? "s" : ""}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="divide-y divide-border">
-                    {perms.map((perm) => (
-                      <div
-                        key={perm.id}
-                        className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-accent/30"
-                      >
-                        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                          <Check size={12} className="text-primary" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm">
-                            <span className="font-medium text-foreground">
-                              {perm.resource}
-                            </span>
-                            <span className="text-muted-foreground">
-                              .{perm.action}
-                            </span>
-                          </p>
-                          {perm.description && (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {perm.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              ))
-            )}
-          </motion.div>
+              >
+                <Pencil size={14} className="mr-1.5" />
+                Assign Permissions
+              </Button>
+            }
+          />
         ) : (
-          <motion.div
-            key="users"
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            transition={{ duration: 0.2 }}
-          >
-            {users.length === 0 ? (
-              <EmptyState
-                icon={Users}
-                title="No users assigned"
-                description="No users have been assigned to this role yet."
-              />
-            ) : (
-              <div className="overflow-hidden rounded-2xl border border-border bg-card">
-                <div className="divide-y divide-border">
-                  {users.map((user, i) => (
-                    <motion.div
-                      key={user.id}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: i * 0.04 }}
-                      className="flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-accent/30"
-                    >
-                      {/* Avatar */}
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                        {(
-                          user.first_name?.[0] ??
-                          user.username[0] ??
-                          "?"
-                        ).toUpperCase()}
-                        {user.last_name?.[0]?.toUpperCase() ?? ""}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-foreground">
-                          {user.first_name || user.last_name
-                            ? `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim()
-                            : user.username}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {user.email}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <StatusBadge
-                          label={user.is_active ? "Active" : "Inactive"}
-                          variant={user.is_active ? "success" : "destructive"}
-                          dot
-                        />
-                      </div>
-                    </motion.div>
-                  ))}
+          Object.entries(groupedPermissions).map(([module, perms], i) => (
+            <motion.div
+              key={module}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.08 }}
+              className="overflow-hidden rounded-2xl border border-border bg-card"
+            >
+              <div className="flex items-center justify-between border-b border-border bg-muted/30 px-5 py-3">
+                <div className="flex items-center gap-2">
+                  <StatusBadge
+                    label={module}
+                    variant={moduleColors[module] ?? "default"}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {perms.length} permission
+                    {perms.length !== 1 ? "s" : ""}
+                  </span>
                 </div>
               </div>
-            )}
-          </motion.div>
+              <div className="divide-y divide-border">
+                {perms.map((perm) => (
+                  <div
+                    key={perm.id}
+                    className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-accent/30"
+                  >
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10">
+                      <Check size={12} className="text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm">
+                        <span className="font-medium text-foreground">
+                          {perm.resource}
+                        </span>
+                        <span className="text-muted-foreground">
+                          .{perm.action}
+                        </span>
+                      </p>
+                      {perm.description && (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {perm.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          ))
         )}
-      </AnimatePresence>
+      </motion.div>
     </div>
   )
 }

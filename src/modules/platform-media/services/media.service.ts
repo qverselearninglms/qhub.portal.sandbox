@@ -21,6 +21,16 @@ const AUTH = { access_token: true } as const
 export const UPLOAD_CEILING_BYTES = 32 * 1024 * 1024
 
 /**
+ * The same ceiling as the dialogs print it — "32 MB".
+ *
+ * Derived rather than typed a second time. The figure was written out in the
+ * over-limit card's body and again in the file picker's hint, and the portal's
+ * upload would have made a fourth place for the ceiling to drift in. There is
+ * one number now and every sentence reads it.
+ */
+export const UPLOAD_CEILING_LABEL = `${UPLOAD_CEILING_BYTES / 1024 / 1024} MB`
+
+/**
  * The same refusal, arriving from the server instead of caught here.
  *
  * Read structurally rather than by `instanceof`: the upload can reject with

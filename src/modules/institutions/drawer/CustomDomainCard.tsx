@@ -1,10 +1,19 @@
 "use client"
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+import apiClient from "@/lib/clients/apiClient"
 import { dayYearWat } from "@/lib/datetime"
+import { instantHost } from "@/lib/tenant/instantHost"
+import { institutionKeys } from "@/modules/institutions/hooks/query-keys"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
+import {
+  MissingPermissionBanner,
+  missingPermission,
+} from "@/modules/platform-shared/MissingPermissionBanner"
 
 type Domain = NonNullable<Infrastructure["customDomain"]>
 
@@ -21,15 +30,32 @@ type Domain = NonNullable<Infrastructure["customDomain"]>
  */
 export function CustomDomainCard({
   domain,
+  slug,
+  tenantId,
   onRetry,
   retrying,
 }: {
   domain: Domain | null
+  /**
+   * The institution's slug, which the instant address is derived from (D5) —
+   * the card names both addresses, and the instant one is computed rather
+   * than served.
+   */
+  slug: string
+  /**
+   * The institution being looked at, for the staff email-domain rule (D12) —
+   * the one thing on this card that is a setting rather than a report, and
+   * the only one that is written from here.
+   */
+  tenantId: number
   onRetry: () => void
   retrying: boolean
 }) {
   const [copied, setCopied] = useState(false)
 
+  // A school with no custom domain has no card at all: that state is drawn
+  // next bundle (README:1254-1255), and the instant address rides on this
+  // card rather than standing one up undrawn.
   if (domain === null) {
     return null
   }
@@ -91,6 +117,38 @@ export function CustomDomainCard({
           the school&apos;s own domain — we never create it and cannot
         </div>
       </div>
+
+      {/* D5: both addresses, always (MI:2799-2803). The custom domain is the
+          one being waited on; this one has been answering since the tenant
+          was registered, and the two rules that decide which of them a given
+          URL uses are stated here rather than left to be inferred from the
+          badge. */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 10,
+          marginTop: 6,
+          flexWrap: "wrap",
+        }}
+      >
+        <div
+          className="qhub-mono"
+          style={{ fontSize: 12, color: "var(--txt2)" }}
+        >
+          {instantHost(slug)}
+        </div>
+        <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+          instant address — live from provisioning; webhooks stay here
+          permanently; emailed links switch to the custom domain once it is LIVE
+        </div>
+      </div>
+
+      {/* D12: the staff email-domain rule is a tenant setting, edited here
+          (MI:2804-2817) — drawn on this card, under both addresses, because
+          all three answer the same question about one institution: which
+          names it answers to, and which addresses may hold an account on it. */}
+      <StaffEmailDomainRow tenantId={tenantId} />
 
       {domain.state === "PENDING" && (
         <>
@@ -267,6 +325,322 @@ export function CustomDomainCard({
         </div>
       )}
     </div>
+  )
+}
+
+/** What the console reads and writes about the rule: one field of the tenant. */
+type StaffEmailDomainRule = { staffEmailDomain: string | null }
+
+/**
+ * Where the rule is cached.
+ *
+ * Under the console's own `platform` prefix, so the drawer's blanket
+ * invalidation after any tenant action re-asks for it too — a rule corrected
+ * from somewhere else is not left on screen as the rule in force.
+ */
+export function staffEmailDomainKey(tenantId: number) {
+  return ["platform", "tenants", tenantId, "staff-email-domain"] as const
+}
+
+/**
+ * How a refused save is shown.
+ *
+ * Two treatments, because the two refusals ask different things of the
+ * operator. A rule that is not a domain is answered in the API's own words
+ * ("must contain a dot", D-26) through the toast this card already raises when
+ * something it tried did not happen — the field is still open and still holds
+ * what was typed, so correcting it costs a keystroke.
+ *
+ * A missing permission is not correctable at the keyboard: the answer is to go
+ * and have a box ticked on a role, which takes longer than a toast stays on
+ * screen. That one gets the console's standard banner, which names the
+ * permission as a field rather than parsing it out of a sentence.
+ */
+export function domainRefusal(
+  error: unknown
+): { permission: string } | { words: string } {
+  const permission = missingPermission(error)
+
+  return permission !== null
+    ? { permission }
+    : { words: envelopeMessage(error, "Nothing was changed.") }
+}
+
+/**
+ * The staff email-domain rule (D12; MI:2805-2817, README 899-901).
+ *
+ * A tenant SETTING rather than a constant compiled into anything: the portal
+ * compares every staff invitation against this column, so correcting it here
+ * changes which addresses may hold a staff account at that school from the
+ * next invitation onwards — and changes nothing about the accounts that
+ * already exist. Both halves of that are what the caption says, and what the
+ * bell repeats to the colleagues who could correct it back.
+ *
+ * Its own component, mounted below the card's early return rather than in the
+ * card body, so a tab rendering the card for an institution with no hostname
+ * of its own never reaches react-query at all.
+ */
+export function StaffEmailDomainRow({
+  tenantId,
+  initialEditing = false,
+  initialRefused = null,
+}: {
+  tenantId: number
+  /**
+   * Two render seams, each defaulted to the state the row opens in. The card
+   * mounts the row with neither, so nothing an operator sees depends on them.
+   *
+   * They exist because this file's suite renders to a string and has no DOM
+   * to click: without them the editor, the in-flight Save and the refusal
+   * banner are unreachable from any assertion — and the write surface of a
+   * security slice that no test renders is one that can be deleted or
+   * reworded with the suite green.
+   */
+  initialEditing?: boolean
+  initialRefused?: string | null
+}) {
+  const queryClient = useQueryClient()
+
+  const { data, isError, error } = useQuery({
+    queryKey: staffEmailDomainKey(tenantId),
+    queryFn: () =>
+      apiClient.get<StaffEmailDomainRule>(`/platform/tenants/${tenantId}`, {
+        access_token: true,
+      }),
+    enabled: Number.isFinite(tenantId) && tenantId > 0,
+  })
+
+  const rule = data?.staffEmailDomain ?? null
+
+  const [editing, setEditing] = useState(initialEditing)
+  // Seeded the way the Edit control seeds it below, so the seam opens the
+  // editor an operator actually gets rather than a blank one.
+  const [typed, setTyped] = useState(initialEditing ? (rule ?? "") : "")
+  const [refused, setRefused] = useState<string | null>(initialRefused)
+  const [dismissed, setDismissed] = useState(false)
+
+  /*
+   * A read that was REFUSED is a refusal, not an answer — and on this setting
+   * the difference is the whole point.
+   *
+   * "—" means the server answered and no rule is set, which is not a neutral
+   * state: with no rule the domain check is off entirely, so staff
+   * invitations are open to every address on the internet. Drawing a failed
+   * or refused read as "—" tells an operator that about an institution that
+   * may have a strict rule in force.
+   *
+   * A refused read therefore reaches the same banner a refused SAVE reaches,
+   * for the same reason: the remedy is a box ticked on a role.
+   */
+  const readRefusal = isError ? missingPermission(error) : null
+  const banner = dismissed ? null : (refused ?? readRefusal)
+
+  const save = useMutation({
+    /*
+     * The keystrokes, unnormalised.
+     *
+     * The API lowercases and trims before it validates, and stores what it
+     * validated — so " UNILAG.EDU.NG " is checked as the value an invitation
+     * will actually be compared against. Tidying it here as well would put a
+     * second implementation of that rule on the wrong side of the wire, free
+     * to drift from the one that decides.
+     */
+    mutationFn: (domain: string) =>
+      apiClient.patch<StaffEmailDomainRule, { domain: string }>(
+        `/platform/tenants/${tenantId}/staff-email-domain`,
+        { domain },
+        { access_token: true }
+      ),
+
+    /*
+     * The row re-reads from the SERVER'S answer, never from what was typed:
+     * the stored rule is the normalised one, and a row showing the keystrokes
+     * would quietly disagree with the rule invitations are held to.
+     *
+     * And nothing else happens. The saver is not notified of their own action
+     * (Q23) — the MI:6892 sentence is raised server-side, after the write
+     * commits, to the colleagues holding the grant, and only when the rule
+     * actually changed. A toast here would tell the one person who already
+     * knows, a second time, including for a save that changed nothing.
+     */
+    onSuccess: (answer: StaffEmailDomainRule) => {
+      queryClient.setQueryData(staffEmailDomainKey(tenantId), answer)
+
+      /*
+       * The same document, under the other key.
+       *
+       * `institutionsService.get` reads this very URL into
+       * ["institutions","detail",id], and the drawer cannot open without it,
+       * so a save that refreshed only this row's copy would leave a second,
+       * pre-save copy of staffEmailDomain in the cache. It shares no root
+       * with ["platform"], so the drawer's blanket invalidation never
+       * reaches it.
+       */
+      void queryClient.invalidateQueries({
+        queryKey: institutionKeys.detail(tenantId),
+      })
+
+      setEditing(false)
+      setRefused(null)
+      setDismissed(false)
+    },
+
+    onError: (error: unknown) => {
+      const shown = domainRefusal(error)
+
+      if ("permission" in shown) {
+        setRefused(shown.permission)
+        setDismissed(false)
+
+        return
+      }
+
+      toast.error("That operation did not run", { description: shown.words })
+    },
+  })
+
+  return (
+    <>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          background: "var(--panel)",
+          borderRadius: 10,
+          padding: "9px 12px",
+          marginTop: 10,
+        }}
+      >
+        <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+          Staff email domain rule
+        </div>
+
+        {editing ? (
+          <>
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              aria-label="Staff email domain rule"
+              className="qhub-mono"
+              style={{
+                flex: 1,
+                background: "var(--surface-solid)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 8,
+                padding: "6px 10px",
+                fontSize: 11.5,
+                color: "var(--txt)",
+                outline: "none",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => save.mutate(typed)}
+              disabled={save.isPending}
+              style={{
+                fontSize: 11,
+                fontWeight: 500,
+                color: "#fff",
+                background: "var(--accent)",
+                border: "none",
+                borderRadius: 7,
+                padding: "5px 11px",
+                cursor: save.isPending ? "default" : "pointer",
+                opacity: save.isPending ? 0.6 : 1,
+                fontFamily: "inherit",
+              }}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false)
+                setRefused(null)
+              }}
+              style={{
+                fontSize: 11,
+                color: "var(--txt4)",
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            {/*
+              Three states, and only the last of them is "—" (D-26).
+
+              A read that has not answered and a read that failed are not
+              rules and may not be drawn as one; the words and tones are the
+              drawer's own ("Loading…" on four surfaces of this module, the
+              negative tone PeopleTab draws a database it could not read in).
+            */}
+            {isError ? (
+              <div style={{ fontSize: 11.5, color: "var(--neg)" }}>
+                Could not be read
+              </div>
+            ) : data === undefined ? (
+              <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+                Loading…
+              </div>
+            ) : (
+              <div
+                className="qhub-mono"
+                style={{ fontSize: 11.5, color: "var(--txt)" }}
+              >
+                {data.staffEmailDomain ?? "—"}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setTyped(rule ?? "")
+                setRefused(null)
+                setEditing(true)
+              }}
+              style={{
+                marginLeft: "auto",
+                fontSize: 11,
+                fontWeight: 500,
+                color: "var(--accent)",
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Edit
+            </button>
+          </>
+        )}
+      </div>
+
+      <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
+        Invitations to staff must be on this domain — the portal reads this
+        setting; it is never hard-coded. Changing it never breaks existing
+        accounts.
+      </div>
+
+      {banner !== null && (
+        <div style={{ marginTop: 10 }}>
+          <MissingPermissionBanner
+            permission={banner}
+            onDismiss={() => {
+              setRefused(null)
+              setDismissed(true)
+            }}
+          />
+        </div>
+      )}
+    </>
   )
 }
 

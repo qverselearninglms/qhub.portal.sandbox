@@ -1,23 +1,10 @@
 "use client"
 
 import { useState } from "react"
-import { toast } from "sonner"
-import { errorMessage } from "@/lib/api-error"
-import {
-  ChevronDown,
-  ChevronRight,
-  Link2,
-  Loader2,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react"
+import { ChevronDown, ChevronRight, Loader2, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import StatusBadge from "@/components/custom/StatusBadge"
-import {
-  useAcademicUnits,
-  useDeleteAcademicUnit,
-} from "@/hooks/useAcademicStructure"
+import { useAcademicUnits } from "@/hooks/useAcademicStructure"
 import type { AcademicUnit } from "@/types/school"
 
 interface UnitNodeProps {
@@ -25,15 +12,25 @@ interface UnitNodeProps {
   canManage: boolean
   depth: number
   onAddChild: (parent: AcademicUnit) => void
-  onEdit: (unit: AcademicUnit) => void
 }
 
+// Adding a child is the only thing that can be done to a node: the API has no
+// route that edits or deletes one, so the pencil and the bin that used to sit
+// beside it are gone with the calls behind them (see academicStructureApi.ts).
+//
+// A node used to be badged either with the record it mirrors or as
+// "structural". `GET /academic/units` carries neither: the tree's
+// `legacy_table`/`legacy_id` columns — which the migration's
+// backfillFromLegacyTables() fills for every faculty and department it
+// mirrors — are not serialised by AcademicUnitController::index, so
+// `linkedEntity` is null on every node regardless of what backs it. Badging
+// them all "structural" would tell an admin that a mirrored Faculty has no
+// record behind it, so the badge is gone rather than wrong.
 export function UnitNode({
   unit,
   canManage,
   depth,
   onAddChild,
-  onEdit,
 }: UnitNodeProps) {
   const [expanded, setExpanded] = useState(false)
   const hasChildren = unit.childCount > 0
@@ -41,27 +38,7 @@ export function UnitNode({
     { parentId: unit.id },
     { enabled: expanded }
   )
-  const deleteUnit = useDeleteAcademicUnit()
   const children = data?.data ?? []
-
-  const handleDelete = async () => {
-    if (unit.childCount > 0) {
-      toast.error("Remove or move this node's children first.")
-      return
-    }
-    if (
-      !window.confirm(
-        `Delete "${unit.name}"? This won't affect any linked record or Moodle data.`
-      )
-    )
-      return
-    try {
-      await deleteUnit.mutateAsync(unit.id)
-      toast.success("Unit deleted")
-    } catch (err) {
-      toast.error(errorMessage(err, "Failed to delete unit"))
-    }
-  }
 
   return (
     <div>
@@ -87,14 +64,6 @@ export function UnitNode({
             {unit.name}
           </span>
           <StatusBadge label={unit.typeCode} variant="info" />
-          {unit.linkedEntity ? (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Link2 className="size-3" /> {unit.linkedEntity.type} #
-              {unit.linkedEntity.id}
-            </span>
-          ) : (
-            <span className="text-xs text-muted-foreground">structural</span>
-          )}
           {!unit.isActive && (
             <StatusBadge label="Inactive" variant="destructive" dot />
           )}
@@ -109,23 +78,6 @@ export function UnitNode({
               title="Add child node"
             >
               <Plus className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => onEdit(unit)}
-              title="Edit node"
-            >
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={handleDelete}
-              disabled={deleteUnit.isPending}
-              title="Delete node"
-            >
-              <Trash2 className="size-3.5 text-destructive" />
             </Button>
           </div>
         )}
@@ -155,7 +107,6 @@ export function UnitNode({
                 canManage={canManage}
                 depth={depth + 1}
                 onAddChild={onAddChild}
-                onEdit={onEdit}
               />
             ))
           )}

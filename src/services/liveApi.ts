@@ -25,6 +25,23 @@ export type WireLiveSession = {
 }
 
 /**
+ * One person in the room, as the host's IN THE ROOM column names them.
+ *
+ * `minutesInRoom` is whole minutes, already counted by the server from the
+ * presence ledger — it is a figure to render, never one to do arithmetic on.
+ * It includes the visit in progress and moves with each poll.
+ *
+ * `studentId` can be null: somebody in the room who is neither a student nor
+ * the host. Admission does not allow it, and the server keeps the case honest
+ * rather than coercing it to 0 — so the list is keyed defensively.
+ */
+export type WireLiveParticipant = {
+  studentId: number | null
+  name: string
+  minutesInRoom: number
+}
+
+/**
  * What a browser needs to enter the room.
  *
  * `roleType` is decided from the database, never from the request: 1 is the
@@ -53,6 +70,18 @@ export type WireJoinTicket = {
    * the role alone rather than inventing a person.
    */
   hostName: string | null
+  /**
+   * Who is already in the room — for the HOST, and for nobody else.
+   *
+   * On the join rather than left to the first poll: the room draws "You're
+   * first" at the moment of arrival, and a room that had to wait a poll
+   * interval to find out it was empty would draw it late or not at all.
+   *
+   * Null is "not yours to see", not "the room is empty" — a student's ticket
+   * carries no list of who else is in their class. So the empty-room test is
+   * `participants.length === 0` on an ARRAY, never a truthiness check.
+   */
+  participants: WireLiveParticipant[] | null
 }
 
 const AUTH = { access_token: true } as const
@@ -97,6 +126,24 @@ export const liveApi = {
         data: WireJoinTicket
       }>(`/live/sessions/${id}/join`, undefined, AUTH)
       .then((r) => r.data),
+
+  /**
+   * Who is in the room right now, for the host's IN THE ROOM column.
+   *
+   * A GET, unlike join: it mints nothing. Polled while the room is open, and
+   * the minutes come back with it — the browser never counts them, because
+   * the register is the server's ledger and two clocks would disagree in
+   * front of the lecturer.
+   *
+   * Host only: the roster is a host's view of their own cohort, and the
+   * server refuses anybody else with the enter path's own refusal.
+   */
+  participants: (id: string) =>
+    apiClient
+      .get<{
+        data: WireLiveParticipant[]
+      }>(`/live/sessions/${id}/participants`, AUTH)
+      .then((r) => r.data ?? []),
 
   /**
    * The room would not open for this student.

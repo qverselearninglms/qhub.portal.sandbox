@@ -1,46 +1,46 @@
 "use client"
 
-import { useState } from "react"
-import { motion } from "framer-motion"
-import { LayoutList, LayoutGrid, ChevronDown, AlertCircle } from "lucide-react"
+import { AlertCircle } from "lucide-react"
 import { GradesFiltersBar } from "../filters-bar"
 import { GradesExportToolbar } from "../export-toolbar"
 import { GradesTable } from "../grades-table"
-import { GradesGroupedView } from "../grouped-view"
 import { GradeDetailModal } from "../modals/grade-detail-modal"
 import { TranscriptModal } from "../modals/transcript-modal"
-import {
-  useGrades,
-  useGroupedGrades,
-  useStudentTranscript,
-} from "../../hooks/use-grades-data"
+import { useGrades, useStudentTranscript } from "../../hooks/use-grades-data"
 import { useGradesExport } from "../../hooks/use-grades-export"
 import { useGradesStore } from "../../store/gradesStore"
-import type { GradesGroupBy } from "../../types/grades.types"
 
-const GROUP_BY_OPTIONS: { label: string; value: GradesGroupBy }[] = [
-  { label: "Academic Year", value: "academic_year" },
-  { label: "Semester", value: "semester" },
-  { label: "Program", value: "program" },
-]
+// The "Grouped" view and its Group-by selector are gone. They were the only
+// callers of GET /results/grades/grouped, a route routes/api/result.php never
+// registered, so the view 404d wherever it was opened; grouping the real list
+// client-side would be a different answer, not the same one. The table view
+// below reads the real GET /results/grades and is unchanged. `canAnalyze`
+// stays on the props so the shells keep compiling and so the permission is
+// still available to whatever replaces the grouping.
 
 interface GradesResultsPageProps {
   canViewAll?: boolean
   canManage?: boolean
   canExport?: boolean
+  /** Still accepted by the shells; nothing on this page reads it now. */
   canAnalyze?: boolean
+  /**
+   * Whether to offer "Submit for Approval" in the grade detail modal. False
+   * on the admin and manager Results surface: PATCH /results/grades/{id}/
+   * submit runs assertMaySubmit, which calls assertTeachesOffering, so a
+   * registry admin or an HOD who does not teach the offering is refused with
+   * 403 however the button looks. The tutor grade book, where the reader does
+   * teach, passes true.
+   */
+  canSubmit?: boolean
 }
 
 export default function GradesResultsPage({
   canViewAll = false,
   canManage = false,
   canExport = false,
-  canAnalyze = false,
+  canSubmit = false,
 }: GradesResultsPageProps) {
-  const [activeView, setActiveView] = useState<"table" | "grouped">("table")
-  const [groupBy, setGroupBy] = useState<GradesGroupBy>("academic_year")
-  const [groupByOpen, setGroupByOpen] = useState(false)
-
   const {
     grades,
     filters,
@@ -52,11 +52,6 @@ export default function GradesResultsPage({
     goToPage,
     activeFilterCount,
   } = useGrades(15)
-  const { data: groupedData, loading: groupedLoading } = useGroupedGrades(
-    groupBy,
-    filters,
-    canAnalyze
-  )
   const { exporting, exportCSV, exportExcel, exportPDF } = useGradesExport()
 
   const {
@@ -78,74 +73,8 @@ export default function GradesResultsPage({
   return (
     <div className="space-y-4">
       {/* Toolbar row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* View toggle */}
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/50 p-1">
-          <button
-            onClick={() => setActiveView("table")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-              activeView === "table"
-                ? "border border-border bg-card text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <LayoutList className="h-3.5 w-3.5" /> Table
-          </button>
-          {canAnalyze && (
-            <button
-              onClick={() => setActiveView("grouped")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                activeView === "grouped"
-                  ? "border border-border bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" /> Grouped
-            </button>
-          )}
-        </div>
-
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
-          {/* Group by selector (only in grouped view) */}
-          {canAnalyze && activeView === "grouped" && (
-            <div className="relative">
-              <button
-                onClick={() => setGroupByOpen((v) => !v)}
-                className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted/50"
-              >
-                Group:{" "}
-                {GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label}
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${groupByOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-              {groupByOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="absolute right-0 z-20 mt-1 min-w-36 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
-                >
-                  {GROUP_BY_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      onClick={() => {
-                        setGroupBy(opt.value)
-                        setGroupByOpen(false)
-                      }}
-                      className={`w-full px-4 py-2.5 text-left text-xs transition hover:bg-muted ${
-                        groupBy === opt.value
-                          ? "font-semibold text-primary"
-                          : "text-foreground"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </motion.div>
-              )}
-            </div>
-          )}
-
           {/* Export toolbar - only show if user can export */}
           {canExport && (
             <GradesExportToolbar
@@ -177,25 +106,22 @@ export default function GradesResultsPage({
       />
 
       {/* Main content */}
-      {activeView === "table" || !canAnalyze ? (
-        <GradesTable
-          grades={grades}
-          loading={loading}
-          pagination={pagination}
-          onPageChange={goToPage}
-          onViewGrade={openGradeDetail}
-          onViewTranscript={(grade) => openTranscript(grade.studentId)}
-          canManage={canManage}
-        />
-      ) : (
-        <GradesGroupedView data={groupedData} loading={groupedLoading} />
-      )}
+      <GradesTable
+        grades={grades}
+        loading={loading}
+        pagination={pagination}
+        onPageChange={goToPage}
+        onViewGrade={openGradeDetail}
+        onViewTranscript={(grade) => openTranscript(grade.studentId)}
+        canManage={canManage}
+      />
 
       {/* Modals */}
       <GradeDetailModal
         open={gradeDetailOpen}
         onClose={closeGradeDetail}
         canManage={canManage}
+        canSubmit={canSubmit}
       />
       <TranscriptModal
         open={transcriptOpen}

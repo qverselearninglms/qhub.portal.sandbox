@@ -37,7 +37,6 @@ import type {
   EnrollmentPage,
   EnrollmentRecord,
   EnrollmentStatus,
-  MoodleLaunchResult,
   RecordAttendanceDto,
   UpdateAttendanceDto,
 } from "../types"
@@ -246,21 +245,13 @@ export const enrollmentApi = {
     )
   },
 
-  // Mints a one-time Moodle SSO login URL for this enrolled course offering
-  // — see sandbox/schema-moodel-sync-refactor/api-v2.md §"Course Launch
-  // (SSO)". Supersedes the earlier `moodle-sync/courses/my` +
-  // `moodle-sync/sso/launch` proposal (see MISSING_BACKEND_APIS.md §2.15):
-  // the course list itself is already covered by `getByStudent` above, so
-  // only the launch step needed a real endpoint. The backend rejects with
-  // 409 if the student, the course, or the enrollment itself isn't yet
-  // Moodle-synced — callers surface that rather than pre-guessing
-  // readiness from a sync-status flag.
-  async launchMoodleCourse(offeringId: number): Promise<MoodleLaunchResult> {
-    return apiClient.get<MoodleLaunchResult>(
-      `/students/me/courses/${offeringId}/launch`,
-      AUTH
-    )
-  },
+  // launchMoodleCourse — retired. It called GET /students/me/courses/{id}/
+  // launch, the one-time Moodle SSO URL designed in
+  // sandbox/schema-moodel-sync-refactor/api-v2.md §"Course Launch (SSO)".
+  // No such route exists, and the only page that reached it,
+  // /student/courses, is redirected to the student app by
+  // src/lib/legacy/routeMap.ts — so the call and the card that made it are
+  // both gone rather than repointed.
 
   // ── Attendance ──────────────────────────────────────────────────────────
 
@@ -456,11 +447,6 @@ export const enrollmentMutationOptions = {
     >({
       mutationKey: [...enrollmentKeys.all, "drop"],
       mutationFn: ({ id, dto }) => enrollmentApi.drop(id, dto),
-    }),
-  launchMoodleCourse: () =>
-    createApiMutationOptions<MoodleLaunchResult, number>({
-      mutationKey: [...enrollmentKeys.all, "launch-moodle-course"],
-      mutationFn: (offeringId) => enrollmentApi.launchMoodleCourse(offeringId),
     }),
   recordAttendance: () =>
     createApiMutationOptions<AttendanceRecord, RecordAttendanceDto>({

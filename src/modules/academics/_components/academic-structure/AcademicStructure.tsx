@@ -15,16 +15,18 @@ interface AcademicStructurePageProps {
   canManage?: boolean
 }
 
-type FormTarget = { parent: AcademicUnit | null; unit?: AcademicUnit }
+type FormTarget = { parent: AcademicUnit | null }
 
 // Admin tree editor for the generic AcademicUnit structure — see
 // sandbox/schema-moodel-sync-refactor/{README,api-v2}.md. Lets an admin
 // build whatever shape this deployment's institution actually needs
 // (Faculty→Department→Program→Level→Semester for a degree school, or
-// Section→Stream→Program→Level→Term for a secondary school) by mirroring
-// real records and/or adding pure structural nodes, then push the result to
-// Moodle category sync. Proposed backend — every call here 404s until
-// /academic-structure ships (see MISSING_BACKEND_APIS.md §2.16).
+// Section→Stream→Program→Level→Term for a secondary school) by adding
+// nodes, then push the result to Moodle category sync.
+//
+// Reads the tree and adds to it. `GET /academic/units` and
+// `POST /academic/units` are the only routes the API has for it, so there is
+// no editing or deleting a node here — see academicStructureApi.ts.
 export default function AcademicStructurePage({
   canManage = false,
 }: AcademicStructurePageProps) {
@@ -48,8 +50,8 @@ export default function AcademicStructurePage({
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Build the tree this deployment&apos;s institution actually uses —
-            mirror real records or add pure structural nodes (e.g. a secondary
-            school&apos;s Stream) with no dedicated table.
+            e.g. a Faculty for a degree school, or a Section for a secondary
+            school.
           </p>
         </div>
         {canManage && (
@@ -91,7 +93,6 @@ export default function AcademicStructurePage({
               canManage={canManage}
               depth={0}
               onAddChild={(parent) => setFormTarget({ parent })}
-              onEdit={(u) => setFormTarget({ parent: null, unit: u })}
             />
           ))}
         </div>
@@ -101,7 +102,6 @@ export default function AcademicStructurePage({
         open={formTarget !== null}
         onClose={() => setFormTarget(null)}
         parent={formTarget?.parent ?? null}
-        unit={formTarget?.unit}
       />
       <UnitTypeManagerDialog
         open={managingTypes}

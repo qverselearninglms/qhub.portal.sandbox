@@ -8,9 +8,11 @@
  * possible instead of inventing bespoke Director endpoints — per §2.8's own
  * recommendation. A handful of genuine aggregates (enrollment trend, revenue
  * trend, faculty/level/gender/designation breakdowns) have no real backing
- * anywhere yet; those are called against a designed, documented contract and
- * will 404 until the backend ships them — see the per-function comments below
- * and §2.8 for the full spec of each.
+ * anywhere yet. The ones with no route at all have been removed rather than
+ * left calling a designed contract nothing serves — the enrollment trend and
+ * the director grade summary; see the per-function notes below. The
+ * breakdowns that ride on /users/stats stay, because that route exists and
+ * simply does not carry those fields yet.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -26,7 +28,6 @@ import type {
 import {
   DashboardOverview,
   DashboardMetric,
-  EnrollmentDataPoint,
   FacultyDistribution,
   FinancialSummary,
   PaymentRecord,
@@ -34,8 +35,6 @@ import {
   StatisticalReport,
   StudentRecord,
   TutorRecord,
-  GradeReport,
-  StudentGradeRecord,
   DirectorFilter,
 } from "../types/director.types"
 
@@ -262,20 +261,14 @@ export const directorService = {
     }
   },
 
-  // Proposed GET /enrollments/trend?months= — see MISSING_BACKEND_APIS.md
-  // §2.8. No time-series aggregate exists anywhere in the Enrollment module
-  // (bruno/enrollment/*.bru is all point-in-time/filtered lists). 404s until
-  // the backend ships it.
-  async fetchEnrollmentData(): Promise<EnrollmentDataPoint[]> {
-    const res = await apiClient.get<{
-      data: { month: string; newEnrollments: number; totalActive: number }[]
-    }>("/enrollments/trend", { ...AUTH, params: { months: 12 } })
-    return res.data.map((d) => ({
-      month: d.month,
-      students: d.totalActive,
-      newEnrollments: d.newEnrollments,
-    }))
-  },
+  // fetchEnrollmentData — retired. It called GET /enrollments/trend?months=,
+  // the time-series designed in MISSING_BACKEND_APIS.md §2.8.
+  // routes/api/enrollment.php registers the attendance prefix, /student/{id},
+  // /offering/{id}, /bulk, the index, store, show and /{id}/drop — no
+  // aggregate of any kind — so the call always 404d. The only page that read
+  // it, /director/dashboard, is redirected to the portal's Overview by
+  // src/lib/legacy/routeMap.ts; the store now leaves `enrollmentData` empty,
+  // which is the value it already held every time this call failed.
 
   // Proposed extension of GET /users/stats's `byFaculty` — see §2.8.
   async fetchFacultyDistribution(): Promise<FacultyDistribution[]> {
@@ -474,62 +467,17 @@ export const directorService = {
     }
   },
 
-  // ── Grade Reports ─────────────────────────────────────────────────────────
-  // Real (pending) endpoint — see sandbox/result/missing_grade_apis.readme.md
-  // §8. No bruno/director collection and no `.bru` file exist for this yet;
-  // wired against the designed contract so this starts working the moment
-  // the backend ships it. `faculty`/`department`/`program`/`semester` are
-  // sent as display-name strings (not FK ids) because DirectorFilterBar
-  // (shared with Overview/Financial/Statistical) only collects free-text/
-  // display values — see §8's note on that assumption.
-
-  async fetchGradeReport(filter?: DirectorFilter): Promise<GradeReport> {
-    const params: Record<string, unknown> = {}
-    if (filter?.faculty && filter.faculty !== "all")
-      params.facultyName = filter.faculty
-    if (filter?.department && filter.department !== "all")
-      params.departmentName = filter.department
-    if (filter?.program && filter.program !== "all")
-      params.programName = filter.program
-    if (filter?.level && filter.level !== "all")
-      params.level = Number(filter.level)
-    if (filter?.semester && filter.semester !== "all")
-      params.semesterName = filter.semester
-    if (filter?.academicYear) params.academicYear = filter.academicYear
-    if (filter?.status && filter.status !== "all") params.status = filter.status
-    if (filter?.search) params.search = filter.search
-
-    const res = await apiClient.get<{
-      data: {
-        summary: {
-          averageGPA: number
-          passRate: number
-          distinctionRate: number
-          totalRecords: number
-        }
-        gradeDistribution: {
-          grade: string
-          count: number
-          percentage: number
-        }[]
-        byFaculty: {
-          faculty: string
-          studentCount: number
-          averageGPA: number
-        }[]
-        records: StudentGradeRecord[]
-      }
-      meta: { total: number; page: number; limit: number }
-    }>("/results/reports/director-grade-summary", { ...AUTH, params })
-
-    return {
-      records: res.data.records,
-      gradeDistribution: res.data.gradeDistribution,
-      averageGPA: res.data.summary.averageGPA,
-      passRate: res.data.summary.passRate,
-      distinctionRate: res.data.summary.distinctionRate,
-      byFaculty: res.data.byFaculty,
-      pagination: res.meta,
-    }
-  },
+  // ── Grade Reports — retired ───────────────────────────────────────────────
+  //
+  // fetchGradeReport called GET /results/reports/director-grade-summary, the
+  // contract designed in sandbox/result/missing_grade_apis.readme.md §8. That
+  // route was never built: routes/api/result.php has no `reports` prefix at
+  // all, so every call 404d.
+  //
+  // It has no equivalent under another path either. The one real grades list,
+  // GET /results/grades, filters on studentId/courseId/semesterId/status only
+  // and pages at 100 rows — it cannot answer a faculty/department/programme
+  // question, which is the whole of what this report is. So the call is gone
+  // rather than repointed, and /director/grades now reads "—" for every
+  // figure until a real aggregate exists to put there.
 }

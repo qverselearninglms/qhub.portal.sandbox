@@ -1,24 +1,15 @@
 import type { Metadata } from "next"
-import { AssessmentDetailView } from "@/modules/moodle-sync/components/assessments/assessment-detail-view"
-
-interface Props {
-  params: Promise<{ id: string }>
-}
 
 export const metadata: Metadata = {
   title: "Assessment Detail",
 }
 
-export default async function AssessmentDetailPage({ params }: Props) {
-  const { id } = await params
-  const numId = parseInt(id, 10)
-
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
-      <AssessmentDetailView
-        id={numId}
-        backHref="/student/assessments/my-assessments"
-      />
-    </div>
-  )
+// Nothing is left to show here. This page rendered AssessmentDetailView, whose
+// only read was GET /moodle-sync/assessments/{id} — a route routes/api/
+// moodle_sync.php never registered, and one with no equivalent elsewhere. The
+// page itself is redirected to the student app's Quizzes & exams by
+// src/lib/legacy/routeMap.ts, so no reader reaches this; the file stays only
+// because routeMap.test.ts enumerates the pages on disk against the map.
+export default function AssessmentDetailPage() {
+  return null
 }

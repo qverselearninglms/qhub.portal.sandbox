@@ -69,11 +69,10 @@ export default function TutorAssessmentsPage() {
         {/* Filters */}
         <AssessmentFilters showVisibilityFilter />
 
-        {/* List with visibility toggles */}
+        {/* List */}
         <AssessmentBrowseList
           items={items}
           isLoading={isLoading}
-          showVisibilityToggle
           baseHref="/tutor/assessments"
         />
       </div>

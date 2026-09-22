@@ -106,58 +106,28 @@ export const FORM_STEPS: StepConfig[] = [
 
 export const TOTAL_STEPS = FORM_STEPS.length
 
-// ─── Admin-configurable step keys ────────────────────────────────────────────
-// Matches the `key` strings in src/lib/admissionConfig.ts's formSteps defaults.
-export const FORM_STEP_KEYS: Record<FormStep, string> = {
-  [FormStep.PERSONAL_INFO]: "PERSONAL_INFO",
-  [FormStep.SPONSOR_INFO]: "SPONSOR_INFO",
-  [FormStep.NEXT_OF_KIN]: "NEXT_OF_KIN",
-  [FormStep.DOCUMENTS]: "DOCUMENTS",
-  [FormStep.QUALIFICATION_FIELDS]: "QUALIFICATION_FIELDS",
-  [FormStep.EXAM_SITTING]: "EXAM_SITTING",
-  [FormStep.QUALIFICATION_DOCUMENTS]: "QUALIFICATION_DOCUMENTS",
-  [FormStep.PROGRAM_SELECTION]: "PROGRAM_SELECTION",
-  [FormStep.REVIEW]: "REVIEW",
-}
-
+// ─── Steps in force ──────────────────────────────────────────────────────────
 /**
- * Ordered list of form steps that are actually enabled, given the admin's
- * step registry rows (src/services/admissionStepsApi.ts). Steps are sorted
- * by the registry's `order` field, so admin-driven reordering is reflected
- * here. REVIEW is always last and always included regardless of its stored
- * order — it's the terminal step. Custom/unknown keys (steps the admin
- * created that don't match one of the 9 built-in FormStep values) have no
- * matching UI component yet and are silently excluded — see
- * sandbox/admission/admission_features_workflow.md.
+ * The ordered list of form steps the applicant actually walks — hard-wired.
+ *
+ * A step registry used to decide this (GET /admissions/config/steps), but the
+ * API has no such route: every call failed and this list was always the
+ * fallback computed from it — every step that is not optional by design, in
+ * the order FORM_STEPS declares them, with REVIEW last as the terminal step.
+ * The registry and its admin editor are gone and that fallback is the source.
+ *
+ * Frozen: this is one shared array handed by identity to the form hook, the
+ * step indicator and the review step, so a stray sort/push in any consumer
+ * would rewrite the applicant's walk for the rest of the session. The cast
+ * keeps the published type FormStep[] for those consumers' props; the freeze
+ * is what is enforced, and a mutation throws in strict mode.
  */
-export function getActiveFormSteps(
-  stepDefinitions: {
-    key: string
-    enabled: boolean
-    required: boolean
-    order: number
-  }[]
-): FormStep[] {
-  const byKey = new Map(stepDefinitions.map((s) => [s.key, s]))
-
-  const ordered = FORM_STEPS.filter((step) => step.id !== FormStep.REVIEW)
-    .map((step) => ({
-      step: step.id,
-      isOptional: step.isOptional,
-      def: byKey.get(FORM_STEP_KEYS[step.id]),
-    }))
-    // If the registry row is missing entirely (e.g. deleted), fall back to
-    // whether this step is optional by design — a deleted optional step
-    // stays excluded, a deleted non-optional one defensively stays included
-    // rather than silently breaking the form.
-    .filter(({ def, isOptional }) =>
-      def ? def.enabled || def.required : !isOptional
-    )
-    .sort((a, b) => (a.def?.order ?? 0) - (b.def?.order ?? 0))
-    .map(({ step }) => step)
-
-  return [...ordered, FormStep.REVIEW]
-}
+export const ACTIVE_FORM_STEPS: FormStep[] = Object.freeze([
+  ...FORM_STEPS.filter(
+    (step) => step.id !== FormStep.REVIEW && !step.isOptional
+  ).map((step) => step.id),
+  FormStep.REVIEW,
+]) as FormStep[]
 
 // ─── Storage Key ─────────────────────────────────────────────────────────────
 export const FORM_STORAGE_KEY = "odl_admission_form"

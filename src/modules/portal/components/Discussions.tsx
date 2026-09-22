@@ -2,7 +2,11 @@
 
 import { useState } from "react"
 
-import { initialsOf, scoreSteps, type Discussion } from "@/modules/portal/seed"
+import {
+  staffTally,
+  type StaffDiscussion,
+} from "@/modules/portal/data/discussions"
+import { initialsOf, scoreSteps } from "@/modules/portal/seed"
 
 /**
  * Discussions, lifted from the bundle 25 canvas.
@@ -18,6 +22,43 @@ import { initialsOf, scoreSteps, type Discussion } from "@/modules/portal/seed"
 
 const GRID = "minmax(0,2fr) 90px 130px 90px 160px 80px 90px"
 
+/**
+ * Where a row sits (IP:2506-2507).
+ *
+ * A reply is set 26px in behind a hairline bar, with the canvas's own 10px
+ * of air between the bar and the avatar (IP:872) — a post sits exactly where
+ * it always did, so nothing already on this screen moves.
+ */
+export function rowIndent(isReply: boolean): {
+  marginLeft: number
+  borderLeft: string
+  paddingLeft: number
+} {
+  return isReply
+    ? {
+        marginLeft: 26,
+        borderLeft: "2px solid var(--line-strong)",
+        paddingLeft: 10,
+      }
+    : { marginLeft: 0, borderLeft: "none", paddingLeft: 0 }
+}
+
+/**
+ * Whether a row carries score chips.
+ *
+ * A reply IS taking part (D21, README 1290-1291), so a replier is scoreable
+ * exactly like a poster — the row's own studentId is the whole question, and
+ * a reply carries one. What is still excluded is a lecturer answering in
+ * their own thread: they have no studentId, they are not scored, and
+ * offering to score them would be a control whose Save the server refuses.
+ */
+export function rowScoreable(
+  graded: boolean,
+  studentId: number | null | undefined
+): boolean {
+  return graded && studentId != null
+}
+
 export function Discussions({
   discussions,
   onStart,
@@ -25,7 +66,7 @@ export function Discussions({
   onRelease,
   busy,
 }: {
-  discussions: Discussion[]
+  discussions: StaffDiscussion[]
   onStart: () => void
   /**
    * Score one poster. The mark goes to the server, which bounds it by what
@@ -89,14 +130,17 @@ export function Discussions({
       </div>
 
       {discussions.map((d) => {
-        const isOpen = open === d.title
+        const isOpen = open === d.id
         const steps = scoreSteps(d.pts)
+        // Each post, then the replies written under it — one list, because
+        // the drawing is one row indented under a hairline bar (IP:2504-2511).
         const posts = d.postList
         // Counted off the server's own marks, not a local map keyed on the
         // thread's TITLE and the poster's NAME — two threads can share a
-        // title and two students a name, and neither survives a reload.
-        const scorable = posts.filter((p) => p.studentId != null)
-        const scored = scorable.filter((p) => p.score != null).length
+        // title and two students a name, and neither survives a reload. By
+        // student rather than by row, now that one student can hold several
+        // of them.
+        const { posters, scored } = staffTally(posts)
         const done = d.released === true
 
         const invColor =
@@ -107,16 +151,16 @@ export function Discussions({
               : "var(--neg)"
 
         return (
-          <div key={d.title}>
+          <div key={d.id}>
             <div
               role="button"
               tabIndex={0}
               aria-expanded={isOpen}
-              onClick={() => setOpen(isOpen ? null : d.title)}
+              onClick={() => setOpen(isOpen ? null : d.id)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
-                  setOpen(isOpen ? null : d.title)
+                  setOpen(isOpen ? null : d.id)
                 }
               }}
               style={{
@@ -254,14 +298,19 @@ export function Discussions({
                 </div>
 
                 {posts.map((p) => {
+                  const indent = rowIndent(p.isReply)
+
                   return (
                     <div
-                      key={p.name}
+                      key={p.id}
                       style={{
                         display: "flex",
                         gap: 12,
                         padding: "12px 0",
                         borderBottom: "1px solid var(--line)",
+                        marginLeft: indent.marginLeft,
+                        borderLeft: indent.borderLeft,
+                        paddingLeft: indent.paddingLeft,
                       }}
                     >
                       <div
@@ -315,11 +364,12 @@ export function Discussions({
                         </div>
                       </div>
 
-                      {/* Only a student's post carries chips. A lecturer
-                          answering in their own thread is not scored, and
-                          offering to score them would be a control whose
-                          Save the server refuses. */}
-                      {d.graded && p.studentId != null && (
+                      {/* A student's contribution carries chips, post or
+                          reply alike — a reply IS taking part (D21). A
+                          lecturer answering in their own thread is not
+                          scored, and offering to score them would be a
+                          control whose Save the server refuses. */}
+                      {rowScoreable(d.graded, p.studentId) && (
                         <div
                           style={{
                             display: "flex",
@@ -388,7 +438,7 @@ export function Discussions({
                     <div style={{ fontSize: 12, color: "var(--txt3)" }}>
                       {done
                         ? "Recorded — scores are saved against this discussion and visible to each student"
-                        : `${scored} of ${scorable.length} posters scored · out of ${d.pts} pts · unscored posters get 0 unless you score them`}
+                        : `${scored} of ${posters} posters scored · out of ${d.pts} pts · unscored posters get 0 unless you score them`}
                     </div>
                     <button
                       type="button"

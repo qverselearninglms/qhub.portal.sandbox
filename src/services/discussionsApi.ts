@@ -16,6 +16,31 @@ const AUTH = { access_token: true } as const
 
 const BASE = "/discussions"
 
+/**
+ * A reply, as both surfaces read it.
+ *
+ * The same person row as a post, because a reply is a contribution like any
+ * other — it names who wrote it and which student that is to score. What it
+ * does not carry is anything hanging off it: replies go ONE level deep (D21),
+ * so a reply has no reply count and no replies of its own.
+ */
+export type WireDiscussionReply = {
+  id: number
+  /**
+   * Who to score, or null on a lecturer's own reply — they are not scored,
+   * and the staff row must not offer to.
+   */
+  studentId?: number | null
+  matric?: string | null
+  /** The author's full name — a student's or a lecturer's, identically. */
+  name: string
+  body: string
+  postedAt: string
+  isYou: boolean
+  /** The mark this replier has, on the lecturer's read. */
+  score?: number | null
+}
+
 export type WireDiscussionPost = {
   id: number
   /**
@@ -29,13 +54,16 @@ export type WireDiscussionPost = {
   body: string
   postedAt: string
   /**
-   * Replies to this post. A real count of rows, and zero on every post until
-   * a surface exists that can write one — no drawn control creates a reply.
+   * Direct replies to this post. The "· 3 replies" clause on the post and the
+   * thread's expander read this one field (README 1217-1218) — one level
+   * deep, so it is exactly `replies.length` and never a deeper total.
    */
   replyCount: number
   isYou: boolean
   /** The mark this poster has, on the lecturer's read. */
   score?: number | null
+  /** Those replies, oldest first — the order they were written in. */
+  replies: WireDiscussionReply[]
 }
 
 export type WireDiscussion = {
@@ -56,7 +84,7 @@ export type WireDiscussion = {
   youPosted: boolean
   /** Null until the lecturer releases the marks. Never a zero. */
   yourScore: number | null
-  /** Top-level posts. A reply is counted on its parent and not yet drawn. */
+  /** Top-level posts. A reply is counted on its parent and drawn under it. */
   posts: WireDiscussionPost[]
 
   // --- The lecturer's row only ------------------------------------------

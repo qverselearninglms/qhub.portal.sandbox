@@ -3,7 +3,6 @@
 import { motion } from "framer-motion"
 import { ArrowLeft, ShieldOff } from "lucide-react"
 import Link from "next/link"
-import { SyncStatusTable } from "@/modules/moodle-sync/components/assessments/sync-status-table"
 import { PermissionGate } from "@/lib/permissions/PermissionGate"
 
 export default function AdminAssessmentsSyncStatusPage() {
@@ -36,15 +35,19 @@ export default function AdminAssessmentsSyncStatusPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-xl font-bold">Moodle Sync Status</h1>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Monitor and trigger assessment sync across all course offerings.
-              </p>
             </div>
           </div>
         </motion.div>
 
-        {/* Sync status table */}
-        <SyncStatusTable />
+        {/* The table that stood here read GET
+            /moodle-sync/assessments/sync-status, a route
+            routes/api/moodle_sync.php never registered, so it never loaded on
+            any institution. Nothing else measures per-course assessment sync,
+            and the strap line that promised monitoring went with it rather
+            than stay false. The per-course pulls it offered are real (POST
+            /moodle-sync/assessments/pull-all and /pull/:moodleCourseId) and
+            still run from /admin/moodle-sync/courses, which lists the same
+            offerings off a route that exists. */}
       </div>
     </PermissionGate>
   )

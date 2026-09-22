@@ -30,6 +30,7 @@ export function ConfirmBeat({
   title,
   body,
   label,
+  failure,
   onCancel,
   onConfirm,
 }: {
@@ -37,6 +38,15 @@ export function ConfirmBeat({
   body: string
   /** The act, repeated — never "Confirm". */
   label: string
+  /**
+   * The act was asked for and refused, so the confirm STAYS and says so.
+   *
+   * A destructive act that failed is the one case where closing the dialog
+   * and dropping a notice somewhere else is wrong: the person is owed the
+   * answer where they clicked, and the button they would click again is
+   * already under their hand (README:1216).
+   */
+  failure?: string | null
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -53,6 +63,24 @@ export function ConfirmBeat({
       >
         {body}
       </div>
+      {/* The refusal, drawn as every other portal panel draws one
+          (CreateLesson.tsx:692-708) — the same treatment for the same fact. */}
+      {failure !== null && failure !== undefined && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 12,
+            padding: "12px 16px",
+            borderRadius: 11,
+            background: "var(--neg-bg)",
+            color: "var(--neg)",
+            fontSize: 12.5,
+            lineHeight: 1.55,
+          }}
+        >
+          {failure}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 10 }}>
         <button
           type="button"

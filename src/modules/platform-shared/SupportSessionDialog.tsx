@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { envelopeMessage } from "@/lib/api-error"
 import { clockWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
+import { instantHost } from "@/lib/tenant/instantHost"
 
 export type SupportSession = {
   reference: string
@@ -122,7 +123,7 @@ export function SupportSessionDialog({
             className="qhub-mono"
             style={{ fontSize: 12, color: "var(--accent)" }}
           >
-            {slug}
+            {instantHost(slug)}
           </span>{" "}
           in a <b>support session</b>: you act as the <b>QHub Support</b>{" "}
           principal — never as one of their admins — read-only, for{" "}
@@ -412,7 +413,7 @@ export function SupportSessionFrame({
               className="qhub-mono"
               style={{ fontSize: 11, color: "var(--txt4)" }}
             >
-              {slug} · you see what their admins see
+              {instantHost(slug)} · you see what their admins see
             </div>
           </div>
         </div>

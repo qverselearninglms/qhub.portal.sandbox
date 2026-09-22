@@ -555,7 +555,6 @@ export const BLOCK_TONE: Record<string, [string, string]> = {
   PDF: ["var(--neg)", "var(--neg-bg)"],
   TEXT: ["var(--txt3)", "var(--panel)"],
   QUIZ: ["var(--accent)", "var(--accent-soft)"],
-  SLIDES: ["var(--txt3)", "var(--panel)"],
 }
 
 export const LESSONS: Lesson[] = [

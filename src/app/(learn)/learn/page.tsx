@@ -466,6 +466,27 @@ export default function LearnPage() {
     enabled: signedIn,
   })
 
+  /**
+   * The clock the live rows are read against.
+   *
+   * Q105 opens the join fifteen minutes before a class starts, and that is
+   * exactly the stretch a student spends sitting on this screen waiting for
+   * it. A label computed only when something else happens to re-render is a
+   * door that stays shut while they watch it: the query holds its answer for
+   * two minutes and does not refetch on focus (Providers.tsx:17-19), it sets
+   * no interval of its own, and nothing else on this page ticks. So the page
+   * keeps its own coarse clock and hands it to the mapper — half a minute of
+   * granularity on a fifteen-minute window, which is fine, and far better
+   * than a window that never opens.
+   */
+  const [liveNow, setLiveNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const id = setInterval(() => setLiveNow(new Date()), 30_000)
+
+    return () => clearInterval(id)
+  }, [])
+
   // What is due. Moodle-backed, so it is empty until an institution has a
   // Moodle instance configured — which is an accurate nothing rather than a
   // failure, and the screen says so in words.
@@ -720,7 +741,9 @@ export default function LearnPage() {
   // wording, from the same homeStats the tiles read.
   const attendanceNote =
     attendance === null
-      ? ""
+      ? // Q99: the reason in words, in the wording the home tile already
+        // uses for exactly this fact.
+        "no register taken yet"
       : `${attendance.attended} of ${attendance.of} classes · the register feeds this figure`
 
   const announcementFeed = [
@@ -1491,16 +1514,18 @@ export default function LearnPage() {
 
       {overlay === null && view === "live" && (
         <LiveClasses
-          classes={(liveQuery.data ?? []).map((sn) => toLiveClass(sn))}
+          classes={(liveQuery.data ?? []).map((sn) => toLiveClass(sn, liveNow))}
           loading={liveQuery.isLoading}
           failed={liveQuery.isError}
           onRetry={() => void liveQuery.refetch()}
           // The real figure, from the same homeStats the tiles read. It was
           // hardcoded to 82 three hundred lines below where the page already
           // had it.
-          attendancePercent={
-            student?.profile?.homeStats?.attendance?.percent ?? 0
-          }
+          //
+          // Q99: null, not zero. A student whose institution has taken no
+          // register has not attended none of their classes — the strip draws
+          // the em dash and says so, exactly as the home tile above it does.
+          attendancePercent={attendance?.percent ?? null}
           // Q98: the second clause named a grade component that does not
           // exist. The copy names the mechanism instead.
           attendanceNote={attendanceNote}

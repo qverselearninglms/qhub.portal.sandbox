@@ -17,7 +17,17 @@ import {
 } from "@/modules/platform-team/store/audit-live"
 import type { PlatformAuditEntry } from "@/modules/platform-team/types"
 
-const ACTORS = ["All", "QHub", "System"] as const
+/**
+ * The actor-class segments, as drawn: All, Tenant, QHub, System (MI:7748).
+ *
+ * "Tenant" is an institution acting inside its own portal. That trail lives in
+ * the institution's own database, so it reaches this table as a mirrored copy
+ * of each tenant-side write, merged into the feed as actorClass 'Tenant'
+ * (PlatformTeamController::tenantAuditRows, README 348-351 / G28). The segment
+ * needs nothing of its own: like QHub and System it sends `actorClass`, and
+ * the merged read drops whichever half of the union cannot answer it.
+ */
+export const ACTORS = ["All", "Tenant", "QHub", "System"] as const
 const CATEGORIES = [
   "All",
   "Data",
@@ -81,20 +91,31 @@ export function PlatformAuditPanel() {
   })
 
   /*
-   * Where the run of streamed events starts: the newest row this page holds.
+   * Where the run of streamed events starts: the head of QHub's own trail, as
+   * the page that was just fetched reports it (`meta.liveCursor`).
    *
-   * Until the page has answered there is no id to start after, and "after 0"
-   * means the beginning of the log — it would fetch the oldest forty events in
-   * the estate and mark every one of them as having just arrived. Zero is only
-   * right for a log with genuinely nothing in it, and only unfiltered: under a
-   * filter an empty page says nothing about whether the log is empty.
+   * It used to be the newest row on the page, which stopped being an answer
+   * the moment the feed grew a second source. An institution's mirrored row
+   * carries an id from the mirror's own space, offset clear of the platform
+   * ids so the two cannot collide (PlatformTeamController::TENANT_ROW_ID_BASE),
+   * and the cursor endpoint takes a `platform_audit_logs` id. A page whose
+   * newest row was an institution's therefore asked to stream after an id no
+   * platform row will reach for a very long time: the endpoint accepts it and
+   * answers empty on every poll, so the feed goes quiet while the console goes
+   * on drawing LIVE. The server now says where the head is, on every page and
+   * under every filter, and the page reads that instead of guessing.
+   *
+   * Until the page has answered there is no id to start after. Zero is a real
+   * answer rather than a missing one — the server sends the largest id it
+   * holds, so an empty log says 0 and the first event to arrive streams.
    */
   const from =
     data === undefined
       ? null
-      : pageRows.length === 0 && (meta?.total ?? 0) === 0 && !filtered
-        ? 0
-        : nextAuditCursor(null, pageRows)
+      : // Defensive: an older API than this console answers no cursor at all,
+        // and "after 0" there would fetch the oldest forty events in the
+        // estate and mark every one of them as having just arrived.
+        (meta?.liveCursor ?? nextAuditCursor(null, pageRows))
 
   const {
     data: stream,
@@ -806,11 +827,64 @@ function categoryTone(category: string): {
   }
 }
 
-/** TENANT_DATA_EXPORT → Tenant data export. */
-function readable(action: string): string {
-  const words = action.toLowerCase().replace(/_/g, " ")
+/**
+ * The sentence the ACTION column reads.
+ *
+ * The canvas writes each row's verb out by hand and in the active past tense,
+ * with the institution left to the TENANT column and the person to the ACTOR
+ * column — "Rotated production API key · old key expires in 24h", "Invited 3
+ * departmental admin accounts", "MFA policy scan — 2 admin accounts flagged
+ * without MFA" (MI:5228-5240). None of the twelve drawn rows is one of these
+ * actions, so each sentence below continues that pattern on the same surface
+ * rather than waiting for a row to be drawn for it.
+ *
+ * Everything with no sentence of its own falls back to the machine name made
+ * readable (TENANT_DATA_EXPORT → Tenant data export), which is what the whole
+ * table used to do.
+ */
+export function readable(action: string): string {
+  switch (action) {
+    /*
+     * The acronym, not "Mfa policy scan" — MI:5240 and MI:5100 both write it
+     * as MFA.
+     *
+     * The drawn row carries the finding as well: "MFA policy scan — 2 admin
+     * accounts flagged without MFA". The count is in the row's new_values
+     * (MfaPolicyScan writes `flagged` and `activeAccounts`), and neither the
+     * paged fleet read nor the cursor feed serves that column, so the clause
+     * is left off rather than written with a number this table does not have.
+     */
+    case "MFA_POLICY_SCAN":
+      return "MFA policy scan"
 
-  return words.charAt(0).toUpperCase() + words.slice(1)
+    // The four provisioning events. Each names the tenant it is about in
+    // entityType/entityId, which the row already prints after the sentence,
+    // so none of them repeats the institution.
+    case "TENANT_PROVISIONING_STARTED":
+      return "Provisioning started"
+    case "TENANT_PRIMARY_ADMIN_INVITED":
+      return "Invited the primary admin"
+    case "TENANT_PROVISIONED":
+      return "Provisioning completed"
+    case "TENANT_PROVISIONING_FAILED":
+      return "Provisioning failed"
+
+    // "Revoke" is the control's own label on the console People row (D-28),
+    // in the drawn active past tense here.
+    case "PLATFORM_INVITE_REVOKED":
+      return "Revoked a platform invitation"
+
+    // Which secret it was is the entity the row already prints — the setting
+    // key, credo_secret_key and the rest (D-22).
+    case "TENANT_SECRET_SET":
+      return "Stored a tenant secret"
+
+    default: {
+      const words = action.toLowerCase().replace(/_/g, " ")
+
+      return words.charAt(0).toUpperCase() + words.slice(1)
+    }
+  }
 }
 
 function clock(iso: string | null): string {

@@ -18,6 +18,11 @@ export type MfaEnrolment = {
 export type PlatformSession = {
   id: number
   device: string
+  /**
+   * Where the session was opened from, as "Lagos, NG" — or null when the
+   * address could not be placed. A GeoLite2 miss is silence, not a guess.
+   */
+  location: string | null
   ipAddress: string | null
   lastActive: string | null
   createdAt: string | null

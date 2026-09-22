@@ -53,28 +53,26 @@ export const useDirectorStore = create<DirectorStore>()(
 
       // ── Fetch Actions ──────────────────────────────────────────────────────
 
-      // Overview composes 3 independently-mature endpoints (real faculty/
-      // program counts, a proposed /users/stats, a proposed enrollment
-      // trend) — allSettled so one unshipped/failing proposed endpoint
-      // doesn't blank out the parts that are already real.
+      // Overview composes 2 independently-mature endpoints (real faculty/
+      // program counts and a proposed /users/stats) — allSettled so one
+      // unshipped/failing proposed endpoint doesn't blank out the part that
+      // is already real. The enrollment trend used to be a third: it read
+      // GET /enrollments/trend, a route that does not exist, so it never
+      // returned anything and `enrollmentData` was always []. The call is
+      // gone (see ../services/director.service.ts) and the value stays [].
       fetchOverview: async () => {
         const { setLoading, setError } = get()
         setLoading("overview", true)
         setError("overview", null)
-        const [overviewResult, enrollmentResult, facultyResult] =
-          await Promise.allSettled([
-            directorService.fetchOverview(),
-            directorService.fetchEnrollmentData(),
-            directorService.fetchFacultyDistribution(),
-          ])
+        const [overviewResult, facultyResult] = await Promise.allSettled([
+          directorService.fetchOverview(),
+          directorService.fetchFacultyDistribution(),
+        ])
 
         if (overviewResult.status === "fulfilled")
           set({ overview: overviewResult.value })
         set({
-          enrollmentData:
-            enrollmentResult.status === "fulfilled"
-              ? enrollmentResult.value
-              : [],
+          enrollmentData: [],
           facultyDistribution:
             facultyResult.status === "fulfilled" ? facultyResult.value : [],
         })

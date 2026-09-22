@@ -134,7 +134,7 @@ export default function NavBar() {
               <button
                 onClick={async () => {
                   await logoutFromBackend()
-                  await signOut({ callbackUrl: "/" })
+                  await signOut({ callbackUrl: "/auth/signin" })
                 }}
                 title="Log out"
                 aria-label="Log out"
@@ -229,7 +229,7 @@ export default function NavBar() {
                 <button
                   onClick={async () => {
                     await logoutFromBackend()
-                    await signOut({ callbackUrl: "/" })
+                    await signOut({ callbackUrl: "/auth/signin" })
                   }}
                   className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-xs font-semibold tracking-[0.08em] text-destructive uppercase transition-colors hover:bg-destructive/10"
                 >

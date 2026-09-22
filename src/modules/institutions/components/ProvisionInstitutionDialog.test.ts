@@ -58,3 +58,102 @@ describe("the dialog's wiring of the retry", () => {
     expect(code.match(/send\(/g)).toHaveLength(1)
   })
 })
+
+/**
+ * The other half of the timed-out run's drawn line: "Start the wizard again;
+ * the form's answers are kept for 30 days and prefill" (MI:3543). Starting
+ * the wizard again is this dialog opening, so the read hangs off the trigger
+ * itself; the mapping is tested beside the service it lives in.
+ */
+describe("the wizard's prefill from a lapsed onboarding", () => {
+  it("reads the runs list when the wizard opens", () => {
+    expect(code).toMatch(/onClick=\{\(\) => void openWizard\(\)\}/)
+    expect(code).toMatch(/queryFn: \(\) => provisioningRunsService\.list\(\)/)
+    expect(code).toMatch(/prefill = prefillFromRuns\(page\.data\)/)
+  })
+
+  /*
+   * The list takes the onboarding permission, not the reading one. A refusal
+   * leaves the wizard empty, which is what it was before — so there is
+   * nothing to retry and nothing to report.
+   */
+  it("treats a refusal as nothing to prefill with, not as an error", () => {
+    expect(code).toMatch(/retry: false/)
+    expect(code).toMatch(/\} catch \{\s*return\s*\}/)
+    expect(code).not.toMatch(/toast\.\w+\([^)]*prefill/i)
+  })
+
+  it("restores the answers into the wizard's own defaults", () => {
+    expect(code).toMatch(
+      /form\.reset\(\s*\{ \.\.\.form\.getValues\(\), \.\.\.prefill\.values \},\s*\{\s*keepDefaultValues: true,?\s*\}\s*\)/
+    )
+  })
+
+  /*
+   * The guard reads the form's own values: react-hook-form keeps isDirty
+   * current only for a form that subscribed to it during render, and this
+   * one has not — a handler reading that flag would be reading a false.
+   */
+  it("never restores over a form the operator has typed in", () => {
+    expect(code).toMatch(
+      /const started = WIZARD_STEP_FIELDS\[0\]\.some\(\s*\(field\) => \(form\.getValues\(field\) \?\? ""\) !== ""\s*\)/
+    )
+    expect(code).toMatch(/if \(prefill === null \|\| started\) return/)
+    expect(code).not.toMatch(/formState\.isDirty/)
+  })
+
+  // Restored answers are the operator's own: the three suggestion effects
+  // stop at their "touched" flag, and a remembered host reopens its section.
+  it("stops the wizard's suggestions running over them", () => {
+    expect(code).toMatch(/setDomainTouched\(true\)/)
+    expect(code).toMatch(/setProfileTouched\(true\)/)
+    expect(code).toMatch(
+      /setDedicated\(prefill\.values\.dbHost !== undefined\)/
+    )
+  })
+
+  /*
+   * The slug is the one restored answer that can fail to arrive: the mapper
+   * leaves out a slug the narrowed rule refuses. The flag follows whether an
+   * answer actually came back, so the suggestion runs off the restored name
+   * in that case rather than leaving a required field the operator never
+   * typed empty and unexplained.
+   */
+  it("lets the slug suggestion run when no slug was restored", () => {
+    const opener = /const openWizard = async \(\) => \{([\s\S]*?)\n  \}/.exec(
+      code
+    )?.[1]
+
+    expect(opener).toMatch(
+      /setSlugTouched\(prefill\.values\.slug !== undefined\)/
+    )
+    // The flag the field's own onChange sets is not the flag the prefill
+    // sets: an unconditional true here is what left the operator with an
+    // empty required slug no suggestion would ever fill.
+    expect(opener).not.toMatch(/setSlugTouched\(true\)/)
+  })
+
+  /*
+   * Closing puts every one of them back, so the next open is a fresh wizard
+   * that offers the kept answers again rather than one wearing the last one.
+   *
+   * close()'s `form.reset()` empties the wizard only because the prefill's
+   * reset kept the form's defaultValues — hence the assertion above; without
+   * it this one passes while the wizard still opens full.
+   */
+  it("clears the flags it set when the wizard closes", () => {
+    const closer = /const close = \(\) => \{([\s\S]*?)\n  \}/.exec(code)?.[1]
+
+    expect(closer).toMatch(/form\.reset\(\)/)
+    expect(closer).toMatch(/setSlugTouched\(false\)/)
+    expect(closer).toMatch(/setDomainTouched\(false\)/)
+    expect(closer).toMatch(/setProfileTouched\(false\)/)
+    expect(closer).toMatch(/setDedicated\(false\)/)
+  })
+
+  /* The secret the wizard never collects stays uncollected. */
+  it("adds no password field to the form", () => {
+    expect(code).not.toMatch(/dbPassword/)
+    expect(code).not.toMatch(/adminPassword/)
+  })
+})

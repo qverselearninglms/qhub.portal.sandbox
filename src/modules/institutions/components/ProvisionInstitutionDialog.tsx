@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm, useWatch } from "react-hook-form"
 
@@ -10,6 +11,11 @@ import {
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { ProvisioningPanel } from "@/modules/institutions/components/ProvisioningPanel"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
+import {
+  prefillFromRuns,
+  provisioningRunKeys,
+  provisioningRunsService,
+} from "@/modules/institutions/services/provisioningRuns.service"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
 import {
   AWARD_TYPE_OPTIONS,
@@ -26,6 +32,7 @@ import {
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
   COURSES_NOTE,
+  customHostDefault,
   DEFAULT_LEVELS,
   DEFAULT_ROLL_METHOD,
   HOST_HINT,
@@ -45,9 +52,25 @@ import {
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
+import {
+  instantHost,
+  INSTANT_HOST_SUFFIX,
+  suggestSlug,
+} from "@/lib/tenant/instantHost"
+import {
+  INSTANT_ENABLED,
+  REVIEW_STEP_LABEL,
+  WizardReview,
+} from "@/modules/institutions/components/WizardReview"
 import type { ProgramCategory } from "@/modules/program-setup/types"
 
-const STEPS = WIZARD_STEPS
+/**
+ * The five production steps, then the canvas's own Review (MI:8073) as the
+ * final step before submit. The 5-step split of the canvas's first three is
+ * sanctioned (README:1302-1303); the Review is the step that split displaced,
+ * and it goes back on the end rather than folding into any of them.
+ */
+const STEPS = [...WIZARD_STEPS, REVIEW_STEP_LABEL]
 
 /**
  * Onboards an institution, lifted from the draft.
@@ -66,6 +89,7 @@ export function ProvisionInstitutionDialog() {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
   const provision = useProvisionInstitution()
+  const queryClient = useQueryClient()
 
   const form = useForm<ProvisionInstitutionPayload>({
     resolver: zodResolver(provisionInstitutionSchema),
@@ -108,8 +132,10 @@ export function ProvisionInstitutionDialog() {
     control: form.control,
     name: "staffEmailDomain",
   })
+  const domainValue = useWatch({ control: form.control, name: "domain" })
 
   const [slugTouched, setSlugTouched] = useState(false)
+  const [domainTouched, setDomainTouched] = useState(false)
   const [profileTouched, setProfileTouched] = useState(false)
   const [dedicated, setDedicated] = useState(false)
 
@@ -126,22 +152,35 @@ export function ProvisionInstitutionDialog() {
   const retry = useRetryProvisioning(provisioningId)
 
   // Suggest a slug from the name until the operator edits it themselves — the
-  // slug becomes the database name, so a sane default avoids most validation
-  // bounces without ever overwriting a deliberate choice.
+  // slug becomes the database name AND the institution's address (D5), so a
+  // sane default avoids most validation bounces without ever overwriting a
+  // deliberate choice. Alphanumeric and short, per suggestSlug: a suggestion
+  // carrying a separator is one the API refuses (Q14).
   useEffect(() => {
     if (slugTouched) return
 
-    const suggestion = (nameValue ?? "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^[^a-z]+/, "")
-      .replace(/_+$/g, "")
-      .slice(0, 32)
+    const suggestion = suggestSlug(nameValue ?? "")
 
     if (suggestion !== slugValue) {
       form.setValue("slug", suggestion, { shouldValidate: false })
     }
   }, [nameValue, slugTouched, slugValue, form])
+
+  // Default the custom host to lms.{officialDomain} until the operator edits
+  // it themselves (D-15), the same way the slug follows the name above. The
+  // canvas composes the Review row as "lms." + (domain || "school.edu.ng");
+  // the seed school is a canvas fixture, so an official domain nobody has
+  // typed yet leaves this empty rather than defaulting a required field — and
+  // a recorded one — to an address that belongs to no institution.
+  useEffect(() => {
+    if (domainTouched) return
+
+    const suggestion = customHostDefault(officialDomain)
+
+    if (suggestion !== domainValue) {
+      form.setValue("domain", suggestion, { shouldValidate: false })
+    }
+  }, [officialDomain, domainTouched, domainValue, form])
 
   // Picking programme types pre-fills the calendar, regulator and awards that
   // normally follow from them — an operator choosing "Secondary School" should
@@ -169,9 +208,102 @@ export function ProvisionInstitutionDialog() {
     if (valid) setStep((s) => Math.min(s + 1, STEPS.length - 1))
   }
 
+  /**
+   * Starting the wizard, with a lapsed onboarding's answers if there are any.
+   *
+   * This is the second half of the line a timed-out run leaves behind:
+   * "Start the wizard again; the form's answers are kept for 30 days and
+   * prefill" (MI:3543). Starting the wizard again IS this button, so the
+   * prefill belongs to the act of opening rather than to a control of its
+   * own — the canvas draws none, and the restored answers announce
+   * themselves in the first field the operator looks at.
+   *
+   * The read is awaited rather than watched: the form is only ever filled at
+   * the moment it opens, so there is nothing to keep in sync afterwards.
+   */
+  const openWizard = async () => {
+    setOpen(true)
+
+    let prefill: ReturnType<typeof prefillFromRuns> = null
+
+    try {
+      const page = await queryClient.fetchQuery({
+        queryKey: provisioningRunKeys.list(),
+        queryFn: () => provisioningRunsService.list(),
+        staleTime: 60_000,
+        /*
+         * The list takes the onboarding permission, not the reading one. An
+         * operator who lacks it is refused, and the only consequence is that
+         * the wizard opens empty — which is what it did before this existed.
+         * No retry and no error state: there is nothing for the operator to
+         * do about a prefill that did not arrive.
+         */
+        retry: false,
+      })
+
+      prefill = prefillFromRuns(page.data)
+    } catch {
+      return
+    }
+
+    /*
+     * Never over answers of the form's own: an operator who started typing
+     * while the list was in flight keeps what they typed.
+     *
+     * "Started" is read off the form's own values rather than off
+     * formState.isDirty, which react-hook-form maintains only for a form
+     * that subscribed to it during render — a handler that reads it without
+     * one is handed a flag nothing has been updating. Step 1's answers are
+     * the whole of the question anyway: goNext validates them before it
+     * moves, so no later field can hold anything while these are all empty.
+     */
+    const started = WIZARD_STEP_FIELDS[0].some(
+      (field) => (form.getValues(field) ?? "") !== ""
+    )
+
+    if (prefill === null || started) return
+
+    /*
+     * `keepDefaultValues` because this reset fills the wizard, it does not
+     * re-found it. Without the option react-hook-form REPLACES the form's
+     * defaultValues with what is passed, and this form is mounted once for
+     * the life of the page — so close()'s bare `form.reset()` would restore
+     * the lapsed run's answers instead of emptying the wizard, and the next
+     * institution would be onboarded wearing the last one's name, domains
+     * and primary admin.
+     */
+    form.reset(
+      { ...form.getValues(), ...prefill.values },
+      { keepDefaultValues: true }
+    )
+
+    /*
+     * The restored answers are the operator's own earlier ones, so the three
+     * effects that fill empty fields for them must not run over them: the
+     * slug they chose is not the one suggestSlug would now propose, the
+     * custom domain they typed is not lms.{officialDomain}, and the calendar
+     * they set is not what their programme types imply. Each of those
+     * suggestions stops at its "touched" flag, which is exactly what a
+     * restored answer is.
+     *
+     * The slug is the one that can fail to arrive: what a new slug may be was
+     * narrowed after these runs were stored, and the mapper leaves a refused
+     * one out. There is then no restored answer to protect, so the flag stays
+     * down and the suggestion runs off the restored name — the same slug a
+     * fresh wizard would propose, rather than an empty required field the
+     * operator never typed and cannot see the reason for.
+     */
+    setSlugTouched(prefill.values.slug !== undefined)
+    setDomainTouched(true)
+    setProfileTouched(true)
+    // A dedicated server is remembered by its host — the password never was.
+    setDedicated(prefill.values.dbHost !== undefined)
+  }
+
   const close = () => {
     form.reset()
     setSlugTouched(false)
+    setDomainTouched(false)
     setProfileTouched(false)
     setDedicated(false)
     setProvisioningId(null)
@@ -192,7 +324,21 @@ export function ProvisionInstitutionDialog() {
       // still stop and wait for a database credential, and that prompt is
       // the only place it is ever accepted — closing here would strand it.
       onSuccess: (institution) => {
-        setProvisionedDomain(provisionedHost(institution))
+        /*
+          The done state's host line (MI40:3571 draws
+          `{slug}.qhub.qverselearning.org`). Which address that is, is Q13's
+          rule and the same switch the Review's "Reachable today at" row is
+          gated on: with `instant_enabled` off there is no wildcard DNS and no
+          wildcard certificate, so the line keeps naming the host that answers
+          — the institution's recorded primary domain, exactly as before. With
+          it on, the drawn instant address is the one the links use, so it is
+          the one this screen hands over. A slug that maps to no hostname
+          label falls back rather than naming a bare suffix.
+        */
+        setProvisionedDomain(
+          (INSTANT_ENABLED ? instantHost(institution.slug) : "") ||
+            provisionedHost(institution)
+        )
         setProvisioningId(institution.id)
       },
       onError: () => {},
@@ -210,7 +356,7 @@ export function ProvisionInstitutionDialog() {
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => void openWizard()}
         style={{
           display: "flex",
           alignItems: "center",
@@ -445,7 +591,11 @@ export function ProvisionInstitutionDialog() {
 
                   <Field
                     label="Slug"
-                    hint="Becomes the database name. Lowercase letters, digits and underscores."
+                    // D5/Q14: the slug is the address as well as the database
+                    // name, which is why a new one holds neither underscore
+                    // nor hyphen — the hint names the reason rather than
+                    // reading as an arbitrary tightening.
+                    hint={`Becomes the database name and the institution's address at ${INSTANT_HOST_SUFFIX}. Lowercase letters and digits.`}
                     error={errors.slug?.message}
                   >
                     <Text
@@ -469,9 +619,11 @@ export function ProvisionInstitutionDialog() {
                   </Field>
 
                   {/*
-                    The required host. Undrawn in MI39, and NOT the canvas's
-                    optional "Custom domain" — the pre-lift treatment stands in
-                    until Design draws it (see HOST_LABEL).
+                    The custom host (D-15). This input is the one the decision
+                    names — relabelled to the Review row's own "Custom domain",
+                    defaulted above to lms.{officialDomain}, and recorded by
+                    the submit as the tenant's primary domain in the PENDING
+                    state MI:8132's sentence describes.
                   */}
                   <Field
                     label={HOST_LABEL}
@@ -479,7 +631,9 @@ export function ProvisionInstitutionDialog() {
                     error={errors.domain?.message}
                   >
                     <Text
-                      {...form.register("domain")}
+                      {...form.register("domain", {
+                        onChange: () => setDomainTouched(true),
+                      })}
                       placeholder={HOST_PLACEHOLDER}
                     />
                   </Field>
@@ -891,55 +1045,49 @@ export function ProvisionInstitutionDialog() {
               )}
 
               {step === 4 && (
-                <>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "16px 18px",
-                    }}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "16px 18px",
+                  }}
+                >
+                  {/* D8a: invited — no operator-typed password (MI39:3588) */}
+                  <Field
+                    label={ADMIN_NAME_LABEL}
+                    error={errors.adminName?.message}
                   >
-                    {/* D8a: invited — no operator-typed password (MI39:3588) */}
-                    <Field
-                      label={ADMIN_NAME_LABEL}
-                      error={errors.adminName?.message}
-                    >
-                      <Text
-                        {...form.register("adminName")}
-                        placeholder={ADMIN_NAME_PLACEHOLDER}
-                        compact
-                      />
-                    </Field>
+                    <Text
+                      {...form.register("adminName")}
+                      placeholder={ADMIN_NAME_PLACEHOLDER}
+                      compact
+                    />
+                  </Field>
 
-                    <Field
-                      label={ADMIN_EMAIL_LABEL}
-                      hint={ADMIN_EMAIL_CAPTION}
-                      error={errors.adminEmail?.message}
-                    >
-                      <Text
-                        {...form.register("adminEmail")}
-                        placeholder={adminEmailPlaceholder(officialDomain)}
-                        compact
-                      />
-                    </Field>
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 14,
-                      padding: "13px 15px",
-                      borderRadius: 11,
-                      background: "var(--warn-bg)",
-                      fontSize: 12.5,
-                      color: "var(--txt2)",
-                      lineHeight: 1.55,
-                    }}
+                  <Field
+                    label={ADMIN_EMAIL_LABEL}
+                    hint={ADMIN_EMAIL_CAPTION}
+                    error={errors.adminEmail?.message}
                   >
-                    Provisioning creates a live, empty tenant and emails the
-                    primary admin at the official domain. It does not load any
-                    student data — the institution does that itself.
-                  </div>
-                </>
+                    <Text
+                      {...form.register("adminEmail")}
+                      placeholder={adminEmailPlaceholder(officialDomain)}
+                      compact
+                    />
+                  </Field>
+                </div>
+              )}
+
+              {/*
+                The Review (MI:8127-8141, drawn MI:3739-3747). Read back from
+                the form at render: entering this step is itself a render, and
+                the step holds no control that could change an answer while it
+                is open. MI:3745's paragraph is drawn under these rows, which
+                is where it now sits — it stood on the Administrator step only
+                while there was no Review step to draw it on.
+              */}
+              {isLastStep && (
+                <WizardReview values={form.getValues()} dedicated={dedicated} />
               )}
 
               <div

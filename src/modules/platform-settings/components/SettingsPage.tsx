@@ -646,6 +646,34 @@ export async function signOutEverywhereHandler(
   if (await confirm(signOutEverywhereConfirm)) signOutAll()
 }
 
+/**
+ * The line under a session's device: where it was opened from, the address it
+ * came from, and when it was last used.
+ *
+ * Drawn as "Lagos, NG · 10.0.4.2" beside "Active now" (MI:6474-6476), so the
+ * three parts read as one dot-separated line.
+ *
+ * Only the location collapses. An address that GeoLite2 cannot place is
+ * silence rather than "Unknown · 10.0.4.2" — the row still has an address and
+ * a time to stand on, and a made-up city is worse than no city on the screen
+ * an operator uses to spot a session that is not theirs. The IP keeps its
+ * shipped fallback because a session with no address at all is exactly the
+ * one worth noticing.
+ */
+export function sessionMetaLine(session: {
+  location?: string | null
+  ipAddress: string | null
+  lastActive: string | null
+}): string {
+  const location = session.location?.trim()
+
+  return [
+    ...(location ? [location] : []),
+    session.ipAddress ?? "unknown IP",
+    session.lastActive ? dayTimeWat(session.lastActive) : "never used",
+  ].join(" · ")
+}
+
 function SessionsSection() {
   const { data: sessions, isLoading } = usePlatformSessions()
   const endSession = useEndSession()
@@ -710,8 +738,7 @@ function SessionsSection() {
                   marginTop: 2,
                 }}
               >
-                {s.ipAddress ?? "unknown IP"} ·{" "}
-                {s.lastActive ? dayTimeWat(s.lastActive) : "never used"}
+                {sessionMetaLine(s)}
               </div>
             </div>
 

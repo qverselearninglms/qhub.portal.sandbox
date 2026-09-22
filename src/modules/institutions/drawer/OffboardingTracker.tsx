@@ -572,6 +572,12 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
       {showingCertificate && data?.certificate != null && (
         <ErasureCertificate
           certificate={data.certificate}
+          /* The id the certificate endpoint is keyed on, and the two instants
+             the certificate payload does not carry — they are columns on this
+             row, which erasure leaves alone. */
+          offboardingId={data.id}
+          requestedAt={data.requestedAt}
+          approvedAt={data.approvedAt}
           onClose={() => setShowingCertificate(false)}
         />
       )}

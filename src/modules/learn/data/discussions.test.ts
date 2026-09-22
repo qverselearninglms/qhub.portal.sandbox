@@ -5,14 +5,18 @@ import {
   initials,
   meta,
   postReceipt,
+  replyReceipt,
+  score,
   toDiscussion,
   toPost,
+  toReply,
   tone,
   when,
 } from "@/modules/learn/data/discussions"
 import type {
   WireDiscussion,
   WireDiscussionPost,
+  WireDiscussionReply,
 } from "@/services/discussionsApi"
 
 const NOW = new Date("2026-09-07T12:00:00Z")
@@ -23,6 +27,18 @@ const post = (over: Partial<WireDiscussionPost> = {}): WireDiscussionPost => ({
   body: "Quicksort wins on cache locality.",
   postedAt: "2026-09-07T10:00:00.000000Z",
   replyCount: 0,
+  isYou: false,
+  replies: [],
+  ...over,
+})
+
+const reply = (
+  over: Partial<WireDiscussionReply> = {}
+): WireDiscussionReply => ({
+  id: 9,
+  name: "Chioma Obi",
+  body: "The locality point cuts both ways.",
+  postedAt: "2026-09-07T11:00:00.000000Z",
   isYou: false,
   ...over,
 })
@@ -233,5 +249,126 @@ describe("the receipt for a post", () => {
 
   it("promises no mark on an ungraded thread", () => {
     expect(postReceipt(false)).toBe("Posted to the discussion")
+  })
+})
+
+describe("a reply, as the thread draws it under its post (D21)", () => {
+  it("counts back to when it was written", () => {
+    expect(toReply(reply(), NOW).when).toBe("1h ago")
+  })
+
+  it("names you as You, and everybody else by their own name", () => {
+    expect(toReply(reply({ isYou: true }), NOW).name).toBe("You")
+    expect(toReply(reply({ name: "Ibrahim Lawal" }), NOW).name).toBe(
+      "Ibrahim Lawal"
+    )
+  })
+
+  it("carries the body it was written with", () => {
+    expect(
+      toReply(reply({ body: "Bring it to Friday's class." }), NOW).text
+    ).toBe("Bring it to Friday's class.")
+  })
+})
+
+describe("the replies under a post", () => {
+  it("draws them in the order the server sent", () => {
+    const p = toPost(
+      post({
+        replyCount: 2,
+        replies: [
+          reply({ id: 9, body: "First." }),
+          reply({ id: 10, body: "Second." }),
+        ],
+      }),
+      NOW
+    )
+
+    expect(p.replies.map((r) => r.text)).toEqual(["First.", "Second."])
+  })
+
+  it("carries the post's own id, so a reply knows what it answers", () => {
+    expect(toPost(post({ id: 41 }), NOW).id).toBe("41")
+  })
+
+  it("leaves an unanswered post with no replies rather than no field", () => {
+    expect(toPost(post(), NOW).replies).toEqual([])
+  })
+
+  it("agrees with the count in the post's own line (README 1217-1218)", () => {
+    // The "· 3 replies" clause and the expander read the same field: direct
+    // replies, and one level is all there is.
+    const p = toPost(
+      post({
+        replyCount: 2,
+        replies: [reply({ id: 9 }), reply({ id: 10 })],
+      }),
+      NOW
+    )
+
+    expect(p.when).toContain("2 replies")
+    expect(p.replies).toHaveLength(2)
+  })
+})
+
+describe("the released mark on a thread row (B56)", () => {
+  it("reads as the score out of what the thread is worth", () => {
+    expect(score(thread({ yourScore: 8, points: 10 }))).toBe("8/10")
+  })
+
+  it("shows nothing until the lecturer releases it", () => {
+    // `yourScore` is null while the marks are held back — it is not a nought.
+    expect(score(thread({ yourScore: null }))).toBeNull()
+  })
+
+  it("shows nothing where the thread is out of nothing", () => {
+    expect(score(thread({ yourScore: 8, points: null }))).toBeNull()
+  })
+
+  it("does not print a trailing nought on a whole mark", () => {
+    expect(score(thread({ yourScore: 8.0, points: 10.0 }))).toBe("8/10")
+    expect(score(thread({ yourScore: 7.5, points: 10 }))).toBe("7.5/10")
+  })
+
+  it("reaches the row the surface draws", () => {
+    expect(toDiscussion(thread({ yourScore: 8, points: 10 }), NOW).score).toBe(
+      "8/10"
+    )
+    expect(toDiscussion(thread(), NOW).score).toBeNull()
+  })
+})
+
+describe("the course code on a thread row (B52-D)", () => {
+  it("carries the thread's own course, since the list spans all of them", () => {
+    expect(toDiscussion(thread({ courseCode: "CSC 201" }), NOW).course).toBe(
+      "CSC 201"
+    )
+  })
+
+  it("carries nothing rather than null where the course is unknown", () => {
+    expect(toDiscussion(thread({ courseCode: null }), NOW).course).toBe("")
+  })
+})
+
+describe("whether a thread is graded", () => {
+  it("reaches the surface, which says so in the reply box", () => {
+    expect(toDiscussion(thread({ isGraded: true }), NOW).graded).toBe(true)
+    expect(
+      toDiscussion(thread({ isGraded: false, points: null }), NOW).graded
+    ).toBe(false)
+  })
+})
+
+describe("the receipt for a reply (D21)", () => {
+  it("says a reply is taking part on a graded thread", () => {
+    expect(replyReceipt(true)).toBe(
+      "Reply posted — replies count as taking part in a graded discussion"
+    )
+  })
+
+  it("claims nothing on an ungraded thread", () => {
+    // There is nothing to take part IN for a mark, so it does not say there is.
+    expect(replyReceipt(false)).toBe("Reply posted")
+    expect(replyReceipt(false)).not.toContain("taking part")
   })
 })

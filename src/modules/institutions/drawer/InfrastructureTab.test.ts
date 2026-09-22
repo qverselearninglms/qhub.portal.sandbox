@@ -65,6 +65,7 @@ const markup = renderToStaticMarkup(
   createElement(InfrastructureTab, {
     tenantId: 7,
     institution: "University of Lagos",
+    slug: "unilag",
   })
 )
 

@@ -28,6 +28,7 @@ import type {
   ApiSingleResponse,
   ApiPaginatedResponse,
 } from "@/types/school"
+import type { BackendStudentProfile } from "@/lib/auth/backendAuth"
 
 // Real backend contract per bruno/user/*.bru and sandbox/user/user_README.md (source of
 // truth — see CONVENTIONS.md §13). The backend uses camelCase field names throughout
@@ -172,6 +173,94 @@ export type LecturerInvitationResponse = {
   data: Tutor
   invitationSent: boolean
 }
+
+// ── The registry's roll import ──────────────
+//
+// D2: the REGISTRY owns student onboarding, and this is its own path into it —
+// the same parser, the same run record and the same rules the console's
+// assisted import runs on a school's behalf. The shapes below are
+// RollImportController's payload() and preview() as they are written, which is
+// why they carry the console's names: one contract, read by two surfaces.
+
+/** A column the school's sheet carries, and what the parser made of it. */
+export type RollMappingRow = {
+  /** The header as the school wrote it — "Mat. No", "Surname + Other names". */
+  theirs: string
+  /** The field it was mapped onto, in the label the preview prints. */
+  ours: string | null
+  field: string | null
+  note: string
+  matched: boolean
+}
+
+/**
+ * What the sheet says about itself, before anything is written.
+ *
+ * `alreadyOnRoll` is null when the sheet carries no matric column at all: the
+ * question was not answered rather than answered with none, and an unmeasured
+ * stat prints "—".
+ */
+export type RollPreview = {
+  file: { name: string; columnsMatched: number; columnsUnmatched: number }
+  stats: {
+    rowsInSheet: number
+    lookValid: number
+    willBeChecked: number
+    alreadyOnRoll: number | null
+  }
+  mapping: RollMappingRow[]
+  fields: { field: string; label: string; required: boolean }[]
+  /** The fields a sample row's cells are in, in order. */
+  sampleColumns: string[]
+  sample: (string | null)[][]
+}
+
+/** A row the import would not take, and whose move it is to fix it. */
+export type RollRejectedRow = {
+  /** "Row 41" — the number the registrar sees in their own spreadsheet. */
+  row: string
+  rowNumber: number
+  reason: string
+  fix: string
+  /** REGISTRY or QHUB. */
+  owner: string
+}
+
+/**
+ * One import run, from QUEUED to its result.
+ *
+ * `progress.percent` is null until the worker has opened the sheet — a bar
+ * cannot be drawn from a fraction with no denominator, and 0% would claim a
+ * measurement of no progress rather than no measurement. `rejectedRows` null
+ * is "there is no grid to show", which the recent-runs list always is.
+ */
+export type RollRun = {
+  ref: string
+  status: string
+  source: string
+  file: { name: string }
+  startedAt: string | null
+  finishedAt: string | null
+  progress: { rowsProcessed: number; percent: number | null }
+  stats: {
+    rowsInSheet: number
+    accepted: number
+    rejected: number
+    rowsUpdated: number
+  }
+  failure: { code: string; context: Record<string, unknown> | null } | null
+  rejectedRows?: RollRejectedRow[] | null
+}
+
+/**
+ * How long a roll upload is given.
+ *
+ * The client's ten seconds is a page's budget, not a file's: a real roll is
+ * megabytes leaving a registry office over somebody's office connection, and
+ * the API's own ceiling on it is 10 MB. The console's assisted import carries
+ * the same two minutes for the same reason.
+ */
+const ROLL_UPLOAD_TIMEOUT = 120_000
 
 // Contract this frontend requires from `GET /courses/offerings` (base shape) and its
 // proposed `lecturerId` filter extension — see MISSING_BACKEND_APIS.md §"Course Offering
@@ -371,26 +460,66 @@ export const usersApi = {
   },
 
   async getStudentById(id: number): Promise<ApiSingleResponse<Student>> {
-    const raw = await apiClient.get<WireStudent>(`/users/students/${id}`, AUTH)
-    return { data: mapStudent(raw) }
+    const res = await apiClient.get<{ data: WireStudent }>(
+      `/users/students/${id}`,
+      AUTH
+    )
+    return { data: mapStudent(res.data) }
   },
 
-  // Proposed — see MISSING_BACKEND_APIS.md §1.1. No endpoint today lets a
-  // logged-in student resolve their own Student.id (`/auth/me` only returns
-  // User fields, and `/users/students/:id` needs the id already known). Built
-  // against this designed self-scoped contract so `useMyStudentId` — and
-  // every student-facing "my own record" screen that depends on it — starts
-  // working the moment the backend adds it; until then this 404s.
+  /**
+   * The signed-in student's own record.
+   *
+   * It used to ask for `/users/students/me`, a route that was never built:
+   * `routes/api/user.php` declares `/{student}` with `whereNumber`, so "me"
+   * matched nothing and every caller 404'd whatever it did. The proposal it
+   * was written against (MISSING_BACKEND_APIS.md §1.1) has been overtaken —
+   * `GET /auth/me` now answers a `student` block (AuthController::me →
+   * studentProfile), which carries the one thing that was missing: the id.
+   *
+   * So the id comes from the session and the record comes from the route that
+   * does exist. Two calls rather than one, and worth it: /auth/me's block is a
+   * home screen's summary (a level's name, a programme's name, week counts),
+   * not the Student this returns, and the second read is self-scoped
+   * server-side — StudentController::show takes `requireSelfOrPermission`, so
+   * a student may read their own row and nobody else's.
+   *
+   * An account with no student record throws rather than answering with an
+   * invented one: every consumer already degrades to `studentId: null` on a
+   * failed request, which is the truth for a lecturer or an admin.
+   *
+   * The two reads answer different shapes and are typed that way. `/auth/me`
+   * is flat — AuthController::me builds the body by hand, `student` at the top
+   * level. `/users/students/{id}` is enveloped — StudentController::show ends
+   * in BaseUserController::resourceResponse, `response()->json(['data' => …])`,
+   * which LecturerStudentScopeTest pins as `data.matricNumber`. apiClient does
+   * not unwrap (request() returns `response.data`, the raw body, and no
+   * response interceptor touches it), so the caller must, or mapStudent maps
+   * the wrapper and every field lands `undefined`.
+   */
   async getMyStudent(): Promise<ApiSingleResponse<Student>> {
-    const raw = await apiClient.get<WireStudent>("/users/students/me", AUTH)
-    return { data: mapStudent(raw) }
+    const me = await apiClient.get<{
+      student: BackendStudentProfile | null
+    }>("/auth/me", AUTH)
+
+    const id = me.student?.id
+
+    if (typeof id !== "number") {
+      throw new Error("This account has no student record.")
+    }
+
+    const res = await apiClient.get<{ data: WireStudent }>(
+      `/users/students/${id}`,
+      AUTH
+    )
+    return { data: mapStudent(res.data) }
   },
 
   async updateStudent(
     id: number,
     payload: UpdateStudentPayload
   ): Promise<ApiSingleResponse<Student>> {
-    const raw = await apiClient.patch<WireStudent>(
+    const res = await apiClient.patch<{ data: WireStudent }>(
       `/users/students/${id}`,
       {
         currentLevelId: payload.current_level_id,
@@ -401,7 +530,102 @@ export const usersApi = {
       },
       AUTH
     )
-    return { data: mapStudent(raw), message: "Student updated" }
+    return { data: mapStudent(res.data), message: "Student updated" }
+  },
+
+  /* ── The roll import ── */
+
+  /**
+   * POST /users/students/roll/preview — the sheet, read and described.
+   *
+   * Writes nothing. It answers what the parser recognised, what it did not,
+   * and what the sheet holds, which is what the preview card is titled after:
+   * "Preview — nothing is written yet".
+   */
+  async previewRoll(file: File): Promise<RollPreview> {
+    const form = new FormData()
+
+    form.append("file", file)
+
+    const res = await apiClient.post<{ data: RollPreview }, FormData>(
+      "/users/students/roll/preview",
+      form,
+      { ...AUTH, timeout: ROLL_UPLOAD_TIMEOUT }
+    )
+
+    return res.data
+  },
+
+  /**
+   * POST /users/students/roll/runs — the file, put on the queue.
+   *
+   * Answers 202 with the run rather than 200 with a result: nothing has been
+   * imported when this returns, and the caller's next move is to read the run
+   * back by its ref. That is what makes "this continues if you close this
+   * window" true.
+   *
+   * No mapping travels with it. The endpoint validates and stores one, but
+   * RunRollImport does not honour it yet (it logs a warning and uses the
+   * automatic mapping), so a field the pipeline would ignore is not offered —
+   * the same call the console's assisted import made for the same reason. The
+   * unmatched-column picker ships with the parser argument, in one commit.
+   */
+  async startRollImport(file: File): Promise<RollRun> {
+    const form = new FormData()
+
+    form.append("file", file)
+
+    const res = await apiClient.post<{ data: RollRun }, FormData>(
+      "/users/students/roll/runs",
+      form,
+      { ...AUTH, timeout: ROLL_UPLOAD_TIMEOUT }
+    )
+
+    return res.data
+  },
+
+  /** GET /users/students/roll/runs/{ref} — one run, with its grid. */
+  async getRollRun(ref: string): Promise<RollRun> {
+    const res = await apiClient.get<{ data: RollRun }>(
+      `/users/students/roll/runs/${ref}`,
+      AUTH
+    )
+
+    return res.data
+  },
+
+  /**
+   * GET /users/students/roll/runs — the most recent runs, newest first.
+   *
+   * How a tab finds a run it did not start. A ref held in a closed modal is
+   * not a way back to it, and the browser that started the import may be gone
+   * — so the roll asks which runs are still open when it opens. No grid comes
+   * with these: it is unbounded, and the card that draws one reads its run by
+   * ref anyway.
+   */
+  async listRollRuns(): Promise<RollRun[]> {
+    const res = await apiClient.get<{ data: RollRun[] }>(
+      "/users/students/roll/runs",
+      AUTH
+    )
+
+    return res.data
+  },
+
+  /**
+   * GET /users/students/roll/runs/{ref}/rejected-rows.csv — the drawn
+   * "Download rejected rows (.csv)".
+   *
+   * Fetched rather than built from the rows in hand: the endpoint exists, it
+   * writes the BOM Excel needs to read the reasons' curly quotes, and the
+   * grid on screen is the one the card was given, which a truncation later
+   * could make narrower than the file.
+   */
+  async rejectedRowsCsv(ref: string): Promise<Blob> {
+    return apiClient.get<Blob>(
+      `/users/students/roll/runs/${ref}/rejected-rows.csv`,
+      { ...AUTH, responseType: "blob" }
+    )
   },
 
   /* ── Tutors (Lecturers) ── */
@@ -806,6 +1030,11 @@ export const usersKeys = {
       [...usersKeys.students.all, "mine", filters ?? {}] as const,
     detail: (id: number) => [...usersKeys.students.all, "detail", id] as const,
     me: () => [...usersKeys.students.all, "me"] as const,
+    // Under students.all on purpose: a rejection reason quotes a student's
+    // address back, so forgetStudentRolls' sign-out sweep reaches these too.
+    rollRuns: () => [...usersKeys.students.all, "roll", "runs"] as const,
+    rollRun: (ref: string) =>
+      [...usersKeys.students.all, "roll", "run", ref] as const,
   },
   tutors: {
     all: [...["users"], "tutors"] as const,
@@ -875,6 +1104,23 @@ export const usersQueryOptions = {
       createApiQueryOptions({
         queryKey: usersKeys.students.detail(id),
         queryFn: () => usersApi.getStudentById(id),
+      }),
+    /** Runs still worth asking about when the roll opens. */
+    rollRuns: () =>
+      createApiQueryOptions({
+        queryKey: usersKeys.students.rollRuns(),
+        queryFn: () => usersApi.listRollRuns(),
+      }),
+    /**
+     * One run, polled while it is open.
+     *
+     * The caller sets `refetchInterval` — how often a run is worth asking
+     * about is the card's question, not the key's.
+     */
+    rollRun: (ref: string) =>
+      createApiQueryOptions({
+        queryKey: usersKeys.students.rollRun(ref),
+        queryFn: () => usersApi.getRollRun(ref),
       }),
   },
   tutors: {

@@ -11,12 +11,25 @@ import type {
   UpdatePermissionPayload,
   AssignRolesPayload,
   RevokeRolePayload,
-  UserWithRoles,
   UserRoleSummary,
 } from "@/types/roles"
 import type { ApiListResponse, ApiSingleResponse } from "@/types/school"
 
 const AUTH = { access_token: true } as const
+
+/**
+ * Four calls in this module named routes the API does not have, at any path:
+ * `POST /auth/roles/{id}/duplicate`, `GET /auth/roles/{id}/users`,
+ * `GET /auth/permissions/{id}` and `DELETE /auth/permissions/{id}`. The
+ * router registers index/store/show/update/destroy for roles, index/store/
+ * update for permissions, and assign/detach for the pair
+ * (qhub_backend_api routes/api/auth.php:53-75) — nothing else. They are gone
+ * here, together with the controls that only they served: the role card's
+ * Duplicate item, the permission drawer's Delete, and the role detail's Users
+ * tab. `GET /users` cannot stand in for that tab: it returns each user's role
+ * NAMES rather than ids and is paginated at 100, so populating it would mean
+ * walking the whole user table.
+ */
 
 // ── Roles ───────────────────────────────────
 
@@ -50,17 +63,6 @@ export const rolesApi = {
   delete: async (id: number): Promise<{ message: string }> => {
     return apiClient.delete<{ message: string }>(`/auth/roles/${id}`, AUTH)
   },
-
-  // Proposed — see MISSING_BACKEND_APIS.md §"POST /auth/roles/:id/duplicate".
-  // No bruno endpoint exists yet; built against the designed contract
-  // (same response shape as Create, name suffixed "(Copy)").
-  duplicate: async (id: number): Promise<ApiSingleResponse<Role>> => {
-    return apiClient.post<ApiSingleResponse<Role>>(
-      `/auth/roles/${id}/duplicate`,
-      {},
-      AUTH
-    )
-  },
 }
 
 // ── Permissions ─────────────────────────────
@@ -90,16 +92,6 @@ export const permissionsApi = {
     return { data: all, total: all.length }
   },
 
-  // Proposed — bruno's Permissions collection documents list+create only
-  // (Show/Delete are not part of the spec). Built against a designed
-  // contract; see MISSING_BACKEND_APIS.md for the confirmation ask.
-  getById: async (id: number): Promise<ApiSingleResponse<Permission>> => {
-    return apiClient.get<ApiSingleResponse<Permission>>(
-      `/auth/permissions/${id}`,
-      AUTH
-    )
-  },
-
   create: async (
     payload: CreatePermissionPayload
   ): Promise<ApiSingleResponse<Permission>> => {
@@ -117,14 +109,6 @@ export const permissionsApi = {
     return apiClient.patch<ApiSingleResponse<Permission>>(
       `/auth/permissions/${id}`,
       payload,
-      AUTH
-    )
-  },
-
-  // Proposed — see note on getById above.
-  delete: async (id: number): Promise<{ message: string }> => {
-    return apiClient.delete<{ message: string }>(
-      `/auth/permissions/${id}`,
       AUTH
     )
   },
@@ -153,11 +137,7 @@ export const rolePermissionsApi = {
 
 // ── User-Role Assignment ────────────────────
 // listForUser/assign/revoke are real, bruno-documented endpoints
-// (Users - {List Roles, Assign Roles, Remove Role}.bru) with no prior
-// frontend caller. getUsersWithRole is the reverse lookup ("which users
-// hold this role") needed by RoleDetailView's Users tab — no such endpoint
-// exists in bruno; built against the proposed contract in
-// MISSING_BACKEND_APIS.md rather than left mocked.
+// (Users - {List Roles, Assign Roles, Remove Role}.bru).
 
 export const userRolesApi = {
   listForUser: async (
@@ -183,15 +163,6 @@ export const userRolesApi = {
       AUTH
     )
   },
-
-  getUsersWithRole: async (
-    roleId: number
-  ): Promise<ApiListResponse<UserWithRoles>> => {
-    return apiClient.get<ApiListResponse<UserWithRoles>>(
-      `/auth/roles/${roleId}/users`,
-      AUTH
-    )
-  },
 }
 
 export const rolesKeys = {
@@ -200,14 +171,11 @@ export const rolesKeys = {
   detail: (roleId: number) => [...rolesKeys.all, "detail", roleId] as const,
   permissions: (roleId: number) =>
     [...rolesKeys.all, "permissions", roleId] as const,
-  users: (roleId: number) => [...rolesKeys.all, "users", roleId] as const,
 }
 
 export const permissionsKeys = {
   all: ["permissions"] as const,
   list: () => [...permissionsKeys.all, "list"] as const,
-  detail: (permissionId: number) =>
-    [...permissionsKeys.all, "detail", permissionId] as const,
 }
 
 export const userRolesKeys = {
@@ -243,15 +211,6 @@ export const rolesQueryOptions = {
         return response.data
       },
     }),
-
-  users: (roleId: number) =>
-    createApiQueryOptions({
-      queryKey: rolesKeys.users(roleId),
-      queryFn: async () => {
-        const response = await userRolesApi.getUsersWithRole(roleId)
-        return response.data
-      },
-    }),
 }
 
 export const permissionsQueryOptions = {
@@ -260,15 +219,6 @@ export const permissionsQueryOptions = {
       queryKey: permissionsKeys.list(),
       queryFn: async () => {
         const response = await permissionsApi.list()
-        return response.data
-      },
-    }),
-
-  detail: (permissionId: number) =>
-    createApiQueryOptions({
-      queryKey: permissionsKeys.detail(permissionId),
-      queryFn: async () => {
-        const response = await permissionsApi.getById(permissionId)
         return response.data
       },
     }),
@@ -307,12 +257,6 @@ export const rolesMutationOptions = {
       mutationFn: rolesApi.delete,
     }),
 
-  duplicate: () =>
-    createApiMutationOptions<ApiSingleResponse<Role>, number>({
-      mutationKey: [...rolesKeys.all, "duplicate"],
-      mutationFn: rolesApi.duplicate,
-    }),
-
   syncPermissions: () =>
     createApiMutationOptions<
       ApiSingleResponse<Role>,
@@ -341,12 +285,6 @@ export const permissionsMutationOptions = {
     >({
       mutationKey: [...permissionsKeys.all, "update"],
       mutationFn: ({ id, payload }) => permissionsApi.update(id, payload),
-    }),
-
-  delete: () =>
-    createApiMutationOptions<{ message: string }, number>({
-      mutationKey: [...permissionsKeys.all, "delete"],
-      mutationFn: permissionsApi.delete,
     }),
 }
 

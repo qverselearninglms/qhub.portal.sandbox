@@ -294,9 +294,12 @@ function minutesLeft(expiresAt: string | null, now: number): number {
 export function InfrastructureTab({
   tenantId,
   institution,
+  slug,
 }: {
   tenantId: number
   institution: string
+  /** Passed through to the domain card, which names the instant address (D5). */
+  slug: string
 }) {
   const confirm = useConfirm()
 
@@ -476,6 +479,8 @@ export function InfrastructureTab({
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <CustomDomainCard
             domain={data?.customDomain ?? null}
+            slug={slug}
+            tenantId={tenantId}
             onRetry={() => retryDomain.mutate()}
             retrying={retryDomain.isPending}
           />

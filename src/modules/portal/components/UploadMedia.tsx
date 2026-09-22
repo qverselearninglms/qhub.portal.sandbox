@@ -3,7 +3,20 @@
 import { useEffect, useRef, useState } from "react"
 
 import { Modal } from "@/modules/portal/components/Modal"
-import type { Course, MediaItem } from "@/modules/portal/seed"
+import { formatSize, toMediaItem } from "@/modules/portal/data/media"
+import type { MediaItem } from "@/modules/portal/seed"
+import {
+  createStallWatch,
+  overLimitBody,
+  STALLED_BODY,
+  type StallWatch,
+} from "@/modules/platform-media/components/UploadMediaDialog"
+import { UPLOAD_CEILING_BYTES } from "@/modules/platform-media/services/media.service"
+import type { MediaLevel } from "@/modules/platform-media/types"
+import {
+  institutionMediaApi,
+  uploadRefusedAsTooLarge,
+} from "@/services/institutionMediaApi"
 
 /**
  * Uploading media, lifted from the bundle 25 canvas.
@@ -12,10 +25,50 @@ import type { Course, MediaItem } from "@/modules/portal/seed"
  * level, which is what stops a 200L recording being published to 100L by a
  * slip of a dropdown. The modal says so rather than leaving it implicit.
  *
- * The file pick and the progress bar are the canvas's simulation — there is no
- * upload endpoint behind this yet. Raised with Design and the user; the shape
- * is right and only the transport is missing.
+ * The file pick and the progress bar are real now. The canvas simulated both —
+ * a picked file whose size was `Math.random()` and a bar run by a timer, which
+ * reached 100% with nothing uploaded — and POST /institution/media has existed
+ * behind them for some time. The bar is the request's own progress, reported
+ * by the transport as bytes leave.
+ *
+ * Two states the portal canvas does not draw come in verbatim from the
+ * console's dialog, which is where D16 drew them (MI:1839-1850, README
+ * 1305-1310): OVER-LIMIT for a body over the 32 MB request ceiling, and
+ * STALLED for thirty seconds with nothing moving. Their copy is imported
+ * rather than retyped, so the two upload surfaces cannot drift apart.
  */
+
+/**
+ * A course this upload may be targeted at.
+ *
+ * More than the catalogue row the chips print, because an upload needs two
+ * things the row has thrown away: the course's own id (what the API resolves
+ * `courseId` to, and what puts a course label on the shelf row) and the
+ * platform level key behind "200L" (what the API stores as the target).
+ */
+export type UploadCourse = {
+  id: number
+  code: string
+  /** The level it reaches, as the catalogue row reads it — "200L". */
+  level: string
+  /**
+   * The platform level key behind that level, or null when the vocabulary has
+   * no word for it. Null is not sendable: `levels` is mandatory server-side
+   * because an item with no level reaches every student in the school.
+   */
+  levelKey: MediaLevel | null
+}
+
+/** What the dialog is showing — the form, or the card that replaces it. */
+export type UploadPhase = "form" | "busy" | "over" | "stall"
+
+/**
+ * The file types the shelf accepts, which is the API's own extension list
+ * (MediaLibraryService), so the picker never offers a file the upload would
+ * refuse. The hint above it says the same three families in the canvas's own
+ * words.
+ */
+const ACCEPT = ".mp4,.mov,.webm,.m4v,.mp3,.m4a,.wav,.aac,.pdf"
 
 export function UploadMedia({
   courses,
@@ -23,9 +76,10 @@ export function UploadMedia({
   by,
   onClose,
   onUploaded,
+  onRefused,
 }: {
   /** An admin can publish to any course; a lecturer only to their own. */
-  courses: Course[]
+  courses: UploadCourse[]
   isAdmin: boolean
   /**
    * Who the shelf credits a lecturer's upload to — the signed-in person.
@@ -39,97 +93,153 @@ export function UploadMedia({
   by: string
   onClose: () => void
   onUploaded: (item: MediaItem, notice: string) => void
+  /**
+   * A refusal that is not the over-limit card — said where the page says its
+   * other refusals.
+   *
+   * Over-limit has a card of its own (D16). Everything else does not: a 503
+   * with no object storage behind the estate, a 422 for a file type the shelf
+   * does not take or a course outside this school's catalogue, a 403. Without
+   * this the form simply came back and said nothing, and with storage off —
+   * which the service's own docblock calls a supported launch state — that
+   * silence was every upload. MediaLibraryService.php:60-62 names the
+   * treatment until D-42 is drawn: "the console and the portal show it
+   * through their existing error path".
+   */
+  onRefused?: (error: unknown) => void
 }) {
-  const [phase, setPhase] = useState<"form" | "busy">("form")
+  const [phase, setPhase] = useState<UploadPhase>("form")
   const [title, setTitle] = useState("")
   const [code, setCode] = useState<string | null>(null)
-  const [file, setFile] = useState<{ name: string; size: string } | null>(null)
+  const [file, setFile] = useState<File | null>(null)
   const [pct, setPct] = useState(0)
 
-  const ready = title.trim() !== "" && code !== null && file !== null
+  const course = courses.find((c) => c.code === code) ?? null
 
-  // The interval outlives a render, so the values it needs at completion are
-  // read from a ref rather than captured — otherwise it finishes with the
-  // state as it stood when the upload began.
-  const latest = useRef({ title, code, file })
-  useEffect(() => {
-    latest.current = { title, code, file }
-  }, [title, code, file])
+  /**
+   * A course with no level key cannot be uploaded to.
+   *
+   * `levels` is mandatory server-side, and the only level this modal can send
+   * is the one the chosen course carries — the whole point of picking a course
+   * rather than an audience. Sending the upload anyway to be refused would
+   * spend the file's bandwidth on a known answer.
+   */
+  const ready =
+    title.trim() !== "" &&
+    course !== null &&
+    course.levelKey !== null &&
+    file !== null
 
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-  // Progress is kept in a ref as well as in state. The arithmetic must not
-  // live in a setState updater: React invokes updaters more than once (twice
-  // under StrictMode in development), and an updater that also fires the
-  // completion callback therefore records the upload twice.
-  const pctRef = useRef(0)
-  const finished = useRef(false)
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearInterval(timer.current)
-    },
-    []
-  )
+  const watch = useRef<StallWatch | null>(null)
 
-  const pick = () => {
-    const gb = (Math.random() * 1.6 + 0.3).toFixed(1)
-    const stem =
-      title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .slice(0, 36) || "recording"
-    setFile({ name: `${stem}.mp4`, size: `${gb} GB` })
-  }
+  /**
+   * Which attempt owns the screen. A retry sent while the first request is
+   * still out there means two are in flight, and the abandoned one's reply —
+   * whenever it comes — must not move a dialog that has moved on.
+   */
+  const attempt = useRef(0)
 
+  // A thirty-second timer outliving the modal would wake up to set state on
+  // something that is gone.
+  useEffect(() => () => watch.current?.stop(), [])
+
+  /**
+   * Send it, and watch the request rather than a clock.
+   *
+   * The size is checked here first because the ceiling is the request's, not
+   * the encoder's: a body over it is refused by the web server before PHP is
+   * reached, so uploading 40 MB to be told so is bandwidth spent on a known
+   * answer. The refusal branch below is the same refusal arriving from a
+   * server whose ceiling turns out to be lower than ours.
+   *
+   * Retry after a stall re-sends from here. It deliberately does NOT abort the
+   * quiet request: we cannot tell whether that one landed, and killing a
+   * nearly-complete upload to be sure would throw away the likelier outcome.
+   * The card says as much — "retrying is safe either way".
+   */
   const go = () => {
-    if (!ready) return
+    if (!ready || file === null || course === null || course.levelKey === null)
+      return
 
-    setPhase("busy")
-    pctRef.current = 0
+    if (file.size > UPLOAD_CEILING_BYTES) {
+      setPhase("over")
+      return
+    }
+
+    const mine = ++attempt.current
+
+    watch.current?.stop()
+    const w = createStallWatch(() => {
+      if (attempt.current === mine) setPhase("stall")
+    })
+    watch.current = w
+
     setPct(0)
+    setPhase("busy")
+    w.bump()
 
-    timer.current = setInterval(() => {
-      const next = Math.min(
-        100,
-        pctRef.current + Math.floor(Math.random() * 10) + 5
-      )
-      pctRef.current = next
-      setPct(next)
+    void institutionMediaApi
+      .upload({
+        title: title.trim(),
+        levels: [course.levelKey],
+        courseId: course.id,
+        file,
+        onProgress: (p) => {
+          if (attempt.current !== mine) return
 
-      if (next < 100 || finished.current) return
-
-      finished.current = true
-      if (timer.current !== null) {
-        clearInterval(timer.current)
-        timer.current = null
-      }
-
-      const { title: t, code: c, file: f } = latest.current
-      const course = courses.find((x) => x.code === c)
-      const level = course?.level ?? "—"
-
-      onUploaded(
-        {
-          id: `pm${Date.now()}`,
-          type: "Video",
-          title: t.trim(),
-          by: isAdmin ? "Uploaded by registry" : by,
-          course: c!,
-          target: level,
-          // A freshly accepted upload has not been transcoded yet, which is
-          // what PROCESSING is for. (Moot while upload is withheld — there is
-          // no endpoint behind this modal.)
-          status: "PROCESSING",
-          failedReason: null,
-          // Honest about what it is right now: the file has landed, but
-          // nobody can watch it until transcoding finishes.
-          sizeLen: `${f!.size} · transcoding`,
-          when: "Just now",
-          src: "PORTAL",
+          // Movement, not elapsed time: every event restarts the clock.
+          w.bump()
+          setPct(p)
         },
-        `“${t.trim()}” uploaded — transcoding, then visible to ${level} on ${c}`
-      )
-      onClose()
-    }, 150)
+      })
+      .then((created) => {
+        w.stop()
+        if (attempt.current !== mine) return
+
+        const row = toMediaItem(created)
+        const transcoding = row.status === "PROCESSING"
+
+        onUploaded(
+          {
+            ...row,
+            // The canvas's own credit for a session row (IP:3074). The server
+            // stores a tutor only when one was named, and this modal names
+            // none.
+            by: isAdmin ? "Uploaded by registry" : by,
+            when: "Just now",
+            // Honest about what it is right now: the file has landed, but
+            // nobody can watch it until transcoding finishes. A PDF has
+            // nothing to transcode and comes back READY, so it says nothing.
+            sizeLen: transcoding ? `${row.sizeLen} · transcoding` : row.sizeLen,
+          },
+          transcoding
+            ? `“${title.trim()}” uploaded — transcoding, then visible to ${course.level} on ${course.code}`
+            : `“${title.trim()}” uploaded — visible to ${course.level} on ${course.code}`
+        )
+        onClose()
+      })
+      .catch((error: unknown) => {
+        w.stop()
+        if (attempt.current !== mine) return
+
+        // A card that says we cannot tell whether the file landed is not made
+        // truer by the request failing a minute later.
+        if (w.stalled()) return
+
+        // Over the request ceiling has its own card, which says what to do.
+        if (uploadRefusedAsTooLarge(error)) {
+          setPhase("over")
+          return
+        }
+
+        // Nothing else is drawn for a refused upload, and the portal states
+        // failures with the rows rather than over them — so the form comes
+        // back with what was typed still in it, and the reason is said where
+        // this page says its other refusals. Returning to the form without a
+        // word was the same screen as a successful upload that vanished.
+        setPhase("form")
+        onRefused?.(error)
+      })
   }
 
   return (
@@ -208,11 +318,18 @@ export function UploadMedia({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={pick}
+          {/*
+            The canvas's dashed picker, over a real file input. The input is
+            hidden and the box is its label, so the browser's own picker opens
+            and what comes back is the file itself rather than a name and a
+            size made up on the spot.
+          */}
+          <label
+            htmlFor="portal-media-file"
             style={{
+              display: "block",
               width: "100%",
+              boxSizing: "border-box",
               border: "1.5px dashed var(--line-strong)",
               borderRadius: 13,
               padding: 16,
@@ -260,11 +377,18 @@ export function UploadMedia({
                     marginTop: 4,
                   }}
                 >
-                  {file.size} · click to change
+                  {formatSize(file.size)} · click to change
                 </div>
               </>
             )}
-          </button>
+          </label>
+          <input
+            id="portal-media-file"
+            type="file"
+            accept={ACCEPT}
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            style={{ display: "none" }}
+          />
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <button
@@ -300,6 +424,103 @@ export function UploadMedia({
               }}
             >
               Upload
+            </button>
+          </div>
+        </>
+      ) : phase === "over" ? (
+        /*
+          Refused before anything was sent, or refused by the server on
+          arrival — the card reads the same either way, because the fact worth
+          knowing is the same: the file is too big and nothing was stored.
+          "Choose a smaller file" drops the file with it, so the form is not
+          sitting there still holding the one that was just rejected.
+        */
+        <>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>
+            That file is too large
+          </div>
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt3)",
+              margin: "8px 0 4px",
+              lineHeight: 1.6,
+            }}
+          >
+            {overLimitBody(file?.name ?? null)}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setFile(null)
+              setPhase("form")
+            }}
+            style={{
+              display: "inline-block",
+              marginTop: 12,
+              border: "1px solid var(--line-strong)",
+              background: "transparent",
+              color: "var(--txt2)",
+              fontSize: 12.5,
+              fontWeight: 500,
+              padding: "9px 16px",
+              borderRadius: 10,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            Choose a smaller file
+          </button>
+        </>
+      ) : phase === "stall" ? (
+        <>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>
+            The upload has stalled
+          </div>
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt3)",
+              margin: "8px 0 4px",
+              lineHeight: 1.6,
+            }}
+          >
+            {STALLED_BODY}
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            <button
+              type="button"
+              onClick={go}
+              style={{
+                border: "none",
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "9px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Retry the upload
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                border: "1px solid var(--line-strong)",
+                background: "transparent",
+                color: "var(--txt2)",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "9px 16px",
+                borderRadius: 10,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Close — check the shelf
             </button>
           </div>
         </>

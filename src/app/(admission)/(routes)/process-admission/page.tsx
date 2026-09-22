@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { AnimatePresence, motion } from "framer-motion"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,8 +11,7 @@ import {
   useDevSimulate,
 } from "../../hooks/useAdmissionQueries"
 import { admissionKeys } from "../../services/admissionService"
-import { admissionStepsQueryOptions } from "@/services/admissionStepsApi"
-import { getEnabledStepKeys } from "@/lib/admissionConfig"
+import { DEFAULT_ADMISSION_STEPS, sortByOrder } from "@/lib/admissionConfig"
 import {
   AdmissionStepIndicator,
   ApplicationPaymentSection,
@@ -26,6 +25,17 @@ import { AdmissionStep } from "../../types/admission"
 import { GraduationCap, RotateCcw, Loader2 } from "lucide-react"
 import { useAdmissionStore } from "../../store/admissionStore"
 
+/**
+ * The process steps, hard-wired. A step registry used to decide these
+ * (GET /admissions/config/steps), but the API has no such route: the query
+ * always failed, the indicator was handed an empty list and drew nothing.
+ * The same defaults the store already derives its payment gates from
+ * (admissionStore.ts's enabledStepKeys) are now the only source.
+ */
+const PROCESS_STEPS = sortByOrder(
+  DEFAULT_ADMISSION_STEPS.filter((step) => step.group === "PROCESS")
+)
+
 export default function ProcessAdmissionPage() {
   const queryClient = useQueryClient()
   const { data: fees, isLoading: feesLoading } = useFees()
@@ -34,11 +44,7 @@ export default function ProcessAdmissionPage() {
     isLoading: studentLoading,
     refetch,
   } = useStudentAdmission()
-  const { data: admissionConfig } = useQuery(
-    admissionStepsQueryOptions.config()
-  )
   const currentStep = useAdmissionStore((s) => s.currentStep)
-  const setStepConfig = useAdmissionStore((s) => s.setStepConfig)
   const {
     resetAll,
     simulateAppPaymentPaid,
@@ -49,13 +55,6 @@ export default function ProcessAdmissionPage() {
     simulateExpired,
     simulateTuitionPaid,
   } = useDevSimulate()
-
-  /* Apply the admin-configured step toggles as soon as they load */
-  useEffect(() => {
-    if (admissionConfig) {
-      setStepConfig(getEnabledStepKeys(admissionConfig.processSteps))
-    }
-  }, [admissionConfig, setStepConfig])
 
   /* Re-compute step whenever student data updates */
   const computeStep = useAdmissionStore((s) => s.computeStep)
@@ -104,7 +103,7 @@ export default function ProcessAdmissionPage() {
       >
         <AdmissionStepIndicator
           currentStep={currentStep}
-          stepDefinitions={admissionConfig?.processSteps ?? []}
+          stepDefinitions={PROCESS_STEPS}
         />
       </motion.div>
 

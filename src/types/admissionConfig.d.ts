@@ -3,8 +3,8 @@
 // Controls which steps students see in:
 //   - src/app/(admission)/(routes)/process-admission/page.tsx
 //   - src/app/(admission)/(routes)/admission-application-form/page.tsx
-// Full CRUD — see src/services/admissionStepsApi.ts (dummy-backed today,
-// real endpoints documented in sandbox/admission/admission_features_workflow.md).
+// The rows are hard-wired in src/lib/admissionConfig.ts: the registry
+// endpoints they were once meant to be read from were never built.
 // ──────────────────────────────────────────────
 
 export type AdmissionStepGroup = "PROCESS" | "FORM"

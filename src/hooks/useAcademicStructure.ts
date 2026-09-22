@@ -4,7 +4,11 @@ import {
   academicStructureMutationOptions,
   academicStructureQueryOptions,
 } from "@/services/academicStructureApi"
-import type { UpdateAcademicUnitPayload } from "@/types/school"
+
+// Reading the tree, listing its node types and adding a node are the three
+// things the API can do (see academicStructureApi.ts). The hooks for creating
+// a node type and for reading, updating or deleting one node are gone with
+// the calls behind them.
 
 // ── Unit types ───────────────────────────────
 
@@ -15,22 +19,10 @@ export function useUnitTypes() {
   })
 }
 
-export function useCreateUnitType() {
-  const qc = useQueryClient()
-  return useMutation({
-    ...academicStructureMutationOptions.createUnitType(),
-    onSuccess: async () => {
-      await qc.invalidateQueries({
-        queryKey: academicStructureKeys.unitTypes.all,
-      })
-    },
-  })
-}
-
 // ── Academic units (the tree) ────────────────
 
 export function useAcademicUnits(
-  params?: { parentId?: number; typeId?: number; rootsOnly?: boolean },
+  params?: { parentId?: number; rootsOnly?: boolean },
   options?: { enabled?: boolean }
 ) {
   return useQuery({
@@ -40,46 +32,10 @@ export function useAcademicUnits(
   })
 }
 
-export function useAcademicUnit(id: number | null) {
-  return useQuery({
-    ...academicStructureQueryOptions.units.detail(id ?? 0),
-    enabled: !!id,
-    staleTime: 1000 * 60 * 2,
-  })
-}
-
 export function useCreateAcademicUnit() {
   const qc = useQueryClient()
   return useMutation({
     ...academicStructureMutationOptions.createUnit(),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: academicStructureKeys.units.all })
-    },
-  })
-}
-
-export function useUpdateAcademicUnit() {
-  const qc = useQueryClient()
-  return useMutation({
-    ...academicStructureMutationOptions.updateUnit(),
-    onSuccess: async (
-      _,
-      variables: { id: number; payload: UpdateAcademicUnitPayload }
-    ) => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: academicStructureKeys.units.all }),
-        qc.invalidateQueries({
-          queryKey: academicStructureKeys.units.detail(variables.id),
-        }),
-      ])
-    },
-  })
-}
-
-export function useDeleteAcademicUnit() {
-  const qc = useQueryClient()
-  return useMutation({
-    ...academicStructureMutationOptions.deleteUnit(),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: academicStructureKeys.units.all })
     },

@@ -33,6 +33,31 @@ import {
 } from "@/components/ui/select"
 import { Loader2 } from "lucide-react"
 
+/**
+ * The two lines the save-failure band can say, and which one a failure gets.
+ *
+ * The API refuses an overlapping venue or lecturer booking with a 409, and
+ * that refusal is worth naming in our own words rather than repeating the
+ * server's. Every other failure shows what the server said; when it said
+ * nothing, the band falls back to the portal's ruled save-failure line — the
+ * one already shipped beside the paper builder's save in
+ * src/app/(portal)/portal/page.tsx — instead of the sibling pages' generic
+ * “An error occurred”, which named neither what had failed nor what to
+ * do next (UX-01).
+ */
+export const DOUBLE_BOOKING_LINE =
+  "This venue or lecturer is already booked for that day and time."
+
+export const SAVE_FAILED_LINE = "That could not be saved just now — try again."
+
+export function scheduleSaveFailureLine(error: unknown): string | null {
+  if (error === null || error === undefined) return null
+
+  if ((error as { status?: unknown }).status === 409) return DOUBLE_BOOKING_LINE
+
+  return errorMessage(error, SAVE_FAILED_LINE)
+}
+
 // Use base object schema without the refine for the form
 const FormSchema = z.object({
   offeringId: z.number().min(1, "Required"),
@@ -110,6 +135,10 @@ export function ScheduleFormDialog({
   const selectedOfferingId = useWatch({ control, name: "offeringId" })
   const selectedTutorId = useWatch({ control, name: "tutorId" })
 
+  const saveFailure = scheduleSaveFailureLine(
+    createMutation.error ?? updateMutation.error
+  )
+
   const onSubmit: SubmitHandler<FormValues> = (values) => {
     const dto = {
       offeringId: values.offeringId,
@@ -151,16 +180,10 @@ export function ScheduleFormDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
-          {/* Conflict / save error — the real endpoint rejects an
-                   overlapping venue/lecturer booking with a 409 */}
-          {(createMutation.error ?? updateMutation.error) && (
+          {/* Conflict / save error — see scheduleSaveFailureLine above */}
+          {saveFailure && (
             <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {(createMutation.error ?? updateMutation.error)?.status === 409
-                ? "This venue or lecturer is already booked for that day and time."
-                : errorMessage(
-                    createMutation.error ?? updateMutation.error,
-                    "An error occurred"
-                  )}
+              {saveFailure}
             </p>
           )}
 

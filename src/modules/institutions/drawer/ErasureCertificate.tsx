@@ -1,5 +1,9 @@
 "use client"
 
+import { toast } from "sonner"
+
+import { envelopeMessage } from "@/lib/api-error"
+import apiClient from "@/lib/clients/apiClient"
 import { dayYearTimeWat } from "@/lib/datetime"
 
 /**
@@ -12,9 +16,25 @@ import { dayYearTimeWat } from "@/lib/datetime"
  */
 export function ErasureCertificate({
   certificate,
+  offboardingId,
+  requestedAt,
+  approvedAt,
   onClose,
 }: {
   certificate: Record<string, unknown>
+  /** The offboarding whose certificate this is — what the endpoint is keyed on. */
+  offboardingId: number
+  /**
+   * The request and approval instants.
+   *
+   * They come from the offboarding row rather than the certificate payload:
+   * the erasure snapshots the NAMES (the operators may since have left the
+   * team) but never needed to snapshot these, because they are columns on the
+   * row and erasure does not touch them. The drawn document prints them beside
+   * the names (MI:4506-4507), so the modal takes them from where they live.
+   */
+  requestedAt: string | null
+  approvedAt: string | null
   onClose: () => void
 }) {
   const text = (key: string): string => {
@@ -28,6 +48,25 @@ export function ErasureCertificate({
     destroyed !== null && typeof destroyed === "object"
       ? Object.entries(destroyed as Record<string, unknown>)
       : []
+
+  /**
+   * Take a copy of the document — and leave a row saying so.
+   *
+   * The draft draws "Download" (MI:4516) and this used to be window.print(),
+   * which produces a copy of the screen that nobody records. Product rule 5
+   * (README 1453) says every generation, download, export and preview is
+   * written to the audit log, so the artefact comes from the endpoint that
+   * writes that row rather than from the browser's print dialog.
+   */
+  const download = async () => {
+    try {
+      await downloadCertificate(offboardingId, certificate)
+    } catch (error) {
+      toast.error("Could not download the certificate", {
+        description: envelopeMessage(error, "Nothing was downloaded."),
+      })
+    }
+  }
 
   return (
     <div
@@ -130,10 +169,14 @@ export function ErasureCertificate({
           }}
         >
           <div style={{ color: "#8A93A0" }}>Requested by</div>
-          <div>{text("requestedBy")}</div>
+          <div>
+            {text("requestedBy")} · {stamp(requestedAt)}
+          </div>
 
           <div style={{ color: "#8A93A0" }}>Approved by (second owner)</div>
-          <div>{text("approvedBy")}</div>
+          <div>
+            {text("approvedBy")} · {stamp(approvedAt)}
+          </div>
 
           <div style={{ color: "#8A93A0" }}>Export delivered</div>
           <div>{stamp(certificate.exportDeliveredAt)}</div>
@@ -212,7 +255,7 @@ export function ErasureCertificate({
         >
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => void download()}
             style={{
               border: "1px solid #D5DBE3",
               color: "#3E4753",
@@ -225,7 +268,7 @@ export function ErasureCertificate({
               fontFamily: "inherit",
             }}
           >
-            Print
+            Download
           </button>
 
           <button
@@ -255,4 +298,58 @@ function stamp(value: unknown): string {
   if (typeof value !== "string" || value === "") return "—"
 
   return dayYearTimeWat(value)
+}
+
+/** The endpoint that renders the document and writes the download's row. */
+export function certificatePath(offboardingId: number): string {
+  return `/platform/offboardings/${offboardingId}/certificate`
+}
+
+/**
+ * The name the saved file ends up with.
+ *
+ * The same narrowing the endpoint applies before it writes
+ * Content-Disposition (PlatformOffboardingController::filename) — a blob
+ * handed to an object URL ignores that header, so the console has to arrive at
+ * the same name itself or the two halves would disagree about what the
+ * operator just saved.
+ */
+export function certificateFileName(
+  certificate: Record<string, unknown>
+): string {
+  const reference = certificate.reference
+  const safe =
+    typeof reference === "string"
+      ? reference.replace(/[^A-Za-z0-9_-]/g, "")
+      : ""
+
+  return `${safe === "" ? "certificate" : safe}.html`
+}
+
+/**
+ * Fetch the certificate and hand it to the browser.
+ *
+ * Not a plain <a href> or window.open: the route sits behind auth:platform and
+ * a link carries no headers, so it would 401 and the operator would see a
+ * broken download with no explanation. Fetching it here is also what makes the
+ * download attributable — the row the endpoint writes has this operator's
+ * token behind it.
+ */
+export async function downloadCertificate(
+  offboardingId: number,
+  certificate: Record<string, unknown>
+): Promise<void> {
+  const blob = await apiClient.get<Blob>(certificatePath(offboardingId), {
+    access_token: true,
+    responseType: "blob",
+  })
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+
+  link.href = url
+  link.download = certificateFileName(certificate)
+  link.click()
+
+  URL.revokeObjectURL(url)
 }

@@ -197,16 +197,49 @@ export function length(startsAt: string, endsAt: string): string {
 }
 
 /**
+ * What an ENDED row carries beyond the seven keys every row has.
+ *
+ * `mine` now answers one list with both halves in it (W4-LIVE-BE-2): the
+ * upcoming rows unchanged, then this semester's finished ones with the
+ * register's own figures on them. The keys are optional because an upcoming
+ * row does not carry them, and `present`/`total` are null — never zero — when
+ * the class produced nothing to count: no register at all, or a register whose
+ * every row is EXCUSED and therefore out of the denominator. The server
+ * decides that, so this never divides by zero.
+ *
+ * It is declared here rather than on `WireLiveSession` because that type lives
+ * in the live API client, which belongs to another slice of this wave.
+ */
+export type WireEndedClass = {
+  /** When the class actually finished. The register's window closes here. */
+  endedAt?: string | null
+  present?: number | null
+  total?: number | null
+}
+
+/** Unmeasured, everywhere it is drawn: an em dash, never a zero. */
+export const UNMEASURED = "—"
+
+/**
+ * Why a finished class has no attendance figure, in the words the student's
+ * home tile and their own live list already use (learn/data/live.ts:205).
+ *
+ * A class swept with no provider evidence writes no register at all (wave 1's
+ * evidence gate), and a register nobody took is not a room full of absentees.
+ */
+export const NO_REGISTER = "no register taken yet"
+
+/**
  * One row of the lecturer's table.
  *
- * ATTENDANCE is null and PRESENT empty on every row, because the endpoint
- * carries neither — the register is written per class schedule, and a class
- * scheduled here has no recurring slot to write to. The table already draws
- * an empty cell for a class that has not happened; this is the same honesty
- * for one that has.
+ * ATTENDANCE is the register's, for a class that has ended and took one:
+ * present over the roster it was taken from, as a percentage beside the two
+ * counts. A class still to come has no attendance and draws none; a class that
+ * ended unmeasured draws the em dash and says why in words, because 0% is a
+ * figure nobody earned.
  */
 export function toStaffLiveClass(
-  s: WireLiveSession,
+  s: WireLiveSession & WireEndedClass,
   now: Date = new Date()
 ): LiveClass | null {
   // The table's own status map has three keys and is read by destructuring, so
@@ -218,6 +251,18 @@ export function toStaffLiveClass(
     return null
   }
 
+  // Both counts, or neither. A percentage is drawn only from a register that
+  // counted somebody: the server already answers null for the class that took
+  // none and for the one whose every row was excused, and this refuses to
+  // invent a denominator of its own on top of that.
+  const present = s.present
+  const total = s.total
+  const measured =
+    s.status === "ENDED" &&
+    typeof present === "number" &&
+    typeof total === "number" &&
+    total > 0
+
   return {
     course: s.courseCode ?? "",
     title: s.title,
@@ -227,10 +272,170 @@ export function toStaffLiveClass(
     // hardcoded person's name shown to every lecturer in the estate.
     host: "",
     status: s.status,
-    // Neither has a source. `mine` carries no attendance, and a class with no
-    // recurring slot has no register to write one to — so the cell stays the
-    // empty one the table already draws for a class that has not happened.
-    att: null,
-    present: "",
+    // Null is "no figure", which the table draws as an empty cell on a class
+    // that has not happened and as the em dash on one that has.
+    att: measured ? Math.round((present / total) * 100) : null,
+    present: measured
+      ? `${present.toLocaleString()} of ${total.toLocaleString()}`
+      : "",
   }
+}
+
+/**
+ * The register of one finished class, as the room recorded it
+ * (GET /live/sessions/{uuid}/register).
+ *
+ * `secondsInRoom` and `windowSeconds` are the machine's figures and stay
+ * beside whatever overruled them; `windowSeconds` is null when the host never
+ * arrived or the class has no end stamped on it, so the "of" clause has
+ * nothing to name.
+ *
+ * `correctedBy` is the test for a correction made HERE, and the only one:
+ * `source === null` is also true of a verdict carried in from a lecturer's
+ * hand-marked weekly slot, which has no author to name.
+ */
+export type WireRegisterRow = {
+  studentId: number
+  name: string
+  matric: string
+  secondsInRoom: number
+  windowSeconds: number | null
+  status: RegisterVerdict
+  source: string | null
+  correctedBy: string | null
+  reason: string | null
+  correctedAt: string | null
+}
+
+/**
+ * Every verdict a register row can hold.
+ *
+ * Four, not three: LATE and EXCUSED never come from the sweep, but both reach
+ * a register carried in from a lecturer's hand-marked weekly slot, so the
+ * screen has to draw all four.
+ */
+export type RegisterVerdict = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED"
+
+/** The three a lecturer may correct a row TO — the drawn chips (IP:2847). */
+export type Correction = "PRESENT" | "ABSENT" | "EXCUSED"
+
+export const CORRECTIONS: readonly Correction[] = [
+  "PRESENT",
+  "ABSENT",
+  "EXCUSED",
+]
+
+/** The modal's own title (IP:2838). */
+export function registerTitle(course: string, title: string): string {
+  return `Register — ${course} · ${title}`
+}
+
+/** The line under it, verbatim (IP:807). */
+export const REGISTER_SUBTITLE =
+  "The register as the room recorded it — present after 10 minutes inside your window. Correct a row and the correction is logged with your name beside the machine's figure."
+
+/**
+ * The IN THE ROOM cell: the machine's figure, in whole minutes (IP:2828).
+ *
+ * The em dash is for somebody the room never saw, which is the canvas's own
+ * treatment for that row — a zero-minute figure reads as a measurement, and
+ * there was none. Whole minutes are floored rather than rounded because they
+ * are the server's own (it divides the same seconds by 60 for the student's
+ * list), and two clocks disagreeing in front of the lecturer is the thing this
+ * column exists to prevent.
+ *
+ * The window loses its clause rather than inventing one when the server has no
+ * window to name: a class whose host never arrived measured nobody against
+ * anything.
+ */
+export function inTheRoom(
+  secondsInRoom: number,
+  windowSeconds: number | null
+): string {
+  if (secondsInRoom <= 0) return UNMEASURED
+
+  const minutes = Math.floor(secondsInRoom / 60)
+
+  if (windowSeconds === null || windowSeconds <= 0) return `${minutes}m`
+
+  return `${minutes}m of ${Math.floor(windowSeconds / 60)}m`
+}
+
+/**
+ * The RECORDED pill's tone: [colour, background] (IP:2833-2834).
+ *
+ * PRESENT and EXCUSED are drawn. LATE is not — the canvas's seed holds only
+ * PRESENT and ABSENT, so its ternary's default arm was written for ABSENT and
+ * never saw a third verdict. Drawing LATE in the negative tone would colour a
+ * student who attended as one who did not, so it takes PRESENT's: the student
+ * app, reading the same register, already resolves LATE to "you attended"
+ * (learn/data/live.ts:186). The label still says LATE.
+ */
+export function verdictTone(status: string): [string, string] {
+  if (status === "PRESENT" || status === "LATE") {
+    return ["var(--accent)", "var(--accent-soft)"]
+  }
+
+  if (status === "EXCUSED") return ["var(--warn)", "var(--warn-bg)"]
+
+  return ["var(--neg)", "var(--neg-bg)"]
+}
+
+/**
+ * The CORRECT TO chips on a row: the three, less the verdict it already holds
+ * (IP:2847).
+ *
+ * A row recorded LATE keeps all three, because LATE is not one of them —
+ * there is no chip to leave out.
+ */
+export function correctionChips(current: string): Correction[] {
+  return CORRECTIONS.filter((c) => c !== current)
+}
+
+/**
+ * Whether the staged correction can be saved (IP:2843, IP:2848-2849).
+ *
+ * The reason is the whole of the gate: a correction nobody explained is not
+ * reviewable afterwards, which is what the promise "corrections are logged"
+ * is worth. Spaces are not a reason — the server trims and refuses one too,
+ * so a Save that sent them would earn a 422 for a control that looked ready.
+ */
+export function canSaveCorrection(reason: string): boolean {
+  return reason.trim() !== ""
+}
+
+/** The bell line a saved correction earns (IP:2842). */
+export function correctedNotice(
+  name: string,
+  to: string,
+  course: string,
+  reason: string
+): string {
+  return `${name} corrected to ${to} on ${course} — “${reason.trim()}” · logged beside the room's own figure; the sweep never overwrites your correction`
+}
+
+/** The note under the table, once this session has corrected a row (IP:2846). */
+export function correctionsNote(corrections: number): string {
+  return `${corrections} correction${corrections === 1 ? "" : "s"} this session — each is logged with your name; the machine's figure stays visible in the audit trail.`
+}
+
+/**
+ * Who overruled the room on this row, beside the machine's own figure — the
+ * ruling's whole point (README 1138-1139).
+ *
+ * The canvas draws no corrected row (its seed has none), so this takes the
+ * secondary-line treatment the STUDENT cell already uses for the matric. The
+ * reason is not repeated here: it travelled into the log, which is where the
+ * ruling puts it and where the machine's replaced figure is kept too.
+ *
+ * Null for a verdict carried in from a hand-marked weekly slot: it has
+ * `source === null` like a correction but nobody's name on it, and drawing it
+ * as a correction with a missing author would be inventing an author.
+ */
+export function correctorLine(row: {
+  correctedBy: string | null
+}): string | null {
+  const by = (row.correctedBy ?? "").trim()
+
+  return by === "" ? null : `Corrected by ${by}`
 }

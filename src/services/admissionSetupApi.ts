@@ -9,6 +9,23 @@
 /*  consuming "Admissions Management" screen surfaces that as a        */
 /*  normal failed query — no client-side mock fallback.                */
 /*                                                                     */
+/*  Re-checked against the whole route list while repairing the other  */
+/*  legacy services: there is still nothing under /admissions/cycles,  */
+/*  and no equivalent at any other path — routes/api/admission.php     */
+/*  registers applications and admissions only, with no notion of a    */
+/*  cycle or a cycle requirement. Every call below is therefore dead.  */
+/*                                                                     */
+/*  They are left in place ON PURPOSE. The other legacy services drop  */
+/*  a dead call and the one control it served; here the dead calls ARE */
+/*  the surface — listing, creating, editing, opening, closing and     */
+/*  deleting a cycle, and its entry requirements — so dropping them    */
+/*  would delete the Admissions Management screen outright rather than */
+/*  repair it. `/admin/academics/admissions` is a KEPT page            */
+/*  (lib/legacy/routeMap.ts), nothing drawn replaces it, and the       */
+/*  endpoints it needs are a backend build, not a repoint. The route-  */
+/*  coverage test names this file's paths as a reasoned exception so   */
+/*  the debt stays visible instead of silently passing.                */
+/*                                                                     */
 /*  The backend uses camelCase field names and numeric ids throughout  */
 /*  (per the doc's schema); this module's existing frontend types stay */
 /*  snake_case with an `AdmissionCycleStatus` enum of "DRAFT"|"OPEN"|   */

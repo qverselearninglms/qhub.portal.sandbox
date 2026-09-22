@@ -12,6 +12,7 @@ import {
 import {
   isRequestTooLarge,
   UPLOAD_CEILING_BYTES,
+  UPLOAD_CEILING_LABEL,
 } from "@/modules/platform-media/services/media.service"
 import { MEDIA_LEVELS, type MediaLevel } from "@/modules/platform-media/types"
 
@@ -127,7 +128,7 @@ export const STALL_AFTER_MS = 30_000
 export function overLimitBody(fileName: string | null): string {
   const named = fileName === null || fileName === "" ? "The file" : fileName
 
-  return `${named} is over the 32 MB request ceiling. Nothing was uploaded. Compress it, or split a long recording — the ceiling rises to 2 GB when chunked upload ships.`
+  return `${named} is over the ${UPLOAD_CEILING_LABEL} request ceiling. Nothing was uploaded. Compress it, or split a long recording — the ceiling rises to 2 GB when chunked upload ships.`
 }
 
 /**
@@ -705,8 +706,8 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
                         marginTop: 4,
                       }}
                     >
-                      MP4, MOV or WEBM · up to 32 MB today (2 GB arrives with
-                      chunked upload) · transcoded after upload
+                      MP4, MOV or WEBM · up to {UPLOAD_CEILING_LABEL} today (2
+                      GB arrives with chunked upload) · transcoded after upload
                     </div>
                   </>
                 ) : (

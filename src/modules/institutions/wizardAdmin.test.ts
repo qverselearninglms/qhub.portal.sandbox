@@ -45,6 +45,7 @@ import {
   announcedRunCompletions,
   claimRunCompletion,
   COURSES_NOTE,
+  customHostDefault,
   DEFAULT_LEVELS,
   DEFAULT_ROLL_METHOD,
   HOST_HINT,
@@ -158,18 +159,31 @@ describe("the drawn copy", () => {
   })
 
   /**
-   * The required host input is undrawn. "Custom domain" is the canvas's name
-   * for the OPTIONAL lms.{domain} upgrade host (MI39:8132, MI39:4768), so the
-   * input keeps its pre-lift treatment, compared here with commit a3a5256's
-   * label, hint and placeholder (scratchpad/p4pmut/fix/a3a5256-dialog.tsx).
+   * D-15: the host input IS the custom-host field, so it carries the Review
+   * row's own label (MI:8132) and defaults to lms.{officialDomain}. The hint
+   * is the string this input shipped with; the placeholder is the drawn
+   * "lms." over this surface's seed school.
    */
-  it("keeps the host input's pre-lift treatment, never the canvas's optional Custom domain", () => {
-    expect(codePoints(HOST_LABEL)).toEqual(codePoints("Host"))
+  it("carries the Review row's label for the host it records (D-15)", () => {
+    expect(codePoints(HOST_LABEL)).toEqual(codePoints("Custom domain"))
     expect(codePoints(HOST_HINT)).toEqual(
       codePoints("The address students and staff will use.")
     )
-    expect(codePoints(HOST_PLACEHOLDER)).toEqual(codePoints("unilag.qhub.ng"))
-    expect(HOST_LABEL).not.toBe("Custom domain")
+    expect(codePoints(HOST_PLACEHOLDER)).toEqual(
+      codePoints("lms.unilag.edu.ng")
+    )
+  })
+
+  it("offers lms.{officialDomain} as the host, and nothing without one", () => {
+    expect(customHostDefault("unilag.edu.ng")).toBe("lms.unilag.edu.ng")
+    // The API stores the rule trimmed and lowercased; the offer follows it.
+    expect(customHostDefault("  UNILAG.EDU.NG  ")).toBe("lms.unilag.edu.ng")
+    // No official domain yet means no host to offer — the canvas's
+    // "school.edu.ng" is a demo fixture, and this field is recorded.
+    expect(customHostDefault("")).toBe("")
+    expect(customHostDefault("   ")).toBe("")
+    expect(customHostDefault(null)).toBe("")
+    expect(customHostDefault(undefined)).toBe("")
   })
 })
 
@@ -400,14 +414,18 @@ describe("the wizard, as the dialog draws it", () => {
     "modules/institutions/components/ProvisionInstitutionDialog.tsx"
   )
 
-  it("labels the required host input with its pre-lift treatment, not Custom domain", () => {
+  it("draws the host input as the custom-domain field D-15 decided", () => {
     expect(dialog).toMatch(
       /label=\{HOST_LABEL\}\s*hint=\{HOST_HINT\}\s*error=\{errors\.domain\?\.message\}/
     )
     expect(dialog).toMatch(
-      /register\("domain"\)\}\s*placeholder=\{HOST_PLACEHOLDER\}/
+      /register\("domain",\s*\{\s*onChange: \(\) => setDomainTouched\(true\),\s*\}\)\}\s*placeholder=\{HOST_PLACEHOLDER\}/
     )
-    expect(dialog).not.toMatch(/Custom domain|CUSTOM_DOMAIN/)
+    // The default follows the official domain until the operator edits it.
+    expect(dialog).toMatch(
+      /if \(domainTouched\) return\s*const suggestion = customHostDefault\(officialDomain\)/
+    )
+    expect(dialog).toMatch(/form\.setValue\("domain", suggestion/)
   })
 
   it("puts the admin's email placeholder on the typed official domain", () => {
@@ -746,8 +764,12 @@ describe("the wizard's success says only what is true (bundles 64 and 65)", () =
   })
 
   it("hands the panel the host the POST answered", () => {
+    // Still the POST's own answer, now behind Q13's switch: with
+    // `instant_enabled` off — the default — this is `provisionedHost()` and
+    // nothing else, and a slug with no hostname label falls back to it too.
+    // The switch itself is pinned in WizardReview.test.ts.
     expect(dialog).toMatch(
-      /setProvisionedDomain\(provisionedHost\(institution\)\)\s*setProvisioningId\(institution\.id\)/
+      /setProvisionedDomain\(\s*\(INSTANT_ENABLED \? instantHost\(institution\.slug\) : ""\) \|\|\s*provisionedHost\(institution\)\s*\)\s*setProvisioningId\(institution\.id\)/
     )
     expect(dialog).toMatch(/domain=\{provisionedDomain\}/)
   })

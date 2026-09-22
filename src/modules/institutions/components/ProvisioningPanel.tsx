@@ -44,6 +44,81 @@ export function provisioningFailedTitle(data?: ProvisioningProgress): string {
 }
 
 /**
+ * The timed-out state, drawn once and shown in two places (MI:3542-3543).
+ *
+ * The canvas draws it inside the paused block, as a forecast of what the
+ * Provisioning tab will show if nobody comes — and README:1562-1566 says the
+ * tab shows that same designed state when a run actually lapses. One
+ * treatment, therefore, rather than a second one invented for the real thing:
+ * the pill and the sentence are the drawn ones either way, and only the
+ * caption above them differs, because "IF THE RUN TIMES OUT" is a forecast
+ * and would be false over a run that already has.
+ */
+function TimedOutLine() {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <span
+        className="qhub-mono"
+        style={{
+          fontSize: 9.5,
+          letterSpacing: ".05em",
+          padding: "3px 8px",
+          borderRadius: 6,
+          color: "var(--txt3)",
+          background: "var(--card)",
+        }}
+      >
+        TIMED OUT · CLEANED UP
+      </span>
+      <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+        Paused 7 days with no credential — the tenant record was removed. Start
+        the wizard again; the form&apos;s answers are kept for 30 days and
+        prefill.
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The drawn caption over the forecast (MI:3540).
+ *
+ * Only over the forecast: it names a tab the operator is not looking at, to
+ * say where this run will be found after they close the wizard. A run that
+ * has already timed out is being shown that state here and now.
+ */
+const TIMED_OUT_FORECAST_CAPTION =
+  "IF THE RUN TIMES OUT — WHAT THE PROVISIONING TAB SHOWS"
+
+/** The container the canvas draws around it (MI:3539). */
+function TimedOutBlock({ forecast }: { forecast: boolean }) {
+  return (
+    <div
+      style={{
+        marginTop: forecast ? 10 : 14,
+        border: "1px solid var(--line2)",
+        borderRadius: 10,
+        background: "var(--panel)",
+        padding: "10px 13px",
+      }}
+    >
+      {forecast && (
+        <div
+          style={{
+            fontSize: 10,
+            letterSpacing: ".08em",
+            color: "var(--txt4)",
+            marginBottom: 7,
+          }}
+        >
+          {TIMED_OUT_FORECAST_CAPTION}
+        </div>
+      )}
+      <TimedOutLine />
+    </div>
+  )
+}
+
+/**
  * A provisioning run in flight, lifted from the draft.
  *
  * Five states, not three. Running and done and failed are the obvious ones;
@@ -410,41 +485,24 @@ export function ProvisioningPanel({
             record is cleaned up — nothing half-provisioned is left in the
             estate.
           </div>
+
+          {/*
+            What happens if nobody comes, drawn inside this block rather than
+            promised somewhere else (MI:3539-3545). The sentence above ends at
+            "cleaned up"; this is the state that sentence leaves behind, shown
+            as the Provisioning tab will show it.
+          */}
+          <TimedOutBlock forecast />
         </div>
       )}
 
-      {timedOut && (
-        <div
-          style={{
-            marginTop: 14,
-            border: "1px solid var(--line2)",
-            borderRadius: 10,
-            background: "var(--panel)",
-            padding: "10px 13px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span
-              className="qhub-mono"
-              style={{
-                fontSize: 9.5,
-                letterSpacing: ".05em",
-                padding: "3px 8px",
-                borderRadius: 6,
-                color: "var(--txt3)",
-                background: "var(--card)",
-              }}
-            >
-              TIMED OUT · CLEANED UP
-            </span>
-            <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
-              Paused 7 days with no credential — the tenant record was removed.
-              Start the wizard again; the form&apos;s answers are kept for 30
-              days and prefill.
-            </div>
-          </div>
-        </div>
-      )}
+      {/*
+        The run that did lapse (README:1562-1566). Its tenant record is gone,
+        so this panel is what is left of the onboarding; the sentence tells
+        the operator what to do about it, and the wizard's next open is where
+        the kept answers come back.
+      */}
+      {timedOut && <TimedOutBlock forecast={false} />}
 
       {failed && (
         <div

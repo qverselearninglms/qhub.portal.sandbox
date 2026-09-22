@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useForm, type UseFormReturn } from "react-hook-form"
-import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { errorMessage } from "@/lib/api-error"
 import { formStorage } from "@/lib/storage"
-import { admissionStepsQueryOptions } from "@/services/admissionStepsApi"
 import { useAcademicSessions } from "@/hooks/useAcademicSessions"
 import {
   fetchMyProfile,
@@ -29,7 +27,7 @@ import {
   STEP_STORAGE_KEY,
   DEFAULT_FORM_VALUES,
   STEP_FIELDS,
-  getActiveFormSteps,
+  ACTIVE_FORM_STEPS,
   type FormDefaultValues,
 } from "../types/form-types"
 
@@ -77,21 +75,16 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
   const hasLoadedRef = useRef(false)
   const skipNextAutoSaveRef = useRef(true)
 
-  // ─── Admin-configured active steps — admins can disable/reorder steps ───
-  const { data: admissionConfig } = useQuery(
-    admissionStepsQueryOptions.config()
-  )
   const { data: sessions } = useAcademicSessions()
   const activeSessionId = useMemo(
     () => sessions?.find((s) => s.isActive)?.id ?? null,
     [sessions]
   )
-  const activeSteps = useMemo(() => {
-    return getActiveFormSteps(admissionConfig?.formSteps ?? [])
-  }, [admissionConfig])
+  // ─── Steps in force — hard-wired, see ACTIVE_FORM_STEPS ───
+  const activeSteps = ACTIVE_FORM_STEPS
   const totalSteps = activeSteps.length
 
-  // If a disabled step was reached/saved before the admin turned it off, snap to the nearest active one.
+  // If a step outside that list was reached/saved before, snap to the nearest one in force.
   useEffect(() => {
     if (isLoading || activeSteps.includes(currentStep)) return
     const fallback =
@@ -235,7 +228,7 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
     return true
   }, [currentStep, form])
 
-  // ─── Navigation (moves along admin-configured activeSteps, not raw +/-1) ─
+  // ─── Navigation (moves along ACTIVE_FORM_STEPS, not raw +/-1) ─
   const nextStep = useCallback(async (): Promise<boolean> => {
     const isValid = await validateCurrentStep()
     if (!isValid) {

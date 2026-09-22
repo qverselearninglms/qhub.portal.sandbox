@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
-import type { GradeFilters, GradesGroupBy } from "../types/grades.types"
+import type { GradeFilters } from "../types/grades.types"
 import { gradesService } from "../services/grades.service"
 import { gradesKeys } from "./query-keys"
 
@@ -17,46 +17,12 @@ export const DEFAULT_GRADE_FILTERS: GradeFilters = {
   gradeLetter: "all",
 }
 
-// ─── Analytics — each a separate real endpoint (see MISSING_BACKEND_APIS.md §2.7) ──
-// getDashboardData returns the flat GradeSummaryStats shape directly; the
-// distribution/program-performance/cgpa-trends/top-performers charts are each
-// their own endpoint and are fetched independently rather than expected as
-// nested fields of one aggregate response.
-
-export function useGradesSummary() {
-  return useQuery({
-    queryKey: gradesKeys.dashboard(),
-    queryFn: () => gradesService.getDashboardData(),
-  })
-}
-
-export function useGradeDistributionData() {
-  return useQuery({
-    queryKey: gradesKeys.distribution(),
-    queryFn: () => gradesService.getGradeDistribution(),
-  })
-}
-
-export function useProgramPerformanceData() {
-  return useQuery({
-    queryKey: gradesKeys.programPerformance(),
-    queryFn: () => gradesService.getProgramPerformance(),
-  })
-}
-
-export function useCgpaTrendsData() {
-  return useQuery({
-    queryKey: gradesKeys.cgpaTrends(),
-    queryFn: () => gradesService.getCgpaTrends(),
-  })
-}
-
-export function useTopPerformersData(limit = 10) {
-  return useQuery({
-    queryKey: gradesKeys.topPerformers(limit),
-    queryFn: () => gradesService.getTopPerformers(limit),
-  })
-}
+// ─── Analytics — retired ─────────────────────────────────────────────────────
+// useGradesSummary, useGradeDistributionData, useProgramPerformanceData,
+// useCgpaTrendsData and useTopPerformersData each wrapped one of the five
+// /results analytics endpoints that were never built (see the "Retired" note
+// in ../services/grades.service.ts). Nothing else called them, so they are
+// gone with their service methods.
 
 // ─── Grades Hook (paginated + filtered) ──────────────────────────────────────
 
@@ -108,21 +74,7 @@ export function useGrades(initialPageSize = 15) {
   }
 }
 
-// ─── Grouped Grades Hook ──────────────────────────────────────────────────────
-
-export function useGroupedGrades(
-  groupBy: GradesGroupBy,
-  filters: GradeFilters,
-  enabled = true
-) {
-  const query = useQuery({
-    queryKey: gradesKeys.grouped(groupBy, filters),
-    queryFn: () => gradesService.getGroupedGrades(groupBy, filters),
-    enabled,
-  })
-
-  return { data: query.data ?? [], loading: query.isLoading }
-}
+// ─── Grouped Grades Hook — retired with GET /results/grades/grouped ──────────
 
 // ─── Student Transcript Hook ──────────────────────────────────────────────────
 
@@ -140,20 +92,7 @@ export function useStudentTranscript(studentId: number | null) {
   }
 }
 
-// ─── Term Results Hook (SECONDARY_SCHOOL / SIMPLE_AVERAGE) ────────────────────
-// `enabled` is passed by the caller — only fetch once the student's
-// Program.programCategory is known to be SECONDARY_SCHOOL, see
-// StudentResultsPage.tsx.
-
-export function useMyTermResults(enabled: boolean) {
-  const query = useQuery({
-    queryKey: [...gradesKeys.all, "term-results", "my"],
-    queryFn: () => gradesService.getMyTermResults(),
-    enabled,
-  })
-
-  return { data: query.data ?? [], loading: query.isLoading }
-}
+// ─── Term Results Hook — retired with GET /students/me/results ───────────────
 
 // ─── Grade Scales Hook ────────────────────────────────────────────────────────
 

@@ -15,7 +15,22 @@ import {
  * rather than being the thing you scrolled past to reach the box.
  */
 
+/**
+ * An answer to a post, one level deep (D21).
+ *
+ * It carries no replies of its own and no count, because there is nothing
+ * below it: answering an answer attaches to the same parent.
+ */
+export type DiscussionReply = {
+  name: string
+  /** "1h ago", "12 Aug" — a reply has no replies to count. */
+  when: string
+  text: string
+}
+
 export type DiscussionPost = {
+  /** What a reply attaches to. */
+  id: string
   name: string
   initials: string
   /** "2h ago · 3 replies" */
@@ -23,11 +38,15 @@ export type DiscussionPost = {
   text: string
   /** Your own posts are filled; everyone else's are tinted. */
   isYou?: boolean
+  /** Direct replies, oldest first. The expander reads this. */
+  replies: DiscussionReply[]
 }
 
 export type Discussion = {
   id: string
   title: string
+  /** "CSC 201" — the thread's course, since this list spans all of them. */
+  course: string
   /** "Graded · 10 pts · closes Fri · 1,842 posts" */
   meta: string
   badge: string
@@ -36,6 +55,33 @@ export type Discussion = {
   posts: DiscussionPost[]
   /** A closed thread can be read but not posted to. */
   closed?: boolean
+  /**
+   * "8/10" once the lecturer released the marks, and null until then — a
+   * thread nobody has released is not a thread you scored nothing on.
+   */
+  score: string | null
+  /** Only a graded thread claims that replying counts as taking part. */
+  graded: boolean
+}
+
+/** "3 replies", "1 reply", and "Hide replies" once they are open (SA:576). */
+export function repliesLabel(count: number, shown: boolean): string {
+  if (shown) return "Hide replies"
+
+  return `${count} ${count === 1 ? "reply" : "replies"}`
+}
+
+/**
+ * The reply box's placeholder.
+ *
+ * The canvas draws the taking-part clause on every thread (SA:592); the
+ * README is later and narrower (1218-1219) — it renders ONLY on a graded
+ * thread, because only there is taking part worth anything.
+ */
+export function replyPlaceholder(isGraded: boolean): string {
+  return isGraded
+    ? "Reply — one level deep; replies count as taking part"
+    : "Reply — one level deep"
 }
 
 /** The skeleton's grid: the title and meta block, then the badge's pill. */
@@ -44,6 +90,7 @@ const SKELETON = "1fr 70px"
 export function Discussions({
   threads,
   onPost,
+  onReply,
   posting,
   openThreadId = null,
   loading = false,
@@ -58,6 +105,24 @@ export function Discussions({
    * else's at all.
    */
   onPost: (threadId: string, body: string) => void
+  /**
+   * Answer one post, one level deep (D21).
+   *
+   * Left off until a caller can send a reply's parent with it: a Reply
+   * control whose answer lands as a fresh top-level post is worse than no
+   * Reply control, so the control is withheld while this is undefined rather
+   * than putting the reply somewhere it was not written.
+   *
+   * The student page is the caller that owes this, and until it passes one
+   * the drawn Reply control (SA:578) never reaches a reader. Wiring it is
+   * owed, not optional: pass `onReply` from the `(learn)/learn` page's
+   * discussion mutation, widened to carry `parentPostId`, and pick
+   * `replyReceipt` over `postReceipt` when a parent is present. Do NOT put
+   * the thread into `posting` for a reply — that prop drives the thread's
+   * own composer ("Posting…", disabled Post), a state no canvas draws for a
+   * reply; the page's existing settle-and-refetch already covers it.
+   */
+  onReply?: (threadId: string, parentPostId: string, body: string) => void
   /** The thread whose post is in flight, so only its button waits. */
   posting: string | null
   /**
@@ -79,6 +144,14 @@ export function Discussions({
     openThreadId ?? threads[0]?.id ?? null
   )
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // Which posts have their replies open, keyed by thread|post. Replies are
+  // collapsed until asked for — a thread is its top-level posts, and every
+  // answer to every one of them unrolled at once is a different screen.
+  const [shown, setShown] = useState<Record<string, boolean>>({})
+  // One reply box at a time, and one draft behind it. The canvas holds the
+  // same single `discReplyKey` + `replyDraft` pair (SA:1703-1705).
+  const [replyTo, setReplyTo] = useState<string | null>(null)
+  const [replyDraft, setReplyDraft] = useState("")
   // What `openThreadId` last said, so a NEW request to open a thread is
   // honoured while the reader's own toggling is not undone on every render.
   const [named, setNamed] = useState<string | null>(openThreadId)
@@ -137,6 +210,22 @@ export function Discussions({
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                    {/* This list spans every course the student is enrolled
+                        on, so the row says which one it is (README 781-782).
+                        Nothing is drawn where the thread's course is unknown
+                        — an empty prefix is a gap, not a course. */}
+                    {d.course === "" ? null : (
+                      <span
+                        className="learn-mono"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 500,
+                          marginRight: 8,
+                        }}
+                      >
+                        {d.course}
+                      </span>
+                    )}
                     {d.title}
                   </div>
                   <div
@@ -149,6 +238,26 @@ export function Discussions({
                     {d.meta}
                   </div>
                 </div>
+                {/* The released mark, on the thread the mark was earned on
+                    (SA:560-562). Null until the lecturer releases it — and a
+                    thread nobody released shows nothing here rather than a
+                    nought. */}
+                {d.score === null ? null : (
+                  <span
+                    className="learn-mono"
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 600,
+                      letterSpacing: ".05em",
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      color: "var(--accent)",
+                      background: "var(--accent-soft)",
+                    }}
+                  >
+                    YOUR MARK · {d.score}
+                  </span>
+                )}
                 <span
                   className="learn-mono"
                   style={{
@@ -203,64 +312,237 @@ export function Discussions({
                     {d.prompt}
                   </div>
 
-                  {all.map((p, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        display: "flex",
-                        gap: 11,
-                        padding: "11px 0",
-                        borderBottom: "1px solid var(--line2)",
-                      }}
-                    >
+                  {all.map((p) => {
+                    // One expander and one reply box per post, keyed by the
+                    // post inside its thread.
+                    const key = `${d.id}|${p.id}`
+                    const repliesOpen = shown[key] === true
+                    const replying = replyTo === key
+                    // A closed thread is readable and not writable, and the
+                    // API refuses a reply to one (README 1216) — the control
+                    // follows the refusal rather than inviting it.
+                    const canReply = d.closed !== true && onReply !== undefined
+
+                    return (
                       <div
+                        key={p.id}
                         style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 999,
-                          background:
-                            p.isYou === true
-                              ? "var(--accent)"
-                              : "var(--accent-soft)",
-                          color: p.isYou === true ? "#fff" : "var(--accent)",
                           display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 10,
-                          fontWeight: 600,
-                          flex: "0 0 28px",
+                          gap: 11,
+                          padding: "11px 0",
+                          borderBottom: "1px solid var(--line2)",
                         }}
                       >
-                        {p.initials}
-                      </div>
-                      <div style={{ minWidth: 0 }}>
                         <div
                           style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 999,
+                            background:
+                              p.isYou === true
+                                ? "var(--accent)"
+                                : "var(--accent-soft)",
+                            color: p.isYou === true ? "#fff" : "var(--accent)",
                             display: "flex",
-                            alignItems: "baseline",
-                            gap: 8,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: 10,
+                            fontWeight: 600,
+                            flex: "0 0 28px",
                           }}
                         >
-                          <div style={{ fontSize: 12.5, fontWeight: 500 }}>
-                            {p.name}
-                          </div>
-                          <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
-                            {p.when}
-                          </div>
+                          {p.initials}
                         </div>
-                        <div
-                          style={{
-                            fontSize: 12.5,
-                            color: "var(--txt2)",
-                            lineHeight: 1.55,
-                            marginTop: 3,
-                          }}
-                        >
-                          {p.text}
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "baseline",
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ fontSize: 12.5, fontWeight: 500 }}>
+                              {p.name}
+                            </div>
+                            <div
+                              style={{ fontSize: 10.5, color: "var(--txt4)" }}
+                            >
+                              {p.when}
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 12.5,
+                              color: "var(--txt2)",
+                              lineHeight: 1.55,
+                              marginTop: 3,
+                            }}
+                          >
+                            {p.text}
+                          </div>
+
+                          {/* SA:570-579. The expander is withheld where there
+                              is nothing to expand — a post with no answers
+                              offers "0 replies" to open, which is a control
+                              that does nothing — and the row goes with it
+                              rather than leaving its gap under the post. */}
+                          {(p.replies.length > 0 || canReply) && (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 12,
+                                marginTop: 5,
+                              }}
+                            >
+                              {p.replies.length === 0 ? null : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShown({ ...shown, [key]: !repliesOpen })
+                                  }
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    padding: 0,
+                                    fontFamily: "inherit",
+                                    fontSize: 11,
+                                    color: "var(--accent)",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {repliesLabel(p.replies.length, repliesOpen)}
+                                </button>
+                              )}
+                              {canReply && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReplyTo(replying ? null : key)
+                                    setReplyDraft("")
+                                  }}
+                                  style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    padding: 0,
+                                    fontFamily: "inherit",
+                                    fontSize: 11,
+                                    color: "var(--txt3)",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  Reply
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {repliesOpen && p.replies.length > 0 && (
+                            <div
+                              style={{
+                                borderLeft: "2px solid var(--line2)",
+                                paddingLeft: 12,
+                                marginTop: 8,
+                              }}
+                            >
+                              {p.replies.map((r, ri) => (
+                                <div key={ri} style={{ padding: "6px 0" }}>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "baseline",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div
+                                      style={{ fontSize: 12, fontWeight: 500 }}
+                                    >
+                                      {r.name}
+                                    </div>
+                                    <div
+                                      style={{
+                                        fontSize: 10,
+                                        color: "var(--txt4)",
+                                      }}
+                                    >
+                                      {r.when}
+                                    </div>
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      color: "var(--txt2)",
+                                      lineHeight: 1.5,
+                                      marginTop: 2,
+                                    }}
+                                  >
+                                    {r.text}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {replying && canReply && (
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: 8,
+                                marginTop: 8,
+                              }}
+                            >
+                              <input
+                                value={replyDraft}
+                                onChange={(e) => setReplyDraft(e.target.value)}
+                                placeholder={replyPlaceholder(d.graded)}
+                                style={{
+                                  flex: 1,
+                                  background: "var(--panel)",
+                                  border: "1px solid var(--line-strong)",
+                                  borderRadius: 9,
+                                  padding: "7px 11px",
+                                  fontSize: 12,
+                                  color: "var(--txt)",
+                                  fontFamily: "inherit",
+                                  outline: "none",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const text = replyDraft.trim()
+
+                                  if (text === "") return
+
+                                  onReply?.(d.id, p.id, text)
+                                  setReplyDraft("")
+                                  setReplyTo(null)
+                                  // The reply comes back in the refetched
+                                  // thread, and it comes back under a post
+                                  // whose replies are open — writing one is
+                                  // asking to see it.
+                                  setShown({ ...shown, [key]: true })
+                                }}
+                                style={{
+                                  background: "var(--accent)",
+                                  color: "#fff",
+                                  border: "none",
+                                  fontSize: 11.5,
+                                  fontWeight: 500,
+                                  fontFamily: "inherit",
+                                  padding: "7px 13px",
+                                  borderRadius: 9,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Send
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
 
                   {/* A closed thread is readable and not writable, so the
                         composer is withheld. The canvas states that only through

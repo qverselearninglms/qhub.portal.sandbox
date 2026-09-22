@@ -12,7 +12,6 @@ import { usePermissions } from "../hooks/useRolesData"
 import type { Permission } from "@/types/roles"
 import type { PermissionFormValues } from "@/schemas/roles.schema"
 import PermissionFormModal from "./PermissionFormModal"
-import DeleteConfirmModal from "./DeleteConfirmModal"
 
 const moduleColors: Record<
   string,
@@ -33,7 +32,6 @@ export default function PermissionsPanel() {
     loading,
     createPermission,
     updatePermission,
-    deletePermission,
   } = usePermissions()
 
   const {
@@ -105,16 +103,6 @@ export default function PermissionsPanel() {
           >
             Edit
           </button>
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              setSelectedPermission(row as Permission)
-              openModal("delete-permission")
-            }}
-            className="rounded-lg p-1.5 text-xs text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-500"
-          >
-            Delete
-          </button>
         </div>
       ),
     },
@@ -137,11 +125,6 @@ export default function PermissionsPanel() {
       module: values.module,
       description: values.description || "",
     })
-  }
-
-  const handleDeleteConfirm = async () => {
-    if (!selectedPermission) return
-    await deletePermission(selectedPermission.id)
   }
 
   return (
@@ -233,20 +216,6 @@ export default function PermissionsPanel() {
         onSubmit={handleEditSubmit}
         permission={selectedPermission}
         modules={modules}
-      />
-
-      {/* Delete Modal */}
-      <DeleteConfirmModal
-        open={activeModal === "delete-permission"}
-        onClose={closeModal}
-        onConfirm={handleDeleteConfirm}
-        title="Delete Permission"
-        description="This permission will be removed from all roles that use it."
-        itemName={
-          selectedPermission
-            ? `${selectedPermission.resource}.${selectedPermission.action}`
-            : ""
-        }
       />
     </>
   )

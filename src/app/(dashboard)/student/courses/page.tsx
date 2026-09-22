@@ -23,10 +23,6 @@ export default function StudentCoursesPage() {
         <h1 className="mt-2 text-2xl font-bold text-foreground sm:text-3xl">
           My Courses
         </h1>
-        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Course content lives on Moodle. Pick a course below to continue —
-          you&apos;ll be signed in automatically.
-        </p>
       </section>
 
       {studentId === null && !resolvingStudentId && (

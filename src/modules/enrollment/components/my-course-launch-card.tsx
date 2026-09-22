@@ -1,10 +1,15 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { toast } from "sonner"
-import { BookOpen, ExternalLink, Loader2, User } from "lucide-react"
-import { useLaunchMoodleCourse } from "../hooks/use-enrollment-mutations"
+import { BookOpen, User } from "lucide-react"
 import type { EnrollmentRecord } from "../types"
+
+// This card used to be the button that opened the course on Moodle: it called
+// GET /students/me/courses/{id}/launch for a one-time SSO URL. That route was
+// never built, and /student/courses — the only page that renders this — is
+// redirected to the student app by src/lib/legacy/routeMap.ts. The call and
+// the affordance that promised it are gone; what the card still knows about
+// the enrolment it keeps showing.
 
 interface MyCourseLaunchCardProps {
   enrollment: EnrollmentRecord
@@ -15,29 +20,12 @@ export function MyCourseLaunchCard({
   enrollment,
   index = 0,
 }: MyCourseLaunchCardProps) {
-  const launch = useLaunchMoodleCourse()
-
-  const handleOpen = () => {
-    if (launch.isPending) return
-    launch.mutate(enrollment.offeringId, {
-      onSuccess: (result) => {
-        window.location.href = result.redirectUrl
-      },
-      onError: () => {
-        toast.error("This course isn't set up on Moodle yet — check back soon.")
-      },
-    })
-  }
-
   return (
-    <motion.button
-      type="button"
-      onClick={handleOpen}
-      disabled={launch.isPending}
+    <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, delay: index * 0.04 }}
-      className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-all duration-200 hover:border-primary/30 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-70"
+      className="group flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-all duration-200"
     >
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
         <BookOpen size={18} className="text-primary" />
@@ -63,23 +51,6 @@ export function MyCourseLaunchCard({
           </span>
         )}
       </div>
-
-      <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-primary">
-        {launch.isPending ? (
-          <>
-            <Loader2 size={13} className="animate-spin" />
-            Opening…
-          </>
-        ) : (
-          <>
-            Continue on Moodle
-            <ExternalLink
-              size={12}
-              className="transition-transform group-hover:translate-x-0.5"
-            />
-          </>
-        )}
-      </div>
-    </motion.button>
+    </motion.div>
   )
 }

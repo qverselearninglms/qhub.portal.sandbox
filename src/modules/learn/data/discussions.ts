@@ -1,11 +1,13 @@
 import type {
   Discussion,
   DiscussionPost,
+  DiscussionReply,
 } from "@/modules/learn/components/Discussions"
 import { dayWat, weekdayDayWat } from "@/modules/portal/data/calendar"
 import type {
   WireDiscussion,
   WireDiscussionPost,
+  WireDiscussionReply,
 } from "@/services/discussionsApi"
 
 /**
@@ -54,6 +56,19 @@ export function tone(d: WireDiscussion): Discussion["tone"] {
 }
 
 /**
+ * "8/10" — the released mark, on the thread it was earned on.
+ *
+ * Null until the lecturer releases it: `yourScore` is never a nought for
+ * "not marked yet", and a row with no chip is a row with no mark to show.
+ * Null too where the thread is out of nothing — a bare number is not a mark.
+ */
+export function score(d: WireDiscussion): string | null {
+  if (d.yourScore === null || d.points === null) return null
+
+  return `${trim(d.yourScore)}/${trim(d.points)}`
+}
+
+/**
  * "2h ago", "5h ago · 3 replies", "12 Aug".
  *
  * Relative while it is recent enough for "how long ago" to be the useful
@@ -67,16 +82,35 @@ export function when(post: WireDiscussionPost, now: Date = new Date()): string {
     .join(" · ")
 }
 
+/**
+ * A reply, as the thread draws it under its post.
+ *
+ * No replies clause in the timestamp and no count on the row: a reply is one
+ * level deep (D21), so there is nothing under it to count.
+ */
+export function toReply(
+  reply: WireDiscussionReply,
+  now: Date = new Date()
+): DiscussionReply {
+  return {
+    name: reply.isYou ? "You" : reply.name,
+    when: ago(reply.postedAt, now),
+    text: reply.body,
+  }
+}
+
 export function toPost(
   post: WireDiscussionPost,
   now: Date = new Date()
 ): DiscussionPost {
   return {
+    id: String(post.id),
     name: post.isYou ? "You" : post.name,
     initials: initials(post.name),
     when: when(post, now),
     text: post.body,
     ...(post.isYou ? { isYou: true } : {}),
+    replies: post.replies.map((r) => toReply(r, now)),
   }
 }
 
@@ -87,12 +121,17 @@ export function toDiscussion(
   return {
     id: String(d.id),
     title: d.title,
+    // The student's list spans every course they are enrolled on, so the row
+    // says which one this thread is on (README 781-782).
+    course: d.courseCode ?? "",
     meta: meta(d),
     badge: badge(d),
     tone: tone(d),
     prompt: d.prompt,
     posts: d.posts.map((p) => toPost(p, now)),
     ...(d.closed ? { closed: true } : {}),
+    score: score(d),
+    graded: d.isGraded,
   }
 }
 
@@ -100,14 +139,26 @@ export function toDiscussion(
  * The bell's receipt once a post is sent.
  *
  * A graded thread's receipt points at the thread: a discussion's score is
- * recorded against the discussion itself, never a gradebook component.
- * Showing the released mark (`yourScore`) on the thread row is still owed a
- * drawing (handoff README:932-933), so today nothing renders it.
+ * recorded against the discussion itself, never a gradebook component. The
+ * mark it promises is the one the row now carries — the YOUR MARK chip,
+ * drawn in bundle 59 (handoff README:1129-1130).
  */
 export function postReceipt(isGraded: boolean): string {
   return isGraded
     ? "Posted — this discussion is graded; your mark appears on the thread when your lecturer releases it"
     : "Posted to the discussion"
+}
+
+/**
+ * The bell's receipt once a reply is sent.
+ *
+ * A reply is taking part (D21) and a graded thread says so; an ungraded one
+ * has nothing to claim, so it does not claim it (README 1218-1219).
+ */
+export function replyReceipt(isGraded: boolean): string {
+  return isGraded
+    ? "Reply posted — replies count as taking part in a graded discussion"
+    : "Reply posted"
 }
 
 /** "AO" — from the author's own name, never from a seeded avatar. */

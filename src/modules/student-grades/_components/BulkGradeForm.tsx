@@ -10,12 +10,10 @@ import {
   Check,
   AlertCircle,
   Loader2,
-  Download,
 } from "lucide-react"
 import { gradesService } from "../services/grades.service"
 import { useBulkCreateGrades } from "../hooks/use-grades-mutations"
 import { courseOfferingQueryOptions } from "@/services/courseOfferingApi"
-import { useCaPreview } from "@/modules/moodle-sync/hooks/use-sync-assessments"
 import type { BulkGradeItemDto } from "../types/grades.types"
 import type { CourseOffering } from "@/types/school"
 
@@ -41,7 +39,6 @@ export function BulkGradeForm() {
   const [loaded, setLoaded] = useState(false)
   const [loadingStudents, setLoadingStudents] = useState(false)
   const [result, setResult] = useState<SubmitResult | null>(null)
-  const [caPulledCount, setCaPulledCount] = useState<number | null>(null)
   const bulkCreateMutation = useBulkCreateGrades()
 
   // Real course offerings (course + semester + session already resolved
@@ -54,13 +51,10 @@ export function BulkGradeForm() {
   )
   const offerings = offeringsRes?.data ?? []
 
-  const caPreviewMutation = useCaPreview()
-
   const loadStudents = useCallback(async () => {
     if (!selectedOffering) return
     setLoadingStudents(true)
     setResult(null)
-    setCaPulledCount(null)
     try {
       const existing = await gradesService.getGradesForPublish({
         academicYearId: null,
@@ -94,32 +88,13 @@ export function BulkGradeForm() {
     )
   }
 
-  // Moodle → Grade.caScore bridge: pulls the computed CA preview for this
-  // offering/semester and pre-fills each matching, unlocked student's CA
-  // field — still editable, still requires the lecturer to hit Save.
-  const handlePullCaFromMoodle = async () => {
-    if (!selectedOffering) return
-    try {
-      const preview = await caPreviewMutation.mutateAsync({
-        offeringId: selectedOffering.id,
-        semesterId: selectedOffering.semester_id,
-      })
-      const byStudentId = new Map(
-        preview.students.map((s) => [s.studentId, s.computedCaScore])
-      )
-      let pulled = 0
-      setEntries((prev) =>
-        prev.map((e) => {
-          if (e.locked || !byStudentId.has(e.studentId)) return e
-          pulled += 1
-          return { ...e, caScore: byStudentId.get(e.studentId)!.toString() }
-        })
-      )
-      setCaPulledCount(pulled)
-    } catch {
-      // surfaced via caPreviewMutation.isError below
-    }
-  }
+  // The Moodle → Grade.caScore bridge is gone. "Pull CA from Moodle" was the
+  // only caller of GET /moodle-sync/assessments/ca-preview/:offeringId, a
+  // route routes/api/moodle_sync.php never registered, so the button could
+  // only ever fail. Nothing else computes a CA score from Moodle grades, and
+  // guessing one from GET /moodle-sync/grades here would be a different
+  // number, not the same one. Entering CA by hand and saving is unchanged —
+  // that always went through the real POST /results/grades/bulk below.
 
   const handleSubmit = async () => {
     if (!selectedOffering) return
@@ -172,7 +147,6 @@ export function BulkGradeForm() {
                 setSelectedOffering(offering)
                 setLoaded(false)
                 setResult(null)
-                setCaPulledCount(null)
               }}
             >
               <option value="">
@@ -221,35 +195,7 @@ export function BulkGradeForm() {
                   ` · ${entries.length - editableCount} locked (approved/published)`}
               </p>
             </div>
-            {entries.length > 0 && (
-              <button
-                onClick={() => void handlePullCaFromMoodle()}
-                disabled={caPreviewMutation.isPending}
-                title="Compute each student's CA score from their Moodle assignment/quiz grades for this offering"
-                className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted/50 disabled:opacity-50"
-              >
-                {caPreviewMutation.isPending ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Download size={12} />
-                )}
-                Pull CA from Moodle
-              </button>
-            )}
           </div>
-          {caPulledCount !== null && (
-            <div className="border-b border-border bg-blue-50 px-5 py-2 text-xs text-blue-700 dark:bg-blue-950/20 dark:text-blue-400">
-              Pulled CA scores for {caPulledCount} student
-              {caPulledCount !== 1 ? "s" : ""} from Moodle. Review before
-              saving.
-            </div>
-          )}
-          {caPreviewMutation.isError && (
-            <div className="border-b border-border bg-amber-50 px-5 py-2 text-xs text-amber-700 dark:bg-amber-950/20 dark:text-amber-400">
-              Could not compute CA scores from Moodle for this offering.
-            </div>
-          )}
-
           {entries.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
               <AlertCircle size={28} className="opacity-40" />

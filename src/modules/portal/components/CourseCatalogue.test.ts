@@ -331,6 +331,16 @@ function code(rel: string): string {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 }
 
+/** The `<CourseCatalogue …/>` element alone, props and all. */
+function catalogueElement(): string {
+  const page = code("app/(portal)/portal/page.tsx")
+  const at = page.indexOf("<CourseCatalogue")
+
+  expect(at, "the page still mounts CourseCatalogue").toBeGreaterThan(-1)
+
+  return page.slice(at, page.indexOf("/>", at) + 2)
+}
+
 describe("the portal page's course catalogue", () => {
   const page = code("app/(portal)/portal/page.tsx")
   const table = code("modules/portal/components/CourseCatalogue.tsx")
@@ -339,8 +349,14 @@ describe("the portal page's course catalogue", () => {
     // G21: "Import courses (CSV)" uploaded nothing and pushed a notification
     // promising a validation report. The only import endpoint in the estate
     // is the console's, which an institution's own admin cannot reach.
+    //
+    // Scoped to the CATALOGUE's own element rather than the whole page: the
+    // student roll on the same page took a real `onImport` (the registry's
+    // roll import, behind its permission), and a page-wide ban on the word
+    // would refuse that too — reading as "no import anywhere", which is not
+    // what G21 says.
     expect(page).not.toMatch(/Course import queued/)
-    expect(page).not.toMatch(/onImport=/)
+    expect(catalogueElement()).not.toMatch(/onImport/)
   })
 
   it("withholds the control rather than disabling it", () => {
@@ -396,7 +412,6 @@ describe("the portal page's course catalogue", () => {
     // that file), so those two clear a value nothing reads today; they are
     // what stops the leak the day it does read one.
     expect(page.match(/setComposerCourse\(null\)/g)).toHaveLength(5)
-    expect(page).toMatch(/initialCourse=\{composerCourse\}/)
   })
 
   it("preselects only where the composer can act on that course", () => {
@@ -407,6 +422,11 @@ describe("the portal page's course catalogue", () => {
     expect(page).toMatch(
       /composerCourseHere = \(authorableQuery\.data \?\? \[\]\)\.some\(/
     )
-    expect(page.match(/initialCourse=\{composerCourseHere\}/g)).toHaveLength(2)
+    // Three now, not two: the assessment builder reads a preselect since
+    // W3-ASMT-3, so it takes the same checked course as the live-class and
+    // discussion composers rather than the catalogue's raw row. No composer
+    // opens on a course its own chips do not offer.
+    expect(page.match(/initialCourse=\{composerCourseHere\}/g)).toHaveLength(3)
+    expect(page).not.toMatch(/initialCourse=\{composerCourse\}/)
   })
 })

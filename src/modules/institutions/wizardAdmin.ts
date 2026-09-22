@@ -369,22 +369,28 @@ export const OFFICIAL_DOMAIN_PLACEHOLDER = "unilag.edu.ng"
 export const OFFICIAL_DOMAIN_CAPTION = "Admin accounts must use this domain."
 
 /**
- * The REQUIRED host input (`domain`), which MI39 does not draw.
+ * The custom host input (`domain`) — D-15, decided.
  *
- * Not "Custom domain": in MI39 and the rulings that is the OPTIONAL upgrade
- * host, defaulting to lms.{domain} and live once the school's IT points it
- * (MI39:8132, MI39:4768, bundle 60 WIZARD). This input is required and its
- * value is the host the invitation link opens, so that label would give it a
- * meaning it does not have.
+ * D-15 rules this to be "the wizard's existing text input, label from the
+ * Review row ("Custom domain"), default lms.{officialDomain}, in the step
+ * that collects the domain; record it and show the Review row." So the input
+ * that shipped as a "Host" stand-in IS the custom-domain field: it is what
+ * the submit records as the tenant's primary TenantDomain
+ * (TenantProvisioningService: `$custom = strtolower($input['domain'])`, with
+ * no `state`, so it takes the column default PENDING), and PENDING is exactly
+ * the state MI:8132 describes — recorded now, live once the school's IT
+ * points the CNAME, with links switching over on their own
+ * (Tenant::linkHost()).
  *
- * Until Design draws the host field (D5 / phase 10), the input keeps the
- * treatment it shipped with before the console lift — label, hint and
- * placeholder restored verbatim from commit a3a5256 — rather than a new one
- * invented here (design gap: a stand-in, not a lift).
+ * The label is therefore the Review row's own, and WizardReview reads it from
+ * here so the field and the row cannot drift apart. The hint is the string
+ * this input shipped with, which a custom domain still answers to. The
+ * placeholder is MI:8132's "lms." over this surface's own seed school, so the
+ * empty state shows the shape of the value the field defaults to.
  */
-export const HOST_LABEL = "Host"
+export const HOST_LABEL = "Custom domain"
 export const HOST_HINT = "The address students and staff will use."
-export const HOST_PLACEHOLDER = "unilag.qhub.ng"
+export const HOST_PLACEHOLDER = `lms.${OFFICIAL_DOMAIN_PLACEHOLDER}`
 
 /** MI39:3590-3591. */
 export const ADMIN_NAME_LABEL = "Primary admin — name"
@@ -395,6 +401,26 @@ export const ADMIN_EMAIL_LABEL = "Primary admin — work email"
 export const ADMIN_EMAIL_PLACEHOLDER = "registrar@unilag.edu.ng"
 export const ADMIN_EMAIL_CAPTION =
   "They set their own password from a 7-day invitation — you never see or send one. An address off the official domain is refused."
+
+/**
+ * The custom host the wizard offers, from the official domain typed in step 1
+ * (D-15: "default lms.{officialDomain}").
+ *
+ * The canvas composes the Review row itself, as `"lms." + (wiz.domain ||
+ * "school.edu.ng")` (MI:8132). D-15 moves that composition into the input, so
+ * what the Review reads back is what the operator left there and what the
+ * submit records. The canvas's `school.edu.ng` is a fixture for a demo with
+ * nothing typed; this field is required AND recorded as the tenant's primary
+ * domain, so with no official domain yet there is no host to offer and the
+ * field stays empty rather than carrying an address no institution owns.
+ */
+export function customHostDefault(
+  officialDomain: string | null | undefined
+): string {
+  const rule = domainRule(officialDomain)
+
+  return rule === null ? "" : `lms.${rule}`
+}
 
 /**
  * The work-email placeholder, on the official domain the operator typed in

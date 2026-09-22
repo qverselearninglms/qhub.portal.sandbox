@@ -30,8 +30,5 @@ export function useDropEnrollment() {
   })
 }
 
-// Button-triggered (mints a fresh one-time launch URL per click), not a
-// query — no invalidation needed, this doesn't change enrollment state.
-export function useLaunchMoodleCourse() {
-  return useMutation(enrollmentMutationOptions.launchMoodleCourse())
-}
+// useLaunchMoodleCourse is gone with GET /students/me/courses/{id}/launch —
+// see the note in ../services/enrollment.service.ts.

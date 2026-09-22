@@ -8,7 +8,6 @@ import {
   applicationReviewKeys,
 } from "@/services/applicationReviewApi"
 import { useCollectionsSummary } from "@/modules/fee-management/hooks/use-fee-reports"
-import { useAssessmentSyncStatus } from "@/modules/moodle-sync/hooks/use-sync-assessments"
 
 // Composes several already-real endpoints into the small set of live numbers
 // the Admin/Manager landing dashboards show — see
@@ -34,7 +33,6 @@ export function useOperationsDashboardData() {
   })
 
   const collections = useCollectionsSummary()
-  const assessmentSync = useAssessmentSyncStatus()
 
   const totalStudents = stats.data?.data.total_students ?? null
   const totalTutors = stats.data?.data.total_tutors ?? null
@@ -63,15 +61,11 @@ export function useOperationsDashboardData() {
     totalInvoiced && totalInvoiced > 0 && totalPaid != null
       ? Math.round((totalPaid / totalInvoiced) * 100)
       : null
-  // Same unguarded-path problem, and this endpoint
-  // (GET /moodle-sync/assessments/sync-status) is not registered on the API at
-  // all — it 404s, so `data` is always undefined here.
-  const unsyncedAssessments =
-    assessmentSync.data?.summary?.byStatus?.PENDING != null &&
-    assessmentSync.data?.summary?.byStatus?.FAILED != null
-      ? assessmentSync.data.summary.byStatus.PENDING +
-        assessmentSync.data.summary.byStatus.FAILED
-      : null
+  // GET /moodle-sync/assessments/sync-status is not registered on the API at
+  // all, so this figure was always null and the call behind it always 404d.
+  // The call is gone; the figure stays null, which is what the tile has
+  // always rendered — an unmeasured count reads "—", never 0.
+  const unsyncedAssessments: number | null = null
 
   return {
     totalStudents,
@@ -86,7 +80,6 @@ export function useOperationsDashboardData() {
       stats.isLoading ||
       departments.isLoading ||
       pendingApplications.isLoading ||
-      collections.isLoading ||
-      assessmentSync.isLoading,
+      collections.isLoading,
   }
 }

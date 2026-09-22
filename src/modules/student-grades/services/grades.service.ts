@@ -19,11 +19,9 @@
 //
 // Six analytics methods (getDashboardData, getGradeDistribution,
 // getProgramPerformance, getCgpaTrends, getTopPerformers, getGroupedGrades)
-// now have real .bru contracts in bruno/result — see
-// sandbox/result/missing_grade_apis.readme.md and MISSING_BACKEND_APIS.md §2.7
-// for status. getDashboardData returns the FLAT GradeSummaryStats shape per
-// the confirmed contract (not the nested GradeDashboardData shape this code
-// used to assume, which would have crashed on the real response).
+// had .bru contracts in bruno/result and no routes behind them; they have
+// been removed — see the "Retired" note below getGradesForPublish for which
+// call each one made and what replaced it.
 // hasOutstandingFees is still not shipped on any Grade response (§2.7) — see
 // mapGrade below.
 //
@@ -41,16 +39,8 @@ import type {
   Grade,
   GradeScale,
   GradeFilters,
-  GradesGroupBy,
   GradesPaginationState,
-  GroupedGradeData,
-  GradeSummaryStats,
-  GradeDistributionItem,
-  ProgramPerformance,
-  CgpaTrendPoint,
-  TopPerformer,
   StudentTranscript,
-  TermResultEntry,
   CgpaHistoryEntry,
   AcademicYear,
   GradeSemester,
@@ -623,15 +613,7 @@ class GradesService {
     }
   }
 
-  // ── Analytics — real, see MISSING_BACKEND_APIS.md §2.7 for current status ──
-
-  async getDashboardData(): Promise<GradeSummaryStats> {
-    const res = await apiClient.get<{ data: GradeSummaryStats }>(
-      `${BASE}/dashboard`,
-      AUTH
-    )
-    return res.data
-  }
+  // ── Analytics — retired, see the note at the foot of this section ─────────
 
   // Response shape unconfirmed (no example body in bruno) — treated as
   // `{data: ...}`-wrapped since it stores/returns a CgpaHistory row, matching
@@ -648,72 +630,27 @@ class GradesService {
     return res.data
   }
 
-  async getGradeDistribution(): Promise<GradeDistributionItem[]> {
-    const res = await apiClient.get<{ data: GradeDistributionItem[] }>(
-      `${BASE}/grades/distribution`,
-      AUTH
-    )
-    return res.data
-  }
-
-  async getProgramPerformance(): Promise<ProgramPerformance[]> {
-    const res = await apiClient.get<{ data: ProgramPerformance[] }>(
-      `${BASE}/programs/performance`,
-      AUTH
-    )
-    return res.data
-  }
-
-  async getCgpaTrends(): Promise<CgpaTrendPoint[]> {
-    const res = await apiClient.get<{ data: CgpaTrendPoint[] }>(
-      `${BASE}/cgpa/trends`,
-      AUTH
-    )
-    return res.data
-  }
-
-  async getTopPerformers(limit = 10): Promise<TopPerformer[]> {
-    const res = await apiClient.get<{ data: TopPerformer[] }>(
-      `${BASE}/students/top-performers`,
-      {
-        ...AUTH,
-        params: { limit },
-      }
-    )
-    return res.data
-  }
-
-  async getGroupedGrades(
-    groupBy: GradesGroupBy,
-    filters: GradeFilters
-  ): Promise<GroupedGradeData[]> {
-    const params: Record<string, unknown> = { groupBy }
-    if (filters.status !== "all") params.status = filters.status
-    const res = await apiClient.get<{ data: GroupedGradeData[] }>(
-      `${BASE}/grades/grouped`,
-      {
-        ...AUTH,
-        params,
-      }
-    )
-    return res.data
-  }
-
-  // ── Term Result Summary — proposed (SECONDARY_SCHOOL / SIMPLE_AVERAGE) ──────
-  // See sandbox/schema-moodel-sync-refactor/api-v2.md
-  // §"GET /students/me/results" and MISSING_BACKEND_APIS.md §2.16. Only
-  // called for a student whose Program.programCategory is SECONDARY_SCHOOL —
-  // every CREDIT_WEIGHTED_GPA program (the default) keeps using the real
-  // getStudentTranscript above, unchanged. 404s until the backend ships this.
-
-  async getMyTermResults(): Promise<TermResultEntry[]> {
-    const res = await apiClient.get<{
-      programCategory: string
-      schemeType: string
-      data: { terms: TermResultEntry[] }
-    }>("/students/me/results", AUTH)
-    return res.data.terms
-  }
+  // ── Retired: six calls this module used to make, and no longer does ───────
+  //
+  // getDashboardData (GET /results/dashboard), getGradeDistribution
+  // (/results/grades/distribution), getProgramPerformance
+  // (/results/programs/performance), getCgpaTrends (/results/cgpa/trends),
+  // getTopPerformers (/results/students/top-performers) and getGroupedGrades
+  // (/results/grades/grouped) were written against MISSING_BACKEND_APIS.md
+  // §2.7's proposed contracts. None of those routes exists: routes/api/
+  // result.php registers grade-scales, grades (+ student/course/bulk/publish/
+  // {grade} transitions), cgpa/student/{id}, cgpa/calculate and gradebook,
+  // and nothing else. Every one of the six 404s on real data, and none of
+  // them has an equivalent under another path, so they are gone rather than
+  // repointed — together with the charts and the grouped view they were the
+  // only callers of. See the note in _components/shells/StudentGrade.tsx.
+  //
+  // getMyTermResults (GET /students/me/results, §2.16) is gone for a second
+  // reason: /student/results, the only page that reached it, is redirected to
+  // the student app by src/lib/legacy/routeMap.ts.
+  //
+  // calculateCgpa above is NOT one of them — POST /results/cgpa/calculate/
+  // {studentId}/{semesterId} is a real route and stays.
 
   // ── Out of scope — different module, still mock (see file header) ──────────
 

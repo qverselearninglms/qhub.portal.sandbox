@@ -6,9 +6,7 @@ import { moodleSyncKeys } from "./query-keys"
 import type {
   CoursesBulkPushPayload,
   PushCategoryDto,
-  ResolveCategoryMappingDto,
   UsersBulkPushPayload,
-  UpdateVisibilityPayload,
 } from "../types"
 
 // ---------- Category mutations ----------
@@ -22,17 +20,8 @@ export function usePushCategory() {
   })
 }
 
-// Replaces the old faculty-only usePushHierarchy — any AcademicUnit node can
-// root a subtree push now, not just a Faculty.
-export function usePushSubtree() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (rootUnitId: number) =>
-      moodleSyncService.pushSubtree(rootUnitId),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: moodleSyncKeys.categories() }),
-  })
-}
+// usePushSubtree is gone with POST /moodle-sync/categories/push-subtree/
+// {rootUnitId} — see the note in ../services/moodle-sync.service.ts.
 
 export function usePullCategories() {
   const qc = useQueryClient()
@@ -53,15 +42,8 @@ export function usePullCategory() {
   })
 }
 
-export function useResolveCategoryMapping() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, dto }: { id: number; dto: ResolveCategoryMappingDto }) =>
-      moodleSyncService.resolveCategoryMapping(id, dto),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: moodleSyncKeys.categories() }),
-  })
-}
+// useResolveCategoryMapping is gone with POST /moodle-sync/categories/{id}/
+// resolve — see the note in ../services/moodle-sync.service.ts.
 
 export function useDeleteCategoryMapping() {
   const qc = useQueryClient()
@@ -221,36 +203,10 @@ export function useRetryAssessmentSync() {
   })
 }
 
-export function useUpdateAssessmentVisibility() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: number
-      payload: UpdateVisibilityPayload
-    }) => moodleSyncService.updateAssessmentVisibility(id, payload),
-    onSuccess: (_data, { id }) =>
-      Promise.all([
-        qc.invalidateQueries({
-          queryKey: [...moodleSyncKeys.all, "assessments"],
-        }),
-        qc.invalidateQueries({ queryKey: moodleSyncKeys.assessment(id) }),
-      ]),
-  })
-}
-
-export function useDeleteAssessmentMapping() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: number) => moodleSyncService.deleteAssessmentMapping(id),
-    onSuccess: () =>
-      qc.invalidateQueries({
-        queryKey: [...moodleSyncKeys.all, "assessments"],
-      }),
-  })
-}
+// useUpdateAssessmentVisibility and useDeleteAssessmentMapping are gone with
+// PATCH /moodle-sync/assessments/{id}/visibility and DELETE
+// /moodle-sync/assessments/{id} — see the note in
+// ../services/moodle-sync.service.ts.
 
 export function usePullGrades() {
   const qc = useQueryClient()

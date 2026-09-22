@@ -4,13 +4,17 @@ import { AnimatePresence, motion } from "framer-motion"
 import EmptyState from "@/components/custom/EmptyState"
 import { ClipboardList } from "lucide-react"
 import { AssessmentCard } from "./assessment-card"
-import { VisibilityToggle } from "./visibility-toggle"
 import type { AssessmentResponse } from "../../types"
+
+// The per-row "Visible / Hidden" toggle is gone. It was the only caller of
+// PATCH /moodle-sync/assessments/{id}/visibility, a route
+// routes/api/moodle_sync.php never registered, so pressing it always failed;
+// nothing else writes an assessment's visibility. The list itself reads the
+// real GET /moodle-sync/assessments and is unchanged.
 
 interface AssessmentBrowseListProps {
   items: AssessmentResponse[]
   isLoading?: boolean
-  showVisibilityToggle?: boolean
   /** If provided, each card links to the detail page */
   baseHref?: string
 }
@@ -38,7 +42,6 @@ function SkeletonCard() {
 export function AssessmentBrowseList({
   items,
   isLoading = false,
-  showVisibilityToggle = false,
   baseHref,
 }: AssessmentBrowseListProps) {
   if (isLoading) {
@@ -69,16 +72,7 @@ export function AssessmentBrowseList({
             <AssessmentCard
               assessment={item}
               index={idx}
-              showVisibility={showVisibilityToggle}
               href={baseHref ? `${baseHref}/${item.id}` : undefined}
-              visibilityToggle={
-                showVisibilityToggle ? (
-                  <VisibilityToggle
-                    assessmentId={item.id}
-                    isVisible={item.isVisible}
-                  />
-                ) : undefined
-              }
             />
           </motion.div>
         ))}

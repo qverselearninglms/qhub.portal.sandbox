@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 
+import { legacyReplacement } from "@/lib/legacy/routeMap"
+
 /**
  * Splits traffic between the platform console and the institution portals by
  * host — the same split the API enforces server-side.
@@ -49,6 +51,21 @@ export default function proxy(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = "/404"
     return NextResponse.rewrite(url)
+  }
+
+  // The legacy (dashboard) app, page by page: the ones a drawn view replaced
+  // are sent there, and the rest are left exactly where they are. Only the
+  // tenant host reaches this — the platform host has already sent everything
+  // outside the console to /platform above.
+  const replacement = legacyReplacement(pathname)
+
+  if (replacement !== null) {
+    const url = request.nextUrl.clone()
+    url.pathname = replacement
+    // The query rides along. Nothing in the table redirects a page a gateway
+    // returns to, but a rule that strips the search is one edit away from
+    // dropping a payment reference, so this one never strips it.
+    return NextResponse.redirect(url)
   }
 
   return withTokenPagePolicy(pathname, NextResponse.next())

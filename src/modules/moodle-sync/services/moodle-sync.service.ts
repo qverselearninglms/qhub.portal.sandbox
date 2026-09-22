@@ -6,18 +6,13 @@ import type {
   CourseSyncResponse,
   EnrollmentSyncResponse,
   PushCategoryDto,
-  ResolveCategoryMappingDto,
   UserSyncQueryFilters,
   UserSyncResponse,
   UsersBulkPushPayload,
   AssessmentResponse,
   AssessmentFilter,
   PaginatedAssessments,
-  UpdateVisibilityPayload,
-  VisibilityResponse,
   AssessmentSyncResult,
-  AssessmentSyncStatusResult,
-  CaPreviewResponse,
   GradeResponse,
   CalendarEventResponse,
 } from "../types"
@@ -100,16 +95,14 @@ export const moodleSyncService = {
     return res.data.map((r) => mapCategorySync(r, unitsById))
   },
 
-  async getCategoriesNeedingMapping(): Promise<CategorySyncResponse[]> {
-    const [res, unitsById] = await Promise.all([
-      apiClient.get<{ data: RawCategorySync[] }>(
-        `${BASE}/categories/needs-mapping`,
-        AUTH
-      ),
-      buildUnitLookup(),
-    ])
-    return res.data.map((r) => mapCategorySync(r, unitsById))
-  },
+  // getCategoriesNeedingMapping and resolveCategoryMapping are retired.
+  // They called GET /moodle-sync/categories/needs-mapping and POST
+  // /moodle-sync/categories/{id}/resolve, the manual-mapping queue designed
+  // in api-v2.md. routes/api/moodle_sync.php registers neither — its only
+  // category routes are push, push-hierarchy/{facultyId}, pull, pull/{id},
+  // the index, and GET/DELETE /{category} — so the queue never listed
+  // anything and nothing it listed could be resolved. The panel and its
+  // dialog are gone with them.
 
   async getCategory(id: number): Promise<CategorySyncResponse> {
     const [res, unitsById] = await Promise.all([
@@ -125,16 +118,15 @@ export const moodleSyncService = {
   pushCategory: (dto: PushCategoryDto) =>
     apiClient.post<RawCategorySync>(`${BASE}/categories/push`, dto, AUTH),
 
-  // Replaces the old faculty-only pushHierarchy — any AcademicUnit can be a
-  // subtree root now (a whole Faculty, or just one Program's Level/Semester
-  // branch), pushed breadth-first. See api-v2.md
-  // §"POST /moodle-sync/categories/push-subtree/{rootUnitId}".
-  pushSubtree: (rootUnitId: number) =>
-    apiClient.post<RawCategorySync[]>(
-      `${BASE}/categories/push-subtree/${rootUnitId}`,
-      undefined,
-      AUTH
-    ),
+  // pushSubtree — retired. It called POST /moodle-sync/categories/
+  // push-subtree/{rootUnitId}, the any-AcademicUnit subtree push designed in
+  // api-v2.md. routes/api/moodle_sync.php has no such route; the nearest
+  // shipped thing is POST /categories/push-hierarchy/{facultyId}, which is
+  // NOT an equivalent — it does Faculty::findOrFail($facultyId) and walks
+  // Faculty → Departments → Programs, so it takes a Faculty id where the
+  // tree passes an AcademicUnit id and it cannot root anywhere but a
+  // faculty. Repointing would have posted one id space at another. The call
+  // and the per-node "push subtree" button are gone instead.
 
   pullCategories: () =>
     apiClient.post<{
@@ -147,13 +139,6 @@ export const moodleSyncService = {
     apiClient.post<RawCategorySync>(
       `${BASE}/categories/pull/${moodleCategoryId}`,
       undefined,
-      AUTH
-    ),
-
-  resolveCategoryMapping: (id: number, dto: ResolveCategoryMappingDto) =>
-    apiClient.post<RawCategorySync>(
-      `${BASE}/categories/${id}/resolve`,
-      dto,
       AUTH
     ),
 
@@ -351,7 +336,7 @@ export const moodleSyncService = {
       AUTH
     ),
 
-  // -- proposed, not yet real (MISSING_BACKEND_APIS.md) --
+  // -- the paginated read: the real list, with a synthesized envelope --
 
   async listAssessmentsPaginated(
     filters: Partial<AssessmentFilter> = {}
@@ -383,62 +368,6 @@ export const moodleSyncService = {
     }
   },
 
-  async getAssessment(id: number): Promise<AssessmentResponse> {
-    const res = await apiClient.get<{ data: AssessmentResponse }>(
-      `${BASE}/assessments/${id}`,
-      AUTH
-    )
-    return res.data
-  },
-
-  async getMyAssessments(
-    filters: Partial<
-      Pick<AssessmentFilter, "type" | "upcoming" | "page" | "limit">
-    > = {}
-  ): Promise<PaginatedAssessments> {
-    // /assessments/my itself is a proposed, not-yet-real endpoint (see
-    // MISSING_BACKEND_APIS.md) — this 404s until shipped. Once it exists, its
-    // `meta` envelope is unconfirmed too, so synthesize a fallback the same
-    // way listAssessmentsPaginated does.
-    const res = await apiClient.get<{
-      data: AssessmentResponse[]
-      meta?: { total: number; page: number; limit: number }
-    }>(`${BASE}/assessments/my`, { ...AUTH, params: filters })
-    return {
-      data: res.data,
-      meta: res.meta ?? {
-        total: res.data.length,
-        page: filters.page ?? 1,
-        limit: filters.limit ?? res.data.length,
-      },
-    }
-  },
-
-  async updateAssessmentVisibility(
-    id: number,
-    payload: UpdateVisibilityPayload
-  ): Promise<VisibilityResponse> {
-    return apiClient.patch<VisibilityResponse, UpdateVisibilityPayload>(
-      `${BASE}/assessments/${id}/visibility`,
-      payload,
-      AUTH
-    )
-  },
-
-  async deleteAssessmentMapping(id: number): Promise<{ message: string }> {
-    return apiClient.delete<{ message: string }>(
-      `${BASE}/assessments/${id}`,
-      AUTH
-    )
-  },
-
-  async getAssessmentSyncStatus(): Promise<AssessmentSyncStatusResult> {
-    return apiClient.get<AssessmentSyncStatusResult>(
-      `${BASE}/assessments/sync-status`,
-      AUTH
-    )
-  },
-
   // "Retry" is just re-running the real pull for that course — no separate
   // retry endpoint is needed since pulls are upsert-based (idempotent).
   retryAssessmentSync(moodleCourseId: number): Promise<AssessmentSyncResult> {
@@ -449,23 +378,26 @@ export const moodleSyncService = {
     )
   },
 
-  // CA pipeline bridge — aggregates a student's Moodle assignment/quiz grades
-  // for one course offering into a proportional CA score (this app's
-  // convention: CA out of 40, Exam out of 60 — see grade-detail-modal.tsx —
-  // `caMax` lets a lecturer override the ceiling per course). Read-only: the
-  // frontend applies the previewed scores via the already-real
-  // POST /results/grades/bulk (gradesService.bulkCreateGrades), not a new
-  // write endpoint here — one path writes Grade.caScore.
-  async getCaPreview(
-    offeringId: number,
-    params: { semesterId: number; caMax?: number }
-  ): Promise<CaPreviewResponse> {
-    const res = await apiClient.get<{ data: CaPreviewResponse }>(
-      `${BASE}/assessments/ca-preview/${offeringId}`,
-      { ...AUTH, params }
-    )
-    return res.data
-  },
+  // ── Retired: the six assessment calls with no route behind them ──────────
+  //
+  // routes/api/moodle_sync.php registers exactly five assessment routes —
+  // GET /assessments, GET /assessments/course/{id}, GET /assessments/
+  // upcoming, POST /assessments/pull-all and POST /assessments/pull/{id} —
+  // and no {assessment} wildcard at all. These six called the rest of the
+  // MISSING_BACKEND_APIS.md proposal and 404d on every institution:
+  //
+  //   getAssessment            GET    /moodle-sync/assessments/{id}
+  //   getMyAssessments         GET    /moodle-sync/assessments/my
+  //   getAssessmentSyncStatus  GET    /moodle-sync/assessments/sync-status
+  //   updateAssessmentVisibility PATCH /moodle-sync/assessments/{id}/visibility
+  //   deleteAssessmentMapping  DELETE /moodle-sync/assessments/{id}
+  //   getCaPreview             GET    /moodle-sync/assessments/ca-preview/{id}
+  //
+  // None has an equivalent elsewhere, so they are removed with the controls
+  // they served: the assessment detail view, the sync-status table and its
+  // tile on the admin dashboard, the visibility toggle, and the "Pull CA
+  // from Moodle" step of the bulk grade form. Applying CA scores still works
+  // — that always went through the real POST /results/grades/bulk.
 
   // ---------- Grades (read-only) ----------
 

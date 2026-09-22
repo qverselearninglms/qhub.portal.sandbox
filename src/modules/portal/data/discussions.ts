@@ -12,6 +12,7 @@ import type { WireAuthorableCourse } from "@/services/assessmentAuthoringApi"
 import type {
   WireDiscussion,
   WireDiscussionPost,
+  WireDiscussionReply,
 } from "@/services/discussionsApi"
 
 /**
@@ -22,8 +23,48 @@ import type {
  * over the enrolled cohort.
  */
 
-export function toStaffPost(p: WireDiscussionPost): DiscussionPost {
+/**
+ * One row in the thread drawer: a post, or a reply written under one.
+ *
+ * The same shape for either, because the drawing is the same row — a reply
+ * is indented under a hairline bar and scored with the same chips (D21,
+ * README 1290-1291). What it adds to the seed's post is an identity: two
+ * posts can share an author, and a student who replies to their own post
+ * appears twice, so the author's name was never a key.
+ */
+export type StaffPost = DiscussionPost & {
+  /** The row's own id — a `discussion_posts` row, post or reply alike. */
+  id: string
+  /** Whether this row answers the one above it. */
+  isReply: boolean
+}
+
+/** A thread as the staff table draws it, its posts carrying their replies. */
+export type StaffDiscussion = Omit<Discussion, "postList"> & {
+  postList: StaffPost[]
+}
+
+/**
+ * A thread's rows: each post, then the replies written under it, oldest
+ * first — the order they were written in (IP:2504-2511).
+ *
+ * One flat list rather than a tree, because replies go ONE level deep (D21):
+ * nothing hangs off a reply row, so nesting would draw a shape that cannot
+ * occur. The canvas flattens the same way; it told a reply from a post by
+ * looking for "replied to" inside the meta line, which this carries as a
+ * field instead of reading back out of a sentence.
+ */
+export function toStaffPosts(posts: WireDiscussionPost[]): StaffPost[] {
+  return posts.flatMap((p) => [
+    toStaffPost(p),
+    ...p.replies.map((r) => toStaffReply(r, p.name)),
+  ])
+}
+
+export function toStaffPost(p: WireDiscussionPost): StaffPost {
   return {
+    id: String(p.id),
+    isReply: false,
     studentId: p.studentId ?? null,
     name: p.name,
     // A lecturer has no matric. The column drops rather than inventing one.
@@ -34,6 +75,30 @@ export function toStaffPost(p: WireDiscussionPost): DiscussionPost {
   }
 }
 
+/**
+ * A reply row: who wrote it, who they answered, and the mark they have.
+ *
+ * `score` is the same mark as on any other row this student wrote — one
+ * student, one mark on the thread, wherever in it they wrote — so a replier
+ * is scoreable exactly like a poster (D21). Null on a lecturer's own reply,
+ * which carries no studentId and therefore no chips.
+ */
+export function toStaffReply(
+  r: WireDiscussionReply,
+  parent: string
+): StaffPost {
+  return {
+    id: String(r.id),
+    isReply: true,
+    studentId: r.studentId ?? null,
+    name: r.name,
+    matric: r.matric ?? "",
+    meta: `replied to ${parent}`,
+    text: r.body,
+    score: r.score ?? null,
+  }
+}
+
 /** "3 replies", or nothing — the staff row's own sub-line under a poster. */
 export function postMeta(p: WireDiscussionPost): string {
   if (p.replyCount === 0) return ""
@@ -41,11 +106,75 @@ export function postMeta(p: WireDiscussionPost): string {
   return `${p.replyCount} ${p.replyCount === 1 ? "reply" : "replies"}`
 }
 
-export function toStaffDiscussion(d: WireDiscussion): Discussion {
+/**
+ * How many students took part, and how many of them have a mark.
+ *
+ * Counted by student rather than by row: a student who posted twice, or
+ * posted and then replied, is one person to score and the server holds one
+ * mark for them. Counting rows would say "2 of 7 posters scored" for five
+ * students and make the note under the release button read as a backlog
+ * that does not exist.
+ *
+ * A lecturer's own row carries no studentId and is not counted — they are
+ * not scored.
+ */
+export function staffTally(posts: StaffPost[]): {
+  posters: number
+  scored: number
+} {
+  const marks = new Map<number, number | null | undefined>()
+
+  for (const p of posts) {
+    if (p.studentId == null) continue
+    if (p.score != null || !marks.has(p.studentId)) {
+      marks.set(p.studentId, p.score)
+    }
+  }
+
+  return {
+    posters: marks.size,
+    scored: [...marks.values()].filter((s) => s != null).length,
+  }
+}
+
+/**
+ * Every course's threads in one list (G40).
+ *
+ * The drawn table has no course picker — it has a course COLUMN, and the
+ * canvas's own rows span two codes. So the screen reads every course this
+ * lecturer may set work on and shows the lot, in the order the courses come
+ * in and, inside a course, the order the server answers. It used to read
+ * only the first of those courses, so a thread opened on any other one —
+ * which the composer lets you do — could never be seen, scored or released.
+ *
+ * A course whose read has not answered contributes nothing rather than an
+ * empty group, the rule the Lessons table already follows: "no threads" is
+ * a statement, and it would be the wrong one for as long as the request
+ * takes.
+ */
+export function mergeStaffDiscussions(
+  reads: { code: string; threads: WireDiscussion[] | undefined }[]
+): StaffDiscussion[] {
+  return reads.flatMap((r) =>
+    (r.threads ?? []).map((d) => toStaffDiscussion(d, r.code))
+  )
+}
+
+/**
+ * The thread's row.
+ *
+ * `code` is the course the read was addressed to, used only where the wire
+ * does not name one itself — the thread's own course code is the truth, and
+ * the offering it was read from is the fallback.
+ */
+export function toStaffDiscussion(
+  d: WireDiscussion,
+  code?: string
+): StaffDiscussion {
   return {
     id: String(d.id),
     title: d.title,
-    course: d.courseCode ?? "",
+    course: d.courseCode ?? code ?? "",
     graded: d.isGraded,
     // Zero on an ungraded thread because the surface only reads this when
     // `graded` is true — it is not a claim that the thread is worth nought.
@@ -58,7 +187,7 @@ export function toStaffDiscussion(d: WireDiscussion): Discussion {
     due: dueLabel(d.closesAt),
     status: d.closed ? "CLOSED" : "OPEN",
     prompt: d.prompt,
-    postList: d.posts.map(toStaffPost),
+    postList: toStaffPosts(d.posts),
     released: d.released ?? false,
   }
 }

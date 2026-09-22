@@ -21,12 +21,17 @@ export interface GradeScale {
 }
 
 // ─── Grading Schemes ──────────────────────────────────────────────────────────
-// Proposed — see sandbox/schema-moodel-sync-refactor/api-v2.md
-// §"Grading Schemes — /grading-schemes". Lets a Program opt into a scheme
+// Served by GET /academic/grading-schemes. Lets a Program opt into a scheme
 // other than the institution's default credit-weighted GPA — e.g. WAEC's
 // 9-point simple average for a SECONDARY_SCHOOL program, or pass/fail for a
 // short CERTIFICATE course. `Program.gradingSchemeId === null` means "use
 // the default," exactly as it does today.
+//
+// CreateGradingSchemePayload and CreateSchemeScalePayload used to live here.
+// They were the bodies of POST /grading-schemes and POST /grading-schemes/
+// {id}/scales, neither of which the API registers — GradingSchemeController
+// is read-only by design — so they went with the calls. See
+// services/grading-schemes.service.ts.
 
 export type GradingSchemeType =
   | "CREDIT_WEIGHTED_GPA"
@@ -40,24 +45,14 @@ export interface GradingScheme {
   passMark: number | null
   caWeightPercent: number | null
   examWeightPercent: number | null
-  isActive: boolean
+  /**
+   * Not on the wire: GradingSchemeController::index does not serialise
+   * is_active. Optional rather than invented, and the Inactive pill only
+   * draws on an explicit `false`.
+   */
+  isActive?: boolean
+  /** Not on the wire either — the controller does not eager-load them. */
   gradeScales?: GradeScale[]
-}
-
-export interface CreateGradingSchemePayload {
-  name: string
-  schemeType: GradingSchemeType
-  passMark?: number | null
-  caWeightPercent?: number | null
-  examWeightPercent?: number | null
-}
-
-export interface CreateSchemeScalePayload {
-  grade: string
-  minScore: number
-  maxScore: number
-  gradePoint?: number | null
-  description?: string
 }
 
 // ─── Academic Periods ─────────────────────────────────────────────────────────

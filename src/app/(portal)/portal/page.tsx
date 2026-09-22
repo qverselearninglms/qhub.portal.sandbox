@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useReducer, useState } from "react"
+import { useEffect, useReducer, useRef, useState } from "react"
 
 import { errorMessage } from "@/lib/api-error"
 import { Overview } from "@/modules/portal/components/Overview"
@@ -76,7 +76,14 @@ import {
 } from "@/modules/portal/data/students"
 import { courseStructureQueryOptions } from "@/services/courseStructureApi"
 import { courseManagementQueryOptions } from "@/services/courseManagementApi"
-import { coursewareQueryOptions } from "@/services/coursewareApi"
+import {
+  coursewareApi,
+  coursewareQueryOptions,
+  lessonKindOf,
+  moduleToSend,
+  toNewLessonBlock,
+  type MadeModule,
+} from "@/services/coursewareApi"
 import {
   announcementsApi,
   announcementsQueryOptions,
@@ -91,8 +98,8 @@ import {
   discussionsQueryOptions,
 } from "@/services/discussionsApi"
 import {
+  mergeStaffDiscussions,
   toNewDiscussion,
-  toStaffDiscussion,
 } from "@/modules/portal/data/discussions"
 import { toStaffThread } from "@/modules/portal/data/messages"
 import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
@@ -105,6 +112,7 @@ import {
 import {
   institutionMediaApi,
   institutionMediaQueryOptions,
+  levelKeyForNumericValue,
 } from "@/services/institutionMediaApi"
 import { institutionOverviewQueryOptions } from "@/services/institutionOverviewApi"
 import { notificationsQueryOptions } from "@/services/notificationsApi"
@@ -113,8 +121,14 @@ import {
   usersKeys,
   usersMutationOptions,
   usersQueryOptions,
+  type RollRun,
 } from "@/services/usersApi"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { Messages } from "@/modules/portal/components/Messages"
 import {
   GRADEBOOK_PAGE_SIZE,
@@ -142,9 +156,22 @@ import { Assessments } from "@/modules/portal/components/Assessments"
 import { OcrQuestions } from "@/modules/portal/components/OcrQuestions"
 import { Discussions } from "@/modules/portal/components/Discussions"
 import { StartDiscussion } from "@/modules/portal/components/StartDiscussion"
-import { CreateLesson } from "@/modules/portal/components/CreateLesson"
-import { LessonContent } from "@/modules/portal/components/LessonContent"
+import {
+  CreateLesson,
+  type LessonDraft,
+} from "@/modules/portal/components/CreateLesson"
+import {
+  LessonContent,
+  toLessonRows,
+} from "@/modules/portal/components/LessonContent"
 import { LiveClasses } from "@/modules/portal/components/LiveClasses"
+import {
+  endedClassNotice,
+  enteredRoomNotice,
+  HostRoom,
+  leftRoomNotice,
+} from "@/modules/portal/components/HostRoom"
+import { useHostRoom } from "@/modules/portal/useHostRoom"
 import {
   scheduledReceipt,
   toSchedule,
@@ -152,8 +179,12 @@ import {
 } from "@/modules/portal/data/live"
 import { liveApi, liveQueryOptions } from "@/services/liveApi"
 import { ScheduleLiveClass } from "@/modules/portal/components/ScheduleLiveClass"
+import { RegisterPanel } from "@/modules/portal/components/RegisterPanel"
 import { MediaLibrary } from "@/modules/portal/components/MediaLibrary"
-import { UploadMedia } from "@/modules/portal/components/UploadMedia"
+import {
+  UploadMedia,
+  type UploadCourse,
+} from "@/modules/portal/components/UploadMedia"
 import { InviteLecturer } from "@/modules/portal/components/InviteLecturer"
 import { PortalShell } from "@/modules/portal/components/PortalShell"
 import { PortalForgotPassword } from "@/modules/portal/components/PortalForgotPassword"
@@ -165,13 +196,18 @@ import {
   signedOutCards,
 } from "@/modules/portal/data/auth"
 import { StudentRoll } from "@/modules/portal/components/StudentRoll"
+import {
+  failedNotice,
+  importedNotice,
+  ImportRollDialog,
+  isOpenRollRun,
+  openRollRun,
+} from "@/modules/portal/components/ImportRollDialog"
 import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
-  LESSONS,
   LEVELS,
   type MediaItem,
   type BuilderQuestion,
-  type Lesson,
 } from "@/modules/portal/seed"
 import {
   portalRoleFor,
@@ -205,16 +241,19 @@ import { portalSettingsQueryOptions } from "@/services/portalSettingsApi"
  */
 
 /**
- * Upload is withheld, not disabled (Q39).
+ * Upload is offered again — the transport exists now.
  *
- * The canvas draws a file pick and a progress bar that runs to completion,
- * and there is no upload endpoint behind either — a bar that reaches 100%
- * with nothing uploaded is the same false completion as a button that says it
- * wrote a mark. Design chose withheld over disabled: the control does not
- * occupy the slot until the transport exists. Flip this and pass onUpload
- * again when it does.
+ * It was withheld rather than disabled (Q39) because the canvas drew a file
+ * pick and a progress bar that ran to completion with no endpoint behind
+ * either, and a bar that reaches 100% with nothing uploaded is the same false
+ * completion as a button that says it wrote a mark. The modal now posts a real
+ * multipart body to POST /institution/media and draws the transport's own
+ * progress, so the control takes its slot back.
+ *
+ * Kept as a flag rather than deleted: it is the one switch that withholds the
+ * control again if the estate ever has no upload behind it.
  */
-const UPLOAD_AVAILABLE = false
+const UPLOAD_AVAILABLE = true
 
 /**
  * Rows one read of the approval queue carries — the endpoint's own ceiling
@@ -292,7 +331,6 @@ export default function PortalPage() {
   const [raising, setRaising] = useState(false)
   const [scheduling, setScheduling] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [lessons, setLessons] = useState<Lesson[]>(LESSONS)
   const [starting, setStarting] = useState(false)
   const [building, setBuilding] = useState(false)
   const [ocrOpen, setOcrOpen] = useState(false)
@@ -381,6 +419,94 @@ export default function PortalPage() {
   const roll = (studentsQuery.data?.data ?? []).map(toRollStudent)
   // The whole roll under these filters, which is what the footer counts.
   const rollTotal = studentsQuery.data?.total ?? 0
+
+  /* ── The roll import (D2: the registry owns onboarding) ─────────────── */
+
+  /** Whether the four-state modal is on screen. */
+  const [importing, setImporting] = useState(false)
+  /** The run this tab is watching, which outlives the modal. */
+  const [rollRef, setRollRef] = useState<string | null>(null)
+  /**
+   * The run the 202 handed back, before the first poll has answered — so
+   * INGESTING takes over from the preview in the same breath instead of the
+   * picker flashing back into the gap.
+   */
+  const [startedRun, setStartedRun] = useState<RollRun | null>(null)
+
+  /**
+   * Every verb behind "Import roll" is gated on `users.manage`
+   * (RollImportController), so a session without it is not offered the
+   * control — product rule 1.
+   */
+  const mayImportRoll = perms.includes("users.manage")
+
+  /**
+   * Runs this registry has started recently.
+   *
+   * "This continues if you close this window" is only true if the tab can
+   * find the run again, and a ref held in a closed modal is not a way back to
+   * it. Asked once when the roll opens; the run itself is polled separately.
+   */
+  const rollRunsQuery = useQuery({
+    ...usersQueryOptions.students.rollRuns(),
+    enabled: role !== null && admin && mayImportRoll,
+  })
+
+  // An import begun before this browser was closed is adopted, so the bar is
+  // there to come back to. Only an OPEN one: "Import roll" opens on the
+  // picker, as the canvas's own riOpen does, and this morning's result
+  // reopening over this afternoon's sheet would be in the way.
+  useEffect(() => {
+    const open = openRollRun(rollRunsQuery.data)
+
+    if (open !== null) setRollRef((current) => current ?? open.ref)
+  }, [rollRunsQuery.data])
+
+  const rollRunQuery = useQuery({
+    ...usersQueryOptions.students.rollRun(rollRef ?? ""),
+    // The same gate the list carries: reading a run is as privileged as
+    // starting one, because a rejection reason quotes a student's address
+    // back. Without it, a student signing in on this tab after a registrar
+    // would fire a request for their run and be refused.
+    enabled: role !== null && admin && mayImportRoll && rollRef !== null,
+    // A run that can still change is one worth asking about again; a finished
+    // one is not, so the poll stops itself.
+    refetchInterval: (query) =>
+      isOpenRollRun(query.state.data ?? null) ? 2000 : false,
+  })
+
+  const rollRun =
+    rollRef === null
+      ? null
+      : (rollRunQuery.data ??
+        (startedRun !== null && startedRun.ref === rollRef ? startedRun : null))
+
+  /** A run is announced once, whichever poll happens to see it finish. */
+  const announcedRun = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (rollRun === null || isOpenRollRun(rollRun)) return
+    if (announcedRun.current === rollRun.ref) return
+
+    announcedRun.current = rollRun.ref
+
+    if (rollRun.status === "COMPLETED") {
+      setBell((n) => [
+        { text: importedNotice(rollRun), when: "Just now" },
+        ...n,
+      ])
+
+      // Students were written: the roll on screen is the one from before
+      // them, and its counts are the old counts.
+      void qc.invalidateQueries({ queryKey: usersKeys.students.all })
+
+      return
+    }
+
+    setBell((n) => [{ text: failedNotice(rollRun), when: "Just now" }, ...n])
+    setRollRef(null)
+    setStartedRun(null)
+  }, [rollRun, qc])
 
   // The chips are the registry's levels, not the levels of the page in front
   // of you: a set derived from ten rows would offer whichever one or two
@@ -521,7 +647,131 @@ export default function PortalPage() {
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["assessments", "authored"] }),
   })
+
+  /**
+   * The courses this lecturer may author on, with the offering each one is.
+   *
+   * The Lessons screen and the composer are drawn from it rather than from
+   * the gradebook's codes: the courseware endpoints gate on the teaching
+   * assignment (CoursewareService::requireTeaches, course_offering_lecturers)
+   * and this list is that same table, while the gradebook's is entitlement to
+   * MARK — a lecturer can have marks to enter on a course they no longer
+   * teach. It is also the only list that carries an offering id, and every
+   * one of these calls is addressed to an offering.
+   */
+  const authorable = authorableQuery.data ?? []
+
+  /**
+   * What this lecturer has written, one read per course they teach.
+   *
+   * The endpoint answers for one offering, so a screen that groups by course
+   * asks once per course. The key is the one the composer and the
+   * catalogue's expansion already use, which makes those a cache hit and
+   * lets a single publish invalidate all three.
+   */
+  const lessonQueries = useQueries({
+    queries: authorable.map((c) => ({
+      ...coursewareQueryOptions.authored(c.offeringId),
+      enabled: role !== null && !admin && view === "lessons",
+    })),
+  })
+
+  /**
+   * Every course's rows in one list, which is what the table groups.
+   *
+   * A course whose read has not answered contributes nothing rather than an
+   * empty group: "0 lessons · 0 published" is a statement, and it would be
+   * the wrong one for as long as the request takes.
+   */
+  const lessonRows = authorable.flatMap((c, i) => {
+    const answered = lessonQueries[i]?.data
+
+    return answered === undefined ? [] : toLessonRows(answered, c.code)
+  })
+
+  const [lessonRefusal, setLessonRefusal] = useState<string | null>(null)
+
+  /**
+   * The module this composer already wrote, if the attempt that wrote it went
+   * on to fail.
+   *
+   * A refusal leaves the composer open with the lecturer's typing in it, and
+   * the module chip they added still marked new — so a second press would
+   * write the course a second module of that name, and the orphan is drawn to
+   * students. Remembering the id it answered with makes the retry name it
+   * instead. A ref rather than state because nothing renders from it and a
+   * re-render mid-sequence would lose it.
+   */
+  const madeModule = useRef<MadeModule | null>(null)
+
+  /**
+   * Publishing a lesson is three calls, and the order is the server's: a new
+   * module has to exist before a lesson can name it, and publishing is its
+   * own verb gated on the pages having landed. `coursewareApi.publishDraft`
+   * holds the sequence; this holds what the screen does with the answer.
+   *
+   * Nothing is prepended to a local list any more. The list is the server's
+   * read, so the lesson appears because it was written — which is also why a
+   * refusal now leaves the screen unchanged instead of showing a row that
+   * exists nowhere.
+   */
+  const publishLesson = useMutation({
+    mutationFn: async (draft: LessonDraft) => {
+      if (draft.offeringId === null) {
+        throw new Error(
+          `${draft.course} is not one of your courses any more — pick another.`
+        )
+      }
+
+      const offeringId = draft.offeringId
+
+      return await coursewareApi.publishDraft(
+        {
+          offeringId,
+          ...moduleToSend(
+            {
+              offeringId,
+              moduleId: draft.moduleId,
+              newModuleTitle: draft.moduleIsNew ? draft.module : null,
+            },
+            madeModule.current
+          ),
+          kind: lessonKindOf(draft.blocks),
+          title: draft.title,
+          blocks: draft.blocks.map(toNewLessonBlock),
+        },
+        (id) => {
+          madeModule.current = { offeringId, title: draft.module, id }
+        }
+      )
+    },
+    onSuccess: () => {
+      madeModule.current = null
+
+      return qc.invalidateQueries({ queryKey: ["courseware", "authored"] })
+    },
+  })
+
   const catalogue = (coursesQuery.data?.data ?? []).map(toCatalogueRow)
+
+  /**
+   * The same catalogue, as the upload modal needs it.
+   *
+   * Two things the table's row has thrown away come back: the course's own id,
+   * which is what the API resolves `courseId` to and what puts a course label
+   * on the shelf row, and the platform level key behind "200L", which is the
+   * target the upload is stored against. The level string itself is the
+   * table's — read through the same mapper rather than reformatted here, so
+   * the chip and the row cannot disagree about what level a course is.
+   */
+  const uploadCourses: UploadCourse[] = (coursesQuery.data?.data ?? []).map(
+    (c) => ({
+      id: c.id,
+      code: c.code,
+      level: toCatalogueRow(c).level,
+      levelKey: levelKeyForNumericValue(c.level_value),
+    })
+  )
 
   /**
    * Which catalogue row is expanded.
@@ -914,17 +1164,6 @@ export default function PortalPage() {
   })
 
   /**
-   * Which course's discussions are on screen.
-   *
-   * A thread belongs to an offering, and the drawn table has no course
-   * picker of its own — so this is the first course this lecturer may set
-   * work on, and the surface shows that one. A picker is Design's to draw;
-   * inventing one here would be a control nobody asked for.
-   */
-  const discussionOfferingId =
-    (authorableQuery.data ?? []).at(0)?.offeringId ?? null
-
-  /**
    * The server's own words on a refusal.
    *
    * It says WHY — the thread is closed, the mark is more than it is out of,
@@ -943,10 +1182,9 @@ export default function PortalPage() {
   /**
    * The classes this lecturer has scheduled.
    *
-   * `mine` answers SCHEDULED and LIVE only, so this table is upcoming-and-live
-   * rather than the past-and-future one the canvas draws. The history half has
-   * no endpoint behind it — empty rather than the five invented classes the
-   * seed showed every lecturer in the estate.
+   * `mine` answers both halves the canvas draws: what is still to come, and
+   * then this semester's finished classes with the register's own figures on
+   * them (W4-LIVE-BE-2). Older terms wait for a term selector.
    */
   const liveQuery = useQuery({
     ...liveQueryOptions.mine(),
@@ -965,17 +1203,113 @@ export default function PortalPage() {
   })
 
   /**
-   * The threads on the course this lecturer is looking at.
+   * The rows beside the sessions they were built from.
    *
-   * Per offering, because a thread belongs to one — the seed was a flat list
-   * of two, the same two for every lecturer in the estate.
+   * The table draws `LiveClass`, which carries no id — it is a display row.
+   * Entering needs the session's uuid, so the two are kept paired here rather
+   * than by looking a title up again: two classes on one course can share a
+   * title, and a host taken into the wrong room marks the wrong register.
    */
-  const discussionsQuery = useQuery({
-    ...discussionsQueryOptions.forOffering(discussionOfferingId ?? 0),
-    enabled: role !== null && !admin && discussionOfferingId !== null,
+  const liveRows = (liveQuery.data ?? []).flatMap((session) => {
+    const row = toStaffLiveClass(session)
+
+    return row === null ? [] : [{ session, row }]
   })
 
-  const discussions = (discussionsQuery.data ?? []).map(toStaffDiscussion)
+  /**
+   * The room the lecturer is holding a class in.
+   *
+   * The hook owns the SDK and the server calls; this page owns which class is
+   * being held, because the room itself is told what it is rather than
+   * looking it up.
+   */
+  const room = useHostRoom()
+  const [held, setHeld] = useState<{ title: string; course: string } | null>(
+    null
+  )
+  /**
+   * The finished class whose register is open (Q20).
+   *
+   * The uuid comes from the row's own session rather than from a lookup by
+   * title: two classes on one course can share a title, and the register of
+   * the wrong class is the wrong evidence about the wrong students.
+   */
+  const [register, setRegister] = useState<{
+    id: string
+    course: string
+    title: string
+  } | null>(null)
+  // The one beat before a room full of people is disconnected, and whether
+  // the server refused it. The confirm stays open on a refusal: nothing
+  // happened, and the answer belongs where the click was.
+  const [endingClass, setEndingClass] = useState(false)
+  const [endFailed, setEndFailed] = useState(false)
+  /**
+   * A room is already being opened.
+   *
+   * Entering is not idempotent — it mints a ticket and joins the SDK — and a
+   * second click while the first is still in flight would join the same class
+   * twice. A ref rather than state: the guard has to hold inside the click
+   * that sets it, before React has rendered anything.
+   */
+  const entering = useRef(false)
+  /** The same guard on the way out: one end per class, never two. */
+  const ending = useRef(false)
+
+  /**
+   * The session closed under the host.
+   *
+   * Nothing in the room is true once that happens — the meta says LIVE since
+   * you arrived, and the attendance window has shut — so the room comes down
+   * rather than sitting there making claims. `end()` tears down on its own,
+   * so this is the OTHER way a session closes: from the server, or from the
+   * provider dropping it.
+   */
+  const roomStage = room.stage
+  const leaveRoom = room.leave
+
+  useEffect(() => {
+    if (roomStage !== "ended") return
+
+    setHeld(null)
+    setEndingClass(false)
+    setEndFailed(false)
+    void leaveRoom()
+  }, [roomStage, leaveRoom])
+
+  /**
+   * The threads on every course this lecturer teaches, one read per course.
+   *
+   * The endpoint answers for one offering, because a thread belongs to one.
+   * It used to be asked for the FIRST of this lecturer's courses and no
+   * other, so a thread opened on any of the rest — which the composer lets
+   * you do — was invisible here and could never be scored or released. The
+   * drawn table has no course picker to fix that with; it has a course
+   * COLUMN, and the canvas's own rows span two codes.
+   *
+   * The key is the one the catalogue's expansion already uses, which makes
+   * that a cache hit and lets one invalidation refresh both.
+   */
+  const discussionQueries = useQueries({
+    queries: authorable.map((c) => ({
+      ...discussionsQueryOptions.forOffering(c.offeringId),
+      // The two screens that read them: the table itself, and the overview's
+      // involvement card.
+      enabled:
+        role !== null && !admin && (view === "disc" || view === "overview"),
+    })),
+  })
+
+  const discussions = mergeStaffDiscussions(
+    authorable.map((c, i) => ({
+      code: c.code,
+      threads: discussionQueries[i]?.data,
+    }))
+  )
+
+  /** Every course's threads again, after one of them has been written to. */
+  const refreshDiscussions = () =>
+    qc.invalidateQueries({ queryKey: ["discussions", "authored"] })
 
   const [discussionBusy, setDiscussionBusy] = useState<string | null>(null)
 
@@ -984,7 +1318,7 @@ export default function PortalPage() {
       discussionAuthoringApi.score(v.id, v.studentId, v.score),
     onSettled: () => {
       setDiscussionBusy(null)
-      void discussionsQuery.refetch()
+      void refreshDiscussions()
     },
     onError: (e: unknown) =>
       setBell(withServerReason(e, "That mark could not be saved.")),
@@ -993,7 +1327,7 @@ export default function PortalPage() {
   const releaseDiscussion = useMutation({
     mutationFn: (id: number) => discussionAuthoringApi.release(id),
     onSuccess: (progress) => {
-      void discussionsQuery.refetch()
+      void refreshDiscussions()
       setBell((n) => [
         {
           text: `Scores recorded · ${progress.scored} student${progress.scored === 1 ? "" : "s"} · each sees their own score on the discussion`,
@@ -1027,7 +1361,7 @@ export default function PortalPage() {
         // Opened, not drafted: the builder's own button says "Open
         // discussion", so it goes in front of the cohort.
         .then((made) => discussionAuthoringApi.publish(made.id)),
-    onSuccess: () => void discussionsQuery.refetch(),
+    onSuccess: () => void refreshDiscussions(),
     onError: (e: unknown) =>
       setBell(withServerReason(e, "That discussion could not be opened.")),
   })
@@ -1118,13 +1452,13 @@ export default function PortalPage() {
   /**
    * The preselected course, but only where the composer asking can act on it.
    *
-   * The catalogue's rows are the courses this lecturer may MARK; the live-class
-   * and discussion composers offer the ones they may SET WORK ON, which the
-   * server gates on the teaching assignment and is a different list — a
-   * lecturer can have marks to enter on a course they no longer teach. Handing
-   * one of those in would open the composer on a course that is not among its
-   * own chips, with a Save the server refuses. No course picked is the honest
-   * state there.
+   * The catalogue's rows are the courses this lecturer may MARK; the lesson,
+   * live-class and discussion composers offer the ones they may SET WORK ON,
+   * which the server gates on the teaching assignment and is a different list
+   * — a lecturer can have marks to enter on a course they no longer teach.
+   * Handing one of those in would open the composer on a course that is not
+   * among its own chips, with a Save the server refuses. No course picked is
+   * the honest state there.
    */
   const composerCourseHere = (authorableQuery.data ?? []).some(
     (c) => c.code === composerCourse
@@ -1137,10 +1471,18 @@ export default function PortalPage() {
    * courses' for a lecturer — uploaded-this-session first, per the README's
    * merge rule. The Media view draws it and the dashboard tile counts it, so
    * the figure and the shelf it points at cannot disagree.
+   *
+   * A session row is dropped from the server's half by id. It used to be
+   * impossible for the two halves to hold the same item — the uploaded row was
+   * invented client-side and carried a `pm{timestamp}` id no server row could
+   * ever have — but an upload now returns the real row, and the next refetch
+   * brings that same row back. Without this the shelf would show the lecture
+   * twice and the dashboard would count it twice.
    */
-  const mediaShelf = [...uploaded, ...mediaItems].filter(
-    (m) => admin || myCodes.includes(m.course)
-  )
+  const mediaShelf = [
+    ...uploaded,
+    ...mediaItems.filter((m) => !uploaded.some((u) => u.id === m.id)),
+  ].filter((m) => admin || myCodes.includes(m.course))
 
   /**
    * The same shelf as a source, or nothing yet.
@@ -1545,6 +1887,12 @@ export default function PortalPage() {
         // greet whoever signs in next with a stranger's search term typed
         // into the box and a page number the new roll may not reach.
         setRollView(ROLL_START)
+        // The import this registrar started is theirs. The run keeps running
+        // — it is a queued job inside the institution — but the ref, the
+        // modal and the run in hand go with the session that opened them.
+        setImporting(false)
+        setRollRef(null)
+        setStartedRun(null)
         setGradePage(1)
         // The permission list belongs to the account that signed in, and the
         // next one is somebody else: left standing it would decide what the
@@ -1734,6 +2082,33 @@ export default function PortalPage() {
               ? "The register of record — status is derived from enrolment, never set by hand"
               : `Students enrolled in ${courseList(myCodes)}`
           }
+          onImport={
+            admin && mayImportRoll ? () => setImporting(true) : undefined
+          }
+        />
+      )}
+
+      {importing && (
+        <ImportRollDialog
+          // The run is the page's, not the modal's: closing this window does
+          // not stop the import, and the poll above is what keeps that true.
+          run={rollRun}
+          onStarted={(started) => {
+            setStartedRun(started)
+            setRollRef(started.ref)
+          }}
+          onForget={() => {
+            setStartedRun(null)
+            setRollRef(null)
+          }}
+          onClose={() => setImporting(false)}
+          onNotice={(text) =>
+            setBell((n) => [{ text, when: "Just now" }, ...n])
+          }
+          // Unreadable file, refused preview and failed run have no drawn
+          // cards yet (README 1237-1238). They are said here, where this page
+          // says its refusals, in the server's own words where it gave any.
+          onRefused={(e, fallback) => setBell(withServerReason(e, fallback))}
         />
       )}
 
@@ -2034,13 +2409,29 @@ export default function PortalPage() {
 
       {view === "lessons" && !admin && (
         <LessonContent
-          lessons={lessons}
-          courses={myCodes}
+          lessons={lessonRows}
+          // The courses this lecturer may author on, which is what the
+          // courseware endpoints gate against — see `authorable`.
+          courses={authorable.map((c) => c.code)}
+          // The course list is the first of the reads: with no answer to it
+          // there is nothing to ask per course, so the table is in flight
+          // until it lands too.
+          loading={
+            authorableQuery.isLoading || lessonQueries.some((q) => q.isLoading)
+          }
+          failed={
+            authorableQuery.isError || lessonQueries.some((q) => q.isError)
+          }
+          onRetry={() => {
+            void authorableQuery.refetch()
+            lessonQueries.forEach((q) => void q.refetch())
+          }}
           // Opened from the Lessons screen rather than from a course row, so
           // it opens on no course — not on whichever one the catalogue was
           // last expanded at.
           onCreate={() => {
             setComposerCourse(null)
+            setLessonRefusal(null)
             setCreating(true)
           }}
         />
@@ -2048,26 +2439,192 @@ export default function PortalPage() {
 
       {creating && (
         <CreateLesson
-          courses={myCodes}
-          initialCourse={composerCourse}
-          onClose={() => setCreating(false)}
-          onPublish={(lesson, text) => {
-            setLessons((all) => [lesson, ...all])
-            setBell((n) => [{ text, when: "Just now" }, ...n])
+          courses={authorable}
+          initialCourse={composerCourseHere}
+          saving={publishLesson.isPending}
+          refusal={lessonRefusal}
+          onClose={() => {
             setCreating(false)
+            setLessonRefusal(null)
+            // The composer's typing goes with it, so the next one opens on a
+            // module chip that has not been written yet.
+            madeModule.current = null
+          }}
+          onPublish={(draft, text) => {
+            setLessonRefusal(null)
+            publishLesson.mutate(draft, {
+              // The receipt waits for the server: it says the lesson is live
+              // for enrolled students, which is only true once all three
+              // calls have landed.
+              onSuccess: () => {
+                setBell((n) => [{ text, when: "Just now" }, ...n])
+                setCreating(false)
+              },
+              // The server's own words. It names what it would not take — a
+              // module on another course, a media item this institution
+              // cannot use, a course this lecturer no longer teaches — and
+              // repeating a generic line would throw that away.
+              onError: (e: unknown) =>
+                setLessonRefusal(
+                  errorMessage(
+                    e,
+                    "That could not be published just now — try again."
+                  )
+                ),
+            })
           }}
         />
       )}
 
       {view === "live" && !admin && (
         <LiveClasses
-          classes={(liveQuery.data ?? [])
-            .map((s) => toStaffLiveClass(s))
-            .filter((c) => c !== null)}
+          classes={liveRows.map((r) => r.row)}
           onSchedule={() => {
             setComposerCourse(null)
             setScheduling(true)
           }}
+          onEnter={async (index) => {
+            const picked = liveRows[index]
+
+            // One arrival at a time: a second click before the first join
+            // answers would mint a second ticket and join the class twice.
+            if (picked === undefined || entering.current) return null
+
+            entering.current = true
+            setEndingClass(false)
+            setEndFailed(false)
+
+            try {
+              await room.enter(picked.session.id)
+
+              // Read in the same tick the promise settles — the refs carry
+              // the refusal before React has re-rendered with it.
+              if (room.errorRef.current !== null) {
+                return {
+                  status: room.statusRef.current,
+                  message: room.errorRef.current,
+                }
+              }
+
+              const course = picked.session.courseCode ?? ""
+
+              setHeld({ title: picked.row.title, course })
+              // Arriving is the act that flips the class LIVE and opens the
+              // attendance window (D7a) — the receipt says so (IP:2457), the
+              // same as the two exits do.
+              setBell((n) => [
+                { text: enteredRoomNotice(course), when: "Just now" },
+                ...n,
+              ])
+              // The table behind the room would otherwise still say
+              // SCHEDULED on the way out.
+              void liveQuery.refetch()
+
+              return null
+            } finally {
+              entering.current = false
+            }
+          }}
+          onOpenRegister={(index) => {
+            const picked = liveRows[index]
+
+            if (picked === undefined) return
+
+            setRegister({
+              id: picked.session.id,
+              course: picked.session.courseCode ?? "",
+              title: picked.row.title,
+            })
+          }}
+        />
+      )}
+
+      {/* The register of a finished class, over the table it was opened from.
+          Closing it re-asks `mine`, because a correction moves the row's own
+          present/total behind it. */}
+      {register !== null && (
+        <RegisterPanel
+          session={register}
+          onClose={() => {
+            setRegister(null)
+            void liveQuery.refetch()
+          }}
+          onNotice={(text) =>
+            setBell((n) => [{ text, when: "Just now" }, ...n])
+          }
+        />
+      )}
+
+      {/* The room, over everything, for as long as the host is in it. */}
+      {held !== null && room.stage !== null && (
+        <HostRoom
+          title={held.title}
+          courseCode={held.course}
+          hostName={room.hostName}
+          stage={room.stage}
+          alone={room.alone}
+          people={room.participants}
+          micOn={room.micOn}
+          cameraOn={room.cameraOn}
+          selfVideoOn={room.selfVideoOn}
+          onToggleMic={room.toggleMic}
+          onToggleCamera={room.toggleCamera}
+          onLeave={() => {
+            const notice = leftRoomNotice(held.course)
+
+            setHeld(null)
+            setEndingClass(false)
+            setEndFailed(false)
+            void room.leave().then(() => {
+              setBell((n) => [{ text: notice, when: "Just now" }, ...n])
+            })
+          }}
+          confirmingEnd={endingClass}
+          endFailed={endFailed}
+          onEndAsk={() => {
+            setEndFailed(false)
+            setEndingClass(true)
+          }}
+          onEndCancel={() => {
+            setEndingClass(false)
+            setEndFailed(false)
+          }}
+          onEndConfirm={() => {
+            // One end per class. The second call would find the session
+            // already torn down, answer false and tell a lecturer whose class
+            // ended cleanly that nothing changed.
+            if (ending.current) return
+
+            // Counted before the end, because ending the class empties the
+            // room — the receipt names who WAS in it.
+            const notice = endedClassNotice(
+              held.course,
+              room.participants === null ? null : room.participants.length
+            )
+
+            ending.current = true
+            void room
+              .end()
+              .finally(() => {
+                ending.current = false
+              })
+              .then((ended) => {
+                if (!ended) {
+                  // The server refused, so nothing happened: the class is
+                  // still live, and the confirm says so where the click was.
+                  setEndFailed(true)
+
+                  return
+                }
+
+                setEndingClass(false)
+                setHeld(null)
+                setBell((n) => [{ text: notice, when: "Just now" }, ...n])
+                // The row moves to ENDED (Q18) — `mine` stops answering it.
+                void liveQuery.refetch()
+              })
+          }}
+          playerRef={room.playerRef}
         />
       )}
 
@@ -2230,7 +2787,17 @@ export default function PortalPage() {
               ? "Everything delivered to your students — by the platform on your behalf, or uploaded here"
               : `Media for ${courseList(myCodes)} — uploads are credited to you`
           }
-          onUpload={UPLOAD_AVAILABLE ? () => setUploading(true) : undefined}
+          // Putting a lecture on the shelf is a write, and the route is
+          // admin-only server-side (POST /institution/media carries
+          // `role:admin`, exactly as the removal below does) — so the control
+          // is only handed to an admin here. A lecturer offered an upload the
+          // server refuses is a button that cannot work. Whether a lecturer
+          // should be able to upload their own is a real question, and the
+          // API's own docblock says it is Design's rather than one to settle
+          // by leaving the gate open.
+          onUpload={
+            UPLOAD_AVAILABLE && admin ? () => setUploading(true) : undefined
+          }
           onRemove={admin ? (m) => removeMedia.mutate(m.id) : undefined}
         />
       )}
@@ -2239,8 +2806,8 @@ export default function PortalPage() {
         <UploadMedia
           courses={
             admin
-              ? catalogue
-              : catalogue.filter((c) => myCodes.includes(c.code))
+              ? uploadCourses
+              : uploadCourses.filter((c) => myCodes.includes(c.code))
           }
           isAdmin={admin}
           // The shelf credits the person who uploaded, which is whoever is
@@ -2252,6 +2819,15 @@ export default function PortalPage() {
             setUploaded((v) => [item, ...v])
             setBell((n) => [{ text, when: "Just now" }, ...n])
           }}
+          // Over-limit is a card inside the modal; every other refusal is
+          // said here, where this page says its refusals. The server's own
+          // sentence carries the reason — the course is not in this school's
+          // catalogue, the file type is not one the shelf takes, there is
+          // nowhere to keep a file yet — and the fallback only speaks when
+          // the server gave no words of its own.
+          onRefused={(e) =>
+            setBell(withServerReason(e, "That upload could not be saved."))
+          }
         />
       )}
 

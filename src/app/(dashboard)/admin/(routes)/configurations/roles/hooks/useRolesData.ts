@@ -32,7 +32,6 @@ function useRolesInvalidation() {
         queryClient.invalidateQueries({
           queryKey: rolesKeys.permissions(roleId),
         }),
-        queryClient.invalidateQueries({ queryKey: rolesKeys.users(roleId) }),
       ])
     }
   }
@@ -86,17 +85,6 @@ export function useRoles() {
     },
   })
 
-  const duplicateRoleMutation = useMutation({
-    ...rolesMutationOptions.duplicate(),
-    onSuccess: async () => {
-      await invalidateRoles()
-      toast.success("Role duplicated successfully")
-    },
-    onError: () => {
-      toast.error("Failed to duplicate role")
-    },
-  })
-
   const syncPermissionsMutation = useMutation({
     ...rolesMutationOptions.syncPermissions(),
     onSuccess: async (_, variables) => {
@@ -125,10 +113,6 @@ export function useRoles() {
       return response.data
     },
     deleteRole: (id: number) => deleteRoleMutation.mutateAsync(id),
-    duplicateRole: async (id: number) => {
-      const response = await duplicateRoleMutation.mutateAsync(id)
-      return response.data
-    },
     syncPermissions: async (roleId: number, permissionIds: number[]) => {
       const response = await syncPermissionsMutation.mutateAsync({
         roleId,
@@ -140,7 +124,6 @@ export function useRoles() {
       createRoleMutation.isPending ||
       updateRoleMutation.isPending ||
       deleteRoleMutation.isPending ||
-      duplicateRoleMutation.isPending ||
       syncPermissionsMutation.isPending,
   }
 }
@@ -157,11 +140,6 @@ export function useRoleDetail(roleId: number) {
     enabled: queryEnabled,
     staleTime: 1000 * 60 * 2,
   })
-  const usersQuery = useQuery({
-    ...rolesQueryOptions.users(roleId),
-    enabled: queryEnabled,
-    staleTime: 1000 * 60,
-  })
 
   const groupedPermissions = useMemo(() => {
     return (permissionsQuery.data ?? []).reduce<Record<string, Permission[]>>(
@@ -177,22 +155,12 @@ export function useRoleDetail(roleId: number) {
   return {
     role: roleQuery.data ?? null,
     permissions: permissionsQuery.data ?? [],
-    users: usersQuery.data ?? [],
     groupedPermissions,
-    loading:
-      roleQuery.isLoading || permissionsQuery.isLoading || usersQuery.isLoading,
-    refreshing:
-      roleQuery.isFetching ||
-      permissionsQuery.isFetching ||
-      usersQuery.isFetching,
-    error:
-      roleQuery.error ?? permissionsQuery.error ?? usersQuery.error ?? null,
+    loading: roleQuery.isLoading || permissionsQuery.isLoading,
+    refreshing: roleQuery.isFetching || permissionsQuery.isFetching,
+    error: roleQuery.error ?? permissionsQuery.error ?? null,
     refetch: () =>
-      Promise.all([
-        roleQuery.refetch(),
-        permissionsQuery.refetch(),
-        usersQuery.refetch(),
-      ]),
+      Promise.all([roleQuery.refetch(), permissionsQuery.refetch()]),
   }
 }
 
@@ -232,17 +200,6 @@ export function usePermissions() {
     },
     onError: () => {
       toast.error("Failed to update permission")
-    },
-  })
-
-  const deletePermissionMutation = useMutation({
-    ...permissionsMutationOptions.delete(),
-    onSuccess: async () => {
-      await invalidatePermissions()
-      toast.success("Permission deleted successfully")
-    },
-    onError: () => {
-      toast.error("Failed to delete permission")
     },
   })
 
@@ -296,10 +253,7 @@ export function usePermissions() {
       })
       return response.data
     },
-    deletePermission: (id: number) => deletePermissionMutation.mutateAsync(id),
     isMutating:
-      createPermissionMutation.isPending ||
-      updatePermissionMutation.isPending ||
-      deletePermissionMutation.isPending,
+      createPermissionMutation.isPending || updatePermissionMutation.isPending,
   }
 }

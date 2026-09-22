@@ -7,9 +7,9 @@ import type { AdmissionStepDefinition } from "@/types/admissionConfig"
 import { AdmissionStep } from "../types/admission"
 
 // Fixed order + AdmissionStep enum mapping — process-step order encodes real
-// payment-gate dependencies (see admissionStore.ts's deriveStep) and isn't
-// admin-reorderable, unlike application form steps. Label/icon are still
-// pulled live from the registry so admin edits show up here.
+// payment-gate dependencies (see admissionStore.ts's deriveStep). Label/icon
+// come from the rows the caller passes, which are hard-wired in
+// src/lib/admissionConfig.ts.
 const STEP_SLOTS = [
   { step: AdmissionStep.APPLICATION_PAYMENT, key: "APPLICATION_PAYMENT" },
   { step: AdmissionStep.APPLICATION_FORM, key: "APPLICATION_FORM" },
@@ -21,7 +21,7 @@ const STEP_SLOTS = [
 
 interface AdmissionStepIndicatorProps {
   currentStep: AdmissionStep
-  /** Registry rows for the PROCESS group — custom/unknown keys are ignored (no gating logic exists for them yet). */
+  /** The PROCESS rows hard-wired in src/lib/admissionConfig.ts — keys outside the slots below are ignored (no gating logic exists for them). */
   stepDefinitions: AdmissionStepDefinition[]
 }
 

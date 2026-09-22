@@ -127,7 +127,7 @@ export default function SignUpPage() {
         <section className="hidden border-r border-border/60 bg-card p-10 lg:flex lg:flex-col lg:justify-between">
           <div>
             <Link
-              href="/"
+              href="/auth/signin"
               className="inline-flex items-center gap-3 rounded-2xl border border-border/80 bg-background/75 px-4 py-3 shadow-sm backdrop-blur"
             >
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/30">

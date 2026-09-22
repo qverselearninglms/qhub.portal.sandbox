@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { INSTANT_HOST_LABEL_MAX } from "@/lib/tenant/instantHost"
 import { adminEmailRefusal } from "@/modules/institutions/wizardAdmin"
 
 /**
@@ -7,8 +8,16 @@ import { adminEmailRefusal } from "@/modules/institutions/wizardAdmin"
  * duplicated from the backend deliberately: it is the value that ends up in a
  * CREATE DATABASE statement, so it is validated on both sides rather than the
  * client trusting the server to be the only gate (or vice versa).
+ *
+ * What a NEW slug may be is narrower than what an existing one is (Q14,
+ * README:1042-1043): no underscore and no hyphen, and at most twenty
+ * characters. The slug is the institution's address too (D5), so inside this
+ * rule `{slug}.qhub.qverselearning.org` is the slug exactly — nothing is
+ * mapped, and the console and the browser's address bar read the same. The
+ * institutions onboarded while "_" was accepted keep their slugs; this pattern
+ * governs the wizard, which only ever creates.
  */
-export const INSTITUTION_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,30}$/
+export const INSTITUTION_SLUG_PATTERN = /^[a-z][a-z0-9]{1,19}$/
 
 export const institutionStatusSchema = z.enum([
   "PROVISIONING",
@@ -185,10 +194,10 @@ const provisionInstitutionFields = z.object({
   slug: z
     .string()
     .min(2)
-    .max(32)
+    .max(INSTANT_HOST_LABEL_MAX)
     .regex(
       INSTITUTION_SLUG_PATTERN,
-      "Start with a letter; lowercase letters, digits and underscores only"
+      "Start with a letter; lowercase letters and digits only"
     ),
   domain: z
     .string()

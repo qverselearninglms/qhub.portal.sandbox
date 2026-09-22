@@ -1,50 +1,26 @@
 "use client"
 
-import { useState } from "react"
-import { toast } from "sonner"
-import { errorMessage } from "@/lib/api-error"
-import { Loader2, Plus, Tag } from "lucide-react"
+import { Loader2, Tag } from "lucide-react"
 import Modal from "@/components/custom/Modal"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import EmptyState from "@/components/custom/EmptyState"
-import { useCreateUnitType, useUnitTypes } from "@/hooks/useAcademicStructure"
+import { useUnitTypes } from "@/hooks/useAcademicStructure"
 
 interface UnitTypeManagerDialogProps {
   open: boolean
   onClose: () => void
 }
 
-// Admins add a custom node type here (e.g. "Cohort") if the seeded set
-// (Faculty/Department/Program/Level/Semester/School/Section/Stream/Term)
-// doesn't cover their institution's structure — see
-// sandbox/schema-moodel-sync-refactor/api-v2.md §"Academic Structure".
+// The node types this institution's structure tree can use. The seeded set
+// (Faculty/Department/School/Section/Stream/Class Arm) is all there is: the
+// API has no route for adding one, so the "Add a custom node type" form that
+// used to sit under this list is gone with the call behind it.
 export function UnitTypeManagerDialog({
   open,
   onClose,
 }: UnitTypeManagerDialogProps) {
   const { data, isLoading } = useUnitTypes()
-  const createType = useCreateUnitType()
-  const [code, setCode] = useState("")
-  const [label, setLabel] = useState("")
 
   const types = data?.data ?? []
-
-  const handleCreate = async () => {
-    if (!code.trim() || !label.trim()) return
-    try {
-      await createType.mutateAsync({
-        code: code.trim().toUpperCase(),
-        label: label.trim(),
-      })
-      toast.success("Node type created")
-      setCode("")
-      setLabel("")
-    } catch (err) {
-      toast.error(errorMessage(err, "Failed to create node type"))
-    }
-  }
 
   return (
     <Modal
@@ -74,47 +50,6 @@ export function UnitTypeManagerDialog({
             ))}
           </div>
         )}
-
-        <div className="space-y-2 rounded-xl border border-dashed border-border p-3">
-          <p className="text-xs font-medium text-muted-foreground">
-            Add a custom node type
-          </p>
-          <div className="grid grid-cols-[1fr_1.5fr_auto] gap-2">
-            <div className="space-y-1">
-              <Label htmlFor="unit-type-code" className="sr-only">
-                Code
-              </Label>
-              <Input
-                id="unit-type-code"
-                placeholder="COHORT"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="unit-type-label" className="sr-only">
-                Label
-              </Label>
-              <Input
-                id="unit-type-label"
-                placeholder="Cohort"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-              />
-            </div>
-            <Button
-              size="icon"
-              onClick={handleCreate}
-              disabled={createType.isPending || !code.trim() || !label.trim()}
-            >
-              {createType.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Plus className="size-4" />
-              )}
-            </Button>
-          </div>
-        </div>
       </div>
     </Modal>
   )

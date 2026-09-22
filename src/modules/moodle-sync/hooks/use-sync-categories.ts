@@ -20,10 +20,5 @@ export function useSyncCategory(id: number) {
   })
 }
 
-export function useCategoriesNeedingMapping() {
-  return useQuery({
-    queryKey: moodleSyncKeys.categoriesNeedingMapping(),
-    queryFn: moodleSyncService.getCategoriesNeedingMapping,
-    staleTime: 60 * 1000,
-  })
-}
+// useCategoriesNeedingMapping is gone with GET /moodle-sync/categories/
+// needs-mapping — see the note in ../services/moodle-sync.service.ts.

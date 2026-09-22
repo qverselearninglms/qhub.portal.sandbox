@@ -5,13 +5,11 @@ import {
   ShieldCheck,
   MoreHorizontal,
   Users,
-  Copy,
   Pencil,
   Trash2,
   ChevronRight,
 } from "lucide-react"
 import { useState } from "react"
-import { cn } from "@/lib/utils"
 import StatusBadge from "@/components/custom/StatusBadge"
 import type { Role } from "@/types/roles"
 
@@ -20,7 +18,6 @@ interface RoleCardProps {
   index: number
   onView: (role: Role) => void
   onEdit: (role: Role) => void
-  onDuplicate: (role: Role) => void
   onDelete: (role: Role) => void
 }
 
@@ -29,7 +26,6 @@ export default function RoleCard({
   index,
   onView,
   onEdit,
-  onDuplicate,
   onDelete,
 }: RoleCardProps) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -93,16 +89,6 @@ export default function RoleCard({
                   className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent"
                 >
                   <Pencil size={14} /> Edit
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setMenuOpen(false)
-                    onDuplicate(role)
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent"
-                >
-                  <Copy size={14} /> Duplicate
                 </button>
                 <button
                   onClick={(e) => {

@@ -83,6 +83,7 @@ const thread = (over: Partial<WireDiscussion> = {}): WireDiscussion => ({
       postedAt: "2026-09-13T09:00:00Z",
       replyCount: 3,
       isYou: true,
+      replies: [],
     },
   ],
   ...over,

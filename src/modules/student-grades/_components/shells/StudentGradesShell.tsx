@@ -10,7 +10,9 @@ import StudentResultsPage from "../StudentResultsPage"
 import { BulkGradeForm } from "../BulkGradeForm"
 
 // ========== GRADE SUMMARY SHELL (Student View) ==========
-// Shows: Grade distribution, top performers, grade scale
+// Shows: grade scale. The distribution/performance/trend charts and the top
+// performers list went with the five /results analytics routes that were
+// never built — see the note at the top of ./StudentGrade.tsx.
 // Requires: results:view.own (permission 1)
 export function GradeSummaryShell() {
   const { can } = usePermissions()
@@ -27,7 +29,8 @@ export function GradeSummaryShell() {
 }
 
 // ========== RESULTS SHELL (Admin/Tutor View) ==========
-// Shows: Grades table, filters, grouped view, export
+// Shows: Grades table, filters, export. The grouped view went with GET
+// /results/grades/grouped — see the note at the top of ./Results.tsx.
 // Requires: results:view.all OR results:manage (permission 2 or 3)
 export function ResultShell() {
   const { can } = usePermissions()
@@ -51,6 +54,9 @@ export function ResultShell() {
           canManage={canManage}
           canExport={canExport}
           canAnalyze={canAnalyze}
+          // Registry admins and HODs are refused by assertTeachesOffering,
+          // so this surface does not offer "Submit for Approval".
+          canSubmit={false}
         />
       </PermissionGate>
     </div>
@@ -118,6 +124,8 @@ export function TutorGradeBookShell() {
         canManage={canManage}
         canExport={canExport}
         canAnalyze={false}
+        // The grade book's reader is the lecturer who owns the mark.
+        canSubmit
       />
     </PermissionGate>
   )

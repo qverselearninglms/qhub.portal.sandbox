@@ -24,7 +24,11 @@ import { KIND_ICON, KIND_TONE } from "@/modules/learn/types"
 export type LiveClass = {
   title: string
   meta: string
-  badge: "LIVE NOW" | "UPCOMING" | "PRESENT" | "ABSENT"
+  /**
+   * The em dash is Q99's unmeasured face: a class swept with no evidence
+   * has no verdict, and ABSENT would be one the student never earned.
+   */
+  badge: "LIVE NOW" | "UPCOMING" | "PRESENT" | "ABSENT" | "EXCUSED" | "—"
   /** Present when there is a join, even if it is not open yet. */
   join?: { label: string; open: boolean }
   /** A past class with a recording to watch. */
@@ -45,6 +49,13 @@ const BADGE_TONE: Record<LiveClass["badge"], [string, string]> = {
   UPCOMING: ["var(--accent)", "var(--accent-soft)"],
   PRESENT: ["var(--accent)", "var(--accent-soft)"],
   ABSENT: ["var(--neg)", "var(--neg-bg)"],
+  // The register's own chip, lifted from where it is drawn (IP:2843):
+  // excused is neither attendance nor a class missed, and it wears the
+  // warn pair on the lecturer's screen.
+  EXCUSED: ["var(--warn)", "var(--warn-bg)"],
+  // Not a verdict at all. The neutral pill this app already draws for a
+  // row that has nothing to claim (SA:1682, the closed discussion).
+  "—": ["var(--txt4)", "var(--panel)"],
 }
 
 /**
@@ -66,7 +77,11 @@ export function LiveClasses({
   onRetry,
 }: {
   classes: LiveClass[]
-  attendancePercent: number
+  /**
+   * Q99: null is not zero. A semester with no register taken has measured
+   * nothing, and a nought here is a figure the institution never computed.
+   */
+  attendancePercent: number | null
   /** "9 of 11 classes · the register feeds this figure" */
   attendanceNote: string
   /** Bundle 31: opens the media library, and the open is logged. */
@@ -296,10 +311,13 @@ export function LiveClasses({
               marginLeft: "auto",
               fontSize: 14,
               fontWeight: 600,
-              color: "var(--accent)",
+              // Q99: the em dash goes in --txt4, so an unmeasured semester
+              // does not wear the accent a real figure earns.
+              color:
+                attendancePercent === null ? "var(--txt4)" : "var(--accent)",
             }}
           >
-            {attendancePercent}%
+            {attendancePercent === null ? "—" : `${attendancePercent}%`}
           </div>
           <div style={{ fontSize: 11, color: "var(--txt4)" }}>
             {attendanceNote}
@@ -374,7 +392,7 @@ export function LiveClasses({
               // happening rather than quoting a figure that may not survive
               // it.
               onLeft(
-                "Left the class — your attendance is being finalised from the register."
+                "Left the class — the register has your time in the room · your attendance is finalised when the class ends"
               )
             })
           }}

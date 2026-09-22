@@ -4,10 +4,12 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { dayWat, isTodayWat, watDay } from "@/lib/datetime"
+import { RollImportCards } from "@/modules/institutions/drawer/RollImportCards"
 import { operationsService } from "@/modules/platform-operations/services/operations.service"
 import type {
   DirectoryPage,
   DirectoryPerson,
+  DirectoryResult,
 } from "@/modules/platform-operations/types"
 import { TableFooter } from "@/modules/platform-shared/TableFooter"
 
@@ -178,6 +180,29 @@ export function peopleFooter(
 }
 
 /**
+ * Whether the Students tab opens on the ROLL PENDING card (MI:6749).
+ *
+ * A school that has sent no students AT ALL — the whole roll, and never a
+ * filter's share of it: a Suspended segment that happens to match nobody is
+ * not an institution waiting on its registry, and the card would be telling
+ * an operator to import a roll that is already there.
+ *
+ * An institution whose database could not be read has not answered the
+ * question either way, and neither has one still being asked.
+ */
+export function rollPending(
+  kind: "students" | "lecturers",
+  filtered: boolean,
+  loading: boolean,
+  data?: DirectoryResult | null
+): boolean {
+  if (kind !== "students" || filtered || loading) return false
+  if (!data || data.error !== undefined) return false
+
+  return (data.meta?.total ?? data.total) === 0
+}
+
+/**
  * The drawer's Students and Teaching staff tabs, lifted from the draft.
  *
  * Both are read-only and say so: the institution owns its records, and the
@@ -267,309 +292,336 @@ export function PeopleTab({
 
   const footer = peopleFooter(kind, rows.length, page, data?.meta)
 
+  /*
+   * The assisted import sits ABOVE the roll (MI:2385-2508) — the four cards
+   * are what the tab is for while a school has sent nobody, and the empty
+   * table under them is the thing they are about to fill.
+   */
+  const pending = rollPending(
+    kind,
+    search !== "" || status !== "" || programme !== "",
+    isPending,
+    data
+  )
+
   return (
-    <div
-      style={{
-        background: "var(--card)",
-        borderRadius: 18,
-        boxShadow: "var(--shadow-card)",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          padding: "16px 22px 0",
-        }}
-      >
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
-          {kind === "students" ? "Student roll" : "Teaching staff"}
-        </div>
-        <div style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}>
-          Read-only — the institution owns its records
-        </div>
-      </div>
+    <>
+      {kind === "students" && (
+        <RollImportCards tenantId={tenantId} rollPending={pending} />
+      )}
 
       <div
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          padding: "14px 22px 0",
-          flexWrap: "wrap",
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          overflow: "hidden",
         }}
       >
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 8,
-            background: "var(--panel)",
-            border: "1px solid var(--line-strong)",
-            borderRadius: 10,
-            padding: "8px 12px",
-            width: 240,
+            padding: "16px 22px 0",
           }}
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--txt4)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}>
+            {kind === "students" ? "Student roll" : "Teaching staff"}
+          </div>
+          {/* D-25 / README 1240-1241: the roll's line now names the assisted
+            path, in the wording D2 is already shipped in on the wizard's
+            method cards. The staff table keeps the line unqualified — there
+            is no assisted path into it. */}
+          <div
+            style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}
           >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.5-3.5" />
-          </svg>
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              // Another search is another set of people; page 3 of the old
-              // one is somewhere else entirely in the new.
-              setPage(1)
-            }}
-            placeholder={
-              kind === "students"
-                ? "Search name, matric no, programme…"
-                : "Search name, staff ID, department…"
-            }
-            aria-label="Search"
-            style={{
-              flex: 1,
-              minWidth: 0,
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              fontSize: 12.5,
-              color: "var(--txt)",
-              fontFamily: "inherit",
-            }}
-          />
+            {kind === "students"
+              ? "Read-only — the institution owns its records · the REGISTRY owns the import, on their portal's Students screen; this console runs the same flow on their behalf when asked"
+              : "Read-only — the institution owns its records"}
+          </div>
         </div>
 
-        {kind === "students" && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "14px 22px 0",
+            flexWrap: "wrap",
+          }}
+        >
           <div
             style={{
               display: "flex",
+              alignItems: "center",
+              gap: 8,
               background: "var(--panel)",
+              border: "1px solid var(--line-strong)",
               borderRadius: 10,
-              padding: 3,
+              padding: "8px 12px",
+              width: 240,
             }}
           >
-            {STUDENT_STATUSES.map((s) => (
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--txt4)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                // Another search is another set of people; page 3 of the old
+                // one is somewhere else entirely in the new.
+                setPage(1)
+              }}
+              placeholder={
+                kind === "students"
+                  ? "Search name, matric no, programme…"
+                  : "Search name, staff ID, department…"
+              }
+              aria-label="Search"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                background: "transparent",
+                border: "none",
+                outline: "none",
+                fontSize: 12.5,
+                color: "var(--txt)",
+                fontFamily: "inherit",
+              }}
+            />
+          </div>
+
+          {kind === "students" && (
+            <div
+              style={{
+                display: "flex",
+                background: "var(--panel)",
+                borderRadius: 10,
+                padding: 3,
+              }}
+            >
+              {STUDENT_STATUSES.map((s) => (
+                <button
+                  key={s.key || "all"}
+                  type="button"
+                  onClick={() => {
+                    setStatus(s.key)
+                    setPage(1)
+                  }}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: status === s.key ? 600 : 400,
+                    color: status === s.key ? "var(--txt)" : "var(--txt3)",
+                    background:
+                      status === s.key ? "var(--card)" : "transparent",
+                    boxShadow: status === s.key ? "var(--shadow-sm)" : "none",
+                    padding: "6px 11px",
+                    borderRadius: 8,
+                    border: "none",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {kind === "students" && (
+            <div style={{ marginLeft: "auto", position: "relative" }}>
               <button
-                key={s.key || "all"}
                 type="button"
-                onClick={() => {
-                  setStatus(s.key)
-                  setPage(1)
-                }}
+                onClick={() => setProgOpen((open) => !open)}
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  border: `1px solid ${
+                    programme ? "var(--accent)" : "var(--line-strong)"
+                  }`,
+                  color: programme ? "var(--accent)" : "var(--txt2)",
+                  background: "var(--card)",
                   fontSize: 12,
-                  fontWeight: status === s.key ? 600 : 400,
-                  color: status === s.key ? "var(--txt)" : "var(--txt3)",
-                  background: status === s.key ? "var(--card)" : "transparent",
-                  boxShadow: status === s.key ? "var(--shadow-sm)" : "none",
-                  padding: "6px 11px",
-                  borderRadius: 8,
-                  border: "none",
+                  fontWeight: 500,
+                  padding: "8px 12px",
+                  borderRadius: 10,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                   fontFamily: "inherit",
                 }}
               >
-                {s.label}
+                {programme || "All programmes"}
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
               </button>
-            ))}
-          </div>
-        )}
 
-        {kind === "students" && (
-          <div style={{ marginLeft: "auto", position: "relative" }}>
-            <button
-              type="button"
-              onClick={() => setProgOpen((open) => !open)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                border: `1px solid ${
-                  programme ? "var(--accent)" : "var(--line-strong)"
-                }`,
-                color: programme ? "var(--accent)" : "var(--txt2)",
-                background: "var(--card)",
-                fontSize: 12,
-                fontWeight: 500,
-                padding: "8px 12px",
-                borderRadius: 10,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-              }}
-            >
-              {programme || "All programmes"}
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-
-            {progOpen && (
-              <div
-                role="menu"
-                style={{
-                  position: "absolute",
-                  top: "calc(100% + 6px)",
-                  right: 0,
-                  zIndex: 50,
-                  width: 230,
-                  background: "var(--surface-solid)",
-                  border: "1px solid var(--line-strong)",
-                  borderRadius: 12,
-                  boxShadow: "0 16px 44px rgba(8,12,18,.25)",
-                  padding: 5,
-                  maxHeight: 280,
-                  overflow: "auto",
-                }}
-              >
-                {programmeOptions(pageRows).map((o) => (
-                  <button
-                    key={o.key || "all"}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setProgramme(o.key)
-                      setProgOpen(false)
-                      setPage(1)
-                    }}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      width: "100%",
-                      padding: "8px 11px",
-                      borderRadius: 8,
-                      fontSize: 12.5,
-                      fontWeight: programme === o.key ? 600 : 400,
-                      color:
-                        programme === o.key ? "var(--accent)" : "var(--txt)",
-                      background: "transparent",
-                      border: "none",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      fontFamily: "inherit",
-                    }}
-                  >
-                    <svg
-                      style={{ opacity: programme === o.key ? 1 : 0 }}
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="var(--accent)"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+              {progOpen && (
+                <div
+                  role="menu"
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 6px)",
+                    right: 0,
+                    zIndex: 50,
+                    width: 230,
+                    background: "var(--surface-solid)",
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 12,
+                    boxShadow: "0 16px 44px rgba(8,12,18,.25)",
+                    padding: 5,
+                    maxHeight: 280,
+                    overflow: "auto",
+                  }}
+                >
+                  {programmeOptions(pageRows).map((o) => (
+                    <button
+                      key={o.key || "all"}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProgramme(o.key)
+                        setProgOpen(false)
+                        setPage(1)
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        width: "100%",
+                        padding: "8px 11px",
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        fontWeight: programme === o.key ? 600 : 400,
+                        color:
+                          programme === o.key ? "var(--accent)" : "var(--txt)",
+                        background: "transparent",
+                        border: "none",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        fontFamily: "inherit",
+                      }}
                     >
-                      <path d="M4 12l5 5L20 6" />
-                    </svg>
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div style={{ overflowX: "auto" }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              kind === "students" ? STUDENT_GRID : LECTURER_GRID,
-            columnGap: 16,
-            padding: "14px 22px 8px",
-            fontSize: 10.5,
-            letterSpacing: ".09em",
-            color: "var(--txt4)",
-            minWidth: kind === "students" ? 900 : 1120,
-            boxSizing: "border-box",
-          }}
-        >
-          {kind === "students" ? (
-            <>
-              <div>MATRIC NO</div>
-              <div>NAME</div>
-              <div>PROGRAMME</div>
-              <div>LEVEL</div>
-              <div>CGPA</div>
-              <div>LAST ACTIVE</div>
-              <div>STATUS</div>
-            </>
-          ) : (
-            <>
-              <div>STAFF ID</div>
-              <div>NAME</div>
-              <div>DEPARTMENT</div>
-              <div>TEACHING</div>
-              <div>STUDENT LOAD</div>
-              <div>MEDIA</div>
-              <div>DAYS SEEN · MONTH</div>
-              <div>LAST ACTIVE</div>
-            </>
+                      <svg
+                        style={{ opacity: programme === o.key ? 1 : 0 }}
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--accent)"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 12l5 5L20 6" />
+                      </svg>
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {data?.error && (
-          <Empty tone="neg">
-            This institution&apos;s database could not be read: {data.error}
-          </Empty>
-        )}
+        <div style={{ overflowX: "auto" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns:
+                kind === "students" ? STUDENT_GRID : LECTURER_GRID,
+              columnGap: 16,
+              padding: "14px 22px 8px",
+              fontSize: 10.5,
+              letterSpacing: ".09em",
+              color: "var(--txt4)",
+              minWidth: kind === "students" ? 900 : 1120,
+              boxSizing: "border-box",
+            }}
+          >
+            {kind === "students" ? (
+              <>
+                <div>MATRIC NO</div>
+                <div>NAME</div>
+                <div>PROGRAMME</div>
+                <div>LEVEL</div>
+                <div>CGPA</div>
+                <div>LAST ACTIVE</div>
+                <div>STATUS</div>
+              </>
+            ) : (
+              <>
+                <div>STAFF ID</div>
+                <div>NAME</div>
+                <div>DEPARTMENT</div>
+                <div>TEACHING</div>
+                <div>STUDENT LOAD</div>
+                <div>MEDIA</div>
+                <div>DAYS SEEN · MONTH</div>
+                <div>LAST ACTIVE</div>
+              </>
+            )}
+          </div>
 
-        {isPending && <Empty>Loading…</Empty>}
+          {data?.error && (
+            <Empty tone="neg">
+              This institution&apos;s database could not be read: {data.error}
+            </Empty>
+          )}
 
-        {!isPending && !data?.error && rows.length === 0 && (
-          <Empty>
-            No {kind === "students" ? "students" : "lecturers"} match these
-            filters.
-          </Empty>
-        )}
+          {isPending && <Empty>Loading…</Empty>}
 
-        {rows.map((p) => (
-          <Row key={p.id} person={p} kind={kind} />
-        ))}
+          {!isPending && !data?.error && rows.length === 0 && (
+            <Empty>
+              No {kind === "students" ? "students" : "lecturers"} match these
+              filters.
+            </Empty>
+          )}
+
+          {rows.map((p) => (
+            <Row key={p.id} person={p} kind={kind} />
+          ))}
+        </div>
+
+        <TableFooter
+          {...footer}
+          prev={() => setPage((data?.meta?.currentPage ?? page) - 1)}
+          next={() => setPage((data?.meta?.currentPage ?? page) + 1)}
+          size={perPage}
+          sizes={PAGE_SIZES}
+          setSize={(n) => {
+            setPerPage(n)
+            // Back to the first page: page 4 at eight a page is somewhere else
+            // entirely at thirty-two.
+            setPage(1)
+          }}
+        />
       </div>
-
-      <TableFooter
-        {...footer}
-        prev={() => setPage((data?.meta?.currentPage ?? page) - 1)}
-        next={() => setPage((data?.meta?.currentPage ?? page) + 1)}
-        size={perPage}
-        sizes={PAGE_SIZES}
-        setSize={(n) => {
-          setPerPage(n)
-          // Back to the first page: page 4 at eight a page is somewhere else
-          // entirely at thirty-two.
-          setPage(1)
-        }}
-      />
-    </div>
+    </>
   )
 }
 

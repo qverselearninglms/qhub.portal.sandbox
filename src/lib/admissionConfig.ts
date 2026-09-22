@@ -1,9 +1,11 @@
 import type { AdmissionStepDefinition } from "@/types/admissionConfig"
 
 /* ------------------------------------------------------------------ */
-/*  Seed data for the dummy step registry (src/services/admissionStepsApi.ts). */
-/*  Mirrors the original hardcoded step lists: AdmissionStep enum      */
-/*  (process) + FormStep enum (application form).                     */
+/*  The admission steps, hard-wired. These were the seed data for a step  */
+/*  registry (GET /admissions/config/steps); the API has no such route,   */
+/*  so the registry and its editor are gone and this list is the only     */
+/*  source. Mirrors the hardcoded step lists it replaced: AdmissionStep   */
+/*  enum (process) + FormStep enum (application form).                    */
 /* ------------------------------------------------------------------ */
 
 export const DEFAULT_ADMISSION_STEPS: AdmissionStepDefinition[] = [
@@ -185,7 +187,7 @@ export const DEFAULT_ADMISSION_STEPS: AdmissionStepDefinition[] = [
   },
 ]
 
-/** Keys of steps whose group's rendering is a fixed, hand-built component keyed by this exact string — see admission_features_workflow.md's "known step keys" note. Anything else is a custom, admin-created step and falls back to a generic placeholder. */
+/** Keys of steps whose group's rendering is a fixed, hand-built component keyed by this exact string — see admission_features_workflow.md's "known step keys" note. DEFAULT_ADMISSION_STEPS above is the whole set: there is no registry left to add a key that is not one of them. */
 export const KNOWN_PROCESS_STEP_KEYS = new Set(
   DEFAULT_ADMISSION_STEPS.filter((s) => s.group === "PROCESS").map((s) => s.key)
 )

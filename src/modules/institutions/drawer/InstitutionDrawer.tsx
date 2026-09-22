@@ -448,6 +448,7 @@ export function InstitutionDrawer({
               <InfrastructureTab
                 tenantId={institution.id}
                 institution={institution.name}
+                slug={institution.slug}
               />
             )}
 

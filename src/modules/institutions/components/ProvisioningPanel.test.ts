@@ -107,4 +107,67 @@ describe("the panel's lifted copy", () => {
     expect(code).toContain("the form&apos;s answers are kept for 30")
     expect(code).not.toContain("&rsquo;")
   })
+
+  /** JSX wraps the drawn sentences; the sentences are what is asserted. */
+  const flat = code.replace(/\s+/g, " ")
+
+  describe("the paused state (MI:3527-3538)", () => {
+    it("names the state and the step it stopped in", () => {
+      expect(flat).toContain("PAUSED · WAITING FOR CREDENTIAL")
+      expect(flat).toContain(
+        "· the tenant record exists, nothing else has been built"
+      )
+    })
+
+    it("says where the password goes, in the drawn words", () => {
+      expect(flat).toContain("The job needs the database password for")
+      expect(flat).toContain(
+        "It is entered once, stored encrypted on the tenant record, and never shown again — this prompt is the only place it ever exists in a browser. (A dedicated secret manager is on the roadmap; until then this is an encrypted column, and we say so.)"
+      )
+    })
+
+    it("collects it in the drawn input and resubmits it from the drawn button", () => {
+      expect(flat).toContain('placeholder="Database password"')
+      expect(flat).toContain('type="password"')
+      // The one place the secret is accepted: straight to the resume
+      // mutation, with the field cleared the moment the API has it.
+      expect(flat).toMatch(
+        /resume\.mutate\(password, \{ onSuccess: \(\) => setPassword\(""\) \}\)/
+      )
+    })
+
+    it("keeps the drawn reassurance about closing the window", () => {
+      expect(flat).toContain(
+        "Safe to close — the run stays paused for <b>7 days</b>; anyone with the onboarding permission can supply the credential from the Provisioning tab. After 7 days the run times out and the tenant record is cleaned up — nothing half-provisioned is left in the estate."
+      )
+    })
+  })
+
+  describe("the timed-out state (MI:3539-3545, README:1562-1566)", () => {
+    it("ships the drawn pill and its line", () => {
+      expect(flat).toContain("TIMED OUT · CLEANED UP")
+      expect(flat).toContain(
+        "Paused 7 days with no credential — the tenant record was removed. Start the wizard again; the form&apos;s answers are kept for 30 days and prefill."
+      )
+    })
+
+    /*
+     * The canvas draws the state inside the paused block, under a caption
+     * saying where it will be found. Drawn once, so it is built once and
+     * shown in both places rather than given a second treatment.
+     */
+    it("forecasts it inside the paused block, under the drawn caption", () => {
+      expect(flat).toContain(
+        "IF THE RUN TIMES OUT — WHAT THE PROVISIONING TAB SHOWS"
+      )
+      expect(flat).toContain("<TimedOutBlock forecast />")
+      expect(code.match(/TIMED OUT · CLEANED UP/g)).toHaveLength(1)
+    })
+
+    /* The caption is a forecast, and false over a run that already lapsed. */
+    it("drops the caption once the run has actually timed out", () => {
+      expect(flat).toContain("{timedOut && <TimedOutBlock forecast={false} />}")
+      expect(flat).toContain("{forecast && (")
+    })
+  })
 })

@@ -1,5 +1,10 @@
 import { errorCode, errorStatus } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
+import {
+  isRequestTooLarge,
+  uploadPercent,
+} from "@/modules/platform-media/services/media.service"
+import type { MediaLevel } from "@/modules/platform-media/types"
 
 /**
  * The media an institution can see: its own, plus what Qverse delivered to the
@@ -56,6 +61,64 @@ export function openRefusalIsDrawn(error: unknown): boolean {
   )
 }
 
+/**
+ * The platform's level key for a course's own numeric level.
+ *
+ * An institution keeps its own levels table with its own names; the media
+ * vocabulary is the platform's. The numeric value is the bridge between them,
+ * and this is the same ladder the server reads it by
+ * (MediaItem::NUMERIC_KEYS). Null for a rung the vocabulary has no word for —
+ * a level an institution invented for itself — and null for a course whose
+ * level did not come back at all, because a guessed target is an upload sent
+ * to the wrong cohort.
+ */
+const LEVEL_KEYS: Record<number, MediaLevel> = {
+  100: "YEAR_1",
+  200: "YEAR_2",
+  300: "YEAR_3",
+  400: "YEAR_4",
+  500: "YEAR_5",
+  600: "YEAR_6",
+  700: "POSTGRADUATE",
+}
+
+export function levelKeyForNumericValue(
+  numeric: number | null | undefined
+): MediaLevel | null {
+  if (typeof numeric !== "number") return null
+
+  return LEVEL_KEYS[numeric] ?? null
+}
+
+/**
+ * The refusal that means the body was too big — including the one that
+ * arrives carrying nothing at all.
+ *
+ * A 413 from nginx is returned by its own error page, which does not run the
+ * application's CORS middleware. The browser refuses to hand that response to
+ * the page, so axios reports a network error with no `response` and no
+ * status, and a 413 check reads nothing: the over-limit card never shows and
+ * the person is told nothing. A response-less failure of an upload is
+ * therefore read as the over-limit case.
+ *
+ * The cost of that reading is a genuinely dropped connection being called
+ * "too large". It is bounded: the dialog's own 30-second no-movement watch
+ * owns the dropped-connection case and its card wins — this is only consulted
+ * for a request that failed while it was still moving, which a rejected body
+ * is and a dead line is not.
+ */
+export function uploadRefusedAsTooLarge(error: unknown): boolean {
+  if (isRequestTooLarge(error)) return true
+
+  // Both shapes count as "it reached the server": the client's normalised
+  // `status`, and the raw axios `response.status` a caller might pass on. A
+  // refusal that answered with any status at all is not this case, whatever
+  // that status was.
+  const raw = (error as { response?: { status?: unknown } } | null)?.response
+
+  return errorStatus(error) === null && typeof raw?.status !== "number"
+}
+
 export const institutionMediaApi = {
   /**
    * A playable link for ONE item, minted now.
@@ -81,6 +144,50 @@ export const institutionMediaApi = {
     apiClient
       .get<{ data: WireMediaItem[] }>("/institution/media", AUTH)
       .then((r) => r.data ?? []),
+
+  /**
+   * Put a recording on this institution's shelf, reporting how far the body
+   * has actually got.
+   *
+   * FormData rather than JSON because the file goes with it; the client
+   * strips its own Content-Type for FormData so the multipart boundary
+   * survives. The tenant is never a parameter — an institution cannot deliver
+   * estate-wide, which is Qverse's to do — and `levels` is mandatory server
+   * side, because an item with no level reaches every student in the school.
+   *
+   * `timeout: 0` on purpose. The client's 10-second default is a
+   * whole-request timeout, and a 32 MB lecture on a Lagos connection is still
+   * climbing at ten seconds — axios would abort an upload that is going fine.
+   * The modal's 30-second no-movement watch guards this instead, because it
+   * measures the thing that actually goes wrong.
+   */
+  upload: (payload: {
+    title: string
+    levels: MediaLevel[]
+    courseId: number | null
+    file: File
+    /** Whole percent of the body sent so far, on every transport event. */
+    onProgress?: (percent: number) => void
+  }): Promise<WireMediaItem> => {
+    const body = new FormData()
+
+    body.append("title", payload.title)
+    payload.levels.forEach((l) => body.append("levels[]", l))
+
+    if (payload.courseId !== null)
+      body.append("courseId", String(payload.courseId))
+
+    body.append("file", payload.file)
+
+    return apiClient
+      .post<{ data: WireMediaItem }, FormData>("/institution/media", body, {
+        ...AUTH,
+        timeout: 0,
+        onUploadProgress: (event) =>
+          payload.onProgress?.(uploadPercent(event.loaded, event.total)),
+      })
+      .then((r) => r.data)
+  },
 
   /**
    * Clear a failed upload off the shelf.

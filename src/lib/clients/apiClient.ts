@@ -32,6 +32,17 @@ export type RequestOptions = {
   skipAuthRefresh?: boolean
   meta?: Record<string, unknown>
   responseType?: "json" | "blob" | "text" | "arraybuffer"
+  /**
+   * How much of the request body has gone out, reported by the transport.
+   *
+   * A progress bar driven by anything other than the transport is a timer
+   * wearing a bar's clothes, and this option was missing — so the console's
+   * upload reached past the client to `getAxiosInstance().request()` to get
+   * it. It lives here once instead, so the console's upload and the portal's
+   * both go through the same path and keep the bearer, the FormData
+   * Content-Type strip, the 401 refresh and the error normalisation.
+   */
+  onUploadProgress?: AxiosRequestConfig["onUploadProgress"]
 }
 
 type RequestMethod = NonNullable<AxiosRequestConfig["method"]>
@@ -491,6 +502,7 @@ export class ApiClient {
       headers,
       responseType: opts.responseType,
       timeout: opts.timeout ?? this.axios.defaults.timeout,
+      onUploadProgress: opts.onUploadProgress,
       _accessToken: opts.access_token,
       _skipAuthRefresh: opts.skipAuthRefresh,
       _requestMeta: {

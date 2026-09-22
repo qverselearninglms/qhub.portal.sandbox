@@ -1,18 +1,15 @@
 "use client"
 
-import { useState } from "react"
 import { motion } from "framer-motion"
-import { Layers, Loader2, Plus, Settings2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { Layers, Loader2, Settings2 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import EmptyState from "@/components/custom/EmptyState"
 import StatusBadge from "@/components/custom/StatusBadge"
 import { useGradingSchemes } from "../../hooks/use-grading-schemes"
-import { GradingSchemeFormDialog } from "../grading-schemes/GradingSchemeFormDialog"
-import { AddScaleDialog } from "../grading-schemes/AddScaleDialog"
-import type { GradingScheme, GradingSchemeType } from "../../types/grades.types"
+import type { GradingSchemeType } from "../../types/grades.types"
 
 interface GradingSchemesPageProps {
+  /** Still accepted by the shell; nothing on this page reads it now. */
   canManage?: boolean
 }
 
@@ -25,16 +22,29 @@ const SCHEME_TYPE_BADGE: Record<
   PASS_FAIL: { label: "Pass / Fail", variant: "purple" },
 }
 
-// Admin config screen for pluggable grading schemes — see
-// sandbox/schema-moodel-sync-refactor/{README,api-v2}.md §"Grading
-// Schemes". A Program opts into a scheme via `gradingSchemeId`; leaving it
-// unset keeps today's institution-default GPA behavior unchanged.
-export default function GradingSchemesPage({
-  canManage = false,
-}: GradingSchemesPageProps) {
+// The institution's grading schemes, as GET /academic/grading-schemes serves
+// them. A Program opts into one via `gradingSchemeId` in the programme setup
+// wizard; leaving it unset keeps today's institution-default GPA behavior.
+//
+// This page no longer writes. "New Scheme" (both copies), the per-scheme
+// "Add" scale button and the two dialogs behind them were the only callers of
+// POST /grading-schemes and POST /grading-schemes/{id}/scales, routes
+// routes/api/academic.php never registered — GradingSchemeController is
+// read-only by design, the three system schemes being seeded at provisioning.
+// The buttons 404d wherever they were pressed, so they are gone rather than
+// repointed; there is no write endpoint to repoint them at.
+//
+// Two things the controller does not serialise are therefore left undrawn
+// rather than filled in: `isActive` (the Inactive pill only draws on an
+// explicit `false`, so an absent field does not brand every scheme inactive)
+// and `gradeScales` (the Scales block draws only when scales actually
+// arrive — claiming "No scales yet." for a scheme whose scales are simply not
+// on the wire would be a false statement, not a degraded one).
+//
+// The strap line under the heading went with the buttons: "Configure how each
+// Program is graded …" promised configuration this page can no longer do.
+export default function GradingSchemesPage(_props: GradingSchemesPageProps) {
   const { data, isLoading } = useGradingSchemes()
-  const [creating, setCreating] = useState(false)
-  const [addingScaleTo, setAddingScaleTo] = useState<GradingScheme | null>(null)
 
   const schemes = data ?? []
 
@@ -49,16 +59,7 @@ export default function GradingSchemesPage({
           <h2 className="text-lg font-semibold text-foreground">
             Grading Schemes
           </h2>
-          <p className="text-sm text-muted-foreground">
-            Configure how each Program is graded — credit-weighted GPA, a
-            WAEC-style simple average, or pass/fail.
-          </p>
         </div>
-        {canManage && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="size-4" data-icon="inline-start" /> New Scheme
-          </Button>
-        )}
       </motion.div>
 
       {isLoading ? (
@@ -66,19 +67,7 @@ export default function GradingSchemesPage({
           <Loader2 className="size-6 animate-spin text-primary" />
         </div>
       ) : schemes.length === 0 ? (
-        <EmptyState
-          icon={Settings2}
-          title="No grading schemes yet"
-          description="The institution default GPA scheme applies until you add one — create a scheme to support a non-degree program type."
-          action={
-            canManage ? (
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="size-4" data-icon="inline-start" />
-                New Scheme
-              </Button>
-            ) : undefined
-          }
-        />
+        <EmptyState icon={Settings2} title="No grading schemes yet" />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {schemes.map((scheme, index) => (
@@ -100,7 +89,7 @@ export default function GradingSchemesPage({
                         dot
                       />
                     </div>
-                    {!scheme.isActive && (
+                    {scheme.isActive === false && (
                       <StatusBadge label="Inactive" variant="destructive" dot />
                     )}
                   </div>
@@ -119,28 +108,13 @@ export default function GradingSchemesPage({
                     </div>
                   )}
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                        <Layers size={12} /> Scales
-                      </p>
-                      {canManage && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 text-xs"
-                          onClick={() => setAddingScaleTo(scheme)}
-                        >
-                          <Plus className="size-3" data-icon="inline-start" />{" "}
-                          Add
-                        </Button>
-                      )}
-                    </div>
-                    {!scheme.gradeScales || scheme.gradeScales.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        No scales yet.
-                      </p>
-                    ) : (
+                  {scheme.gradeScales && scheme.gradeScales.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                          <Layers size={12} /> Scales
+                        </p>
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {scheme.gradeScales.map((s) => (
                           <span
@@ -151,23 +125,14 @@ export default function GradingSchemesPage({
                           </span>
                         ))}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </motion.div>
           ))}
         </div>
       )}
-
-      <GradingSchemeFormDialog
-        open={creating}
-        onClose={() => setCreating(false)}
-      />
-      <AddScaleDialog
-        scheme={addingScaleTo}
-        onClose={() => setAddingScaleTo(null)}
-      />
     </div>
   )
 }
