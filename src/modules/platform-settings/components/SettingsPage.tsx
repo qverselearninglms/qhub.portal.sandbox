@@ -1,10 +1,25 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
 import QRCode from "qrcode"
+import { toast } from "sonner"
 
+import { envelopeMessage } from "@/lib/api-error"
+import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { dayTimeWat, dayWat } from "@/lib/datetime"
+import {
+  SecretEntryPanel,
+  beginStore,
+  entryAfterStore,
+  rowState,
+  type SecretEntry,
+} from "@/modules/institutions/drawer/SecretsCard"
+import {
+  platformSecretsKeys,
+  platformSecretsService,
+} from "@/modules/platform-settings/services/platform-secrets.service"
 import {
   useBeginMfa,
   useChangePassword,
@@ -30,9 +45,16 @@ const MIN_PASSWORD = 8
  *
  * Four sections, in the order they matter: the password, the second factor,
  * where the account is signed in, and what interrupts you.
+ *
+ * Then a fifth that is not about this account at all: the credentials the
+ * PLATFORM runs on. It is here because there is nowhere else — every other
+ * secret on this console belongs to one institution and is written from that
+ * institution's drawer, and these belong to no institution. It is drawn last,
+ * and only for an account the API would answer.
  */
 export function SettingsPage() {
   const { data: session } = useSession()
+  const { can } = usePlatformPermissions()
 
   const identity = {
     username: session?.user?.username ?? "",
@@ -82,6 +104,30 @@ export function SettingsPage() {
         <MfaSection />
         <SessionsSection />
         <NotificationPreferencesSection />
+        {/* Two gates, because the API has two.
+
+            GET /platform/secrets is behind infrastructure.read, so an account
+            without it has nothing to read here and the section is withheld
+            rather than drawn around a refusal — the console's shipped
+            treatment for a read this account cannot make (DirectoryPanel).
+            That gate sits here rather than inside the section so the read is
+            never issued in the first place.
+
+            PUT /platform/secrets/{key} is behind infrastructure.manage, which
+            is a SEPARATE grant: SUPPORT — the largest non-owner role — holds
+            infrastructure.read and not infrastructure.manage. Gated on the
+            read alone, that operator would see the rows, paste the platform's
+            own SDK secret into the entry panel and send it to a request the
+            middleware refuses. So the write is gated on its own permission,
+            in the shape FeatureControlPanel and MaintenancePanel already
+            ship: the row action goes inert and the entry panel is withheld.
+
+            Hiding is a courtesy either way — the API enforces both grants
+            itself — but a credential that is never pasted is one that never
+            left the browser. */}
+        {can("infrastructure.read") && (
+          <LiveCredentialsSection canManage={can("infrastructure.manage")} />
+        )}
       </div>
     </div>
   )
@@ -922,5 +968,250 @@ function Toggle({
         }}
       />
     </button>
+  )
+}
+
+// --- Live-class credentials -------------------------------------------------
+
+/**
+ * The two sentences on this section that nothing drawn or shipped supplies.
+ *
+ * They replace one sentence that said "these" and was drawn under all three
+ * rows while being true of only two of them. Both are written against the
+ * readers rather than guessed, and neither claims more than its reader does.
+ *
+ * THE SDK PAIR. VideoSdkToken::institutionPair() reads the institution's own
+ * `live_sdk_key` and `live_sdk_secret` as a PAIR and answers null unless it
+ * holds both; forInstitution() consults the platform store only then. So the
+ * condition is the pair, not any one key, and the place a school enters its
+ * own is the Infrastructure tab, where the drawer's Secrets card writes them.
+ *
+ * THE WEBHOOK SECRET DOES NOT INHERIT THAT FAR, and the gap is not a detail.
+ * One shared account is one Video SDK app, and such an app carries a single
+ * event-notification URL: deliveries for every school on the platform pair
+ * arrive at whichever ONE tenant host is registered there, and for any other
+ * school the delivery is dropped with a 200 and its classes sweep unmeasured.
+ * The platform account therefore opens rooms fleet-wide but carries presence
+ * — and the attendance register derived from it — for one host only
+ * (LiveWebhookController::verify(), "what the platform fallback does not
+ * reach"). An operator who stores `live_webhook_secret` here and read only
+ * the first sentence would conclude attendance now works for every school on
+ * the platform pair. Refusing that reading is the second sentence's whole
+ * job, and this surface is the only place it gets said.
+ *
+ * Exported so each is pinned as a sentence rather than as markup.
+ */
+export const LIVE_CREDENTIALS_INHERITANCE =
+  "A school opens its live classes on this SDK key and secret unless it holds its own pair, entered on that school's Infrastructure tab."
+
+export const LIVE_CREDENTIALS_WEBHOOK_REACH =
+  "The webhook secret does not reach as far: the shared account posts to one school's address, so only that school records attendance on it. Any other school needs its own SDK pair and its own webhook secret."
+
+/**
+ * The write, as the options react-query is given.
+ *
+ * The drawer card's `storeOptions` with the tenant taken out of it, and the
+ * same reasons hold one scope up: the paste is read from a holder the write
+ * empties however it settles rather than from the mutation's variables, which
+ * survive a write by minutes and are printed verbatim by the query devtools
+ * this app mounts in development. What react-query is handed is the KEY.
+ *
+ * Built by a function rather than written inline so every arm can be driven
+ * directly: what a write sends, what a stored write leaves behind, what a
+ * refusal says, and what happens however it settles.
+ */
+export function platformStoreOptions({
+  readPending,
+  dropPending,
+  setEntry,
+  invalidate,
+}: {
+  /** The paste this write is for, read once, when the write is sent. */
+  readPending: () => string
+  /** Drop it. Called however the write settles. */
+  dropPending: () => void
+  setEntry: (entry: SecretEntry | null) => void
+  invalidate: () => void
+}) {
+  return {
+    mutationFn: (key: string) =>
+      platformSecretsService.store({ key, value: readPending() }),
+
+    // Closing the panel is what makes "never displayed" true a moment after
+    // the paste — it is the only place on this console a value exists. There
+    // is nothing else to show: the row now says "Set · stored encrypted ·
+    // never shown", and the write is on the trail.
+    onSuccess: () => setEntry(entryAfterStore()),
+
+    // The API's own words, not a generic failure: a refused write here is the
+    // eight-character rule, a key this store does not admit, or the 500 for a
+    // write whose audit row could not be written — and that last one is the
+    // difference between "nothing was stored" and "something was stored
+    // untraceably". The panel stays open, holding what was pasted, so a retry
+    // costs a click.
+    onError: (error: unknown) =>
+      toast.error("That operation did not run", {
+        description: envelopeMessage(error, "Nothing was changed."),
+      }),
+
+    onSettled: () => {
+      dropPending()
+      invalidate()
+    },
+  }
+}
+
+/**
+ * The credentials the PLATFORM runs on.
+ *
+ * The institution drawer's Secrets card, one scope up and in this page's own
+ * section chrome: the rows, their words, the entry panel and the per-write
+ * confirmation are that card's, imported rather than redrawn, so the two
+ * cannot drift apart. What is not imported is the health line, which reads
+ * "for this school" and is a claim about one institution's payments, and the
+ * webhook URLs, which are built on one school's served host.
+ *
+ * Two siblings rather than one nested block, as the drawer draws them: the
+ * card, and the entry panel below it. The page's column gap is what separates
+ * them, exactly as the drawer's does.
+ *
+ * `canManage` is infrastructure.manage, the grant PUT /platform/secrets/{key}
+ * is behind — a different one from the read that decided this section is
+ * drawn at all. Without it every row still draws, as the drawn card gives
+ * every row an action, but the action is inert and the entry panel is not
+ * rendered, so there is nowhere on this page to paste a credential the API
+ * would refuse to store. The inert treatment is the one the row already has
+ * for a write in flight; no new visual state was invented for this.
+ */
+export function LiveCredentialsSection({ canManage }: { canManage: boolean }) {
+  const queryClient = useQueryClient()
+  const [entry, setEntry] = useState<SecretEntry | null>(null)
+  /**
+   * Where a paste waits for its write, and nowhere else — a ref rather than
+   * the mutation's variables, which react-query keeps after a write settles.
+   */
+  const pending = useRef("")
+
+  const { data } = useQuery({
+    queryKey: platformSecretsKeys.live(),
+    queryFn: () => platformSecretsService.index(),
+  })
+
+  const store = useMutation(
+    /*
+     * The two closures below touch the paste and are invoked only by
+     * react-query's mutation lifecycle — when the write is sent and when it
+     * settles. Neither runs during a render, and nothing here renders from
+     * them; the lint rule cannot see either fact.
+     */
+    // eslint-disable-next-line react-hooks/refs -- read only inside the mutation's own callbacks, never during a render
+    platformStoreOptions({
+      readPending: () => pending.current,
+      dropPending: () => {
+        pending.current = ""
+      },
+      setEntry,
+      invalidate: () =>
+        void queryClient.invalidateQueries({
+          queryKey: platformSecretsKeys.live(),
+        }),
+    })
+  )
+
+  const rows = data?.data ?? []
+
+  return (
+    <>
+      <Card
+        title="Live-class credentials"
+        description="Write-only — entered once, stored encrypted, never shown again; replacing is the only edit. Each write is confirmed and logged individually."
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {/* Every key the API answers, in the order it answers them. Credo
+              is not among them and cannot be: those keys move money into a
+              school's own bank account, so they stay per school on the
+              drawer's card. */}
+          {rows.map((row) => {
+            const state = rowState(row.set)
+
+            return (
+              <div
+                key={row.key}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "190px minmax(0,1fr) auto",
+                  columnGap: 12,
+                  alignItems: "center",
+                  padding: "8px 10px",
+                  background: "var(--panel)",
+                  borderRadius: 10,
+                }}
+              >
+                <div className="qhub-mono" style={{ fontSize: 11 }}>
+                  {row.key}
+                </div>
+                <div style={{ fontSize: 11.5, color: state.tone }}>
+                  {state.state}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEntry({ key: row.key, value: "" })}
+                  // The write's own grant, plus the write already in flight.
+                  disabled={!canManage || store.isPending}
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    color: "var(--txt2)",
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 8,
+                    padding: "5px 12px",
+                    cursor:
+                      canManage && !store.isPending ? "pointer" : "default",
+                    whiteSpace: "nowrap",
+                    background: "transparent",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {state.actLabel}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Who runs on these, and how far that actually reaches. One block
+            in the treatment the drawer's card gives the note under its own
+            rows — two sentences in the drawn footnote, not a new visual
+            state per sentence. */}
+        <div
+          style={{
+            fontSize: 11,
+            color: "var(--txt4)",
+            marginTop: 10,
+            lineHeight: 1.6,
+          }}
+        >
+          {LIVE_CREDENTIALS_INHERITANCE} {LIVE_CREDENTIALS_WEBHOOK_REACH}
+        </div>
+      </Card>
+
+      {/* Withheld outright without the write's grant. Nothing could open it
+          anyway — the only thing that sets `entry` is the row action, which
+          is inert — but a panel that cannot be rendered is a stronger
+          promise than one that merely is not reached, and it is the
+          treatment MaintenancePanel already ships for a control this
+          account has no grant for. */}
+      {canManage && (
+        <SecretEntryPanel
+          entry={entry}
+          storing={store.isPending}
+          onChange={(value) =>
+            setEntry((open) => (open === null ? null : { ...open, value }))
+          }
+          onCancel={() => setEntry(null)}
+          onStore={() => beginStore(entry, pending, store.mutate)}
+        />
+      )}
+    </>
   )
 }
