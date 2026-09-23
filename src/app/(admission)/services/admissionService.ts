@@ -9,6 +9,7 @@
 /*  never meant to have backend support.                               */
 /* ------------------------------------------------------------------ */
 
+import { errorCode } from "@/lib/api-error"
 import apiClient, {
   createApiMutationOptions,
   createApiQueryOptions,
@@ -117,28 +118,63 @@ export const VERIFY_API_PENDING = "PENDING"
 
 /**
  * The title where the answer names no fee: while the verify is still in
- * flight, where the invoice has no fee type to name, and — D-36(2) — on the
- * missing-reference state, which has no payment to name a fee from. Bundle
- * 66 ruling 2 strikes it everywhere a fee IS named.
+ * flight, and where the invoice has no fee type to name. Bundle 66 ruling 2
+ * strikes it everywhere a fee IS named, and bundle 67 ruling 10
+ * (README:1476-1480) takes the missing-reference state off it too — that
+ * state now has a title of its own, below.
  */
 export const VERIFY_FALLBACK_TITLE = "Payment Verification"
 
 /**
+ * The title where the address carries no reference at all, so there is no
+ * payment to look up and none to name a fee from — bundle 67 ruling 10
+ * (README:1476-1480), which overturns D-36(2)'s "missing reference keeps
+ * 'Payment Verification'".
+ */
+export const VERIFY_NO_REFERENCE_TITLE = "We can't find that payment"
+
+/**
+ * A fee name in sentence case — bundle 67 ruling 10 (README:1476-1480),
+ * which overturns D-36(2)'s "fee name as stored": the API stores
+ * "Acceptance Fee" and the ruling shows the payer "Acceptance fee".
+ *
+ * Sentence case here is the first character upper and every later word
+ * lower, except a word carrying a capital of its own past its first
+ * character — "UNILAG", "PGD", "McGregor". Those are proper nouns the
+ * registry typed, and lower-casing one would rename somebody's institution
+ * in its own fee's name, which is a worse error than a stray capital. So
+ * "Acceptance Fee" reads "Acceptance fee" and "UNILAG Acceptance" keeps its
+ * UNILAG.
+ */
+function sentenceCaseFee(name: string): string {
+  const cased = name
+    .split(" ")
+    .map((word, index) =>
+      /[A-Z]/.test(word.slice(1)) || index === 0 ? word : word.toLowerCase()
+    )
+    .join(" ")
+
+  return cased.charAt(0).toUpperCase() + cased.slice(1)
+}
+
+/**
  * The verify page's title: "Verifying: {fee name} — {session}" (bundle 66
- * ruling 2, README:1434-1436). The fee name is shown as stored, per D-36(2),
- * so "Acceptance Fee" is not re-cased here.
+ * ruling 2, README:1434-1436), with the fee name sentence-cased per bundle
+ * 67 ruling 10 (README:1476-1480).
  *
  * With no session — which is the ordinary case for an admission fee, whose
- * invoice, fee type and payer may none of them name one — D-36(2) rules the
- * title "Verifying: {fee name}" alone.
+ * invoice, fee type and payer may none of them name one — ruling 10 keeps
+ * the title "Verifying: {fee name}" alone, as D-36(2) already had it.
  */
 export function verifyTitle(data?: PaymentVerificationResponse): string {
   const fee = data?.fee?.name
   if (!fee) return VERIFY_FALLBACK_TITLE
 
+  const name = sentenceCaseFee(fee)
+
   return data?.session
-    ? `Verifying: ${fee} — ${data.session.name}`
-    : `Verifying: ${fee}`
+    ? `Verifying: ${name} — ${data.session.name}`
+    : `Verifying: ${name}`
 }
 
 /** While the payment is still being confirmed, the page asks again this often. */
@@ -427,14 +463,36 @@ export function tuitionCheckout(
   }
 }
 
+/** The refusal code the API raises for a fee its institution has not set up. */
+const FEE_NOT_CONFIGURED = "FEE_NOT_CONFIGURED"
+
 /**
- * The line the payer sees when a tuition checkout could not be started: the
- * section's shipped one, for every refusal. A fee the institution has not set
- * up (422 FEE_NOT_CONFIGURED) included — D-35 rules that refusal shows this
- * same shipped line, so nothing here is pending. The API's own message is
- * written for the institution and is never shown to the payer.
+ * What the payer is told when the fee itself was never set up — bundle 67
+ * ruling 12 (README:1484-1485), which overturns D-35's "FEE_NOT_CONFIGURED
+ * shows the shipped generic payment-failure line". It is not a failure the
+ * payer can retry out of (bundle 68: an unset fee refuses to charge), and
+ * the line says so: the registry has been told, and no money moved.
  */
-export function tuitionInitiateFailureLine(_error: unknown): string {
+export const FEE_NOT_CONFIGURED_PAYER_LINE =
+  "This fee isn't set up for your programme yet — your registry has been told. Nothing was charged."
+
+/**
+ * The line the payer sees when an admission checkout could not be started.
+ *
+ * Not tuition-only: all three admission initiates — application, acceptance
+ * and tuition — go through one backend wrapper, and it is the only caller of
+ * the refusal (PaymentService::initiateForFeeType(), qhub_backend_api
+ * app/Modules/Fee/Services/PaymentService.php:584), so all three can be
+ * refused 422 FEE_NOT_CONFIGURED and all three owe the payer ruling 12's own
+ * sentence for it. Every other refusal keeps the sections' shipped line,
+ * because nothing else is known well enough to say more. The API's own
+ * message is written for the institution and is never shown to the payer
+ * either way.
+ */
+export function initiateFailureLine(error: unknown): string {
+  if (errorCode(error) === FEE_NOT_CONFIGURED)
+    return FEE_NOT_CONFIGURED_PAYER_LINE
+
   return "Failed to initiate payment. Please try again."
 }
 

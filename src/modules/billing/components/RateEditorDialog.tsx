@@ -119,7 +119,10 @@ export function RateEditorDialog({
               fontSize: 16,
               fontWeight: 600,
               color: "var(--txt)",
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
             }}
           />
 
@@ -162,7 +165,7 @@ export function RateEditorDialog({
             }}
           >
             Leaving this empty clears the negotiated rate — this institution
-            goes back to its plan&rsquo;s list rate.
+            goes back to its plan&apos;s list rate.
           </div>
         )}
 

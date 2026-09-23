@@ -464,7 +464,6 @@ export function RegisterCard({
                         fontSize: 11.5,
                         color: "var(--txt)",
                         fontFamily: "inherit",
-                        outline: "none",
                       }}
                     />
                     {/* Muted and unpressable until there is a reason: the

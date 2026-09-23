@@ -145,6 +145,14 @@ export const platformTeamService = {
       category?: string
       actorClass?: string
       search?: string
+      /**
+       * The drawn date filter, as whole Lagos days with both ends included —
+       * the two the read already understands (PlatformTeamController
+       * ::platformAuditRows / ::tenantAuditRows, "The drawn date filter and
+       * its custom range").
+       */
+      from?: string
+      to?: string
       page?: number
       perPage?: number
     } = {}

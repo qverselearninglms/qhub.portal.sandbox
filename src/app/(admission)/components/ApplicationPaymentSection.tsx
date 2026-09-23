@@ -13,7 +13,7 @@ import { Separator } from "@/components/ui/separator"
 import { FeeInfoCard } from "./FeeInfoCard"
 import { StatusBadgeWidget } from "./StatusBadgeWidget"
 import { useInitiateApplicationPayment } from "../hooks/useAdmissionQueries"
-import { feeBySlug } from "../services/admissionService"
+import { feeBySlug, initiateFailureLine } from "../services/admissionService"
 import { CreditCard, ExternalLink, Loader2, AlertCircle } from "lucide-react"
 import { toast } from "sonner"
 import type { StepSectionProps } from "../types/admission"
@@ -36,8 +36,8 @@ export function ApplicationPaymentSection({ student, fees }: StepSectionProps) {
           window.location.href = result.gateway_url
         }, 800)
       }
-    } catch {
-      toast.error("Failed to initiate payment. Please try again.")
+    } catch (error) {
+      toast.error(initiateFailureLine(error))
     }
   }
 

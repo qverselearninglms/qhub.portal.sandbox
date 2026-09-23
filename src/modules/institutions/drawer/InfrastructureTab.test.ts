@@ -26,6 +26,7 @@ vi.mock("@/modules/platform-infrastructure/hooks/use-infrastructure", () => ({
   useRetryDomain: () => ({ isPending: false, mutate: vi.fn() }),
   useMigrateStorage: () => ({ isPending: false, mutate: vi.fn() }),
   useInfrastructureOperation: () => ({ isPending: false, mutate: vi.fn() }),
+  useRestoreBackup: () => ({ isPending: false, mutate: vi.fn() }),
   useSetStorageQuota: () => ({ isPending: false, mutate: vi.fn() }),
   useComputeGate: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -47,7 +48,14 @@ vi.mock("@/modules/institutions/drawer/SecretsCard", () => ({
   SecretsCard: () => null,
 }))
 
+// The restore POST is proved against the client it actually calls, so the
+// route in the URL is pinned rather than described.
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+}))
+
 import {
+  BackupsCard,
   InfrastructureTab,
   enableWritesConfirm,
   migrateStorageConfirm,
@@ -56,10 +64,16 @@ import {
   permitted,
   quotaConfirm,
   quotaInstruction,
+  restoreArmed,
+  restoreConfirm,
   writesStillOpen,
   writesToggleLabel,
 } from "@/modules/institutions/drawer/InfrastructureTab"
 import type { ConfirmRequest } from "@/modules/platform-shared/ConfirmProvider"
+import apiClient from "@/lib/clients/apiClient"
+import { dayTimeWat } from "@/lib/datetime"
+import { infrastructureService } from "@/modules/platform-infrastructure/services/infrastructure.service"
+import type { InfraBackup } from "@/modules/platform-infrastructure/types"
 
 const markup = renderToStaticMarkup(
   createElement(InfrastructureTab, {
@@ -73,6 +87,17 @@ const source = readFileSync(
   path.resolve(
     process.cwd(),
     "src/modules/institutions/drawer/InfrastructureTab.tsx"
+  ),
+  "utf8"
+)
+
+// The restore hook is pinned the same way the call site is: what it
+// invalidates cannot be observed from a suite with no QueryClient in it, and
+// it is the difference between a stale tab and a correct one.
+const hookSource = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/platform-infrastructure/hooks/use-infrastructure.ts"
   ),
   "utf8"
 )
@@ -319,8 +344,12 @@ describe("every operation", () => {
   })
 
   it("cannot be started twice while one is still running", () => {
+    // The restore joined this flag rather than getting one of its own: an
+    // operation that rewrites the database while a migration is mid-flight,
+    // or a second one on top of the first, is the same accident whichever of
+    // the two was clicked second.
     expect(source).toMatch(
-      /const opBusy = run\.isPending \|\| setQuota\.isPending/
+      /const opBusy =\s*run\.isPending \|\| setQuota\.isPending \|\| restore\.isPending/
     )
     expect(source).toMatch(/disabled=\{opBusy\}/)
   })
@@ -410,7 +439,7 @@ describe("the quota value", () => {
   })
 
   it("is collected by the confirm that explains what a quota does (D-30)", () => {
-    const request = quotaConfirm("X", "qhub_x", "50", () => {})
+    const request = quotaConfirm("X", "qhub_x", "50", 21_000_000_000, () => {})
 
     expect(request.title).toBe("Set storage quota — X?")
     expect(request.body).toBe(
@@ -428,7 +457,7 @@ describe("the quota value", () => {
     expect(request.field).toEqual({
       label: "Storage quota in gigabytes",
       unit: "GB",
-      hint: "Leave empty to clear it.",
+      hint: "21.0 GB / 50.0 GB · 42% · Leave empty to clear it.",
       initial: "50",
       numeric: true,
       onChange: expect.any(Function),
@@ -437,7 +466,9 @@ describe("the quota value", () => {
 
   it("hands every keystroke back to the caller", () => {
     const typed: string[] = []
-    const request = quotaConfirm("X", "qhub_x", "50", (v) => typed.push(v))
+    const request = quotaConfirm("X", "qhub_x", "50", 21_000_000_000, (v) =>
+      typed.push(v)
+    )
 
     request.field?.onChange("120")
 
@@ -449,7 +480,13 @@ describe("the quota value", () => {
       typeof import("@/modules/platform-shared/ConfirmProvider")
     >("@/modules/platform-shared/ConfirmProvider")
 
-    const field = quotaConfirm("X", "qhub_x", "50", () => {}).field
+    const field = quotaConfirm(
+      "X",
+      "qhub_x",
+      "50",
+      21_000_000_000,
+      () => {}
+    ).field
 
     if (field === undefined) {
       throw new Error("the quota confirm must carry its input")
@@ -464,6 +501,77 @@ describe("the quota value", () => {
     expect(dialog).toContain('value="50"')
     expect(dialog).toContain("GB")
     expect(dialog).toContain("Leave empty to clear it.")
+  })
+
+  /**
+   * Bundle 67 ruling 24 (README:1508-1509): the confirm carries the GB
+   * stepper AND the current usage beside it. Before it, the dialog asked for
+   * a ceiling without ever saying what was already under it.
+   */
+  it("shows the current usage against the ceiling in force, in the shipped quota-row format (ruling 24)", () => {
+    // 21 GB of database — what this ceiling governs — under a 50 GB ceiling.
+    const hint = quotaConfirm("X", "qhub_x", "50", 21_000_000_000, () => {})
+      .field?.hint
+
+    // Only the FORMAT is the storage card's (FileStorageCard.tsx:298):
+    // used / ceiling · percent.
+    expect(hint).toContain("21.0 GB / 50.0 GB · 42%")
+    // …and the shipped instruction line is still there, word for word.
+    expect(hint).toContain("Leave empty to clear it.")
+  })
+
+  it("shows the used side and no invented ceiling when no quota is set", () => {
+    const hint = quotaConfirm("X", "qhub_x", "", 21_000_000_000, () => {}).field
+      ?.hint
+
+    expect(hint).toBe("21.0 GB / — · Leave empty to clear it.")
+    // A ceiling that does not exist is never drawn as a number, and never as
+    // 0% full either.
+    expect(hint).not.toMatch(/%/)
+    expect(hint).not.toMatch(/\/ 0/)
+  })
+
+  it("says only the shipped line while there is no usage figure to show", () => {
+    const hint = quotaConfirm("X", "qhub_x", "50", null, () => {}).field?.hint
+
+    expect(hint).toBe("Leave empty to clear it.")
+  })
+
+  /**
+   * The field writes tenants.storage_quota_bytes, which caps the DATABASE,
+   * and the API's own 85% warning compares that ceiling against the database
+   * bytes (TenantInfrastructureService.php:136-142). So the figure beside the
+   * input has to be database.bytes. volume.usedBytes is the whole droplet's
+   * `/` — identical for every institution and moving when an unrelated tenant
+   * writes — and fileStorage.bytesUsed answers a second, separate ceiling.
+   * Both are pinned out negatively: volume.usedBytes legitimately stays in
+   * the file for the shared-volume row, so presence alone proves nothing.
+   */
+  it("measures the usage against the same database bytes the quota warning is computed from", () => {
+    const start = source.indexOf(
+      "quotaConfirm(",
+      source.indexOf("await permitted(")
+    )
+    const end = source.indexOf("(value) => {", start)
+
+    if (start === -1 || end === -1) {
+      throw new Error("the quota confirm call site moved")
+    }
+
+    // The arguments only, comments dropped: the line above the figure names
+    // the field it is deliberately NOT reading, and a token check would trip
+    // over the warning itself.
+    const args = source
+      .slice(start, end)
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n")
+
+    expect(args).toContain("data?.database.bytes ?? null")
+    // Presence alone proves nothing for the negatives: volume.usedBytes
+    // legitimately stays in the file for the shared-volume row (:810).
+    expect(args).not.toContain("volume.usedBytes")
+    expect(args).not.toContain("fileStorage.bytesUsed")
   })
 
   it("reaches the API in bytes", () => {
@@ -530,5 +638,385 @@ describe("the tier-3 placard", () => {
     expect(markup).not.toContain("Object storage / buckets")
     expect(markup).not.toContain("Per-school volumes / droplets")
     expect(markup).not.toContain("DigitalOcean API")
+  })
+})
+
+/**
+ * Restore, the one operation on this tab that overwrites what a school
+ * already has (bundle 67 ruling 25, README:1510-1511).
+ *
+ * Until this it was a sentence under the backup rows and nothing else — the
+ * card promised "typed confirmation naming the institution" with no control
+ * to type into. These pin the control the ruling asks for and, above all, the
+ * arm: a restore must not be reachable from a stray click.
+ */
+const READY_BACKUP: InfraBackup = {
+  id: 42,
+  reference: "bk_20260918_2200",
+  bytes: 2_100_000_000,
+  status: "READY",
+  isPreRestore: false,
+  createdAt: "2026-09-18T21:00:00Z",
+  completedAt: "2026-09-18T21:04:00Z",
+  // `where` is the disk, not a phrase: the API serialises
+  // 'where' => $b->disk (TenantInfrastructureService.php:800) and takeBackup
+  // writes 'local' (:463). The fixture said "local disk", which is not a
+  // value the wire can carry.
+  where: "local",
+}
+
+const OFFSITE_BACKUP: InfraBackup = {
+  ...READY_BACKUP,
+  id: 44,
+  reference: "bk_20260917_2200",
+  createdAt: "2026-09-17T21:00:00Z",
+  completedAt: "2026-09-17T21:05:00Z",
+  where: "spaces",
+}
+
+const RUNNING_BACKUP: InfraBackup = {
+  ...READY_BACKUP,
+  id: 43,
+  reference: "bk_20260919_0900",
+  status: "RUNNING",
+  createdAt: "2026-09-19T08:00:00Z",
+  completedAt: null,
+}
+
+function backupsMarkup(props: Partial<Parameters<typeof BackupsCard>[0]> = {}) {
+  return renderToStaticMarkup(
+    createElement(BackupsCard, {
+      backups: [READY_BACKUP, RUNNING_BACKUP],
+      onRestore: () => {},
+      writesEnabled: true,
+      busy: false,
+      ...props,
+    })
+  )
+}
+
+describe("the restore control", () => {
+  it("offers the drawn row link on a finished backup", () => {
+    // MI:3122, with the single-character ellipsis it is drawn with.
+    expect(backupsMarkup()).toContain("Restore…")
+    expect(backupsMarkup()).not.toContain("Restore...")
+  })
+
+  it("offers it once — on the READY row, never on the one still running", () => {
+    const markup = backupsMarkup()
+
+    expect(markup.match(/Restore…/g) ?? []).toHaveLength(1)
+    // The service refuses an unfinished backup by name
+    // (TenantInfrastructureService.php:603-607); a control that exists only
+    // to be refused is the dead prose this card already had one of.
+    expect(
+      renderToStaticMarkup(
+        createElement(BackupsCard, {
+          backups: [RUNNING_BACKUP],
+          onRestore: () => {},
+          writesEnabled: true,
+          busy: false,
+        })
+      )
+    ).not.toContain("Restore…")
+  })
+
+  it("withholds it on a dump this server cannot read", () => {
+    // The service refuses a non-local dump by name — "That backup is not on
+    // this server — only a local dump can be restored."
+    // (TenantInfrastructureService.php:616-619) — so offering it on that row
+    // would be a live control whose only possible outcome is a failure
+    // toast. Same rule as the unfinished row above it.
+    const markup = renderToStaticMarkup(
+      createElement(BackupsCard, {
+        backups: [OFFSITE_BACKUP],
+        onRestore: () => {},
+        writesEnabled: true,
+        busy: false,
+      })
+    )
+
+    expect(markup).toContain("spaces")
+    expect(markup).not.toContain("Restore…")
+  })
+
+  it("offers it on a row whose disk the API left empty, as the service does", () => {
+    // The service resolves an empty disk to local — `($backup->disk ?: 'local')`
+    // (TenantInfrastructureService.php:616) — so the row must not be stricter
+    // than the operation behind it.
+    expect(
+      renderToStaticMarkup(
+        createElement(BackupsCard, {
+          backups: [{ ...READY_BACKUP, where: "" }],
+          onRestore: () => {},
+          writesEnabled: true,
+          busy: false,
+        })
+      )
+    ).toContain("Restore…")
+  })
+
+  it("keeps the caption that promised it, word for word", () => {
+    expect(backupsMarkup()).toContain(
+      "Restore is a named operation: typed confirmation naming the institution, then a fresh backup is taken before the restore runs."
+    )
+  })
+
+  it("is a real button, not the canvas anchor", () => {
+    const markup = backupsMarkup()
+
+    // Bundle 65 ruling 8 (README:1418-1419): buttons are real buttons to a
+    // keyboard. The drawn accent treatment stays.
+    expect(markup).toContain('type="button"')
+    expect(markup).not.toContain('href="#restore"')
+    expect(markup).toContain("color:var(--accent)")
+  })
+
+  it("dims while the write window is shut, like the operations beside it", () => {
+    expect(backupsMarkup({ writesEnabled: false })).not.toContain(
+      "color:var(--accent)"
+    )
+    // Dimmed, not withheld: the press is still handed back so the tab raises
+    // exactly one read-only band.
+    expect(backupsMarkup({ writesEnabled: false })).toContain("Restore…")
+  })
+
+  it("goes dead while another operation is still running", () => {
+    expect(backupsMarkup({ busy: true })).toContain("disabled=")
+    expect(backupsMarkup({ busy: false })).not.toContain("disabled=")
+  })
+})
+
+describe("the typed restore confirmation", () => {
+  const request = restoreConfirm("University of Lagos", READY_BACKUP, () => {})
+
+  it("is inert until the institution's name is typed exactly", () => {
+    const ready = request.field?.ready
+
+    if (ready === undefined) {
+      throw new Error("the restore confirm must hold its affirmative shut")
+    }
+
+    expect(ready("")).toBe(false)
+    expect(ready("University")).toBe(false)
+    // Case-sensitive, because the API compares with !== and would refuse
+    // this post (TenantInfrastructureService.php:595).
+    expect(ready("university of lagos")).toBe(false)
+    expect(ready("UNIVERSITY OF LAGOS")).toBe(false)
+    expect(ready("University of Lagos!")).toBe(false)
+  })
+
+  it("arms on the name, and on the name with the whitespace the API trims", () => {
+    const ready = request.field?.ready
+
+    expect(ready?.("University of Lagos")).toBe(true)
+    expect(ready?.("  University of Lagos  ")).toBe(true)
+  })
+
+  it("is the same gate the posting code checks, exported to be provable", () => {
+    expect(restoreArmed("University of Lagos", "University of Lagos")).toBe(
+      true
+    )
+    expect(restoreArmed("University of Lagos", " University of Lagos\n")).toBe(
+      true
+    )
+    expect(restoreArmed("University of Lagos", "university of lagos")).toBe(
+      false
+    )
+    expect(restoreArmed("Makerere", "")).toBe(false)
+    // An enforcement point open on the empty string is not one.
+    expect(restoreArmed("", "")).toBe(false)
+    expect(restoreArmed("", "   ")).toBe(false)
+  })
+
+  it("names the backup's own date and that current data is replaced", () => {
+    // The row's own stamp, through the same function the row renders it
+    // with, so the dialog and the row it opened from cannot disagree.
+    expect(request.body).toContain(dayTimeWat("2026-09-18T21:00:00Z"))
+    expect(request.body).toContain(
+      "University of Lagos's current data is replaced with the backup from "
+    )
+    // The caption's promise, repeated at the moment it is relied on.
+    expect(request.body).toContain(
+      "A fresh backup is taken before the restore runs."
+    )
+  })
+
+  it("carries no string this slice authored", () => {
+    // Both clauses are already on this card or in the ruling: "current data
+    // is replaced" is ruling 25's own phrase (README:1510-1511), the second
+    // sentence is the shipped caption's tail (MI:3125).
+    expect(request.body).toBe(
+      "University of Lagos's current data is replaced with the backup from " +
+        dayTimeWat("2026-09-18T21:00:00Z") +
+        ". A fresh backup is taken before the restore runs."
+    )
+  })
+
+  it("asks in this tab's named-operation shape, and reads as destructive", () => {
+    expect(request.title).toBe("Restore — University of Lagos?")
+    // The drawn ellipsis says a dialog follows; inside the dialog it has.
+    expect(request.label).toBe("Restore")
+    expect(request.danger).toBe(true)
+  })
+
+  it("asks for the name in this drawer's own shipped words", () => {
+    // Character for character the strings the destroy-volume arm beside it
+    // already ships for the same value and the same gate
+    // (ComputeCard.tsx:526-527). Two irreversible controls in one drawer must
+    // not ask for the institution's name in two different sentences.
+    expect(request.field?.label).toBe("Type the institution's name to confirm")
+    expect(request.field?.placeholder).toBe("Type the institution's full name")
+    expect(request.field?.initial).toBe("")
+  })
+
+  it("hands every keystroke back to the caller", () => {
+    const typed: string[] = []
+    const watched = restoreConfirm("Makerere", READY_BACKUP, (v) =>
+      typed.push(v)
+    )
+
+    watched.field?.onChange("Maker")
+    watched.field?.onChange("Makerere")
+
+    expect(typed).toEqual(["Maker", "Makerere"])
+  })
+
+  it("holds the dialog's own affirmative shut until it arms", async () => {
+    const actual = await vi.importActual<
+      typeof import("@/modules/platform-shared/ConfirmProvider")
+    >("@/modules/platform-shared/ConfirmProvider")
+
+    expect(actual.affirmativeReady(request.field, "")).toBe(false)
+    expect(actual.affirmativeReady(request.field, "University of Lago")).toBe(
+      false
+    )
+    expect(actual.affirmativeReady(request.field, "University of Lagos")).toBe(
+      true
+    )
+  })
+
+  it("draws that field inside the dialog, with the name to type in it", async () => {
+    const actual = await vi.importActual<
+      typeof import("@/modules/platform-shared/ConfirmProvider")
+    >("@/modules/platform-shared/ConfirmProvider")
+
+    const field = request.field
+
+    if (field === undefined) {
+      throw new Error("the restore confirm must carry its input")
+    }
+
+    const dialog = renderToStaticMarkup(
+      createElement(actual.ConfirmFieldRow, { field, onSubmit: () => {} })
+    )
+
+    expect(dialog).toContain(
+      'aria-label="Type the institution&#x27;s name to confirm"'
+    )
+    expect(dialog).toContain(
+      'placeholder="Type the institution&#x27;s full name"'
+    )
+    expect(dialog).toContain('value=""')
+    // A name is typed, not stepped.
+    expect(dialog).not.toContain('type="number"')
+  })
+
+  it("is refused outside the write window, the way the other named ops are", async () => {
+    let blocked = 0
+
+    await expect(
+      permitted(SHUT, request, NEVER, () => {
+        blocked += 1
+      })
+    ).resolves.toBe(false)
+    expect(blocked).toBe(1)
+  })
+
+  it("runs nothing when the dialog is declined", async () => {
+    const { confirm, asked } = stubConfirm(false)
+
+    await expect(
+      permitted(OPEN, request, confirm, () => {
+        throw new Error("an open window must not raise the blocked banner")
+      })
+    ).resolves.toBe(false)
+    expect(asked).toHaveLength(1)
+  })
+})
+
+describe("the restore post", () => {
+  it("goes through the gate, and checks the typed name again before posting", () => {
+    const start = source.indexOf(
+      "const onRestore = async (backup: InfraBackup)"
+    )
+    const end = source.indexOf("const onOp = async (op: Op)", start)
+
+    if (start === -1 || end === -1) {
+      throw new Error("the restore call site moved")
+    }
+
+    const site = source.slice(start, end)
+
+    // The window and the confirm, through the one gate every operation here
+    // takes — never a mutation wired straight to the control.
+    expect(site).toMatch(/await permitted\(\s*windowOpen,\s*restoreConfirm\(/)
+    // `ready` holds the dialog's affirmative shut; this is what posts, and a
+    // control whose only gate lives in the dialog it opened has none.
+    expect(site).toContain(
+      "if (!restoreArmed(institution, typedName.current)) return"
+    )
+    expect(site).toMatch(/restore\.mutate\(\{/)
+    expect(site).toContain("backupId: backup.id")
+    expect(site).toContain("confirm: typedName.current.trim()")
+    // One post per confirmed restore.
+    expect(site.match(/restore\.mutate\(/g) ?? []).toHaveLength(1)
+  })
+
+  it("drops every cache read out of the database it replaced", () => {
+    const start = hookSource.indexOf("export function useRestoreBackup")
+
+    if (start === -1) {
+      throw new Error("the restore hook moved")
+    }
+
+    const hook = hookSource.slice(
+      start,
+      hookSource.indexOf("export function", start + 1)
+    )
+
+    // Not `infrastructureKeys.tenant` — that is what migrate, backup and
+    // rotate invalidate, and none of those replaces the school's rows. A
+    // restore does, so the institution record and the drawer's people, audit,
+    // media and billing tabs are all holding rows from a database that no
+    // longer exists.
+    expect(hook).not.toContain("queryKey: infrastructureKeys.tenant")
+    // Both arms: a restore that stopped part-way still changed what is there.
+    expect(hook.match(/invalidateQueries\(\)/g) ?? []).toHaveLength(2)
+
+    // The operations that do NOT replace the rows stay narrow, so this is a
+    // distinction the file keeps rather than a blanket it fell into.
+    const ops = hookSource.slice(
+      hookSource.indexOf("export function useInfrastructureOperation"),
+      start
+    )
+
+    expect(ops).toContain("queryKey: infrastructureKeys.tenant(tenantId)")
+  })
+
+  it("reaches the restore route for that one backup, once", async () => {
+    const post = vi.mocked(apiClient.post)
+
+    post.mockClear()
+    post.mockResolvedValue({ data: null } as never)
+
+    await infrastructureService.restoreBackup(7, 42, "University of Lagos")
+
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(
+      "/platform/tenants/7/infrastructure/backups/42/restore",
+      { confirm: "University of Lagos" },
+      { access_token: true }
+    )
   })
 })

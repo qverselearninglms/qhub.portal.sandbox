@@ -1,12 +1,15 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import {
+  attemptPeopleChange,
   canCreateRole,
   deleteRoleConfirm,
   newRoleDescription,
+  permissionChanges,
+  peoplePermission,
   roleDeletable,
   roleDeleteReason,
   roleHolderNames,
@@ -14,6 +17,8 @@ import {
   roleIdentifierPreview,
   rolePermissionCount,
   rolesHeadline,
+  viewAsOptions,
+  viewingAsReadOnly,
 } from "@/modules/platform-team/components/RolesView"
 import type { PlatformRole } from "@/modules/platform-team/types"
 
@@ -182,9 +187,16 @@ describe("the view's wiring", () => {
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 
-  it("draws the headline the draft wrote", () => {
+  it("draws the headline the draft wrote, for the tier being read", () => {
+    // Ruling 28 (README:1519-1521) puts a second tier on this screen, so the
+    // one headline became a choice between two. The platform sentence is
+    // unchanged and still told with the counts computed from the live
+    // permission set; RolesView.tier.test.ts pins both sentences word for
+    // word and pins that the institution one waits for its own counts.
+    expect(code).toMatch(/const headline = tierHeadline\(tier, counts\)/)
+    expect(code).toMatch(/\{headline\}/)
     expect(code).toMatch(
-      /\{rolesHeadline\(roles\?\.length \?\? 0, permissionCount, moduleCount\)\}/
+      /roles: roles\?\.length \?\? 0,\s*\n\s*permissions: permissionCount,\s*\n\s*modules: moduleCount,/
     )
     expect(code).not.toMatch(/counts computed from the live set/)
   })
@@ -284,5 +296,170 @@ describe("the dead team panels", () => {
     ).toContain(
       'import { RolesView } from "@/modules/platform-team/components/RolesView"'
     )
+  })
+})
+
+/**
+ * "View as read_only" — ruling 29 (README:1522-1523) ships it as a product
+ * feature, reversing D-11, which had read the segment as canvas chrome and
+ * left it unbuilt.
+ *
+ * It is a simulation and never a grant, which is the only thing about it that
+ * can go wrong in a way that matters: the flag may only ever take a write
+ * away. The spec (README:267-269) is everything visible, nothing editable,
+ * and any attempt answered by the persistent banner naming the exact
+ * permission — never a toast.
+ */
+describe("the read-only simulation", () => {
+  const code = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-team/components/RolesView.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  it("offers the two options the draft drew, word for word", () => {
+    expect(viewAsOptions).toEqual([
+      ["you", "You · owner"],
+      ["ro", "View as read_only"],
+    ])
+  })
+
+  it("is on only for the read_only option", () => {
+    expect(viewingAsReadOnly("ro")).toBe(true)
+    expect(viewingAsReadOnly("you")).toBe(false)
+  })
+
+  it("draws the segment from those options, at the drawn size", () => {
+    expect(code).toMatch(/\{viewAsOptions\.map\(\(\[value, label\]\) => \{/)
+    expect(code).toMatch(/const active = viewAs === value/)
+    expect(code).toMatch(/setViewAs\(value\)/)
+    // MI:1188-1192 — its own smaller segment, not the tab segment's 13/8x16.
+    expect(code).toMatch(/fontSize: 12,\s*\n\s*fontWeight: active \? 600 : 400/)
+    expect(code).toMatch(/padding: "6px 12px",\s*\n\s*borderRadius: 8,/)
+  })
+
+  it("takes both write permissions away, and can hand neither back", () => {
+    expect(code).toMatch(/const readOnly = viewingAsReadOnly\(viewAs\)/)
+    expect(code).toMatch(
+      /const canManage = can\("roles\.manage"\) && !readOnly/
+    )
+    expect(code).toMatch(
+      /const canManageTeam = can\(peoplePermission\) && !readOnly/
+    )
+    // A grant would have to read `|| readOnly` — or bypass `can` entirely.
+    expect(code).not.toMatch(/can\([^)]*\)\s*\|\|\s*readOnly/)
+    expect(code).not.toMatch(/readOnly\s*\|\|\s*can\(/)
+  })
+
+  it("sends nothing when it is switched, and carries nothing to the API", () => {
+    // The lens is local state, not a request: no fetch, no mutation, no hook
+    // argument anywhere near it.
+    expect(code).not.toMatch(
+      /(?:mutate|Service|fetch|api)\([^)]*\b(?:readOnly|viewAs)\b/
+    )
+    expect(code).not.toMatch(/payload: \{[^}]*(?:readOnly|viewAs)/)
+    expect(code).toMatch(
+      /const \[viewAs, setViewAs\] = useState<ViewAs>\("you"\)/
+    )
+  })
+
+  it("closes both write dialogs on the way into the simulation", () => {
+    expect(code).toMatch(
+      /if \(viewingAsReadOnly\(value\)\) \{\s*\n\s*setCreating\(false\)\s*\n\s*setInviting\(false\)\s*\n\s*\}/
+    )
+  })
+
+  it("routes every roles write through the flag, refused by name", () => {
+    // Header New role, the role card's Delete, a matrix box, and the matrix
+    // Save — four controls at least, one guard each, and every one of those
+    // guards refusing by name rather than going quiet. Stated as an invariant
+    // rather than a fixed four so that a later control added to this view is
+    // held to it too.
+    // Counted as PAIRS rather than as two independent totals: a later slice
+    // that raises roles.manage from somewhere other than a guard must not
+    // redden this, and a new guard that refuses by some other name must not
+    // slip through on the totals still matching.
+    const guards = code.match(/if \(!canManage\) \{/g) ?? []
+    const paired =
+      code.match(
+        /if \(!canManage\) \{\s*\n\s*raiseRefusal\("roles\.manage"\)/g
+      ) ?? []
+
+    expect(guards.length).toBeGreaterThanOrEqual(4)
+    expect(paired).toHaveLength(guards.length)
+    expect(code).toMatch(
+      /if \(!canManage\) \{\s*\n\s*raiseRefusal\("roles\.manage"\)\s*\n\s*\n\s*return\s*\n\s*\}\s*\n\s*\n\s*save\.mutate\(/
+    )
+  })
+
+  it("leaves no draft standing across the switch", () => {
+    expect(code).toMatch(/const draft = canManage \? pending : null/)
+    expect(code).toMatch(/const changes = permissionChanges\(saved, draft\)/)
+    // Which is what makes the save bar unreachable: nothing is pending, so
+    // `dirty` is false and the bar that holds Save is never drawn.
+    expect(permissionChanges([1, 2, 3], null)).toEqual([])
+  })
+
+  it("throws the unsaved ticks away in both directions, as the draft does", () => {
+    // MI:6792 sets `rpDraft: {}` on EVERY press of either option, so the
+    // operator does not come back out of the simulation to the ticks they
+    // left behind — nor to the save bar that stands on them.
+    expect(code).toMatch(
+      /if \(lastCanManage !== canManage\) \{\s*\n\s*setLastCanManage\(canManage\)\s*\n\s*setDraft\(null\)\s*\n\s*\}/
+    )
+    expect(code).toMatch(
+      /const \[lastCanManage, setLastCanManage\] = useState\(canManage\)/
+    )
+  })
+
+  // The two below exercise attemptPeopleChange with the gate the view hands
+  // it, either side of the switch. They do NOT observe the view composing
+  // that gate — nothing in this repo renders a component, so the deletion of
+  // `&& !readOnly` from the two declarations is killed by the source
+  // assertions in "takes both write permissions away, and can hand neither
+  // back" above, and by those alone. See openIssues.
+  it("refuses a gated-out people write by name, firing no mutation", () => {
+    const change = vi.fn()
+    const refuse = vi.fn()
+
+    // The gate as the view composes it: the permission is held, the
+    // simulation is on, so what reaches the helper is already false.
+    attemptPeopleChange(true && !viewingAsReadOnly("ro"), refuse, change)
+
+    expect(change).not.toHaveBeenCalled()
+    expect(refuse).toHaveBeenCalledWith(peoplePermission)
+  })
+
+  it("lets the same people write through once the gate stops subtracting", () => {
+    const change = vi.fn()
+    const refuse = vi.fn()
+
+    attemptPeopleChange(true && !viewingAsReadOnly("you"), refuse, change)
+
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(refuse).not.toHaveBeenCalled()
+  })
+
+  it("answers with the persistent banner, never a toast", () => {
+    expect(code).toMatch(/const refused = useRefusal\(\)/)
+    expect(code).toMatch(
+      /<MissingPermissionBanner\s*\n\s*permission=\{refused\}/
+    )
+    expect(code).toMatch(/onDismiss=\{clearRefusal\}/)
+    // The refusal lives in the module store behind useRefusal, so an
+    // unrelated re-render cannot take it off the screen; only the dismiss
+    // does, and the switch itself (MI:6792).
+    expect(code).not.toMatch(/toast/i)
+    expect(code).toMatch(/setViewAs\(value\)\s*\n\s*clearRefusal\(\)/)
+  })
+
+  it("says the read-only sentence the draft drew, while it is on", () => {
+    expect(code).toMatch(/\{!canManage && \(/)
+    expect(code).toContain("Read-only — this account holds")
+    expect(code).toContain("only. Everything is visible; nothing is editable.")
   })
 })

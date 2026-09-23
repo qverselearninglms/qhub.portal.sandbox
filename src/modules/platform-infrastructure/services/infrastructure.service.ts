@@ -52,6 +52,21 @@ export const infrastructureService = {
       AUTH
     ),
 
+  /**
+   * Load one backup back over the live database.
+   *
+   * The only operation here that carries a value, because it is the only one
+   * that overwrites what a school already has: `confirm` is the institution's
+   * name, typed, and the API refuses the post without it
+   * (PlatformInfrastructureController.php:133-135).
+   */
+  restoreBackup: async (tenantId: number, backupId: number, confirm: string) =>
+    apiClient.post<{ data: unknown }, { confirm: string }>(
+      `${base(tenantId)}/backups/${backupId}/restore`,
+      { confirm },
+      AUTH
+    ),
+
   /** Begin moving a school's files into object storage. */
   migrateStorage: async (tenantId: number) =>
     apiClient.post<{ data: unknown }, Record<string, never>>(

@@ -1,7 +1,5 @@
 "use client"
 
-import { mediaTabOffered } from "@/modules/institutions/drawer/MediaTab"
-import { useNavCounts } from "@/modules/platform-nav/use-nav-counts"
 import { useTicketQueue } from "@/modules/tickets/hooks/use-tickets"
 
 export type DrawerTab =
@@ -102,15 +100,6 @@ export function DrawerMenu({
 
   const openTickets = tickets?.meta.total ?? 0
 
-  // D-42: with no object storage configured there is no library behind the
-  // Media tab, so the drawer does not offer it — the same gate, read from the
-  // same answer, as the console nav's Media item.
-  const { data: counts } = useNavCounts(true)
-  const items = ITEMS.filter(
-    (item) =>
-      item.key !== "media" || mediaTabOffered(counts?.mediaStorageConfigured)
-  )
-
   return (
     <nav
       style={{
@@ -124,7 +113,11 @@ export function DrawerMenu({
       }}
       aria-label="Institution sections"
     >
-      {items.map((item) => {
+      {/* Every item, always. D-42 filtered Media out when the estate had no
+          object storage; bundle 67 ruling 27 (README:1515-1518) overturns
+          that — the tab is offered and says "no object storage provisioned"
+          itself, which an absent item could not. */}
+      {ITEMS.map((item) => {
         const on = tab === item.key
         const count = item.key === "tickets" ? openTickets : 0
 

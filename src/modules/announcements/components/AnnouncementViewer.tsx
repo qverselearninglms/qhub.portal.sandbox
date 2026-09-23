@@ -3,6 +3,7 @@
 import { dayYearTimeWat } from "@/lib/datetime"
 import { useAnnouncementReads } from "@/modules/announcements/hooks/use-announcements"
 import type { PlatformAnnouncement } from "@/modules/announcements/types"
+import { useEscape } from "@/modules/learn/useEscape"
 
 /**
  * One announcement, read as its recipients read it, lifted from the draft.
@@ -18,6 +19,11 @@ export function AnnouncementViewer({
   announcement: PlatformAnnouncement
   onClose: () => void
 }) {
+  // Q114 (README:663): every dismissible overlay takes Escape. The same
+  // `onClose` the scrim behind it calls, so the key leaves the way a click
+  // away leaves.
+  useEscape(onClose)
+
   const { data: reads } = useAnnouncementReads(a.id)
 
   const status = a.isPublished ? (a.isLive ? "LIVE" : "SENT") : "SCHEDULED"

@@ -16,7 +16,7 @@ import {
   useInitiateAcceptanceFeePayment,
   useDevSimulate,
 } from "../hooks/useAdmissionQueries"
-import { feeBySlug } from "../services/admissionService"
+import { feeBySlug, initiateFailureLine } from "../services/admissionService"
 import { BadgeCheck, ExternalLink, CheckCircle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import type { StepSectionProps } from "../types/admission"
@@ -39,8 +39,8 @@ export function AcceptanceFeeSection({ student, fees }: StepSectionProps) {
           window.location.href = result.gateway_url
         }, 800)
       }
-    } catch {
-      toast.error("Failed to initiate payment. Please try again.")
+    } catch (error) {
+      toast.error(initiateFailureLine(error))
     }
   }
 

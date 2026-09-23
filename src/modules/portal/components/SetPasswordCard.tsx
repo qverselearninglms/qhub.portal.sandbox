@@ -140,7 +140,6 @@ export function SetPasswordCard({
     fontSize: 13.5,
     color: p.txt,
     fontFamily: "inherit",
-    outline: "none",
   }
   const label: CSSProperties = { fontSize: 12, color: p.sub }
   const sub: CSSProperties = {

@@ -557,8 +557,12 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
                 flex: 1,
                 minWidth: 0,
                 background: "transparent",
+                // Drawn borderless inside the bordered search box, so the ruled
+                // ring — "2px accent outline, 2px offset" (bundle 65 ruling #8,
+                // README:1418-1419) — is the only focus state this field has,
+                // and the inline `outline: "none"` that sat here beat it
+                // outright. The border stays gone; the defeat does not.
                 border: "none",
-                outline: "none",
                 fontSize: 12.5,
                 color: "var(--txt)",
                 fontFamily: "inherit",

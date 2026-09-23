@@ -22,6 +22,7 @@ vi.mock("@/lib/clients/apiClient", () => ({
 
 import {
   VERIFY_FALLBACK_TITLE,
+  VERIFY_NO_REFERENCE_TITLE,
   VERIFY_POLL_MS,
   VERIFY_POLL_SLOW_AFTER_MS,
   VERIFY_POLL_SLOW_MS,
@@ -29,8 +30,8 @@ import {
   admissionQueryOptions,
   admissionService,
   feeBySlug,
+  initiateFailureLine,
   tuitionCheckout,
-  tuitionInitiateFailureLine,
   tuitionTerms,
   verifyRefetchInterval,
   verifyTitle,
@@ -323,10 +324,11 @@ describe("admissionService.verifyPayment", () => {
 })
 
 /**
- * The verify page's title (bundle 66 ruling 2, README:1434-1436). The generic
- * "Payment Verification" is struck everywhere a fee is named; it is kept only
- * where nothing names one, which D-36(2) rules for the missing-reference
- * state.
+ * The verify page's title (bundle 66 ruling 2, README:1434-1436) with bundle
+ * 67 ruling 10's corrections (README:1476-1480): the fee name reads in
+ * sentence case, and the missing-reference state no longer borrows the
+ * generic "Payment Verification" that D-36(2) had left it. The generic title
+ * is kept only where the answer itself names no fee.
  */
 describe("verifyTitle", () => {
   const answered = (
@@ -352,21 +354,41 @@ describe("verifyTitle", () => {
 
   it("names the fee and its session", () => {
     expect(verifyTitle(answered())).toBe(
-      "Verifying: Acceptance Fee — 2026/2027"
+      "Verifying: Acceptance fee — 2026/2027"
     )
   })
 
-  it("shows the fee name as stored, uncased", () => {
-    // D-36(2): "Acceptance Fee" is not re-cased to the ruling's example.
-    expect(verifyTitle(answered())).toContain("Acceptance Fee")
-    expect(verifyTitle(answered())).not.toContain("Acceptance fee")
+  it("sentence-cases the stored fee name", () => {
+    // Ruling 10 (README:1476-1480) overturns D-36(2)'s "fee name as stored":
+    // the API stores "Acceptance Fee" and the payer reads "Acceptance fee".
+    expect(verifyTitle(answered())).toContain("Acceptance fee")
+    expect(verifyTitle(answered())).not.toContain("Acceptance Fee")
+  })
+
+  it("leaves a proper noun the registry typed alone", () => {
+    // "UNILAG" carries a capital past its first character, so it is the
+    // registry's own word and is never lower-cased; only the ordinary words
+    // around it move to sentence case.
+    const unilag = verifyTitle(
+      answered({ fee: { name: "UNILAG Acceptance" }, session: null })
+    )
+
+    expect(unilag).toContain("UNILAG")
+    expect(unilag).toBe("Verifying: UNILAG acceptance")
+  })
+
+  it("raises a fee name the registry stored in lower case", () => {
+    expect(
+      verifyTitle(answered({ fee: { name: "acceptance fee" }, session: null }))
+    ).toBe("Verifying: Acceptance fee")
   })
 
   it("names the fee alone where no session resolves", () => {
     // The ordinary case for an admission fee: neither the invoice, the fee
-    // type nor the payer's admission names a session (D-36(2)).
+    // type nor the payer's admission names a session (D-36(2), which ruling
+    // 10 leaves standing).
     expect(verifyTitle(answered({ session: null }))).toBe(
-      "Verifying: Acceptance Fee"
+      "Verifying: Acceptance fee"
     )
     expect(verifyTitle(answered({ session: null }))).not.toContain("—")
   })
@@ -377,6 +399,77 @@ describe("verifyTitle", () => {
       VERIFY_FALLBACK_TITLE
     )
     expect(VERIFY_FALLBACK_TITLE).toBe("Payment Verification")
+  })
+})
+
+/**
+ * Ruling 10 (README:1476-1480) gives the no-reference state a title of its
+ * own. D-36(2) had it borrowing "Payment Verification"; the ruling overturns
+ * that, and the page must be reading the new constant, not the old one.
+ */
+describe("the verify page with no reference in the address", () => {
+  const page = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src",
+      "app",
+      "(admission)",
+      "(routes)",
+      "verify-payments",
+      "page.tsx"
+    ),
+    "utf8"
+  )
+
+  it("carries the ruled title verbatim", () => {
+    expect(VERIFY_NO_REFERENCE_TITLE).toBe("We can't find that payment")
+  })
+
+  it("shows it on the missing-reference state, not the generic title", () => {
+    expect(page).toContain("title={VERIFY_NO_REFERENCE_TITLE}")
+    expect(page).not.toContain("title={VERIFY_FALLBACK_TITLE}")
+  })
+
+  it("keeps the shipped body sentence, since no body is drawn", () => {
+    // Ruling 10 describes the body ("names what to bring to the registry")
+    // but no such string exists in the bundle or on any canvas. Owed back to
+    // Design; the shipped sentence holds until it is drawn.
+    expect(page).toContain(
+      "No payment reference found. Please retry your payment."
+    )
+  })
+})
+
+/**
+ * Ruling 10 maps the pending/held band to --warn-bg, its icon to --warn and
+ * its BODY to --txt. The band and the icon already shipped on the yellow
+ * classes those tokens map to; the body paragraph did too, and does not.
+ */
+describe("the pending band's tokens", () => {
+  const view = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src",
+      "app",
+      "(admission)",
+      "components",
+      "PaymentVerificationView.tsx"
+    ),
+    "utf8"
+  )
+
+  it("reads its sentence in the foreground colour", () => {
+    expect(view).toContain('<p className="text-sm text-foreground">')
+    expect(view).not.toContain(
+      '<p className="text-sm text-yellow-600 dark:text-yellow-400">'
+    )
+  })
+
+  it("leaves the band and the icon on the warn tokens", () => {
+    expect(view).toContain("bg-yellow-100")
+    expect(view).toContain(
+      'className="mt-0.5 shrink-0 text-yellow-600 dark:text-yellow-400"'
+    )
   })
 })
 
@@ -509,10 +602,12 @@ describe("the admission verify page", () => {
   it("titles itself from the answer, never with the struck generic title", () => {
     expect(page).toContain("title={verifyTitle(data)}")
     expect(page).not.toContain('title="Payment Verification"')
-    // The one place the string is still written is the fallback constant,
-    // which D-36(2) keeps for the missing-reference state.
     expect(page.match(/Payment Verification/g)).toBeNull()
-    expect(page).toContain("title={VERIFY_FALLBACK_TITLE}")
+    // The missing-reference state no longer borrows the generic title:
+    // bundle 67 ruling 10 (README:1476-1480) gives it one of its own, and
+    // the fallback constant is now reached only from verifyTitle().
+    expect(page).not.toContain("VERIFY_FALLBACK_TITLE")
+    expect(page).toContain("title={VERIFY_NO_REFERENCE_TITLE}")
   })
 
   it("answers a pending payment with the band and a gateway-ref row, never a bare title", () => {
@@ -858,24 +953,59 @@ describe("tuitionCheckout", () => {
   })
 })
 
-describe("a tuition checkout the API refuses", () => {
-  it("shows FEE_NOT_CONFIGURED as the section's shipped failure line", () => {
-    // As apiClient rejects: an ApiClientError carrying the 422 body.
-    const refusal = Object.assign(
-      new Error("This fee has not been set up by your institution."),
-      {
-        name: "ApiClientError",
-        status: 422,
-        data: {
-          message: "This fee has not been set up by your institution.",
-          error: { code: "FEE_NOT_CONFIGURED" },
-        },
-      }
-    )
+describe("an admission checkout the API refuses", () => {
+  // As apiClient rejects: an ApiClientError carrying the body.
+  const refusal = (status: number, code: string, message: string) =>
+    Object.assign(new Error(message), {
+      name: "ApiClientError",
+      status,
+      data: { message, error: { code } },
+    })
 
-    expect(tuitionInitiateFailureLine(refusal)).toBe(
-      "Failed to initiate payment. Please try again."
+  it("gives FEE_NOT_CONFIGURED the ruled payer line", () => {
+    // Bundle 67 ruling 12 (README:1484-1485) overturns D-35: an unset fee is
+    // not a failure the payer can retry out of, and the line says so.
+    expect(
+      initiateFailureLine(
+        refusal(
+          422,
+          "FEE_NOT_CONFIGURED",
+          "This fee has not been set up by your institution."
+        )
+      )
+    ).toBe(
+      "This fee isn't set up for your programme yet — your registry has been told. Nothing was charged."
     )
+  })
+
+  it("never shows the payer the API's own words", () => {
+    expect(
+      initiateFailureLine(
+        refusal(
+          422,
+          "FEE_NOT_CONFIGURED",
+          "This fee has not been set up by your institution."
+        )
+      )
+    ).not.toContain("your institution")
+  })
+
+  it("keeps the shipped line for every other refusal", () => {
+    const generic = "Failed to initiate payment. Please try again."
+
+    expect(
+      initiateFailureLine(
+        refusal(409, "PAYMENT_HELD", "A payment on this fee is under review.")
+      )
+    ).toBe(generic)
+    expect(
+      initiateFailureLine(
+        refusal(422, "INVALID_AMOUNT", "The amount is out of range.")
+      )
+    ).toBe(generic)
+    // No envelope at all — a 500, or the network.
+    expect(initiateFailureLine(new Error("Network Error"))).toBe(generic)
+    expect(initiateFailureLine(undefined)).toBe(generic)
   })
 })
 
@@ -1044,11 +1174,64 @@ describe("the tuition section", () => {
 
   it("sends the plan in force and shows the shipped line on a refusal", () => {
     expect(section).toContain("initPayment.mutateAsync(checkout.amount)")
-    expect(section).toContain("toast.error(tuitionInitiateFailureLine(error))")
+    expect(section).toContain("toast.error(initiateFailureLine(error))")
     expect(section).toContain(
       '.filter((plan) => plan.id === "full" || terms.allowInstallments)'
     )
   })
+})
+
+/**
+ * Ruling 12 is not tuition-scoped. Every admission initiate — application,
+ * acceptance and tuition — goes through one backend wrapper, and that wrapper
+ * is the only caller of the refusal (PaymentService::initiateForFeeType(),
+ * qhub_backend_api app/Modules/Fee/Services/PaymentService.php:584 →
+ * feeNotConfigured() at :648, `'error' => ['code' => 'FEE_NOT_CONFIGURED']`,
+ * 422). So a payer whose institution never set the acceptance or application
+ * fee up must be told the same thing as one on tuition — and never invited to
+ * retry something retrying cannot fix.
+ */
+describe("every admission checkout reads the same refusal line", () => {
+  const COMPONENTS = path.resolve(
+    process.cwd(),
+    "src",
+    "app",
+    "(admission)",
+    "components"
+  )
+
+  const sectionsThatInitiate = [
+    "ApplicationPaymentSection.tsx",
+    "AcceptanceFeeSection.tsx",
+    "TuitionPaymentSection.tsx",
+  ]
+
+  it.each(sectionsThatInitiate)("%s passes the refusal to the line", (file) => {
+    const source = readFileSync(path.join(COMPONENTS, file), "utf8")
+
+    expect(source, file).toContain("} catch (error) {")
+    expect(source, file).toContain("toast.error(initiateFailureLine(error))")
+    expect(source, file).toContain("initiateFailureLine")
+  })
+
+  it.each(sectionsThatInitiate)("%s discards no refusal", (file) => {
+    const source = readFileSync(path.join(COMPONENTS, file), "utf8")
+
+    // `} catch {` throws the error away before any code can be read, which is
+    // what left two of the three sections on the generic line.
+    expect(source, file).not.toMatch(/\}\s*catch\s*\{/)
+  })
+
+  it.each(sectionsThatInitiate)(
+    "%s writes no refusal line of its own",
+    (file) => {
+      const source = readFileSync(path.join(COMPONENTS, file), "utf8")
+
+      expect(source, file).not.toContain(
+        'toast.error("Failed to initiate payment. Please try again.")'
+      )
+    }
+  )
 })
 
 /**

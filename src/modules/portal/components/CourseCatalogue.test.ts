@@ -12,6 +12,7 @@ import {
   NO_COURSE_DETAIL,
   type CourseDetail,
 } from "@/modules/portal/components/CourseCatalogue"
+import { catalogueEmptyLine } from "@/modules/portal/data/courses"
 import type { Course } from "@/modules/portal/seed"
 
 /**
@@ -428,5 +429,56 @@ describe("the portal page's course catalogue", () => {
     // opens on a course its own chips do not offer.
     expect(page.match(/initialCourse=\{composerCourseHere\}/g)).toHaveLength(3)
     expect(page).not.toMatch(/initialCourse=\{composerCourse\}/)
+  })
+})
+
+/**
+ * The line under an empty table, which used to be the admin's line for
+ * everybody (bundle 67, ruling 42).
+ *
+ * A lecturer holding no offerings falls through the same branch as an admin
+ * of a school that has imported nothing, and was told the catalogue "fills
+ * from a bulk import" — an import a lecturer has no way to run, about a
+ * catalogue that is very probably full. The ruling gives that reader the
+ * fact that is actually theirs: the courses exist, none are theirs yet, and
+ * the admin is who changes that.
+ */
+describe("the empty catalogue's line", () => {
+  it("sends a lecturer with nothing assigned to their admin", () => {
+    expect(catalogueEmptyLine("", false)).toBe(
+      "No courses assigned yet — your admin assigns them from the catalogue."
+    )
+    expect(catalogueEmptyLine("   ", false)).toBe(
+      "No courses assigned yet — your admin assigns them from the catalogue."
+    )
+  })
+
+  it("never offers a lecturer the import they cannot run", () => {
+    expect(catalogueEmptyLine("", false)).not.toMatch(/bulk import/)
+  })
+
+  it("keeps the admin on bundle 63's bulk-import sentence", () => {
+    expect(catalogueEmptyLine("", true)).toBe(
+      "The catalogue fills from a bulk import — nothing is typed in by hand."
+    )
+  })
+
+  it("says nothing matched for either role once a search is typed", () => {
+    // A search that found nothing is a fact about the search, not about who
+    // is reading, so the two roles answer the same here.
+    expect(catalogueEmptyLine("csc 999", false)).toBe(
+      "No courses match your search."
+    )
+    expect(catalogueEmptyLine("csc 999", true)).toBe(
+      "No courses match your search."
+    )
+  })
+
+  it("draws the table's line with the role the table already knows", () => {
+    // The seam the fix turns on: the component held isAdmin all along (it
+    // decides which rows expand) and simply was not passing it down.
+    expect(code("modules/portal/components/CourseCatalogue.tsx")).toMatch(
+      /\bcatalogueEmptyLine\(q, isAdmin\)/
+    )
   })
 })

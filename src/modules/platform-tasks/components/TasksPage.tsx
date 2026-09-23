@@ -9,6 +9,7 @@ import {
   useConfirm,
   type ConfirmRequest,
 } from "@/modules/platform-shared/ConfirmProvider"
+import { NewTaskDialog } from "@/modules/platform-tasks/components/NewTaskDialog"
 import {
   useAcceptTask,
   useAddTaskStep,
@@ -110,6 +111,22 @@ export function cancelTaskConfirm(reference: string): ConfirmRequest {
 }
 
 /**
+ * Whether the My Tasks header draws its "New task" button.
+ *
+ * README:1599-1601 (bundle 70 #1) rules the control SHOWN only with
+ * tasks.manage — deliberately not disabled-with-a-banner. This is the one
+ * control in the console where withholding beats refusing: a reader who
+ * cannot raise tasks has not been turned away from anything they came for,
+ * and an empty header is their normal rather than a closed door.
+ *
+ * Takes `can` rather than the boolean so the permission string itself is
+ * pinned here, where the ruling that names it is quoted.
+ */
+export function showsNewTask(can: (permission: string) => boolean): boolean {
+  return can("tasks.manage")
+}
+
+/**
  * My Tasks, lifted from the draft.
  *
  * Status is derived from timestamps server-side, so there is no status picker
@@ -119,7 +136,9 @@ export function TasksPage() {
   const { can } = usePlatformPermissions()
   const { data: session } = useSession()
   const canSeeEveryone = can("tasks.manage")
+  const canRaise = showsNewTask(can)
 
+  const [newTask, setNewTask] = useState(false)
   const [scope, setScope] = useState<TaskScope>("mine")
   const [tab, setTab] = useState<TaskTab>("All")
   const [openId, setOpenId] = useState<number | null>(null)
@@ -167,22 +186,50 @@ export function TasksPage() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div>
-        <h1
-          style={{
-            fontSize: 20,
-            fontWeight: 600,
-            letterSpacing: "-0.015em",
-            color: "var(--txt)",
-            margin: 0,
-          }}
-        >
-          My Tasks
-        </h1>
-        <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-          Tickets and escalations assigned to you · accepting starts your
-          response clock, and whoever assigned it sees whether you have
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+        <div>
+          <h1
+            style={{
+              fontSize: 20,
+              fontWeight: 600,
+              letterSpacing: "-0.015em",
+              color: "var(--txt)",
+              margin: 0,
+            }}
+          >
+            My Tasks
+          </h1>
+          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
+            Tickets and escalations assigned to you · accepting starts your
+            response clock, and whoever assigned it sees whether you have
+          </div>
         </div>
+
+        {/* B70, MI:1043-1044: raise a task directly. Shown only with
+            tasks.manage — readers see the queue without it, and no banner
+            stands in its place (README:1599-1601). A real <button>, so the
+            product-wide focus ring reaches it from the keyboard. */}
+        {canRaise && (
+          <button
+            type="button"
+            onClick={() => setNewTask(true)}
+            style={{
+              marginLeft: "auto",
+              background: "var(--accent)",
+              color: "#fff",
+              fontSize: 12.5,
+              fontWeight: 500,
+              padding: "9px 16px",
+              borderRadius: 10,
+              border: "none",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            New task
+          </button>
+        )}
       </div>
 
       {/* The stat strip is one card divided by hairlines, not four cards. */}
@@ -319,6 +366,11 @@ export function TasksPage() {
       </div>
 
       {canSeeEveryone && team && team.length > 0 && <TeamTable rows={team} />}
+
+      {/* Mounted only while open, which is what resets the draft between
+          raises (the draft's nkOpen clears every field, MI:6103). It closes
+          itself on create, Cancel, the backdrop and Escape. */}
+      {newTask && <NewTaskDialog onClose={() => setNewTask(false)} />}
     </div>
   )
 }
@@ -807,7 +859,11 @@ function TaskRow({
                       padding: "8px 11px",
                       fontSize: 12,
                       color: "var(--txt)",
-                      outline: "none",
+                      // No inline `outline`: the ruled ring — "2px accent
+                      // outline, 2px offset" (bundle 65 ruling #8,
+                      // README:1418-1419) — is a stylesheet rule in
+                      // platform-tokens.css, and an inline outline beats it
+                      // outright.
                       fontFamily: "inherit",
                     }}
                   />

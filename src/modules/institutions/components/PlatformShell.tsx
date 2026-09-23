@@ -186,23 +186,19 @@ export const NAV: NavItem[] = [
 /**
  * The nav this account sees.
  *
- * Two gates. What the account may do — the API enforces every one of these
- * independently, so hiding a section is a courtesy and never the control. And
- * what the estate is configured to do at all: with no object storage there is
- * no library behind the Media item (D-42), so it is not offered. A flag the
- * API has not sent yet is not a configured "off": the item stays.
+ * One gate: what the account may do — the API enforces every one of these
+ * independently, so hiding a section is a courtesy and never the control.
+ *
+ * The estate's object storage is NOT a second gate. D-42 dropped the Media
+ * item when the API said storage was off, which made the library unreachable
+ * and so unable to say anything; bundle 67 ruling 27 (README:1515-1518)
+ * overturns that — the item stays and the library itself carries the Tier-3
+ * placard ("no object storage provisioned").
  */
 export function consoleNavItems(
-  can: (permission: string) => boolean,
-  mediaStorageConfigured: boolean | undefined
+  can: (permission: string) => boolean
 ): NavItem[] {
-  return NAV.filter((item) => {
-    if (item.href === "/platform/media" && mediaStorageConfigured === false) {
-      return false
-    }
-
-    return item.permission === null || can(item.permission)
-  })
+  return NAV.filter((item) => item.permission === null || can(item.permission))
 }
 
 /**
@@ -450,7 +446,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     )
   }
 
-  const items = consoleNavItems(can, counts?.mediaStorageConfigured)
+  const items = consoleNavItems(can)
 
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href)
@@ -531,6 +527,17 @@ export function PlatformShell({ children }: { children: ReactNode }) {
               gap: 3,
               whiteSpace: "nowrap",
               overflowY: "auto",
+              // `overflow-y: auto` with a visible `overflow-x` computes BOTH
+              // axes to `auto`, so this nav is a scroll container and clips at
+              // its padding box. The ruled ring is painted 2px OUTSIDE each
+              // link's border box and is 2px wide, so it needs 4px of room on
+              // every side or it arrives as two bars with its side strokes cut
+              // off — and a NavLink has no other focus paint to fall back on.
+              // The padding buys that room and the equal negative margin gives
+              // it straight back, so nothing drawn moves: the 4px inline
+              // cancels the aside's own `padding: "6px 4px"` exactly.
+              padding: 4,
+              margin: -4,
             }}
             aria-label="Console sections"
           >
@@ -691,8 +698,14 @@ function ConsoleSearchBox({
       aria-label="Search institutions"
       onKeyDown={onKeyDown}
       style={{
+        // No `outline: "none"` here any more. It used to sit under
+        // `border: "none"`, and between them the box had no focus state of any
+        // kind. The ruled ring — "2px accent outline, 2px offset"
+        // (README:1418-1419) — is a stylesheet rule in platform-tokens.css,
+        // and an inline `outline` beats a stylesheet outright, so the defeat
+        // had to go rather than be out-specified. The border stays gone: the
+        // box is drawn as part of the bar, not as a field in it.
         border: "none",
-        outline: "none",
         background: "transparent",
         fontFamily: "inherit",
         fontSize: 14.5,
@@ -883,6 +896,59 @@ function ThemeButton({
 }
 
 /**
+ * Which inline-styled row is lit: the one the pointer is over, or — with the
+ * pointer elsewhere — the one the keyboard is on.
+ *
+ * The ruling is that "buttons are real buttons to a keyboard"
+ * (README:1418-1419). The ring half of that arrives from platform-tokens.css,
+ * which reaches these rows because their inline styles set no `outline`. The
+ * WASH half cannot: the canvas washes each row as the pointer crosses it, and
+ * with no stylesheet behind an inline style there is no `:hover` rule to carry
+ * it, so the wash is painted out of React state — and state written for the
+ * pointer alone leaves a keyboard sitting on a row that stays flat while every
+ * mouse user watches it light up.
+ *
+ * The pointer wins when it is on something, because it is the more specific
+ * answer: hovering the second row while the first holds focus should wash the
+ * second, and the first still wears its ring.
+ *
+ * Pure, and exported, because this suite runs in node with no React plugin
+ * behind it (vitest.config.ts says why) — a rendered row is not something it
+ * can look at, so the rule it follows has to be readable on its own.
+ */
+export function litRow<K extends string>(
+  hovered: K | null,
+  focused: K | null
+): K | null {
+  return hovered ?? focused
+}
+
+/**
+ * The listeners that keep `litRow`'s two answers up to date, for one row.
+ *
+ * Both sources are tracked separately rather than folded into a single "lit"
+ * state: with one, taking the pointer off a row the keyboard is still on would
+ * put the row out, which is the same bug in a different shape.
+ */
+export function litRowHandlers<K extends string>(
+  key: K,
+  setHovered: (next: K | null) => void,
+  setFocused: (next: K | null) => void
+): {
+  onMouseEnter: () => void
+  onMouseLeave: () => void
+  onFocus: () => void
+  onBlur: () => void
+} {
+  return {
+    onMouseEnter: () => setHovered(key),
+    onMouseLeave: () => setHovered(null),
+    onFocus: () => setFocused(key),
+    onBlur: () => setFocused(null),
+  }
+}
+
+/**
  * The avatar, and the menu behind it.
  *
  * Two items, per the design: your own settings, and the way out. Closing on
@@ -897,9 +963,13 @@ function AccountMenu({
   subLine: string
 }) {
   const [open, setOpen] = useState(false)
-  // Which row the pointer is over. The canvas washes each row on hover and
-  // there is no stylesheet behind these inline styles to do it.
+  // Which row the pointer is over, and which one the keyboard is on. The
+  // canvas washes each row on hover and there is no stylesheet behind these
+  // inline styles to do it; `litRow` above says why focus is tracked beside it
+  // rather than left to the ring alone.
   const [hovered, setHovered] = useState<"settings" | "signout" | null>(null)
+  const [focused, setFocused] = useState<"settings" | "signout" | null>(null)
+  const lit = litRow(hovered, focused)
   const wrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -960,7 +1030,13 @@ function AccountMenu({
             border: "1px solid var(--line-strong)",
             borderRadius: 16,
             boxShadow: "var(--shadow-pop)",
-            overflow: "hidden",
+            // Drawn with `padding:6px` and NO `overflow:hidden` (canvas
+            // MI:314). What shipped had neither, and the clip is what swallowed
+            // the ruled ring: it is painted 2px outside each row's border box,
+            // the rows are full-width children, and a clip at the padding box
+            // cut its side strokes off. The 6px inset is the drawing's own, and
+            // more than the 4px the ring needs.
+            padding: 6,
           }}
         >
           <div
@@ -990,16 +1066,17 @@ function AccountMenu({
             href="/platform/settings"
             role="menuitem"
             onClick={() => setOpen(false)}
-            onMouseEnter={() => setHovered("settings")}
-            onMouseLeave={() => setHovered(null)}
+            {...litRowHandlers("settings", setHovered, setFocused)}
             style={{
               display: "block",
               padding: "11px 16px",
+              // Drawn at 9px (canvas MI:317), which is also what keeps the
+              // wash off the menu's own 16px corner now the clip is gone.
+              borderRadius: 9,
               fontSize: 13,
               color: "var(--txt2)",
               textDecoration: "none",
-              background:
-                hovered === "settings" ? "var(--panel)" : "transparent",
+              background: lit === "settings" ? "var(--panel)" : "transparent",
             }}
           >
             Settings
@@ -1014,19 +1091,21 @@ function AccountMenu({
             type="button"
             role="menuitem"
             onClick={() => signOut({ callbackUrl: SIGNIN_PATH })}
-            onMouseEnter={() => setHovered("signout")}
-            onMouseLeave={() => setHovered(null)}
+            {...litRowHandlers("signout", setHovered, setFocused)}
             style={{
               display: "block",
               width: "100%",
               textAlign: "left",
               padding: "11px 16px",
+              // 9px, as drawn (canvas MI:318). The rule between the two rows
+              // that shipped here is not drawn at all, and a straight rule
+              // across a rounded row curls at both ends — it goes with the
+              // corner it can no longer span.
+              borderRadius: 9,
               fontSize: 13,
               color: "var(--neg)",
-              background:
-                hovered === "signout" ? "var(--neg-bg)" : "transparent",
+              background: lit === "signout" ? "var(--neg-bg)" : "transparent",
               border: "none",
-              borderTop: "1px solid var(--line2)",
               cursor: "pointer",
               fontFamily: "inherit",
             }}

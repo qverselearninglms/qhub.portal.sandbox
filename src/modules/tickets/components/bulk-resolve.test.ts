@@ -29,7 +29,9 @@ vi.mock("@tanstack/react-query", () => ({
 }))
 
 import {
+  BULK_RESOLVE_LINE_CAP,
   bulkResolveBanner,
+  notResolvedCsv,
   resolveConfirm,
   selectionText,
 } from "@/modules/tickets/components/TicketQueueTable"
@@ -47,6 +49,19 @@ import {
 
 /** PlatformTicketController::bulk — TicketService::bulk wrapped in `data`. */
 const wire = (data: BulkTicketResult) => ({ data })
+
+/**
+ * The queue's own source, for the two things a returned value cannot show:
+ * that the last run's banner is cleared on the way into a new one, and that
+ * the overflow line's "download the list" is wired to a real download.
+ */
+const queueSource = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/tickets/components/TicketQueueTable.tsx"
+  ),
+  "utf8"
+)
 
 const DRAWN_REASON =
   "a tenant reply arrived after you selected it — read it before closing"
@@ -87,10 +102,27 @@ describe("platformTicketsService.bulk", () => {
   })
 })
 
+/** The drawn sentence for one refusal (MI:8138), for the reason given. */
+const notResolvedLine = (reference: string, why: string) =>
+  reference +
+  " was not — " +
+  why +
+  ". It stays selected-state open in the queue."
+
+/** n refusals, each with a reference of its own so the file can be read. */
+const failures = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: 100 + i,
+    reference: "TKT-" + String(1000 + i),
+    reason: API_REASON,
+  }))
+
 describe("the bulk resolve banner", () => {
   it("full success reads as drawn, in the accent tone", () => {
     expect(bulkResolveBanner({ applied: 3, failed: [] })).toEqual({
-      text: "3 tickets resolved.",
+      lead: "3 tickets resolved.",
+      lines: [],
+      more: null,
       color: "var(--accent)",
       background: "var(--good-bg)",
     })
@@ -103,30 +135,37 @@ describe("the bulk resolve banner", () => {
         failed: [{ id: 9, reference: "TKT-0009", reason: DRAWN_REASON }],
       })
     ).toEqual({
-      text:
-        "2 resolved. TKT-0009 was not — a tenant reply arrived after you " +
-        "selected it — read it before closing. It stays selected-state open " +
-        "in the queue.",
+      lead: "2 resolved.",
+      lines: [
+        "TKT-0009 was not — a tenant reply arrived after you selected it — " +
+          "read it before closing. It stays selected-state open in the queue.",
+      ],
+      more: null,
       color: "var(--series2)",
       background: "var(--warn-bg)",
     })
   })
 
   it("takes the API's full-sentence reason without doubling its full stop", () => {
-    const { text } = bulkResolveBanner({
+    const { lines } = bulkResolveBanner({
       applied: 1,
       failed: [{ id: 9, reference: "TKT-0009", reason: API_REASON }],
     })
 
-    expect(text).toBe(
-      "1 resolved. TKT-0009 was not — This ticket is closed. Reopen it " +
-        "before assigning. It stays selected-state open in the queue."
-    )
-    expect(text).not.toContain("..")
+    expect(lines).toEqual([
+      "TKT-0009 was not — This ticket is closed. Reopen it before assigning. " +
+        "It stays selected-state open in the queue.",
+    ])
+    expect(lines[0]).not.toContain("..")
   })
 
-  it("repeats the drawn sentence for each ticket not resolved (D-39)", () => {
-    const { text } = bulkResolveBanner({
+  /**
+   * Bundle 67 ruling 14 (README:1488-1489): ONE LINE PER FAILURE. D-39 ran
+   * them together into a single string, so this is the correction, not a
+   * regression — two refusals are two lines, never one paragraph.
+   */
+  it("gives each ticket not resolved a line of its own (ruling 14)", () => {
+    const { lead, lines, more } = bulkResolveBanner({
       applied: 3,
       failed: [
         { id: 9, reference: "TKT-0009", reason: API_REASON },
@@ -134,12 +173,99 @@ describe("the bulk resolve banner", () => {
       ],
     })
 
-    expect(text).toBe(
-      "3 resolved. " +
-        "TKT-0009 was not — This ticket is closed. Reopen it before " +
-        "assigning. It stays selected-state open in the queue. " +
-        "TKT-0012 was not — a tenant reply arrived after you selected it — " +
-        "read it before closing. It stays selected-state open in the queue."
+    expect(lead).toBe("3 resolved.")
+    expect(lines).toHaveLength(2)
+    expect(lines).toEqual([
+      notResolvedLine(
+        "TKT-0009",
+        "This ticket is closed. Reopen it before assigning"
+      ),
+      notResolvedLine("TKT-0012", DRAWN_REASON),
+    ])
+    expect(more).toBeNull()
+  })
+
+  /** Five lines and no more; the rest are counted (README:1488-1489). */
+  it("caps the lines at five and counts the rest", () => {
+    const { lines, more } = bulkResolveBanner({
+      applied: 1,
+      failed: failures(7),
+    })
+
+    expect(BULK_RESOLVE_LINE_CAP).toBe(5)
+    expect(lines).toHaveLength(5)
+    expect(lines[0]).toBe(
+      notResolvedLine(
+        "TKT-1000",
+        "This ticket is closed. Reopen it before assigning"
+      )
+    )
+    expect(lines[4]).toBe(
+      notResolvedLine(
+        "TKT-1004",
+        "This ticket is closed. Reopen it before assigning"
+      )
+    )
+    expect(more).toBe("and 2 more (download the list)")
+  })
+
+  it("says nothing about more when exactly five fail", () => {
+    expect(
+      bulkResolveBanner({ applied: 1, failed: failures(5) }).more
+    ).toBeNull()
+  })
+
+  it("counts one refusal past the cap in the singular figure", () => {
+    expect(bulkResolveBanner({ applied: 1, failed: failures(6) }).more).toBe(
+      "and 1 more (download the list)"
+    )
+  })
+})
+
+/**
+ * The overflow line's control is real (no dead controls): the file carries
+ * EVERY refusal, including the ones the banner had no room to name.
+ */
+describe("the downloaded list", () => {
+  it("carries all seven refusals, not the five that were shown", () => {
+    const failed = failures(7)
+    const csv = notResolvedCsv(failed)
+    const rows = csv.split("\n")
+
+    expect(rows).toHaveLength(8)
+    expect(rows[0]).toBe('"reference","reason"')
+    for (const f of failed) expect(csv).toContain(f.reference)
+    expect(csv).toContain("TKT-1005")
+    expect(csv).toContain("TKT-1006")
+  })
+
+  it("quotes a reason that carries quotes and commas of its own", () => {
+    const csv = notResolvedCsv([
+      {
+        id: 4,
+        reference: "TKT-0004",
+        reason: 'Level "Year 7" is not provisioned, so it cannot close.',
+      },
+    ])
+
+    expect(csv.split("\n")[1]).toBe(
+      '"TKT-0004","Level ""Year 7"" is not provisioned, so it cannot close."'
+    )
+  })
+
+  it("is empty but for its header when nothing failed", () => {
+    expect(notResolvedCsv([])).toBe('"reference","reason"')
+  })
+
+  /**
+   * "download the list" is drawn as a control, so it is one — a button that
+   * builds the file on the spot and hands it over, not words in a sentence.
+   */
+  it("hangs a real download off the overflow line", () => {
+    expect(queueSource).toMatch(/link\.download = NOT_RESOLVED_FILE_NAME/)
+    expect(queueSource).toMatch(/notResolvedCsv\(result\.failed\)/)
+    expect(queueSource).toMatch(
+      /onClick=\{download\}[\s\S]{0,200}\{DOWNLOAD_THE_LIST\}/
     )
   })
 })
@@ -155,13 +281,20 @@ describe("the drawn confirm and selection bar", () => {
   })
 
   /**
-   * The draft's other sentence promised each tenant "the standard resolution
-   * message on their thread". Nothing sends one: a bulk resolve writes the
-   * status, the timestamps and an audit row, and posts to no thread. The
-   * sentence is withheld rather than shipped as a promise to an operator.
+   * The draft's other sentence promised each tenant "Each tenant gets the
+   * standard resolution message on their thread." Nothing sends one: a bulk
+   * resolve writes the status, the timestamps and an audit row, and posts to
+   * no thread (the reasoning is at TicketQueueTable.tsx:204-217). Bundle 67
+   * rules on the RESULT banner (ruling 14, README:1488-1489) and is silent on
+   * this body, so the withhold stands and is pinned HERE — the mechanism that
+   * would make the sentence true is not in this slice, and a later lift must
+   * not quietly re-add a promise the product does not keep.
    */
   it("promises no message on the tenant's thread", () => {
     expect(resolveConfirm(4).body).not.toMatch(/message|thread|tenant gets/i)
+    expect(resolveConfirm(4).body).not.toContain(
+      "Each tenant gets the standard resolution message on their thread."
+    )
   })
 
   /**
@@ -169,13 +302,7 @@ describe("the drawn confirm and selection bar", () => {
    * top of it, so the banner is cleared on the way into a new one.
    */
   it("clears the last run's banner before starting another", () => {
-    const code = readFileSync(
-      path.resolve(
-        process.cwd(),
-        "src/modules/tickets/components/TicketQueueTable.tsx"
-      ),
-      "utf8"
-    ).replace(/\/\/.*$/gm, "")
+    const code = queueSource.replace(/\/\/.*$/gm, "")
 
     expect(code).toMatch(
       /if \(!\(await confirm\(resolveConfirm\(ticketIds\.length\)\)\)\) return\s*setResolved\(null\)\s*bulk\.mutate\(/
@@ -197,7 +324,12 @@ describe("no toast says undefined", () => {
 
     expect(success).not.toHaveBeenCalled()
     expect(bulkActionToast("resolve", result)).toBeNull()
-    expect(bulkResolveBanner(result).text).not.toContain("undefined")
+
+    const banner = bulkResolveBanner(result)
+
+    for (const line of [banner.lead, ...banner.lines, banner.more ?? ""]) {
+      expect(line).not.toContain("undefined")
+    }
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["tickets"] })
   })
 

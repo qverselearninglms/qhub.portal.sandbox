@@ -70,6 +70,33 @@ export type UploadPhase = "form" | "busy" | "over" | "stall"
  */
 const ACCEPT = ".mp4,.mov,.webm,.m4v,.mp3,.m4a,.wav,.aac,.pdf"
 
+/**
+ * The one line an estate with nowhere to put a file gives, in the ruling's own
+ * characters (bundle 67 ruling 27, README:1515-1518: "both upload dialogs =
+ * withheld buttons with that reason as caption").
+ *
+ * Written out here rather than imported from the console's dialog, which
+ * declares the same sentence for its own surfaces: a portal component reaching
+ * into platform-media for a string would tie this surface to a console module
+ * for nothing more than twenty-nine characters. Both halves' tests pin the
+ * same characters against the ruling instead.
+ */
+export const NO_OBJECT_STORAGE = "no object storage provisioned"
+
+/**
+ * Whether this upload is withheld because the estate has no object storage.
+ *
+ * `undefined` — an API that has not sent the flag — is not a configured off:
+ * the control stays armed and behaves exactly as it does today, rather than
+ * withholding an upload that works. Only an explicit false withholds, which is
+ * the same reading every console surface takes of the same flag.
+ */
+export function uploadWithheld(
+  mediaStorageConfigured: boolean | undefined
+): boolean {
+  return mediaStorageConfigured === false
+}
+
 export function UploadMedia({
   courses,
   isAdmin,
@@ -77,6 +104,7 @@ export function UploadMedia({
   onClose,
   onUploaded,
   onRefused,
+  mediaStorageConfigured,
 }: {
   /** An admin can publish to any course; a lecturer only to their own. */
   courses: UploadCourse[]
@@ -102,11 +130,34 @@ export function UploadMedia({
    * does not take or a course outside this school's catalogue, a 403. Without
    * this the form simply came back and said nothing, and with storage off —
    * which the service's own docblock calls a supported launch state — that
-   * silence was every upload. MediaLibraryService.php:60-62 names the
-   * treatment until D-42 is drawn: "the console and the portal show it
-   * through their existing error path".
+   * silence was every upload.
+   *
+   * Ruling 27 (README:1515-1518) now withholds the control up front for a
+   * storage-off estate, which is where D-42 left the portal with nothing but
+   * this path. It does not replace this one: the flag arrives with the page
+   * and can be stale, and a 503 that lands anyway still has to be said.
    */
   onRefused?: (error: unknown) => void
+  /**
+   * Whether the estate has object storage configured, as the API reports it.
+   *
+   * False withholds the control before anything is sent (ruling 27,
+   * README:1515-1518): the member is told now rather than after choosing a
+   * file, watching it cross the wire and being handed a 503 at the end of it.
+   * Undefined leaves the control exactly as it is today.
+   *
+   * Nothing supplies it yet, which is why undefined has to mean armed. The
+   * flag is served by exactly one response today — the platform console's
+   * nav-counts (PlatformNavCountsController.php:147) — and the shelf this
+   * surface reads, InstitutionMediaController::index, returns `data` alone.
+   * The portal's own caller, app/(portal)/portal/page.tsx, does not pass it
+   * either. Two edits make this state reachable: the institution shelf
+   * carries `storageConfigured` (the service method it needs is already
+   * there, MediaLibraryService.php:332, and the controller already calls it),
+   * and the page passes it down here. Until both land, ruling 27's portal
+   * half is built but never drawn.
+   */
+  mediaStorageConfigured?: boolean
 }) {
   const [phase, setPhase] = useState<UploadPhase>("form")
   const [title, setTitle] = useState("")
@@ -117,6 +168,16 @@ export function UploadMedia({
   const course = courses.find((c) => c.code === code) ?? null
 
   /**
+   * Nowhere to put the file, known before the file is chosen (ruling 27).
+   *
+   * The refusal was only ever available after the attempt: the member picked a
+   * file, waited for it, and was told no by a 503 coming back through
+   * `onRefused`. The flag says the same thing up front, so the control is
+   * drawn unarmed with the reason under it instead.
+   */
+  const withheld = uploadWithheld(mediaStorageConfigured)
+
+  /**
    * A course with no level key cannot be uploaded to.
    *
    * `levels` is mandatory server-side, and the only level this modal can send
@@ -125,6 +186,7 @@ export function UploadMedia({
    * spend the file's bandwidth on a known answer.
    */
   const ready =
+    !withheld &&
     title.trim() !== "" &&
     course !== null &&
     course.levelKey !== null &&
@@ -158,6 +220,11 @@ export function UploadMedia({
    * The card says as much — "retrying is safe either way".
    */
   const go = () => {
+    // Said before it is spent, not after: a withheld upload sends nothing at
+    // all. `ready` already carries this, and the line is kept anyway so a
+    // later change to the form's gate cannot quietly re-arm the request.
+    if (withheld) return
+
     if (!ready || file === null || course === null || course.levelKey === null)
       return
 
@@ -273,7 +340,6 @@ export function UploadMedia({
               fontSize: 13,
               color: "var(--txt)",
               fontFamily: "inherit",
-              outline: "none",
               marginBottom: 12,
             }}
           />
@@ -406,25 +472,47 @@ export function UploadMedia({
             >
               Cancel
             </button>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={go}
+            {/*
+              Withheld, not removed (ruling 27, README:1515-1518). The drawn
+              control in the portal's own unarmed treatment — the
+              --line-strong ground and --txt4 label this button already takes
+              when the form is not ready — with the reason as its caption, in
+              the same 11.5/--txt4 the picker's second line uses above.
+            */}
+            <div
               style={{
                 marginLeft: "auto",
-                background: ready ? "var(--accent)" : "var(--line-strong)",
-                color: ready ? "#fff" : "var(--txt4)",
-                fontSize: 13,
-                fontWeight: 500,
-                padding: "11px 20px",
-                borderRadius: 11,
-                cursor: ready ? "pointer" : "default",
-                border: "none",
-                fontFamily: "inherit",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-end",
+                gap: 5,
               }}
             >
-              Upload
-            </button>
+              <button
+                type="button"
+                disabled={!ready}
+                onClick={go}
+                style={{
+                  background: ready ? "var(--accent)" : "var(--line-strong)",
+                  color: ready ? "#fff" : "var(--txt4)",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  padding: "11px 20px",
+                  borderRadius: 11,
+                  cursor: ready ? "pointer" : "default",
+                  border: "none",
+                  fontFamily: "inherit",
+                }}
+              >
+                Upload
+              </button>
+
+              {withheld ? (
+                <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+                  {NO_OBJECT_STORAGE}
+                </div>
+              ) : null}
+            </div>
           </div>
         </>
       ) : phase === "over" ? (

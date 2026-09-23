@@ -69,6 +69,17 @@ export function TableSkeleton({
 /**
  * The body failed. Replaces the rows and nothing else — never the header, never
  * the subtitle, and never the empty state.
+ *
+ * The retry is a real <button>, per bundle 65 #8 (README:1419): "buttons are
+ * real buttons to a keyboard." It was a `<span onClick>` with cursor:pointer
+ * and nothing else, so the only way to retry a failed table was a mouse. A
+ * button takes Enter and Space from the platform, sits in the tab order and
+ * announces itself, and none of that has to be re-implemented here.
+ *
+ * The inline style is the UA chrome reset, not a visual decision: a bare
+ * <button> arrives with a border, its own padding and its own font, so
+ * without the reset the sentence gains a grey box mid-line. The sentence
+ * itself is unchanged.
  */
 export function TableError({ onRetry }: { onRetry: () => void }) {
   return (
@@ -81,16 +92,21 @@ export function TableError({ onRetry }: { onRetry: () => void }) {
       }}
     >
       We couldn&apos;t load this just now —{" "}
-      <span
+      <button
+        type="button"
         onClick={onRetry}
         style={{
+          background: "transparent",
+          border: 0,
+          padding: 0,
+          font: "inherit",
           color: "var(--accent)",
           fontWeight: 500,
           cursor: "pointer",
         }}
       >
         try again
-      </span>
+      </button>
     </div>
   )
 }

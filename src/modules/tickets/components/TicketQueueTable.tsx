@@ -13,6 +13,7 @@ import {
   useTicketQueue,
 } from "@/modules/tickets/hooks/use-tickets"
 import type {
+  BulkTicketFailure,
   BulkTicketResult,
   TicketQueuePage,
   TicketQueueParams,
@@ -208,6 +209,11 @@ export function selectionText(n: number): string {
  * resolve writes the status, the timestamps and an audit row; nothing is
  * posted to any thread. A confirm that tells an operator the tenant has been
  * told is worse than one that says less.
+ *
+ * Bundle 67 rules on the RESULT banner (ruling 14) and says nothing about
+ * this body, so the withhold stands. The sentence goes back in when — and
+ * only when — something posts the message; bulk-resolve.test.ts pins its
+ * absence so a later lift cannot quietly re-promise it.
  */
 export function resolveConfirm(n: number): ConfirmRequest {
   return {
@@ -219,40 +225,91 @@ export function resolveConfirm(n: number): ConfirmRequest {
 }
 
 /**
+ * Failures named in the banner before it stops naming them (README:1488-1489).
+ */
+export const BULK_RESOLVE_LINE_CAP = 5
+
+/** The control inside the overflow line, as the ruling words it. */
+const DOWNLOAD_THE_LIST = "download the list"
+
+/**
  * The banner above the queue once a bulk resolve comes back.
  *
- * Every ticket the API refused is named with its reason. The draft shows one
- * such ticket; with several, its sentence repeats for each (D-39). The API's
- * reason is a full sentence, so its closing full stop is dropped — the drawn
- * sentence supplies its own.
+ * Every ticket the API refused gets a line of its OWN — bundle 67 ruling 14
+ * (README:1488-1489): "one line per failure, each \"{ref} was not —
+ * {reason}\", capped at 5 + \"and {n} more (download the list)\"". That
+ * supersedes D-39, which repeated the drawn sentence into one flat string:
+ * forty refusals were one run-on paragraph, and there was no way to read the
+ * ones past the first few. The sentence body itself is still the drawn one
+ * (MI:8138), including dropping the API reason's closing full stop — the
+ * drawn sentence supplies its own.
+ *
+ * The lines stop at five; the rest are counted, and the whole list — past the
+ * cap included — leaves as a file through the overflow line's control.
  */
 export function bulkResolveBanner(result: BulkTicketResult): {
-  text: string
+  lead: string
+  lines: string[]
+  more: string | null
   color: string
   background: string
 } {
   if (result.failed.length === 0) {
     return {
-      text: result.applied + " tickets resolved.",
+      lead: result.applied + " tickets resolved.",
+      lines: [],
+      more: null,
       color: "var(--accent)",
       background: "var(--good-bg)",
     }
   }
 
-  const notResolved = result.failed.map(
-    (f) =>
-      f.reference +
-      " was not — " +
-      f.reason.trim().replace(/\.+$/, "") +
-      ". It stays selected-state open in the queue."
-  )
+  const hidden = result.failed.length - BULK_RESOLVE_LINE_CAP
 
   return {
-    text: result.applied + " resolved. " + notResolved.join(" "),
+    lead: result.applied + " resolved.",
+    lines: result.failed
+      .slice(0, BULK_RESOLVE_LINE_CAP)
+      .map(
+        (f) =>
+          f.reference +
+          " was not — " +
+          f.reason.trim().replace(/\.+$/, "") +
+          ". It stays selected-state open in the queue."
+      ),
+    more:
+      hidden > 0 ? "and " + hidden + " more (" + DOWNLOAD_THE_LIST + ")" : null,
     color: "var(--series2)",
     background: "var(--warn-bg)",
   }
 }
+
+/**
+ * Columns of the not-resolved file, named for the fields they carry — the
+ * console's other row exports name theirs the same way.
+ */
+const NOT_RESOLVED_COLUMNS = ["reference", "reason"]
+
+/**
+ * EVERY ticket the run refused, not the five the banner had room for. The
+ * download exists because the banner stops at five; a file that stopped there
+ * too would answer nothing.
+ *
+ * Quoted and doubled the way the console's other row exports are, for the
+ * same reason: an API reason such as `Level "Year 7" is not provisioned`
+ * carries quotes and commas of its own.
+ */
+export function notResolvedCsv(failed: BulkTicketFailure[]): string {
+  const cells = (f: BulkTicketFailure) => [f.reference, f.reason]
+
+  return [NOT_RESOLVED_COLUMNS, ...failed.map(cells)]
+    .map((row) =>
+      row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+    )
+    .join("\n")
+}
+
+export const NOT_RESOLVED_FILE_NAME = "tickets-not-resolved.csv"
 
 /**
  * The support queue, lifted from the draft.
@@ -891,6 +948,33 @@ function BulkResolveBanner({
   const [hover, setHover] = useState(false)
   const banner = bulkResolveBanner(result)
 
+  /*
+   * The whole refusal list as a file, built here rather than fetched: the
+   * rows came back with the bulk reply, and the API has no endpoint that
+   * hands the same run's refusals back a second time.
+   */
+  const download = () => {
+    // The BOM is what the console's other exports write, and for the same
+    // reason: without it Excel reads a UTF-8 CSV as Latin-1.
+    const url = URL.createObjectURL(
+      new Blob([`﻿${notResolvedCsv(result.failed)}`], {
+        type: "text/csv;charset=utf-8",
+      })
+    )
+    const link = document.createElement("a")
+
+    link.href = url
+    link.download = NOT_RESOLVED_FILE_NAME
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  // The overflow line is one drawn string with a control inside it, so it is
+  // split on the control's own words rather than re-typed around them.
+  const cut = banner.more?.indexOf(DOWNLOAD_THE_LIST) ?? -1
+
   return (
     <div
       role="status"
@@ -904,8 +988,43 @@ function BulkResolveBanner({
         padding: "10px 16px",
       }}
     >
+      {/* The draft's link treatment (MI:60-61), as the console's import tab
+          already lifts it. A button, not an anchor: it builds its file on the
+          spot rather than pointing at a URL. */}
+      <style>{`
+        .qhub-bulk-resolve-link {
+          color: var(--accent);
+          text-decoration: none;
+          background: none;
+          border: none;
+          padding: 0;
+          font: inherit;
+          cursor: pointer;
+        }
+        .qhub-bulk-resolve-link:hover {
+          color: var(--accent-link-hover);
+          text-decoration: underline;
+        }
+      `}</style>
+
       <div style={{ fontSize: 12.5, color: banner.color, fontWeight: 500 }}>
-        {banner.text}
+        <div>{banner.lead}</div>
+        {banner.lines.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+        {banner.more !== null && cut >= 0 && (
+          <div>
+            {banner.more.slice(0, cut)}
+            <button
+              type="button"
+              onClick={download}
+              className="qhub-bulk-resolve-link"
+            >
+              {DOWNLOAD_THE_LIST}
+            </button>
+            {banner.more.slice(cut + DOWNLOAD_THE_LIST.length)}
+          </div>
+        )}
       </div>
       <button
         type="button"

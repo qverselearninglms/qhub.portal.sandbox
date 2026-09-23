@@ -314,6 +314,13 @@ export function closePortalConfirm(institution: string): ConfirmRequest {
   }
 }
 
+/*
+ * The window form's three fields, one object — which is also why one
+ * deletion answers all three. The `outline: "none"` that used to sit here
+ * beat the ruled ring outright: "2px accent outline, 2px offset" (bundle 65
+ * ruling #8, README:1418-1419) is a stylesheet rule in platform-tokens.css,
+ * and an inline outline wins against a sheet on the property it sets.
+ */
 const field: React.CSSProperties = {
   background: "var(--panel)",
   border: "1px solid var(--line-strong)",
@@ -321,7 +328,6 @@ const field: React.CSSProperties = {
   padding: "10px 13px",
   fontSize: 13,
   color: "var(--txt)",
-  outline: "none",
   fontFamily: "inherit",
 }
 

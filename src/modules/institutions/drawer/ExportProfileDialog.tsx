@@ -191,8 +191,8 @@ export function ExportProfileDialog({
                 Credentials, API keys and learner personal data are never
                 included.
               </b>{" "}
-              Large exports run server-side; you&rsquo;ll be notified when
-              it&rsquo;s ready.
+              Large exports run server-side; you&apos;ll be notified when
+              it&apos;s ready.
             </div>
 
             <div

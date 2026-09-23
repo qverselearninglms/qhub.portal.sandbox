@@ -47,14 +47,23 @@ export function catalogueSub(isAdmin: boolean, shown: number): string {
 
 /**
  * The line where the table would be (IP39:2978). With a search typed, it says
- * nothing matched. Without one, the catalogue is simply empty, and the line
- * is README bundle 63's ruling 7, which corrects the canvas's "the bulk import
- * or a bulk import".
+ * nothing matched — the same fact for either role, since a search that found
+ * nothing is about the search.
+ *
+ * Without one, the emptiness means two different things and the line has to
+ * say which. An admin's empty catalogue is a catalogue nobody has imported
+ * into, and reads README bundle 63's ruling 7, which corrects the canvas's
+ * "the bulk import or a bulk import". A lecturer's is a full catalogue with
+ * none of it assigned to them, and telling them it "fills from a bulk import"
+ * sends them to an import they cannot run; bundle 67's ruling 42 names who
+ * actually assigns the courses, and that is the line they get.
  */
-export function catalogueEmptyLine(query: string): string {
-  return query.trim() !== ""
-    ? "No courses match your search."
-    : "The catalogue fills from a bulk import — nothing is typed in by hand."
+export function catalogueEmptyLine(query: string, isAdmin: boolean): string {
+  if (query.trim() !== "") return "No courses match your search."
+
+  return isAdmin
+    ? "The catalogue fills from a bulk import — nothing is typed in by hand."
+    : "No courses assigned yet — your admin assigns them from the catalogue."
 }
 
 /**

@@ -3,12 +3,14 @@
 import { useState } from "react"
 
 import { dayYearWat, todayWat, watDay } from "@/lib/datetime"
+import { statusLabel } from "@/modules/billing/components/SubscriptionsTable"
 import {
   useInvoices,
   useSubscriptions,
 } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
 import type { Invoice } from "@/modules/billing/types"
+import { FeeRevenueCard } from "@/modules/institutions/drawer/FeeRevenueCard"
 import {
   DateRangeChip,
   DateRangeModal,
@@ -200,6 +202,13 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* The tab's top card, above the Qverse ledger (bundle 69,
+          README:1587-1596; drawn MI:2749-2776). It is the school's own fee
+          money, and it sits first because a support call about billing is far
+          more often about a student's fee than about our invoice to the
+          school. */}
+      <FeeRevenueCard tenantId={tenantId} />
+
       <div
         style={{
           background: "var(--card)",
@@ -217,7 +226,14 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
         />
         <Stat
           label="Status"
-          value={subscription?.status ?? "—"}
+          // The drawn words, through the console table's own labeller, not the
+          // column name: bundle 67 ruling 20 (README:1501-1502) draws this
+          // state as "PAST DUE", and this tile had been printing the wire's
+          // "PAST_DUE" — a word no draft contains, on the one tile in the
+          // drawer that says whether the institution is paying. Shared with
+          // the table rather than re-spelled so the drawer and the fleet list
+          // cannot drift apart on what a status is called.
+          value={subscription === null ? "—" : statusLabel(subscription.status)}
           color={
             subscription?.status === "ACTIVE"
               ? "var(--accent)"

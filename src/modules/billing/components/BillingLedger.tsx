@@ -41,6 +41,32 @@ export const ALL_INSTITUTIONS = "All institutions"
 export const AUTO_RUN_NOTE = "monthly platform fees"
 
 /**
+ * Rows a page, and the sizes the footer offers — 8 / 16 / 32, opening on 8.
+ *
+ * Bundle 67's ruling 21 (README:1503) — "8/16/32 confirmed everywhere; the
+ * drawn 6/12/24 and 10/20/40 correct" — covers this table too. The ledger had
+ * been paging at a hard-coded ten with no size control on it at all, which is
+ * the canvas's own demo default (`pager(…, 10)`) rather than a drawn control,
+ * and precisely the number the ruling corrects. Every other console table
+ * already pages at these three (D-41, bundle 12); "everywhere" now includes
+ * this one.
+ */
+export const LEDGER_PAGE_SIZES = [8, 16, 32] as const
+
+/** The size the ledger opens on: the smallest of the three. */
+export const LEDGER_DEFAULT_PAGE_SIZE: number = LEDGER_PAGE_SIZES[0]
+
+/** How many pages the filtered ledger runs to at the chosen size. */
+export function ledgerLastPage(shown: number, perPage: number): number {
+  return Math.max(1, Math.ceil(shown / perPage))
+}
+
+/** The window of rows the chosen page and size put on screen. */
+export function ledgerRows<T>(rows: T[], page: number, perPage: number): T[] {
+  return rows.slice((page - 1) * perPage, page * perPage)
+}
+
+/**
  * The status filter, as drawn (MI:7552) less its fifth segment, "Paid late".
  *
  * Paid late needs to know that a settled invoice settled after its due date.
@@ -265,7 +291,18 @@ export function BillingLedger() {
   const [institutionsOpen, setInstitutionsOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState<number>(LEDGER_DEFAULT_PAGE_SIZE)
   const [raising, setRaising] = useState(false)
+
+  /**
+   * Changing the size always returns to the first page: page 4 at eight a
+   * page is somewhere else entirely at thirty-two, and an operator who asked
+   * for more rows did not ask to be moved down the ledger.
+   */
+  function choosePageSize(size: number) {
+    setPerPage(size)
+    setPage(1)
+  }
 
   // The rows. The segment and the institution are applied by the server, which
   // applies them before its 200-invoice cap — see ledgerQueryParams(). The
@@ -302,9 +339,8 @@ export function BillingLedger() {
     [data, status, institution, query]
   )
 
-  const perPage = 10
-  const lastPage = Math.max(1, Math.ceil(invoices.length / perPage))
-  const rows = invoices.slice((page - 1) * perPage, page * perPage)
+  const lastPage = ledgerLastPage(invoices.length, perPage)
+  const rows = ledgerRows(invoices, page, perPage)
 
   const revenue = ledger?.meta.revenue ?? []
 
@@ -320,6 +356,7 @@ export function BillingLedger() {
     setStatus("All")
     setInstitution(null)
     setInstitutionsOpen(false)
+    setPerPage(LEDGER_DEFAULT_PAGE_SIZE)
     setPage(1)
   }
 
@@ -526,8 +563,13 @@ export function BillingLedger() {
                     flex: 1,
                     minWidth: 0,
                     background: "transparent",
+                    // Drawn borderless inside the bordered search box, so the
+                    // ruled ring — "2px accent outline, 2px offset" (bundle 65
+                    // ruling #8, README:1418-1419) — is the only focus state
+                    // this field has, and the inline `outline: "none"` that sat
+                    // here beat it outright. The border stays gone; the defeat
+                    // does not.
                     border: "none",
-                    outline: "none",
                     fontSize: 12.5,
                     color: "var(--txt)",
                     fontFamily: "inherit",
@@ -721,6 +763,34 @@ export function BillingLedger() {
             >
               <div>{ledgerFooter(invoices.length, all.length)}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+                  Rows:
+                </div>
+
+                {LEDGER_PAGE_SIZES.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => choosePageSize(size)}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: perPage === size ? 600 : 400,
+                      color: perPage === size ? "var(--accent)" : "var(--txt4)",
+                      padding: "4px 6px",
+                      background: "transparent",
+                      border: "none",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {size}
+                  </button>
+                ))}
+
+                <div
+                  style={{ width: 1, height: 16, background: "var(--divider)" }}
+                />
+
                 <div style={{ fontSize: 12, color: "var(--txt4)" }}>
                   Page {page} of {lastPage}
                 </div>

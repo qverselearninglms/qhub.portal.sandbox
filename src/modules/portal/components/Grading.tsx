@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react"
 
+import { useEscape } from "@/modules/learn/useEscape"
+import { panelKeyDown } from "@/modules/portal/components/Modal"
 import {
   columnHead,
   courseChips,
@@ -56,6 +58,48 @@ const GRID = "minmax(0,1.6fr) 90px 110px 110px 80px 70px 130px"
  * in hand.
  */
 export const GRADEBOOK_PAGE_SIZE = 10
+
+/**
+ * The gradebook's third empty: no term is running (README 1550-1551).
+ *
+ * README 508-509 rules three empty sentences onto this surface — no term, no
+ * offerings, no rows for this course — and only the last two shipped. The
+ * first is the registry's calendar, not the lecturer's timetable, so it has
+ * to win over "You hold no course offerings this term.": a lecturer holding
+ * a full load reads that sentence as an accusation when the truth is simply
+ * that the session has not opened.
+ */
+export const NO_TERM_SENTENCE =
+  "No term is running — the gradebook opens with the session."
+
+/**
+ * The card's title. README 1550-1551 rules it BARE while no term is running.
+ *
+ * With a term it reads "Gradebook — {term}". With none the label is empty and
+ * the separator was printed anyway: the card headed itself "Gradebook — " and
+ * left the em dash hanging on nothing.
+ */
+export const GRADEBOOK_TITLE = "Gradebook"
+
+/**
+ * Whether no term is running, read off the term label.
+ *
+ * The fact is already on the wire — gradebookApi's `semester` is null exactly
+ * when no term is running, and the portal hub turns that null into an empty
+ * label — so this is a reading of what the component already holds rather than
+ * a second prop. The hub (app/(portal)/portal/page.tsx) is contended, and a
+ * prop would buy nothing the empty label does not already say.
+ */
+export function noTermRunning(termLabel: string): boolean {
+  return termLabel.trim() === ""
+}
+
+/** The card's title, with the separator only where there is a term to name. */
+export function gradebookTitle(termLabel: string): string {
+  return noTermRunning(termLabel)
+    ? GRADEBOOK_TITLE
+    : `${GRADEBOOK_TITLE} — ${termLabel}`
+}
 
 /** Pages the server's count divides into, at the size the roster asks for. */
 export function gradebookPages(total: number): number {
@@ -141,7 +185,6 @@ const INPUT: React.CSSProperties = {
   padding: "6px 9px",
   fontSize: 12,
   color: "var(--txt)",
-  outline: "none",
 }
 
 type Edit = { ca?: number | null; exam?: number | null }
@@ -336,6 +379,10 @@ export function Grading({
 }) {
   const slowLoad = useDelayed(loading)
 
+  // README 1550-1551's third empty. See noTermRunning: the empty label IS the
+  // signal, so nothing new has to travel down from the hub to say it.
+  const noTerm = noTermRunning(termLabel)
+
   const [termOpen, setTermOpen] = useState(false)
   const [edits, setEdits] = useState<Record<number, Edit>>({})
   // Read and written by the blur only — see commitMark.
@@ -346,6 +393,12 @@ export function Grading({
     hidden: number
     skipped: number
   } | null>(null)
+
+  // Q114 (README:663), "every dismissible overlay takes Escape." The submit
+  // confirm was backdrop-click only. This calls the same setter its backdrop
+  // already calls, so the key and the click are one close path and cannot
+  // drift apart.
+  useEscape(() => setConfirm(null), confirm !== null)
 
   const valueOf = (r: GradebookRow, k: Field) => {
     const e = edits[r.enrollmentId]
@@ -483,9 +536,16 @@ export function Grading({
               fontFamily: "inherit",
             }}
           >
-            <span className="portal-mono" style={{ fontSize: 11.5 }}>
-              {termLabel}
-            </span>
+            {/* With no term running there is no term to name, and the chip
+                drew an empty mono label beside the chevron. The control
+                itself stays — README 508-509 rules a term selector onto this
+                surface, and a past term is what a reader standing in the
+                no-term empty would reach for. */}
+            {!noTerm && (
+              <span className="portal-mono" style={{ fontSize: 11.5 }}>
+                {termLabel}
+              </span>
+            )}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
               <path
                 d="M6 9l6 6 6-6"
@@ -585,7 +645,6 @@ export function Grading({
             fontSize: 12.5,
             color: "var(--txt)",
             fontFamily: "inherit",
-            outline: "none",
           }}
         />
 
@@ -619,7 +678,7 @@ export function Grading({
         >
           <div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>
-              Gradebook — {termLabel}
+              {gradebookTitle(termLabel)}
             </div>
             <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
               Continuous assessment plus exam, bounded by the programme&apos;s
@@ -735,9 +794,15 @@ export function Grading({
               textAlign: "center",
             }}
           >
-            {course === "All"
-              ? "You hold no course offerings this term."
-              : "No rows for this course yet."}
+            {/* The no-term branch comes FIRST (README 1550-1551). With no
+                session open there are no offerings to hold, so the offerings
+                sentence would otherwise read as the lecturer's fault for the
+                registry's calendar. */}
+            {noTerm
+              ? NO_TERM_SENTENCE
+              : course === "All"
+                ? "You hold no course offerings this term."
+                : "No rows for this course yet."}
           </div>
         )}
 
@@ -1070,6 +1135,7 @@ export function Grading({
           <div
             role="presentation"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={panelKeyDown}
             style={{
               width: 460,
               background: "var(--surface-solid)",

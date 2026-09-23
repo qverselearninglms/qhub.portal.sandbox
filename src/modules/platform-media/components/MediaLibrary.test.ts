@@ -27,7 +27,7 @@ import {
   turnPage,
   type MediaFilters,
 } from "@/modules/platform-media/components/MediaLibrary"
-import { uploadControlHidden } from "@/modules/platform-media/components/UploadMediaDialog"
+import { mediaStorageOff } from "@/modules/platform-media/components/UploadMediaDialog"
 import {
   mediaKeys,
   useMediaLibrary,
@@ -495,7 +495,7 @@ describe("the list's placeholder", () => {
   })
 })
 
-describe("the Upload media control when object storage is off (D-42)", () => {
+describe("the Upload media control when object storage is off (ruling 27)", () => {
   const code = readFileSync(
     path.resolve(
       process.cwd(),
@@ -504,31 +504,32 @@ describe("the Upload media control when object storage is off (D-42)", () => {
     "utf8"
   )
 
-  it("hides the control when the API says storage is not configured", () => {
-    expect(uploadControlHidden(false)).toBe(true)
+  it("reads the estate as off when the API says storage is not configured", () => {
+    expect(mediaStorageOff(false)).toBe(true)
   })
 
   it("leaves the control alone when storage is configured", () => {
-    expect(uploadControlHidden(true)).toBe(false)
+    expect(mediaStorageOff(true)).toBe(false)
   })
 
   it("leaves the control alone when the API does not send the flag", () => {
     // Fail open, deliberately: an API that has not started sending the flag
-    // must not take away an upload that works. The nav item and the drawer
-    // tab read it the same way.
-    expect(uploadControlHidden(undefined)).toBe(false)
+    // must not placard an upload that works. The nav item and the drawer tab
+    // read it the same way.
+    expect(mediaStorageOff(undefined)).toBe(false)
   })
 
-  it("wraps the drawn button in that gate", () => {
+  it("withholds the drawn button rather than removing it", () => {
+    // D-42 wrapped the button in `{!uploadControlHidden(…) && (`, which left
+    // nothing on screen to explain itself. Ruling 27 (README:1515-1518) keeps
+    // the control and unarms it.
+    expect(code).not.toMatch(/uploadControlHidden/)
     expect(code).toMatch(
-      /\{!uploadControlHidden\(counts\?\.mediaStorageConfigured\) && \(/
+      /if \(mediaStorageOff\(counts\?\.mediaStorageConfigured\)\) \{/
     )
-    // Around the control, not around the dialog: the dialog is opened by the
-    // button's own state, so gating <UploadMediaDialog> instead would leave a
-    // button that opens nothing and hides the 503 one step later.
-    expect(
-      code.indexOf("uploadControlHidden(counts?.mediaStorageConfigured)")
-    ).toBeLessThan(code.indexOf("onClick={() => setUploading(true)}"))
+    expect(code).toMatch(/<UploadWithheld \/>/)
+    // The live control keeps its own unconditional place in the header.
+    expect(code).toMatch(/onClick=\{\(\) => setUploading\(true\)\}/)
   })
 
   it("reads the flag from the shell's own nav-counts query", () => {

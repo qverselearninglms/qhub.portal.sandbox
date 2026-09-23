@@ -81,7 +81,7 @@ export function FileStorageCard({
       {storage.state === "LOCAL" && (
         <>
           <div style={{ fontSize: 12.5, color: "var(--txt2)", marginTop: 10 }}>
-            {bytes(storage.bytesUsed)} · on the server&rsquo;s own disk
+            {bytes(storage.bytesUsed)} · on the server&apos;s own disk
           </div>
 
           {/* The button is offered only when there is somewhere to move TO.

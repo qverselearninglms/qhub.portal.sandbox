@@ -223,6 +223,14 @@ export function TicketsTab({
         background: "var(--card)",
         borderRadius: 18,
         boxShadow: "var(--shadow-card)",
+        // Drawn with the clip (canvas MI:2843), and it stays: the room the
+        // ruled ring needs is taken on the rows instead. The card cannot pad
+        // and hand the room back with a negative margin the way the console
+        // shell's nav does — the drawer's tab body is a scroll container
+        // (InstitutionDrawer.tsx: `overflowY: "auto"`, which computes both
+        // axes to `auto`), so a card grown 4px outward would be clipped by
+        // the body in exactly the band the ring paints in, and would put a
+        // horizontal scrollbar under the drawer besides.
         overflow: "hidden",
       }}
     >
@@ -313,7 +321,10 @@ export function TicketsTab({
                 padding: "10px 13px",
                 fontSize: 13.5,
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline outline
+                // beats it outright.
                 fontFamily: "inherit",
               }}
             />
@@ -363,7 +374,10 @@ export function TicketsTab({
               fontSize: 13,
               lineHeight: 1.55,
               color: "var(--txt)",
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
               fontFamily: "inherit",
               boxSizing: "border-box",
             }}
@@ -549,11 +563,14 @@ export function TicketsTab({
       </div>
 
       {rows.map((ticket) => (
-        <Row
-          key={ticket.id}
-          ticket={ticket}
-          onOpen={() => setOpenId(ticket.id)}
-        />
+        // The row rule is drawn full-bleed, at the card's own width (canvas
+        // MI:2901), so it sits out here rather than on the row: the row itself
+        // has to come 4px inside the card's clip for its focus ring to
+        // survive (see `Row`), and a rule drawn on the row would come in with
+        // it and end 4px short at both ends.
+        <div key={ticket.id} style={{ borderTop: "1px solid var(--line2)" }}>
+          <Row ticket={ticket} onOpen={() => setOpenId(ticket.id)} />
+        </div>
       ))}
 
       {rows.length === 0 && (
@@ -619,9 +636,17 @@ function Row({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
         gridTemplateColumns: "104px minmax(0,1fr) 84px 130px 140px 40px",
         columnGap: 16,
         alignItems: "center",
-        padding: "12px 22px",
+        // 4px in from the card's edge, with those 4px taken off the drawn 22px
+        // so every column lands exactly where MI:2901 puts it. The ruled ring
+        // is painted 2px outside this border box and is itself 2px wide, and
+        // the card clips at its padding box — so without the inset the side
+        // strokes are cut off and a keyboard arriving on a row gets two
+        // orphaned horizontal bars instead of a ring (bundle 65 ruling #8,
+        // README:1418-1419). The row rule that was here is on the wrapper
+        // above, where it keeps the full width it is drawn at.
+        margin: "0 4px",
+        padding: "12px 18px",
         fontSize: 13,
-        borderTop: "1px solid var(--line2)",
         cursor: "pointer",
       }}
     >

@@ -36,6 +36,23 @@ export const STAFF_NUMBER_PLACEHOLDER = "UL/AC/1187"
 export const DESIGNATION_PLACEHOLDER = "Senior Lecturer"
 export const DEPARTMENT_SEARCH_PLACEHOLDER = "Search departments…"
 
+/**
+ * The two halves of the name — bundle 67 ruling 42 (README45:1561): "name
+ * splits into First/Last, both editable". This closes D-27/Q10.
+ *
+ * COPY: the ruling names the halves but no labels, and b45 draws no field of
+ * its own for them, so these two labels REUSE this surface's already-shipped
+ * field-label pattern — the sentence-case noun phrase that "Full name",
+ * "Staff number" and "Designation" are written in — rather than inventing a
+ * new form of words. The placeholders are the two halves of the drawn one
+ * (IP39:1427, "Dr. Amina Bello") under the very split below: the title stays
+ * with the given name.
+ */
+export const FIRST_NAME_LABEL = "First name"
+export const LAST_NAME_LABEL = "Last name"
+export const FIRST_NAME_PLACEHOLDER = "Dr. Amina"
+export const LAST_NAME_PLACEHOLDER = "Bello"
+
 /** IP39:1459, 1460, 1468, 1469, 1480 — every control in the modal. */
 export const CANCEL = "Cancel"
 export const SEND_INVITATION = "Send invitation"
@@ -170,9 +187,40 @@ export function offDomainWhileTyping(
   return offDomainRefusal(rule)
 }
 
-/** What the modal collects (IP39:1426-1455). */
+/**
+ * The typed name split into its two halves, by exactly the rule the API
+ * splits it by: UserModuleService::splitName — whitespace collapsed, and THE
+ * LAST SPACE WINS.
+ *
+ * "Dr. Amina Bello" is first "Dr. Amina", last "Bello": a title belongs with
+ * the given name, and a person with two given names keeps both. A name with
+ * no space at all is a LAST name — a mononym is somebody's whole name, not
+ * their first — so "Ada" fills the last half and leaves the first one empty.
+ *
+ * The modal runs the backend's own rule so that the halves it shows are the
+ * ones that would have been stored. It is a prefill, not a second opinion.
+ */
+export function splitTypedName(fullName: string): {
+  firstName: string
+  lastName: string
+} {
+  const full = fullName.replace(/\s+/gu, " ").trim()
+  const at = full.lastIndexOf(" ")
+
+  return at === -1
+    ? { firstName: "", lastName: full }
+    : { firstName: full.slice(0, at), lastName: full.slice(at + 1) }
+}
+
+/** What the modal collects (IP39:1426-1455, and ruling 42's two halves). */
 export type InviteForm = {
   fullName: string
+  /**
+   * The First/Last halves (ruling 42 — both editable): null while the half is
+   * still the split of `fullName`, a string once the admin has edited it.
+   */
+  firstName: string | null
+  lastName: string | null
   staffNumber: string
   designation: string
   email: string
@@ -181,6 +229,8 @@ export type InviteForm = {
 
 export const EMPTY_INVITE_FORM: InviteForm = {
   fullName: "",
+  firstName: null,
+  lastName: null,
   staffNumber: "",
   designation: "",
   email: "",
@@ -188,20 +238,43 @@ export const EMPTY_INVITE_FORM: InviteForm = {
 }
 
 /**
+ * What the two half-inputs show: the half as it was hand-edited, or — while
+ * it is still null — the split of the name typed above them. Editing one half
+ * stops that half tracking the typed name; the other half keeps tracking.
+ */
+export function nameHalves(form: InviteForm): {
+  firstName: string
+  lastName: string
+} {
+  const split = splitTypedName(form.fullName)
+
+  return {
+    firstName: form.firstName ?? split.firstName,
+    lastName: form.lastName ?? split.lastName,
+  }
+}
+
+/**
  * The longest value the API accepts for each typed field
  * (InviteLecturerRequest::rules: fullName max:200, email max:200, staffNumber
- * max:30, designation max:100).
+ * max:30, designation max:100, firstName max:100, lastName max:100).
  *
  * Held on the client too, because a refusal of any of them has no drawn
  * sentence: the modal would otherwise send something it can only answer with
  * silence. The inputs carry them as `maxLength`, and `inviteReady` refuses a
  * value past them, so none of those 422s can be reached from the modal.
+ *
+ * The two halves are measured as they are SENT, prefill included: a single
+ * token longer than a hundred characters is a last name the API refuses, and
+ * `maxLength` on the half-input cannot catch one the split put there.
  */
 export const INVITE_MAX_LENGTH = {
   fullName: 200,
   email: 200,
   staffNumber: 30,
   designation: 100,
+  firstName: 100,
+  lastName: 100,
 } as const
 
 /**
@@ -219,10 +292,18 @@ export function inviteReady(
   if (form.designation.trim() === "") return false
   if (form.departmentId === null) return false
 
+  const typed: Record<keyof typeof INVITE_MAX_LENGTH, string> = {
+    fullName: form.fullName,
+    email: form.email,
+    staffNumber: form.staffNumber,
+    designation: form.designation,
+    ...nameHalves(form),
+  }
+
   for (const field of Object.keys(INVITE_MAX_LENGTH) as Array<
     keyof typeof INVITE_MAX_LENGTH
   >) {
-    if (form[field].trim().length > INVITE_MAX_LENGTH[field]) return false
+    if (typed[field].trim().length > INVITE_MAX_LENGTH[field]) return false
   }
 
   const email = form.email.trim()
@@ -233,16 +314,31 @@ export function inviteReady(
   return rule === null || email.toLowerCase().endsWith(`@${rule}`)
 }
 
-/** The body of POST /users/lecturers/invitations. */
+/**
+ * The body of POST /users/lecturers/invitations.
+ *
+ * Both halves go up with the typed name (ruling 42). The API takes each one as
+ * an override of its own half of its own split — UserModuleService::splitName,
+ * "an explicit firstName/lastName overrides its half" — so an edited half is
+ * what gets stored, and an untouched one hands back the split unchanged. A
+ * half left blank is not an override: the API falls back to its own split of
+ * `fullName` for it.
+ */
 export function invitePayload(form: InviteForm): {
   fullName: string
+  firstName: string
+  lastName: string
   email: string
   staffNumber: string
   designation: string
   departmentId: number
 } {
+  const halves = nameHalves(form)
+
   return {
     fullName: form.fullName.trim(),
+    firstName: halves.firstName.trim(),
+    lastName: halves.lastName.trim(),
     email: form.email.trim(),
     staffNumber: form.staffNumber.trim(),
     designation: form.designation.trim(),

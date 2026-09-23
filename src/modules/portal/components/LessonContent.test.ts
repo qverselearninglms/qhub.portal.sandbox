@@ -117,10 +117,16 @@ describe("one course's rows", () => {
   })
 })
 
-describe("A4/B5 — Moodle is out of the courseware copy", () => {
-  it("publishes to the course, and says nothing about another system", () => {
+describe("ruling 42 — the Moodle residual at IP:711, and its replacement", () => {
+  it("publishes to the course's lessons, as IP:720 draws it", () => {
     expect(LESSON_CONTENT_SUB).toBe(
-      "Published to the course, module by module — students work through them in order"
+      "Published to the course's lessons, module by module — students work through them in order"
+    )
+  })
+
+  it("no longer carries the lift's own shortened line", () => {
+    expect(code("modules/portal/components/LessonContent.tsx")).not.toContain(
+      "Published to the course, module by module"
     )
   })
 

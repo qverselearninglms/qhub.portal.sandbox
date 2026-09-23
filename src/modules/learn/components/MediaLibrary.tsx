@@ -108,7 +108,6 @@ export function MediaLibrary({
               fontSize: 12.5,
               color: "var(--txt)",
               fontFamily: "inherit",
-              outline: "none",
             }}
           >
             {["All courses", ...courses].map((c) => (

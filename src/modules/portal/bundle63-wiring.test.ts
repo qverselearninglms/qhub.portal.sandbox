@@ -53,7 +53,9 @@ describe("the catalogue's copy (ruling 7)", () => {
   it("draws the empty line from catalogueEmptyLine", () => {
     const catalogue = code("modules/portal/components/CourseCatalogue.tsx")
 
-    expect(catalogue).toMatch(/\bcatalogueEmptyLine\(q\)/)
+    // Bundle 67's ruling 42 adds the reader's role: ruling 7's sentence is
+    // the admin's, and a lecturer with nothing assigned gets their own.
+    expect(catalogue).toMatch(/\bcatalogueEmptyLine\(q, isAdmin\)/)
     expect(catalogue).not.toMatch(/\bSIS\b/)
   })
 

@@ -14,7 +14,11 @@ import { Button } from "@/components/ui/button"
 import { CurrencyDisplay } from "../shared/currency-display"
 import { InvoiceStatusBadge } from "../shared/invoice-status-badge"
 import { useVerifyPayment } from "../../hooks/use-payment"
-import { heldPayerLine, paymentOutcome } from "../../payment-outcome"
+import {
+  heldPayerLine,
+  paymentOutcome,
+  refundedPayerLine,
+} from "../../payment-outcome"
 
 interface PaymentStatusPanelProps {
   /** Gateway reference from the callback URL query param */
@@ -70,19 +74,30 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
   // that a payment failed, never an error of any status.
   const outcome = paymentOutcome(verify)
 
-  // Confirmed, received and still being processed, or held for a person to
-  // decide. D-36(1) rules bundle 66's held copy applies to this panel too:
-  // a held payment is PENDING, and the pending line below — "your balance
-  // will update shortly" — is not true of one, which is the bare "pending"
-  // the ruling forbids.
+  // Confirmed, received and still being processed, held for a person to
+  // decide, or refunded by the gateway. D-36(1) rules bundle 66's held copy
+  // applies to this panel too: a held payment is PENDING, and the pending
+  // line below — "your balance will update shortly" — is not true of one,
+  // which is the bare "pending" the ruling forbids.
+  //
+  // Bundle 67 ruling 11 (README:1481-1483) then takes one hold back out of
+  // that copy. A refund Credo reports is not a decision anybody is waiting
+  // on: the money has already left the gateway for the payer's card, so the
+  // held sentence's "your registry has it for review and you'll hear back"
+  // would be false twice over. It overturns D-34, which ruled that a Credo
+  // refund showed this same held copy.
   if (
     verify.isSuccess &&
-    (outcome === "confirmed" || outcome === "pending" || outcome === "held")
+    (outcome === "confirmed" ||
+      outcome === "pending" ||
+      outcome === "held" ||
+      outcome === "refunded")
   ) {
     const { invoice } = verify.data
     const isPaid = invoice.status === "PAID"
     const isCompleted = outcome === "confirmed"
     const isHeld = outcome === "held"
+    const isRefunded = outcome === "refunded"
 
     return (
       <motion.div
@@ -112,19 +127,26 @@ export function PaymentStatusPanel({ reference }: PaymentStatusPanelProps) {
         </div>
 
         <div className="space-y-2">
-          {/* A hold has one drawn sentence and no drawn heading, so none is
-              invented for it; the sentence says what happened. */}
-          {!isHeld && (
+          {/* A hold has one drawn sentence and no drawn heading, and ruling
+              11 draws the refunded state as a sentence too, so none is
+              invented for either; the sentence says what happened. */}
+          {!isHeld && !isRefunded && (
             <h2 className="text-lg font-semibold text-foreground">
               {isCompleted ? "Payment Confirmed" : "Payment Pending"}
             </h2>
           )}
           <p className="text-sm text-muted-foreground">
-            {isHeld
-              ? heldPayerLine(verify.data.reference ?? reference)
-              : isCompleted
-                ? "Your payment has been verified and applied to your invoice."
-                : "Your payment was received but is still being processed. Your balance will update shortly."}
+            {isRefunded
+              ? refundedPayerLine(
+                  verify.data.refundedMinor,
+                  verify.data.refundedAt,
+                  verify.data.currency
+                )
+              : isHeld
+                ? heldPayerLine(verify.data.reference ?? reference)
+                : isCompleted
+                  ? "Your payment has been verified and applied to your invoice."
+                  : "Your payment was received but is still being processed. Your balance will update shortly."}
           </p>
         </div>
 

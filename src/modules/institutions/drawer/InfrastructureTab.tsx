@@ -8,6 +8,7 @@ import {
   useMigrateStorage,
   useRetryDomain,
   useInfrastructureOperation,
+  useRestoreBackup,
   useSetStorageQuota,
 } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
 import {
@@ -135,10 +136,73 @@ export function quotaInstruction(raw: string): QuotaInstruction | null {
   return { set: Math.round(gb * 1_000_000_000) }
 }
 
+/** The shipped instruction line, kept character for character. */
+const CLEAR_HINT = "Leave empty to clear it."
+
+/**
+ * What the ceiling the operator is about to replace is holding right now.
+ *
+ * Bundle 67 ruling 24 (README:1508-1509) asks for the current usage beside
+ * the input and names no string for it, so none is invented: the FORMAT is
+ * the quota row already shipped one card away on this same tab
+ * (FileStorageCard.tsx:296-298) — `used / ceiling · percent` — with the
+ * ceiling read back out of the value the input starts with, which is the
+ * quota in force.
+ *
+ * The FIGURE is not that card's. `usedBytes` here is `database.bytes`, the
+ * size the ceiling this dialog sets actually governs: the field writes
+ * tenants.storage_quota_bytes, which despite its name caps the DATABASE, and
+ * the API computes its own 85% warning by comparing that ceiling against the
+ * database bytes (TenantInfrastructureService.php:136-142). FileStorageCard
+ * measures `fileStorage.bytesUsed` against a SECOND, separate ceiling, and
+ * `volume.usedBytes` is the whole droplet's `/` — pairing either of those
+ * with this ceiling is the trap already documented twice in the API
+ * (PlatformObservabilityController.php:149-161,
+ * InstitutionOverviewService.php:141-154): a figure that looks plausible
+ * against a number that does not govern it.
+ *
+ * With no ceiling set the used side still shows and the ceiling side stays
+ * the em dash: a number there would be a ceiling that does not exist. The
+ * card's no-quota tail ("set one from Named operations") is withheld rather
+ * than repeated, because inside this dialog the operator has already done
+ * that.
+ *
+ * With no usage figure to show at all — the tab still loading — there is
+ * nothing true to say, so only the instruction line remains.
+ *
+ * The figure and the instruction are joined by the middle dot this surface
+ * already chains clauses with (FileStorageCard.tsx:297, ruling 26's "PAUSED ·
+ * waiting for credential · {n}h"), not a second em dash the no-ceiling case
+ * would sit straight after.
+ */
+function quotaHint(usedBytes: number | null, ceilingGb: string): string {
+  if (usedBytes === null) return CLEAR_HINT
+
+  const gb = Number(ceilingGb.trim())
+  const ceiling =
+    ceilingGb.trim() === "" || !Number.isFinite(gb) || gb <= 0
+      ? null
+      : gb * 1_000_000_000
+
+  const usage =
+    ceiling === null
+      ? `${bytes(usedBytes)} / —`
+      : `${bytes(usedBytes)} / ${bytes(ceiling)} · ${Math.round(
+          (usedBytes / ceiling) * 100
+        )}%`
+
+  return `${usage} · ${CLEAR_HINT}`
+}
+
 /**
  * The quota is the one operation that carries a value, so its confirm is the
- * one that collects it (D-30). Title, body and label are the drawn per-
- * operation confirm, unchanged — the input is the only addition.
+ * one that collects it (D-30), and bundle 67 ruling 24 (README:1508-1509)
+ * settles what that confirm carries: the GB stepper AND the current usage
+ * shown beside it. Title, body and label are the drawn per-operation
+ * confirm, unchanged — the input and the figure under it are the additions.
+ *
+ * The usage goes in the field's own hint rather than a new slot on
+ * ConfirmField: one shared confirm, one field contract.
  *
  * An empty field clears the ceiling. A quota that can be set but never lifted
  * is a trap: a school that buys more capacity would stay blocked at 100% with
@@ -148,6 +212,7 @@ export function quotaConfirm(
   institution: string,
   databaseName: string,
   initialGb: string,
+  usedBytes: number | null,
   onChange: (value: string) => void
 ): ConfirmRequest {
   return {
@@ -155,9 +220,86 @@ export function quotaConfirm(
     field: {
       label: "Storage quota in gigabytes",
       unit: "GB",
-      hint: "Leave empty to clear it.",
+      hint: quotaHint(usedBytes, initialGb),
       initial: initialGb,
       numeric: true,
+      onChange,
+    },
+  }
+}
+
+/**
+ * Whether the typed confirmation is the institution's name.
+ *
+ * Exported because it is the enforcement point: bundle 67 ruling 25
+ * (README:1510-1511) makes restore a typed confirm on the erasure pattern,
+ * and the affirmative being out of reach until this says yes is the whole of
+ * that control. It has to be provable in a suite with no DOM in it.
+ *
+ * Trimmed and case-sensitive, because that is exactly what the API compares:
+ * `trim($typedName) !== (string) $tenant->name`
+ * (TenantInfrastructureService.php:595). A looser gate here would arm an
+ * affirmative the post then refuses.
+ */
+export function restoreArmed(institution: string, typed: string): boolean {
+  // An enforcement point that is open on the empty string is not one: with no
+  // name to match, `ready("")` would hand the affirmative over with nothing
+  // typed at all. Defence in depth rather than a live hole — the tab is only
+  // ever mounted with a loaded record's name
+  // (InstitutionDrawer.tsx:448-452) — but the whole of this control is that
+  // it stays shut until someone means it.
+  return institution !== "" && typed.trim() === institution
+}
+
+/**
+ * The one operation on this tab that overwrites what a school already has.
+ *
+ * Ruling 25 (README:1510-1511): the same pattern as erasure — type the
+ * institution's name — with a body that names the backup's date and that
+ * current data is replaced.
+ *
+ * NO BODY STRING IS RULED OR DRAWN, so none is authored: both sentences are
+ * the clauses already on this card. "current data is replaced" is the
+ * ruling's own phrase; "a fresh backup is taken before the restore runs" is
+ * the shipped caption under the backup rows (BackupsCard, MI:3125) word for
+ * word — the promise the caption makes, said again at the moment it is being
+ * relied on. The date is the row's own `stamp(b.createdAt)`, read through the
+ * same function the row renders, so the dialog and the row it was opened from
+ * cannot disagree.
+ *
+ * Title and affirmative are this tab's named-operation shapes
+ * (operationConfirm above), because the card's own caption calls restore a
+ * named operation. The drawn control's ellipsis — "Restore…" (MI:3122) — says
+ * a dialog follows it; inside the dialog it has followed, so the affirmative
+ * is the bare act.
+ *
+ * `danger`, like erasure's: this is not reversible by anyone reading it.
+ */
+export function restoreConfirm(
+  institution: string,
+  backup: InfraBackup,
+  onChange: (value: string) => void
+): ConfirmRequest {
+  return {
+    title: `Restore — ${institution}?`,
+    body: `${institution}'s current data is replaced with the backup from ${stamp(backup.createdAt)}. A fresh backup is taken before the restore runs.`,
+    label: "Restore",
+    danger: true,
+    field: {
+      // Not a new sentence. This drawer already asks for exactly this value
+      // in the destroy-volume arm beside it — placeholder "Type the
+      // institution's full name", accessible name "Type the institution's
+      // name to confirm" (ComputeCard.tsx:526-527), behind the identical
+      // `typed.trim() !== institution` gate — and a shipped string on the
+      // same surface outranks composing another. The accessible name is also,
+      // word for word, the sentence the API answers a mistyped confirmation
+      // with (TenantInfrastructureService.php:595). ConfirmProvider draws no
+      // visible label, so these two are the whole of what the field says, as
+      // they are in ComputeCard.
+      label: "Type the institution's name to confirm",
+      placeholder: "Type the institution's full name",
+      initial: "",
+      ready: (typed) => restoreArmed(institution, typed),
       onChange,
     },
   }
@@ -309,9 +451,14 @@ export function InfrastructureTab({
   const { data: mfa } = useMfaStatus()
   const run = useInfrastructureOperation(tenantId)
   const setQuota = useSetStorageQuota(tenantId)
+  const restore = useRestoreBackup(tenantId)
 
   const [blocked, setBlocked] = useState(false)
   const quotaGb = useRef("")
+  // The typed institution name, read back once the dialog answers — the same
+  // way the quota reads its value. A ref rather than state because a
+  // keystroke here must not re-render the tab underneath the dialog.
+  const typedName = useRef("")
 
   const writes = data?.writes
   const enabled = writes?.enabled === true
@@ -329,7 +476,7 @@ export function InfrastructureTab({
 
   const blockedBanner = () => setBlocked(true)
   const databaseName = data?.database.name ?? "—"
-  const opBusy = run.isPending || setQuota.isPending
+  const opBusy = run.isPending || setQuota.isPending || restore.isPending
 
   // The value is typed into the confirm that explains what a quota does, not
   // into a browser prompt beside it — a prompt cannot be styled, and it asks
@@ -344,9 +491,21 @@ export function InfrastructureTab({
 
     const ok = await permitted(
       windowOpen,
-      quotaConfirm(institution, databaseName, quotaGb.current, (value) => {
-        quotaGb.current = value
-      }),
+      quotaConfirm(
+        institution,
+        databaseName,
+        quotaGb.current,
+        // The database size this ceiling is measured against — the same
+        // figure the API's own 85% quota warning compares
+        // (TenantInfrastructureService.php:136-142), and the same one the
+        // Size · trend row above renders. NOT volume.usedBytes: that is the
+        // whole shared droplet's disk, identical for every institution
+        // (ruling 24, README:1508-1509).
+        data?.database.bytes ?? null,
+        (value) => {
+          quotaGb.current = value
+        }
+      ),
       confirm,
       blockedBanner
     )
@@ -358,6 +517,39 @@ export function InfrastructureTab({
     if (instruction === null) return
 
     setQuota.mutate("clear" in instruction ? null : instruction.set)
+  }
+
+  /**
+   * A restore, which goes through the same two gates every named operation
+   * does — the write window, then the confirm — and one more nobody else has:
+   * the institution's name, typed.
+   *
+   * The typed value is read back out of the ref AFTER the gate answers, and
+   * checked again here. `ready` holds the dialog's own affirmative shut, but
+   * this function is what posts, and a control whose only gate lives in the
+   * dialog it opened is one refactor away from having none.
+   */
+  const onRestore = async (backup: InfraBackup) => {
+    typedName.current = ""
+
+    const ok = await permitted(
+      windowOpen,
+      restoreConfirm(institution, backup, (value) => {
+        typedName.current = value
+      }),
+      confirm,
+      blockedBanner
+    )
+
+    if (!ok) return
+    if (!restoreArmed(institution, typedName.current)) return
+
+    restore.mutate({
+      backupId: backup.id,
+      // Trimmed, like the offboarding confirmation: the whitespace the gate
+      // above ignores is not part of the name.
+      confirm: typedName.current.trim(),
+    })
   }
 
   const onOp = async (op: Op) => {
@@ -604,7 +796,15 @@ export function InfrastructureTab({
             </div>
           </div>
 
-          <BackupsCard backups={data?.backups ?? []} />
+          {/* Dims its own row links while the window is shut and hands the
+              press back, exactly as the storage card does, so one read-only
+              band is raised and the gate stays in front of the mutation. */}
+          <BackupsCard
+            backups={data?.backups ?? []}
+            onRestore={(b) => void onRestore(b)}
+            writesEnabled={enabled}
+            busy={opBusy}
+          />
         </div>
       </div>
 
@@ -796,14 +996,40 @@ function DatabaseCard({
       ))}
 
       <div style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 9 }}>
-        Row counts are InnoDB&rsquo;s own estimate, not a count — exact totals
+        Row counts are InnoDB&apos;s own estimate, not a count — exact totals
         are on the Students and Lecturers tabs.
       </div>
     </div>
   )
 }
 
-function BackupsCard({ backups }: { backups: InfraBackup[] }) {
+/**
+ * The backup history, and the one control that reads from it.
+ *
+ * Exported because the row link is the whole of ruling 25 on this card and
+ * the suite renders to a string with no DOM: the tab above it only ever
+ * renders this card empty while the panel is loading.
+ */
+export function BackupsCard({
+  backups,
+  onRestore,
+  writesEnabled = true,
+  busy = false,
+}: {
+  backups: InfraBackup[]
+  /** Hands the press back to the tab, which holds the gate and the confirm. */
+  onRestore?: (backup: InfraBackup) => void
+  /**
+   * Whether this drawer session has its 30-minute writes window open.
+   *
+   * Optional and open by default, like the storage card's: a card that has
+   * not been told about the window must not claim a read-only session it
+   * cannot see.
+   */
+  writesEnabled?: boolean
+  /** An operation is already running on this tenant. */
+  busy?: boolean
+}) {
   return (
     <div
       style={{
@@ -851,9 +1077,57 @@ function BackupsCard({ backups }: { backups: InfraBackup[] }) {
           <div style={{ fontSize: 11, color: "var(--txt4)" }}>
             {b.isPreRestore ? "pre-restore" : b.where}
           </div>
+
+          {/* Drawn as a link (MI:3122), shipped as a real button: "buttons
+              are real buttons to a keyboard" (bundle 65 ruling 8,
+              README:1418-1419). The anchor's own drawn treatment stays —
+              accent, no underline, 11.5px, pushed to the end of the row.
+
+              Only on a backup the service will actually take, because a
+              control that exists to be refused is the dead prose this card
+              already had one of. Two of its refusals can be read off the row
+              and so are not offered:
+                - an unfinished backup — "only a finished backup can be
+                  restored" (TenantInfrastructureService.php:603-607);
+                - a dump that is not on this box — "only a local dump can be
+                  restored" (:616-619). `where` IS the disk on the wire
+                  ('where' => $b->disk, :800), and the empty fallback is the
+                  service's own `($backup->disk ?: 'local')` (:616).
+              Its third — a dump past retention — cannot be: the row carries
+              nothing that says whether the file is still there. */}
+          {b.status === "READY" &&
+            (b.where || "local") === "local" &&
+            onRestore !== undefined && (
+              <button
+                type="button"
+                onClick={() => onRestore(b)}
+                disabled={busy}
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 11.5,
+                  // The dim the named operations beside this card already use
+                  // while the window is shut.
+                  color: writesEnabled ? "var(--accent)" : "var(--txt4)",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  textDecoration: "none",
+                  cursor: busy ? "default" : "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Restore…
+              </button>
+            )}
         </div>
       ))}
 
+      {/* This sentence used to be the only restore on the card — prose with
+          no control behind it. Ruling 25 (README:1510-1511) put the control
+          on the rows above, and both halves of the promise are real: the
+          typed confirmation is the dialog's `ready` arm, and the fresh backup
+          is taken by the service before it loads anything
+          (TenantInfrastructureService.php:638-646). */}
       <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 9 }}>
         Restore is a named operation: typed confirmation naming the institution,
         then a fresh backup is taken before the restore runs.

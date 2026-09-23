@@ -1,11 +1,12 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import apiClient from "@/lib/clients/apiClient"
 import { errorMessage } from "@/lib/api-error"
 import { usePlatformPermissions as useMyPermissions } from "@/lib/auth/platform-permissions"
-import { RECOVERY_LINES, sendButtonLabel } from "@/lib/auth/recovery"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import { relDayTimeWat } from "@/lib/datetime"
 import {
   useCreateRole,
@@ -22,7 +23,12 @@ import {
   type PlatformInvitationState,
   type PlatformTeamMember,
 } from "@/modules/platform-team/services/platform-team.service"
-import type { PlatformRole, PlatformUser } from "@/modules/platform-team/types"
+import type {
+  PlatformPermission,
+  PlatformRole,
+  PlatformUser,
+} from "@/modules/platform-team/types"
+import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
 import { CompareRoles } from "@/modules/platform-team/components/CompareRoles"
 import {
   MissingPermissionBanner,
@@ -40,6 +46,36 @@ import { InviteUserDialog } from "@/modules/platform-team/components/InviteUserD
 
 type Tab = "roles" | "matrix" | "people"
 
+/** Whose permissions the console is acting with (MI:6790). */
+export type ViewAs = "you" | "ro"
+
+/**
+ * The read-only simulation's two options, verbatim (MI:6790).
+ *
+ * Ruling 29 (README:1522-1523) ships it as a product feature — diagnosing a
+ * colleague's access is the use case — reversing D-11, which had read the
+ * segment as canvas chrome and left it unbuilt.
+ */
+export const viewAsOptions: Array<[ViewAs, string]> = [
+  ["you", "You · owner"],
+  ["ro", "View as read_only"],
+]
+
+/**
+ * Whether the read-only simulation is the selected option (MI:6791).
+ *
+ * A simulation, never a grant: the flag only ever takes a capability away
+ * (`can(…) && !readOnly`), so it cannot hand anybody a write they did not
+ * already hold. Nothing here touches the request path either — no call is
+ * suppressed, spoofed or replayed, and the API keeps enforcing the session's
+ * real permissions independently. The simulation answers "what would
+ * read_only see here", and the only way it can be wrong is by refusing
+ * something the API would have allowed.
+ */
+export function viewingAsReadOnly(viewAs: ViewAs): boolean {
+  return viewAs === "ro"
+}
+
 /**
  * What the view says it is for (MI:6611-6613, platform tier).
  *
@@ -53,6 +89,252 @@ export function rolesHeadline(
   moduleCount: number
 ): string {
   return `Who on the QHub team can do what · ${roleCount} roles · ${permissionCount} permissions across ${moduleCount} modules`
+}
+
+/**
+ * The same screen asked about a school's own staff (MI:6843-6844).
+ *
+ * Ruling 28 (README:1519-1521) makes the institution tier a read of ONE named
+ * institution's own roles, out of its own database — not a shared template
+ * registry, which is what D-10 had assumed. The sentence says whose
+ * permissions these are for the same reason the platform one does: the two
+ * tiers are segments of one screen (MI:6846), and the counts alone cannot
+ * tell you which of them you are reading.
+ */
+export function institutionRolesHeadline(
+  roleCount: number,
+  permissionCount: number,
+  moduleCount: number
+): string {
+  return `Institution-tier roles — what a tenant's own staff can do · ${roleCount} roles · ${permissionCount} permissions across ${moduleCount} modules`
+}
+
+/** Which tier of roles the console is reading (MI:6846, ruling 28). */
+export type Tier = "platform" | "institution"
+
+/**
+ * The tier segment's two options, verbatim (MI:6846).
+ *
+ * Drawn as the first control in the header's right-hand group, ahead of the
+ * read-only segment (MI:1183-1192) and so above the roles/matrix/people tabs
+ * the screen is otherwise organised by: the tier says WHOSE roles are being
+ * read, which is a question asked before "which view of them".
+ */
+export const tierOptions: Array<[Tier, string]> = [
+  ["platform", "Platform tier"],
+  ["institution", "Institution tier"],
+]
+
+/** The three counts a tier's headline is told with. */
+export type TenantRoleCounts = {
+  roles: number
+  permissions: number
+  modules: number
+}
+
+/**
+ * The headline for the tier being read, or nothing yet.
+ *
+ * Null until there are counts: the drawn sentence has the three numbers baked
+ * into it (MI:6843-6844), so there is no truthful way to say it before the
+ * institution's own read has answered. An institution tier with no tenant
+ * chosen says nothing rather than saying it about nobody.
+ */
+export function tierHeadline(
+  tier: Tier,
+  counts: TenantRoleCounts | null
+): string | null {
+  if (counts === null) return null
+
+  return tier === "institution"
+    ? institutionRolesHeadline(counts.roles, counts.permissions, counts.modules)
+    : rolesHeadline(counts.roles, counts.permissions, counts.modules)
+}
+
+/**
+ * Which tenant the institution tier is reading, or none.
+ *
+ * Ruling 28: the tier reads the tenant OPENED IN THE DRAWER. Entered from the
+ * nav there is no tenant context, and the picker's answer is the only other
+ * source — never a hand-picked default, which would quietly show one school's
+ * access-control arrangement to somebody who asked about no school at all.
+ */
+export function resolveTenant(
+  drawerTenantId: number | null,
+  picked: number | null
+): number | null {
+  return drawerTenantId ?? picked
+}
+
+/**
+ * Whether the picker row is drawn (ruling 28: "from the nav (no tenant
+ * context) it shows a tenant picker first").
+ *
+ * Opened from the drawer the tenant is already resolved, and a picker there
+ * would offer to change the subject out from under the drawer that framed it.
+ */
+export function showsTenantPicker(drawerTenantId: number | null): boolean {
+  return drawerTenantId === null
+}
+
+/**
+ * The option that means no institution has been chosen yet.
+ *
+ * Ruling 28 names the control and writes no string for it, and MI draws no
+ * picker on this surface at all, so the string is resolved by precedence from
+ * the console's own shipped required-institution select — LogTicketDialog's
+ * `<option value="">Choose an institution…</option>`, with the ellipsis as one
+ * character. The audit panel's "All institutions" is the other shipped
+ * institution select and is the wrong one to reuse: this picker narrows
+ * nothing, it names the single school being read, and "all" is not an answer
+ * this read can be given.
+ */
+export const CHOOSE_INSTITUTION = "Choose an institution…"
+
+/**
+ * The tabs the tier can honestly answer (MI:6783).
+ *
+ * All three on the platform tier, as drawn. The institution tier withholds
+ * People: this read ships member COUNTS and no member names, deliberately
+ * (PlatformTenantRolesController::roles), so there is no table to draw and an
+ * empty People tab would say a school has no staff. Withheld rather than
+ * drawn-and-empty, and recorded as a design gap rather than filled in with a
+ * sentence nobody drew.
+ */
+export function tierTabs(tier: Tier): Array<[Tab, string]> {
+  const tabs: Array<[Tab, string]> = [
+    ["roles", "Roles"],
+    ["matrix", "Permission matrix"],
+    ["people", "People"],
+  ]
+
+  return tier === "institution"
+    ? tabs.filter(([value]) => value !== "people")
+    : tabs
+}
+
+/**
+ * The tab actually shown on this tier.
+ *
+ * Standing on People and switching tier lands on the tier's first tab rather
+ * than on a blank screen. The drawn tier handler (MI:6849) resets the
+ * selection and the drafts and leaves the view alone, which is exactly right
+ * for the two tabs both tiers have.
+ */
+export function tierTab(tier: Tier, tab: Tab): Tab {
+  return tierTabs(tier).some(([value]) => value === tab) ? tab : "roles"
+}
+
+/** One institution's own role, as the tier read answers it. */
+export type TenantRole = {
+  id: number
+  name: string
+  description: string | null
+  memberCount: number
+  permissions: string[]
+  permissionIds: number[]
+
+  /**
+   * The role's `self_scoped` column (bundle 67 ruling 42, README:1564-1566),
+   * when the read carries it.
+   *
+   * Optional, and optional on purpose: the tier read ships tenant, counts,
+   * modules and roles and does NOT ship this column yet
+   * (PlatformTenantRolesController::roles()). Typing it as required would make
+   * every role arrive `undefined` while claiming a boolean, and the control
+   * below would print one of two ruled words over nothing. Absent, the reach
+   * is WITHHELD rather than guessed — except on the floor, where the two names
+   * are self-scoped whatever any column says and the word is true without the
+   * read. See showsSelfScope().
+   */
+  selfScoped?: boolean
+}
+
+/** The permission catalogue, in the module groups the matrix is drawn in. */
+export type TenantRoleModule = {
+  module: string | null
+  permissions: PlatformPermission[]
+}
+
+/** GET /platform/tenants/{tenant}/roles, unwrapped. */
+export type TenantRoles = {
+  tenant: { id: number; slug: string; name: string }
+  counts: TenantRoleCounts
+  modules: TenantRoleModule[]
+  roles: TenantRole[]
+}
+
+/**
+ * A module group's heading.
+ *
+ * The identifiers are shown raw, the way role names are shown raw across this
+ * console — they are the module names this system actually has, not the
+ * title-cased sample the canvas draws over mock data. A permission with no
+ * module at all sorts last and carries the console's own unmeasured dash
+ * rather than an invented heading; an empty-string module is a name like any
+ * other and is left to show as one.
+ */
+export function tenantModuleLabel(module: string | null): string {
+  return module === null ? "—" : module
+}
+
+/**
+ * What a read on the institution tier said went wrong, or null when it is not
+ * this line's to tell.
+ *
+ * A refusal raises the banner that names the permission and nothing else —
+ * the same division `invitationRowFailure` makes. Everything else surfaces
+ * the API's own words: the 409 a still-provisioning school answers with is an
+ * operator sentence the server writes, and repeating it is not copy this
+ * console invented.
+ *
+ * BOTH of the tier's reads make this division: the roles themselves, and the
+ * picker's list of schools — which is gated on a third permission again
+ * (institutions.read), so the two can fail independently.
+ */
+export function tenantRolesFailure(error: unknown): string | null {
+  if (error === null || error === undefined) return null
+  if (missingPermission(error) !== null) return null
+
+  return failureWords(error)
+}
+
+/**
+ * What a failure says on this screen: the API's own words, and our own fault
+ * claimed in the ONE place this file claims it.
+ *
+ * Two readers hand it the same error — a failed invitation row and a failed
+ * tier read — and both want the same division: the backend has spent a lot of
+ * care on refusals that say what to do next, and RECOVERY_LINES.FAILED is for
+ * the errors that carried no words at all. One expression, so a second reader
+ * cannot quietly start claiming a fault over a sentence the server did send.
+ */
+function failureWords(error: unknown): string {
+  return errorMessage(error, RECOVERY_LINES.FAILED)
+}
+
+/**
+ * One institution's own roles, read out of its own database.
+ *
+ * Keyed under the team module's own namespace with the tenant in the key, so
+ * two institutions cannot answer each other's rows from cache. Fetched only
+ * once a tenant is resolved — the read writes a TENANT_ROLES_VIEWED row to
+ * the platform trail, so a fetch per keystroke would be the console
+ * generating its own audit noise.
+ */
+function useTenantRoles(tenantId: number | null) {
+  return useQuery({
+    queryKey: [...platformTeamKeys.all, "tenant-roles", tenantId],
+    queryFn: async () =>
+      (
+        await apiClient.get<{ data: TenantRoles }>(
+          `/platform/tenants/${tenantId}/roles`,
+          { access_token: true }
+        )
+      ).data,
+    enabled: tenantId !== null,
+    staleTime: 5 * 60 * 1000,
+  })
 }
 
 /**
@@ -162,16 +444,40 @@ export function deleteRoleConfirm(roleName: string): ConfirmRequest {
  * Refusals name the exact permission that is missing rather than saying "not
  * allowed" — somebody who knows which box to tick can get unblocked without
  * asking anybody.
+ *
+ * "View as read_only" (MI:6790-6798) is a SIMULATION, never a grant. It drops
+ * this session's write capabilities on this screen so the refusals an actual
+ * read_only account would hit are the ones drawn back — it never adds one,
+ * never suppresses or rewrites a request, and the API keeps enforcing the
+ * session's real permissions whatever the segment says.
  */
-export function RolesView() {
+export function RolesView({
+  tenantId: drawerTenantId = null,
+}: {
+  /**
+   * The institution the drawer has open, when this view is opened from inside
+   * one (ruling 28). From the nav there is none, and the institution tier
+   * asks for one with the picker instead.
+   */
+  tenantId?: number | null
+} = {}) {
   const { can } = useMyPermissions()
-  const canManage = can("roles.manage")
+  // Held rather than fetched: the simulation is a local lens over what this
+  // session already holds, so switching it sends nothing.
+  const [viewAs, setViewAs] = useState<ViewAs>("you")
+  const readOnly = viewingAsReadOnly(viewAs)
+  const canManage = can("roles.manage") && !readOnly
   // The people table writes through POST/PATCH /platform/team, which the API
   // gates on team.manage — a different permission from the one the roles and
   // the matrix need, and held by different people.
-  const canManageTeam = can(peoplePermission)
+  const canManageTeam = can(peoplePermission) && !readOnly
 
-  const [tab, setTab] = useState<Tab>("roles")
+  const [heldTab, setTab] = useState<Tab>("roles")
+  // Which tier's roles are being read (MI:6846). Held, never fetched: the
+  // platform tier and one school's tier are two different reads, and the
+  // segment chooses between them rather than filtering one of them.
+  const [tier, setTier] = useState<Tier>("platform")
+  const tab = tierTab(tier, heldTab)
   const [openRoleId, setOpenRoleId] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
   // Held here rather than inside People: the invitation opens from the page
@@ -191,6 +497,39 @@ export function RolesView() {
     [catalog]
   )
   const moduleCount = Object.keys(catalog ?? {}).length
+
+  // The institution tier's tenant: the drawer's, or the one the picker names.
+  // Held per-tier rather than per-view so a round trip to the platform tier
+  // and back does not throw away the school that was being read.
+  const [pickedTenantId, setPickedTenantId] = useState<number | null>(null)
+  const tenantId = resolveTenant(drawerTenantId, pickedTenantId)
+  const tierTenantId = tier === "institution" ? tenantId : null
+
+  const tenantRoles = useTenantRoles(tierTenantId)
+
+  // A refusal on this read raises the same banner every other refusal on this
+  // screen raises, naming the permission the API named — team.read when the
+  // surface itself is shut, tenant_data.read when it is the school's own
+  // records that are. reportRefusal ignores anything that is not a refusal.
+  useEffect(() => {
+    if (tenantRoles.error) reportRefusal(tenantRoles.error)
+  }, [tenantRoles.error])
+
+  const tenantFailure = tenantRolesFailure(tenantRoles.error)
+
+  // The counts the headline is told with: computed from the live permission
+  // set on the platform tier, and server-computed on the institution tier so
+  // the sentence and the matrix under it cannot disagree.
+  const counts: TenantRoleCounts | null =
+    tier === "institution"
+      ? (tenantRoles.data?.counts ?? null)
+      : {
+          roles: roles?.length ?? 0,
+          permissions: permissionCount,
+          modules: moduleCount,
+        }
+
+  const headline = tierHeadline(tier, counts)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -214,9 +553,11 @@ export function RolesView() {
           >
             Roles &amp; Permissions
           </h1>
-          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-            {rolesHeadline(roles?.length ?? 0, permissionCount, moduleCount)}
-          </div>
+          {headline !== null && (
+            <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
+              {headline}
+            </div>
+          )}
         </div>
 
         <div
@@ -227,6 +568,55 @@ export function RolesView() {
             gap: 10,
           }}
         >
+          {/* The tier segment, first of the header's right-hand controls as
+              drawn (MI:1183-1186) and so above the tabs: whose roles these
+              are is asked before which view of them. Its own drawn metrics,
+              not the tab segment's. */}
+          <div
+            style={{
+              display: "flex",
+              background: "var(--panel)",
+              borderRadius: 11,
+              padding: 3,
+              width: "fit-content",
+            }}
+          >
+            {tierOptions.map(([value, label]) => {
+              const active = tier === value
+
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setTier(value)
+                    // The drawn handler (MI:6849) clears the selected role
+                    // and every draft on the switch. It has to: a role id
+                    // from one tier names a different role on the other —
+                    // the platform's roles live in QHub's database and a
+                    // school's live in its own.
+                    setOpenRoleId(null)
+                  }}
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: active ? 600 : 400,
+                    color: active ? "var(--txt)" : "var(--txt3)",
+                    background: active ? "var(--card)" : "transparent",
+                    boxShadow: active ? "var(--shadow-sm)" : "none",
+                    padding: "8px 15px",
+                    borderRadius: 9,
+                    border: "none",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+
           <div
             style={{
               display: "flex",
@@ -236,13 +626,7 @@ export function RolesView() {
               width: "fit-content",
             }}
           >
-            {(
-              [
-                ["roles", "Roles"],
-                ["matrix", "Permission matrix"],
-                ["people", "People"],
-              ] as Array<[Tab, string]>
-            ).map(([value, label]) => (
+            {tierTabs(tier).map(([value, label]) => (
               <Segment
                 key={value}
                 label={label}
@@ -252,7 +636,72 @@ export function RolesView() {
             ))}
           </div>
 
-          {/* The invitation opens from the header (MI:1080-1083), beside New
+          {/* The read-only simulation, drawn in the header beside the write
+              controls it takes away (MI:1188-1192). Its own smaller segment,
+              as drawn — not the tab segment's size. */}
+          <div
+            style={{
+              display: "flex",
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: 3,
+              width: "fit-content",
+            }}
+          >
+            {viewAsOptions.map(([value, label]) => {
+              const active = viewAs === value
+
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setViewAs(value)
+                    // The draft clears the refusal on the switch (MI:6792):
+                    // it answered a press made as somebody else.
+                    clearRefusal()
+
+                    // Neither dialog survives the switch into the simulation.
+                    // Both are live write paths, and a simulation that leaves
+                    // one open is a grant — decided by precedence from the
+                    // ruling itself ("everything visible, nothing editable",
+                    // README:267-269), which the draft's own handler does not
+                    // reach because it opens no dialog.
+                    if (viewingAsReadOnly(value)) {
+                      setCreating(false)
+                      setInviting(false)
+                    }
+                  }}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: active ? 600 : 400,
+                    color: active ? "var(--txt)" : "var(--txt3)",
+                    background: active ? "var(--card)" : "transparent",
+                    boxShadow: active ? "var(--shadow-sm)" : "none",
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    border: "none",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Both write controls belong to the platform tier and are drawn
+              only there. They write QHub's OWN roles and accounts (POST
+              /platform/roles, POST /platform/team), so offering them while a
+              school's roles are on screen would say a school's role was
+              about to be created and create one of ours instead. The
+              institution tier is a read in this slice; its editor is a
+              separate slice with a write path of its own. */}
+          {tier === "platform" && (
+            <>
+              {/* The invitation opens from the header (MI:1080-1083), beside New
               role, rather than from the People tab alone — the drawn People
               card starts at its column headers. Ghost, where New role is
               accent: one of them is the page's work.
@@ -262,91 +711,93 @@ export function RolesView() {
               platform has; the write it opens is POST /platform/team, gated
               on `team.manage` (routes/api/platform.php), so that is the
               permission the refusal can honestly name. */}
-          <button
-            type="button"
-            onClick={() =>
-              attemptPeopleChange(canManageTeam, raiseRefusal, () =>
-                setInviting(true)
-              )
-            }
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 9,
-              border: "1px solid var(--line-strong)",
-              background: "var(--card)",
-              color: "var(--txt2)",
-              fontSize: 13.5,
-              fontWeight: 500,
-              padding: "11px 18px",
-              borderRadius: 11,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              fontFamily: "inherit",
-            }}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="9" cy="8" r="3.5" />
-              <path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
-              <path d="M18 8v6M15 11h6" />
-            </svg>
-            Invite user
-          </button>
+              <button
+                type="button"
+                onClick={() =>
+                  attemptPeopleChange(canManageTeam, raiseRefusal, () =>
+                    setInviting(true)
+                  )
+                }
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  border: "1px solid var(--line-strong)",
+                  background: "var(--card)",
+                  color: "var(--txt2)",
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  padding: "11px 18px",
+                  borderRadius: 11,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  fontFamily: "inherit",
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="9" cy="8" r="3.5" />
+                  <path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
+                  <path d="M18 8v6M15 11h6" />
+                </svg>
+                Invite user
+              </button>
 
-          {/* Drawn for everybody (MI:1084-1087). A read-only account gets the
+              {/* Drawn for everybody (MI:1084-1087). A read-only account gets the
               refusal that names the permission, not a control that was never
               there to ask about. */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!canManage) {
-                raiseRefusal("roles.manage")
+              <button
+                type="button"
+                onClick={() => {
+                  if (!canManage) {
+                    raiseRefusal("roles.manage")
 
-                return
-              }
+                    return
+                  }
 
-              setCreating(true)
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 9,
-              background: "var(--accent)",
-              border: "1px solid var(--accent)",
-              color: "#fff",
-              fontSize: 13.5,
-              fontWeight: 500,
-              padding: "11px 18px",
-              borderRadius: 11,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              fontFamily: "inherit",
-            }}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            New role
-          </button>
+                  setCreating(true)
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  background: "var(--accent)",
+                  border: "1px solid var(--accent)",
+                  color: "#fff",
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  padding: "11px 18px",
+                  borderRadius: 11,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  fontFamily: "inherit",
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                New role
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -396,9 +847,9 @@ export function RolesView() {
         </div>
       )}
 
-      {isPending && <Empty>Loading…</Empty>}
+      {tier === "platform" && isPending && <Empty>Loading…</Empty>}
 
-      {tab === "roles" && roles && (
+      {tier === "platform" && tab === "roles" && roles && (
         <>
           <RoleCards
             roles={roles}
@@ -417,7 +868,7 @@ export function RolesView() {
         </>
       )}
 
-      {tab === "matrix" && roles && catalog && (
+      {tier === "platform" && tab === "matrix" && roles && catalog && (
         <Matrix
           roles={roles}
           catalog={catalog}
@@ -428,12 +879,58 @@ export function RolesView() {
         />
       )}
 
-      {tab === "people" && (
+      {tier === "platform" && tab === "people" && (
         <People
           users={users ?? []}
           roles={roles ?? []}
           canManageTeam={canManageTeam}
         />
+      )}
+
+      {/* The institution tier (ruling 28). The picker row sits above the
+          matrix, and until it has been answered the screen shows NOTHING
+          below it: a default institution would be this console reading a
+          school's access-control arrangement because somebody opened a
+          screen, which is not the same as somebody asking about that
+          school. */}
+      {tier === "institution" && (
+        <>
+          {showsTenantPicker(drawerTenantId) && (
+            <TenantPicker
+              value={pickedTenantId}
+              onChange={(id) => {
+                setPickedTenantId(id)
+                setOpenRoleId(null)
+              }}
+            />
+          )}
+
+          {tenantId !== null && tenantRoles.isPending && (
+            <Empty>Loading…</Empty>
+          )}
+
+          {tenantFailure !== null && <Empty>{tenantFailure}</Empty>}
+
+          {tenantRoles.data && tab === "roles" && (
+            <TenantRoleCards
+              roles={tenantRoles.data.roles}
+              permissionCount={tenantRoles.data.counts.permissions}
+              onOpenMatrix={(id) => {
+                setOpenRoleId(id)
+                setTab("matrix")
+              }}
+            />
+          )}
+
+          {tenantRoles.data && tab === "matrix" && (
+            <TenantMatrix
+              roles={tenantRoles.data.roles}
+              modules={tenantRoles.data.modules}
+              openRoleId={openRoleId ?? tenantRoles.data.roles[0]?.id ?? null}
+              onSelectRole={setOpenRoleId}
+            />
+          )}
+        </>
       )}
     </div>
   )
@@ -789,7 +1286,10 @@ const dialogField: React.CSSProperties = {
   padding: "10px 13px",
   fontSize: 13,
   color: "var(--txt)",
-  outline: "none",
+  // No inline `outline`: the ruled ring — "2px accent outline, 2px offset"
+  // (bundle 65 ruling #8, README:1418-1419) — is a stylesheet rule in
+  // platform-tokens.css, and an inline outline beats it outright. One object, 2
+  // fields, one deletion.
   fontFamily: "inherit",
 }
 
@@ -967,9 +1467,29 @@ function Matrix({
   const role = roles.find((r) => r.id === openRoleId) ?? roles[0]
   const save = useUpdateRolePermissions()
 
-  const [draft, setDraft] = useState<number[] | null>(null)
+  const [pending, setDraft] = useState<number[] | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>([])
   const [query, setQuery] = useState("")
+
+  // MI:6792 empties rpDraft on EVERY press of either option, so unsaved ticks
+  // are gone in both directions — entering the simulation and leaving it — and
+  // the operator never comes back out to a save bar they had forgotten was
+  // standing. Adjusted during render rather than in an effect: the draft is
+  // derived from who the view is acting as, and react-hooks/set-state-in-effect
+  // rejects the effect form.
+  const [lastCanManage, setLastCanManage] = useState(canManage)
+
+  if (lastCanManage !== canManage) {
+    setLastCanManage(canManage)
+    setDraft(null)
+  }
+
+  // Belt to that brace, and the part that is load-bearing for the simulation:
+  // nothing is pending while a read_only account is being simulated — or while
+  // the account is genuinely read-only — so the save bar can never be left
+  // standing with a live Save in it, not even on the render React throws away
+  // while the reset above takes effect.
+  const draft = canManage ? pending : null
 
   const saved = role?.permissionIds ?? []
   const current = draft ?? saved
@@ -1094,8 +1614,13 @@ function Matrix({
                   flex: 1,
                   minWidth: 0,
                   background: "transparent",
+                  // Drawn borderless inside the bordered search box, so the
+                  // ruled ring — "2px accent outline, 2px offset" (bundle 65
+                  // ruling #8, README:1418-1419) — is the only focus state this
+                  // field has, and the inline `outline: "none"` that sat here
+                  // beat it outright. The border stays gone; the defeat does
+                  // not.
                   border: "none",
-                  outline: "none",
                   fontSize: 12.5,
                   color: "var(--txt)",
                   fontFamily: "inherit",
@@ -1449,12 +1974,22 @@ function Matrix({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    // The last write on this tab, refused by name like the
+                    // boxes above it: the bar is already unreachable under the
+                    // simulation, and this is what makes that a rule rather
+                    // than a consequence of how the draft is cleared.
+                    if (!canManage) {
+                      raiseRefusal("roles.manage")
+
+                      return
+                    }
+
                     save.mutate(
                       { roleId: role.id, permissionIds: current },
                       { onSuccess: () => setDraft(null) }
                     )
-                  }
+                  }}
                   disabled={save.isPending}
                   style={{
                     background: "var(--accent)",
@@ -1717,18 +2252,37 @@ export function invitationTone(state: PlatformInvitationState): {
 }
 
 /**
- * A control's label while its own request is out (D-28).
+ * What each control says while its own request is out (README:1562-1563).
  *
- * The shipped recovery pattern: the control says what it is doing and is
- * disabled — no spinner, and no second control quietly doing something else
- * in the meantime. `sendButtonLabel` is the same function the recovery cards
- * use, so the ellipsis is one character in one place.
+ * Ruling 42 makes the in-flight state a label swap and spells the one string
+ * it names: "Resending…", with the ellipsis as one character.
+ *
+ * Revoke's in-flight word is drawn nowhere in b45, so it is resolved by
+ * precedence rather than left wrong: the ruling's rule is the swap — the
+ * control saying what it is doing — and keeping "Sending…" on a Revoke would
+ * keep the exact string the ruling strikes, and say a revoke was sending
+ * something. "Revoking…" is that rule applied to the other control.
+ */
+const INVITATION_PENDING_LABELS: Record<InvitationControl, string> = {
+  Resend: "Resending…",
+  Revoke: "Revoking…",
+}
+
+/**
+ * A control's label while its own request is out (README:1562-1563).
+ *
+ * The control says what it is doing and is disabled — no spinner, and no
+ * second control quietly doing something else in the meantime.
+ *
+ * This is the correction of D-28, which read both controls as the recovery
+ * cards' `sendButtonLabel`. That helper stays where a card really is sending
+ * something; these two controls carry their own two words.
  */
 export function invitationControlLabel(
   control: InvitationControl,
   pending: boolean
 ): string {
-  return sendButtonLabel(pending, control)
+  return pending ? INVITATION_PENDING_LABELS[control] : control
 }
 
 /**
@@ -1781,7 +2335,7 @@ export function invitationRowNote(
 export function invitationRowFailure(error: unknown): string | null {
   if (missingPermission(error) !== null) return null
 
-  return errorMessage(error, RECOVERY_LINES.FAILED)
+  return failureWords(error)
 }
 
 /** The four columns the table is drawn in (MI:1277). */
@@ -1825,9 +2379,10 @@ function People({
    * to invite again"), both sent by the server to every team.manage holder,
    * so this console has nothing of its own to say when one lands.
    *
-   * Which is why there is no toast here. D-28 rules both as row states:
-   * "Sending…" on the control while its request is out, and the shipped
-   * failed line on the row if the answer never comes.
+   * Which is why there is no toast here. Ruling 42 (README:1562-1563) rules
+   * both as row states: the control's label swaps while its request is out —
+   * "Resending…" on the Resend — and a failure goes inline on the row if the
+   * answer never comes.
    */
   const invitation = useMutation({
     mutationFn: async ({
@@ -2369,5 +2924,790 @@ function Empty({ children }: { children: React.ReactNode }) {
     <div style={{ padding: "26px 24px", fontSize: 13, color: "var(--txt3)" }}>
       {children}
     </div>
+  )
+}
+
+// --- Institution tier -------------------------------------------------------
+
+/**
+ * The institution the tier is reading, when the drawer did not already say
+ * (ruling 28).
+ *
+ * The console's own institution select, asked for a page of a hundred the way
+ * the fleet audit filter asks: the endpoint pages at twenty-five by default,
+ * and a picker that silently offers the newest twenty-five schools gives no
+ * way to reach any of the rest. Rendered only while it is needed, so the
+ * platform tier costs no request for a list it never shows.
+ */
+function TenantPicker({
+  value,
+  onChange,
+}: {
+  value: number | null
+  onChange: (id: number | null) => void
+}) {
+  const { data: institutionPage, error } = useInstitutions({ perPage: 100 })
+  const institutions = institutionPage?.data ?? []
+
+  // The list is a SECOND permission. GET /platform/tenants is gated on
+  // institutions.read; the tier read behind this picker is gated on team.read
+  // and tenant_data.read. An operator who holds the roles but not the list
+  // would otherwise press "Institution tier", watch the list 403, and be left
+  // with an empty select and no word about why — a dead end on a tier they
+  // are allowed to read. Routed exactly as the tier read's own error is: a
+  // refusal raises the banner naming the permission to ask for, everything
+  // else says the API's own words.
+  useEffect(() => {
+    if (error) reportRefusal(error)
+  }, [error])
+
+  const listFailure = tenantRolesFailure(error)
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <select
+        value={value ?? ""}
+        onChange={(e) =>
+          onChange(e.target.value === "" ? null : Number(e.target.value))
+        }
+        aria-label={CHOOSE_INSTITUTION}
+        style={{
+          background: "var(--panel)",
+          border: "1px solid var(--line-strong)",
+          borderRadius: 10,
+          padding: "8px 12px",
+          fontSize: 12.5,
+          color: "var(--txt)",
+          // No inline `outline`: the ruled ring — "2px accent outline, 2px
+          // offset" (bundle 65 ruling #8, README:1418-1419) — is a stylesheet
+          // rule in platform-tokens.css, and an inline outline beats it
+          // outright.
+          fontFamily: "inherit",
+        }}
+      >
+        <option value="">{CHOOSE_INSTITUTION}</option>
+        {institutions.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.name}
+          </option>
+        ))}
+      </select>
+
+      {listFailure !== null && (
+        <span style={{ fontSize: 13, color: "var(--txt3)" }}>
+          {listFailure}
+        </span>
+      )}
+    </div>
+  )
+}
+
+// --- Self-scope (ruling 42) -------------------------------------------------
+
+/**
+ * The two words ruling 42 gives a role's reach (README:1564-1566): the
+ * "self-scoped / staff reach" toggle is drawn into the role editor, and
+ * "student-scoped roles can never gain staff reach — the toggle locks with the
+ * reason when student permissions are picked".
+ *
+ * Lifted character for character, lower case included — they are the ruling's
+ * own words and the only copy it gives this control. No canvas draws it
+ * (neither string appears in MI, IP or SA), so everything else on it is
+ * resolved by the bundle's precedence: a shipped string on the same surface
+ * before any new prose.
+ */
+export const SELF_SCOPED = "self-scoped"
+export const STAFF_REACH = "staff reach"
+
+/**
+ * Why the toggle is locked.
+ *
+ * A REUSE, not new copy. The ruling names the lock and names its reason but
+ * writes no sentence for it, and b45 draws none, so this is the lock
+ * precedent already shipped on this surface — "Superuser cannot be granted to
+ * a new role." in the New role dialog, "Superuser cannot be granted to any
+ * other role." in the matrix — said with the ruling's own two nouns. Same
+ * shape, same voice: what cannot be granted, and what it cannot be granted to.
+ */
+export const SELF_SCOPE_LOCK_REASON =
+  "Staff reach cannot be granted to a student-scoped role."
+
+/**
+ * The floor: the role names that are self-scoped whatever the column says.
+ *
+ * The same two names, read the same way, as SelfScope::SELF_SCOPED_ROLES
+ * (app/Support/SelfScope.php) — which is the half of the ruling the backend
+ * can enforce on a read of a user, and enforces absolutely: neither this
+ * toggle, nor a hand-run UPDATE, nor anything else can widen `student` or
+ * `applicant`. Compared lower-cased because the backend compares
+ * `Str::lower($role)`, and because an institution may rename its own rows.
+ */
+export const SELF_SCOPE_FLOOR: readonly string[] = ["student", "applicant"]
+
+/** Whether a role is on that floor, by name alone. */
+export function onSelfScopeFloor(name: string): boolean {
+  return SELF_SCOPE_FLOOR.includes(name.toLowerCase())
+}
+
+/**
+ * The everything-role, and the lock's one exemption.
+ *
+ * By name, and by name alone, because that is how this codebase identifies it
+ * everywhere else: User::hasAnyRole() is "a hard-coded unconditional bypass"
+ * on `super_admin` (app/Models/User.php:124-147), and
+ * PermissionSeeder::roleDefaults() hands that role every grant in the
+ * catalogue — the two student ones included. Holding them is what the
+ * everything-role does; it is not what makes a role a student's role. So the
+ * lock steps over this one rather than drawing a disabled control reading
+ * "staff reach" beside a reason denying staff reach. Lower-cased for the same
+ * reason the floor is, and as narrow as it sounds: a role is exempt because it
+ * is THIS role, never because its column already reads staff reach.
+ */
+export const SELF_SCOPE_EVERYTHING_ROLE = "super_admin"
+
+/** Whether a role is that one, by name alone. */
+export function isEverythingRole(name: string): boolean {
+  return name.toLowerCase() === SELF_SCOPE_EVERYTHING_ROLE
+}
+
+/**
+ * The permissions that make a role a student's role — the ruling's "student
+ * permissions".
+ *
+ * Taken from the catalogue rather than invented: these are the only two grants
+ * in PermissionSeeder::permissions() that no staff function can want, and
+ * PermissionSeeder::roleDefaults() gives them to nobody but `applicant`,
+ * `student` and the everything-role. The catalogue's own descriptions say what
+ * they are — "Submit and update one's own application." and "Submit one's own
+ * assessment attempts." — a record that is the holder's by definition.
+ *
+ * The wider self-service grants are deliberately NOT the signal. `profile.read`
+ * and `profile.update` are also "one's own", and `admin`, `staff` and `tutor`
+ * all hold them: reading a role student-scoped for holding them would lock the
+ * toggle on every role in the building and make the reason a lie on most of
+ * them. If the catalogue gains another grant only a student can hold, it
+ * belongs in this list, and the list is the one place to add it.
+ */
+export const STUDENT_SCOPED_PERMISSIONS: readonly string[] = [
+  "applications.submit",
+  "assessments.submit",
+]
+
+/** Which of them a role has been given, in catalogue order. */
+export function studentScopedPermissions(
+  permissions: readonly string[]
+): string[] {
+  return STUDENT_SCOPED_PERMISSIONS.filter((permission) =>
+    permissions.includes(permission)
+  )
+}
+
+/** What the toggle asks about a role. */
+export type SelfScopeRole = {
+  name: string
+  permissions: readonly string[]
+  selfScoped?: boolean
+}
+
+/**
+ * Whether the role reaches its own holder's records only.
+ *
+ * The lock decides first, and decides whatever the column says. That is the
+ * floor — `student` and `applicant` answer true however their column reads,
+ * because the backend answers that way too (SelfScope::isSelfScoped), and a
+ * console printing "staff reach" over a `student` row whose column had been
+ * cleared by hand would describe reach the API does not grant. And it is the
+ * ruling's other half: a role holding student permissions "can never gain
+ * staff reach", so printing staff reach over it beside a reason denying staff
+ * reach would be the same lie in the other direction.
+ *
+ * Otherwise the column, and when the read did not carry it, the direction the
+ * migration takes: 2026_09_22_000003 adds `self_scoped` DEFAULT TRUE so a role
+ * fails closed. A caller who must not guess asks showsSelfScope() first.
+ */
+export function selfScoped(role: SelfScopeRole): boolean {
+  if (selfScopeLocked(role)) return true
+
+  return role.selfScoped ?? true
+}
+
+/**
+ * Whether this role's reach can be stated at all.
+ *
+ * A locked role can, out of what the ruling itself says about it — the floor
+ * from its name, and any other role from the student permissions it holds.
+ * That second one matters, because ruling 42's subject is "Custom roles": a
+ * `part_time_student` holding applications.submit states its own reach and
+ * draws the pair, locked, with no column needed. Anything else does need the
+ * column, which this tier's read does not ship yet, so those words are
+ * withheld rather than guessed — the rule this tier already applies to the
+ * BUILT-IN/CUSTOM badge and to member names.
+ */
+export function showsSelfScope(role: SelfScopeRole): boolean {
+  return selfScopeLocked(role) || role.selfScoped !== undefined
+}
+
+/**
+ * Whether the toggle is locked — the ruling's substance, not decoration.
+ *
+ * Two ways in, and the column is neither of them. The floor is locked always:
+ * those two can never gain staff reach and the backend will not let them, so
+ * offering the swap would offer something the API refuses. Every other role is
+ * locked by what it holds, the moment a student permission is picked — which
+ * is the ruling's own sentence, and it is about roles marked either way.
+ *
+ * Reading the column into this test is the one thing it must not do, and an
+ * earlier draft of this function did. `selfScoped(role) && ...` exempts every
+ * role whose column already reads staff reach, which is precisely the role the
+ * ruling is about: a custom role marked staff reach that is then given
+ * applications.submit is the widening "can never gain staff reach" forbids,
+ * not a role outside the sentence's scope. Locking on the permission alone is
+ * also what makes selfScopeFlag() a guard — it had been handing back `false`
+ * for exactly that role.
+ *
+ * The one exemption is the everything-role, by name and only by name
+ * (isEverythingRole): `super_admin` holds every grant in the catalogue, these
+ * two included, and locking it would draw a disabled control that reads "staff
+ * reach" beside a reason saying staff reach cannot be granted.
+ *
+ * Locked therefore implies self-scoped — selfScoped() reads the lock before
+ * the column — so the pair on screen can never contradict the reason beside
+ * it.
+ */
+export function selfScopeLocked(role: SelfScopeRole): boolean {
+  if (onSelfScopeFloor(role.name)) return true
+  if (isEverythingRole(role.name)) return false
+
+  return studentScopedPermissions(role.permissions).length > 0
+}
+
+/** The reason, shown beside the lock, or nothing when it is not locked. */
+export function selfScopeLockReason(role: SelfScopeRole): string | null {
+  return selfScopeLocked(role) ? SELF_SCOPE_LOCK_REASON : null
+}
+
+/** Which of the two ruled words this role's reach is. */
+export function selfScopeWord(role: SelfScopeRole): string {
+  return selfScoped(role) ? SELF_SCOPED : STAFF_REACH
+}
+
+/**
+ * The value the API flag takes for a press on the toggle.
+ *
+ * The guard is here rather than only on the control: a locked toggle renders
+ * as words and not as buttons, so nothing can be pressed — but the editor that
+ * eventually writes this column reaches the same rule through one expression,
+ * and a widening asked for while the lock is on comes back self-scoped rather
+ * than being sent.
+ */
+export function selfScopeFlag(role: SelfScopeRole, wanted: boolean): boolean {
+  return selfScopeLocked(role) ? true : wanted
+}
+
+/**
+ * The toggle (ruling 42).
+ *
+ * Both ruled words are always drawn, the role's own one carried; the other is
+ * the state it could be in. Each is a real button when — and only when — a
+ * caller passed a write for it AND the lock is off. Locked, or on a surface
+ * with no write path, the same two words are text: a control that cannot act
+ * is worse than none, which is the rule the tier's cards already apply to
+ * Delete.
+ *
+ * WHICH IS WHAT IT IS EVERYWHERE TODAY, AND THE HALF OF B67-42 THIS FILE
+ * CANNOT CLOSE. The only mount is the institution-tier card below, and that
+ * tier passes no write because there is no write to pass: the API exposes one
+ * route for a school's roles, `GET /tenants/{tenant}/roles`
+ * (routes/api/platform.php:795), and PlatformTenantRolesController has no
+ * write method at all. So in the running app this renders as two words and a
+ * reason — a true read of the role's reach, not the flippable control the
+ * ruling draws. Nothing here fakes the press: a button that saved nothing
+ * would be the lie this file keeps refusing to tell.
+ *
+ * What closes it is a write path plus the editor that owns it (ruling 42 sits
+ * under the README's PORTAL / STUDENT heading, and the tier slice's own
+ * argument is that a school's roles are the school registrar's to rearrange,
+ * from the school's own portal). The editor mounts THIS component with an
+ * onChange and inherits the whole rule — the floor, the permission lock, the
+ * reason and selfScopeFlag()'s clamp — and the endpoint behind it must refuse
+ * the same widening server-side, which SelfScope.php's own docblock records as
+ * missing.
+ *
+ * The reason sits beside the pair whenever the lock is on, which is what the
+ * ruling asks for — the lock says no, and the line beside it says why.
+ */
+function SelfScopeToggle({
+  role,
+  onChange,
+}: {
+  role: SelfScopeRole
+  onChange?: (next: boolean) => void
+}) {
+  const locked = selfScopeLocked(role)
+  const reason = selfScopeLockReason(role)
+  const value = selfScoped(role)
+
+  const options: Array<[boolean, string]> = [
+    [true, SELF_SCOPED],
+    [false, STAFF_REACH],
+  ]
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          background: "var(--panel)",
+          borderRadius: 10,
+          padding: 3,
+          width: "fit-content",
+        }}
+      >
+        {options.map(([flag, word]) => {
+          const active = flag === value
+
+          const style = {
+            fontSize: 12,
+            fontWeight: active ? 600 : 400,
+            color: active ? "var(--txt)" : "var(--txt3)",
+            background: active ? "var(--card)" : "transparent",
+            boxShadow: active ? "var(--shadow-sm)" : "none",
+            padding: "6px 12px",
+            borderRadius: 8,
+            border: "none",
+            whiteSpace: "nowrap" as const,
+            fontFamily: "inherit",
+          }
+
+          if (onChange === undefined || locked) {
+            return (
+              <span key={word} style={style}>
+                {word}
+              </span>
+            )
+          }
+
+          return (
+            <button
+              key={word}
+              type="button"
+              onClick={() => onChange(selfScopeFlag(role, flag))}
+              style={{ ...style, cursor: "pointer" }}
+            >
+              {word}
+            </button>
+          )
+        })}
+      </div>
+
+      {reason !== null && (
+        <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>{reason}</span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A school's own roles, as cards (MI:1229-1243).
+ *
+ * The drawn card, minus the two things this read cannot say. The
+ * BUILT-IN/CUSTOM badge is withheld because a tenant's `roles` table carries
+ * no is_system flag — and that badge is precisely the one that claims code
+ * depends on the name, so guessing it from the seeded names would be the
+ * worst possible guess. The member NAMES line is withheld because the read
+ * ships counts and no names, deliberately. Delete is withheld because this
+ * tier is a read: there is no write path to a school's roles from here at
+ * all, and a control that cannot act is worse than none.
+ *
+ * Ruling 42's "self-scoped / staff reach" is carried here, and carried by the
+ * same two rules. It is a READ on this tier for the reason Delete is absent
+ * — the toggle is a control, and this tier writes nothing — so the pair is
+ * drawn as the words they are, with the lock's reason where the lock applies.
+ * That is the ruling's control unclosed, not the ruling's control shipped;
+ * SelfScopeToggle's docblock says what closes it.
+ *
+ * And it is drawn only for a role whose reach can actually be stated: the
+ * floor by its name, a custom role by the student permissions it holds (the
+ * ruling's own subject), and anything else by its `self_scoped` column —
+ * which PlatformTenantRolesController::roles() does not ship yet, so a role
+ * with neither renders nothing rather than a guess.
+ */
+function TenantRoleCards({
+  roles,
+  permissionCount,
+  onOpenMatrix,
+}: {
+  roles: TenantRole[]
+  permissionCount: number
+  onOpenMatrix: (id: number) => void
+}) {
+  if (roles.length === 0) return <Empty>No roles yet.</Empty>
+
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))",
+        gap: 14,
+      }}
+    >
+      {roles.map((role) => (
+        <div
+          key={role.id}
+          style={{
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            padding: "20px 22px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div
+            className="qhub-mono"
+            style={{ fontSize: 14, fontWeight: 600, color: "var(--txt)" }}
+          >
+            {role.name}
+          </div>
+
+          <div
+            style={{
+              fontSize: 13,
+              color: "var(--txt2)",
+              lineHeight: 1.5,
+              minHeight: 38,
+            }}
+          >
+            {role.description ?? "No description."}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              fontSize: 12.5,
+              color: "var(--txt3)",
+            }}
+          >
+            <div style={{ fontWeight: 500, color: "var(--txt)" }}>
+              {role.permissions.length} of {permissionCount} permissions
+            </div>
+            <div>
+              {role.memberCount} member{role.memberCount === 1 ? "" : "s"}
+            </div>
+          </div>
+
+          {/* Ruling 42's pair, on the one surface in this console that names a
+              school's own roles. Drawn only where the reach can be stated:
+              from the name on the floor, from the student permissions a custom
+              role holds, and from the `self_scoped` column for the rest — the
+              column is not on this tier's wire yet. No write is passed because
+              there is none to pass: the school-roles API is GET only. */}
+          {showsSelfScope(role) && <SelfScopeToggle role={role} />}
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              marginTop: 4,
+            }}
+          >
+            <Ghost onClick={() => onOpenMatrix(role.id)}>Open in matrix</Ghost>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * What a school's role actually holds, module by module (MI:1291-1330).
+ *
+ * The drawn matrix as a read: the role chips, the search that finds a
+ * permission without scrolling fifty-five of them, the collapsible modules
+ * with their granted counts, and the boxes drawn ticked or empty. No save
+ * bar, no draft and no pressable boxes — nothing here writes, and a box that
+ * moves under the pointer and then does not save is a lie about what
+ * happened. The editor, with the self-scope control that belongs in it,
+ * lands with its write path.
+ */
+function TenantMatrix({
+  roles,
+  modules,
+  openRoleId,
+  onSelectRole,
+}: {
+  roles: TenantRole[]
+  modules: TenantRoleModule[]
+  openRoleId: number | null
+  onSelectRole: (id: number) => void
+}) {
+  const [collapsed, setCollapsed] = useState<string[]>([])
+  const [query, setQuery] = useState("")
+
+  const role = roles.find((r) => r.id === openRoleId) ?? roles[0]
+  const searching = query.trim() !== ""
+
+  if (!role) return <Empty>No roles yet.</Empty>
+
+  const held = role.permissionIds
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {roles.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => onSelectRole(r.id)}
+            className="qhub-mono"
+            style={{
+              fontSize: 11.5,
+              color: r.id === role.id ? "var(--accent)" : "var(--txt2)",
+              border: `1px solid ${r.id === role.id ? "var(--accent)" : "var(--line-strong)"}`,
+              background:
+                r.id === role.id ? "var(--accent-soft)" : "transparent",
+              padding: "6px 12px",
+              borderRadius: 999,
+              cursor: "pointer",
+              fontFamily: "var(--font-mono), monospace",
+            }}
+          >
+            {r.name}
+          </button>
+        ))}
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 2.1fr) minmax(280px, 1fr)",
+          gap: 14,
+          alignItems: "start",
+        }}
+      >
+        <div
+          style={{
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "18px 22px 0",
+            }}
+          >
+            <div
+              className="qhub-mono"
+              style={{ fontSize: 15, fontWeight: 600, color: "var(--txt)" }}
+            >
+              {role.name}
+            </div>
+
+            <div
+              style={{
+                marginLeft: "auto",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: "var(--panel)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 10,
+                padding: "7px 12px",
+                width: 220,
+                boxSizing: "border-box",
+              }}
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--txt4)"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Find a permission…"
+                aria-label="Find a permission"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: "transparent",
+                  // Drawn borderless inside the bordered search box, so the
+                  // ruled ring — "2px accent outline, 2px offset" (bundle 65
+                  // ruling #8, README:1418-1419) — is the only focus state this
+                  // field has, and the inline `outline: "none"` that sat here
+                  // beat it outright. The border stays gone; the defeat does
+                  // not.
+                  border: "none",
+                  fontSize: 12.5,
+                  color: "var(--txt)",
+                  fontFamily: "inherit",
+                }}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt3)",
+              padding: "6px 22px 14px",
+            }}
+          >
+            {role.description ?? "No description."}
+          </div>
+
+          {modules.map((group) => {
+            const label = tenantModuleLabel(group.module)
+            const matching = group.permissions.filter((p) =>
+              permissionMatches(p, query)
+            )
+
+            if (searching && matching.length === 0) return null
+
+            const isCollapsed = !searching && collapsed.includes(label)
+            const granted = group.permissions.filter((p) =>
+              held.includes(p.id)
+            ).length
+
+            return (
+              <div key={label} style={{ borderTop: "1px solid var(--line2)" }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsed((open) =>
+                      open.includes(label)
+                        ? open.filter((m) => m !== label)
+                        : [...open, label]
+                    )
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    width: "100%",
+                    padding: "13px 22px",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      color: "var(--txt)",
+                    }}
+                  >
+                    {label}
+                  </span>
+                  <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+                    {moduleGrantedCount(granted, group.permissions.length)}
+                  </span>
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: 13,
+                      color: "var(--txt4)",
+                    }}
+                  >
+                    {moduleChevron(isCollapsed)}
+                  </span>
+                </button>
+
+                {!isCollapsed &&
+                  matching.map((permission) => {
+                    const on = held.includes(permission.id)
+
+                    return (
+                      <div
+                        key={permission.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: 12,
+                          padding: "10px 22px 14px",
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 17,
+                            height: 17,
+                            flex: "0 0 17px",
+                            marginTop: 1,
+                            borderRadius: 5,
+                            border: `1px solid ${on ? "var(--accent)" : "var(--line-strong)"}`,
+                            background: on ? "var(--accent)" : "transparent",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            color: "#fff",
+                            fontSize: 11,
+                          }}
+                        >
+                          {on ? "✓" : ""}
+                        </span>
+                        <div>
+                          <div
+                            className="qhub-mono"
+                            style={{ fontSize: 12, color: "var(--txt)" }}
+                          >
+                            {permission.name}
+                          </div>
+                          {permission.description !== null && (
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: "var(--txt3)",
+                                marginTop: 2,
+                              }}
+                            >
+                              {permission.description}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Who holds it, beside the matrix as drawn (MI:1331-1345) — counted,
+            because the read ships the count and not the names. */}
+        <div
+          style={{
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            padding: "18px 20px",
+            fontSize: 12.5,
+            color: "var(--txt2)",
+          }}
+        >
+          {roleMemberCount(role.memberCount)}
+        </div>
+      </div>
+    </>
   )
 }

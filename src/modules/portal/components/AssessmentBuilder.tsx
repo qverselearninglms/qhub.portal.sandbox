@@ -458,7 +458,6 @@ export function AssessmentBuilder({
             fontSize: 13,
             color: "var(--txt)",
             fontFamily: "inherit",
-            outline: "none",
           }}
         />
       </div>
@@ -660,7 +659,6 @@ export function AssessmentBuilder({
             fontSize: 13,
             color: "var(--txt)",
             fontFamily: "inherit",
-            outline: "none",
             marginBottom: 10,
           }}
         />
@@ -742,7 +740,6 @@ export function AssessmentBuilder({
                       fontSize: 12.5,
                       color: "var(--txt)",
                       fontFamily: "inherit",
-                      outline: "none",
                     }}
                   />
                 </div>

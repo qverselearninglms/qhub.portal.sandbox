@@ -160,9 +160,17 @@ interface WireInvitationResponse {
   invitationSent: boolean
 }
 
-/** The drawn invite modal's submit body (InviteLecturerRequest::rules). */
+/**
+ * The drawn invite modal's submit body (InviteLecturerRequest::rules).
+ *
+ * `firstName`/`lastName` are the editable halves of the name (bundle 67 ruling
+ * 42). Each one overrides its half of the API's own split of `fullName`
+ * (UserModuleService::splitName), which is why the typed name still goes too.
+ */
 export type InviteLecturerPayload = {
   fullName: string
+  firstName: string
+  lastName: string
   email: string
   staffNumber: string
   designation: string

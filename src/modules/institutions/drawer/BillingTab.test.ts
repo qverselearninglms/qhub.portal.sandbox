@@ -17,12 +17,42 @@ import { describe, expect, it, vi } from "vitest"
  *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
-const { rows, asked } = vi.hoisted(() => ({
+const { rows, asked, revenue, readError, queryOptions } = vi.hoisted(() => ({
   rows: { current: [] as unknown[] },
   asked: { current: null as Record<string, unknown> | null },
+  revenue: { current: null as unknown },
+  readError: { current: null as unknown },
+  queryOptions: { current: null as Record<string, unknown> | null },
 }))
 
 vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
+
+/**
+ * The fee-revenue card reads through react-query, so the query is mocked the
+ * way the other drawer suites mock theirs — and its options are captured, so
+ * the endpoint the card asks for is part of the test rather than something
+ * only a running console would reveal.
+ *
+ * `useMutation` and `useQueryClient` are here for the billing dialogs this
+ * tab's import graph pulls in through `statusLabel`; nothing in this file
+ * renders them.
+ */
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: Record<string, unknown>) => {
+    queryOptions.current = options
+
+    // The two fields the card reads, in the combinations react-query actually
+    // produces: both empty while the read is out, then an answer or a
+    // refusal, never both.
+    return { data: revenue.current, error: readError.current }
+  },
+  useMutation: () => ({
+    isPending: false,
+    mutate: vi.fn(),
+    mutateAsync: vi.fn(),
+  }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
 
 vi.mock("@/modules/billing/hooks/use-billing", () => ({
   useInvoices: (params: Record<string, unknown>) => {
@@ -49,10 +79,33 @@ import {
   type PeriodFilter,
 } from "@/modules/institutions/drawer/BillingTab"
 import type { Invoice, InvoiceStatus } from "@/modules/billing/types"
+import {
+  barColour,
+  cardTitle,
+  collectionPct,
+  compactMoney,
+  moneyCell,
+  type FeeRevenue,
+  type FeeRevenueRow,
+} from "@/modules/institutions/drawer/FeeRevenueCard"
 
 const SOURCE = readFileSync(
   path.resolve(process.cwd(), "src/modules/institutions/drawer/BillingTab.tsx"),
   "utf8"
+)
+
+const FEE_CARD = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/institutions/drawer/FeeRevenueCard.tsx"
+  ),
+  "utf8"
+)
+
+/** The card's source less whole-line comments, flattened. */
+const FEE_CARD_FLAT = FEE_CARD.replace(/^[ \t]*\/\/.*$/gm, "").replace(
+  /\s+/g,
+  " "
 )
 
 /** The source with its line breaks flattened, so prettier's wrapping is not a test. */
@@ -88,10 +141,18 @@ function invoice(over: Partial<Invoice> = {}): Invoice {
   }
 }
 
-function render(...invoices: Invoice[]): string {
+function tab(...invoices: Invoice[]): string {
   rows.current = invoices
 
   return renderToStaticMarkup(createElement(BillingTab, { tenantId: 7 }))
+}
+
+/** The tab with no fee-revenue answer yet — where every ledger test runs. */
+function render(...invoices: Invoice[]): string {
+  revenue.current = null
+  readError.current = null
+
+  return tab(...invoices)
 }
 
 describe("the tab's filter row", () => {
@@ -399,5 +460,425 @@ describe("the PERIOD column of a one-off invoice", () => {
     expect(
       periodText(invoice({ status, periodStart: null, periodEnd: null }))
     ).toBe("—")
+  })
+})
+
+/**
+ * The drawer Billing tab's top card: what this school's students pay, per
+ * programme type (bundle 69, README:1587-1596; drawn MI:2749-2776).
+ *
+ * The card is a statement about a school's OWN money, read from verified
+ * gateway payments rather than from the rate card, so the ways it can lie are
+ * the ways a money surface lies: drawing 0 where nothing was measured,
+ * computing a total in the browser that disagrees with the server's, printing
+ * one currency's symbol over another's figures, or promising a collection rate
+ * over a denominator of zero. Each has a test below.
+ */
+const DEGREE: FeeRevenueRow = {
+  type: "Degree (Undergraduate)",
+  typeKey: "DEGREE",
+  fees: "Acceptance fee · Session fee",
+  students: 8412,
+  // ₦1,559,200,000 billed, ₦1,387,700,000 collected — 89%.
+  billedMinor: 155_920_000_000,
+  collectedMinor: 138_770_000_000,
+  unset: false,
+}
+
+const POSTGRADUATE: FeeRevenueRow = {
+  type: "Postgraduate",
+  typeKey: "POSTGRADUATE",
+  fees: "Acceptance fee · Session fee",
+  students: 640,
+  // ₦204,800,000 billed, ₦188,416,000 collected — 92%.
+  billedMinor: 20_480_000_000,
+  collectedMinor: 18_841_600_000,
+  unset: false,
+}
+
+/** Real figures and no fee names: this type's money predates the schedule. */
+const SECONDARY: FeeRevenueRow = {
+  type: "Secondary School",
+  typeKey: "SECONDARY_SCHOOL",
+  fees: "",
+  students: 210,
+  // ₦100,000,000 billed, ₦61,000,000 collected — 61%.
+  billedMinor: 10_000_000_000,
+  collectedMinor: 6_100_000_000,
+  unset: false,
+}
+
+const CERTIFICATE: FeeRevenueRow = {
+  type: "Certificate",
+  typeKey: "CERTIFICATE",
+  fees: "Course fee — not set · refuses to charge",
+  students: 1120,
+  billedMinor: null,
+  collectedMinor: null,
+  unset: true,
+}
+
+const REVENUE: FeeRevenue = {
+  session: "2026/2027",
+  sessionId: 12,
+  currency: "NGN",
+  rows: [DEGREE, POSTGRADUATE, SECONDARY, CERTIFICATE],
+  // Summed by the server, never here: ₦1,864,000,000 and ₦1,637,116,000.
+  totals: { billedMinor: 186_400_000_000, collectedMinor: 163_711_600_000 },
+}
+
+/** The tab with a fee-revenue answer on it. */
+function renderRevenue(
+  over: Partial<FeeRevenue> = {},
+  ...invoices: Invoice[]
+): string {
+  revenue.current = { ...REVENUE, ...over }
+  readError.current = null
+
+  return tab(...invoices)
+}
+
+/** The tab with the read refused — the shape `apiClient` throws. */
+function renderRefused(code: string, permission?: string): string {
+  revenue.current = null
+  readError.current = {
+    status: code === "MISSING_PERMISSION" ? 403 : 409,
+    data: {
+      error: { code, ...(permission === undefined ? {} : { permission }) },
+    },
+  }
+
+  return tab()
+}
+
+/** `&#x27;` is how the renderer writes the straight apostrophe of the copy. */
+function text(markup: string): string {
+  return markup.replace(/&amp;/g, "&").replace(/&#x27;/g, "'")
+}
+
+/** Just the card, so a ledger string below can never satisfy an assertion. */
+function card(markup: string): string {
+  return text(markup).split("Invoices</div>")[0] ?? ""
+}
+
+/**
+ * One row's markup — the chunk between two row containers, cut short of the
+ * total line so that the footnote's own em dash cannot answer a row's test.
+ */
+function row(markup: string, type: string): string {
+  const body = card(markup).split(">Session total</div>")[0] ?? ""
+
+  return (
+    body
+      .split("padding:9px 0")
+      .find((chunk) => chunk.includes(`>${type}</div>`)) ?? ""
+  )
+}
+
+describe("the Student fee revenue card", () => {
+  it("draws one row per programme type, in the server's order", () => {
+    const html = card(renderRevenue())
+    const order = [...html.matchAll(/font-weight:500[^>]*>([^<]+)</g)].map(
+      (m) => m[1]
+    )
+
+    expect(order).toEqual([
+      "Degree (Undergraduate)",
+      "Postgraduate",
+      "Secondary School",
+      "Certificate",
+    ])
+  })
+
+  it("titles itself with the session the server named (README:1587)", () => {
+    expect(cardTitle("2026/2027")).toBe("Student fee revenue · 2026/2027")
+    expect(card(renderRevenue())).toContain("Student fee revenue · 2026/2027")
+  })
+
+  /**
+   * A middle dot with nothing after it reads as a session name that failed to
+   * load, not as "there is no session".
+   */
+  it("drops the dot rather than trail it when there is no session", () => {
+    expect(cardTitle(null)).toBe("Student fee revenue")
+
+    const html = card(renderRevenue({ session: null }))
+
+    expect(html).toContain(">Student fee revenue</div>")
+    expect(html).not.toContain("Student fee revenue ·")
+  })
+
+  it("carries the drawn heading row and caption verbatim (MI:2753, 2756)", () => {
+    const html = card(renderRevenue())
+
+    for (const header of [
+      ">PROGRAMME TYPE</div>",
+      ">STUD.</div>",
+      ">BILLED</div>",
+      ">COLLECTED</div>",
+      ">COLLECTION</div>",
+    ]) {
+      expect(html).toContain(header)
+    }
+    expect(html).toContain(
+      "What this school's students pay, per programme type — read from verified payments, never the rate card"
+    )
+  })
+
+  it("states the boundary in the ruled words (MI:2774)", () => {
+    expect(card(renderRevenue())).toContain(
+      "Student fees are the school's money, not Qverse's — shown for support and health, counted from the school's own gateway records."
+    )
+  })
+
+  it("prints the mono figures the draft draws, collected in accent", () => {
+    const html = row(renderRevenue(), "Degree (Undergraduate)")
+
+    expect(html).toContain('class="qhub-mono" style="font-size:11px">8,412<')
+    expect(html).toContain('class="qhub-mono" style="font-size:11px">₦1.56bn<')
+    expect(html).toContain(
+      'class="qhub-mono" style="font-size:11px;color:var(--accent)">₦1.39bn<'
+    )
+  })
+
+  it("formats to one decimal of a million, and in billions above a thousand", () => {
+    expect(compactMoney(155_920_000_000, "NGN")).toBe("₦1.56bn")
+    expect(compactMoney(20_480_000_000, "NGN")).toBe("₦204.8m")
+    expect(compactMoney(0, "NGN")).toBe("₦0.0m")
+  })
+
+  /**
+   * The draft hardcodes ₦. The payload names its currency and every figure is
+   * minor units OF THAT CURRENCY, so a card that printed ₦ over dollars would
+   * be showing a wrong number, not a wrong glyph.
+   */
+  it("reads the symbol off the payload's currency, never the draft's ₦", () => {
+    expect(compactMoney(20_480_000_000, "USD")).toBe("$204.8m")
+    expect(card(renderRevenue({ currency: "USD" }))).toContain("$1.86bn")
+  })
+
+  it("renders the session total from the server's figures, never a sum here", () => {
+    const html = card(renderRevenue())
+
+    expect(html).toContain(">Session total</div>")
+    expect(html).toContain("₦1.86bn billed")
+    expect(html).toContain("₦1.64bn collected")
+    // The total is the payload's own, so a card drawing three of four rows
+    // still states the session's whole figure.
+    expect(card(renderRevenue({ rows: [DEGREE] }))).toContain("₦1.86bn billed")
+  })
+})
+
+describe("the collection bar", () => {
+  it("fills in accent from 85% and in warn below it (MI:6999)", () => {
+    expect(barColour(92)).toBe("var(--accent)")
+    expect(barColour(85)).toBe("var(--accent)")
+    expect(barColour(61)).toBe("var(--warn)")
+
+    const html = renderRevenue()
+
+    expect(row(html, "Postgraduate")).toContain(
+      "width:92%;background:var(--accent)"
+    )
+    expect(row(html, "Secondary School")).toContain(
+      "width:61%;background:var(--warn)"
+    )
+    expect(row(html, "Postgraduate")).toContain(">92%</div>")
+    expect(row(html, "Secondary School")).toContain(">61%</div>")
+  })
+
+  /**
+   * Billed nothing, collected something: there is no denominator, so there is
+   * no share. 0% beside real money in the COLLECTED cell would be the card
+   * saying none of it came in.
+   *
+   * The endpoint filters billed on the invoice's currency and collected on the
+   * payment's, on purpose, so a USD invoice settled in NGN lands in
+   * collected[NGN] with no billed[NGN] beside it. The draft's own ternary
+   * (MI:6994) never meets the row — its seed has collected 0 wherever billed
+   * is 0 — so the drawing does not rule on it.
+   */
+  it("dashes the share when money arrived against no billed figure", () => {
+    expect(
+      collectionPct({ billedMinor: 0, collectedMinor: 6_100_000_000 })
+    ).toBeNull()
+
+    const stray: FeeRevenueRow = {
+      ...SECONDARY,
+      billedMinor: 0,
+      collectedMinor: 6_100_000_000,
+    }
+    const html = row(renderRevenue({ rows: [stray] }), "Secondary School")
+
+    expect(html).toContain(">₦0.0m<")
+    expect(html).toContain(">₦61.0m<")
+    expect(html).toContain(">—</div>")
+    expect(html).not.toContain(">0%</div>")
+    expect(html).toContain("width:0%;background:var(--donut-track)")
+  })
+
+  it("leaves the track colour at 0 rather than dividing by nothing", () => {
+    expect(collectionPct({ billedMinor: 0, collectedMinor: 0 })).toBe(0)
+    expect(barColour(0)).toBe("var(--donut-track)")
+
+    const zero: FeeRevenueRow = {
+      ...DEGREE,
+      billedMinor: 0,
+      collectedMinor: 0,
+    }
+    const html = row(renderRevenue({ rows: [zero] }), "Degree (Undergraduate)")
+
+    // 0 is a measurement — this type really was billed nothing — so the money
+    // cells read ₦0.0m and the bar reads 0%, not the em dash of the unmeasured.
+    expect(html).toContain(">₦0.0m<")
+    expect(html).toContain(">0%</div>")
+    expect(html).toContain("width:0%;background:var(--donut-track)")
+    expect(html).not.toContain("—")
+  })
+})
+
+describe("a programme type that refuses to charge", () => {
+  it("draws three em dashes and the ruled clause (README:1594-1595)", () => {
+    const html = row(renderRevenue(), "Certificate")
+
+    expect(html).toContain("Course fee — not set · refuses to charge")
+    expect(html.match(/>—</g) ?? []).toHaveLength(3)
+    expect(moneyCell(null, "NGN")).toBe("—")
+    expect(collectionPct(CERTIFICATE)).toBeNull()
+  })
+
+  /**
+   * Null and 0 are different claims and the card tests for null, not for
+   * falsiness: 0 says the money was measured and came to nothing, which is
+   * not what the em dash means.
+   */
+  it("never dashes a measured zero", () => {
+    expect(moneyCell(0, "NGN")).toBe("₦0.0m")
+    expect(moneyCell(null, "NGN")).toBe("—")
+  })
+
+  it("collapses an empty fee line instead of leaving a blank under the name", () => {
+    const html = row(renderRevenue(), "Secondary School")
+
+    // The sub-line arrives finished and is '' for a type whose money predates
+    // the session's schedule. Nothing is appended to it here, and nothing is
+    // drawn for it.
+    expect(html).not.toContain("margin-top:1px")
+    expect(row(renderRevenue(), "Certificate")).toContain("margin-top:1px")
+  })
+
+  it("never appends the clause itself", () => {
+    expect(FEE_CARD).not.toContain("refuses to charge")
+    expect(FEE_CARD).not.toContain("not set")
+  })
+})
+
+describe("what the card asks the API for", () => {
+  it("reads this tenant's fee revenue with the platform bearer", () => {
+    renderRevenue()
+
+    expect(queryOptions.current?.queryKey).toEqual(["platform-fee-revenue", 7])
+    expect(queryOptions.current?.enabled).toBe(true)
+    expect(FEE_CARD_FLAT).toContain(
+      "`/platform/tenants/${tenantId}/fee-revenue`, { access_token: true }"
+    )
+  })
+
+  /**
+   * Loading and refusal look the same from here, and neither is drawn. A card
+   * that filled in zeroes or dashes while it had no answer would be making a
+   * claim about a school's money nobody has checked.
+   */
+  it("draws nothing at all until the read answers", () => {
+    const html = render()
+
+    expect(html).not.toContain("Student fee revenue")
+    expect(html).not.toContain("Session total")
+  })
+
+  /**
+   * `students` is the ACTIVE roll for the type, not the population the two
+   * money figures were measured over, so it is not a denominator.
+   */
+  it("shows the roll without computing anything per head from it", () => {
+    expect(FEE_CARD_FLAT).not.toMatch(/students\s*[*/]|[*/]\s*row\.students/)
+    expect(row(renderRevenue(), "Certificate")).toContain(">1,120<")
+  })
+})
+
+/**
+ * The Billing tab is open to every operator — DrawerMenu gates no tab by
+ * permission — while the read behind this card is gated
+ * (`platform.can:billing.read`, routes/api/platform.php:631-632). A card that
+ * rendered null on the refusal would leave the tab looking complete with a
+ * money card silently missing, indistinguishable from one still loading.
+ *
+ * Bundle 69 draws no refused state, so this is the precedence rule's next step
+ * — reuse a drawn pattern on the same surface. CustomDomainCard raises the
+ * console's MissingPermissionBanner one tab over for exactly this refusal
+ * (README:1541-1542, bundle 67 ruling 38).
+ */
+describe("an operator who does not hold billing.read", () => {
+  it("raises the console's banner where the card would have been", () => {
+    const html = renderRefused("MISSING_PERMISSION", "billing.read")
+
+    expect(html).toContain("Missing permission:")
+    expect(html).toContain(">billing.read</span>")
+    // The banner stands in for the card, it does not sit above a half-drawn
+    // one.
+    expect(html).not.toContain("Student fee revenue")
+    expect(html).not.toContain("Session total")
+    // And the Qverse ledger below is untouched by any of it.
+    expect(html).toContain(">Plan</div>")
+  })
+
+  /** The grant the route checks, not whichever one a refusal echoed. */
+  it("names the route's own grant", () => {
+    const html = renderRefused("MISSING_PERMISSION", "platform.tenants.read")
+
+    expect(html).toContain(">billing.read</span>")
+    expect(html).not.toContain("platform.tenants.read")
+  })
+
+  /**
+   * Loading is still withheld: nothing is drawn for it and drawing nothing
+   * asserts nothing. A refusal is a fact about this operator and is drawn.
+   */
+  it("draws nothing at all while the read is still out", () => {
+    const html = render()
+
+    expect(html).not.toContain("Student fee revenue")
+    expect(html).not.toContain("Missing permission:")
+  })
+
+  /** Any other refusal — the 409 an unprovisioned institution returns — is
+   * not a permission answer and does not borrow the permission banner. */
+  it("keeps the banner for permission refusals alone", () => {
+    const html = renderRefused("TENANT_NOT_PROVISIONED")
+
+    expect(html).not.toContain("Missing permission:")
+    expect(html).not.toContain("Student fee revenue")
+  })
+})
+
+describe("the card is added to the tab, not swapped in", () => {
+  it("keeps the Qverse invoice ledger below it", () => {
+    const html = renderRevenue({}, invoice({ number: "INV-2026-08" }))
+
+    expect(html).toContain("Student fee revenue · 2026/2027")
+    expect(html).toContain("INV-2026-08")
+    expect(html).toContain("Billed annually · payments by transfer")
+    expect(html).toContain("1 of 1 invoices")
+  })
+
+  it("mounts it as the tab's first child (README:1587 — the top card)", () => {
+    const html = renderRevenue({}, invoice())
+
+    expect(html.indexOf("Student fee revenue")).toBeLessThan(
+      html.indexOf(">Plan</div>")
+    )
+    expect(CODE).toContain(
+      '<FeeRevenueCard tenantId={tenantId} /> <div style={{ background: "var(--card)"'
+    )
   })
 })

@@ -9,6 +9,7 @@ import apiClient from "@/lib/clients/apiClient"
 import { usePlans } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
 import type { BillingPlan, Subscription } from "@/modules/billing/types"
+import { useEscape } from "@/modules/learn/useEscape"
 import {
   useConfirm,
   type ConfirmRequest,
@@ -184,6 +185,11 @@ export function ChangePlanDialog({
   subscription: Subscription
   onClose: () => void
 }) {
+  // Q114 (README:663): every dismissible overlay takes Escape. The same
+  // `onClose` the scrim behind it calls, so the key leaves the way a click
+  // away leaves.
+  useEscape(onClose)
+
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const { data: plans } = usePlans()

@@ -7,14 +7,19 @@ import { describe, expect, it, vi } from "vitest"
 
 /**
  * The subscriptions table as the draft draws it (canvas MI:1404-1441 +
- * 5457-5460 + 7460-7476, README:208-211; PAST_DUE per decisions D-08).
+ * 5457-5460 + 7460-7476, README:208-211; PAST_DUE per bundle 67 ruling 20,
+ * README:1501-1502, which overturns decisions D-08 on the tone).
  *
  * Four states are drawn — ACTIVE / TRIAL / LAPSED / CANCELLED — and the table
  * had been printing the wire's own words instead, with its actions chosen by
  * one boolean: "live", meaning ACTIVE or TRIALING. That boolean put Subscribe
- * on a cancelled row and drew PAST_DUE — an institution with an unpaid invoice
- * — in the same red as LAPSED while offering the operator nothing to do about
- * it.
+ * on a cancelled row and offered the operator nothing to do about an
+ * institution with an unpaid invoice.
+ *
+ * PAST_DUE is now ruled into neg alongside LAPSED, and made to say how late
+ * the money is: the two states share a tone because they are the two that
+ * mean the institution is not paying, and the row meta is what tells them
+ * apart.
  *
  * The status a row shows is a statement about money: these pin the label, the
  * tone and the actions of every state the API can send, because the two ways
@@ -39,6 +44,11 @@ vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useMutation: () => ({ isPending: false, mutate: vi.fn() }),
+  // The drawer tile at the foot of this file reads a query of its own since
+  // the overdue-days work; without this the mock throws before a single
+  // assertion runs, which is a mock that is out of date, not a tile that is
+  // broken. Answers "nothing yet" so the tile renders its own empty state.
+  useQuery: () => ({ data: undefined, isPending: false, isError: false }),
 }))
 
 vi.mock("@/modules/billing/hooks/use-billing", () => ({
@@ -48,9 +58,26 @@ vi.mock("@/modules/billing/hooks/use-billing", () => ({
   useSetRate: () => ({ mutate: vi.fn(), isPending: false }),
   usePreviewPerHead: () => ({ mutate: vi.fn(), isPending: false }),
   useRaisePerHead: () => ({ mutate: vi.fn(), isPending: false }),
+  // For the drawer tile at the foot of this file, which reads the same rows
+  // through the same hook. No invoices: the tile under test is Status.
+  useInvoices: () => ({ data: undefined }),
+  // For the estate list at the foot of this file: its new-subscription dialog
+  // calls this at the component body even while closed.
+  useCreateSubscription: () => ({ mutateAsync: vi.fn() }),
+}))
+
+// Both only for the estate list. Nothing else in this file's import graph
+// reads either module, so mocking them cannot reach the table's own tests.
+vi.mock("@/lib/auth/platform-permissions", () => ({
+  usePlatformPermissions: () => ({ can: () => true }),
+}))
+
+vi.mock("@/modules/institutions/hooks/use-institutions", () => ({
+  useInstitutions: () => ({ data: undefined }),
 }))
 
 import { dayYearWat } from "@/lib/datetime"
+import { SubscriptionList } from "@/modules/billing/components/SubscriptionList"
 import {
   cancelConfirm,
   requestCancel,
@@ -61,6 +88,7 @@ import {
   subscriptionNote,
 } from "@/modules/billing/components/SubscriptionsTable"
 import type { Subscription, SubscriptionStatus } from "@/modules/billing/types"
+import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import type { ConfirmRequest } from "@/modules/platform-shared/ConfirmProvider"
 
 function subscription(over: Partial<Subscription> = {}): Subscription {
@@ -79,6 +107,7 @@ function subscription(over: Partial<Subscription> = {}): Subscription {
     trialEndsOn: null,
     cancelledOn: null,
     invoicedThrough: "2026-08-31",
+    overdueDays: null,
     perStudentMinor: 1200,
     rateSource: "PLAN",
     billedOnDemand: false,
@@ -186,12 +215,18 @@ describe("the pill says what the draft draws", () => {
 })
 
 describe("an unpaid subscription is never drawn as a healthy one", () => {
-  it("gives PAST_DUE the warn tone it is ruled, not the ACTIVE one", () => {
+  it("gives PAST_DUE the neg tone it is ruled, not the ACTIVE one", () => {
+    // Bundle 67 ruling 20 (README:1501-1502): "neg-bg/neg text". Pinned
+    // against the warn pair as well as the healthy one — warn is what D-08
+    // gave it and what this table still spends on a running trial, so a
+    // revert would land back on a colour that reads as "expiring soon"
+    // rather than "money owed".
     expect(statusTone("PAST_DUE")).toEqual({
-      color: "var(--warn)",
-      background: "var(--warn-bg)",
+      color: "var(--neg)",
+      background: "var(--neg-bg)",
     })
     expect(statusTone("PAST_DUE")).not.toEqual(statusTone("ACTIVE"))
+    expect(statusTone("PAST_DUE")).not.toEqual(statusTone("TRIALING"))
   })
 
   it("never lets the word ACTIVE onto a past-due row", () => {
@@ -200,6 +235,14 @@ describe("an unpaid subscription is never drawn as a healthy one", () => {
     expect(html).toContain("PAST DUE")
     expect(html).not.toContain("ACTIVE")
     expect(html).not.toContain("var(--good-bg)")
+  })
+
+  it("draws the row in neg, and in no part of the warn pair", () => {
+    const html = render([PAST_DUE])
+
+    expect(html).toContain("var(--neg-bg)")
+    expect(html).not.toContain("var(--warn-bg)")
+    expect(html).not.toContain("var(--warn)")
   })
 
   it("offers no action on a past-due row", () => {
@@ -326,6 +369,124 @@ describe("the note states the consequence, not the status again", () => {
   })
 })
 
+describe("a past-due row says how late the money is", () => {
+  // Bundle 67 ruling 20 (README:1501-1502): row meta "payment overdue
+  // {n} days". The ruling's words and its figure, with the word beside the
+  // placeholder agreeing with it — the template is silent on n === 1, and the
+  // same console already answers that (CustomDomainCard.tsx:262).
+  it("names the count the API sent, in the ruled words", () => {
+    expect(
+      subscriptionNote(subscription({ status: "PAST_DUE", overdueDays: 12 }))
+    ).toBe("payment overdue 12 days")
+    expect(
+      render([subscription({ status: "PAST_DUE", overdueDays: 12 })])
+    ).toContain("payment overdue 12 days")
+  })
+
+  it("says day, not days, on the first day the money is late", () => {
+    // The ruling wrote a template, not a fixed line, so it does not reach the
+    // agreement of the word after the placeholder; the next tier of precedence
+    // does, and the drawer's own elapsed-wait line has drawn it since bundle
+    // 6 (CustomDomainCard.tsx:262, "Waiting {n} day/days"). Without this the
+    // row reads "payment overdue 1 days" for the first day of every overdue
+    // invoice's life.
+    expect(
+      subscriptionNote(subscription({ status: "PAST_DUE", overdueDays: 1 }))
+    ).toBe("payment overdue 1 day")
+
+    const html = render([subscription({ status: "PAST_DUE", overdueDays: 1 })])
+
+    expect(html).toContain("payment overdue 1 day")
+    expect(html).not.toContain("payment overdue 1 days")
+  })
+
+  it("keeps the plural everywhere above one", () => {
+    expect(
+      subscriptionNote(subscription({ status: "PAST_DUE", overdueDays: 2 }))
+    ).toBe("payment overdue 2 days")
+  })
+
+  it("withholds the figure rather than invent one when the API sent none", () => {
+    expect(subscriptionNote(PAST_DUE)).toBe("payment overdue")
+    expect(PAST_DUE.overdueDays).toBeNull()
+  })
+
+  it("never prints a zero-day overdue, which contradicts its own first words", () => {
+    // Zero is a real answer from the API — an invoice that came due today —
+    // and it is the one count that must not reach the row.
+    expect(
+      subscriptionNote(subscription({ status: "PAST_DUE", overdueDays: 0 }))
+    ).toBe("payment overdue")
+    expect(
+      render([subscription({ status: "PAST_DUE", overdueDays: 0 })])
+    ).not.toContain("payment overdue 0")
+  })
+
+  it("says it ahead of the healthy-sounding meta the row would otherwise fall to", () => {
+    // The fixture carries invoicedThrough "2026-08-31" and startedOn
+    // "2026-01-09", the two notes an unpaid row used to fall through to.
+    const html = render([subscription({ status: "PAST_DUE", overdueDays: 3 })])
+
+    expect(html).toContain("payment overdue 3 days")
+    expect(html).not.toContain("Invoiced through")
+    expect(html).not.toContain("Started ")
+  })
+
+  it("outranks the trial line on a past-due row still flagged in trial", () => {
+    expect(
+      subscriptionNote(
+        subscription({
+          status: "PAST_DUE",
+          overdueDays: 5,
+          inTrial: true,
+          trialEndsOn: "2026-09-14",
+        })
+      )
+    ).toBe("payment overdue 5 days")
+  })
+
+  it("outranks a session plan's billing line too", () => {
+    expect(
+      subscriptionNote(
+        subscription({
+          status: "PAST_DUE",
+          overdueDays: 40,
+          interval: "SESSION",
+          billedOnDemand: true,
+        })
+      )
+    ).toBe("payment overdue 40 days")
+  })
+
+  it("leaves every other state's meta alone", () => {
+    // The count rides on every row the API sends, PAST_DUE or not, so the
+    // branch has to be gated on the status and not on the field's presence.
+    expect(subscriptionNote(subscription({ overdueDays: 40 }))).toBe(
+      "Invoiced through 31 Aug 2026"
+    )
+    expect(
+      subscriptionNote(
+        subscription({
+          status: "LAPSED",
+          overdueDays: 40,
+          trialEndsOn: "2026-08-18",
+        })
+      )
+    ).toBe(
+      "trial ended 18 Aug 2026 with no payment method — portal read-only until subscribed"
+    )
+    expect(
+      subscriptionNote(
+        subscription({
+          status: "CANCELLED",
+          overdueDays: 40,
+          cancelledOn: "2026-07-31",
+        })
+      )
+    ).toBe("Cancelled 31 Jul 2026")
+  })
+})
+
 describe("the cancel confirm", () => {
   it("asks the drawn question, in the drawn words", () => {
     expect(cancelConfirm(subscription())).toEqual({
@@ -432,5 +593,95 @@ describe("the table draws what the API sent", () => {
     for (const status of every) {
       expect(html).toContain(statusLabel(status))
     }
+  })
+})
+
+describe("the other two surfaces that draw this state", () => {
+  // Ruling 20 is about a state, not about one table, and PAST_DUE reaches the
+  // operator on three screens. A row that reads "money owed" on the console
+  // table and "warning" or "PAST_DUE" elsewhere is the same lie with a
+  // smaller audience.
+
+  /** SubscriptionList's source, comments dropped so prose is not code. */
+  const LIST_CODE = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/billing/components/SubscriptionList.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^[ \t]*\/\/.*$/gm, "")
+
+  it("gives the estate list's PAST_DUE pill red, with no amber left in it", () => {
+    const tone = /PAST_DUE:\s*\n?\s*"([^"]+)"/.exec(LIST_CODE)?.[1] ?? ""
+
+    expect(tone).not.toBe("")
+    expect(tone).not.toContain("amber")
+    expect(tone).toBe(
+      "border-red-400 text-red-700 dark:border-red-900 dark:text-red-300"
+    )
+  })
+
+  it("puts the drawn words in the estate list's pill too, not the wire's", () => {
+    // Ruling 20 names the words as plainly as it names the tone, and no
+    // canvas draws this list, so the ruling is the only source this pill has.
+    // The list lowercases the wire enum for every state; the ruled one is
+    // lifted instead, and the rest keep the list's own casing because the
+    // ruling does not reach them.
+    state.rows = [PAST_DUE]
+
+    const html = renderToStaticMarkup(createElement(SubscriptionList)).replace(
+      /\s+/g,
+      " "
+    )
+
+    expect(html).toContain("PAST DUE")
+    expect(html).not.toContain("past due")
+    expect(html).not.toContain("PAST_DUE")
+  })
+
+  it("leaves the estate list's other states lowercased, as it drew them", () => {
+    state.rows = [subscription({ status: "ACTIVE" }), CANCELLED]
+
+    const html = renderToStaticMarkup(createElement(SubscriptionList)).replace(
+      /\s+/g,
+      " "
+    )
+
+    expect(html).toContain("active")
+    expect(html).toContain("cancelled")
+  })
+
+  it("puts the drawn words on the drawer's Status tile, not the column name", () => {
+    state.rows = [PAST_DUE]
+
+    const html = renderToStaticMarkup(
+      createElement(BillingTab, { tenantId: 7 })
+    ).replace(/\s+/g, " ")
+
+    expect(html).toContain("PAST DUE")
+    expect(html).not.toContain("PAST_DUE")
+  })
+
+  it("still draws the drawer tile in neg, which the ruling did not change", () => {
+    state.rows = [PAST_DUE]
+
+    const html = renderToStaticMarkup(
+      createElement(BillingTab, { tenantId: 7 })
+    ).replace(/\s+/g, " ")
+
+    expect(html).toContain("var(--neg)")
+  })
+
+  it("leaves the drawer tile's dash when the institution has no subscription", () => {
+    state.rows = []
+
+    const html = renderToStaticMarkup(
+      createElement(BillingTab, { tenantId: 7 })
+    ).replace(/\s+/g, " ")
+
+    expect(html).toContain("\u2014")
+    expect(html).toContain("No subscription")
   })
 })

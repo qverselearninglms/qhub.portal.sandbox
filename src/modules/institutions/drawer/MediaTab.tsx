@@ -3,6 +3,10 @@
 import { useState } from "react"
 
 import { sizeLength } from "@/modules/platform-media/components/MediaLibrary"
+import {
+  mediaStorageOff,
+  NO_OBJECT_STORAGE,
+} from "@/modules/platform-media/components/UploadMediaDialog"
 import { useMediaLibrary } from "@/modules/platform-media/hooks/use-media"
 import type { MediaItem, MediaKind } from "@/modules/platform-media/types"
 import { useNavCounts } from "@/modules/platform-nav/use-nav-counts"
@@ -86,21 +90,6 @@ export function byLine(item: Pick<MediaItem, "tutor" | "uploadedBy">): string {
 }
 
 /**
- * Whether the drawer offers its Media tab at all (D-42).
- *
- * With no object storage configured there is no library behind the tab —
- * every upload and every play refuses with MEDIA_STORAGE_NOT_CONFIGURED — so
- * it is not offered, the same gate the console nav puts on the Media item
- * (PlatformShell.consoleNavItems). A flag the API has not sent yet is not a
- * configured "off": the tab stays.
- */
-export function mediaTabOffered(
-  mediaStorageConfigured: boolean | undefined
-): boolean {
-  return mediaStorageConfigured !== false
-}
-
-/**
  * What this school can see, lifted from the draft.
  *
  * Its own uploads AND the estate-wide ones — the server's visibleTo() answers
@@ -130,7 +119,41 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
     perPage: 1,
   })
 
-  if (!mediaTabOffered(counts?.mediaStorageConfigured)) return null
+  // No object storage, so there is no shelf behind this tab — and ruling 27
+  // (README:1515-1518) says so out loud rather than standing the tab down, as
+  // D-42 had it. The title stays: what is missing is the shelf, not the
+  // section. The line sits in the tab's own empty-state treatment, because
+  // that is the shape this surface already uses for "nothing to show".
+  //
+  // After every hook — both list queries — so React calls them in the same
+  // order on every render.
+  if (mediaStorageOff(counts?.mediaStorageConfigured)) {
+    return (
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "18px 22px",
+        }}
+      >
+        <div style={{ fontSize: 15, fontWeight: 600 }}>
+          Media attached to this school
+        </div>
+
+        <div
+          style={{
+            padding: "24px 2px",
+            fontSize: 13,
+            color: "var(--txt4)",
+            textAlign: "center",
+          }}
+        >
+          {NO_OBJECT_STORAGE}
+        </div>
+      </div>
+    )
+  }
 
   const rows = data?.data ?? []
 

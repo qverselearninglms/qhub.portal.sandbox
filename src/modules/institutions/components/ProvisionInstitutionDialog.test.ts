@@ -60,6 +60,51 @@ describe("the dialog's wiring of the retry", () => {
 })
 
 /**
+ * Bundle 67 ruling 36 (README:1531-1534): "Custom host: editable input,
+ * default lms.{officialDomain}, sits in the Platform step under the
+ * official-domain field, helper ...". The input, the default and the
+ * placement already shipped under D-15; what the ruling adds is the helper,
+ * and what it must not lose is the placement.
+ */
+describe("the custom host field ruling 36 settles", () => {
+  /** The Platform step's own block — the first of the wizard's five. */
+  const platformStep = code.slice(
+    code.indexOf("{step === 0 && ("),
+    code.indexOf("{step === 1 && (")
+  )
+
+  it("keeps the host field in the Platform step, under the official domain", () => {
+    expect(platformStep).not.toBe("")
+
+    const official = platformStep.indexOf("label={OFFICIAL_DOMAIN_LABEL}")
+    const host = platformStep.indexOf("label={HOST_LABEL}")
+
+    expect(official).toBeGreaterThan(-1)
+    expect(host).toBeGreaterThan(official)
+  })
+
+  it("carries the ruled helper as the field's hint", () => {
+    expect(platformStep).toMatch(
+      /label=\{HOST_LABEL\}\s*hint=\{hostHint\(slugValue\)\}/
+    )
+    // The sentence itself lives beside the ruling it was lifted from; the
+    // dialog reaches for it rather than retyping it into the JSX.
+    expect(code).toMatch(/\n {2}hostHint,\n/)
+    expect(code).not.toContain("Where staff and students sign in.")
+    expect(code).not.toContain("The address students and staff will use.")
+  })
+
+  it("leaves the editable input and the lms.{officialDomain} default alone", () => {
+    expect(platformStep).toMatch(
+      /register\("domain",\s*\{\s*onChange: \(\) => setDomainTouched\(true\),\s*\}\)\}\s*placeholder=\{HOST_PLACEHOLDER\}/
+    )
+    expect(code).toMatch(
+      /const suggestion = customHostDefault\(officialDomain\)/
+    )
+  })
+})
+
+/**
  * The other half of the timed-out run's drawn line: "Start the wizard again;
  * the form's answers are kept for 30 days and prefill" (MI:3543). Starting
  * the wizard again is this dialog opening, so the read hangs off the trigger

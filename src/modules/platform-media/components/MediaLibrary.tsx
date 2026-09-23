@@ -5,8 +5,9 @@ import { useState } from "react"
 import { dayWat } from "@/lib/datetime"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
 import {
+  mediaStorageOff,
+  NO_OBJECT_STORAGE,
   UploadMediaDialog,
-  uploadControlHidden,
 } from "@/modules/platform-media/components/UploadMediaDialog"
 import { useMediaLibrary } from "@/modules/platform-media/hooks/use-media"
 import type {
@@ -222,64 +223,70 @@ export function MediaLibrary() {
     setView(turnPage(view, page, lastPage))
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div>
-          <div
-            style={{
-              fontSize: 20,
-              fontWeight: 600,
-              letterSpacing: "-0.015em",
-            }}
-          >
-            Media library
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
-            Pre-recorded lectures uploaded on behalf of instructors · targeted
-            per institution and level · every upload and view is audited
+  // The estate has no object storage, so there is no shelf to draw: the page
+  // keeps its heading and stands the Tier-3 placard where the stat strip and
+  // the list would be, with the upload control withheld beside it. Ruling 27
+  // (README:1515-1518) overturns D-42, which hid the whole page instead.
+  //
+  // The strip and the list both describe a library. Four zeroes over an empty
+  // table would describe one that exists and happens to be empty, which is a
+  // different thing from one that was never provisioned.
+  if (mediaStorageOff(counts?.mediaStorageConfigured)) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <LibraryHeading />
+
+          <div style={{ marginLeft: "auto" }}>
+            <UploadWithheld />
           </div>
         </div>
 
-        {/* Object storage off: no control to open a dialog whose submit
-            takes a typed 503 MEDIA_STORAGE_NOT_CONFIGURED (D-42). */}
-        {!uploadControlHidden(counts?.mediaStorageConfigured) && (
-          <div style={{ marginLeft: "auto" }}>
-            <button
-              type="button"
-              onClick={() => setUploading(true)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                background: "var(--accent)",
-                color: "#fff",
-                fontSize: 13.5,
-                fontWeight: 500,
-                padding: "11px 18px",
-                borderRadius: 11,
-                border: "none",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-              }}
+        <StorageOffPlacard />
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <LibraryHeading />
+
+        <div style={{ marginLeft: "auto" }}>
+          <button
+            type="button"
+            onClick={() => setUploading(true)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              background: "var(--accent)",
+              color: "#fff",
+              fontSize: 13.5,
+              fontWeight: 500,
+              padding: "11px 18px",
+              borderRadius: 11,
+              border: "none",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#fff"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />
-              </svg>
-              Upload media
-            </button>
-          </div>
-        )}
+              <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />
+            </svg>
+            Upload media
+          </button>
+        </div>
       </div>
 
       <div
@@ -327,7 +334,10 @@ export function MediaLibrary() {
               padding: "9px 12px",
               fontSize: 13,
               color: "var(--txt)",
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
               fontFamily: "inherit",
             }}
           />
@@ -349,7 +359,10 @@ export function MediaLibrary() {
               padding: "9px 12px",
               fontSize: 13,
               color: "var(--txt)",
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
               fontFamily: "inherit",
             }}
           >
@@ -629,6 +642,119 @@ export function MediaLibrary() {
       </div>
 
       {uploading && <UploadMediaDialog onClose={() => setUploading(false)} />}
+    </div>
+  )
+}
+
+/**
+ * The page's heading, in the draft's words.
+ *
+ * One copy of it, because the page has two shapes now — the library, and the
+ * placard that stands where the library would be (ruling 27) — and the title
+ * and the sentence under it are the same on both.
+ */
+function LibraryHeading() {
+  return (
+    <div>
+      <div
+        style={{
+          fontSize: 20,
+          fontWeight: 600,
+          letterSpacing: "-0.015em",
+        }}
+      >
+        Media library
+      </div>
+      <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
+        Pre-recorded lectures uploaded on behalf of instructors · targeted per
+        institution and level · every upload and view is audited
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The library with no object storage behind it (ruling 27, README:1515-1518).
+ *
+ * The Tier-3 placard treatment the ruling names, lifted from the
+ * infrastructure tab's NotProvisioned card: 1.5px dashed --line-strong, 16
+ * radius, dimmed to 0.75. Dimmed and dashed is how this console already draws
+ * a thing that was never provisioned, as against one that is merely empty.
+ */
+function StorageOffPlacard() {
+  return (
+    <div
+      style={{
+        border: "1.5px dashed var(--line-strong)",
+        borderRadius: 16,
+        padding: "16px 20px",
+        opacity: 0.75,
+      }}
+    >
+      <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--txt3)" }}>
+        {NO_OBJECT_STORAGE}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * "Upload media" with nowhere to upload to (ruling 27, README:1515-1518).
+ *
+ * Withheld, not removed: the drawn control in the console's unarmed treatment
+ * — the --line-strong ground and --txt4 label ConfirmProvider gives an
+ * affirmative that is not reachable yet — with the reason as its caption. Up
+ * to bundle 67 (D-42) the button was simply absent, which told an operator
+ * nothing about why, and left the estate's own missing storage looking like a
+ * missing permission.
+ */
+function UploadWithheld() {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-end",
+        gap: 5,
+      }}
+    >
+      <button
+        type="button"
+        disabled
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          background: "var(--line-strong)",
+          color: "var(--txt4)",
+          fontSize: 13.5,
+          fontWeight: 500,
+          padding: "11px 18px",
+          borderRadius: 11,
+          border: "none",
+          cursor: "default",
+          whiteSpace: "nowrap",
+          fontFamily: "inherit",
+        }}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="var(--txt4)"
+          strokeWidth="2"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M12 16V5M7 10l5-5 5 5M4 19h16" />
+        </svg>
+        Upload media
+      </button>
+
+      <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+        {NO_OBJECT_STORAGE}
+      </div>
     </div>
   )
 }

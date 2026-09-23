@@ -6,6 +6,8 @@ import {
   TableError,
   TableSkeleton,
 } from "@/modules/learn/components/TableStates"
+import { useEscape } from "@/modules/learn/useEscape"
+import { panelKeyDown } from "@/modules/portal/components/Modal"
 import { initialsOf, type GradebookRow } from "@/modules/portal/seed"
 
 /**
@@ -91,6 +93,15 @@ export function Results({
   const [returning, setReturning] = useState<GradebookRow | null>(null)
   const [reason, setReason] = useState("")
   const [confirming, setConfirming] = useState(false)
+
+  // Q114 (README:663), "every dismissible overlay takes Escape." Both scrims
+  // below were backdrop-click only. Each of these calls the same setter its
+  // backdrop already calls, so the key and the click are one close path and
+  // cannot drift apart. Declared in the order the two scrims are drawn, which
+  // is the order useEscape stacks them in: if both are ever open at once, the
+  // release confirm is the one on top and the one Escape closes.
+  useEscape(() => setReturning(null), returning !== null)
+  useEscape(() => setConfirming(false), confirming)
 
   const n = (...keys: string[]) =>
     keys.reduce((total, k) => total + (counts?.[k] ?? 0), 0)
@@ -445,6 +456,7 @@ export function Results({
           <div
             role="presentation"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={panelKeyDown}
             style={{
               width: 460,
               background: "var(--surface-solid)",
@@ -482,7 +494,6 @@ export function Results({
                 fontSize: 13,
                 color: "var(--txt)",
                 fontFamily: "inherit",
-                outline: "none",
                 resize: "vertical",
               }}
             />
@@ -555,6 +566,7 @@ export function Results({
           <div
             role="presentation"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={panelKeyDown}
             style={{
               width: 480,
               background: "var(--surface-solid)",

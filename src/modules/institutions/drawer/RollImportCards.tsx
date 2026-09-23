@@ -227,12 +227,13 @@ export function progressReading(run: RollRun | null): {
 }
 
 /**
- * The result card's four-stat strip (MI:2481-2486, with D-25 applied).
+ * The result card's four-stat strip (MI:2593-2600, logic MI:7069-7074).
  *
- * The fourth stat is "Rows updated", not the canvas's "Duplicates skipped":
- * a matric already on the roll is an UPDATE, not a skip (bundle 60, Q21), and
- * its sub says so in the preview card's own words rather than the canvas's
- * "unchanged", which the update rule makes false.
+ * The fourth stat is "Rows updated", which D-25 relabelled ahead of the canvas
+ * because a matric already on the roll is an UPDATE, not a skip (bundle 60,
+ * Q21). Ruling 40 (README:1546-1547) made that the design, and bundle 45 draws
+ * the label and its sub together at MI:7073 - both are lifted, not written
+ * here.
  */
 export function resultStats(
   run: RollRun
@@ -259,7 +260,7 @@ export function resultStats(
     {
       label: "Rows updated",
       value: run.stats.rowsUpdated.toLocaleString(),
-      sub: "already on the roll · updated, never created twice",
+      sub: "already on the roll · refreshed, never duplicated",
       color: "var(--txt)",
     },
   ]

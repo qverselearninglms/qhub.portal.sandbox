@@ -14,6 +14,7 @@ import {
 } from "@/modules/tickets/hooks/use-tickets"
 import {
   priorityDisplay,
+  priorityMeta,
   type Ticket,
   type TicketMessage,
 } from "@/modules/tickets/types"
@@ -177,6 +178,11 @@ export function TicketDrawer({
               )}
             </div>
             <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+              {/* The P-label heads the meta, and a stored LOW says its fold
+                  out loud there — "P3 · low" (bundle 67 ruling 13,
+                  README:1487). The chip beside the subject stays the level
+                  alone. Nothing to head it with until the ticket loads. */}
+              {ticket && `${priorityMeta(ticket.priority)} · `}
               {ticket?.institution ?? "—"} · {ticket?.category ?? "—"} · raised
               by {ticket?.raisedBy ?? "—"}
             </div>
@@ -427,7 +433,10 @@ export function TicketDrawer({
                   fontSize: 13.5,
                   lineHeight: 1.5,
                   color: "var(--txt)",
-                  outline: "none",
+                  // No inline `outline`: the ruled ring — "2px accent outline,
+                  // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                  // stylesheet rule in platform-tokens.css, and an inline
+                  // outline beats it outright.
                   fontFamily: "inherit",
                   boxSizing: "border-box",
                 }}

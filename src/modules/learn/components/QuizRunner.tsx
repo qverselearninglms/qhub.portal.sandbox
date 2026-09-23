@@ -628,7 +628,6 @@ export function QuizRunner({
                       padding: "12px 15px",
                       fontSize: 13.5,
                       color: "var(--txt)",
-                      outline: "none",
                       boxSizing: "border-box",
                     }}
                   />
@@ -662,7 +661,6 @@ export function QuizRunner({
                       lineHeight: 1.65,
                       color: "var(--txt)",
                       fontFamily: "inherit",
-                      outline: "none",
                       resize: "vertical",
                       boxSizing: "border-box",
                     }}
@@ -940,6 +938,22 @@ export function QuizRunner({
             role="dialog"
             aria-label="Submit this attempt?"
             onClick={(e) => e.stopPropagation()}
+            // Defence in depth, and deliberately NOT claimed as bundle 65 #8
+            // (README:1419): that ruling is about controls, and this is a
+            // role="dialog" container with no tabIndex and no action of its
+            // own. Nothing dismisses this confirm from the keyboard today —
+            // the backdrop above carries onClick={() => setConfirming(false)}
+            // and no key handler, and both controls in here are real
+            // <button>s, so an Enter or a Space on "Submit" already arrives
+            // as a bubbling click that the onClick above stops. The twin
+            // costs nothing and keeps the guard honest if the backdrop ever
+            // listens for keys. No preventDefault: a container must not
+            // swallow the activation of the control inside it. Escape is left
+            // out on purpose — it has to reach the document listener
+            // useEscape installs, or the confirm stops closing on it.
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+            }}
             style={{
               width: 460,
               maxWidth: "calc(94vw / var(--zoom, 1))",

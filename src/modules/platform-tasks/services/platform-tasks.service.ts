@@ -1,5 +1,7 @@
 import apiClient from "@/lib/clients/apiClient"
 import type {
+  AssignableAdmin,
+  CreateTaskPayload,
   PlatformTask,
   TaskListResponse,
   TaskScope,
@@ -15,6 +17,7 @@ export const platformTaskKeys = {
   list: (scope: TaskScope, status: TaskStatusFilter) =>
     [...platformTaskKeys.all, "list", scope, status] as const,
   team: () => [...platformTaskKeys.all, "team"] as const,
+  assignable: () => [...platformTaskKeys.all, "assignable"] as const,
 }
 
 export const platformTasksService = {
@@ -35,6 +38,36 @@ export const platformTasksService = {
     (
       await apiClient.get<{ data: TeamMetric[] }>(
         `/platform/tasks/team?days=${days}`,
+        AUTH
+      )
+    ).data,
+
+  /**
+   * The directory the New task composer assigns from: every registered
+   * platform admin holding tasks.read, already sorted by username.
+   *
+   * The whole directory, in one response, filtered in the composer — there is
+   * no query parameter and no cap. The six-hit cap belongs to the institution
+   * picker, which searches hundreds of tenants; this list is the staff of one
+   * console. An empty array is a real answer, not an error.
+   */
+  assignable: async (): Promise<AssignableAdmin[]> =>
+    (
+      await apiClient.get<{ data: AssignableAdmin[] }>(
+        "/platform/tasks/assignable",
+        AUTH
+      )
+    ).data,
+
+  /**
+   * Raise a task (bundle 70). Gated on tasks.manage, which is also what shows
+   * the button that opens the composer.
+   */
+  create: async (payload: CreateTaskPayload): Promise<PlatformTask> =>
+    (
+      await apiClient.post<{ data: PlatformTask }, CreateTaskPayload>(
+        "/platform/tasks",
+        payload,
         AUTH
       )
     ).data,

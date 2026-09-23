@@ -207,7 +207,6 @@ export function PortalForgotPassword({
                   fontSize: 13.5,
                   color: "var(--txt)",
                   fontFamily: "inherit",
-                  outline: "none",
                 }}
               />
 

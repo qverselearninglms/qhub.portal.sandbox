@@ -2,7 +2,20 @@
 
 import { useEffect, useState } from "react"
 
-import { clockSecondsWat } from "@/lib/datetime"
+import { addDays, clockSecondsWat, todayWat } from "@/lib/datetime"
+import {
+  AUDIT_DATE_PRESETS,
+  chooseAuditPreset,
+  chooseAuditRange,
+  clearAuditRange,
+  type AuditDateFilter,
+  type AuditDatePreset,
+} from "@/modules/institutions/drawer/AuditTab"
+import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
+import {
+  DateRangeChip,
+  DateRangeModal,
+} from "@/modules/platform-shared/DateRangeModal"
 import {
   usePlatformAudit,
   usePlatformAuditLive,
@@ -39,6 +52,111 @@ const CATEGORIES = [
 ] as const
 
 /**
+ * The value the tenant select holds when it is not narrowing anything.
+ *
+ * Bundle 67 ruling 30 — "Draw both filters (tenant select + date range) —
+ * README 350 stands" — names the control and writes no string for it, so the
+ * option that means every institution is the console's own shipped one
+ * (MediaLibrary's institution select, `<option value="">All institutions`).
+ */
+export const ALL_INSTITUTIONS = "All institutions"
+
+/**
+ * How far back each preset reaches, in whole days.
+ *
+ * The drawer's rule (AuditTab's PRESET_DAYS, MI:5106) said in the terms this
+ * surface filters in: the drawer keeps its 200-row window in the browser and
+ * asks "is this row inside the preset", while the fleet log filters in the
+ * database over the whole history, so the same rule is sent as the `from` day
+ * the read already understands.
+ */
+const PRESET_DAYS: Record<AuditDatePreset, number | null> = {
+  "All time": null,
+  Today: 0,
+  "Last 7 days": 7,
+}
+
+/** What Reset puts the date filter back to — clearing the range with it. */
+const AUDIT_DATES_CLEARED: AuditDateFilter = chooseAuditPreset("All time")
+
+/** Every filter on the fleet log's row at once (README 350). */
+export type FleetAuditFilters = {
+  search: string
+  actor: string
+  category: string
+  /** The institution's id as the select holds it; "" is every institution. */
+  tenant: string
+  dates: AuditDateFilter
+}
+
+/** Nothing narrowed: what the page opens on and what Reset puts back. */
+export const FLEET_AUDIT_CLEARED: FleetAuditFilters = {
+  search: "",
+  actor: "All",
+  category: "All",
+  tenant: "",
+  dates: AUDIT_DATES_CLEARED,
+}
+
+/**
+ * The filter row, as the paged read takes it.
+ *
+ * Every filter on this surface is a query parameter, because the read is
+ * server-side over the whole history rather than over the page on screen.
+ * `tenantId`, `from` and `to` are the three the endpoint has understood since
+ * D-12 and nothing was sending (PlatformTeamController::platformAuditRows and
+ * ::tenantAuditRows).
+ *
+ * A preset and a custom range can never both be on — choosing either clears
+ * the other — but a range still wins here if one somehow were, which is the
+ * way the drawer draws it too: the preset pill is not lit while a range has
+ * the date filter.
+ */
+export function auditFleetQuery(
+  filters: FleetAuditFilters,
+  now: Date = new Date()
+): {
+  tenantId?: number
+  search?: string
+  actorClass?: string
+  category?: string
+  from?: string
+  to?: string
+} {
+  const search = filters.search.trim()
+  const days = PRESET_DAYS[filters.dates.preset]
+  const range = filters.dates.range
+
+  return {
+    ...(search === "" ? {} : { search }),
+    ...(filters.actor === "All" ? {} : { actorClass: filters.actor }),
+    ...(filters.category === "All" ? {} : { category: filters.category }),
+    ...(filters.tenant === "" ? {} : { tenantId: Number(filters.tenant) }),
+    ...(range !== null
+      ? { from: range.from, to: range.to }
+      : days === null
+        ? {}
+        : { from: addDays(todayWat(now), -days) }),
+  }
+}
+
+/**
+ * Whether the table is showing an answer rather than the log.
+ *
+ * Read off the query itself rather than restated, because the two must not be
+ * able to disagree: `filtered` is what suppresses the live stream
+ * (shouldStreamAudit), and a filter that narrowed the page while leaving this
+ * false would interleave streamed rows the filter excludes — events that are
+ * in the log, above a page that says they are not in the answer.
+ */
+export function auditFleetFiltered(
+  filters: FleetAuditFilters,
+  now: Date = new Date()
+): boolean {
+  return Object.keys(auditFleetQuery(filters, now)).length > 0
+}
+
+/**
  * The platform audit log, lifted from the draft.
  *
  * Append-only: there is no edit and no delete, and the footer says so because
@@ -55,10 +173,27 @@ export function PlatformAuditPanel() {
   const [search, setSearch] = useState("")
   const [actor, setActor] = useState<string>("All")
   const [category, setCategory] = useState<string>("All")
+  const [tenant, setTenant] = useState<string>(FLEET_AUDIT_CLEARED.tenant)
+  const [dates, setDates] = useState<AuditDateFilter>(AUDIT_DATES_CLEARED)
+  const [picking, setPicking] = useState(false)
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState<number>(AUDIT_DEFAULT_PAGE_SIZE)
 
-  const filtered = search.trim() !== "" || actor !== "All" || category !== "All"
+  /*
+   * A page of one hundred, the shape the console's other tenant picker already
+   * asks for (SubscriptionList's NewSubscriptionDialog). The endpoint's default
+   * page is twenty-five (TenantController::index paginates on
+   * `perPage` default 25, ordered by id desc), and this select is the filter
+   * ruling 30 requires, not a convenience: on an estate larger than one default
+   * page it would silently offer the newest twenty-five tenants and give no way
+   * to filter for any of the rest. It costs one request the unfiltered query key
+   * no longer answers from cache, which is the trade the ruling forces.
+   */
+  const { data: institutionPage } = useInstitutions({ perPage: 100 })
+  const institutions = institutionPage?.data ?? []
+
+  const filters: FleetAuditFilters = { search, actor, category, tenant, dates }
+  const filtered = auditFleetFiltered(filters)
 
   const {
     data,
@@ -70,9 +205,7 @@ export function PlatformAuditPanel() {
   } = usePlatformAudit({
     page,
     perPage,
-    ...(search.trim() === "" ? {} : { search: search.trim() }),
-    ...(actor === "All" ? {} : { actorClass: actor }),
-    ...(category === "All" ? {} : { category }),
+    ...auditFleetQuery(filters),
   })
 
   const pageRows = data?.data ?? []
@@ -147,6 +280,12 @@ export function PlatformAuditPanel() {
     (row) => !pageRows.some((held) => held.id === row.id)
   )
 
+  /*
+   * Three filters, not five, and deliberately: nothing streams while the page
+   * is filtered at all (shouldStreamAudit reads `filtered`, which now counts
+   * the tenant and the date too), so a streamed row can only ever arrive with
+   * every filter off — there is no tenant and no date here to judge it by.
+   */
   const prepended = unfolded.filter((row) =>
     matchesAuditFilters(row, { search, actor, category })
   )
@@ -172,9 +311,14 @@ export function PlatformAuditPanel() {
   const total = (meta?.total ?? 0) + prepended.length
 
   const reset = () => {
-    setSearch("")
-    setActor("All")
-    setCategory("All")
+    setSearch(FLEET_AUDIT_CLEARED.search)
+    setActor(FLEET_AUDIT_CLEARED.actor)
+    setCategory(FLEET_AUDIT_CLEARED.category)
+    setTenant(FLEET_AUDIT_CLEARED.tenant)
+    // The preset clears the range with it: a Reset that left a range chip lit
+    // would be a filter the reader cannot turn off with the control named
+    // after turning filters off (AUDIT_FILTERS_CLEARED, AuditTab).
+    setDates(FLEET_AUDIT_CLEARED.dates)
     setPage(1)
   }
 
@@ -405,14 +549,53 @@ export function PlatformAuditPanel() {
                 flex: 1,
                 minWidth: 0,
                 background: "transparent",
+                // Drawn borderless inside the bordered search box, so the ruled
+                // ring — "2px accent outline, 2px offset" (bundle 65 ruling #8,
+                // README:1418-1419) — is the only focus state this field has,
+                // and the inline `outline: "none"` that sat here beat it
+                // outright. The border stays gone; the defeat does not.
                 border: "none",
-                outline: "none",
                 fontSize: 12.5,
                 color: "var(--txt)",
                 fontFamily: "inherit",
               }}
             />
           </div>
+
+          {/*
+            The tenant filter, in README 350's order — "search +
+            tenant/actor/category/date filters". The control is the console's
+            own institution select and its chrome is this row's own field, so
+            nothing here is drawn twice or drawn new.
+          */}
+          <select
+            value={tenant}
+            onChange={(e) => {
+              setTenant(e.target.value)
+              setPage(1)
+            }}
+            aria-label="Filter by institution"
+            style={{
+              background: "var(--panel)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "8px 12px",
+              fontSize: 12.5,
+              color: "var(--txt)",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
+              fontFamily: "inherit",
+            }}
+          >
+            <option value="">{ALL_INSTITUTIONS}</option>
+            {institutions.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name}
+              </option>
+            ))}
+          </select>
 
           <div
             style={{
@@ -481,6 +664,62 @@ export function PlatformAuditPanel() {
               )
             })}
           </div>
+
+          {/*
+            The date filter, lifted whole from the drawer's Audit tab: the
+            preset pills, then the chip that opens the shared range modal.
+            One date control, not two — a preset is never lit while a range
+            has the filter, and choosing either clears the other
+            (chooseAuditPreset / chooseAuditRange).
+          */}
+          <div
+            style={{
+              display: "flex",
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: 3,
+            }}
+          >
+            {AUDIT_DATE_PRESETS.map((preset) => {
+              // Never lit while a range has taken the date filter over.
+              const on = dates.preset === preset && dates.range === null
+
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setDates(chooseAuditPreset(preset))
+                    setPage(1)
+                  }}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: on ? 600 : 400,
+                    color: on ? "var(--txt)" : "var(--txt3)",
+                    background: on ? "var(--card)" : "transparent",
+                    boxShadow: on ? "var(--shadow-sm)" : "none",
+                    padding: "6px 11px",
+                    borderRadius: 8,
+                    border: "none",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {preset}
+                </button>
+              )
+            })}
+          </div>
+
+          <DateRangeChip
+            range={dates.range}
+            onOpen={() => setPicking(true)}
+            onClear={() => {
+              setDates(clearAuditRange(dates))
+              setPage(1)
+            }}
+          />
 
           <div
             style={{
@@ -639,6 +878,24 @@ export function PlatformAuditPanel() {
           </div>
         </div>
       </div>
+
+      {/*
+        The shared picker, on its fleet scope line. It is fixed to the
+        viewport, so it sits outside this column's flow wherever it is
+        written.
+      */}
+      {picking && (
+        <DateRangeModal
+          target="gaudit"
+          value={dates.range}
+          onCancel={() => setPicking(false)}
+          onApply={(range) => {
+            setDates(chooseAuditRange(range))
+            setPage(1)
+            setPicking(false)
+          }}
+        />
+      )}
     </div>
   )
 }

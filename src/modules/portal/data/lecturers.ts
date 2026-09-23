@@ -1,3 +1,6 @@
+import { errorMessage } from "@/lib/api-error"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
+
 import type { LecturerAccountStatus, Tutor } from "@/types/users"
 import type { Lecturer } from "@/modules/portal/seed"
 
@@ -29,6 +32,85 @@ export const REVOKE = "Revoke"
 
 /** IP39:626 — the REVOKED row's only control. */
 export const INVITE_AGAIN = "Invite again"
+
+/**
+ * The three controls an invitation row draws, by their drawn labels
+ * (IP39:621-626).
+ *
+ * Keyed by the label rather than by a verb of our own — as the console half
+ * of the same ruling keys its two (RolesView.tsx `InvitationControl`) — so
+ * the pending map below cannot drift from the strings the row prints.
+ */
+export type InvitationControl =
+  | typeof RESEND
+  | typeof REVOKE
+  | typeof INVITE_AGAIN
+
+/**
+ * What each control says while its own request is out (README:1562-1563).
+ *
+ * Bundle 67 ruling 42 makes the in-flight state a label swap on BOTH
+ * surfaces, and spells the one string it names: "Resending…", with the
+ * ellipsis as one character.
+ *
+ * The other two in-flight words are drawn nowhere in b45, so they are
+ * resolved by precedence rather than left wrong: the ruling's rule IS the
+ * swap — the control saying what it is doing — and "Revoking…" and "Inviting
+ * again…" are that rule applied to the other two controls. "Revoking…" is
+ * already the shipped resolution on the console half of this same ruling
+ * (RolesView.tsx `INVITATION_PENDING_LABELS`), so this surface reuses that
+ * word rather than coining a second one for the same press.
+ */
+const INVITATION_PENDING_LABELS: Record<InvitationControl, string> = {
+  [RESEND]: "Resending…",
+  [REVOKE]: "Revoking…",
+  [INVITE_AGAIN]: "Inviting again…",
+}
+
+/**
+ * A control's label while its own request is out (README:1562-1563).
+ *
+ * The control says what it is doing and is disabled — no spinner, and no
+ * second control on the row quietly doing something else in the meantime.
+ *
+ * This is the correction of D-28, which left every control in flight as
+ * `disabled` and nothing else, on the reading that neither state was drawn.
+ */
+export function invitationControlLabel(
+  control: InvitationControl,
+  pending: boolean
+): string {
+  return pending ? INVITATION_PENDING_LABELS[control] : control
+}
+
+/**
+ * What a press that came back an error leaves under the row
+ * (README:1562-1563).
+ *
+ * Ruling 42 rules a failed Resend or Revoke an INLINE NEG LINE under the row
+ * on both surfaces. That corrects D-28, under which this card said nothing at
+ * all on a failure — bundle 60 ruled "toast-free inline states, drawn with
+ * the rows" and IP39 draws only the successes, so a press that did not land
+ * changed nothing and said nothing.
+ *
+ * The line is the API's OWN sentence. The refusals these three controls can
+ * draw already say what happened and what to do next — the 409
+ * INVITATION_NOT_PENDING an invitee sets off by setting their password while
+ * the list sits open, the 429 from the invite throttle — so the row repeats
+ * those rather than claiming a fault of ours over words the server did send.
+ * RECOVERY_LINES.FAILED is the fallback, for the errors that carried none.
+ *
+ * The console's mirror (RolesView.tsx `invitationRowFailure`) answers null
+ * for a missing-permission refusal, because that console has an error-driven
+ * banner to hand one to. This card's banner is driven by `canInvite` off
+ * /auth/me and is persistent rather than raised by an error, so there is
+ * nothing here to hand a refusal to: a permission refusal that still arrives
+ * — the /auth/me read went stale between the page load and the press — is the
+ * row's to say, or it is said nowhere.
+ */
+export function invitationRowFailure(error: unknown): string {
+  return errorMessage(error, RECOVERY_LINES.FAILED)
+}
 
 /**
  * The bell line after each of the three (IP39:2929, 2931, 2933), split at the

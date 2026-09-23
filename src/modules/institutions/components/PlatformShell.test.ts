@@ -224,9 +224,12 @@ describe("the shell's wiring of the search box", () => {
     expect(code).not.toMatch(/alt="Qverse"/)
   })
 
-  it("draws Sign out in the negative tone, with the negative wash on hover", () => {
+  it("draws Sign out in the negative tone, with the negative wash on it", () => {
+    // `lit` rather than `hovered`: the wash now answers the keyboard as well
+    // as the pointer (README:1418-1419, proved in focus-ring.test.ts). The
+    // tone and the colour it washes in are unchanged.
     expect(code).toMatch(
-      /color: "var\(--neg\)",\s*background:\s*hovered === "signout" \? "var\(--neg-bg\)" : "transparent",/
+      /color: "var\(--neg\)",\s*background: lit === "signout" \? "var\(--neg-bg\)" : "transparent",/
     )
   })
 
@@ -267,28 +270,22 @@ describe("the console sidebar", () => {
 
   it("shows only what this account may open", () => {
     const labels = consoleNavItems(
-      (permission) => permission === "tickets.read",
-      true
+      (permission) => permission === "tickets.read"
     ).map((item) => item.label)
 
     // Institutions is ungated; the rest need their grant.
     expect(labels).toEqual(["Institutions", "Tickets"])
   })
 
-  it("hides Media library when object storage is not configured (D-42)", () => {
-    const labels = consoleNavItems(ALL, false).map((item) => item.label)
+  it("keeps Media library whatever the estate's storage is doing", () => {
+    // Ruling 27 (README:1515-1518) overturns D-42: the item stays and the
+    // library carries the placard. Storage is not an argument here at all —
+    // this nav cannot take the item away on any reading of the flag.
+    const labels = consoleNavItems(ALL).map((item) => item.label)
 
-    expect(labels).not.toContain("Media library")
+    expect(labels).toContain("Media library")
     expect(labels).toContain("Audit log")
-  })
-
-  it("keeps Media library while the API has not said either way", () => {
-    expect(consoleNavItems(ALL, undefined).map((item) => item.label)).toContain(
-      "Media library"
-    )
-    expect(consoleNavItems(ALL, true).map((item) => item.label)).toContain(
-      "Media library"
-    )
+    expect(consoleNavItems).toHaveLength(1)
   })
 })
 

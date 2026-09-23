@@ -18,6 +18,8 @@ import {
 import {
   PAYMENT_PENDING_LINE,
   heldPayerLine,
+  isGatewayRefund,
+  refundedPayerLine,
 } from "@/modules/fee-management/payment-outcome"
 import { VERIFY_API_PENDING } from "../services/admissionService"
 import type { PaymentVerificationResponse } from "../types/admission"
@@ -47,6 +49,20 @@ export function PaymentVerificationView({
 }: PaymentVerificationViewProps) {
   const router = useRouter()
   const [countdown, setCountdown] = useState(countdownSeconds)
+
+  /* The one hold whose payer is not waiting on a decision: bundle 67 ruling
+     11 (README:1481-1483) gives the payer of a refund Credo reports a state
+     of its own — "Refunded — ₦{n} went back to your card on {date}. The fee
+     is open again." — overturning D-34, which showed them the held copy.
+     Read off the reason, never off the figure: a refund Credo has only
+     queued is a real gateway_refund hold that carries no figure at all.
+
+     Heldness is tested first so this page's gate is the SAME gate
+     paymentOutcome() applies for the student panel — it returns "refunded"
+     only inside `verify.data?.held === true` — and the two surfaces cannot
+     answer differently. A reason on a non-held answer would otherwise print
+     ruling 11's sentence off a payment nothing is holding. */
+  const refunded = data?.held === true && isGatewayRefund(data.heldReason)
 
   const handleRedirect = useCallback(() => {
     router.push(redirectTo)
@@ -280,10 +296,20 @@ export function PaymentVerificationView({
                               size={20}
                               className="mt-0.5 shrink-0 text-yellow-600 dark:text-yellow-400"
                             />
-                            <p className="text-sm text-yellow-600 dark:text-yellow-400">
-                              {data.held
-                                ? heldPayerLine(data.ourReference)
-                                : PAYMENT_PENDING_LINE}
+                            {/* Bundle 67 ruling 10 maps the band to --warn-bg,
+                                its icon to --warn and its BODY to --txt: the
+                                sentence reads in the ordinary foreground
+                                colour, not in the warn tone the icon carries. */}
+                            <p className="text-sm text-foreground">
+                              {refunded
+                                ? refundedPayerLine(
+                                    data.refundedMinor,
+                                    data.refundedAt,
+                                    data.currency
+                                  )
+                                : data.held
+                                  ? heldPayerLine(data.ourReference)
+                                  : PAYMENT_PENDING_LINE}
                             </p>
                           </div>
                         </div>
@@ -291,8 +317,11 @@ export function PaymentVerificationView({
 
                       {/* The gateway's own reference, beneath the band. A held
                           payment's sentence already names the reference the
-                          registry quotes, so it is not printed twice. */}
-                      {!data.held && (
+                          registry quotes, so it is not printed twice — and
+                          ruling 11's refunded sentence names none, so for
+                          that one the row is printed after all, on the same
+                          reason this condition was written for. */}
+                      {(!data.held || refunded) && (
                         <p className="text-sm text-muted-foreground">
                           Reference:{" "}
                           <span className="font-mono break-all">

@@ -85,6 +85,19 @@ export function affirmativeReady(
   return field?.ready === undefined || field.ready(value)
 }
 
+/**
+ * No `outline: "none"` in here.
+ *
+ * It used to sit under the border, which left the field with nothing to show
+ * for focus at all — and this is a field the affirmative is waiting on, so a
+ * keyboard arriving at it has to be able to see that it has. The ruled ring —
+ * "2px accent outline, 2px offset — the product-wide rule; buttons are real
+ * buttons to a keyboard" (bundle 65 ruling #8, README:1418-1419) — is a
+ * stylesheet rule scoped to `.qhub-console` in platform-tokens.css, and the
+ * dialog below carries that class, so the ring lands here on its own. An
+ * inline `outline` would beat it outright; the defeat is deleted rather than
+ * out-specified.
+ */
 const fieldInput: React.CSSProperties = {
   flex: 1,
   minWidth: 0,
@@ -94,7 +107,6 @@ const fieldInput: React.CSSProperties = {
   padding: "9px 13px",
   fontSize: 13,
   color: "var(--txt)",
-  outline: "none",
   fontFamily: "inherit",
 }
 
@@ -238,8 +250,22 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             justifyContent: "center",
           }}
         >
+          {/*
+            The scrim is a click-catcher, and `tabIndex={-1}` keeps it out of
+            the tab order.
+
+            It is a <button> so that clicking outside can cancel without a
+            handler on a <div>, not because it is a control anybody operates.
+            Now that the ring lands on everything focusable in the console
+            (platform-tokens.css), leaving it tabbable would put a 2px accent
+            outline around the whole viewport as the first stop inside a
+            dialog, ahead of the two real buttons. Nothing is lost: cancelling
+            from the keyboard is Escape (above) or the Cancel button below, and
+            the label stays for anyone reading the dialog with a screen reader.
+          */}
           <button
             type="button"
+            tabIndex={-1}
             aria-label="Cancel"
             onClick={() => settle(false)}
             style={{

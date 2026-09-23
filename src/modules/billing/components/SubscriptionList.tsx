@@ -35,8 +35,11 @@ const STATUS_TONE: Record<string, string> = {
   ACTIVE:
     "border-emerald-400 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300",
   TRIALING: "border-sky-300 text-sky-700 dark:border-sky-900 dark:text-sky-300",
-  PAST_DUE:
-    "border-amber-400 text-amber-700 dark:border-amber-900 dark:text-amber-300",
+  // Red, not amber (bundle 67 ruling 20, README:1501-1502: "neg-bg/neg
+  // text"). This list draws the same subscriptions the console table draws,
+  // and a state that reads as a warning on one screen and as money owed on
+  // the other is the same lie told at half volume.
+  PAST_DUE: "border-red-400 text-red-700 dark:border-red-900 dark:text-red-300",
   CANCELLED: "border-border text-muted-foreground",
 }
 
@@ -101,7 +104,22 @@ export function SubscriptionList() {
                     >
                       {subscription.inTrial
                         ? `Trial to ${subscription.trialEndsOn}`
-                        : subscription.status.toLowerCase().replace(/_/g, " ")}
+                        : // The ruled words, not the wire's enum lowercased
+                          // (bundle 67 ruling 20, README:1501-1502: the pill
+                          // is neg-bg/neg text "PAST DUE"). No canvas draws
+                          // this list at all, so that ruling is the only
+                          // source this pill has, and it names the words as
+                          // plainly as it names the tone STATUS_TONE carries
+                          // at the head of this file.
+                          // Every other state keeps the list's own casing:
+                          // the ruling does not reach them, and shouting
+                          // them alongside it would be a visual decision
+                          // nothing drawn asks for.
+                          subscription.status === "PAST_DUE"
+                          ? "PAST DUE"
+                          : subscription.status
+                              .toLowerCase()
+                              .replace(/_/g, " ")}
                     </span>
                   </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">

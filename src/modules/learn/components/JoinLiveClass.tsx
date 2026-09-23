@@ -3,13 +3,19 @@
 import { useEscape } from "@/modules/learn/useEscape"
 
 /**
- * The join confirmation for a live class, lifted from the bundle 25 canvas.
+ * The join confirmation for a live class, lifted from the bundle 25 canvas and
+ * corrected to the bundle 67 redraw (ruling 42, README:1550-1554; SA:1221).
  *
- * The class runs here now rather than in the Zoom client, and the dialog says
- * the two things that decide whether a student is marked present: they appear
- * under their matric number and cannot rename themselves out of it, and the
- * ten minutes is counted from inside the room. Neither is recoverable once the
- * class has ended, which is why they are said before rather than after.
+ * The class runs here, and the dialog says the two things that decide whether
+ * a student is marked present: they appear under their matric number and
+ * cannot rename themselves out of it, and the ten minutes is counted from
+ * inside the room. Neither is recoverable once the class has ended, which is
+ * why they are said before rather than after.
+ *
+ * Ruling 42 strikes the residual clause that named the old meeting client: it
+ * described a migration no student ever saw, and both facts that decide
+ * attendance survive without it. Where the ruling's prose gloss and the canvas
+ * order the sentence differently, the canvas line is the copy of record.
  */
 /**
  * Q103: the one sentence the room is allowed to say about its own failure.
@@ -36,7 +42,7 @@ export function JoinLiveClass({
    * closing on a student who pressed Continue and watched nothing happen.
    */
   failed?: boolean
-  /** Enters the room. It used to hand off to the Zoom client. */
+  /** Enters the room — the class is held in Qverse, so nothing hands off. */
   onContinue: () => void
   onClose: () => void
 }) {
@@ -59,6 +65,21 @@ export function JoinLiveClass({
         role="dialog"
         aria-label="Joining the live class"
         onClick={(e) => e.stopPropagation()}
+        // Defence in depth, and deliberately NOT claimed as bundle 65 #8
+        // (README:1419): that ruling is about controls, and this is a
+        // role="dialog" container with no tabIndex and no action of its own.
+        // Nothing dismisses this dialog from the keyboard today — the
+        // backdrop above carries onClick and no key handler, and Enter or
+        // Space on Continue (a real <button>) already arrives here as a
+        // bubbling click that the onClick above stops. The twin costs
+        // nothing and keeps the guard honest if the backdrop ever listens
+        // for keys. No preventDefault: a container must not swallow the
+        // activation of the control inside it. Escape is left out on purpose
+        // — it has to reach the document listener useEscape installs, or
+        // this dialog stops closing on it.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+        }}
         style={{
           width: 460,
           maxWidth: "calc(94vw / var(--zoom, 1))",
@@ -107,8 +128,8 @@ export function JoinLiveClass({
             lineHeight: 1.6,
           }}
         >
-          The class runs right here in Qverse — no Zoom app, no renaming: you
-          appear under your matric number. Attendance counts after{" "}
+          The class runs right here in Qverse — you join under your matric
+          number, no renaming. Attendance counts after{" "}
           <b>10 minutes in the room</b> and is recorded automatically.
         </div>
 

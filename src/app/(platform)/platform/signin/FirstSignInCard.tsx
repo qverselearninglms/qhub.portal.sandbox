@@ -130,7 +130,10 @@ export function FirstSignInCard({
               padding: "12px 14px",
               fontSize: 14,
               color: C.ink,
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
               fontFamily: "inherit",
             }}
             aria-label="Invited email"

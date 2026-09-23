@@ -72,6 +72,9 @@ export function usePlatformAudit(params: {
   category?: string
   actorClass?: string
   search?: string
+  /** The date filter, as whole Lagos days, both ends included. */
+  from?: string
+  to?: string
   page?: number
   perPage?: number
 }) {

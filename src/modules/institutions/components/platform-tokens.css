@@ -176,6 +176,49 @@
     );
 }
 
+/*
+ * Focus, the product-wide rule.
+ *
+ * "Focus: 2px accent outline, 2px offset — the product-wide rule; buttons are
+ * real buttons to a keyboard." (bundle 65 ruling #8, handoff README:1418-1419.)
+ *
+ * Scoped to `.qhub-console` for the same reason the tokens above are: the
+ * institution portal and the student app carry their own root class and their
+ * own copy of this rule, and a bare selector here would repaint them.
+ * `var(--accent)` resolves out of the two blocks above, so the ring is the
+ * console's blue in light and its lighter blue in dark — one declaration, both
+ * themes, rather than a hardcoded colour that vanishes on one of them.
+ *
+ * `:focus-visible` rather than `:focus`: a ring left behind by a mouse click
+ * is noise, and the browser's own heuristic already draws the line the ruling
+ * cares about — a text field keeps the ring when clicked, a button does not.
+ *
+ * `[tabindex]` is in the list because the console has rows that are made
+ * focusable by hand, and the ruling covers them too.
+ *
+ * WHAT THIS RULE CANNOT DO. A stylesheet reaches an element that carries
+ * inline styles, but only for the properties that inline style does not itself
+ * set — so every inline `outline: "none"` in the console beats this rule
+ * outright, and those are deleted rather than fought with specificity. And a
+ * row whose hover WASH lives in a React state object is outside this rule
+ * altogether: this paints the ring, never the ground, so that state has to
+ * answer focus as well as hover (PlatformShell.tsx's `litRow`).
+ */
+.qhub-console
+  :is(
+    button,
+    a,
+    [role="button"],
+    [role="switch"],
+    input,
+    select,
+    textarea,
+    [tabindex]
+  ):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .qhub-console ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

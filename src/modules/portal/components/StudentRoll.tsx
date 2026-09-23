@@ -117,7 +117,6 @@ export function StudentRoll({
               fontSize: 12.5,
               color: "var(--txt)",
               fontFamily: "inherit",
-              outline: "none",
             }}
           />
 

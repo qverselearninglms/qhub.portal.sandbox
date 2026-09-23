@@ -13,9 +13,31 @@ import type {
 } from "@/modules/platform-observability/types"
 import { ProvisionInstitutionDialog } from "@/modules/institutions/components/ProvisionInstitutionDialog"
 import { InstitutionDrawer } from "@/modules/institutions/drawer/InstitutionDrawer"
+import { useContactRegistry } from "@/modules/institutions/hooks/use-institution-mutations"
 import { useInstitution } from "@/modules/institutions/hooks/use-institutions"
+import { envelopeMessage, errorStatus } from "@/lib/api-error"
 
-const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 40px"
+/*
+ * The drawn table (MI:649-653), with its last column widened to hold what
+ * bundle 67 ruling 18 puts on the row.
+ *
+ * The six drawn widths are untouched. The last one was drawn at 40px for a
+ * chevron alone, and a row that also carries an action cannot keep a 40px
+ * action column, so it is widened to 164px — the widest label's button
+ * (12.5px Geist in a 6px/12px control, 120px at its widest) plus the drawn
+ * 8px gap and the 15px chevron, with room for the fallback face the font
+ * swaps in from.
+ *
+ * FIXED, not `auto`: this one constant sizes both the header strip and every
+ * row, and the columns either side of it are `fr`. A content-sized last track
+ * resolves to 0px in the header (its last cell is empty) and to the control's
+ * width in a row, and the difference is redistributed through the flexible
+ * columns — so every header label would sit ~75px right of the cell it names,
+ * and a row reading "Contacted today" would not even line up with a row
+ * reading "Contact registry". One fixed width resolves identically everywhere,
+ * which is the whole reason the drawing gives the column a number at all.
+ */
+const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 164px"
 const PAGE_SIZE = 6
 
 /**
@@ -573,6 +595,152 @@ function InstitutionDrawerLoader({
   return <InstitutionDrawer institution={data} onClose={onClose} />
 }
 
+/**
+ * The estate row's registry nudge, in the words the ruling gives it.
+ *
+ * Bundle 67 ruling 18 (README:1496-1498) carries the bundle 6 spec verbatim
+ * (README:156): "Contact registry" (one nudge/day, then "Contacted today").
+ * The second reading is a state rather than a second action, which is why the
+ * control goes inert instead of disappearing: an operator who comes back to
+ * the list has to be able to see that today's nudge has already gone.
+ */
+export function contactRegistryLabel(contactedToday: boolean): string {
+  return contactedToday ? "Contacted today" : "Contact registry"
+}
+
+/**
+ * What a press on the registry control does.
+ *
+ * Exported because one-nudge-a-day is the behaviour worth pinning and this
+ * suite renders nothing. The API enforces the limit itself
+ * (TenantLifecycleService::contactRegistry refuses the second nudge with a
+ * 409), and the console must not spend that refusal to find out what the row
+ * already says.
+ */
+export function pressContactRegistry({
+  contactedToday,
+  pending,
+  contact,
+}: {
+  contactedToday: boolean
+  pending: boolean
+  contact: () => void
+}): void {
+  if (contactedToday || pending) return
+
+  contact()
+}
+
+/**
+ * Whether today's nudge has gone, as far as the row can tell.
+ *
+ * Three ways to know, and the list is only the first of them. A nudge that
+ * has just been stamped is true before the refreshed rollup lands, and so is
+ * a refused one: the API refuses the second nudge of the day with a 409
+ * (TenantLifecycleService::contactRegistry), which is the API telling this row
+ * that its `listed` value is stale. Reading it keeps the console from offering
+ * a press the API will only refuse again — one nudge a day, README:156.
+ *
+ * Any other failure says nothing about the state, so it leaves it alone.
+ */
+export function contactedTodayState({
+  listed,
+  succeeded,
+  error,
+}: {
+  listed: boolean | undefined
+  succeeded: boolean
+  error: unknown
+}): boolean {
+  return listed === true || succeeded || errorStatus(error) === 409
+}
+
+/**
+ * The words a refused nudge carried, or null while nothing is refused.
+ *
+ * Read through `envelopeMessage` because the refusal's own sentence is the
+ * only useful thing to show — "This institution has already been contacted
+ * today." names the row and the reason — and it arrives as the body's
+ * top-level `message` rather than inside the typed envelope. The fallback
+ * follows the sibling row action's ("The escalation was not raised.",
+ * EscalateDialog:63) for a failure the server gave no words to.
+ */
+export function contactRefusal(error: unknown): string | null {
+  if (error === null || error === undefined) return null
+
+  return envelopeMessage(error, "The registry was not contacted.")
+}
+
+/**
+ * The row action itself.
+ *
+ * Its own component so that the four states it has — idle, in flight, already
+ * nudged, refused — can be read without a browser: the row above it holds the
+ * mutation, and this holds nothing.
+ *
+ * Nothing about it is drawn: ruling 18 gives the strings and says where they
+ * belong, and the canvas's estate row (MI:653) has no action on it at all. So
+ * it is the console's own small control, the one the pager below this table
+ * is already built from, rather than a shape invented for it.
+ */
+export function ContactRegistryControl({
+  contactedToday,
+  pending,
+  onPress,
+}: {
+  contactedToday: boolean
+  pending: boolean
+  onPress: () => void
+}) {
+  const inert = contactedToday || pending
+
+  return (
+    <button
+      type="button"
+      // The row around it opens the drawer, as it is drawn to (MI:653).
+      // Nudging the registry is not asking to read the profile.
+      onClick={(event) => {
+        event.stopPropagation()
+        onPress()
+      }}
+      disabled={inert}
+      style={{
+        padding: "6px 12px",
+        borderRadius: 9,
+        background: "var(--panel)",
+        border: "none",
+        color: inert ? "var(--txt4)" : "var(--txt2)",
+        fontSize: 12.5,
+        cursor: inert ? "default" : "pointer",
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {contactRegistryLabel(contactedToday)}
+    </button>
+  )
+}
+
+/**
+ * One institution, and the two things that can be done to it from the list.
+ *
+ * The row was one <button> wrapping the whole grid, which ruling 18 makes
+ * impossible: a control inside a control is not valid HTML, and a row action
+ * has to be a real button to be reachable at all by keyboard. So the row is a
+ * grid of cells again, as the canvas draws it (MI:653), with the name as the
+ * button that opens the drawer and the last cell holding the action and the
+ * chevron.
+ *
+ * It carries no `role="row"`: there is no table, rowgroup or grid around this
+ * list — it is a card of CSS-grid rows with a header strip, a footer and a
+ * pager in it — and a row role with no such ancestor is the same kind of
+ * invalid structure the nested button was.
+ *
+ * The whole row still opens on a click, which is what the canvas draws and
+ * what the chevron on the end of it promises; the name is a real button so
+ * that the same thing can be done from the keyboard, which a click handler on
+ * a div cannot be.
+ */
 function InstitutionRow({
   row,
   onOpen,
@@ -580,136 +748,200 @@ function InstitutionRow({
   row: EstateInstitution
   onOpen: () => void
 }) {
+  const contact = useContactRegistry(row.id)
+
+  /*
+   * The rollup is where the state comes from, and it is refetched on success
+   * — but the nudge that has just gone is true the moment it is stamped, and
+   * the control must not read as pressable again in the seconds before the
+   * refreshed list lands.
+   */
+  const contactedToday = contactedTodayState({
+    listed: row.contactedToday,
+    succeeded: contact.isSuccess,
+    error: contact.error,
+  })
+  const refusal = contactRefusal(contact.error)
+
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      style={{
-        display: "grid",
-        gridTemplateColumns: GRID,
-        columnGap: 18,
-        alignItems: "center",
-        width: "100%",
-        textAlign: "left",
-        padding: "14px 24px",
-        fontSize: 13.5,
-        borderTop: "1px solid var(--line2)",
-        borderLeft: "none",
-        borderRight: "none",
-        borderBottom: "none",
-        background: "transparent",
-        cursor: "pointer",
-        fontFamily: "inherit",
-        color: "var(--txt)",
-      }}
-    >
-      <span
-        style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
-      >
-        <span
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: 999,
-            background: dotFor(row.health),
-            flex: "0 0 7px",
-          }}
-        />
-        <span style={{ minWidth: 0 }}>
-          <span
-            style={{
-              display: "block",
-              fontWeight: 500,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {row.name}
-          </span>
-          <span
-            style={{
-              display: "block",
-              fontSize: 11.5,
-              color: "var(--txt3)",
-              marginTop: 1,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {/* The registry's address, or where the school lives. */}
-            {institutionSecondaryLine(row)}
-          </span>
-        </span>
-      </span>
-
-      {/*
-        REGION. No region or country is recorded against a tenant anywhere in
-        the platform — not on the tenant record, not in the rollup — so the
-        column is drawn and left unmeasured rather than filled with a guess.
-      */}
-      <span style={{ color: "var(--txt2)" }}>—</span>
-
-      <span
-        className="qhub-mono"
-        style={{ fontSize: 12.5, color: "var(--txt2)" }}
-      >
-        {row.students.toLocaleString()}
-      </span>
-
-      <span style={{ color: "var(--txt2)", fontSize: 12.5 }}>
-        {row.capturedAt ? dayWat(row.capturedAt) : "never"}
-      </span>
-
-      <span
+    <div style={{ borderTop: "1px solid var(--line2)" }}>
+      <div
+        onClick={onOpen}
         style={{
-          fontSize: 12.5,
-          color: issueTone(row.health),
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          display: "grid",
+          gridTemplateColumns: GRID,
+          columnGap: 18,
+          alignItems: "center",
+          width: "100%",
+          textAlign: "left",
+          padding: "14px 24px",
+          fontSize: 13.5,
+          cursor: "pointer",
+          color: "var(--txt)",
         }}
       >
-        {openIssueText(row)}
-      </span>
+        <button
+          type="button"
+          // The keyboard's way in. The click is handled by the row around it,
+          // so this stops rather than opening the same drawer twice.
+          onClick={(event) => {
+            event.stopPropagation()
+            onOpen()
+          }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            minWidth: 0,
+            textAlign: "left",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            cursor: "pointer",
+            fontFamily: "inherit",
+            fontSize: "inherit",
+            color: "inherit",
+          }}
+        >
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 999,
+              background: dotFor(row.health),
+              flex: "0 0 7px",
+            }}
+          />
+          <span style={{ minWidth: 0 }}>
+            <span
+              style={{
+                display: "block",
+                fontWeight: 500,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {row.name}
+            </span>
+            <span
+              style={{
+                display: "block",
+                fontSize: 11.5,
+                color: "var(--txt3)",
+                marginTop: 1,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {/* The registry's address, or where the school lives. */}
+              {institutionSecondaryLine(row)}
+            </span>
+          </span>
+        </button>
 
-      <span>
+        {/*
+          REGION. No region or country is recorded against a tenant anywhere in
+          the platform — not on the tenant record, not in the rollup — so the
+          column is drawn and left unmeasured rather than filled with a guess.
+        */}
+        <span style={{ color: "var(--txt2)" }}>—</span>
+
         <span
           className="qhub-mono"
+          style={{ fontSize: 12.5, color: "var(--txt2)" }}
+        >
+          {row.students.toLocaleString()}
+        </span>
+
+        <span style={{ color: "var(--txt2)", fontSize: 12.5 }}>
+          {row.capturedAt ? dayWat(row.capturedAt) : "never"}
+        </span>
+
+        <span
           style={{
-            fontSize: 10.5,
-            letterSpacing: ".06em",
-            padding: "4px 9px",
-            borderRadius: 7,
-            ...healthTone(row.health),
+            fontSize: 12.5,
+            color: issueTone(row.health),
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
           }}
         >
-          {healthLabel(row.health)}
+          {openIssueText(row)}
         </span>
-      </span>
 
-      <span
-        style={{
-          display: "flex",
-          justifyContent: "flex-end",
-          color: "var(--txt4)",
-        }}
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          aria-hidden="true"
+        <span>
+          <span
+            className="qhub-mono"
+            style={{
+              fontSize: 10.5,
+              letterSpacing: ".06em",
+              padding: "4px 9px",
+              borderRadius: 7,
+              ...healthTone(row.health),
+            }}
+          >
+            {healthLabel(row.health)}
+          </span>
+        </span>
+
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 8,
+            color: "var(--txt4)",
+          }}
         >
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-      </span>
-    </button>
+          <ContactRegistryControl
+            contactedToday={contactedToday}
+            pending={contact.isPending}
+            onPress={() =>
+              pressContactRegistry({
+                contactedToday,
+                pending: contact.isPending,
+                contact: () => contact.mutate(),
+              })
+            }
+          />
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </span>
+      </div>
+
+      {/*
+        The refusal, on the row it is about rather than in a toast.
+
+        Under the cells rather than inside the action cell: the sentence is a
+        line of prose and the cell it would sit in is 164px wide and shared
+        with the whole table, so putting it there would either clip it or take
+        the room out of the name and issue columns on every row at once.
+      */}
+      {refusal !== null && (
+        <div
+          role="alert"
+          style={{
+            padding: "0 24px 12px",
+            fontSize: 12.5,
+            color: "var(--neg)",
+          }}
+        >
+          {refusal}
+        </div>
+      )}
+    </div>
   )
 }
 

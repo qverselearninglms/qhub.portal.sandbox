@@ -202,7 +202,7 @@ export function ComputeCard({
           }}
         >
           <div style={{ fontSize: 13, fontWeight: 600 }}>
-            This section needs an authenticator, and this account doesn&rsquo;t
+            This section needs an authenticator, and this account doesn&apos;t
             have one
           </div>
           <div
@@ -213,9 +213,8 @@ export function ComputeCard({
               marginTop: 5,
             }}
           >
-            Compute operations can destroy an institution&rsquo;s estate, so
-            they are gated on a second factor — no exceptions, including for
-            owners.
+            Compute operations can destroy an institution&apos;s estate, so they
+            are gated on a second factor — no exceptions, including for owners.
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button
@@ -294,7 +293,10 @@ export function ComputeCard({
                 fontSize: 14,
                 letterSpacing: ".2em",
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline outline
+                // beats it outright.
               }}
             />
             <button
@@ -534,7 +536,10 @@ export function ComputeCard({
                 padding: "9px 13px",
                 fontSize: 13,
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline outline
+                // beats it outright.
                 fontFamily: "inherit",
               }}
             />

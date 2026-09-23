@@ -1,4 +1,4 @@
-import { errorStatus } from "@/lib/api-error"
+import { errorMessage, errorStatus } from "@/lib/api-error"
 import {
   daysFromToday,
   fmtDay,
@@ -10,7 +10,11 @@ import type {
   WireInstitutionBilling,
   WireInstitutionInvoice,
 } from "@/services/institutionBillingApi"
-import type { WireHeldPayment } from "@/services/heldPaymentsApi"
+import type {
+  PayerInvoices,
+  WireHeldPayment,
+  WireInvoice,
+} from "@/services/heldPaymentsApi"
 
 /**
  * The billing ledger, wire shape to the shape the canvas draws.
@@ -201,6 +205,125 @@ export const HELD_SUB =
 export const HELD_EMPTY =
   "Nothing held — mismatched payments land here for a person to decide."
 
+/**
+ * The helper the bundle 67 ruling hangs on the refund action (README:1450
+ * -1453), in the card's own caption treatment.
+ *
+ * "Mark refunded" is a RECORD, not a transfer: nothing leaves QHub when it is
+ * clicked. The sentence is the one thing on the card that says so, so it is
+ * drawn wherever the action is and nowhere else — a queue with no rows in it
+ * has no action to explain.
+ */
+export const HELD_REFUND_HELPER =
+  "Refunds happen at your bank or gateway — this records it and notifies the payer."
+
+/**
+ * The mono cell for a hold whose received amount cannot be read, and the
+ * control bundle 67 ruling 5 puts beside it (README:1461-1463).
+ *
+ * "never a guessed figure". The two-figure cell with a dash in one half reads
+ * as one figure we hold and one we are still waiting for; what happened is
+ * that Credo's answer was not an amount at all, and there is no received
+ * figure to wait for. So the whole cell is replaced by the sentence, and the
+ * gateway's own reference is carried in it because the gateway's record is
+ * the one place the figure still exists.
+ *
+ * That overturns D-36(8), which rendered the unreadable half as "—" inside the
+ * two-figure cell.
+ */
+export const HELD_UNREADABLE = "amount unreadable"
+
+export const HELD_CREDO_LABEL = "Open in Credo"
+
+/**
+ * The pill on a hold the gateway itself refunded (README:1481-1483,
+ * bundle 67 ruling 11).
+ *
+ * "the admin row joins Held payments with a REFUNDED-BY-GATEWAY pill
+ * (muted), record-only, no actions". Credo reports the payment refunded, or
+ * queued for refund (PaymentService::heldLogLine), so the decision is no
+ * longer this card's: the row is the registry's record of what the gateway
+ * did, not a decision waiting on a person, and the pill is what says so. The
+ * muted tone is the ruling's own word — a warn pill would ask for attention
+ * this row does not want.
+ *
+ * That overturns D-34, which gave the admin row a "REFUNDED" warn pill.
+ * Neither the string nor the tone survives it; the payer half of the same
+ * ruling is the student app's, not this card's.
+ */
+export const HELD_GATEWAY_REFUND_PILL = "REFUNDED-BY-GATEWAY"
+
+/**
+ * "amount unreadable — gateway ref CRD-7719-0042", and the sentence alone
+ * when the gateway named no reference.
+ *
+ * The ref clause is dropped rather than filled with the row's own PAY-
+ * reference: ours is the string the payer is given and the one QHub's ledger
+ * is keyed by, not a gateway ref, and a support query taken to Credo with it
+ * finds nothing. A clause that points at the wrong system is worse than no
+ * clause.
+ */
+export function unreadableAmounts(gatewayReference: string | null): string {
+  const ref = gatewayReference?.trim() ?? ""
+
+  return ref === ""
+    ? HELD_UNREADABLE
+    : `${HELD_UNREADABLE} — gateway ref ${ref}`
+}
+
+/**
+ * Where "Open in Credo" goes, and null when there is nowhere to send it.
+ *
+ * The ruling names the control, not an address, and QHub holds no Credo
+ * dashboard address to fall back on: `credo_base_url` is the API host, per
+ * tenant and per environment (live api.credocentral.com, sandbox
+ * api.credodemo.com — the API's docs/credo-settings.md:17), and the dashboard
+ * a bursary signs into is a different site again. So the destination is
+ * operator configuration: NEXT_PUBLIC_CREDO_DASHBOARD_URL, the full address
+ * of the dashboard's transaction view with {ref} standing where the gateway
+ * reference goes.
+ *
+ * Unset, or set without {ref}, and the link is withheld rather than guessed.
+ * An address we invented would 404 or land on somebody else's transaction,
+ * and this card already refuses a control the far side will not honour
+ * (`canAccept`); the row then offers the record alone, which is what it
+ * offers today. The row's cell still names the gateway reference either way,
+ * so the payment is findable by hand.
+ *
+ * OPERATOR NOTE, and the limit of this resolution. The value is one address
+ * for the whole deployment, while Credo is configured per institution — a
+ * row in each tenant's own `settings`, group `credo` (the API's
+ * docs/credo-settings.md:4-7: nothing reads Credo configuration from .env).
+ * One portal serves many tenants on wildcard DNS, and a live tenant and a
+ * sandbox tenant do not share a dashboard, so a deployment whose tenants span
+ * both must leave this unset rather than send half its bursaries to a
+ * dashboard where the ref is not found — "payment not found" for a payment
+ * that exists, on the one row whose amount is already unknown. Being
+ * NEXT_PUBLIC_*, it is also inlined into the client bundle at BUILD time
+ * (api-origin.ts says the same of its own): setting it on a running container
+ * does nothing until the app is rebuilt, so it belongs in the build
+ * environment, not the runtime one.
+ *
+ * The per-tenant answer is a `credo_dashboard_url` key in the tenant's
+ * `settings` group `credo`, carried on the held-payment wire beside
+ * `gatewayReference`; when it lands, this reads that field and the address
+ * follows the tenant the row belongs to. Backend follow-up, filed at the
+ * wave's close.
+ */
+export function credoTransactionUrl(
+  gatewayReference: string | null
+): string | null {
+  const ref = gatewayReference?.trim() ?? ""
+
+  if (ref === "") return null
+
+  const template = process.env.NEXT_PUBLIC_CREDO_DASHBOARD_URL?.trim() ?? ""
+
+  if (!template.includes("{ref}")) return null
+
+  return template.replaceAll("{ref}", encodeURIComponent(ref))
+}
+
 /** One row of the Held payments card, every figure already formatted. */
 export type HeldRow = {
   paymentId: number
@@ -210,34 +333,164 @@ export type HeldRow = {
   payer: string
   /** "Acceptance fee · 2026/2027". */
   fee: string
-  /** "₦45,000 expected · ₦44,500 received". */
+  /**
+   * "₦45,000 expected · ₦44,500 received", or, on a hold whose received
+   * amount cannot be read, the cell that replaces it whole:
+   * "amount unreadable — gateway ref CRD-7719-0042" (README:1461-1463).
+   */
   amounts: string
   /** "Held 2 days". */
   since: string
-  /** The three figures the two confirms and the accept toast interpolate. */
+  /** The three figures the confirms and the accept toast interpolate. */
   expected: string
   received: string
   shortfall: string
-  /** The fee's name as stored, for the refund toast ("fresh Acceptance fee issued"). */
+  /**
+   * The extra bundle 67 ruling 3 records as a credit — "₦5,000" — and null on
+   * every row whose accept is the write-off, and on every row with no accept.
+   *
+   * It is the discriminator as well as the figure, because the two are one
+   * fact: a row has an extra to credit exactly when it is ruling 3's accept
+   * (README:1455-1457, "Accepting records the extra ₦{n} as a credit on the
+   * account"). `acceptConfirm` reads it for both.
+   *
+   * Computed by `ruledOverpaymentCredit` against the same three conditions
+   * the endpoint re-reads under the invoice's row lock, so the card offers
+   * the control only where the endpoint will honour it — see `canAccept`.
+   */
+  overpayment: string | null
+  /**
+   * The fee's name as stored.
+   *
+   * Written by `toHeldRow` and read by nothing: its one reader was the refund
+   * toast, and README:1454 rules that line names no fee. The card's own noun
+   * for the row is `fee` (feeLine), not this. It is left on the type only
+   * because four other bundle 67 slices hold this file at the same time and
+   * may be wiring a reader into it — if none has by the wave's close, delete
+   * the field and its assignment rather than leaving dead row data typed.
+   */
   feeName: string | null
   currency: string
   /** Echoed back on an accept, so the decision is taken against what was shown. */
   receivedMinor: number | null
   /**
-   * Whether "Accept as paid" is offered at all (D-36(7)).
+   * Whether "Accept as paid" is offered at all.
    *
-   * Only where the endpoint will honour it, or it is a dead control (Product
-   * rule 1). acceptHeldPayment() refuses, 409, a hold that is not about the
-   * amount alone (HOLD_NOT_ABOUT_THE_AMOUNT — every overpayment, currency,
-   * businessRef and gateway_refund row, and any row whose reason was never
-   * recorded), one whose received amount cannot be read
-   * (RECEIVED_AMOUNT_UNKNOWN — the D-36(8) "—" row), one that received
-   * nothing (NOTHING_ARRIVED — letting a whole fee go is a waive, which is a
-   * different permission and a different trail), and one that received more
-   * than it bills (RECEIVED_AMOUNT_EXCEEDS_FEE). Those rows keep "Refund &
-   * re-invoice", which is what D-36(7) offers them.
+   * TWO ACCEPTS SINCE BUNDLE 67 RULING 3 (README:1455-1457), which gives an
+   * overpayment a confirm body of its own — "This invoice is already paid.
+   * Accepting records the extra ₦{n} as a credit on the account" — and so
+   * offers the control on a row D-36(6) withheld it from. The ruling wins and
+   * D-36(6) is overturned; `overpayment` above says which accept a row is.
+   *
+   * Offered only where the endpoint will honour it, or it is a dead control
+   * (Product rule 1), and that is still the whole rule — what changed is
+   * which rows the endpoint honours. acceptHeldPayment() refuses, 409:
+   *
+   *   - a hold that is not about the amount alone and is not ruling 3's pair
+   *     (HOLD_NOT_ABOUT_THE_AMOUNT — currency, businessRef and gateway_refund
+   *     rows, and any row whose reason was never recorded),
+   *   - one whose received amount cannot be read (RECEIVED_AMOUNT_UNKNOWN —
+   *     the row bundle 67 ruling 5 gives the unreadable-amount cell and "Open
+   *     in Credo", README:1461-1463),
+   *   - one that received nothing (NOTHING_ARRIVED — letting a whole fee go
+   *     is a waive, which is a different permission and a different trail),
+   *   - and one that received more than it bills on a fee that is NOT ruling
+   *     3's already-paid one (RECEIVED_AMOUNT_EXCEEDS_FEE).
+   *
+   * Those rows keep "Mark refunded" alone, which is what D-36(7) offers them
+   * under the bundle 67 wording (README:1450-1453).
+   *
+   * TWO CONDITIONS OF THE ENDPOINT'S THIS CANNOT MIRROR, and the card
+   * deliberately over-offers rather than under-offers on both.
+   *
+   * FIRST, overpaymentCreditMinor() also requires the INVOICE to be PAID
+   * (PaymentService.php:1423), and no field of the held wire carries an
+   * invoice status (PaymentService::heldPaymentShape — every field of it).
+   * wouldOverpay() marks "overpayment" on a CANCELLED or WAIVED invoice too,
+   * and on an open one this payment would carry past its bill, so a row can
+   * reach the shape below on a fee that is not paid — where the endpoint
+   * answers INVOICE_SETTLED or HOLD_NOT_ABOUT_THE_AMOUNT, and where the ruled
+   * body's first sentence, "This invoice is already paid.", is not true
+   * either. Closing it is a field on the wire (`invoiceStatus`), which is
+   * PaymentService.php's and heldPaymentsApi.ts's to add and neither is this
+   * slice's file; filed at the wave's close.
+   *
+   * SECOND, and NOT closable that way, the credit is gated again in the
+   * CALLER: acceptHeldPayment() reaches overpaymentCreditMinor() only when
+   * reasonDescribesTheNewestAnswer() holds (PaymentService.php:1134) — the
+   * reason the hold names and the figure that arrived must be shown to have
+   * come from one verify, and it fails closed whenever the younger
+   * PAYMENT_VERIFY audit row was never written, which happens by design
+   * (AuditService::log() catches its own Throwable so an audit row never
+   * costs the operation it describes). Such a row falls to INVOICE_SETTLED on
+   * a paid fee, and nothing on the wire distinguishes it: it is a comparison
+   * of two tables made at decide time, not a fact a list payload can carry
+   * without going stale between the draw and the click. So `invoiceStatus`
+   * NARROWS this over-offer; it does not end it.
+   *
+   * The alternative — withholding ruling 3's accept from every overpayment
+   * until such a field lands — is the behaviour the ruling overturned.
    */
   canAccept: boolean
+  /**
+   * Whether "Match to invoice…" is offered (README:1458-1460, ruling 4).
+   *
+   * "Reference mismatch: one action, \"Match to invoice…\" (picker), plus
+   * record-refund." That overturns D-36(7), which gave every non-amount
+   * mismatch the record alone — and it is exactly one hold wide: a currency
+   * mismatch keeps D-36(7) word for word, because "we hold no FX" and there
+   * is no rate to convert one with, which is the same sentence of the same
+   * ruling.
+   *
+   * THE EXACT SHAPE, ["businessRef"] and nothing beside it, never a list that
+   * merely contains it. matchHeldPayment() tests `$mismatch !== ['businessRef']`
+   * and answers 409 HOLD_NOT_ABOUT_THE_REFERENCE otherwise, by name, for
+   * ["amount", "businessRef"], ["businessRef", "currency"] and
+   * ["businessRef", "overpayment"] alike: money that is also not the amount
+   * billed is not money this endpoint knows where to put, and a currency
+   * beside the reference is the one decision ruling 4 leaves the record
+   * alone. A `.includes("businessRef")` gate here would offer a control the
+   * far side refuses — the same rule `canAccept` is written under, and the
+   * same exact-shape test.
+   */
+  canMatch: boolean
+  /**
+   * Whether this row is a record rather than a decision (README:1481-1483).
+   *
+   * True for a hold the gateway refunded on its own, which the wire marks
+   * "gateway_refund" (heldPaymentsApi.ts, PaymentService::heldLogLine).
+   * Bundle 67 ruling 11 gives that row the muted REFUNDED-BY-GATEWAY pill and
+   * NO actions: Credo reports the payment refunded, or queued for refund
+   * (PaymentService::heldLogLine), so the decision is no longer this card's.
+   * The ruling draws one state for both of the gateway's answers — a refund
+   * done and a refund queued — so a queued refund the gateway later rejects
+   * reads as a record here too, and nothing on this card reopens it.
+   *
+   * It suppresses both action buttons rather than leaning on `canAccept`,
+   * which is false here anyway and for a narrower reason — a hold naming
+   * "gateway_refund" satisfies neither shape `canAccept` admits, being
+   * neither a lone "amount" nor ruling 3's ["amount", "overpayment"] pair, so
+   * the accept was already withheld, but the record was not, and the ruling
+   * withholds it.
+   *
+   * It does NOT suppress "Open in Credo" (`credoUrl`). That link is a read,
+   * not a decision — the card's own treatment already separates the two, and
+   * a gateway refund whose amount Credo did not report is the one row where
+   * the gateway's record is the only place the figure exists (ruling 5,
+   * README:1461-1463). "no actions" takes the two buttons.
+   */
+  recordOnly: boolean
+  /**
+   * Where this payment opens in Credo, and null where nothing opens.
+   *
+   * Only the unreadable row carries it: bundle 67 ruling 5 gives that row the
+   * record and "Open in Credo" and nothing else, and the rulings beside it
+   * name each other row's controls without this one (ruling 4). It is null on
+   * every readable row for that reason, and null on an unreadable row whose
+   * gateway reference or dashboard address is missing
+   * (`credoTransactionUrl`).
+   */
+  credoUrl: string | null
 }
 
 /** The confirm a decision takes one beat for (Institution Portal.dc.html:419-430). */
@@ -292,6 +545,49 @@ export function heldSinceLabel(iso: string | null, now = new Date()): string {
   return `Held ${days} day${days === 1 ? "" : "s"}`
 }
 
+/**
+ * The extra bundle 67 ruling 3 credits, formatted, or null where this hold is
+ * not that accept (README:1455-1457).
+ *
+ * The three conditions are the endpoint's own, read off the same wire the
+ * card draws from, so the button is withheld wherever the endpoint would
+ * refuse for a reason the wire shows — PaymentService::
+ * overpaymentCreditMinor(). Two of its refusals the wire does NOT show: its
+ * fourth condition, the invoice being PAID, and its caller's separate gate
+ * reasonDescribesTheNewestAnswer(). Both are read in `canAccept`, and on
+ * both this card over-offers.
+ *
+ *   - The shape is EXACTLY ["amount", "overpayment"], sorted, and never a
+ *     subset of it. Both halves matter. A currency, another payment's
+ *     business reference or a gateway refund beside them is a different
+ *     decision — ruling 4 (README:1458-1460) leaves a currency mismatch
+ *     record-refund only, "we hold no FX". And a BARE ["overpayment"] is the
+ *     shape only a MANUAL verify can produce, where the "received" figure is
+ *     one an admin typed rather than one Credo reported; the endpoint refuses
+ *     those outright, so a card that offered them would offer a control the
+ *     far side answers 409 to.
+ *   - The extra is readable. An unreadable answer is nobody's figure to
+ *     credit, and the row ruling 5 draws (README:1461-1463) carries no figure
+ *     at all.
+ *   - And it is real: strictly more than the payment bills. A double payment
+ *     that arrives for exactly what was billed is held for the overpayment
+ *     without there being an extra, and the ruled body would promise a credit
+ *     of ₦0.00 the ledger itself refuses (AccountCredit::booted()).
+ */
+function ruledOverpaymentCredit(h: WireHeldPayment): string | null {
+  const shape = [...h.mismatch].sort()
+
+  if (shape.length !== 2) return null
+
+  if (shape[0] !== "amount" || shape[1] !== "overpayment") return null
+
+  if (h.receivedMinor === null || h.receivedMinor <= h.expectedMinor) {
+    return null
+  }
+
+  return formatExact(h.receivedMinor - h.expectedMinor, h.currency)
+}
+
 export function toHeldRow(h: WireHeldPayment, now?: Date): HeldRow {
   // What arrived is only legible in the currency it arrived in: Credo
   // reporting NGN against a fee billed in USD is one of the things a hold is
@@ -302,13 +598,17 @@ export function toHeldRow(h: WireHeldPayment, now?: Date): HeldRow {
     h.receivedMinor === null
       ? "—"
       : formatExact(h.receivedMinor, receivedCurrency)
+  const overpayment = ruledOverpaymentCredit(h)
 
   return {
     paymentId: h.paymentId,
     ref: h.reference,
     payer: payerLine(h.payer),
     fee: feeLine(h.fee, h.session?.name ?? null),
-    amounts: `${expected} expected · ${received} received`,
+    amounts:
+      h.receivedMinor === null
+        ? unreadableAmounts(h.gatewayReference)
+        : `${expected} expected · ${received} received`,
     since: heldSinceLabel(h.heldSince, now),
     expected,
     received,
@@ -316,15 +616,25 @@ export function toHeldRow(h: WireHeldPayment, now?: Date): HeldRow {
       h.receivedMinor === null
         ? "—"
         : formatExact(h.expectedMinor - h.receivedMinor, h.currency),
+    overpayment,
     feeName: h.fee.name,
     currency: h.currency,
     receivedMinor: h.receivedMinor,
+    // Either accept: the write-off this card shipped with, and, since bundle
+    // 67 ruling 3 overturned D-36(6), the credit on an already-paid fee.
     canAccept:
-      h.mismatch.length === 1 &&
-      h.mismatch[0] === "amount" &&
-      h.receivedMinor !== null &&
-      h.receivedMinor > 0 &&
-      h.receivedMinor <= h.expectedMinor,
+      overpayment !== null ||
+      (h.mismatch.length === 1 &&
+        h.mismatch[0] === "amount" &&
+        h.receivedMinor !== null &&
+        h.receivedMinor > 0 &&
+        h.receivedMinor <= h.expectedMinor),
+    // Ruling 4's action, on the exact shape the endpoint honours and on no
+    // superset of it — see `canMatch`.
+    canMatch: h.mismatch.length === 1 && h.mismatch[0] === "businessRef",
+    recordOnly: h.mismatch.includes("gateway_refund"),
+    credoUrl:
+      h.receivedMinor === null ? credoTransactionUrl(h.gatewayReference) : null,
   }
 }
 
@@ -394,8 +704,41 @@ export function clearHeldClaim(
   return claimed === settling ? null : claimed
 }
 
-/** Institution Portal.dc.html:3172-3175, verbatim. */
+/**
+ * Institution Portal.dc.html:3172-3175, verbatim — and, since bundle 67
+ * ruling 3 (README:1455-1457), a second body for the second accept.
+ *
+ * "Overpayment confirm body: \"This invoice is already paid. Accepting
+ * records the extra ₦{n} as a credit on the account; refunding sends it back.
+ * Nothing about the paid fee changes.\"" The ruling gives an accept body FOR
+ * an overpayment, so the accept is offered on those rows: that overturns
+ * D-36(6), which read the endpoint's then-refusal as the design's intent.
+ *
+ * {n} is the extra, received − expected, in the card's own exact-money format
+ * (`ruledOverpaymentCredit`) — which carries the naira sign the ruling writes,
+ * so the sentence interpolates the formatted figure rather than prefixing a
+ * second ₦, exactly as the shortfall body interpolates `h.shortfall`. A
+ * payment billed in another currency prints that currency instead of writing
+ * ₦ over money that is not naira.
+ *
+ * THE TITLE AND THE LABEL ARE REUSED, NOT AUTHORED. The ruling gives the body
+ * alone, and the drawn label "Accept — write off {shortfall}" (IP:3248) is
+ * written for a shortfall: on a row where nothing is written off it would be
+ * false. So the next rung of the precedence ladder is taken and both come
+ * from strings already drawn on this same surface — the confirm's own title
+ * "Accept {ref} as paid?" (IP:3246), unchanged between the two accepts
+ * because it asks the same question, and the row's button "Accept as paid"
+ * (README:1444-1445), which is the words the operator clicked to get here.
+ */
 export function acceptConfirm(h: HeldRow): ConfirmCopy {
+  if (h.overpayment !== null) {
+    return {
+      title: `Accept ${h.ref} as paid?`,
+      body: `This invoice is already paid. Accepting records the extra ${h.overpayment} as a credit on the account; refunding sends it back. Nothing about the paid fee changes.`,
+      label: "Accept as paid",
+    }
+  }
+
   return {
     title: `Accept ${h.ref} as paid?`,
     body: `The ${h.shortfall} shortfall is written off and the fee marks PAID. The payer is told their admission payment is confirmed. The write-off is logged with your name.`,
@@ -403,12 +746,45 @@ export function acceptConfirm(h: HeldRow): ConfirmCopy {
   }
 }
 
-/** Institution Portal.dc.html:3176-3179, verbatim. */
+/**
+ * Institution Portal.dc.html:3250-3253, verbatim, under README:1450-1454.
+ *
+ * Bundle 67 ruling 1 turns the action into a RECORD: QHub moves no money, the
+ * bursary does, at the bank or the gateway, and this writes down that it
+ * happened. Ruling 2 settles what becomes of the bill: "the fee is open
+ * again", and never a second one — which is also what the endpoint has always
+ * done (PaymentService::reopenFee opens the invoice that was already there,
+ * and answers false without touching it when that invoice is PAID, CANCELLED
+ * or WAIVED: no debt to open).
+ *
+ * That overturns the copy this shipped under D-36(4), which promised a refund
+ * QHub would make and a second bill it would issue; neither was true.
+ *
+ * One row cannot take the sentence whole. `h.received` is the literal "—"
+ * where the received amount cannot be read (`toHeldRow`, receivedMinor ===
+ * null), so the ruled body reads "records that — went back" on exactly the
+ * row bundle 67 ruling 5 (README:1461-1463) hands this action to. That row is
+ * not a corner — the ruling gives it the record and "Open in Credo" and
+ * nothing else — and its amounts cell now names no figure either, so the
+ * operator marking it refunded would meet a dash in the last place left that
+ * could tell them what they are recording.
+ *
+ * Resolved on the last rung of the precedence ladder: withhold only what
+ * would be false. The clause names the thing rather than a figure nobody can
+ * read — "records that the payment went back" — and every other word of the
+ * ruled sentence is untouched, on this row and on every readable one. A
+ * one-noun substitution inside an otherwise verbatim body, flagged for Design
+ * to confirm at the wave's close; interpolating "—" was not an option, and
+ * neither was leaving this row's only account of itself to a dash.
+ */
 export function refundConfirm(h: HeldRow): ConfirmCopy {
+  // "₦44,500", or the payment itself where no figure can be read.
+  const refunded = h.receivedMinor === null ? "the payment" : h.received
+
   return {
-    title: `Refund ${h.ref} and re-invoice?`,
-    body: `${h.received} goes back to the payer and a fresh fee for the full ${h.expected} is issued. They are told why: the amount received didn't match the fee.`,
-    label: "Refund & re-invoice",
+    title: `Mark ${h.ref} refunded?`,
+    body: `Refunds happen at your bank or gateway — this records that ${refunded} went back, notifies the payer with the reason, and the fee is open again. Only mark it after the bursary has refunded.`,
+    label: "Mark refunded",
   }
 }
 
@@ -420,18 +796,295 @@ export function refundConfirm(h: HeldRow): ConfirmCopy {
  * the write-off was computed and recorded under the invoice's row lock, and a
  * receipt that quoted the card's own subtraction could name a number the
  * ledger does not hold.
+ *
+ * RULING 3's ACCEPT LEAVES A DIFFERENT LINE, and it names no figure.
+ * PaymentService::recordOverpaymentCredit() answers `writtenOffMinor: 0` with
+ * the comment "Nothing was let off", because nothing was: the promise the
+ * ruled confirm makes is that nothing about the paid fee changed, and a
+ * write-off is a change to it. Left to fall through, the drawn line would
+ * report "₦0 written off" for a decision that credited the payer thousands —
+ * arithmetically true and, as the record of what a bursar just did with real
+ * money, the worst kind of true.
+ *
+ * So the credit takes a line of its own. The ruling draws no bell line for
+ * it (ruling 3 gives the confirm body; ruling 6's accepted sentence is the
+ * PAYER's receipt, "Your {fee} payment is confirmed …", not this one), so it
+ * is assembled on the precedence ladder's third rung from words already ruled
+ * or shipped on this surface and nothing else: the drawn line's own opening
+ * and its "· payer notified · logged" tail, around ruling 3's own clause
+ * "the extra … as a credit on the account" (README:1455-1457).
+ *
+ * It quotes no amount, and that is deliberate rather than an omission. The
+ * server's figure for a credit is `creditedMinor`, which reaches the portal
+ * through HeldPaymentAccepted (heldPaymentsApi.ts) and the accept mutation
+ * (portal/page.tsx) — neither of them this slice's file, and both held by
+ * other slices of this wave. `h.overpayment` is to hand, but it is the card's
+ * own subtraction, which is the one thing the paragraph above forbids a
+ * receipt to name. Between an unquotable figure and a wrong one the line
+ * names the thing instead, exactly as `refundConfirm` does on the row whose
+ * amount cannot be read. Passing the server's figure through is a two-line
+ * change in those two files once one slice owns them; filed at the wave's
+ * close, with the line above Design's to confirm or replace.
  */
 export function acceptedNotice(h: HeldRow, writtenOffMinor: number): string {
+  if (h.overpayment !== null) {
+    return `${h.ref} accepted as paid — the extra recorded as a credit on the account · payer notified · logged`
+  }
+
   return `${h.ref} accepted as paid — ${formatExact(writtenOffMinor, h.currency)} written off · payer notified · logged`
 }
 
 /**
- * The bell line a refund leaves (Institution Portal.dc.html:3179).
+ * The bell line the record leaves (Institution Portal.dc.html:3253).
  *
- * The canvas writes "fresh Acceptance fee issued", the fee name capitalised
- * as stored. A row whose fee type has gone takes the noun the card's own
- * sub-line already uses for it, because "fresh issued" is not a sentence.
+ * The ruled line names no fee, so nothing is interpolated into it but the
+ * row's own reference: under README:1450-1454 the bill that reopens is the
+ * one that was already there, and naming it would re-state the second fee
+ * ruling 2 struck out.
+ *
+ * DESIGN GAP, unresolved here: "the fee is open again" is flat, and the
+ * endpoint's `feeReopened` is false for a PAID, CANCELLED or WAIVED invoice —
+ * the rows D-36(7) sends to this action, and ruling 3's overpayment row is an
+ * already-paid one. The same overstatement is in the confirm body above. The
+ * answer is typed (`HeldPaymentRefunded`) but not read, because gating the
+ * clause needs a line for the false case that no ruling draws; the gate is a
+ * read of that field once there is one.
  */
 export function refundedNotice(h: HeldRow): string {
-  return `${h.ref} refunded — fresh ${h.feeName ?? "fee"} issued · payer notified with the reason`
+  return `${h.ref} marked refunded — the fee is open again · payer notified with the reason`
+}
+
+/* ------------------------------------------------------------------ *
+ * Ruling 4's picker (README:1458-1460)
+ * ------------------------------------------------------------------ */
+
+/**
+ * The row control, character for character from the ruling (README:1459).
+ *
+ * The ellipsis is ONE character, as the ruling writes it, and it is the
+ * control's whole promise: this button opens a picker and decides nothing by
+ * itself, where "Accept as paid" and "Mark refunded" beside it take their
+ * decision on the next click.
+ */
+export const HELD_MATCH_LABEL = "Match to invoice…"
+
+/**
+ * "Match PAY-12-2026-000418 to an invoice?"
+ *
+ * The ruling names the control and draws no dialog, so the title is not
+ * authored: it is the third rung of the precedence ladder, the shape this
+ * surface already asks its two other decisions in — "Accept {ref} as paid?"
+ * and "Mark {ref} refunded?" (Institution Portal.dc.html:3246, 3250) — with
+ * the ruling's own noun for what is being chosen. Naming the reference is
+ * what makes the dialog answerable: two holds can be open in the queue at
+ * once and only the reference tells them apart.
+ */
+export function matchTitle(h: HeldRow): string {
+  return `Match ${h.ref} to an invoice?`
+}
+
+/**
+ * When the payer has no fee this payment settles.
+ *
+ * Nothing draws this line either. It is the same rung and the same em-dash
+ * shape as the card's own empty state ("Nothing held — mismatched payments
+ * land here for a person to decide."), and it points at the action ruling 4
+ * leaves beside the picker on this very row, in that action's shipped words
+ * ("Mark refunded", README:1450-1453). It says "exactly" because that is the
+ * endpoint's rule and not a rounding: a fee expecting a kobo more or less is
+ * refused (INVOICE_AMOUNT_DOES_NOT_MATCH), so a picker that offered the
+ * nearest fee would be offering a 409.
+ */
+export const HELD_MATCH_EMPTY =
+  "No open fee of this payer's expects exactly this payment — mark it refunded instead."
+
+/**
+ * The fallbacks, for a refusal that carried no words of its own.
+ *
+ * Both are the shape this page's other two decisions already fall back to
+ * ("That payment could not be accepted.", "That refund could not be
+ * recorded.", portal/page.tsx), because they are the same fact about the same
+ * kind of answer. The server's own sentence is preferred over either wherever
+ * there is one, and on this endpoint there almost always is: every refusal
+ * matchHeldPayment() raises names what went wrong and which action can still
+ * take the row.
+ */
+export const HELD_MATCH_REFUSED = "That payment could not be matched."
+
+export const HELD_MATCH_UNREADABLE = "That payer's fees could not be read."
+
+/**
+ * What the picker says when the match is refused, in the server's own words.
+ *
+ * The dialog STAYS open on a refusal and says this where the click was, which
+ * is the treatment the portal's confirms already ship (ConfirmBeat's
+ * `failure`, README:1216): the operator is owed the answer where they acted,
+ * and the fee they would pick instead is already under their hand. Several of
+ * this endpoint's refusals are instructions — "Pick the fee this payment
+ * settles in full" — and they are worth nothing in a bell behind a dialog.
+ */
+export function matchRefusal(error: unknown): string {
+  return errorMessage(error, HELD_MATCH_REFUSED)
+}
+
+/**
+ * The picker's way out, closed while the match is in flight.
+ *
+ * The dialog owns the refusal and the dialog is the ONLY channel for it: the
+ * card's accept and refund hand their answer up to the page, where the bell
+ * lives, and this decision cannot (portal/page.tsx belongs to five other
+ * slices of this wave). So a dismissal taken in the gap between the click and
+ * the answer would drop the endpoint's words altogether — no dialog, no bell,
+ * no queue refresh, and no way for the operator to tell whether the money
+ * moved BETWEEN two fees, which is what this one action does and the other
+ * two do not.
+ *
+ * A function rather than a flag because the shell has three ways out and they
+ * have to close together: Escape and the scrim are the Modal's own
+ * `onClose`, and Cancel is a button; a guard on only the button leaves the
+ * other two open. `busy` is `useMutation`'s `isPending`, so the dialog
+ * reopens to dismissal the moment the request settles either way — a refusal
+ * puts its sentence in the dialog and hands Cancel straight back.
+ */
+export function pickerDismiss(busy: boolean, onClose: () => void): () => void {
+  return busy ? () => {} : onClose
+}
+
+/** One fee the picker offers, already formatted. */
+export type MatchCandidate = {
+  invoiceId: number
+  /**
+   * "INV-2026-000771" — the fee's own reference, and the ONLY thing in this
+   * row that tells it apart from the next one.
+   *
+   * The other two fields cannot. `expects` is the same figure on every row by
+   * construction — the filter below offers only fees expecting exactly this
+   * payment — and `fee` is a fee type and a session, which one payer can hold
+   * two of at once (a re-issued acceptance fee beside the original). Without
+   * this the picker can draw two byte-identical buttons pointing at two
+   * different invoices, both of which the endpoint honours, and the click
+   * would move the money to whichever one the operator could not see.
+   */
+  invoiceNumber: string
+  /** "Acceptance fee · 2026/2027" — the card's own fee cell. */
+  fee: string
+  /** "₦45,000 expected" — what that fee still expects in cash. */
+  expects: string
+}
+
+/** A fee that bills nothing more, in the endpoint's own three words. */
+const SETTLED = ["PAID", "CANCELLED", "WAIVED"]
+
+/**
+ * The decimal string the invoice routes answer money in ("45000.00"), in
+ * minor units — null for anything that cannot be read as a figure.
+ *
+ * Rounded rather than truncated: 450.29 is 45029 kobo and not 45028, which is
+ * what `Math.trunc(450.29 * 100)` answers in binary floating point.
+ */
+function invoiceMinor(major: string): number | null {
+  const n = Number(major)
+
+  return Number.isFinite(n) ? Math.round(n * 100) : null
+}
+
+/**
+ * The payer's fees this payment may be matched to, in the order the route
+ * answered them (newest first).
+ *
+ * Every condition here is matchHeldPayment()'s own, read off the same wire
+ * the picker draws from, so a fee is offered only where the endpoint will
+ * honour it — the rule `canAccept` is written under, on this card's third
+ * decision:
+ *
+ *   - the payer's own fee, and nobody else's (INVOICE_NOT_THE_PAYERS). The
+ *     route was asked for one payer's fees, and the row is checked against
+ *     the owner anyway: a filter this decision rests on is not left to a
+ *     query string,
+ *   - a fee still owed, never a PAID, CANCELLED or WAIVED one
+ *     (INVOICE_SETTLED),
+ *   - a fee billed in the currency that arrived (INVOICE_CURRENCY_DIFFERS).
+ *     "We hold no FX" is ruling 4's own sentence and the endpoint's rule on
+ *     this path too: there is no rate here and no column to record one in,
+ *   - and one this payment settles EXACTLY — what the fee still expects in
+ *     cash, to the kobo (INVOICE_AMOUNT_DOES_NOT_MATCH). More would be held
+ *     all over again the moment it landed and less would leave the fee
+ *     part-paid, which is a decision about installments that ruling 4 does
+ *     not give this action. IN CASH means what it says: a fee's write-off is
+ *     subtracted before the comparison, exactly as billedInCashMinor() does
+ *     it, because a fee let off ₦5,000 expects ₦5,000 less in cash and a
+ *     filter that ignored the write-off would HIDE it from the picker — the
+ *     direction that loses money, since the row would then fall to the empty
+ *     state and send the operator to refund a payment the endpoint would
+ *     have matched.
+ *
+ * A hold whose received amount cannot be read has no figure to measure any
+ * fee against and offers nothing at all — though the control itself is
+ * already withheld from that row, since an amount Credo did not report is an
+ * "amount" mismatch beside the reference and `canMatch` admits neither.
+ *
+ * THE FEE THE PAYMENT IS ALREADY ON IS NOT FILTERED OUT. The endpoint decides
+ * that one rather than refusing it, and it is the right answer to one of the
+ * two ways a reference mismatch arises — a reference of ours carrying another
+ * institution's key, where what does not match is the key and the fee the
+ * payment was opened for is the fee the money is for. Hiding it would
+ * withhold a valid decision.
+ *
+ * ONE DIFFERENCE FROM THE ENDPOINT REMAINS, and it is not a field: the
+ * endpoint measures what a fee has been paid as the sum of its COMPLETED
+ * payments (totalPaid()), where this reads the invoice's `amount_paid`
+ * column. recalculateInvoiceStatus() writes that column from exactly that sum
+ * on every completion, so the two agree except in the moment between another
+ * payment completing and this list being read — and there the picker offers a
+ * row the endpoint then refuses in its own words, which the dialog shows
+ * where the click was. Over-offering in a race and never under-offering, for
+ * the reason `canAccept` gives: withholding the whole of ruling 4's action
+ * would be the behaviour the ruling overturned.
+ */
+export function matchCandidates(
+  payer: PayerInvoices,
+  h: HeldRow
+): MatchCandidate[] {
+  const received = h.receivedMinor
+
+  if (received === null) return []
+
+  return payer.invoices.flatMap((inv: WireInvoice) => {
+    if (inv.userId !== payer.payerUserId) return []
+
+    if (SETTLED.includes(inv.status)) return []
+
+    // Case-insensitively, as the endpoint compares them
+    // (strtoupper($to->currency) !== strtoupper($payment->currency)).
+    if (inv.currency.toUpperCase() !== h.currency.toUpperCase()) return []
+
+    const billed = invoiceMinor(inv.amount)
+    const writtenOff = invoiceMinor(inv.amountWrittenOff)
+    const paid = invoiceMinor(inv.amountPaid)
+
+    if (billed === null || writtenOff === null || paid === null) return []
+
+    // billedInCashMinor() less what has been paid: the endpoint's own figure,
+    // to the kobo.
+    const expectsMinor = billed - writtenOff - paid
+
+    if (expectsMinor !== received) return []
+
+    return [
+      {
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        fee: feeLine(inv.feeType, inv.session?.name ?? null),
+        // "expected" is the card's own word for what a fee bills
+        // (`toHeldRow`'s amounts cell), in the currency THAT FEE is billed in
+        // — which the filter above has already established is the one the
+        // money arrived in, because a fee billed in another is refused by the
+        // endpoint rather than converted: we hold no FX. Formatted from the
+        // invoice's own field all the same, so that the figure and its symbol
+        // come off one row and the line cannot state a currency the fee is
+        // not billed in.
+        expects: `${formatExact(expectsMinor, inv.currency)} expected`,
+      },
+    ]
+  })
 }

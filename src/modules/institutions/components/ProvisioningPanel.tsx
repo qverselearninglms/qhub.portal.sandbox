@@ -4,6 +4,10 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import {
+  litRow,
+  litRowHandlers,
+} from "@/modules/institutions/components/PlatformShell"
+import {
   useProvisioningProgress,
   useResumeProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
@@ -155,7 +159,25 @@ export function ProvisioningPanel({
   const resume = useResumeProvisioning(tenantId)
 
   const [password, setPassword] = useState("")
-  const [retryHover, setRetryHover] = useState(false)
+
+  /*
+   * Which of the failure's two ways out is lit — and why two states here
+   * where one boolean shipped.
+   *
+   * "Retry as-is" is a ghost button that washes as the pointer crosses it,
+   * and its style is inline: there is no stylesheet behind it to carry a
+   * `:hover`, so the wash is painted out of React state. State written for
+   * the pointer alone leaves a keyboard sitting on the button while it stays
+   * flat — the ring arrives from platform-tokens.css, the ground never does.
+   *
+   * `litRow`/`litRowHandlers` are the console shell's own answer to exactly
+   * that (PlatformShell.tsx), taken as they are rather than written a second
+   * time here: the pointer wins when it is on something, and a blur puts out
+   * only what a focus lit.
+   */
+  const [retryHovered, setRetryHovered] = useState<"retry" | null>(null)
+  const [retryFocused, setRetryFocused] = useState<"retry" | null>(null)
+  const retryLit = litRow(retryHovered, retryFocused)
 
   const percent = data?.percent ?? 0
   const current = data?.steps.find((s) => !s.done)?.label ?? "Finishing up"
@@ -450,7 +472,10 @@ export function ProvisioningPanel({
                 padding: "10px 13px",
                 fontSize: 13,
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline
+                // outline beats it outright.
                 fontFamily: "inherit",
               }}
             />
@@ -565,10 +590,10 @@ export function ProvisioningPanel({
             <button
               type="button"
               onClick={onRetry}
-              onMouseEnter={() => setRetryHover(true)}
-              onMouseLeave={() => setRetryHover(false)}
+              {...litRowHandlers("retry", setRetryHovered, setRetryFocused)}
               style={{
-                background: retryHover ? "var(--ghost-hover)" : "transparent",
+                background:
+                  retryLit === "retry" ? "var(--ghost-hover)" : "transparent",
                 border: "1px solid var(--line-strong)",
                 color: "var(--txt2)",
                 fontSize: 12.5,

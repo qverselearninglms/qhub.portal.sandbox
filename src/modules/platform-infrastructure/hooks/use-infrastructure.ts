@@ -70,6 +70,56 @@ export function useInfrastructureOperation(tenantId: number) {
 }
 
 /**
+ * Loading a backup back over the live database.
+ *
+ * Its own hook rather than a fifth arm of useInfrastructureOperation: it is
+ * the only operation here that carries a value (the typed institution name),
+ * and it is the only one whose failure can leave work half done — the service
+ * takes a fresh backup first and records where it stopped
+ * (TenantInfrastructureService.php:638-664), so neither "that operation did
+ * not run" nor "nothing was changed" is a sentence this may say.
+ */
+export function useRestoreBackup(tenantId: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (restore: { backupId: number; confirm: string }) =>
+      infrastructureService.restoreBackup(
+        tenantId,
+        restore.backupId,
+        restore.confirm
+      ),
+    onSuccess: () => {
+      toast.success("Restored — a fresh backup was taken before it ran")
+      // Everything, not this panel's key. The other named operations
+      // invalidate only `infrastructureKeys.tenant` because migrate, backup
+      // and rotate do not touch the school's rows; a restore replaces the
+      // whole database those rows come from, so every cache read out of it is
+      // now wrong — the institution record itself and the drawer's people,
+      // audit, media and billing tabs, each with its own key. A narrower call
+      // would be a list to keep in step with every tab added after this one,
+      // and the cost of missing one is an operator reading counts out of a
+      // database that no longer exists.
+      void queryClient.invalidateQueries()
+    },
+    onError: (error) => {
+      toast.error("That restore did not complete", {
+        description: envelopeMessage(
+          error,
+          "The audit trail says where it stopped."
+        ),
+      })
+      // Both arms, for the same reason and more so: a restore that failed
+      // part-way changed the backup history (the safety copy it took is in
+      // it) and may have got some way into loading the dump before it
+      // stopped, so what the caches hold is not what is in the database
+      // either.
+      void queryClient.invalidateQueries()
+    },
+  })
+}
+
+/**
  * The compute gate.
  *
  * Separate from useInfrastructureOperation because it carries a code and

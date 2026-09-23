@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest"
 import {
   ALL_INSTITUTIONS,
   AUTO_RUN_NOTE,
+  LEDGER_DEFAULT_PAGE_SIZE,
+  LEDGER_PAGE_SIZES,
   LEDGER_SUBTITLE,
   SEARCH_PLACEHOLDER,
   STATUS_TABS,
@@ -14,7 +16,9 @@ import {
   invoiceCountNote,
   ledgerCount,
   ledgerFooter,
+  ledgerLastPage,
   ledgerQueryParams,
+  ledgerRows,
   matchesQuery,
   matchesStatusTab,
   nextAutoRun,
@@ -330,6 +334,48 @@ describe("what the ledger asks the endpoint for", () => {
   })
 })
 
+describe("rows a page", () => {
+  // Bundle 67's ruling 21 (README:1503): "8/16/32 confirmed everywhere; the
+  // drawn 6/12/24 and 10/20/40 correct." The ledger was the one console table
+  // still paging at the canvas's demo ten, and with no control to change it.
+
+  it("offers the ruled 8 / 16 / 32 and opens on the smallest", () => {
+    expect([...LEDGER_PAGE_SIZES]).toEqual([8, 16, 32])
+    expect(LEDGER_DEFAULT_PAGE_SIZE).toBe(8)
+  })
+
+  it("no longer pages at the drawn ten", () => {
+    expect([...LEDGER_PAGE_SIZES]).not.toContain(10)
+    expect(LEDGER_DEFAULT_PAGE_SIZE).not.toBe(10)
+  })
+
+  it("puts eight rows on the first page, and the ninth on the second", () => {
+    const pool = Array.from({ length: 20 }, (_, n) => n + 1)
+
+    expect(ledgerRows(pool, 1, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(ledgerRows(pool, 2, 8)[0]).toBe(9)
+    expect(ledgerLastPage(pool.length, 8)).toBe(3)
+  })
+
+  it("re-slices the same ledger when a bigger size is chosen", () => {
+    const pool = Array.from({ length: 20 }, (_, n) => n + 1)
+
+    // Choosing 32 returns to page 1 (choosePageSize), and one page then holds
+    // the whole filtered ledger.
+    expect(ledgerRows(pool, 1, 32)).toEqual(pool)
+    expect(ledgerLastPage(pool.length, 32)).toBe(1)
+
+    // Sixteen splits the same twenty into two.
+    expect(ledgerRows(pool, 2, 16)).toEqual([17, 18, 19, 20])
+    expect(ledgerLastPage(pool.length, 16)).toBe(2)
+  })
+
+  it("never reports a page short of one, on an empty ledger", () => {
+    expect(ledgerLastPage(0, 8)).toBe(1)
+    expect(ledgerRows([], 1, 8)).toEqual([])
+  })
+})
+
 describe("the source", () => {
   const file = path.resolve(
     process.cwd(),
@@ -337,6 +383,36 @@ describe("the source", () => {
   )
   const source = readFileSync(file, "utf8")
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "")
+
+  it("holds the page size in state rather than hard-coding the drawn ten", () => {
+    expect(code).not.toContain("const perPage = 10")
+    expect(code).toContain(
+      "const [perPage, setPerPage] = useState<number>(LEDGER_DEFAULT_PAGE_SIZE)"
+    )
+  })
+
+  it("draws one chip per ruled size, under the drawn Rows: label", () => {
+    expect(code).toContain("Rows:")
+    expect(code).toContain("{LEDGER_PAGE_SIZES.map((size) => (")
+    expect(code).toContain("onClick={() => choosePageSize(size)}")
+  })
+
+  it("returns to the first page whenever the size changes", () => {
+    expect(code).toMatch(
+      /function choosePageSize\(size: number\) \{\s*setPerPage\(size\)\s*setPage\(1\)\s*\}/
+    )
+  })
+
+  it("puts the size back to eight when the filters are reset", () => {
+    expect(code).toMatch(
+      /function reset\(\)[\s\S]*?setPerPage\(LEDGER_DEFAULT_PAGE_SIZE\)[\s\S]*?setPage\(1\)/
+    )
+  })
+
+  it("slices and counts the pages through the size in state", () => {
+    expect(code).toContain("ledgerLastPage(invoices.length, perPage)")
+    expect(code).toContain("ledgerRows(invoices, page, perPage)")
+  })
 
   it("has no Run billing button in the header", () => {
     // The scheduled run stays server-side; the ledger reports when it next

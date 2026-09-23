@@ -171,6 +171,21 @@
       transform 180ms ease;
   }
 
+  /*
+   * THE FOCUS RING IS DELIBERATELY NOT IN THIS SHEET.
+   *
+   * "Focus: 2px accent outline, 2px offset — the product-wide rule; buttons
+   * are real buttons to a keyboard." (bundle 65 ruling #8, handoff
+   * README:1418-1419.) Each shell carries that rule under its own root class —
+   * the console's is in src/modules/institutions/components/platform-tokens.css
+   * — and this file has no root class to scope to. A rule written here would
+   * land on every element in the app, over the top of the three shells that
+   * already have it, in a `--accent` that does not exist outside them.
+   *
+   * The `:focus-visible` below is NOT the ring and is left exactly as it is:
+   * it is the marketing button's glow brightening, one effect on one surface.
+   * It sets no `outline`, so it neither satisfies the rule nor defeats it.
+   */
   .btn-glow:hover::before,
   .btn-glow:focus-visible::before {
     opacity: 0.85;

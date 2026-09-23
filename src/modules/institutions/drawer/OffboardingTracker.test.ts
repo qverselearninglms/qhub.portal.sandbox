@@ -85,7 +85,11 @@ function trackerHtml(
   )
 }
 
-const APPROVE_CONTROL = ">Approve</button>"
+/** Bundle 67 ruling 34 (README:1528) — the label the other owner presses. */
+const APPROVE_CONTROL = ">Approve as second owner</button>"
+
+/** D-40's bare "Approve", which ruling 34 overturns. */
+const STRUCK_CONTROL = ">Approve</button>"
 
 describe("the offboarding tracker while a second owner is awaited", () => {
   it("offers the requester no approve control at all", () => {
@@ -106,6 +110,13 @@ describe("the offboarding tracker while a second owner is awaited", () => {
       "— whoever requested this cannot approve it. No clock is running yet; nothing happens until someone else signs."
     )
     expect(html).not.toContain("you requested this")
+  })
+
+  it("labels that control the way bundle 67 ruling 34 rules it", () => {
+    const html = trackerHtml("m.dlamini")
+
+    expect(html).toContain(">Approve as second owner</button>")
+    expect(html).not.toContain(STRUCK_CONTROL)
   })
 
   it("offers the control when it cannot name the operator, rather than telling a stranger they asked", () => {
@@ -198,6 +209,17 @@ describe("the confirms, word for word", () => {
       label: "Approve · start the 30-day clock",
       danger: true,
     })
+  })
+
+  it("keeps the drawn confirm label, which ruling 34 does not displace", () => {
+    // MI:6528 draws this label in obApproveAs and bundle 45 still draws it;
+    // ruling 34 rules the CONTROL (see APPROVE_CONTROL above), not this.
+    expect(approveConfirm(offboarding(), "25 Sep 2026").label).toBe(
+      "Approve · start the 30-day clock"
+    )
+    expect(approveConfirm(offboarding(), "25 Sep 2026").label).not.toBe(
+      "Approve as second owner"
+    )
   })
 
   it("says cancelling stays open to the last day", () => {

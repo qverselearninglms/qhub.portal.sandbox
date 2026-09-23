@@ -325,9 +325,18 @@ describe("the row, as the component draws it", () => {
   })
 
   it("labels the three controls from the lifted constants", () => {
-    expect(staff).toMatch(/\{RESEND\}/)
-    expect(staff).toMatch(/\{REVOKE\}/)
-    expect(staff).toMatch(/\{INVITE_AGAIN\}/)
+    // Through invitationControlLabel since ruling 42 (README:1562-1563): the
+    // label is the constant until that control's own request is out, and the
+    // ruled in-flight word while it is.
+    expect(staff).toMatch(
+      /invitationControlLabel\(RESEND, pending === RESEND\)/
+    )
+    expect(staff).toMatch(
+      /invitationControlLabel\(REVOKE, pending === REVOKE\)/
+    )
+    expect(staff).toMatch(
+      /invitationControlLabel\(\s*INVITE_AGAIN,\s*pending === INVITE_AGAIN\s*\)/
+    )
   })
 
   it("keys each row by its lecturer id, not by its address", () => {
@@ -336,8 +345,19 @@ describe("the row, as the component draws it", () => {
   })
 
   it("disables every control on the row whose request is in flight", () => {
-    expect(staff).toMatch(/const busy = busyId === l\.id/)
-    expect(staff.match(/disabled=\{busy\}/g)).toHaveLength(3)
+    // Ruling 42 made in-flight a label swap, so the row now carries WHICH
+    // control is out rather than a bare row id — but every control on it is
+    // still inert, because the other one acts on the same invitation and
+    // would race the answer.
+    expect(staff).toMatch(
+      /const pending = busy\?\.id === l\.id \? busy\.control : null/
+    )
+    // The same three controls carry a second reason to be inert —
+    // lecturers.manage, the permission their endpoints require. The in-flight
+    // half is what this pins; TeachingStaff.test.ts pins the permission half.
+    expect(
+      staff.match(/disabled=\{pending !== null \|\| !canInvite\}/g)
+    ).toHaveLength(3)
   })
 
   it("keeps the drawn control chrome — 11px, radius 7, 4px 10px", () => {
@@ -376,7 +396,10 @@ describe("the row, as the page wires it", () => {
   })
 
   it("draws the list, and counts pending invites, from mergeStaffRows", () => {
-    expect(page.match(/mergeStaffRows\(invited, staff\)/g)).toHaveLength(2)
+    // Three call sites since bundle 67 ruling 42: the Lecturers table, the
+    // pending-invite count, and the Assign lecturer picker — which is handed
+    // the same rows so it cannot offer somebody the table says is not here.
+    expect(page.match(/mergeStaffRows\(invited, staff\)/g)).toHaveLength(3)
     expect(page).toMatch(/lecturers=\{mergeStaffRows\(invited, staff\)\}/)
     expect(page).not.toMatch(/\[\.\.\.invited, \.\.\.staff\]/)
   })
@@ -405,14 +428,22 @@ describe("the row, as the page wires it", () => {
     expect(page).toMatch(
       /const rowAnswered = [\s\S]{0,300}?invalidateQueries\(\{ queryKey: usersKeys\.tutors\.all \}\)/
     )
+    // The refusal now also says so on the row (ruling 42's inline neg line),
+    // and still refetches: a 409 INVITATION_NOT_PENDING means the row on
+    // screen is stale whatever the row has been given to say.
     expect(page).toMatch(
-      /const rowRefused = \(\) => \{\s*void qc\.invalidateQueries\(\{ queryKey: usersKeys\.tutors\.all \}\)/
+      /const rowRefused = \(error: unknown, id: number\) => \{\s*setFailedRow\(\{ id, line: invitationRowFailure\(error\) \}\)\s*void qc\.invalidateQueries\(\{ queryKey: usersKeys\.tutors\.all \}\)/
     )
   })
 
   it("holds the acting row so its controls go inert — on all three", () => {
-    expect(page.match(/setBusyRow\(row\.id\)/g)).toHaveLength(3)
-    expect(page).toMatch(/busyId=\{busyRow\}/)
+    // With the control that was pressed, since ruling 42: only that one swaps
+    // its label. rowPressed() also answers the old failure line.
+    expect(
+      page.match(/rowPressed\(row\.id, (?:RESEND|REVOKE|INVITE_AGAIN)\)/g)
+    ).toHaveLength(3)
+    expect(page).toMatch(/busy=\{busyRow\}/)
+    expect(page).toMatch(/failedRow=\{failedRow\}/)
   })
 })
 

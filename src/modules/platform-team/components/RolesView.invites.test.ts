@@ -110,8 +110,10 @@ describe("a control with its own request out (D-28)", () => {
   })
 
   it("says what it is doing while the request is out", () => {
-    expect(invitationControlLabel("Resend", true)).toBe("Sending…")
-    expect(invitationControlLabel("Revoke", true)).toBe("Sending…")
+    // Ruling 42 (README:1562-1563) corrects D-28's shared "Sending…" to a
+    // per-control label swap; pinned in RolesView.people.test.
+    expect(invitationControlLabel("Resend", true)).toBe("Resending…")
+    expect(invitationControlLabel("Revoke", true)).toBe("Revoking…")
   })
 
   it("disables every control on the row whose request is out", () => {

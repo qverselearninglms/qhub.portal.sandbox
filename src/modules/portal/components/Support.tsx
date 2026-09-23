@@ -221,7 +221,6 @@ export function Support({
                       fontSize: 12.5,
                       color: "var(--txt)",
                       fontFamily: "inherit",
-                      outline: "none",
                     }}
                   />
                   <button

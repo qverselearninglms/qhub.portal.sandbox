@@ -68,6 +68,7 @@ function subscription(over: Partial<Subscription> = {}): Subscription {
     trialEndsOn: null,
     cancelledOn: null,
     invoicedThrough: null,
+    overdueDays: null,
     perStudentMinor: 100,
     rateSource: "PLAN",
     billedOnDemand: false,

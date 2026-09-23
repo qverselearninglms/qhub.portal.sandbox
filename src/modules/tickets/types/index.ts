@@ -16,7 +16,9 @@ export type PriorityLevel = (typeof PRIORITY_LEVELS)[number]
 /**
  * Deliberately has no path to LOW: the console never writes it. A ticket only
  * carries LOW if something else set it — seed data, or an older client going
- * straight to the update endpoint. Such a ticket is drawn as P3 (D-01).
+ * straight to the update endpoint. Such a ticket is drawn as P3, with the
+ * fold said out loud in the drawer meta (bundle 67 ruling 13, README:1487,
+ * which corrects the byte-identical half of D-01).
  */
 export const PRIORITY_TO_ENUM = {
   P1: "URGENT",
@@ -25,9 +27,12 @@ export const PRIORITY_TO_ENUM = {
 } as const satisfies Record<PriorityLevel, TicketPriority>
 
 /**
- * Every stored priority has a drawn label: LOW folds into P3 (D-01). The
- * fold is one-way — reading LOW shows P3, and the console still has no way
- * to write it.
+ * Every stored priority has a drawn label. Bundle 67 ruling 13 (README:1487):
+ * LOW folds into P3 on display ("P3 · low" in the meta); never created.
+ *
+ * The fold is one-way — reading LOW shows P3, and the console still has no
+ * way to write it. The chip carries the level alone; the "· low" the ruling
+ * names is the meta line's, and priorityMeta is what puts it there.
  */
 const ENUM_TO_PRIORITY: Record<TicketPriority, PriorityLevel> = {
   URGENT: "P1",
@@ -39,6 +44,17 @@ const ENUM_TO_PRIORITY: Record<TicketPriority, PriorityLevel> = {
 /** The P-label a stored priority is drawn with. */
 export function priorityLevel(priority: TicketPriority): PriorityLevel {
   return ENUM_TO_PRIORITY[priority]
+}
+
+/**
+ * The priority as the drawer meta says it. P1–P3 as drawn, except that a
+ * stored LOW says its fold out loud — "P3 · low" (README:1487). Display
+ * only, like every other label here: nothing the console writes reads this.
+ */
+export function priorityMeta(priority: TicketPriority): string {
+  const level = priorityLevel(priority)
+
+  return priority === "LOW" ? `${level} · low` : level
 }
 
 /** The draft's P map: the tone each level renders in. */

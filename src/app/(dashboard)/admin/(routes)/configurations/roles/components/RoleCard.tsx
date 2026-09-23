@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import StatusBadge from "@/components/custom/StatusBadge"
+import { useEscape } from "@/modules/learn/useEscape"
 import type { Role } from "@/types/roles"
 
 interface RoleCardProps {
@@ -30,13 +31,57 @@ export default function RoleCard({
 }: RoleCardProps) {
   const [menuOpen, setMenuOpen] = useState(false)
 
+  /**
+   * Bundle 65 #8, second clause (README:1419) — "buttons are real buttons to a
+   * keyboard."
+   *
+   * The layer below is a full-bleed dismiss backdrop, not a control: its whole
+   * job is to catch the click that lands outside the menu. Giving a backdrop
+   * role="button" and an Enter would be inventing a control nobody drew, and
+   * it would put a second, invisible tab stop between the card and its menu.
+   * Escape is the keyboard's answer to a dismissible layer here — the same
+   * answer Q114 gave every other one — so the menu takes it, and the backdrop
+   * stays exactly the div it is drawn as.
+   *
+   * Guarded on `menuOpen` so a closed menu adds no document listener, and the
+   * stack inside the hook keeps a card's menu from closing anything opened
+   * over it.
+   */
+  useEscape(() => setMenuOpen(false), menuOpen)
+
+  /**
+   * The card itself IS the control, and the same ruling reaches it.
+   *
+   * `onView` has exactly one caller in this directory — this card's body — so
+   * before this the drawn "View ›" affordance in the footer had no keyboard
+   * route at all: the menu offers only Edit and Delete. A `motion.div`
+   * forwards its DOM props to the element framer-motion renders, so the
+   * obligation here is the obligation of any clickable div, and the shape is
+   * the one PermissionPicker.tsx:127 already ships in this same directory.
+   *
+   * The target guard is not decoration. Three real `<button>`s live inside
+   * this card (the menu trigger, Edit, Delete); their Enter bubbles up to
+   * here, and a `preventDefault()` at this level would cancel the button's
+   * own activation and open the role instead of pressing the button. Only the
+   * card's own press is the card's press.
+   */
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay: index * 0.06 }}
       className="group relative cursor-pointer rounded-2xl border border-border bg-card p-5 transition-all duration-300 hover:border-primary/30 hover:shadow-lg hover:shadow-primary/5"
+      role="button"
+      tabIndex={0}
       onClick={() => onView(role)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
+
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault()
+          onView(role)
+        }
+      }}
     >
       {/* Header */}
       <div className="mb-3 flex items-start justify-between">

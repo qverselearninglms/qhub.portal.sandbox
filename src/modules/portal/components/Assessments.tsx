@@ -1,5 +1,7 @@
 "use client"
 
+import { ConfirmBeat } from "@/modules/portal/components/ConfirmBeat"
+
 import type { Assessment } from "@/modules/portal/seed"
 
 /**
@@ -27,35 +29,78 @@ export const STATUS: Record<Assessment["status"], [string, string]> = {
   DRAFT: ["var(--txt4)", "var(--panel)"],
 }
 
+/**
+ * The ruled label, on the row's control and on the button that repeats it.
+ *
+ * "DRAFT publish control: \"Publish\" on the assessments-list DRAFT row,
+ * one-beat confirm" (bundle 67 ruling 42, README:1558-1559). One constant for
+ * both because they are one word by the ruling, and ConfirmBeat's contract is
+ * that its button repeats the act rather than saying "Confirm".
+ */
+export const PUBLISH = "Publish"
+
+/**
+ * What the beat says before a draft goes out.
+ *
+ * The ruling names the control and the beat and no further copy, and b45 draws
+ * none — the assessments list is unchanged between b43 and b45 — so both lines
+ * are REUSED rather than written. The title takes this portal's drawn
+ * confirm-title shape, the act over the thing it acts on ("End {title}?",
+ * HostRoom.tsx:651). The body is the publish semantics already shipped on this
+ * surface, the builder's own draft receipt (AssessmentBuilder.tsx:230,
+ * "{title} saved as a draft — students cannot see it; publish when it's
+ * ready"), carrying its clauses whole: the title is dropped because the line
+ * above it already names the paper, and the sentence is stopped as this
+ * portal's confirm bodies are stopped.
+ */
+export function publishConfirmCopy(assessment: Assessment): {
+  title: string
+  body: string
+  label: string
+} {
+  return {
+    title: `${PUBLISH} ${assessment.title}?`,
+    body: "Saved as a draft — students cannot see it; publish when it's ready.",
+    label: PUBLISH,
+  }
+}
+
 export function Assessments({
   assessments,
   onOcr,
   onNew,
   onPublish,
+  publishing,
+  publishFailure,
+  onPublishCancel,
+  onPublishConfirm,
 }: {
   assessments: Assessment[]
   onOcr: () => void
   onNew: () => void
   /**
-   * Publishes a draft from the list (D-24: "publish is its own act", and the
-   * builder is not the only place to perform it — a paper saved as a draft has
-   * left the builder behind).
+   * The DRAFT row's control — it ASKS. The beat behind it is what publishes.
    *
-   * Optional because the control is only true where there is somebody to do
-   * it: a caller with no publisher draws no action rather than a button that
-   * goes nowhere.
+   * Bundle 67 ruling 42 puts the act on this row: "DRAFT publish control:
+   * \"Publish\" on the assessments-list DRAFT row, one-beat confirm"
+   * (README:1558-1559), closing D-24. That ruling supersedes the note this
+   * prop used to carry, which held it undefined at its only call site and so
+   * drew no control at all — the builder is no longer the only place a paper
+   * can be published from, because a paper saved as a draft has left the
+   * builder behind.
    *
-   * DO NOT WIRE THIS BEFORE THE SERVER REFUSES A WINDOWLESS PAPER.
+   * Still optional, and for the reason it always was: a caller with no
+   * publisher draws no action rather than a button that goes nowhere.
+   *
+   * WHAT THE RULING DOES NOT MOVE — THE WINDOWLESS DRAFT.
    * A draft saved with no availability chip, with "Open now", or with
    * half-picked dates carries `{ label: "Draft", dates: null }`, so it is
    * stored with opens_at and closes_at both null. Assessment::isOpen() reads
    * that pair as open with no end, and nothing closes a published paper
-   * afterwards — publishing such a draft straight from this row yields an EXAM
-   * that is sittable for ever, which is the Q127 failure the builder's window
-   * gate exists to prevent. The builder itself cannot reach it (`windowReady`
-   * requires a real opening and closing before Save assessment lights up) and
-   * this row carries no dates to gate on: `Assessment` holds `window` as a
-   * display label, and `windowLabel` never renders the closing instant at all.
+   * afterwards — publishing such a draft yields an EXAM that is sittable for
+   * ever, which is the Q127 failure the builder's window gate exists to
+   * prevent. This row cannot gate it: `Assessment` holds `window` as a display
+   * label, and `windowLabel` never renders the closing instant at all.
    *
    * The refusal therefore belongs server-side, where every publish path passes
    * through it — AssessmentAuthoringService::publishBlockers(), after the
@@ -65,14 +110,40 @@ export function Assessments({
    *         $blockers[] = 'This assessment has no closing date — pick the day it closes before publishing.';
    *     }
    *
-   * That file is W3-ASMT-2's territory, not this slice's, so it is a handoff
-   * (see this slice's openIssues). The blocker costs the builder nothing:
-   * every paper published from it already carries a closing instant. Whoever
-   * wires this prop in src/app/(portal)/portal/page.tsx must land that blocker
-   * first and surface its 422 in the refusal box, or send a windowless draft
-   * back into the builder's date control instead of publishing it.
+   * DO NOT DEPLOY THIS CONTROL BEFORE THE SERVER REFUSES A WINDOWLESS PAPER.
+   * Ruling 42 moved the wiring, not the hazard. The blocker above is still
+   * absent from publishBlockers() (checked at API HEAD 5c9fb9b4), that file
+   * belongs to no wave-5 slice, and this row's release waits on it — the gap
+   * is a wave-level open issue, not a note. Landing it reddens the four
+   * fixtures that publish windowless drafts (AssessmentAuthoringTest,
+   * MarkingQueueTest, UnkeyedChoiceMarkingTest, MarkingReleaseTest), each of
+   * which needs a closing in its own `draft()` helper. Nothing changes here
+   * when it lands: `publishFailure` already carries the server's words back to
+   * the control that asked. Assessments.test.ts pins this warning, so the
+   * control cannot ship with it quietly dropped a second time.
    */
   onPublish?: (assessment: Assessment) => void
+  /**
+   * The draft whose beat is open, or null.
+   *
+   * Held by the caller rather than here, as the room's End confirm is
+   * (HostRoom.tsx:520-526): the act that follows the beat is the caller's
+   * request, and the refusal that can come back from it is the caller's to
+   * hand over.
+   */
+  publishing?: Assessment | null
+  /**
+   * The server's own words when it refused, kept where the click was.
+   *
+   * publishBlockers() names every reason a paper cannot go out; a generic line
+   * would throw away the only part worth reading. ConfirmBeat's `failure`
+   * exists for exactly this — the beat stays open on the row it was opened
+   * from, with the button the lecturer would press again under their hand
+   * (README:1216).
+   */
+  publishFailure?: string | null
+  onPublishCancel?: () => void
+  onPublishConfirm?: (assessment: Assessment) => void
 }) {
   return (
     <div
@@ -257,7 +328,7 @@ export function Assessments({
                     fontFamily: "inherit",
                   }}
                 >
-                  Publish
+                  {PUBLISH}
                 </button>
               </div>
             ) : (
@@ -284,6 +355,21 @@ export function Assessments({
           </div>
         )
       })}
+
+      {/* The one beat the ruling puts between the row and the act
+          (README:1558-1559). Drawn from the row it was opened on rather than
+          from the list, so the paper it names is the paper that was clicked
+          even as the list behind it refreshes — and it STAYS through a
+          refusal, which is what `failure` is for: the answer is owed where
+          the click was. */}
+      {publishing !== null && publishing !== undefined && (
+        <ConfirmBeat
+          {...publishConfirmCopy(publishing)}
+          failure={publishFailure ?? null}
+          onCancel={() => onPublishCancel?.()}
+          onConfirm={() => onPublishConfirm?.(publishing)}
+        />
+      )}
     </div>
   )
 }

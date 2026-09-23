@@ -878,12 +878,22 @@ export function offboardConfirm(institution: string): ConfirmRequest {
 /**
  * The reason is what the second owner weighs, so it has to say something.
  *
- * Five characters is the same floor the portal's "Return with reason" modal
- * holds a returned mark to (Results.tsx), for the same reason: a one-letter
- * reason is not a reason, and this is the only path that ends in erasure.
+ * Twenty characters, as ruled (README:1505-1507): "Offboard confirm gains a
+ * required reason field (min 20 chars)". That ruling overturns the five-
+ * character floor this held before, borrowed from the portal's "Return with
+ * reason" modal (Results.tsx) — a returned mark can be sent back with a word,
+ * but this is the only path that ends in erasure, and the answer has to
+ * justify the certificate it lands in.
+ *
+ * Counted in code points, not in UTF-16 units. The control is the API's
+ * `min:20`, which Laravel measures with mb_strlen — code points — so a
+ * `String.length` here would disagree with it above the basic plane: ten emoji
+ * are twenty units to JavaScript and ten characters to PHP, which would open
+ * this affirmative on a reason the post then refuses with a bare 422. The
+ * spread iterates code points, so both sides count the same thing.
  */
 export function offboardReasonReady(reason: string): boolean {
-  return reason.trim().length > 4
+  return [...reason.trim()].length >= 20
 }
 
 /**
@@ -904,15 +914,20 @@ export function offboardPost(reason: string): {
 
 /**
  * The offboarding request, drawn as a confirm and collecting the one thing
- * the drawn confirm does not: why (D-43).
+ * the drawn confirm does not: why (README:1505-1507, ruling 23).
  *
  * It goes through the ONE shared confirm, like every other consequential act
  * on this console — the drawn confirm is itself a `confirm({…})` call
  * (MI:6261), and a second dialog hand-copied beside it is the drift the
  * shared one exists to prevent. The field is the drawn "Return with reason"
- * modal's field (Institution Portal.dc.html:997): a textarea, a placeholder
- * that asks the question and names who reads the answer, and an affirmative
- * that stays out of reach until the reason is long enough to be one.
+ * modal's field (Institution Portal.dc.html:997): a textarea, the ruled
+ * question as its placeholder, and an affirmative that stays out of reach
+ * until the reason is long enough to be one.
+ *
+ * The label carries the same sentence rather than a shorter caption of it:
+ * ConfirmProvider renders it as the textarea's aria-label only, so anything
+ * else would read the field out as something other than what it says on
+ * screen.
  */
 export function offboardRequest(
   institution: string,
@@ -921,9 +936,10 @@ export function offboardRequest(
   return {
     ...offboardConfirm(institution),
     field: {
-      label: "Why this institution is being offboarded",
+      label:
+        "Why is this institution leaving? This lands in the erasure certificate.",
       placeholder:
-        "Why is this institution being offboarded? The second owner reads this before approving.",
+        "Why is this institution leaving? This lands in the erasure certificate.",
       initial: "",
       multiline: true,
       ready: offboardReasonReady,

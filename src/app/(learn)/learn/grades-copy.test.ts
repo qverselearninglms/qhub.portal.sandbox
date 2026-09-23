@@ -45,16 +45,22 @@ describe("the grades card's heading", () => {
   })
 })
 
-describe("the grades tiles' empty deltas (D-19)", () => {
-  it("say the one sentence the home strip says", () => {
+describe("the grades tiles' empty deltas (README:1569-1570)", () => {
+  it("keeps the home strip's sentence on Semester average", () => {
     expect(PAGE).toContain('const NO_MARKS = "no marks released yet"')
+    expect(PAGE).toContain('delta: average === null ? NO_MARKS : "so far"')
   })
 
-  it("no longer carry either of the two phrasings they had", () => {
-    // The strings themselves survive once each, inside the comment that
-    // records what they were — so the rendered form is what is asserted.
+  it("carries the ruled string on Courses graded", () => {
+    expect(PAGE).toContain(
+      'delta: average === null ? "nothing graded yet" : `of ${average.of}`'
+    )
+  })
+
+  it("no longer carries the phrasing that was never ruled", () => {
+    // The string survives once, inside the comment that records what it was
+    // — so the rendered form is what is asserted.
     expect(PAGE).not.toContain('? "no released marks yet"')
-    expect(PAGE).not.toContain('? "nothing graded yet"')
   })
 })
 

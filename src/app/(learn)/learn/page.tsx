@@ -45,6 +45,10 @@ import { Assessments } from "@/modules/learn/components/Assessments"
 import { CourseGrade } from "@/modules/learn/components/CourseGrade"
 import { ThisWeek } from "@/modules/learn/components/ThisWeek"
 import { LatestMarks } from "@/modules/learn/components/LatestMarks"
+import {
+  RecentActivity,
+  toActivityRows,
+} from "@/modules/learn/components/RecentActivity"
 import { TodayCard } from "@/modules/learn/components/TodayCard"
 import {
   closesSegment,
@@ -677,10 +681,14 @@ export default function LearnPage() {
   const average = homeStats?.semesterAverage ?? null
   const attendance = homeStats?.attendance ?? null
 
-  // One sentence for both empty deltas, and it is the home strip's own
-  // (D-19). "no released marks yet" and "nothing graded yet" were two
-  // phrasings of the same fact, neither of them the drawn one, on tiles that
-  // sit beside each other.
+  // The two tiles do NOT share one sentence. README:1569-1570 confirms
+  // "nothing graded yet" for the Courses-graded delta, which corrects D-19 —
+  // that decision put the home strip's own line on both tiles on the reading
+  // that the two phrasings said the same thing. They do not: "no marks
+  // released yet" is about the registry's release, and it stays on Semester
+  // average and on the home strip; "nothing graded yet" is about the
+  // courses, and belongs to the tile that counts them. "no released marks
+  // yet" was never a ruled string and is still struck.
   const NO_MARKS = "no marks released yet"
 
   const gradeStats: GradeStat[] = [
@@ -693,7 +701,7 @@ export default function LearnPage() {
     {
       label: "Courses graded",
       value: average === null ? EMPTY : String(average.graded),
-      delta: average === null ? NO_MARKS : `of ${average.of}`,
+      delta: average === null ? "nothing graded yet" : `of ${average.of}`,
       tone: "txt",
     },
     {
@@ -848,6 +856,19 @@ export default function LearnPage() {
 
   const serverNotices = (notificationsQuery.data?.data ?? []).map(toNotice)
   const notices = [...localNotices, ...serverNotices]
+  /**
+   * The home's "Recent activity" card, from the bell's own list.
+   *
+   * Ruling 43 (README:1567-1568): "Recent activity = the student's in-app
+   * notifications, newest 5, no new feed." The second clause is why this is a
+   * slice of `notificationsQuery` rather than a query of its own — the card
+   * and the bell read one request, so they can never disagree.
+   *
+   * The server's list only, not `notices`: a local notice is this session's
+   * acknowledgement of something the student just did, and the card is the
+   * record of what the server has sent them.
+   */
+  const recentActivity = toActivityRows(notificationsQuery.data?.data ?? [])
   const unreadCount =
     notificationsQuery.data?.meta.unreadCount ??
     (notificationsQuery.data?.data ?? []).filter(isUnread).length
@@ -1309,12 +1330,28 @@ export default function LearnPage() {
           {/* G31's one long "today" card (SA:270-298). Three lanes, three
               live sources, and each one drops when its own source is empty —
               so the card says what today asks of this student and nothing
-              about students in general. All three empty and it is not drawn
-              (D-21). */}
+              about students in general. All three empty and the card is
+              still drawn, carrying its one ruled sentence
+              (README:1568-1569, correcting D-21) — but only once all three
+              sources have actually answered. The three queries are
+              `enabled: signedIn`, so the first paint after sign-in has all
+              three in flight, and the rule the home strip states just above
+              for the same source holds here too: an empty list is the claim
+              that nothing is scheduled, and a request in flight has not
+              made it. Unanswered, the card withholds; it does not tell a
+              student with a paper due tonight that their day is clear. */}
           <TodayCard
             due={dueSegment(sittableQuery.data ?? [])}
             live={liveSegment(liveQuery.data ?? [])}
             closes={closesSegment(discussionsQuery.data ?? [])}
+            sourcesAnswered={
+              !sittableQuery.isLoading &&
+              !sittableQuery.isError &&
+              !liveQuery.isLoading &&
+              !liveQuery.isError &&
+              !discussionsQuery.isLoading &&
+              !discussionsQuery.isError
+            }
             // The same two calls the Quizzes & exams row makes, acting on the
             // lane's own ids rather than on a paper found by title.
             onStart={(paper) => {
@@ -1357,13 +1394,28 @@ export default function LearnPage() {
               onRetry={() => void eventsQuery.refetch()}
             />
 
-            <LatestMarks
-              marks={toLatestMarks(gradeMarks)}
-              onAllGrades={() => setView("grades")}
-              loading={gradesQuery.isLoading}
-              failed={gradesQuery.isError}
-              onRetry={() => void gradesQuery.refetch()}
-            />
+            {/* The canvas's third column is one flex column of two cards, 16
+                apart (SA:362-388) — Latest marks, then Recent activity under
+                it. Not a second grid cell: they stack. */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <LatestMarks
+                marks={toLatestMarks(gradeMarks)}
+                onAllGrades={() => setView("grades")}
+                loading={gradesQuery.isLoading}
+                failed={gradesQuery.isError}
+                onRetry={() => void gradesQuery.refetch()}
+              />
+
+              {/* Ruling 43 (README:1567-1568), drawn at SA:375-387. The
+                  student's own notifications, newest five — the same request
+                  the bell above is already reading, sliced. */}
+              <RecentActivity
+                rows={recentActivity}
+                loading={notificationsQuery.isLoading}
+                failed={notificationsQuery.isError}
+                onRetry={() => void notificationsQuery.refetch()}
+              />
+            </div>
           </div>
         </div>
       )}

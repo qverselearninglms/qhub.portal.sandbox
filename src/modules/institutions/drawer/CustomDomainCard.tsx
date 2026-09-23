@@ -18,6 +18,32 @@ import {
 type Domain = NonNullable<Infrastructure["customDomain"]>
 
 /**
+ * The rule editor's four sub-states, in the ruling's own words
+ * (README:1539-1543, bundle 67 ruling 38).
+ *
+ * Held as data rather than written into four bits of markup because three of
+ * the four are the same sentence seen from different places — the unset words
+ * are the field's placeholder AND the card's warn caption, and the invalid
+ * words are raised in a toast the row does not render — and because the suite
+ * pins them by code point, which it cannot do against a string it has to go
+ * and find in a render.
+ *
+ * `permission` is the ruling's own name for the grant this editor needs, not
+ * the one a refusal's payload carries: the sentence is the ruling's, and a
+ * banner that rewords itself per payload is no longer the drawn state.
+ */
+export const RULE_COPY = {
+  /** README:1539-1540 — straight apostrophe, as written. */
+  invalid: "that doesn't look like a domain",
+  /** README:1540 — em dash. */
+  unset: "no rule — any address accepted",
+  /** README:1541-1542. */
+  permission: "institutions.manage",
+  /** README:1543. */
+  noCustomDomain: "custom domain not started",
+} as const
+
+/**
  * A school's own hostname, lifted from the draft.
  *
  * Every other card on this tab describes something we operate. This one
@@ -34,8 +60,18 @@ export function CustomDomainCard({
   tenantId,
   onRetry,
   retrying,
+  loading = false,
 }: {
-  domain: Domain | null
+  /**
+   * The hostname, the absence of one, or NOTHING KNOWN YET.
+   *
+   * Three values rather than two, because the no-custom-domain card
+   * (README:1543) makes a claim ABOUT AN INSTITUTION — that it has not started
+   * on a hostname of its own — and an infrastructure read that has not
+   * answered, or that failed, has said nothing of the sort. `undefined` is
+   * that third case.
+   */
+  domain: Domain | null | undefined
   /**
    * The institution's slug, which the instant address is derived from (D5) —
    * the card names both addresses, and the instant one is computed rather
@@ -50,14 +86,38 @@ export function CustomDomainCard({
   tenantId: number
   onRetry: () => void
   retrying: boolean
+  /**
+   * Whether the infrastructure read is still in flight — the same fact
+   * DatabaseCard is already handed on this tab (InfrastructureTab.tsx:573),
+   * under the same prop name.
+   *
+   * Optional, and only because the one call site is another slice's file this
+   * wave: a required prop would red a tree this slice may not edit. A caller
+   * that does not say leaves the card reading `domain` alone, which is the
+   * pre-ruling behaviour, not a new claim.
+   */
+  loading?: boolean
 }) {
   const [copied, setCopied] = useState(false)
 
-  // A school with no custom domain has no card at all: that state is drawn
-  // next bundle (README:1254-1255), and the instant address rides on this
-  // card rather than standing one up undrawn.
-  if (domain === null) {
+  // Nothing known yet, or a read that failed and never will know. Neither is
+  // the no-custom-domain state: drawing "custom domain not started" over an
+  // institution whose hostname may be LIVE is the card asserting something no
+  // read has said, and this is an operator console. A neutral absence is what
+  // the tab showed before the ruled card existed, and it stays the right
+  // answer for the window in which nothing is known.
+  if (loading || domain === undefined) {
     return null
+  }
+
+  // A school with no custom domain now has a card of its own (README:1543) —
+  // reached only once the SERVER has answered `null`, which is an answer.
+  // Rendering nothing was the earlier reading of "not drawn yet", and it left
+  // the one address such a school actually answers on unnamed anywhere on the
+  // tab — so the state that is furthest from LIVE was the only one the tab
+  // said nothing about.
+  if (domain === null) {
+    return <NoCustomDomainCard slug={slug} />
   }
 
   async function copy(text: string) {
@@ -328,6 +388,66 @@ export function CustomDomainCard({
   )
 }
 
+/**
+ * An institution that has not started on a hostname of its own (README:1543).
+ *
+ * The same card shell as the one above it, carrying the two facts the ruling
+ * names and nothing else: the sandbox host the school runs on today, and that
+ * the custom domain has not been started. No state badge — the ruling names no
+ * words for one, and a pill reading anything here would be invented — and no
+ * staff email-domain row: the ruling draws the sandbox host on this card, so
+ * the rule row stays where it is drawn, on the card above, which also keeps a
+ * tab rendering this case from reaching react-query at all.
+ *
+ * The host is the D5 mapping's own (`instantHost`), which is the shape ruling
+ * 36's wizard helper names as well; a second copy of `{slug}.qhub…` here would
+ * be a second mapping free to drift from the address the browser is answering
+ * on.
+ */
+function NoCustomDomainCard({ slug }: { slug: string }) {
+  const host = instantHost(slug)
+
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        borderRadius: 18,
+        boxShadow: "var(--shadow-card)",
+        padding: "16px 20px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 600 }}>Custom domain</div>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 10,
+          marginTop: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        {/* A slug that maps to no label has no sandbox address either, and
+            the helper answers "" for it; an empty mono line would draw a
+            hostname that does not exist. The ruled caption still holds. */}
+        {host !== "" && (
+          <div
+            className="qhub-mono"
+            style={{ fontSize: 12, color: "var(--txt2)" }}
+          >
+            {host}
+          </div>
+        )}
+        <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+          {RULE_COPY.noCustomDomain}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** What the console reads and writes about the rule: one field of the tenant. */
 type StaffEmailDomainRule = { staffEmailDomain: string | null }
 
@@ -343,27 +463,46 @@ export function staffEmailDomainKey(tenantId: number) {
 }
 
 /**
+ * The API's own words for a rule that is not a domain
+ * (`TenantController::DOMAIN_INVALID`).
+ *
+ * Matched rather than echoed: the ruling gives this state its own sentence on
+ * the console (README:1539-1540) while the API keeps answering in its words to
+ * its own tests and its other callers, so the two are joined here — at the
+ * card, which is the only place the ruled sentence is owed.
+ */
+const API_NOT_A_DOMAIN = "must contain a dot"
+
+/**
  * How a refused save is shown.
  *
  * Two treatments, because the two refusals ask different things of the
- * operator. A rule that is not a domain is answered in the API's own words
- * ("must contain a dot", D-26) through the toast this card already raises when
- * something it tried did not happen — the field is still open and still holds
- * what was typed, so correcting it costs a keystroke.
+ * operator. A rule that is not a domain is answered in the RULING's words
+ * ("that doesn't look like a domain", README:1539-1540) through the toast this
+ * card already raises when something it tried did not happen — the field is
+ * still open and still holds what was typed, so correcting it costs a
+ * keystroke. Until bundle 67 the API's sentence was echoed straight through
+ * (D-26); the ruling replaces the words, not the treatment.
+ *
+ * Any OTHER refusal still speaks for itself. The one the API can raise here is
+ * an operator-configuration error — a well-formed domain too long for the
+ * column — which is not a drawn state and says what to do about itself.
  *
  * A missing permission is not correctable at the keyboard: the answer is to go
  * and have a box ticked on a role, which takes longer than a toast stays on
- * screen. That one gets the console's standard banner, which names the
- * permission as a field rather than parsing it out of a sentence.
+ * screen. That one gets the console's standard banner, over a read-only
+ * editor (README:1541-1542).
  */
 export function domainRefusal(
   error: unknown
 ): { permission: string } | { words: string } {
   const permission = missingPermission(error)
 
-  return permission !== null
-    ? { permission }
-    : { words: envelopeMessage(error, "Nothing was changed.") }
+  if (permission !== null) return { permission }
+
+  const said = envelopeMessage(error, "Nothing was changed.")
+
+  return { words: said === API_NOT_A_DOMAIN ? RULE_COPY.invalid : said }
 }
 
 /**
@@ -377,8 +516,8 @@ export function domainRefusal(
  * bell repeats to the colleagues who could correct it back.
  *
  * Its own component, mounted below the card's early return rather than in the
- * card body, so a tab rendering the card for an institution with no hostname
- * of its own never reaches react-query at all.
+ * card body, so a tab rendering the no-custom-domain card (README:1543) never
+ * reaches react-query at all.
  */
 export function StaffEmailDomainRow({
   tenantId,
@@ -395,6 +534,10 @@ export function StaffEmailDomainRow({
    * banner are unreachable from any assertion — and the write surface of a
    * security slice that no test renders is one that can be deleted or
    * reworded with the suite green.
+   *
+   * `initialRefused` carries the permission a refusal NAMED, which is what
+   * marks the row refused — and therefore read-only. It is not what the
+   * banner reads: that sentence is the ruling's (README:1541-1542).
    */
   initialEditing?: boolean
   initialRefused?: string | null
@@ -433,7 +576,30 @@ export function StaffEmailDomainRow({
    * for the same reason: the remedy is a box ticked on a role.
    */
   const readRefusal = isError ? missingPermission(error) : null
-  const banner = dismissed ? null : (refused ?? readRefusal)
+
+  /*
+   * The refusal is a FACT about this account; the banner is chrome over it
+   * (README:1541-1542).
+   *
+   * An account that cannot hold the grant gets the editor read-only — not
+   * hidden, which is what D-26 shipped: a row with no way in and no reason
+   * given is a dead end, while a read-only row over the ruled banner names
+   * the box to have ticked. Dismissing the banner therefore puts the sentence
+   * away and leaves the editor read-only, because pressing ✕ is not a grant.
+   */
+  const refusal = refused ?? readRefusal
+  const readOnly = refusal !== null
+  const banner = dismissed ? null : refusal
+
+  /*
+   * The unset state, and only when the SERVER said so (README:1540).
+   *
+   * A read that has not answered, failed, or was refused knows nothing about
+   * the rule — and this caption is a claim that the domain check is off
+   * entirely, which is the last thing to say about an institution that may
+   * have a strict rule in force.
+   */
+  const unset = !isError && data !== undefined && data.staffEmailDomain === null
 
   const save = useMutation({
     /*
@@ -516,11 +682,12 @@ export function StaffEmailDomainRow({
           Staff email domain rule
         </div>
 
-        {editing ? (
+        {editing && !readOnly ? (
           <>
             <input
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
+              placeholder={RULE_COPY.unset}
               aria-label="Staff email domain rule"
               className="qhub-mono"
               style={{
@@ -531,7 +698,10 @@ export function StaffEmailDomainRow({
                 padding: "6px 10px",
                 fontSize: 11.5,
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline outline
+                // beats it outright.
               }}
             />
             <button
@@ -575,7 +745,9 @@ export function StaffEmailDomainRow({
         ) : (
           <>
             {/*
-              Three states, and only the last of them is "—" (D-26).
+              Three states, and only the last of them is "—" (D-26, which the
+              ruling leaves standing: README:1540 gives the unset state a
+              placeholder and a caption, not a new value cell).
 
               A read that has not answered and a read that failed are not
               rules and may not be drawn as one; the words and tones are the
@@ -598,30 +770,46 @@ export function StaffEmailDomainRow({
                 {data.staffEmailDomain ?? "—"}
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setTyped(rule ?? "")
-                setRefused(null)
-                setEditing(true)
-              }}
-              style={{
-                marginLeft: "auto",
-                fontSize: 11,
-                fontWeight: 500,
-                color: "var(--accent)",
-                background: "transparent",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              Edit
-            </button>
+            {/* Read-only is the whole of the missing-permission state: the
+                row keeps reading, and the one control that writes is not
+                drawn for an account that cannot use it. */}
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTyped(rule ?? "")
+                  setRefused(null)
+                  setEditing(true)
+                }}
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  color: "var(--accent)",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Edit
+              </button>
+            )}
           </>
         )}
       </div>
+
+      {/* What "—" means, said rather than left to be worked out
+          (README:1540). Warm, in the card's own warn token — the same one the
+          elapsed wait is drawn in — because no rule is not a tidy default: it
+          switches the domain check off entirely, so staff invitations are
+          open to every address on the internet. */}
+      {unset && (
+        <div style={{ fontSize: 11, color: "var(--warn)", marginTop: 6 }}>
+          {RULE_COPY.unset}
+        </div>
+      )}
 
       <div style={{ fontSize: 11, color: "var(--txt4)", marginTop: 6 }}>
         Invitations to staff must be on this domain — the portal reads this
@@ -631,12 +819,18 @@ export function StaffEmailDomainRow({
 
       {banner !== null && (
         <div style={{ marginTop: 10 }}>
+          {/*
+            The RULING's permission, not the refusal's (README:1541-1542).
+
+            The console's banner takes the id as a field so it can name
+            whatever a refusal carried; here the sentence is a drawn state
+            with one name in it, and a banner that read back whichever grant
+            the API happened to check would be a different sentence per route
+            on one card.
+          */}
           <MissingPermissionBanner
-            permission={banner}
-            onDismiss={() => {
-              setRefused(null)
-              setDismissed(true)
-            }}
+            permission={RULE_COPY.permission}
+            onDismiss={() => setDismissed(true)}
           />
         </div>
       )}

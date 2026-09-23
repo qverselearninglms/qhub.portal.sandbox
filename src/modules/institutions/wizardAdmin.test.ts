@@ -48,9 +48,10 @@ import {
   customHostDefault,
   DEFAULT_LEVELS,
   DEFAULT_ROLL_METHOD,
-  HOST_HINT,
+  HOST_HINT_SEED_SLUG,
   HOST_LABEL,
   HOST_PLACEHOLDER,
+  hostHint,
   LEVEL_OPTIONS,
   LEVELS_LABEL,
   levelsNote,
@@ -159,19 +160,70 @@ describe("the drawn copy", () => {
   })
 
   /**
-   * D-15: the host input IS the custom-host field, so it carries the Review
-   * row's own label (MI:8132) and defaults to lms.{officialDomain}. The hint
-   * is the string this input shipped with; the placeholder is the drawn
-   * "lms." over this surface's seed school.
+   * Bundle 67 ruling 36 (README:1531-1534), over D-15: the host input IS the
+   * custom-host field, so it carries the Review row's own label (MI:8132) and
+   * defaults to lms.{officialDomain}; the placeholder is the drawn "lms." over
+   * this surface's seed school.
    */
-  it("carries the Review row's label for the host it records (D-15)", () => {
+  it("carries the Review row's label for the host it records (B67-36)", () => {
     expect(codePoints(HOST_LABEL)).toEqual(codePoints("Custom domain"))
-    expect(codePoints(HOST_HINT)).toEqual(
-      codePoints("The address students and staff will use.")
-    )
     expect(codePoints(HOST_PLACEHOLDER)).toEqual(
       codePoints("lms.unilag.edu.ng")
     )
+  })
+
+  /**
+   * The ruled helper, code point for code point — the em dash U+2014 and the
+   * closing full stop included — with `{slug}` resolved to the instant host
+   * of the slug the operator has typed.
+   */
+  it("lifts the host helper ruling 36 writes (README:1531-1534)", () => {
+    expect(codePoints(hostHint("unilag"))).toEqual(
+      codePoints(
+        "Where staff and students sign in. Your IT points this CNAME later — until then the school runs on unilag.qhub.qverselearning.org."
+      )
+    )
+    expect(hostHint("unilag")).toContain("—")
+
+    // The slug the operator is typing, mapped the one way both sides map it.
+    expect(hostHint("fed_poly")).toContain("fed-poly.qhub.qverselearning.org.")
+    expect(hostHint("  UNILAG  ")).toContain("unilag.qhub.qverselearning.org.")
+
+    // Nothing typed yet — and nothing that maps to a hostname label — falls
+    // back to the seed slug the slug field's own placeholder shows, never to
+    // a bare ".qhub.qverselearning.org" naming a host that does not exist.
+    for (const empty of ["", "   ", "___", null, undefined]) {
+      expect(codePoints(hostHint(empty))).toEqual(
+        codePoints(hostHint(HOST_HINT_SEED_SLUG))
+      )
+      expect(hostHint(empty)).not.toContain(" .qhub")
+    }
+  })
+
+  /**
+   * The stand-in sentence the field shipped with is struck by the ruling, so
+   * it is gone from the module rather than left beside the ruled helper for a
+   * caller to reach for.
+   */
+  it("strikes the hint the input shipped with", () => {
+    const source = readFileSync(
+      path.join(SRC, "modules/institutions/wizardAdmin.ts"),
+      "utf8"
+    )
+
+    expect(source).not.toContain("The address students and staff will use.")
+    expect(source).not.toMatch(/export const HOST_HINT =/)
+  })
+
+  /**
+   * The fallback and the slug field's placeholder are one seed school: the
+   * helper would otherwise name an address the field beside it does not offer.
+   */
+  it("falls back to the slug field's own placeholder", () => {
+    expect(HOST_HINT_SEED_SLUG).toBe("unilag")
+    expect(
+      code("modules/institutions/components/ProvisionInstitutionDialog.tsx")
+    ).toContain(`placeholder="${HOST_HINT_SEED_SLUG}"`)
   })
 
   it("offers lms.{officialDomain} as the host, and nothing without one", () => {
@@ -414,9 +466,14 @@ describe("the wizard, as the dialog draws it", () => {
     "modules/institutions/components/ProvisionInstitutionDialog.tsx"
   )
 
-  it("draws the host input as the custom-domain field D-15 decided", () => {
+  it("draws the host input as the custom-domain field ruling 36 names", () => {
     expect(dialog).toMatch(
-      /label=\{HOST_LABEL\}\s*hint=\{HOST_HINT\}\s*error=\{errors\.domain\?\.message\}/
+      /label=\{HOST_LABEL\}\s*hint=\{hostHint\(slugValue\)\}\s*error=\{errors\.domain\?\.message\}/
+    )
+    // The helper resolves against the slug field the step already watches, so
+    // it names the address the operator is actually provisioning.
+    expect(dialog).toMatch(
+      /const slugValue = useWatch\(\{ control: form\.control, name: "slug" \}\)/
     )
     expect(dialog).toMatch(
       /register\("domain",\s*\{\s*onChange: \(\) => setDomainTouched\(true\),\s*\}\)\}\s*placeholder=\{HOST_PLACEHOLDER\}/
@@ -606,6 +663,10 @@ describe("provisionedPanelTreatment", () => {
  * README42 "Bundle 65 rulings" 9(a) and 9(b), extracted by script with the
  * line wraps collapsed to one space (scratchpad/b65fe-wiz/extract.py) and
  * compared code point for code point — the em dash U+2014 included.
+ *
+ * 9(b)'s sentence is no longer a verbatim lift: bundle 67 ruling 37
+ * (README:1535-1538) built the control it points at and corrected the phrase
+ * to point there, so the last two cases below hold the CORRECTED sentence.
  */
 describe("bundle 65 wizard copy", () => {
   it("queues with ruling 9(a)'s toast, code point for code point", () => {
@@ -622,17 +683,36 @@ describe("bundle 65 wizard copy", () => {
     )
   })
 
-  it("is ruling 9(b)'s email-failed sentence, code point for code point", () => {
+  /**
+   * 9(b)'s sentence with ruling 37's correction applied (README:1535-1538):
+   * the location clause now points at the drawer's Overview, where the
+   * invitation row actually is, and every other word of it stands.
+   *
+   * Asserted code point for code point like the two above — the em dash U+2014
+   * and the straight apostrophe U+0027 are what a paste or a smart-quotes pass
+   * silently replaces — and then in the three properties the correction has to
+   * hold: the tab that has no such control is gone, the tab that has it is
+   * named, and bundle 65's closing clause survived the edit.
+   */
+  it("points at the drawer's Overview, code point for code point", () => {
     expect(codePoints(PROVISIONED_INVITE_FAILED_BODY)).toEqual([
       84, 104, 101, 32, 116, 101, 110, 97, 110, 116, 32, 105, 115, 32, 108, 105,
       118, 101, 32, 98, 117, 116, 32, 116, 104, 101, 32, 105, 110, 118, 105,
       116, 97, 116, 105, 111, 110, 32, 101, 109, 97, 105, 108, 32, 102, 97, 105,
       108, 101, 100, 32, 8212, 32, 114, 101, 115, 101, 110, 100, 32, 105, 116,
       32, 102, 114, 111, 109, 32, 116, 104, 101, 32, 100, 114, 97, 119, 101,
-      114, 39, 115, 32, 80, 101, 111, 112, 108, 101, 32, 116, 97, 98, 59, 32,
-      110, 111, 116, 104, 105, 110, 103, 32, 101, 108, 115, 101, 32, 105, 115,
-      32, 108, 111, 115, 116, 46,
+      114, 39, 115, 32, 79, 118, 101, 114, 118, 105, 101, 119, 59, 32, 110, 111,
+      116, 104, 105, 110, 103, 32, 101, 108, 115, 101, 32, 105, 115, 32, 108,
+      111, 115, 116, 46,
     ])
+  })
+
+  it("stops sending the operator to a tab that never had the control", () => {
+    expect(PROVISIONED_INVITE_FAILED_BODY).not.toContain("People tab")
+    expect(PROVISIONED_INVITE_FAILED_BODY).toContain("Overview")
+    expect(
+      PROVISIONED_INVITE_FAILED_BODY.endsWith("nothing else is lost.")
+    ).toBe(true)
   })
 })
 

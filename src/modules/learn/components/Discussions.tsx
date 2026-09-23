@@ -504,7 +504,6 @@ export function Discussions({
                                   fontSize: 12,
                                   color: "var(--txt)",
                                   fontFamily: "inherit",
-                                  outline: "none",
                                 }}
                               />
                               <button
@@ -565,7 +564,6 @@ export function Discussions({
                           fontSize: 12.5,
                           color: "var(--txt)",
                           fontFamily: "inherit",
-                          outline: "none",
                         }}
                       />
                       <button

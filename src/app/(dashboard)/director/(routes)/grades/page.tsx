@@ -284,7 +284,30 @@ export default function GradeReportsPage() {
                       <React.Fragment key={r.studentId}>
                         <tr
                           className={`et-row${isOpen ? "expanded" : ""}`}
+                          // Bundle 65 #8, second clause (README:1419): "buttons
+                          // are real buttons to a keyboard." This row IS the
+                          // control that opens the course breakdown beneath it
+                          // — the only way to open it — and it was a bare
+                          // onClick: no tab stop, no Enter, no Space, and
+                          // nothing announced about the row it expands. The
+                          // same four attributes the shipped expandable rows
+                          // already carry (BillingShell.tsx:123 for a
+                          // clickable table row, portal Discussions.tsx:155
+                          // for an in-place expander, PermissionPicker.tsx:127
+                          // in this shell) put it back in the keyboard's
+                          // reach. preventDefault because
+                          // Space on a focused row would otherwise scroll the
+                          // report out from under the person pressing it.
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={isOpen}
                           onClick={() => toggleExpand(r.studentId)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault()
+                              toggleExpand(r.studentId)
+                            }
+                          }}
                           style={{ cursor: "pointer" }}
                         >
                           <td style={{ textAlign: "center" }}>

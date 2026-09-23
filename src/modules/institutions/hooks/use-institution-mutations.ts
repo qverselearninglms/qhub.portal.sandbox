@@ -12,6 +12,7 @@ import type {
   UpdateInstitutionStatusPayload,
 } from "@/modules/institutions/types"
 import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
+import { observabilityKeys } from "@/modules/platform-observability/services/observability.service"
 import apiClient from "@/lib/clients/apiClient"
 import { envelopeMessage, errorMessage } from "@/lib/api-error"
 
@@ -172,5 +173,54 @@ export function useResumeProvisioning(tenantId: number | null) {
         // only inside the error envelope.
         description: envelopeMessage(error, "The run is unchanged."),
       }),
+  })
+}
+
+/** Where a nudge to an institution's registry is posted. */
+export function contactRegistryPath(tenantId: number): string {
+  return `/platform/tenants/${tenantId}/contact`
+}
+
+/** What the nudge endpoint answers with once it has stamped the contact. */
+export type RegistryContact = {
+  contactedAt: string | null
+  contactedToday: boolean
+}
+
+/**
+ * Nudge an institution's registry from its estate row.
+ *
+ * Bundle 67 ruling 18 (README:1496-1498), carrying the bundle 6 spec
+ * (README:156): "Contact registry" (one nudge/day, then "Contacted today").
+ * The day's limit is the API's — TenantLifecycleService::contactRegistry
+ * refuses a second nudge with a 409 — so this sends no body at all: the note
+ * the endpoint accepts belongs to the drawer's relationship record, not to a
+ * one-press row action.
+ *
+ * Deliberately toastless. Every other mutation here shouts from the corner of
+ * the screen because the thing it changed is the whole screen; this one is
+ * about one row among six, and its refusal names that row ("This institution
+ * has already been contacted today."), so the row is where it is read.
+ */
+export function useContactRegistry(tenantId: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (): Promise<RegistryContact> =>
+      (
+        await apiClient.post<{ data: RegistryContact }>(
+          contactRegistryPath(tenantId),
+          undefined,
+          { access_token: true }
+        )
+      ).data,
+    onSuccess: () => {
+      // Both lists carry the state now: the tenants list the institutions
+      // queries read, and the estate rollup the console table is drawn from.
+      void queryClient.invalidateQueries({ queryKey: institutionKeys.lists() })
+      void queryClient.invalidateQueries({
+        queryKey: observabilityKeys.overview(),
+      })
+    },
   })
 }

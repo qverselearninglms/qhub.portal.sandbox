@@ -7,7 +7,7 @@ import { callbackReference } from "@/lib/payment-callback"
 import { PaymentVerificationView } from "../../components"
 import { useVerifyAdmissionPayment } from "../../hooks/useAdmissionQueries"
 import {
-  VERIFY_FALLBACK_TITLE,
+  VERIFY_NO_REFERENCE_TITLE,
   verifyTitle,
 } from "../../services/admissionService"
 
@@ -20,8 +20,11 @@ import {
 // The page names the fee it is verifying, never the generic title (bundle 66
 // ruling 2): "Verifying: {fee name} — {session}", or "Verifying: {fee name}"
 // where no session resolves, which is the ordinary case for an admission fee
-// (D-36(2)). The generic title is left only where there is no reference to
-// verify, below, since there is then no payment to name a fee from.
+// (D-36(2)), the fee name in sentence case (bundle 67 ruling 10).
+//
+// Where the address carries no reference there is no payment to look up, and
+// bundle 67 ruling 10 gives that state a title of its own — "We can't find
+// that payment" — in place of the generic one D-36(2) had left there.
 
 function VerifyPayment({ reference }: { reference: string }) {
   const { data, isLoading, error } = useVerifyAdmissionPayment(reference)
@@ -44,8 +47,13 @@ function VerifyPaymentContent() {
   if (!reference) {
     return (
       <PaymentVerificationView
-        title={VERIFY_FALLBACK_TITLE}
+        title={VERIFY_NO_REFERENCE_TITLE}
         isLoading={false}
+        // Ruling 10 gives this state's title verbatim but only describes its
+        // body ("names what to bring to the registry"), and no such string
+        // exists in the bundle or on any canvas. The shipped sentence stays
+        // until one is drawn; inventing the registry's instructions here
+        // would be inventing copy.
         error={
           new Error("No payment reference found. Please retry your payment.")
         }

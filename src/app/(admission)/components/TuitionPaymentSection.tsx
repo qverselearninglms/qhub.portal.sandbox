@@ -18,8 +18,8 @@ import {
   useDevSimulate,
 } from "../hooks/useAdmissionQueries"
 import {
+  initiateFailureLine,
   tuitionCheckout,
-  tuitionInitiateFailureLine,
   tuitionTerms,
   type TuitionPlan,
 } from "../services/admissionService"
@@ -91,7 +91,7 @@ export function TuitionPaymentSection({ student, fees }: StepSectionProps) {
         }, 800)
       }
     } catch (error) {
-      toast.error(tuitionInitiateFailureLine(error))
+      toast.error(initiateFailureLine(error))
     }
   }
 

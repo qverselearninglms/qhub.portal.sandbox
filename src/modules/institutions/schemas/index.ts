@@ -105,6 +105,21 @@ export const institutionSchema = z.object({
     .optional(),
   // Whether, never where — the API deliberately does not send the host.
   dedicatedDatabaseServer: z.boolean().default(false),
+
+  /*
+   * Whether today's nudge to this institution's registry has already gone.
+   *
+   * Bundle 67 ruling 18 (README:1496-1498) carries the bundle 6 spec
+   * verbatim (README:156): "Contact registry" (one nudge/day, then
+   * "Contacted today"). The row action reads its state from here rather than
+   * fetching each institution's lifecycle payload to decide how one button
+   * reads.
+   *
+   * Optional because the API carries it on the tenant reads that have the
+   * column in hand; a payload without it is a payload that cannot say the
+   * nudge has gone, which reads as not-yet-contacted rather than as an error.
+   */
+  contactedToday: z.boolean().optional(),
   provisionedAt: z.string().nullable(),
   createdAt: z.string().nullable(),
   domains: z.array(institutionDomainSchema),

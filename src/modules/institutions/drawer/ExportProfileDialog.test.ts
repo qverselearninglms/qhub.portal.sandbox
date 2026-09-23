@@ -163,11 +163,16 @@ function plain(markup: string): string {
 }
 
 /**
- * The one escape a signed URL picks up on its way into markup: the `&` between
- * its expiry and its signature.
+ * The escapes the server renderer adds on the way into markup, undone.
+ *
+ * `&amp;` is the `&` a signed URL carries between its expiry and its
+ * signature. `&#x27;` is how the renderer writes a straight apostrophe — the
+ * body copy carries two of them since the &apos; sweep, and neither is
+ * visible on screen, so asserting around them would pin the renderer instead
+ * of the copy. Same treatment as CustomDomainCard.test.ts's `reads`.
  */
 function decoded(markup: string): string {
-  return markup.replace(/&amp;/g, "&")
+  return markup.replace(/&amp;/g, "&").replace(/&#x27;/g, "'")
 }
 
 function institution(): Institution {
@@ -249,7 +254,7 @@ describe("the idle state", () => {
 
   it("says what the archive holds and what it never holds", () => {
     expect(plain(markup)).toContain(
-      "The export contains the institution record, health history, invoices, tickets, audit events and configuration — as JSON + CSV in one archive. Credentials, API keys and learner personal data are never included. Large exports run server-side; you’ll be notified when it’s ready."
+      "The export contains the institution record, health history, invoices, tickets, audit events and configuration — as JSON + CSV in one archive. Credentials, API keys and learner personal data are never included. Large exports run server-side; you'll be notified when it's ready."
     )
   })
 

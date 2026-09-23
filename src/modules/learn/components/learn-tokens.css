@@ -211,3 +211,80 @@
 [data-theme="dark"] .qhub-learn .learn-theme-dark svg {
   stroke: var(--accent);
 }
+
+/*
+ * Focus, the product-wide rule.
+ *
+ * "Focus: 2px accent outline, 2px offset — the product-wide rule; buttons are
+ * real buttons to a keyboard." (bundle 65 ruling #8, handoff README:1418-1419.)
+ *
+ * Scoped to `.qhub-learn` for the same reason the tokens above are: the
+ * console and the institution portal carry their own root class and their own
+ * copy of this rule, and a bare selector here would repaint them.
+ * `var(--accent)` resolves out of the two blocks above, so the ring is the
+ * student app's blue in light and its lighter blue in dark — one declaration,
+ * both themes, rather than a hardcoded colour that vanishes on one of them.
+ *
+ * `:focus-visible` rather than `:focus`: a ring left behind by a mouse click
+ * is noise, and the browser's own heuristic already draws the line the ruling
+ * cares about — a text field keeps the ring when clicked, a button does not.
+ *
+ * WHAT THIS RULE CANNOT DO. A stylesheet reaches an element that carries
+ * inline styles, but only for the properties that inline style does not itself
+ * set — so every inline `outline: "none"` in the student app beats this rule
+ * outright, and those are deleted rather than fought with specificity.
+ */
+.qhub-learn
+  :is(
+    button,
+    a,
+    [role="button"],
+    [role="switch"],
+    input,
+    select,
+    textarea,
+    [tabindex]
+  ):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * The same ring for the two screens that sit OUTSIDE `.qhub-learn`.
+ *
+ * StudentSignIn and StudentForgotPassword are not rendered inside LearnShell —
+ * each is its own `data-theme="light"` root (StudentSignIn.tsx:95,
+ * StudentForgotPassword.tsx:69), so the descendant selector above cannot reach
+ * them and their controls would keep the browser's default ring instead of the
+ * ruled one. The ruling is product-wide, so they get it by an opt-in class,
+ * the shape portal-tokens.css already ships (`.portal-focus-ring`).
+ *
+ * Unscoped by necessity — there is no root class to hang it on — which is also
+ * why it names one class rather than a tag list: it paints only where it is
+ * asked for, and only these two files ask.
+ *
+ * The colour is written literally here, and deliberately NOT taken from
+ * `--accent`. Outside `.qhub-learn` that token does not resolve to the
+ * student app's blue: `--accent` IS defined at `:root` by src/app/globals.css
+ * (:66) as the near-white shadcn token `oklch(0.96 0.002 17.2)`, and the root
+ * layout imports that sheet (src/app/layout.tsx:3), so it inherits into these
+ * two `data-theme="light"` roots. A `var(--accent, #1d5fbf)` here would
+ * therefore never reach its fallback — a fallback fires only when the
+ * property is undefined — and would ring these controls #f3f1f1: 1.13:1 on
+ * the sign-in card's #FFFFFF and 1.05:1 on the field's #F5F7FA, against the
+ * 3.0:1 WCAG asks of a non-text indicator. Measured in a browser on a page
+ * that links globals.css then this sheet, driving focus with real Tab
+ * presses. Worse than doing nothing: the bare control next to it keeps the
+ * browser default, 1px auto rgb(229,151,0).
+ *
+ * The literal is not a new colour: it is the value `--accent` already holds
+ * in this file's light block (:42), what the scoped rule above therefore
+ * paints inside the shell, and what both screens already paint their primary
+ * button with (StudentSignIn.tsx:267, StudentForgotPassword.tsx:192). It
+ * measures 6.10:1 on that same card. Both roots are fixed light, so one value
+ * is the whole story.
+ */
+.learn-focus-ring:focus-visible {
+  outline: 2px solid #1d5fbf;
+  outline-offset: 2px;
+}

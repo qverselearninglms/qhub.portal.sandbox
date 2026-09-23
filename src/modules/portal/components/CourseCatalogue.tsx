@@ -11,10 +11,18 @@ import type { Course } from "@/modules/portal/seed"
 /**
  * The course catalogue, lifted from the bundle 25 canvas.
  *
- * Both roles read the same table, but only a lecturer can open a row, and only
- * on a course that is theirs. The expansion is where teaching starts — create
- * a lesson, schedule a class, open the gradebook — so an admin, who does none
- * of those, gets no expander rather than an expander full of refusals.
+ * Both roles read the same table, and both can open a row — an admin any row,
+ * a lecturer one that is theirs. What is inside differs, because what the two
+ * of them can do to a course differs: for a lecturer the expansion is where
+ * teaching starts (create a lesson, schedule a class, open the gradebook), and
+ * for an admin it holds the one control bundle 67 ruling 42 puts on the course
+ * row — "Assign lecturer" (README45:1555) — and nothing else.
+ *
+ * The admin half is new. This component read `expandable = !isAdmin && mine`,
+ * on the reasoning that an admin does none of the teaching and so wanted no
+ * expander at all; the ruling then named a control that lives on the admin's
+ * row, and a row that never opens has nowhere to draw one. The old reasoning
+ * survives as the reason the admin's expansion stays as small as it is.
  *
  * The footer says where rows come from: a bulk import, never typed in here.
  * An admin hunting for an "add course" button should find that sentence
@@ -294,7 +302,6 @@ export function CourseCatalogue({
               fontSize: 12.5,
               color: "var(--txt)",
               fontFamily: "inherit",
-              outline: "none",
             }}
           />
           {isAdmin && onImport !== undefined && (
@@ -364,13 +371,21 @@ export function CourseCatalogue({
             textAlign: "center",
           }}
         >
-          {catalogueEmptyLine(q)}
+          {catalogueEmptyLine(q, isAdmin)}
         </div>
       )}
 
       {shown.map((c) => {
         const mine = myCodes.includes(c.code)
-        const expandable = !isAdmin && mine
+        /*
+          Bundle 67 ruling 42 (README45:1555): "Assign lecturer: control on the
+          course row (admin)". A row's actions live in its expansion, and this
+          read `!isAdmin && mine` — an admin's row never opened, so the ruled
+          control had nowhere to be drawn at all. Both roles open a row now;
+          what is INSIDE it still differs, because what the two of them can do
+          to a course differs.
+        */
+        const expandable = isAdmin || mine
         const isOpen = expandable && open === c.code
 
         const row = (
@@ -474,39 +489,57 @@ export function CourseCatalogue({
                   padding: "16px 4px 18px",
                 }}
               >
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(6, 1fr)",
-                    gap: 10,
-                    marginBottom: 14,
-                  }}
-                >
-                  {courseStats(c, detail).map((k) => (
-                    <div
-                      key={k.k}
-                      style={{
-                        background: "var(--card)",
-                        border: "1px solid var(--line)",
-                        borderRadius: 11,
-                        padding: "11px 13px",
-                      }}
-                    >
+                {/*
+                  The six figures are the teaching reads, and the page does not
+                  issue them for an admin: openCoursewareQuery (page.tsx:808),
+                  openDiscussionsQuery (:813) and authoredQuery (:599) are each
+                  `enabled: … && !admin`, so Lessons, Open discussions and Next
+                  assessment are null for an admin — three em-dashes reading
+                  "nobody has measured this" about reads nobody ASKED. A fourth
+                  joins them: Engagement is UNMEASURED for every reader.
+
+                  The other two are worse than blank, because they are not.
+                  Enrolled falls back to the row's own student count
+                  (enrolledStat, :93) and Media is the row's `media` cell, so
+                  the panel an admin would get is four blanks plus two figures
+                  already on the line they just clicked. The admin's expansion
+                  is the ruled control and nothing else.
+                */}
+                {!isAdmin && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(6, 1fr)",
+                      gap: 10,
+                      marginBottom: 14,
+                    }}
+                  >
+                    {courseStats(c, detail).map((k) => (
                       <div
+                        key={k.k}
                         style={{
-                          fontSize: 11,
-                          color: "var(--txt4)",
-                          marginBottom: 4,
+                          background: "var(--card)",
+                          border: "1px solid var(--line)",
+                          borderRadius: 11,
+                          padding: "11px 13px",
                         }}
                       >
-                        {k.k}
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: "var(--txt4)",
+                            marginBottom: 4,
+                          }}
+                        >
+                          {k.k}
+                        </div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                          {k.v}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-                        {k.v}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {actionsFor(c).map((a) => (

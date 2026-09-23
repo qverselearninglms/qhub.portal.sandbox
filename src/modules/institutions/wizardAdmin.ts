@@ -1,4 +1,5 @@
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
+import { instantHost } from "@/lib/tenant/instantHost"
 import type {
   Institution,
   ProvisioningProgress,
@@ -59,17 +60,25 @@ export function provisionedTitle(name: string): string {
 export const PROVISIONED_DONE = "Done"
 
 /**
- * The email-failed done state's sentence — README42 "Bundle 65 rulings"
- * 9(b) (README42:1422-1424), extracted by script with its line wraps
- * collapsed to one space (scratchpad/b65fe-wiz/extract.py).
+ * The email-failed done state's sentence — README42 "Bundle 65 rulings" 9(b)
+ * (README42:1422-1424), CORRECTED by bundle 67 ruling 37 (README:1535-1538).
  *
- * It names "the drawer's People tab", and neither the institution drawer
- * (Students and Lecturers tabs, drawer/PeopleTab.tsx, read-only) nor MI42's
- * drawer menu offers a way to resend the primary admin's invitation. Lifted
- * verbatim anyway; the missing control is undrawn (design gap).
+ * 9(b) sent the operator to "the drawer's People tab", where there was no such
+ * control: the institution drawer's Students and Lecturers tabs are read-only
+ * and nothing anywhere offered a way to resend the primary admin's invitation.
+ * It was lifted verbatim anyway, with the missing control recorded as a design
+ * gap. Ruling 37 closes the gap — the invitation row now lives in "drawer →
+ * Overview" — and says the phrase "corrects to point there".
+ *
+ * THE REPLACEMENT WORDING IS AUTHORED, NOT RULED. Ruling 37 supplies no
+ * sentence, so it is resolved by precedence rather than invented: every word
+ * of 9(b)'s sentence is kept except the location clause, and the location's
+ * own words are the ruling's ("drawer → Overview") and the drawer menu's
+ * shipped label for that tab ("Overview", drawer/DrawerMenu.tsx:29). The
+ * failure clause and "nothing else is lost" are bundle 65 copy and stand.
  */
 export const PROVISIONED_INVITE_FAILED_BODY =
-  "The tenant is live but the invitation email failed — resend it from the drawer's People tab; nothing else is lost."
+  "The tenant is live but the invitation email failed — resend it from the drawer's Overview; nothing else is lost."
 
 /** The run's step that records the primary admin's invitation going out. */
 export const PRIMARY_ADMIN_INVITED = "primary_admin_invited"
@@ -369,28 +378,59 @@ export const OFFICIAL_DOMAIN_PLACEHOLDER = "unilag.edu.ng"
 export const OFFICIAL_DOMAIN_CAPTION = "Admin accounts must use this domain."
 
 /**
- * The custom host input (`domain`) — D-15, decided.
+ * The custom host input (`domain`) — bundle 67 ruling 36 (README:1531-1534),
+ * over D-15.
  *
- * D-15 rules this to be "the wizard's existing text input, label from the
- * Review row ("Custom domain"), default lms.{officialDomain}, in the step
- * that collects the domain; record it and show the Review row." So the input
- * that shipped as a "Host" stand-in IS the custom-domain field: it is what
- * the submit records as the tenant's primary TenantDomain
+ * The ruling settles the whole field: "Custom host: editable input, default
+ * lms.{officialDomain}, sits in the Platform step under the official-domain
+ * field, helper ...". The input, its default and its placement under the
+ * official-domain field are what D-15 already shipped — D-15 read it as "the
+ * wizard's existing text input, label from the Review row ("Custom domain"),
+ * default lms.{officialDomain}, in the step that collects the domain; record
+ * it and show the Review row" — so the ruling confirms those three and
+ * replaces only the hint the input shipped with (see `hostHint`).
+ *
+ * The input that shipped as a "Host" stand-in IS the custom-domain field: it
+ * is what the submit records as the tenant's primary TenantDomain
  * (TenantProvisioningService: `$custom = strtolower($input['domain'])`, with
  * no `state`, so it takes the column default PENDING), and PENDING is exactly
- * the state MI:8132 describes — recorded now, live once the school's IT
- * points the CNAME, with links switching over on their own
- * (Tenant::linkHost()).
+ * the state the ruled helper describes — recorded now, live once the school's
+ * IT points the CNAME, with links switching over on their own
+ * (Tenant::linkHost()), and the instant host carrying the school until then.
  *
  * The label is therefore the Review row's own, and WizardReview reads it from
- * here so the field and the row cannot drift apart. The hint is the string
- * this input shipped with, which a custom domain still answers to. The
- * placeholder is MI:8132's "lms." over this surface's own seed school, so the
- * empty state shows the shape of the value the field defaults to.
+ * here so the field and the row cannot drift apart. The placeholder is
+ * MI:8132's "lms." over this surface's own seed school, so the empty state
+ * shows the shape of the value the field defaults to.
  */
 export const HOST_LABEL = "Custom domain"
-export const HOST_HINT = "The address students and staff will use."
 export const HOST_PLACEHOLDER = `lms.${OFFICIAL_DOMAIN_PLACEHOLDER}`
+
+/**
+ * The seed slug the ruled helper falls back to — the slug field's own
+ * placeholder (ProvisionInstitutionDialog's step 1), which is this surface's
+ * seed school, the same one OFFICIAL_DOMAIN_PLACEHOLDER is an address on.
+ */
+export const HOST_HINT_SEED_SLUG = "unilag"
+
+/**
+ * The helper under the custom host field — bundle 67 ruling 36
+ * (README:1531-1534), lifted with its line wraps collapsed to one space.
+ *
+ * The sentence names the address the school runs on until its IT points the
+ * CNAME, so it is a function of the slug rather than the bare constant the
+ * hint used to be: `{slug}` resolves through the one slug → host mapping both
+ * sides of the wire share (`instantHost`), off what the operator has typed
+ * into the slug field. With that field still empty — or holding characters
+ * that map to no hostname label — the seed slug stands in, exactly as
+ * HOST_PLACEHOLDER's own seed domain stands in for an official domain nobody
+ * has typed yet.
+ */
+export function hostHint(slug: string | null | undefined): string {
+  const host = instantHost(slug ?? "") || instantHost(HOST_HINT_SEED_SLUG)
+
+  return `Where staff and students sign in. Your IT points this CNAME later — until then the school runs on ${host}.`
+}
 
 /** MI39:3590-3591. */
 export const ADMIN_NAME_LABEL = "Primary admin — name"

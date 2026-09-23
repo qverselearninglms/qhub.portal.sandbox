@@ -158,6 +158,22 @@ export interface PaymentVerificationResponse {
    */
   amountMinor: number
   currency: string
+  /**
+   * Bundle 67 ruling 11's two facts (README:1481-1483): what a refund Credo
+   * reports took back, in MINOR units, and when this institution recorded it
+   * (ISO-8601). Null together on every answer that is not a gateway refund's,
+   * and null for a refund Credo has only queued or whose figure cannot be
+   * read (PaymentService::gatewayRefundFacts) — so the sentence withholds
+   * the clause rather than printing a 0 or today's date.
+   *
+   * Optional, not required: they are read straight off verifyShape() and the
+   * adapter that builds this shape is another slice's file this wave
+   * (W5-VERIFY-COPY lists services/admissionService.ts), so until its two
+   * lines land the verify page renders ruling 11's figureless form. The gate
+   * for the refunded state is `heldReason`, never a figure being present.
+   */
+  refundedMinor?: number | null
+  refundedAt?: string | null
 }
 
 /** Admission workflow steps (ordered) */

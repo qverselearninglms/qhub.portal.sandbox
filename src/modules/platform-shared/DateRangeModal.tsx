@@ -31,13 +31,23 @@ import {
 export type DateRange = { from: string; to: string }
 
 /** Which list the range is being picked for — the scope line names it. */
-export type RangeTarget = "tix" | "inv" | "audit"
+export type RangeTarget = "tix" | "inv" | "audit" | "gaudit"
 
-/** The line under the title, per target (rgScope, MI:7214). */
+/**
+ * The line under the title, per target (rgScope, MI:7214).
+ *
+ * `gaudit` is the fleet log (README "### 10. Audit log (`view: \"gaudit\"`)"),
+ * which bundle 67 ruling 30 gives the same range picker. Its line cannot be
+ * the drawer's — an estate-wide log is not "this tenant's" — and the ruling
+ * names the control without writing a line for it, so the sentence is the
+ * shipped frame with the surface's own shipped title in it ("Platform audit
+ * log", the panel's h1) rather than a new sentence.
+ */
 export const RANGE_SCOPES: Record<RangeTarget, string> = {
   tix: "Applies to this tenant's tickets",
   inv: "Applies to this tenant's invoices",
   audit: "Applies to this tenant's audit events",
+  gaudit: "Applies to the platform audit log",
 }
 
 /** Monday first, as the draft draws the week (rgMonth, MI:5050). */

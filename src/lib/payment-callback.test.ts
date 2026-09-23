@@ -184,10 +184,11 @@ describe("the callback pages", () => {
       // The generic "Payment Verification" title is struck wherever the
       // answer names a fee (bundle 66 ruling 2): the page titles itself
       // "Verifying: {fee name} — {session}" from what the verify answered.
-      // It is kept only where there is no reference, and so no fee to name
-      // (D-36(2)), where it now comes from the one constant.
+      // Where there is no reference — and so no fee to name — bundle 67
+      // ruling 10 (README:1476-1480) replaces the generic title D-36(2) had
+      // left there with "We can't find that payment".
       expect(page).toContain("title={verifyTitle(data)}")
-      expect(page).toContain("title={VERIFY_FALLBACK_TITLE}")
+      expect(page).toContain("title={VERIFY_NO_REFERENCE_TITLE}")
       expect(page).not.toContain('title="Payment Verification"')
       expect(page).toContain(
         '"No payment reference found. Please retry your payment."'

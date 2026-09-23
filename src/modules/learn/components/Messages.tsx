@@ -6,6 +6,7 @@ import {
   TableError,
   TableSkeleton,
 } from "@/modules/learn/components/TableStates"
+import { useEscape } from "@/modules/learn/useEscape"
 
 /**
  * Messages between a student and their lecturers, re-lifted from SA:1231-1285.
@@ -416,7 +417,6 @@ export function Messages({
                           fontSize: 12.5,
                           color: "var(--txt)",
                           fontFamily: "inherit",
-                          outline: "none",
                         }}
                       />
                       <button
@@ -474,6 +474,8 @@ function Composer({
   onSend: (recipientId: string, body: string) => void
   sending: boolean
 }) {
+  useEscape(onClose)
+
   const [to, setTo] = useState<string | null>(null)
   const [text, setText] = useState("")
 
@@ -594,7 +596,6 @@ function Composer({
             fontSize: 13,
             color: "var(--txt)",
             fontFamily: "inherit",
-            outline: "none",
             resize: "vertical",
             marginBottom: 14,
           }}

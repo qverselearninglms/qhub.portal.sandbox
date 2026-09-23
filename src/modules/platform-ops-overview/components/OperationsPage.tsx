@@ -1,7 +1,8 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { dayTimeWat, dayWat, relDayTimeWat } from "@/lib/datetime"
@@ -27,6 +28,13 @@ import type {
 } from "@/modules/platform-observability/types"
 import { NoteDialog } from "@/modules/institutions/drawer/NoteDialog"
 import { EscalateDialog } from "@/modules/institutions/drawer/EscalateDialog"
+import { ProvisioningPanel } from "@/modules/institutions/components/ProvisioningPanel"
+import { useProvisioningProgress as useRunProgress } from "@/modules/institutions/hooks/use-institution-mutations"
+import {
+  provisioningRunKeys,
+  provisioningRunsService,
+  type ProvisioningRunSummary,
+} from "@/modules/institutions/services/provisioningRuns.service"
 import {
   SupportSessionDialog,
   SupportSessionFrame,
@@ -110,14 +118,18 @@ export function SystemsOverviewPage() {
   const needingAttention =
     (overview?.health.failing ?? 0) + (overview?.health.warning ?? 0)
 
-  const provisioning = (overview?.institutions ?? []).filter(
-    (i) => i.status === "PROVISIONING"
+  const { data: runs } = useProvisioningRuns()
+
+  const provisioning = provisioningRows(
+    overview?.institutions ?? [],
+    runs?.data ?? []
   )
+  const inFlight = inFlightCount(provisioning)
 
   const tabs: Array<[Tab, string, number | undefined]> = [
     ["health", "Tenant Health", needingAttention || undefined],
     ["incidents", "Incidents", incidents?.openCount || undefined],
-    ["provisioning", "Provisioning", provisioning.length || undefined],
+    ["provisioning", "Provisioning", inFlight || undefined],
     [
       "upgrades",
       "Upgrades",
@@ -505,7 +517,9 @@ export function SystemsOverviewPage() {
         <div style={{ paddingBottom: 4 }}>
           {tab === "health" && <HealthTab />}
           {tab === "incidents" && <IncidentsTab />}
-          {tab === "provisioning" && <ProvisioningTab rows={provisioning} />}
+          {tab === "provisioning" && (
+            <ProvisioningTab rows={provisioning} inFlight={inFlight} />
+          )}
           {tab === "upgrades" && <UpgradesTab />}
           {tab === "anomalies" && <AnomaliesTab />}
         </div>
@@ -717,7 +731,11 @@ function HealthTab() {
 
                 if (ok) lifecycle.mutate({ id: r.id, action: "suspend" })
               }}
-              onResume={() => lifecycle.mutate({ id: r.id, action: "resume" })}
+              onResume={async () => {
+                const ok = await confirm(resumeConfirm(r.name))
+
+                if (ok) lifecycle.mutate({ id: r.id, action: "resume" })
+              }}
             />
           )}
         </div>
@@ -918,6 +936,38 @@ export function suspendConfirm(
       "immediate. Logged, and the primary admin is notified.",
     label: "Suspend tenant",
     danger: true,
+  }
+}
+
+/**
+ * The beat before reopening, in the drawer's own words (InstitutionDrawer.tsx
+ * :860, drawn MI:6478-6484).
+ *
+ * The panel's Resume reopens the same tenant through the same endpoint as the
+ * drawer's, so it asks the same question — one reopening, one wording — and
+ * the words are the drawer's shipped ConfirmRequest lifted character for
+ * character, not a second draft of it. The beat for that act is drawn in the
+ * drawer (MI:6478-6484); the health row is drawn reopening straight away
+ * (MI:5029-5030), and a portal that reopens without asking here while the
+ * drawer asks is the same act answered two ways, so this surface adopts the
+ * drawn beat.
+ *
+ * It is written out on this surface rather than imported from the drawer for
+ * the same reason suspendConfirm above it is: importing InstitutionDrawer.tsx
+ * pulls its whole tab graph into this route, and with it InfrastructureTab ->
+ * use-platform-settings -> backendAuth, which calls apiClient.setRefreshHandler
+ * at module scope. That edge reds both of this page's test suites at import
+ * time. confirm-sweep.test.ts pins the two wordings equal, so the copy cannot
+ * drift apart while the duplication stands.
+ *
+ * Not drawn in the danger tone: reopening a portal is not the dangerous
+ * direction.
+ */
+export function resumeConfirm(institution: string): ConfirmRequest {
+  return {
+    title: `Resume ${institution}?`,
+    body: "The portal reopens immediately for all learners and staff. The suspension stays in the audit history.",
+    label: "Resume tenant",
   }
 }
 
@@ -1380,10 +1430,106 @@ function HealthDonut({
 
 // --- Provisioning -----------------------------------------------------------
 
+/**
+ * The runs the estate list cannot show.
+ *
+ * Bundle 67 ruling 26 (README:1512-1514) puts two states on this tab, and the
+ * institutions list reaches neither honestly. A PAUSED run's tenant keeps the
+ * PROVISIONING it was created with (TenantProvisioningService.php:104; the
+ * pause at :277-300 writes the run, never the tenant's status), so it arrived
+ * here indistinguishable from a build in flight; a TIMED OUT run has had its
+ * tenant record deleted (:554-557), so it arrived here not at all. Both come off
+ * /platform/provisioning-runs, which returns exactly those two statuses
+ * (PlatformProvisioningRunsController::index) with pausedAt, answersKeptUntil
+ * and the kept answers beside them.
+ *
+ * The same options the wizard reads it with: a minute of staleness, and no
+ * retry, because the list takes institutions.create rather than the reading
+ * permission the rest of this tab takes — an operator who lacks it sees the
+ * in-flight rows and nothing else, which is what this tab showed before the
+ * endpoint existed.
+ */
+function useProvisioningRuns() {
+  return useQuery({
+    queryKey: provisioningRunKeys.list(),
+    queryFn: () => provisioningRunsService.list(),
+    staleTime: 60_000,
+    retry: false,
+  })
+}
+
+/**
+ * One row of the Provisioning tab: a run the endpoint named, or a tenant the
+ * estate list says is still being built.
+ */
+export type ProvisioningTabRow =
+  | { kind: "run"; run: ProvisioningRunSummary }
+  | { kind: "tenant"; id: number; name: string; slug: string }
+
+/**
+ * The tab's rows, from both of its sources, in the order they can be acted on.
+ *
+ * The runs endpoint is not a replacement for the estate list — it answers with
+ * PAUSED and TIMED OUT only, so a queued or running build appears in the
+ * institutions list and nowhere else. It is not a supplement either: a paused
+ * run's tenant is in BOTH, and a row drawn from the tenant is the one that
+ * cannot say what the run is waiting for. So the run wins wherever they
+ * overlap, and the tenant row is dropped rather than shown twice.
+ *
+ * The controller's own ordering principle carried across the merged list:
+ * "the ones somebody can still act on first". A paused run has a deadline
+ * running against it, a build in flight is running on its own, and a timed-out
+ * run is finished and is read to start again from.
+ */
+export function provisioningRows(
+  institutions: EstateInstitution[],
+  runs: ProvisioningRunSummary[]
+): ProvisioningTabRow[] {
+  const covered = new Set(
+    runs
+      .map((run) => run.tenantId)
+      .filter((id): id is number => typeof id === "number")
+  )
+
+  const paused = runs.filter((run) => !run.timedOut)
+  const timedOut = runs.filter((run) => run.timedOut)
+
+  const building = institutions
+    .filter((i) => i.status === "PROVISIONING" && !covered.has(i.id))
+    .map(
+      (i): ProvisioningTabRow => ({
+        kind: "tenant",
+        id: i.id,
+        name: i.name,
+        slug: i.slug,
+      })
+    )
+
+  return [
+    ...paused.map((run): ProvisioningTabRow => ({ kind: "run", run })),
+    ...building,
+    ...timedOut.map((run): ProvisioningTabRow => ({ kind: "run", run })),
+  ]
+}
+
+/**
+ * How many of those rows are still onboardings in flight.
+ *
+ * The drawn footer counts "onboardings in flight" (MI:6000) and the tab's
+ * badge counts the same thing. A timed-out run is listed — that is the whole
+ * point of ruling 26's second row — but it is not in flight, and counting it
+ * as one would make the drawn sentence false.
+ */
+export function inFlightCount(rows: ProvisioningTabRow[]): number {
+  return rows.filter((row) => row.kind === "tenant" || !row.run.timedOut).length
+}
+
 function ProvisioningTab({
   rows: all,
+  inFlight,
 }: {
-  rows: Array<{ id: number; name: string; slug: string }>
+  rows: ProvisioningTabRow[]
+  inFlight: number
 }) {
   const { rows, footer } = useTablePage(all)
 
@@ -1397,17 +1543,21 @@ function ProvisioningTab({
         grid={PROVISIONING_GRID}
         cols={["STARTED", "INSTITUTION", "STAGE", "OWNER", "ENV", "STATUS"]}
       />
-      {rows.map((r) => (
-        <ProvisioningRow
-          key={r.id}
-          tenantId={r.id}
-          name={r.name}
-          slug={r.slug}
-        />
-      ))}
+      {rows.map((r) =>
+        r.kind === "run" ? (
+          <ProvisioningRunRow key={`run-${r.run.id}`} run={r.run} />
+        ) : (
+          <ProvisioningRow
+            key={r.id}
+            tenantId={r.id}
+            name={r.name}
+            slug={r.slug}
+          />
+        )
+      )}
       <TableFooter
         {...footer}
-        summary={`${all.length} ${all.length === 1 ? "onboarding" : "onboardings"} in flight`}
+        summary={`${inFlight} ${inFlight === 1 ? "onboarding" : "onboardings"} in flight`}
       />
     </>
   )
@@ -1440,23 +1590,399 @@ function ProvisioningRow({
           ? "Waiting to start"
           : (data.steps.find((step) => !step.done)?.label ?? "Finishing up")
 
+  /*
+   * The same run, arriving the long way round.
+   *
+   * A paused run is normally a row of its own, off the runs endpoint — but
+   * that endpoint takes institutions.create, and a reader who only has
+   * institutions.read gets this row instead, built from the tenant that is
+   * still PROVISIONING. It wears ruling 26's dot and sentence rather than a
+   * chip, because the alternative is pillFor printing the stored
+   * PAUSED_AWAITING_CREDENTIAL at them in the neutral tone a finished run
+   * wears. No Resume: reaching the credential takes the permission this
+   * reader has just been refused, and a control that cannot act is withheld.
+   *
+   * The hours clause is not here either. This row is the tenant's progress,
+   * not the run's; it carries no pausedAt to count from, and ruling 26's
+   * count is a fact about a clock rather than a phrase.
+   */
+  const paused = data?.status === "PAUSED_AWAITING_CREDENTIAL"
+
   return (
     <TableRow grid={PROVISIONING_GRID}>
       <WhenCell>{shortWhen(data?.startedAt ?? null)}</WhenCell>
       <TitleCell>{name}</TitleCell>
-      <MutedCell>
-        {data === undefined
-          ? "…"
-          : `Stage ${Math.min(data.completed + 1, data.total)} of ${data.total} — ${stage}`}
-      </MutedCell>
+      {paused ? (
+        <StateCell dot="var(--warn)">{PAUSED_ROW_LINE}</StateCell>
+      ) : (
+        <MutedCell>
+          {data === undefined
+            ? "…"
+            : `Stage ${Math.min(data.completed + 1, data.total)} of ${data.total} — ${stage}`}
+        </MutedCell>
+      )}
       <MutedCell>{data?.owner ?? "Unassigned"}</MutedCell>
       <MutedCell mono>{data?.environment ?? "—"}</MutedCell>
       <div>
-        <StatusPill
-          pill={pillFor(PROVISIONING_STATUS, data?.status ?? "QUEUED")}
-        />
+        {!paused && (
+          <StatusPill
+            pill={pillFor(PROVISIONING_STATUS, data?.status ?? "QUEUED")}
+          />
+        )}
       </div>
     </TableRow>
+  )
+}
+
+/*
+ * Ruling 26's two rows, character for character (README:1512-1514).
+ *
+ * It overturns decision D-29, which gave both states a status pill on the
+ * shape every other table here uses. A pill carries a word; these rows carry a
+ * sentence and a way out of it, and the ruling replaces the chip with a dot
+ * for exactly that reason. What D-29 said that the ruling does not touch —
+ * that the row opens the drawn block — still holds, and is how Resume reaches
+ * the credential prompt below.
+ */
+const PAUSED_ROW_LINE = "PAUSED · waiting for credential"
+const TIMED_OUT_ROW_LINE = "TIMED OUT · cleaned up · answers kept 30 days"
+const RESUME_RUN = "Resume"
+const START_AGAIN = "Start again (prefilled)"
+
+/**
+ * How long the run has been waiting, in whole hours.
+ *
+ * Null when the API has not said, which is the one case the ruled "· {n}h"
+ * cannot be written: an hour count is a fact about a clock, and there is no
+ * honest number to put there. A run paused in the future — a console whose
+ * clock is behind the server's — is the same case rather than a negative age.
+ */
+export function pausedHours(
+  run: ProvisioningRunSummary,
+  now: Date = new Date()
+): number | null {
+  if (run.pausedAt === null) return null
+
+  const paused = Date.parse(run.pausedAt)
+
+  if (Number.isNaN(paused)) return null
+
+  const hours = Math.floor((now.getTime() - paused) / 3_600_000)
+
+  return hours < 0 ? null : hours
+}
+
+/**
+ * The line ruling 26 puts on the row, for whichever of the two states it is.
+ *
+ * The hours clause is dropped rather than filled with a guess when there is no
+ * pausedAt to count from — the rest of the sentence is still true, and "· 0h"
+ * on a run that has been waiting since yesterday would not be.
+ */
+export function provisioningRunLine(
+  run: ProvisioningRunSummary,
+  now: Date = new Date()
+): string {
+  if (run.timedOut) return TIMED_OUT_ROW_LINE
+
+  const hours = pausedHours(run, now)
+
+  return hours === null ? PAUSED_ROW_LINE : `${PAUSED_ROW_LINE} · ${hours}h`
+}
+
+/** Amber while somebody can still end the wait; muted once nobody did. */
+export function provisioningRunDot(run: ProvisioningRunSummary): string {
+  return run.timedOut ? "var(--txt3)" : "var(--warn)"
+}
+
+/**
+ * A run row: the four columns the canvas draws from the run's own fields, and
+ * ruling 26's dot, sentence and control in place of the stage and the pill.
+ *
+ * The sentence sits in the STAGE cell because that is the cell this table
+ * already uses for what the run is doing right now, and it is the only track
+ * wide enough to hold a sentence; the control takes the STATUS cell, beside
+ * the row's end, where the Usage Anomalies table already puts a row's one
+ * action. The drawn grid is untouched, and so is every row that is neither
+ * paused nor lapsed.
+ */
+function RunRow({
+  run,
+  action,
+}: {
+  run: ProvisioningRunSummary
+  action: React.ReactNode
+}) {
+  return (
+    <TableRow grid={PROVISIONING_GRID}>
+      <WhenCell>{shortWhen(run.startedAt)}</WhenCell>
+      {/* Null once a lapsed run's answers have been pruned, and then null on
+          purpose: the row still says an onboarding timed out on that date. */}
+      <TitleCell>{run.name ?? "—"}</TitleCell>
+      <StateCell dot={provisioningRunDot(run)} muted={run.timedOut}>
+        {provisioningRunLine(run)}
+      </StateCell>
+      <MutedCell>{run.owner ?? "Unassigned"}</MutedCell>
+      <MutedCell mono>{run.environment ?? "—"}</MutedCell>
+      <div>{action}</div>
+    </TableRow>
+  )
+}
+
+/**
+ * Ruling 26's dot and sentence where this table used to put a chip.
+ *
+ * The dot is the health table's, 6px on its own row (:650-657); the sentence
+ * is the STAGE cell's own size and colour. Nothing new is drawn — the ruling
+ * moves what a status looks like on these two rows, not what this console's
+ * parts are.
+ */
+function StateCell({
+  dot,
+  muted,
+  children,
+}: {
+  dot: string
+  muted?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 9,
+        minWidth: 0,
+        fontSize: 12.5,
+        color: muted === true ? "var(--txt3)" : "var(--txt2)",
+      }}
+    >
+      <span
+        style={{
+          flex: "0 0 auto",
+          width: 6,
+          height: 6,
+          borderRadius: 999,
+          background: dot,
+        }}
+      />
+      <span
+        style={{
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {children}
+      </span>
+    </div>
+  )
+}
+
+/** The ghost control the Usage Anomalies row already uses for its one action. */
+function RowAction({
+  onClick,
+  children,
+}: {
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        border: "1px solid var(--line-strong)",
+        background: "transparent",
+        color: "var(--txt2)",
+        fontSize: 11,
+        fontWeight: 500,
+        fontFamily: "inherit",
+        padding: "4px 9px",
+        borderRadius: 8,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function ProvisioningRunRow({ run }: { run: ProvisioningRunSummary }) {
+  if (run.timedOut) return <TimedOutRunRow run={run} />
+
+  // A paused run's tenant record exists — that is what the pause is holding
+  // open — so this is the null the type allows and the data does not produce.
+  // Without an id there is nothing to resume, and a control that cannot act is
+  // withheld rather than drawn dead.
+  if (run.tenantId === null) return <RunRow run={run} action={null} />
+
+  return <PausedRunRow run={run} tenantId={run.tenantId} />
+}
+
+/**
+ * What the Resume control and the block under it are each looking at.
+ *
+ * Two facts, not one. RESUMED is "the run has stopped waiting on a person",
+ * which is what closes the block; OPEN is "the block is on screen". They come
+ * apart for exactly as long as it takes the row to hear about the resume, and
+ * collapsing them into the single derived flag the block is rendered from
+ * left the control setting a flag that was already set — a no-op React bails
+ * out of, which is a Resume button that never opens anything again. So the
+ * caller names both: it renders on OPEN, and clears its own flag on RESUMED.
+ *
+ * The flag is WHEN the prompt was opened rather than whether it is, and both
+ * facts fall out of it against the moment the progress in hand was fetched:
+ *
+ *   - a reading older than the click is the previous prompt's, left in the
+ *     cache under this run's key; a run is still waiting until its own answer
+ *     says otherwise, so the block opens on the click and not on the round
+ *     trip, and `undefined` — nothing fetched at all — reads the same way;
+ *   - a reading newer than the click is this prompt's own, and it decides.
+ *
+ * A boolean could not do either. Opening again would have asked for a flag
+ * that a self-close left standing, which React drops — a Resume that never
+ * opens anything again — and the stale reading would have shut the block a
+ * second time before its own fetch landed. A fresh timestamp is never the
+ * value already there, and is always newer than the reading that closed the
+ * last prompt.
+ */
+export function resumePromptState(
+  openedAt: number | null,
+  awaitingCredential: boolean | undefined,
+  dataUpdatedAt: number
+): { open: boolean; resumed: boolean } {
+  const resumed =
+    openedAt !== null &&
+    dataUpdatedAt > openedAt &&
+    awaitingCredential === false
+
+  return { open: openedAt !== null && !resumed, resumed }
+}
+
+/**
+ * The paused row, and the credential prompt behind its Resume.
+ *
+ * "Anyone with the onboarding permission can supply the credential from the
+ * Provisioning tab" (README:1718-1719, drawn MI:3678) — this row is that
+ * sentence kept. Resume opens the drawn block rather than posting anything:
+ * the credential IS the resume, and the one-time masked prompt the design
+ * rules for it (README:1716-1717) is the block's own, wired to
+ * useResumeProvisioning there. Re-drawing that prompt beside this table would
+ * be a second place a database password exists in a browser, which is the one
+ * thing its own copy promises it is not.
+ *
+ * The block closes itself the moment the run stops waiting on a person, so
+ * the wizard-only exits inside it — "Back to the form", "Retry as-is", the
+ * done state's button — are unreachable from here, and all three are the same
+ * act on this surface: close. The progress query is the one the block polls,
+ * read under the same key, so watching it costs no second request.
+ *
+ * And the row goes with the block. A resumed run is neither of the two states
+ * the endpoint answers with, so the list is refetched on the same beat that
+ * closes the prompt: the operator who just supplied the credential is not
+ * left reading "PAUSED · waiting for credential" about a build that is now
+ * running. It comes back as a build in flight, off the estate list, once the
+ * run stops covering its tenant.
+ */
+function PausedRunRow({
+  run,
+  tenantId,
+}: {
+  run: ProvisioningRunSummary
+  tenantId: number
+}) {
+  const queryClient = useQueryClient()
+  // When Resume was last pressed, not whether: see resumePromptState.
+  const [openedAt, setOpenedAt] = useState<number | null>(null)
+  const { data, dataUpdatedAt } = useRunProgress(
+    openedAt === null ? null : tenantId
+  )
+
+  const { open, resumed } = resumePromptState(
+    openedAt,
+    data?.awaitingCredential,
+    dataUpdatedAt
+  )
+
+  useEffect(() => {
+    if (!resumed) return
+
+    // A resumed run is neither of the two states the endpoint answers with,
+    // so the list this row was built from is stale the moment it resumes —
+    // and that list is read once a minute and polls nothing, while the resume
+    // itself invalidates only the progress. Without this the operator who
+    // just supplied the credential goes on being told it is waited on.
+    void queryClient.invalidateQueries({ queryKey: provisioningRunKeys.list() })
+  }, [resumed, queryClient])
+
+  const toggle = () => setOpenedAt(open ? null : Date.now())
+  const close = () => setOpenedAt(null)
+
+  return (
+    <>
+      <RunRow
+        run={run}
+        action={
+          // Opening writes a new moment rather than a flag that a self-close
+          // may already have left standing — the difference between a control
+          // that comes back and one React has nothing to re-render for.
+          <RowAction onClick={toggle}>{RESUME_RUN}</RowAction>
+        }
+      />
+      {open && (
+        <div style={{ padding: "0 24px 16px" }}>
+          <ProvisioningPanel
+            tenantId={tenantId}
+            name={run.name ?? ""}
+            // The summary carries neither. The prompt names the server so
+            // nobody pastes the wrong one's secret and falls back to "the
+            // dedicated server" when it cannot; the done state withholds its
+            // address line on an empty domain. Both are the drawn behaviour
+            // for a fact that is not there, so neither is invented here.
+            host={null}
+            domain=""
+            onDone={close}
+            onBackToForm={close}
+            onRetry={close}
+          />
+        </div>
+      )}
+    </>
+  )
+}
+
+/**
+ * The lapsed row, and the way back into the wizard.
+ *
+ * Starting the wizard again IS the prefill — openWizard() reads this same list
+ * and applies the newest lapsed run's kept answers as it opens
+ * (ProvisionInstitutionDialog.tsx:224-262) — so the control's job is to put
+ * the operator in front of it. The wizard lives on the Institutions page, and
+ * opening it from here in one click would need a way in that the dialog does
+ * not expose yet; until it does, this lands on the page that owns it.
+ *
+ * So ruling 26's control is drawn and lands somewhere true, and its promise —
+ * a prefilled restart from this row — is still one undirected click short.
+ * What closes it: an external-open signal on ProvisionInstitutionDialog
+ * calling the openWizard() it already has, threaded through InstitutionsView,
+ * and an intent carried on this navigation for that page to consume. Both of
+ * those files belong to other slices of this wave, so the wiring is deferred
+ * rather than improvised, and B67-26 stays open until it lands.
+ */
+function TimedOutRunRow({ run }: { run: ProvisioningRunSummary }) {
+  const router = useRouter()
+
+  return (
+    <RunRow
+      run={run}
+      action={
+        <RowAction onClick={() => router.push("/platform")}>
+          {START_AGAIN}
+        </RowAction>
+      }
+    />
   )
 }
 
@@ -1674,10 +2200,13 @@ export const SEVERITY_LABEL: Record<string, string> = {
 
 export const INCIDENT_STATUS: Record<string, Pill> = {
   INVESTIGATING: { label: "Investigating", ...NEG },
-  // IDENTIFIED is not in the rows the draft ships, so it takes the same pill
-  // pattern as the ones that are: a cause that is known but not yet fixed is
-  // the Monitoring tone (decision D-02).
-  IDENTIFIED: { label: "Identified", ...WARN },
+  // IDENTIFIED is still not in the rows the draft ships — MI:5502 maps only
+  // the three the seed uses — so bundle 67 ruling 15 (README:1490-1491) is the
+  // authority, and it overturns decision D-02: accent, because the cause is
+  // known and the fix is coming. That is SOFT, the accent pill ROLLING_OUT
+  // already wears, not GOOD: GOOD is the chip a closed incident gets, and an
+  // incident somebody has diagnosed is not resolved.
+  IDENTIFIED: { label: "Identified", ...SOFT },
   MONITORING: { label: "Monitoring", ...WARN },
   RESOLVED: { label: "Resolved", ...GOOD },
 }
@@ -1686,9 +2215,11 @@ export const UPGRADE_STATUS: Record<string, Pill> = {
   SCHEDULED: { label: "Scheduled", ...WARN },
   ROLLING_OUT: { label: "Rolling out", ...SOFT },
   COMPLETE: { label: "Complete", ...MUTED },
-  // Also undrawn, and red for the same reason an incident is: a rollout that
-  // had to be reversed is the bad outcome of this table (decision D-02).
-  ROLLED_BACK: { label: "Rolled back", ...NEG },
+  // Also undrawn — MI:5503 stops at Complete — and ruled by the other half of
+  // bundle 67 ruling 15 (README:1490-1491), against the same decision D-02:
+  // warn, not the red this table keeps for a thing that broke. A rollout that
+  // was reversed is a rollout that was caught.
+  ROLLED_BACK: { label: "Rolled back", ...WARN },
 }
 
 export const PROVISIONING_STATUS: Record<string, Pill> = {
@@ -1698,19 +2229,13 @@ export const PROVISIONING_STATUS: Record<string, Pill> = {
   QUEUED: { label: "In progress", ...WARN },
   RUNNING: { label: "In progress", ...WARN },
 
-  // A real, reachable run status (TenantProvisioningRun::STATUS_PAUSED),
-  // undrawn on this canvas because the draft's Provisioning seed has no
-  // paused row. Not "In progress" — the run has stopped dead — and not
-  // "Failed": nothing went wrong, a person simply has to supply the
-  // credential. Rather than invent copy, these are the words and the tone the
-  // console already ships for this exact stop on the tenant's own
-  // provisioning surface (ProvisioningPanel.tsx:246, whose paused block is
-  // warn at :307-327).
-  PAUSED_AWAITING_CREDENTIAL: {
-    label: "Waiting for the database password",
-    ...WARN,
-  },
-
+  // PAUSED_AWAITING_CREDENTIAL is deliberately absent. It used to sit here
+  // under a label this console invented for it — "Waiting for the database
+  // password", borrowed off the wizard's panel because the row was undrawn —
+  // and bundle 67 ruling 26 (README:1512-1514) draws it: a paused run is an
+  // amber dot and a sentence with a way out of it, not a chip. It no longer
+  // reaches this map either, because a paused run is now read off
+  // /platform/provisioning-runs and rendered by RunRow above.
   SUCCEEDED: { label: "Live", ...GOOD },
   FAILED: { label: "Failed", ...NEG },
 }

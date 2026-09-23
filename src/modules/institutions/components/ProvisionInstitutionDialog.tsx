@@ -35,9 +35,9 @@ import {
   customHostDefault,
   DEFAULT_LEVELS,
   DEFAULT_ROLL_METHOD,
-  HOST_HINT,
   HOST_LABEL,
   HOST_PLACEHOLDER,
+  hostHint,
   LEVEL_OPTIONS,
   LEVELS_LABEL,
   levelsNote,
@@ -619,15 +619,18 @@ export function ProvisionInstitutionDialog() {
                   </Field>
 
                   {/*
-                    The custom host (D-15). This input is the one the decision
-                    names — relabelled to the Review row's own "Custom domain",
-                    defaulted above to lms.{officialDomain}, and recorded by
-                    the submit as the tenant's primary domain in the PENDING
-                    state MI:8132's sentence describes.
+                    The custom host (bundle 67 ruling 36, README:1531-1534).
+                    This input is the one the ruling names — labelled with the
+                    Review row's own "Custom domain", defaulted above to
+                    lms.{officialDomain}, sitting under the official-domain
+                    field, and recorded by the submit as the tenant's primary
+                    domain in the PENDING state the ruled helper describes.
+                    The helper names the instant host the school runs on until
+                    then, so it is resolved against the slug being typed.
                   */}
                   <Field
                     label={HOST_LABEL}
-                    hint={HOST_HINT}
+                    hint={hostHint(slugValue)}
                     error={errors.domain?.message}
                   >
                     <Text
@@ -1225,7 +1228,9 @@ const Text = function Text({
         padding: compact === true ? "10px 13px" : "12px 14px",
         fontSize: compact === true ? 13 : 14,
         color: "var(--txt)",
-        outline: "none",
+        // No inline `outline`: the ruled ring — "2px accent outline, 2px
+        // offset" (bundle 65 ruling #8, README:1418-1419) — is a stylesheet
+        // rule in platform-tokens.css, and an inline outline beats it outright.
         fontFamily: "inherit",
       }}
     />

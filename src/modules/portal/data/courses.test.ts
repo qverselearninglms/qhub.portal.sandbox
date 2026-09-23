@@ -8,17 +8,20 @@ import {
 describe("the course catalogue's copy", () => {
   it("says an empty catalogue fills from a bulk import", () => {
     // Bundle 63, ruling 7 — which also mends the canvas's "the bulk import
-    // or a bulk import".
-    expect(catalogueEmptyLine("")).toBe(
+    // or a bulk import". Bundle 67's ruling 42 narrows it to the admin: the
+    // lecturer's own empty line is covered in CourseCatalogue.test.ts.
+    expect(catalogueEmptyLine("", true)).toBe(
       "The catalogue fills from a bulk import — nothing is typed in by hand."
     )
-    expect(catalogueEmptyLine("   ")).toBe(
+    expect(catalogueEmptyLine("   ", true)).toBe(
       "The catalogue fills from a bulk import — nothing is typed in by hand."
     )
   })
 
   it("says nothing matched once a search is typed", () => {
-    expect(catalogueEmptyLine("csc 999")).toBe("No courses match your search.")
+    expect(catalogueEmptyLine("csc 999", true)).toBe(
+      "No courses match your search."
+    )
   })
 
   it("tells an admin how many rows are shown and where they come from", () => {
@@ -48,8 +51,9 @@ describe("the course catalogue's copy", () => {
   it("names no SIS anywhere", () => {
     // Bundle 60's Q26: there is no SIS sync behind the catalogue.
     const lines = [
-      catalogueEmptyLine(""),
-      catalogueEmptyLine("csc"),
+      catalogueEmptyLine("", true),
+      catalogueEmptyLine("", false),
+      catalogueEmptyLine("csc", true),
       catalogueSub(true, 1),
       catalogueSub(false, 1),
       catalogueFooter(true),

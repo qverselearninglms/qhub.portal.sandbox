@@ -416,7 +416,6 @@ export function CreateLesson({
           fontSize: 13,
           color: "var(--txt)",
           fontFamily: "inherit",
-          outline: "none",
           marginBottom: 14,
         }}
       />
@@ -547,7 +546,6 @@ export function CreateLesson({
                   fontSize: 12.5,
                   color: "var(--txt)",
                   fontFamily: "inherit",
-                  outline: "none",
                 }}
               />
               <button
@@ -588,7 +586,6 @@ export function CreateLesson({
                   lineHeight: 1.6,
                   color: "var(--txt)",
                   fontFamily: "inherit",
-                  outline: "none",
                   resize: "vertical",
                   boxSizing: "border-box",
                 }}

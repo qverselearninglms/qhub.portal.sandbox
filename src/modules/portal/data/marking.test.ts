@@ -27,6 +27,7 @@ const row = (over: Partial<WireMarkingRow> = {}): WireMarkingRow => ({
   prompt: "Explain why rebalancing touches at most O(log n) nodes.",
   points: 6,
   answer: "Because the insertion path is at most the height of the tree.",
+  keyedAnswer: null,
   score: null,
   markedAt: null,
   student: { matric: "UNILAG/2023/41207", name: "Adaeze Okafor" },

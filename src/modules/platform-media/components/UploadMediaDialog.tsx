@@ -84,21 +84,33 @@ export function tutorNoMatch(school: string): string {
 }
 
 /**
- * Whether the upload control is hidden because object storage is not
- * configured (D-42).
+ * The one line every media surface gives when the estate has no object
+ * storage (bundle 67 ruling 27, README:1515-1518).
  *
- * `undefined` — an API that does not send the flag — leaves the control alone
- * rather than hiding an upload that works, the same reading the nav item uses
- * (PlatformShell.consoleNavItems). Offering the control and taking the typed
- * 503 MEDIA_STORAGE_NOT_CONFIGURED back is what this replaces.
+ * One constant for all of the places the ruling names — the console library's
+ * placard, the drawer's Media tab, the caption under each withheld upload
+ * button — so the same fact cannot come out in four different sentences.
+ */
+export const NO_OBJECT_STORAGE = "no object storage provisioned"
+
+/**
+ * Whether the estate has no object storage configured at all.
  *
- * The control this gates is the "Upload media" button in MediaLibrary.tsx,
- * which reads the flag off the shell's own nav-counts query:
+ * Ruling 27 overturns D-42: nothing is hidden any more. The console library
+ * shows the Tier-3 placard, the drawer's Media tab shows the same one-liner,
+ * and the upload controls are WITHHELD — drawn, unarmed, captioned with the
+ * reason — rather than removed. Taking the door away left no way to say why
+ * it was not there, and a missing nav item reads as a broken console.
+ *
+ * `undefined` — an API that does not send the flag — is still not a
+ * configured "off": every surface is left exactly as it is today, rather than
+ * placarding an upload that works. The flag reaches each surface off the
+ * shell's own nav-counts query:
  *
  *   const { data: counts } = useNavCounts(true)
- *   {!uploadControlHidden(counts?.mediaStorageConfigured) && (<button …>)}
+ *   mediaStorageOff(counts?.mediaStorageConfigured)
  */
-export function uploadControlHidden(
+export function mediaStorageOff(
   mediaStorageConfigured: boolean | undefined
 ): boolean {
   return mediaStorageConfigured === false
@@ -139,7 +151,7 @@ export function overLimitBody(fileName: string | null): string {
  * saying that retrying is safe either way — is what lets somebody act.
  */
 export const STALLED_BODY =
-  "Nothing has moved for 30 seconds — the connection may have dropped. We can’t yet tell whether the file landed: if it did, it appears on the shelf as PROCESSING within a minute; if not, nothing was saved and retrying is safe either way."
+  "Nothing has moved for 30 seconds — the connection may have dropped. We can't yet tell whether the file landed: if it did, it appears on the shelf as PROCESSING within a minute; if not, nothing was saved and retrying is safe either way."
 
 /** The line under the bar (MI:1862) — and why it is worth trusting. */
 export function progressLine(percent: number): string {
@@ -537,7 +549,7 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
               </div>
 
               <div>
-                <Label>Course — from the school&rsquo;s catalogue</Label>
+                <Label>Course — from the school&apos;s catalogue</Label>
                 {courseId !== null ? (
                   <div
                     style={{
@@ -597,7 +609,7 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
               <div>
                 <Label>
                   Tutor — optional, credited on the video · must exist on the
-                  school&rsquo;s platform
+                  school&apos;s platform
                 </Label>
                 {tutorId !== null ? (
                   <div
@@ -981,7 +993,7 @@ export function UploadMediaDialog({ onClose }: { onClose: () => void }) {
             >
               {doneSentence(levels, picked)} It appears in the library as
               PROCESSING and flips to READY when transcoding finishes —
-              you&rsquo;ll be notified.
+              you&apos;ll be notified.
             </div>
 
             <button
@@ -1019,7 +1031,10 @@ const fieldStyle: React.CSSProperties = {
   padding: "10px 13px",
   fontSize: 13,
   color: "var(--txt)",
-  outline: "none",
+  // No inline `outline`: the ruled ring — "2px accent outline, 2px offset"
+  // (bundle 65 ruling #8, README:1418-1419) — is a stylesheet rule in
+  // platform-tokens.css, and an inline outline beats it outright. One object, 3
+  // fields, one deletion.
   fontFamily: "inherit",
 }
 

@@ -251,7 +251,6 @@ export function Messages({
                       fontSize: 12.5,
                       color: "var(--txt)",
                       fontFamily: "inherit",
-                      outline: "none",
                     }}
                   />
                   <button

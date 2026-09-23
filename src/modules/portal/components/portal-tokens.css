@@ -207,8 +207,60 @@
  * 8; IP42:89's style-focus, extracted by script). :focus-visible, as the
  * product's own buttons use (components/ui/button.tsx), so a mouse press does
  * not ring it. A class rule because an inline style cannot reach :focus-visible.
+ *
+ * SUBSUMED, NOT WRONG. The rule below now paints every portal control the same
+ * ring, this one's single caller (PortalSignIn.tsx:440) among them, so the
+ * class no longer decides anything. It stays because deleting it is a
+ * different edit from landing the product-wide rule, and it paints exactly
+ * what that rule paints — the renewal button keeps working either way.
  */
 .qhub-portal .portal-focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * THE PRODUCT-WIDE FOCUS RING (README:1418-1419, bundle 65 ruling 8) —
+ * "Focus: 2px accent outline, 2px offset — the product-wide rule; buttons are
+ * real buttons to a keyboard."
+ *
+ * Product-wide means every control, not the one button that opted in above, so
+ * the ring is hung on the portal's root class and reaches the whole shell:
+ * `.qhub-portal` is live on PortalShell.tsx:107 and on the three screens that
+ * render outside it — PortalSignIn.tsx:167, PortalForgotPassword.tsx:97 and
+ * SetPasswordCard.tsx:176. The same rule, tag list for tag list, is what the
+ * student app and the console ship (learn-tokens.css, platform-tokens.css);
+ * one shape across the three shells is the point of a product-wide rule.
+ *
+ * `var(--accent)` rather than a literal, because it resolves inside this
+ * sheet's own light and dark blocks (:30, :73) — one declaration, both themes.
+ *
+ * `:focus-visible` rather than `:focus`: a ring left behind by a mouse click
+ * is noise, and the browser's own heuristic already draws the line the ruling
+ * cares about — a text field keeps the ring when clicked, a button does not.
+ *
+ * `[tabindex]` is in the list because the portal has rows made focusable by
+ * hand, and the ruling covers them too.
+ *
+ * WHAT THIS RULE CANNOT DO. A stylesheet reaches an element that carries
+ * inline styles, but only for the properties that inline style does not itself
+ * set — so every inline `outline: "none"` in the portal beats this rule
+ * outright. All twenty-five of them sat on real focusable controls (inputs and
+ * textareas, several through a shared FIELD/INPUT object), so they are deleted
+ * rather than fought with specificity, and focus-ring.test.ts holds the count
+ * at zero.
+ */
+.qhub-portal
+  :is(
+    button,
+    a,
+    [role="button"],
+    [role="switch"],
+    input,
+    select,
+    textarea,
+    [tabindex]
+  ):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

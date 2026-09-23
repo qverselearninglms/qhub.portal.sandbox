@@ -265,6 +265,35 @@ describe("the offboarding request", () => {
     expect(offboardReasonReady("Merging into the federal system")).toBe(true)
   })
 
+  it("holds it shut at nineteen characters and opens at twenty", () => {
+    // README:1505-1507 rules the floor at twenty, over the five characters
+    // this carried before. The boundary is the whole of the ruling, so both
+    // sides of it are pinned here.
+    expect("Our contract ended.").toHaveLength(19)
+    expect(offboardReasonReady("Our contract ended.")).toBe(false)
+
+    expect("Their contract ended").toHaveLength(20)
+    expect(offboardReasonReady("Their contract ended")).toBe(true)
+
+    // Padding is not a reason, so the floor is measured after the trim the
+    // post does anyway.
+    expect(offboardReasonReady("   Our contract ended.   ")).toBe(false)
+    expect(offboardReasonReady("   Their contract ended   ")).toBe(true)
+  })
+
+  it("counts the floor the way the API counts it, above the basic plane", () => {
+    // The API's `min:20` is measured by mb_strlen, which counts code points.
+    // Ten emoji are twenty UTF-16 units and ten characters, so a `.length`
+    // floor here would open the affirmative on a reason the post refuses.
+    const ten = "\u{1F600}".repeat(10)
+    expect(ten).toHaveLength(20)
+    expect(offboardReasonReady(ten)).toBe(false)
+
+    const twenty = "\u{1F600}".repeat(20)
+    expect(twenty).toHaveLength(40)
+    expect(offboardReasonReady(twenty)).toBe(true)
+  })
+
   it("carries the drawn words into the ONE shared confirm, over a reason field", () => {
     const request = offboardRequest("University of Lagos", () => undefined)
 
@@ -275,10 +304,13 @@ describe("the offboarding request", () => {
     expect(request.label).toBe("Request offboarding")
     expect(request.danger).toBe(true)
 
+    // The ruled sentence, character for character (README:1505-1507), and the
+    // accessible name is the same sentence because it is the only one drawn.
     expect(request.field).toMatchObject({
-      label: "Why this institution is being offboarded",
+      label:
+        "Why is this institution leaving? This lands in the erasure certificate.",
       placeholder:
-        "Why is this institution being offboarded? The second owner reads this before approving.",
+        "Why is this institution leaving? This lands in the erasure certificate.",
       initial: "",
       multiline: true,
       ready: offboardReasonReady,
@@ -322,10 +354,10 @@ describe("the offboarding request", () => {
 
     expect(markup).toContain("<textarea")
     expect(markup).toContain(
-      'aria-label="Why this institution is being offboarded"'
+      'aria-label="Why is this institution leaving? This lands in the erasure certificate."'
     )
     expect(markup).toContain(
-      "Why is this institution being offboarded? The second owner reads this before approving."
+      'placeholder="Why is this institution leaving? This lands in the erasure certificate."'
     )
   })
 
@@ -338,6 +370,9 @@ describe("the offboarding request", () => {
 
     expect(actual.affirmativeReady(field, "")).toBe(false)
     expect(actual.affirmativeReady(field, "no")).toBe(false)
+    // The ruled floor reaches the button, not just the helper beside it.
+    expect(actual.affirmativeReady(field, "Our contract ended.")).toBe(false)
+    expect(actual.affirmativeReady(field, "Their contract ended")).toBe(true)
     expect(
       actual.affirmativeReady(field, "Merging into the federal system")
     ).toBe(true)

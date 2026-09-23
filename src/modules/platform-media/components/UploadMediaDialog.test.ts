@@ -10,13 +10,14 @@ import {
   createStallWatch,
   doneSentence,
   levelLabels,
+  mediaStorageOff,
+  NO_OBJECT_STORAGE,
   overLimitBody,
   progressLine,
   STALL_AFTER_MS,
   STALLED_BODY,
   tutorNoMatch,
   tutorPlaceholder,
-  uploadControlHidden,
   uploadingFileLine,
 } from "@/modules/platform-media/components/UploadMediaDialog"
 import { COURSE_NOT_IN_CATALOGUE } from "@/modules/platform-media/copy"
@@ -101,23 +102,27 @@ describe("the course and tutor searches", () => {
   })
 })
 
-describe("the upload control when object storage is off (D-42)", () => {
-  it("is hidden when the API says storage is not configured", () => {
-    expect(uploadControlHidden(false)).toBe(true)
+describe("the upload control when object storage is off (ruling 27)", () => {
+  it("is off when the API says storage is not configured", () => {
+    expect(mediaStorageOff(false)).toBe(true)
   })
 
   it("stays put when storage is configured", () => {
-    expect(uploadControlHidden(true)).toBe(false)
+    expect(mediaStorageOff(true)).toBe(false)
   })
 
   it("stays put when the API does not send the flag at all", () => {
-    // An older API must not hide an upload that works.
-    expect(uploadControlHidden(undefined)).toBe(false)
+    // An older API must not placard an upload that works.
+    expect(mediaStorageOff(undefined)).toBe(false)
   })
 
-  // The other half of D-42 — the "Upload media" button this predicate gates —
-  // is wired in MediaLibrary.tsx and asserted in MediaLibrary.test.ts, which
-  // owns that file. The todo that stood here until then is retired.
+  it("gives every surface one wording of the reason", () => {
+    expect(NO_OBJECT_STORAGE).toBe("no object storage provisioned")
+  })
+
+  // What each surface DOES with that answer — the console library's placard
+  // and withheld button, the drawer tab's one-liner — is asserted in
+  // storage-off.test.ts, which reads all four files together.
 })
 
 describe("the over-limit card (MI:1839-1843)", () => {
@@ -147,11 +152,17 @@ describe("the over-limit card (MI:1839-1843)", () => {
 
 describe("the stalled card (MI:1844-1850)", () => {
   it("refuses to claim an outcome it does not have", () => {
-    // Verbatim from the draft, with the apostrophe set as this surface
-    // already sets it (the done card renders you&rsquo;ll at MI:1871).
+    // Verbatim from the draft, apostrophe included. The rationale this
+    // assertion used to carry — "set as this surface already sets it (the
+    // done card renders you&rsquo;ll at MI:1871)" — took its cue from the
+    // neighbouring code rather than from the drawing, and the neighbouring
+    // code was itself wrong. README:484-485 rules that copy is design and
+    // "straight quotes stay straight"; MI:1958 draws U+0027 here, so the
+    // U+2019 that shipped was a substitution, not a lift.
     expect(STALLED_BODY).toBe(
-      "Nothing has moved for 30 seconds — the connection may have dropped. We can’t yet tell whether the file landed: if it did, it appears on the shelf as PROCESSING within a minute; if not, nothing was saved and retrying is safe either way."
+      "Nothing has moved for 30 seconds — the connection may have dropped. We can't yet tell whether the file landed: if it did, it appears on the shelf as PROCESSING within a minute; if not, nothing was saved and retrying is safe either way."
     )
+    expect(STALLED_BODY).not.toMatch(/’/)
   })
 
   it("says the same thirty seconds the watch actually waits", () => {

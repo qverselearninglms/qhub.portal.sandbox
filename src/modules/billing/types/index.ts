@@ -61,6 +61,20 @@ export interface Subscription {
   cancelledOn: string | null
   invoicedThrough: string | null
   /**
+   * Whole days the institution's oldest unpaid invoice has been overdue, so a
+   * PAST_DUE row can say how late the money is (bundle 67 ruling 20, README:
+   * 1501-1502). Counted by the API against the institution's tenant and never
+   * here: a laptop on a wrong clock, or one sitting in another zone, would
+   * print a different number of days beside the same invoice.
+   *
+   * Null when nothing is unpaid, and zero when an invoice came due today —
+   * owed, but not yet late. Sent on every row whatever the status, because an
+   * ACTIVE institution can be sitting on a forty-day-old unpaid invoice; the
+   * ruling draws the string beside the PAST_DUE pill only, so it is the
+   * status that gates the meta, not this field being present.
+   */
+  overdueDays: number | null
+  /**
    * The agreed rate per student, and whether it was negotiated with this
    * institution or inherited from the shared plan.
    */

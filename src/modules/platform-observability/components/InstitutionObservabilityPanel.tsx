@@ -102,8 +102,8 @@ export function InstitutionObservabilityPanel({
           role="alert"
           className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
         >
-          Could not read this institution&rsquo;s database just now — the
-          figures below are from the last capture, not current.
+          Could not read this institution&apos;s database just now — the figures
+          below are from the last capture, not current.
         </p>
       )}
 

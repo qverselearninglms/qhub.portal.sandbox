@@ -312,7 +312,22 @@ export function PortalSignIn({
             <div
               style={{
                 animation: "ipReveal .45s cubic-bezier(.2,.8,.25,1) both",
+                // The slide has to clip, but `overflow: hidden` clips at the
+                // PADDING box, and the ruled ring is painted 2px outside the
+                // border box and is itself 2px wide - it occupies 2-4px of
+                // clearance, so 4px is the room it needs. Without it the
+                // password field below loses its left, right and bottom
+                // strokes: it is `width: 100%` / border-box, so its border box
+                // spans this wrapper's full content width, and it is the last
+                // child. That field carried `outline: "none"` before this
+                // slice, so the ring is the only focus paint it has. Each
+                // inset is cancelled by its matching negative margin, so the
+                // laid-out geometry is byte-for-byte what it was.
                 overflow: "hidden",
+                paddingInline: 4,
+                marginInline: -4,
+                paddingBottom: 4,
+                marginBottom: -4,
               }}
             >
               <div
@@ -576,5 +591,4 @@ const FIELD: React.CSSProperties = {
   fontSize: 13.5,
   color: "var(--txt)",
   fontFamily: "inherit",
-  outline: "none",
 }

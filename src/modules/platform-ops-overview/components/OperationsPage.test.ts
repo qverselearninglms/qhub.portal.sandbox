@@ -29,8 +29,14 @@ import {
   acknowledgeConfirm,
   anomalyMagnitude,
   anomalyStatus,
+  inFlightCount,
+  pausedHours,
   pillFor,
+  provisioningRows,
+  provisioningRunDot,
+  provisioningRunLine,
   reAlertLine,
+  resumePromptState,
   rolloutLabel,
   signedPct,
 } from "@/modules/platform-ops-overview/components/OperationsPage"
@@ -39,6 +45,8 @@ import type {
   Upgrade,
   UsageAnomaly,
 } from "@/modules/platform-ops-overview/types"
+import type { EstateInstitution } from "@/modules/platform-observability/types"
+import type { ProvisioningRunSummary } from "@/modules/institutions/services/provisioningRuns.service"
 
 const SOURCE = readFileSync(
   path.resolve(
@@ -58,6 +66,11 @@ const WARN = { c: "var(--warn)", bg: "var(--warn-bg)" }
 const GOOD = { c: "var(--accent)", bg: "var(--good-bg)" }
 const SOFT = { c: "var(--accent)", bg: "var(--accent-soft)" }
 const MUTED = { c: "var(--txt3)", bg: "var(--panel)" }
+
+/** A pill's colour pair without its word, for comparing one chip to another. */
+function tone(pill: { c: string; bg: string }): { c: string; bg: string } {
+  return { c: pill.c, bg: pill.bg }
+}
 
 function anomaly(over: Partial<UsageAnomaly> = {}): UsageAnomaly {
   return {
@@ -250,7 +263,22 @@ describe("the drawn status maps", () => {
       ...WARN,
     })
     expect(INCIDENT_STATUS.RESOLVED).toEqual({ label: "Resolved", ...GOOD })
-    expect(INCIDENT_STATUS.IDENTIFIED).toEqual({ label: "Identified", ...WARN })
+    expect(INCIDENT_STATUS.IDENTIFIED).toEqual({ label: "Identified", ...SOFT })
+  })
+
+  it("gives an identified incident the accent chip, not the resolved one", () => {
+    // Bundle 67 ruling 15 (README:1490-1491) overturns decision D-02: a cause
+    // that is known with the fix still coming reads accent. Neither the chip a
+    // closed incident wears nor the warn one Monitoring wears — an incident
+    // somebody has diagnosed is still open, and it is no longer a hunt.
+    expect(INCIDENT_STATUS.IDENTIFIED).toEqual({ label: "Identified", ...SOFT })
+    expect(tone(INCIDENT_STATUS.IDENTIFIED)).toEqual(SOFT)
+    expect(tone(INCIDENT_STATUS.IDENTIFIED)).not.toEqual(
+      tone(INCIDENT_STATUS.RESOLVED)
+    )
+    expect(tone(INCIDENT_STATUS.IDENTIFIED)).not.toEqual(
+      tone(INCIDENT_STATUS.MONITORING)
+    )
   })
 
   it("writes the upgrade statuses as words", () => {
@@ -260,7 +288,22 @@ describe("the drawn status maps", () => {
       ...SOFT,
     })
     expect(UPGRADE_STATUS.COMPLETE).toEqual({ label: "Complete", ...MUTED })
-    expect(UPGRADE_STATUS.ROLLED_BACK).toEqual({ label: "Rolled back", ...NEG })
+    expect(UPGRADE_STATUS.ROLLED_BACK).toEqual({
+      label: "Rolled back",
+      ...WARN,
+    })
+  })
+
+  it("gives a reversed rollout the warn chip, not the failure red", () => {
+    // The other half of ruling 15 (README:1490-1491), against the same D-02:
+    // a rollout that was reversed is not the red this console keeps for a
+    // thing that broke.
+    expect(UPGRADE_STATUS.ROLLED_BACK).toEqual({
+      label: "Rolled back",
+      ...WARN,
+    })
+    expect(tone(UPGRADE_STATUS.ROLLED_BACK)).toEqual(WARN)
+    expect(tone(UPGRADE_STATUS.ROLLED_BACK)).not.toEqual(NEG)
   })
 
   it("calls a build in flight In progress and a finished one Live", () => {
@@ -276,19 +319,12 @@ describe("the drawn status maps", () => {
     expect(PROVISIONING_STATUS.FAILED).toEqual({ label: "Failed", ...NEG })
   })
 
-  it("says what a run stopped for a credential is waiting on", () => {
-    // TenantProvisioningRun::STATUS_PAUSED is reachable and undrawn. Without
-    // a map entry pillFor would print PAUSED_AWAITING_CREDENTIAL verbatim —
-    // the defect this slice exists to remove — and print it in the neutral
-    // tone, so a run stopped dead would read like a finished one.
-    expect(PROVISIONING_STATUS.PAUSED_AWAITING_CREDENTIAL).toEqual({
-      label: "Waiting for the database password",
-      ...WARN,
-    })
-
-    expect(
-      pillFor(PROVISIONING_STATUS, "PAUSED_AWAITING_CREDENTIAL").label
-    ).not.toContain("_")
+  it("no longer carries a chip for a run stopped for a credential", () => {
+    // Bundle 67 ruling 26 (README:1512-1514) draws that state as a dot and a
+    // sentence, overturning decision D-29's pill — and a paused run no longer
+    // reaches this table at all, because it is read off the runs endpoint and
+    // rendered by RunRow.
+    expect(PROVISIONING_STATUS.PAUSED_AWAITING_CREDENTIAL).toBeUndefined()
   })
 
   it("gives a status nobody has drawn its own word and a neutral chip", () => {
@@ -339,5 +375,314 @@ describe("the rollout column", () => {
   it("falls back to the scope's own name, then to the unmeasured dash", () => {
     expect(rolloutLabel(upgrade({ rolloutScope: "COHORT" }))).toBe("Cohort")
     expect(rolloutLabel(upgrade({ rolloutScope: null }))).toBe("—")
+  })
+})
+
+/**
+ * The Provisioning tab's two ruled rows (bundle 67 ruling 26, README:1512-1514).
+ *
+ * It overturns decision D-29, which gave both states a pill on the shape every
+ * other table here uses. Neither state was reachable honestly before: a paused
+ * run arrived from the estate list as an ordinary build in flight wearing a
+ * label this console had invented for it, and a timed-out run — whose tenant
+ * record is deleted when the pause expires — arrived not at all.
+ */
+function run(
+  over: Partial<ProvisioningRunSummary> = {}
+): ProvisioningRunSummary {
+  return {
+    id: 11,
+    tenantId: 4,
+    status: "PAUSED_AWAITING_CREDENTIAL",
+    name: "Lagos Model College",
+    slug: "lagosmodel",
+    owner: "T. Banda",
+    environment: "shared",
+    startedAt: "2026-08-26T06:10:00.000Z",
+    pausedAt: "2026-08-26T06:12:00.000Z",
+    pauseExpiresAt: "2026-09-02T06:12:00.000Z",
+    finishedAt: null,
+    awaitingCredential: true,
+    timedOut: false,
+    error: null,
+    answers: null,
+    answersKeptUntil: null,
+    ...over,
+  }
+}
+
+function lapsed(
+  over: Partial<ProvisioningRunSummary> = {}
+): ProvisioningRunSummary {
+  return run({
+    id: 7,
+    tenantId: null,
+    status: "TIMED_OUT",
+    pausedAt: "2026-08-12T09:00:00.000Z",
+    pauseExpiresAt: "2026-08-19T09:00:00.000Z",
+    finishedAt: "2026-08-19T09:00:00.000Z",
+    awaitingCredential: false,
+    timedOut: true,
+    answers: { name: "Kaduna Poly" },
+    answersKeptUntil: "2026-09-18T09:00:00.000Z",
+    ...over,
+  })
+}
+
+function estate(over: Partial<EstateInstitution> = {}): EstateInstitution {
+  return {
+    id: 9,
+    name: "Kwame Nkrumah UST",
+    slug: "knust",
+    domain: null,
+    status: "PROVISIONING",
+    plan: null,
+    programCategories: [],
+    health: "OK",
+    issues: 0,
+    openIssue: null,
+    contactEmail: null,
+    students: 0,
+    lecturers: 0,
+    programs: 0,
+    activity24h: 0,
+    capturedAt: null,
+    healthScore: null,
+    modules: [],
+    integrations: {},
+    storage: { usedBytes: 0, quotaBytes: null },
+    ...over,
+  }
+}
+
+const NOW = new Date("2026-08-26T20:12:00.000Z")
+
+describe("the paused provisioning row", () => {
+  it("writes the ruled line with the hours counted off pausedAt", () => {
+    expect(provisioningRunLine(run(), NOW)).toBe(
+      "PAUSED · waiting for credential · 14h"
+    )
+    expect(pausedHours(run(), NOW)).toBe(14)
+  })
+
+  it("wears the amber dot, not a chip", () => {
+    expect(provisioningRunDot(run())).toBe("var(--warn)")
+    expect(SOURCE).toContain("PAUSED · waiting for credential")
+    expect(CODE).toContain('const RESUME_RUN = "Resume"')
+  })
+
+  it("drops only the hours clause when there is no clock to count from", () => {
+    // The rest of the sentence is still true. "· 0h" on a run that has been
+    // waiting since yesterday would not be.
+    expect(provisioningRunLine(run({ pausedAt: null }), NOW)).toBe(
+      "PAUSED · waiting for credential"
+    )
+    expect(provisioningRunLine(run({ pausedAt: "not a date" }), NOW)).toBe(
+      "PAUSED · waiting for credential"
+    )
+    expect(
+      provisioningRunLine(run({ pausedAt: "2026-08-27T06:00:00.000Z" }), NOW)
+    ).toBe("PAUSED · waiting for credential")
+  })
+
+  it("offers Resume, and reaches the credential through the drawn block", () => {
+    // README:1716-1719: the credential is supplied once, through a masked
+    // prompt, "from the Provisioning tab". That prompt is the drawn block's
+    // own — re-drawing it beside this table would be a second place a database
+    // password exists in a browser, which is the one thing its copy promises
+    // it is not.
+    expect(CODE).toContain("{RESUME_RUN}")
+    expect(CODE).toContain("<ProvisioningPanel")
+    expect(CODE).not.toContain('type="password"')
+  })
+
+  it("names no database password anywhere on this surface", () => {
+    // The invented label ruling 26 replaces: lifted off the wizard's panel
+    // because the row was undrawn, and never a designed string.
+    expect(SOURCE).not.toContain("Waiting for the database password")
+  })
+})
+
+describe("the timed-out provisioning row", () => {
+  it("writes the ruled line and offers the ruled way back", () => {
+    expect(provisioningRunLine(lapsed(), NOW)).toBe(
+      "TIMED OUT · cleaned up · answers kept 30 days"
+    )
+    expect(CODE).toContain('const START_AGAIN = "Start again (prefilled)"')
+    expect(CODE).toContain("{START_AGAIN}")
+  })
+
+  it("is muted rather than amber, and never red", () => {
+    // D-29 gave it the neg pill. Nothing went wrong: nobody came.
+    expect(provisioningRunDot(lapsed())).toBe("var(--txt3)")
+    expect(provisioningRunDot(lapsed())).not.toBe("var(--neg)")
+  })
+
+  it("keeps the row when the kept answers have been pruned", () => {
+    // Expiry deletes the tenant and then the answers, so both names go null.
+    // The row still says an onboarding timed out on that date.
+    const pruned = lapsed({ name: null, slug: null, answers: null })
+
+    expect(provisioningRunLine(pruned, NOW)).toBe(
+      "TIMED OUT · cleaned up · answers kept 30 days"
+    )
+    expect(provisioningRows([], [pruned])).toEqual([
+      { kind: "run", run: pruned },
+    ])
+  })
+})
+
+describe("where the Provisioning tab's rows come from", () => {
+  it("reads the runs endpoint, so a timed-out run appears at all", () => {
+    // Its tenant record was removed when the pause expired, so it is in no
+    // list of institutions — before this it could not be shown.
+    expect(provisioningRows([], [lapsed()])).toEqual([
+      { kind: "run", run: lapsed() },
+    ])
+    expect(CODE).toContain("provisioningRunsService.list()")
+    expect(CODE).toContain("useProvisioningRuns()")
+  })
+
+  it("no longer builds the tab out of the estate list alone", () => {
+    expect(CODE).not.toContain(
+      '(overview?.institutions ?? []).filter( (i) => i.status === "PROVISIONING" )'
+    )
+    expect(CODE).toContain(
+      "provisioningRows( overview?.institutions ?? [], runs?.data ?? [] )"
+    )
+  })
+
+  it("keeps the builds in flight, which the runs endpoint never returns", () => {
+    // PlatformProvisioningRunsController::index answers with PAUSED and
+    // TIMED_OUT only. Swapping one source for the other would empty the tab
+    // of every queued and running build on it.
+    expect(provisioningRows([estate()], [])).toEqual([
+      { kind: "tenant", id: 9, name: "Kwame Nkrumah UST", slug: "knust" },
+    ])
+  })
+
+  it("shows a paused run once, as the run rather than as its tenant", () => {
+    // A paused run's tenant is still PROVISIONING, so it is in both sources —
+    // and the tenant row is the one that cannot say what the run waits for.
+    const rows = provisioningRows(
+      [estate({ id: 4, name: "Lagos Model" })],
+      [run()]
+    )
+
+    expect(rows).toEqual([{ kind: "run", run: run() }])
+  })
+
+  it("puts what can be acted on first and the finished last", () => {
+    const rows = provisioningRows([estate()], [run(), lapsed()])
+
+    expect(rows.map((r) => (r.kind === "run" ? r.run.id : r.id))).toEqual([
+      11, 9, 7,
+    ])
+  })
+
+  it("leaves the estate's other institutions out of the tab", () => {
+    expect(provisioningRows([estate({ status: "ACTIVE" })], [])).toEqual([])
+  })
+
+  it("counts only what is still in flight, so the drawn footer stays true", () => {
+    // The footer and the tab badge both read "onboardings in flight"
+    // (MI:6000). A timed-out run is listed and is not one.
+    const rows = provisioningRows([estate()], [run(), lapsed()])
+
+    expect(rows).toHaveLength(3)
+    expect(inFlightCount(rows)).toBe(2)
+    expect(CODE).toContain(
+      '`${inFlight} ${inFlight === 1 ? "onboarding" : "onboardings"} in flight`'
+    )
+  })
+})
+
+describe("a paused run reaching the tab the long way round", () => {
+  it("still wears the ruled sentence when the runs endpoint is refused", () => {
+    // /platform/provisioning-runs takes institutions.create; a reader with
+    // only institutions.read gets the tenant row instead. Left on the pill
+    // map, that row printed the stored PAUSED_AWAITING_CREDENTIAL at them in
+    // the neutral tone a finished run wears.
+    expect(CODE).toContain(
+      'const paused = data?.status === "PAUSED_AWAITING_CREDENTIAL"'
+    )
+    expect(CODE).toContain('<StateCell dot="var(--warn)">{PAUSED_ROW_LINE}')
+    expect(CODE).toContain("{!paused && (")
+    expect(pillFor(PROVISIONING_STATUS, "PAUSED_AWAITING_CREDENTIAL")).toEqual({
+      label: "PAUSED_AWAITING_CREDENTIAL",
+      ...MUTED,
+    })
+  })
+})
+
+describe("Resume, and the credential prompt it opens", () => {
+  /** When the control was pressed, and when the progress in hand was fetched. */
+  const CLICK = 1_800_000_000_000
+  const ANSWERED = CLICK + 400
+  const LAST_PROMPT = CLICK - 90_000
+
+  it("opens on the click rather than on the round trip", () => {
+    expect(resumePromptState(CLICK, undefined, 0)).toEqual({
+      open: true,
+      resumed: false,
+    })
+  })
+
+  it("stays open while the run is still waiting on a person", () => {
+    expect(resumePromptState(CLICK, true, ANSWERED)).toEqual({
+      open: true,
+      resumed: false,
+    })
+  })
+
+  it("closes itself when the run stops waiting, and says that it did", () => {
+    // RESUMED and CLOSED are not one fact: the block comes off screen, and
+    // the row it sits under has to hear that the run is no longer paused.
+    expect(resumePromptState(CLICK, false, ANSWERED)).toEqual({
+      open: false,
+      resumed: true,
+    })
+  })
+
+  it("is shut, and nothing else, before anyone presses Resume", () => {
+    expect(resumePromptState(null, false, ANSWERED)).toEqual({
+      open: false,
+      resumed: false,
+    })
+  })
+
+  it("opens again on the next click, after it has closed itself", () => {
+    // The bug this pins: held as a boolean, the flag survived the self-close,
+    // and the control asked for the value it already had — an update React
+    // drops, so Resume opened nothing ever again. A moment is never the
+    // moment already there.
+    expect(resumePromptState(ANSWERED + 1, false, ANSWERED)).toEqual({
+      open: true,
+      resumed: false,
+    })
+    expect(CODE).toContain("setOpenedAt(open ? null : Date.now())")
+    expect(CODE).not.toContain("setPrompting")
+  })
+
+  it("is not shut a second time by the reading that shut it last time", () => {
+    // That reading is still cached under the run's key. If the list refetch
+    // failed and left the row on screen, the next Resume is answered by it
+    // before its own fetch lands — and on a bare "awaitingCredential is
+    // false" the block would shut on it. Same dead control, longer way round.
+    expect(resumePromptState(CLICK, false, LAST_PROMPT)).toEqual({
+      open: true,
+      resumed: false,
+    })
+  })
+
+  it("drops the row it just resumed instead of leaving it saying PAUSED", () => {
+    // The runs list is read once a minute and polls nothing (staleTime
+    // 60_000, no refetchInterval), and useResumeProvisioning invalidates the
+    // progress key alone — so without this the operator who supplied the
+    // credential is still being told the build is waiting for it.
+    expect(CODE).toContain("if (!resumed) return")
+    expect(CODE).toContain(
+      "void queryClient.invalidateQueries({ queryKey: provisioningRunKeys.list() })"
+    )
   })
 })

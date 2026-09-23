@@ -139,7 +139,25 @@ export function operatorIsRequester(
   return me !== "" && me === (o.requestedBy ?? "").trim()
 }
 
-/** The second owner's approval confirm, as drawn. */
+/**
+ * The second owner's approval confirm, as drawn.
+ *
+ * The label here is a verbatim lift, not an improvisation: bundle 45's canvas
+ * still draws `label: "Approve · start the 30-day clock"` inside obApproveAs
+ * ("Marketing Intelligence.dc.html":6528), byte-identical to bundle 43, so
+ * nothing displaces it and it is kept character for character.
+ *
+ * Bundle 67 ruling 34 (README:1528) — `Non-requester owner approve label:
+ * "Approve as second owner"` — is not about this string. It answers D-40
+ * ("the owner's approve control uses the drawn 'Approve' label"), the only
+ * decision in the set about an approve label; D-40 exists because the canvas
+ * draws that CONTROL as the demo-only "Review as M. Dlamini (owner)"
+ * (MI:2360), which cannot ship. The ruled string therefore lands on the
+ * control — the button under `!isRequester` below — and D-40's improvised
+ * bare "Approve" is what the ruling overturns.
+ *
+ * The title and the body are not ruled here and stay as they were.
+ */
 export function approveConfirm(
   o: Offboarding,
   eraseDate: string
@@ -363,7 +381,10 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
           )}
 
           {/* Offered to the other owners only. The requester gets the
-              sentence above and nothing to press. */}
+              sentence above and nothing to press. The label is bundle 67
+              ruling 34 (README:1528), which overturns D-40's bare "Approve";
+              the canvas draws this control demo-only, as "Review as
+              M. Dlamini (owner)" (MI:2360), so it could not ship as drawn. */}
           {!isRequester && (
             <button
               type="button"
@@ -386,7 +407,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
                 fontFamily: "inherit",
               }}
             >
-              Approve
+              Approve as second owner
             </button>
           )}
         </div>
@@ -475,7 +496,10 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
                 padding: "8px 12px",
                 fontSize: 12.5,
                 color: "var(--txt)",
-                outline: "none",
+                // No inline `outline`: the ruled ring — "2px accent outline,
+                // 2px offset" (bundle 65 ruling #8, README:1418-1419) — is a
+                // stylesheet rule in platform-tokens.css, and an inline outline
+                // beats it outright.
                 fontFamily: "var(--font-mono), monospace",
               }}
             />

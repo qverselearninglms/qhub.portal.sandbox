@@ -7,6 +7,7 @@ import Sidebar from "@/components/layout/Sidebar"
 import Header from "@/components/layout/Header"
 import FeatureRouteGuard from "@/components/dashboard/FeatureRouteGuard"
 import { PlatformNoticeBanner } from "@/modules/announcements/components/PlatformNoticeBanner"
+import { TenantIncidentBanner } from "@/modules/announcements/components/TenantIncidentBanner"
 import { useAppStore, useAppHydrated, useSidebarStore } from "@/store"
 
 export default function DashboardLayoutTemplate({
@@ -28,58 +29,67 @@ export default function DashboardLayoutTemplate({
   if (!hydrated || !isAuthenticated) return null
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
-      {/* Mobile overlay */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setMobileOpen(false)}
-            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
-          />
-        )}
-      </AnimatePresence>
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      {/* Open platform incidents, full-bleed across the top of the shell
+          (B67-16, IP:206-213). Above the sidebar+content row rather than
+          inside the page, because an incident is the platform's, not the
+          module's — and separate from PlatformNoticeBanner below, which is the
+          institution's announcements. Both can be live at once. */}
+      <TenantIncidentBanner />
 
-      {/* Desktop sidebar */}
-      <div className="hidden h-screen shrink-0 lg:flex">
-        <Sidebar />
-      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Mobile overlay */}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileOpen(false)}
+              className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+            />
+          )}
+        </AnimatePresence>
 
-      {/* Mobile sidebar */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ x: -280 }}
-            animate={{ x: 0 }}
-            exit={{ x: -280 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="fixed top-0 bottom-0 left-0 z-40 lg:hidden"
-          >
-            <Sidebar />
-          </motion.div>
-        )}
-      </AnimatePresence>
+        {/* Desktop sidebar */}
+        <div className="hidden h-full shrink-0 lg:flex">
+          <Sidebar />
+        </div>
 
-      {/* Main content */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header />
-        <main className="flex-1 overflow-x-hidden overflow-y-auto p-6 lg:p-8">
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-          >
-            {/* Notices from the QHub team. Above the page rather than inside
-                it, and outside the feature guard, because a maintenance window
-                or an incident applies to whoever is signed in — whatever role
-                they hold and whichever module they happen to be using. */}
-            <PlatformNoticeBanner />
+        {/* Mobile sidebar */}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ type: "spring", stiffness: 300, damping: 30 }}
+              className="fixed top-0 bottom-0 left-0 z-40 lg:hidden"
+            >
+              <Sidebar />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-            <FeatureRouteGuard>{children}</FeatureRouteGuard>
-          </motion.div>
-        </main>
+        {/* Main content */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <Header />
+          <main className="flex-1 overflow-x-hidden overflow-y-auto p-6 lg:p-8">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25 }}
+            >
+              {/* Notices from the QHub team. Above the page rather than inside
+                  it, and outside the feature guard, because a maintenance window
+                  or an incident applies to whoever is signed in — whatever role
+                  they hold and whichever module they happen to be using. */}
+              <PlatformNoticeBanner />
+
+              <FeatureRouteGuard>{children}</FeatureRouteGuard>
+            </motion.div>
+          </main>
+        </div>
       </div>
     </div>
   )

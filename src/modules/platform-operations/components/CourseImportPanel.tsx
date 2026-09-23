@@ -75,7 +75,7 @@ export function CourseImportPanel({
         <p className="text-xs text-muted-foreground">
           A .csv or .xlsx with columns for code, title, credit units, type and
           level. Department is optional. Levels and departments are matched by
-          name against {institutionName}&rsquo;s own records, so a course cannot
+          name against {institutionName}&apos;s own records, so a course cannot
           be added for a level that institution has not defined.
         </p>
 

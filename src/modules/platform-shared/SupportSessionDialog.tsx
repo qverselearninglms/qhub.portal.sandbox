@@ -73,8 +73,19 @@ export function SupportSessionDialog({
         justifyContent: "center",
       }}
     >
+      {/*
+        The scrim is a click-catcher, and `tabIndex={-1}` keeps it out of the
+        tab order — the same treatment ConfirmProvider's scrim carries, for the
+        same reason. It is a <button> so an outside click can close without a
+        handler on a <div>, not because it is a control anybody operates, and
+        with the ring now landing on everything focusable in the console it
+        would otherwise draw a 2px accent outline around the whole viewport as
+        the first stop inside this dialog. The keyboard's way out is the Cancel
+        button below, and the label stays for a screen reader.
+      */}
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Cancel"
         onClick={onClose}
         style={{
@@ -161,7 +172,15 @@ export function SupportSessionDialog({
             fontSize: 13,
             lineHeight: 1.5,
             color: "var(--txt)",
-            outline: "none",
+            // No `outline: "none"`. This is the required field the affirmative
+            // is held shut on, and nothing autofocuses it — a keyboard has
+            // to be able to see when it has arrived. The ruled ring ("2px
+            // accent outline, 2px offset — the product-wide rule; buttons
+            // are real buttons to a keyboard", bundle 65 ruling #8,
+            // README:1418-1419) is a stylesheet rule on `.qhub-console` in
+            // platform-tokens.css, which this dialog renders inside; an inline
+            // `outline` beat it outright, so the defeat is deleted rather than
+            // out-specified.
             fontFamily: "inherit",
           }}
         />

@@ -10,6 +10,8 @@ import {
   emailPlaceholder,
   EMPTY_INVITE_FORM,
   EMAIL_TAKEN,
+  FIRST_NAME_LABEL,
+  FIRST_NAME_PLACEHOLDER,
   INVITE_MAX_LENGTH,
   INVITE_SUBTITLE,
   INVITE_TITLE,
@@ -17,13 +19,17 @@ import {
   invitePayload,
   inviteReady,
   inviteRefusals,
+  LAST_NAME_LABEL,
+  LAST_NAME_PLACEHOLDER,
   MAIL_FAILED_TITLE,
   mailFailedBody,
+  nameHalves,
   NO_DOMAIN_RULE,
   offDomainRefusal,
   offDomainWhileTyping,
   resendNowOutcome,
   resentNotice,
+  splitTypedName,
   STAFF_NUMBER_TAKEN,
   workEmailLabel,
   workEmailNote,
@@ -165,6 +171,8 @@ describe("offDomainWhileTyping", () => {
 
 const filled: InviteForm = {
   fullName: "Dr. Amina Bello",
+  firstName: null,
+  lastName: null,
   staffNumber: "UL/AC/1187",
   designation: "Senior Lecturer",
   email: "a.bello@unilag.edu.ng",
@@ -210,14 +218,22 @@ describe("inviteReady", () => {
       email: 200,
       staffNumber: 30,
       designation: 100,
+      firstName: 100,
+      lastName: 100,
     })
 
     const at = (n: number) => "x".repeat(n)
 
     expect(inviteReady({ ...filled, staffNumber: at(30) }, null)).toBe(true)
     expect(inviteReady({ ...filled, staffNumber: at(31) }, null)).toBe(false)
-    expect(inviteReady({ ...filled, fullName: at(200) }, null)).toBe(true)
-    expect(inviteReady({ ...filled, fullName: at(201) }, null)).toBe(false)
+    // Measured over the halves too, now that they are sent (ruling 42): the
+    // longest name that fits is one whose two halves each fit max:100.
+    expect(
+      inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` }, null)
+    ).toBe(true)
+    expect(
+      inviteReady({ ...filled, fullName: `${at(100)} ${at(100)}` }, null)
+    ).toBe(false)
     expect(inviteReady({ ...filled, designation: at(100) }, null)).toBe(true)
     expect(inviteReady({ ...filled, designation: at(101) }, null)).toBe(false)
 
@@ -246,6 +262,8 @@ describe("inviteReady", () => {
     expect(
       invitePayload({
         fullName: "  Dr. Amina Bello ",
+        firstName: "  Dr. Amina ",
+        lastName: " Bello  ",
         staffNumber: " UL/AC/1187 ",
         designation: " Senior Lecturer ",
         email: " a.bello@unilag.edu.ng ",
@@ -253,11 +271,180 @@ describe("inviteReady", () => {
       })
     ).toEqual({
       fullName: "Dr. Amina Bello",
+      firstName: "Dr. Amina",
+      lastName: "Bello",
       staffNumber: "UL/AC/1187",
       designation: "Senior Lecturer",
       email: "a.bello@unilag.edu.ng",
       departmentId: 4,
     })
+  })
+})
+
+/**
+ * Bundle 67 ruling 42 (README45:1561), closing D-27/Q10: "name splits into
+ * First/Last, both editable".
+ *
+ * THE RULE IS THE BACKEND'S, to the character: UserModuleService::splitName
+ * collapses the whitespace and takes THE LAST space, and a name with no space
+ * at all is a last name. The modal runs it so that the halves it shows are the
+ * halves that would have been stored, and sends both so the API's documented
+ * override ("an explicit firstName/lastName overrides its half") takes the
+ * edited one.
+ */
+describe("the editable First/Last split (ruling 42)", () => {
+  it("splits on the LAST space, exactly as splitName does", () => {
+    // The drawn placeholder, and the case splitName's own comment names: a
+    // title belongs with the given name.
+    expect(splitTypedName("Dr. Amina Bello")).toEqual({
+      firstName: "Dr. Amina",
+      lastName: "Bello",
+    })
+    // Two given names are both kept; the last word is the surname.
+    expect(splitTypedName("Ada Nwosu Okafor")).toEqual({
+      firstName: "Ada Nwosu",
+      lastName: "Okafor",
+    })
+    // A mononym is somebody's whole name, not their first.
+    expect(splitTypedName("Ada")).toEqual({ firstName: "", lastName: "Ada" })
+    expect(splitTypedName("")).toEqual({ firstName: "", lastName: "" })
+    // Collapsed and trimmed first, as preg_replace('/\s+/u', ' ') then trim().
+    expect(splitTypedName("  Ada   Nwosu\tOkafor  ")).toEqual({
+      firstName: "Ada Nwosu",
+      lastName: "Okafor",
+    })
+  })
+
+  it("prefills both halves from the typed name", () => {
+    expect(nameHalves({ ...filled, fullName: "Ada Nwosu Okafor" })).toEqual({
+      firstName: "Ada Nwosu",
+      lastName: "Okafor",
+    })
+
+    // Still tracking: retyping the name moves both halves with it.
+    expect(nameHalves({ ...filled, fullName: "Amina Bello" })).toEqual({
+      firstName: "Amina",
+      lastName: "Bello",
+    })
+  })
+
+  it("keeps a hand-edited half, and leaves the other one tracking", () => {
+    // The split the rule gets wrong: the surname is the middle word.
+    const edited: InviteForm = {
+      ...filled,
+      fullName: "Ngozi Okonkwo Eze",
+      lastName: "Okonkwo",
+    }
+
+    expect(nameHalves(edited)).toEqual({
+      firstName: "Ngozi Okonkwo",
+      lastName: "Okonkwo",
+    })
+    // A pinned half stays pinned for as long as it is pinned: `nameHalves`
+    // resolves, it does not un-pin. What un-pins it is the typed name being
+    // retyped, and the modal does that at the source — its Full name onChange
+    // takes both halves back to null (pinned below, over the component).
+    expect(nameHalves({ ...edited, fullName: "Ngozi O. Eze" })).toEqual({
+      firstName: "Ngozi O.",
+      lastName: "Okonkwo",
+    })
+    // Once un-pinned, the halves track the retyped name again — so retyping
+    // it for a different person cannot send the first person's surname.
+    expect(
+      nameHalves({
+        ...edited,
+        fullName: "Chidi Ade",
+        firstName: null,
+        lastName: null,
+      })
+    ).toEqual({ firstName: "Chidi", lastName: "Ade" })
+    expect(
+      invitePayload({
+        ...edited,
+        fullName: "Chidi Ade",
+        firstName: null,
+        lastName: null,
+      })
+    ).toMatchObject({ firstName: "Chidi", lastName: "Ade" })
+    // An emptied half is emptied, not re-derived (the API then falls back to
+    // its own split for it).
+    expect(nameHalves({ ...filled, firstName: "" })).toEqual({
+      firstName: "",
+      lastName: "Bello",
+    })
+  })
+
+  it("sends both halves with the typed name", () => {
+    expect(invitePayload({ ...filled, fullName: "Ada Nwosu Okafor" })).toEqual({
+      fullName: "Ada Nwosu Okafor",
+      firstName: "Ada Nwosu",
+      lastName: "Okafor",
+      staffNumber: "UL/AC/1187",
+      designation: "Senior Lecturer",
+      email: "a.bello@unilag.edu.ng",
+      departmentId: 4,
+    })
+  })
+
+  it("sends a hand-edited half as the edited half", () => {
+    const sent = invitePayload({
+      ...filled,
+      fullName: "Ngozi Okonkwo Eze",
+      firstName: "Ngozi",
+      lastName: "Okonkwo",
+    })
+
+    expect(sent.firstName).toBe("Ngozi")
+    expect(sent.lastName).toBe("Okonkwo")
+    // The typed name still goes: the halves are overrides of the API's split
+    // of it, not a replacement for it.
+    expect(sent.fullName).toBe("Ngozi Okonkwo Eze")
+  })
+
+  it("sends a mononym as the last name only", () => {
+    const sent = invitePayload({ ...filled, fullName: "Ada" })
+
+    expect(sent.lastName).toBe("Ada")
+    expect(sent.firstName).toBe("")
+    expect(sent.fullName).toBe("Ada")
+  })
+
+  it("holds the API's limit on each half, prefill included", () => {
+    const at = (n: number) => "x".repeat(n)
+
+    expect(inviteReady({ ...filled, firstName: at(100) }, null)).toBe(true)
+    expect(inviteReady({ ...filled, firstName: at(101) }, null)).toBe(false)
+    expect(inviteReady({ ...filled, lastName: at(100) }, null)).toBe(true)
+    expect(inviteReady({ ...filled, lastName: at(101) }, null)).toBe(false)
+    // A single token the API would take as a 200-character LAST name: under
+    // max:100 it cannot be sent, and `maxLength` on the half-input cannot stop
+    // one the split put there.
+    expect(inviteReady({ ...filled, fullName: at(200) }, null)).toBe(false)
+    expect(
+      inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` }, null)
+    ).toBe(true)
+  })
+
+  /**
+   * COPY: ruling 42 names the halves and no labels, and b45 draws no field for
+   * them. These two are a REUSE of this surface's own shipped field-label
+   * pattern — the sentence-case noun phrase "Full name" is already written in
+   * — and the placeholders are the two halves of the drawn "Dr. Amina Bello"
+   * (IP39:1427) under this very split.
+   */
+  it("labels the halves in this surface's own shipped pattern", () => {
+    expect(FIRST_NAME_LABEL).toBe("First name")
+    expect(LAST_NAME_LABEL).toBe("Last name")
+    expect(FIRST_NAME_PLACEHOLDER).toBe("Dr. Amina")
+    expect(LAST_NAME_PLACEHOLDER).toBe("Bello")
+    expect(`${FIRST_NAME_PLACEHOLDER} ${LAST_NAME_PLACEHOLDER}`).toBe(
+      "Dr. Amina Bello"
+    )
+  })
+
+  it("starts with both halves tracking the typed name", () => {
+    expect(EMPTY_INVITE_FORM.firstName).toBeNull()
+    expect(EMPTY_INVITE_FORM.lastName).toBeNull()
   })
 })
 
@@ -480,10 +667,56 @@ describe("the modal, as the component wires it", () => {
     expect(button).not.toMatch(/line-strong|txt4/)
   })
 
-  it("puts the API's length limits on the four typed inputs", () => {
+  it("puts the API's length limits on every typed input", () => {
     expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.fullName\}/)
+    expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.firstName\}/)
+    expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.lastName\}/)
     expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.staffNumber\}/)
     expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.designation\}/)
     expect(modal).toMatch(/maxLength=\{INVITE_MAX_LENGTH\.email\}/)
+  })
+
+  /**
+   * Bundle 67 ruling 42: the name splits into First/Last, BOTH EDITABLE. Each
+   * half shows what `nameHalves` resolved and writes straight back into its own
+   * half of the form, so a hand-edited half is not re-derived under the admin.
+   */
+  it("draws both halves of the name as editable inputs (ruling 42)", () => {
+    const grid = modal.slice(
+      modal.indexOf("{FIRST_NAME_LABEL}"),
+      modal.indexOf("{STAFF_NUMBER_LABEL}")
+    )
+
+    expect(grid).toMatch(/value=\{halves\.firstName\}/)
+    expect(grid).toMatch(
+      /onChange=\{\(e\) => edit\(\{ firstName: e\.target\.value \}\)\}/
+    )
+    expect(grid).toMatch(/value=\{halves\.lastName\}/)
+    expect(grid).toMatch(
+      /onChange=\{\(e\) => edit\(\{ lastName: e\.target\.value \}\)\}/
+    )
+    expect(grid).toMatch(/\{LAST_NAME_LABEL\}/)
+    // The side-by-side shape this modal already draws, not a new one.
+    expect(grid).toMatch(/gridTemplateColumns: "1fr 1fr"/)
+    expect(modal).toMatch(/const halves = nameHalves\(form\)/)
+  })
+
+  /**
+   * A half that has been hand-edited is an OVERRIDE the API stores as-is, so a
+   * half left pinned across a retyped name is the wrong surname stored under
+   * the right first name, silently. Retyping the name takes both halves back
+   * to tracking it; the correction is re-applied afterwards.
+   */
+  it("takes both halves back to tracking when the name is retyped", () => {
+    const typed = modal.slice(
+      modal.indexOf("{FULL_NAME_LABEL}"),
+      modal.indexOf("{FIRST_NAME_LABEL}")
+    )
+
+    expect(typed).toMatch(
+      /edit\(\{\s*fullName: e\.target\.value,\s*firstName: null,\s*lastName: null,?\s*\}\)/
+    )
+    // Not the patch that left a pinned half behind.
+    expect(typed).not.toMatch(/edit\(\{ fullName: e\.target\.value \}\)/)
   })
 })

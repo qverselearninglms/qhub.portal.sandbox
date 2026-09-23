@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type CSSProperties } from "react"
 
 import {
   answerText,
@@ -123,6 +123,43 @@ export function MarkingQueue({
   )
 }
 
+/**
+ * The accent ring the keyed answer wears, or null where there is no key.
+ *
+ * Ruling 42 (README:1558) confirms Q24 (README:1244-1246): "the marking queue
+ * shows the keyed answer with an accent ring". The ring itself is the
+ * treatment the canvas gives every accent-soft panel — accent-soft under a
+ * one-pixel accent-brd, accent ink (IP:1409, IP:1466) — and the box it makes
+ * is the answer panel's own shape, because it sits directly beneath it and a
+ * second geometry there would read as a different kind of thing.
+ *
+ * The block carries no label. The ruling names the ring and nothing else, and
+ * a heading for it would be copy nobody drew; the ring is what says this is
+ * the paper's answer rather than the student's.
+ *
+ * A blank key is the null case, not an empty ring — the server never sends
+ * "", and a row that rings nothing would be worse than a row without a ring.
+ */
+export function keyedRing(
+  row: Pick<WireMarkingRow, "keyedAnswer">
+): CSSProperties | null {
+  if (row.keyedAnswer === null || row.keyedAnswer.trim() === "") return null
+
+  return {
+    background: "var(--accent-soft)",
+    border: "1px solid var(--accent-brd)",
+    color: "var(--accent)",
+    borderRadius: 11,
+    padding: "11px 14px",
+    fontSize: 13,
+    lineHeight: 1.6,
+    marginTop: 8,
+    // The key is the paper's own writing, newlines included — the same reason
+    // the answer panel above keeps them.
+    whiteSpace: "pre-wrap",
+  }
+}
+
 function Row({
   row,
   releasable,
@@ -143,6 +180,8 @@ function Row({
   )
 
   const valid = canSave(score, row.points)
+
+  const ring = keyedRing(row)
 
   return (
     <div
@@ -206,6 +245,8 @@ function Row({
         {answerText(row)}
       </div>
 
+      {ring !== null && <div style={ring}>{row.keyedAnswer}</div>}
+
       <div
         style={{
           display: "flex",
@@ -229,7 +270,6 @@ function Row({
             padding: "8px 11px",
             fontSize: 12.5,
             color: "var(--txt)",
-            outline: "none",
             textAlign: "center",
           }}
         />

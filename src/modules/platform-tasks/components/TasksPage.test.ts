@@ -8,6 +8,7 @@ import {
   cancelTaskConfirm,
   countForTab,
   matchesTab,
+  showsNewTask,
   teamDelta,
   teamRowFor,
 } from "@/modules/platform-tasks/components/TasksPage"
@@ -261,5 +262,142 @@ describe("the source", () => {
     // feeding it into the avg-time-to-resolve figure this page prints.
     expect(page.match(/mine && task\.status === "ACCEPTED"/g)).toHaveLength(2)
     expect(page).not.toMatch(/mine && task\.acceptedAt && !task\.resolvedAt/)
+  })
+})
+
+describe('the "New task" header button', () => {
+  /*
+    Bundle 70 answer 1 (README:1599-1601), drawn at MI:1038-1044: the accent
+    button sits in the My Tasks header and is SHOWN only with tasks.manage —
+    not disabled beside a MissingPermissionBanner, because an empty header is
+    the reader's normal rather than a refusal.
+
+    The suite is node-only and holds no JSX (vitest.config.ts), so the gate is
+    proved on the exported predicate the component renders through, and the
+    three things a render test would look at — that the label is drawn once,
+    that it is drawn INSIDE the gate, and that nothing stands in its place —
+    are read out of the source. Comments are stripped first so prose about a
+    banner cannot pass for a banner.
+  */
+
+  const SOURCE = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-tasks/components/TasksPage.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+
+  const ROW =
+    '<div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>'
+
+  /** The header row, from the drawn flex row down to the stat strip. */
+  const HEADER = SOURCE.slice(
+    SOURCE.indexOf(ROW),
+    SOURCE.indexOf('boxShadow: "var(--shadow-card)"')
+  )
+
+  const GATE_AT = HEADER.indexOf("{canRaise && (")
+
+  /** The gated control alone — everything from the gate to the end of the row. */
+  const BUTTON = HEADER.slice(GATE_AT)
+
+  it("asks for tasks.manage and for nothing else", () => {
+    const asked: string[] = []
+
+    showsNewTask((permission) => {
+      asked.push(permission)
+
+      return false
+    })
+
+    expect(asked).toEqual(["tasks.manage"])
+  })
+
+  it("shows the control to an account holding tasks.manage", () => {
+    const held = ["tasks.read", "tasks.manage"]
+
+    expect(showsNewTask((permission) => held.includes(permission))).toBe(true)
+  })
+
+  it("withholds it from an account that only reads the queue", () => {
+    const held = ["tasks.read"]
+
+    expect(showsNewTask((permission) => held.includes(permission))).toBe(false)
+    expect(showsNewTask(() => false)).toBe(false)
+  })
+
+  it("wraps the header in the drawn flex row", () => {
+    // MI:1038 — display:flex; align-items:flex-start; gap:12px.
+    expect(SOURCE).toContain(ROW)
+    expect(GATE_AT).toBeGreaterThan(-1)
+  })
+
+  it("leaves the h1 and the sub-line exactly as they were", () => {
+    const flat = HEADER.replace(/\s+/g, " ")
+
+    expect(flat).toContain("> My Tasks </h1>")
+    expect(flat).toContain(
+      "Tickets and escalations assigned to you · accepting starts your response clock, and whoever assigned it sees whether you have"
+    )
+    // Both still sit in the inner div, ahead of the button.
+    expect(HEADER.indexOf("My Tasks")).toBeLessThan(GATE_AT)
+    expect(HEADER.indexOf("Tickets and escalations")).toBeLessThan(GATE_AT)
+  })
+
+  it("labels it the drawn string, character for character, once", () => {
+    // MI:1044. Nowhere else in the page — the import and the state are
+    // NewTaskDialog and newTask, neither of which is the drawn label.
+    expect(SOURCE.match(/New task/g)).toHaveLength(1)
+    expect(BUTTON).toContain("New task")
+  })
+
+  it("draws the button only inside the gate", () => {
+    expect(HEADER.indexOf("New task")).toBeGreaterThan(GATE_AT)
+    expect(HEADER.indexOf("<button")).toBeGreaterThan(GATE_AT)
+  })
+
+  it("puts no banner and no disabled control in the withheld case", () => {
+    // The ruling's whole point: without tasks.manage the header holds the h1
+    // and the sub-line and nothing else.
+    expect(SOURCE).not.toContain("MissingPermissionBanner")
+    expect(BUTTON).not.toContain("disabled")
+    expect(BUTTON).not.toContain("var(--line-strong)")
+  })
+
+  it("is a real button, so the product-wide focus ring reaches it", () => {
+    expect(BUTTON).toMatch(/<button\s+type="button"/)
+    expect(BUTTON).not.toContain('outline: "none"')
+  })
+
+  it("carries the drawn geometry", () => {
+    // MI:1044, declaration for declaration.
+    for (const decl of [
+      'marginLeft: "auto"',
+      'background: "var(--accent)"',
+      'color: "#fff"',
+      "fontSize: 12.5",
+      "fontWeight: 500",
+      'padding: "9px 16px"',
+      "borderRadius: 10",
+      'whiteSpace: "nowrap"',
+    ]) {
+      expect(BUTTON).toContain(decl)
+    }
+  })
+
+  it("opens the composer, mounted only while it is open", () => {
+    expect(BUTTON).toContain("onClick={() => setNewTask(true)}")
+    expect(SOURCE).toContain(
+      'import { NewTaskDialog } from "@/modules/platform-tasks/components/NewTaskDialog"'
+    )
+    expect(SOURCE).toContain(
+      "{newTask && <NewTaskDialog onClose={() => setNewTask(false)} />}"
+    )
+    // Mounted once and conditionally — a fresh mount is what clears the draft
+    // between raises, as the draft's nkOpen does (MI:6103).
+    expect(SOURCE.match(/<NewTaskDialog/g)).toHaveLength(1)
   })
 })

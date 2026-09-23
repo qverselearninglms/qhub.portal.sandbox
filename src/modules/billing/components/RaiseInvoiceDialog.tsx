@@ -488,7 +488,10 @@ export function RaiseInvoiceDialog({
               padding: "10px 13px",
               fontSize: 13.5,
               color: "var(--txt)",
-              outline: "none",
+              // No inline `outline`: the ruled ring — "2px accent outline, 2px
+              // offset" (bundle 65 ruling #8, README:1418-1419) — is a
+              // stylesheet rule in platform-tokens.css, and an inline outline
+              // beats it outright.
               fontFamily: "inherit",
             }}
           />
@@ -525,8 +528,12 @@ export function RaiseInvoiceDialog({
               style={{
                 width: 88,
                 background: "transparent",
+                // Drawn borderless inside the bordered amount box, so the ruled
+                // ring — "2px accent outline, 2px offset" (bundle 65 ruling #8,
+                // README:1418-1419) — is the only focus state this field has,
+                // and the inline `outline: "none"` that sat here beat it
+                // outright. The border stays gone; the defeat does not.
                 border: "none",
-                outline: "none",
                 fontSize: 13.5,
                 color: "var(--txt)",
               }}

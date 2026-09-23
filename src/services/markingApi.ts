@@ -37,6 +37,19 @@ export type WireMarkingRow = {
    * from an empty one, and it still needs a zero from somebody.
    */
   answer: string | null
+  /**
+   * What the paper says is right, for the question this row is for.
+   *
+   * Ruling 42 (README:1558), confirming Q24 (README:1244-1246): "the marking
+   * queue shows the keyed answer with an accent ring". Null where the question
+   * carries no key — never "", which would ring an empty box.
+   *
+   * Null on every row the queue can produce today: keying a choice question is
+   * exactly what takes it out of this queue, and nothing writes a key onto a
+   * written one. The ring is built for the rows that will have one; nothing is
+   * said on screen about the rows that do not.
+   */
+  keyedAnswer: string | null
   /** The mark already given, or null while it is still waiting. */
   score: number | null
   markedAt: string | null

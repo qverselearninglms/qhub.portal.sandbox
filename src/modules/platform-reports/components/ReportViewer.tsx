@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { errorMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
+import { useEscape } from "@/modules/learn/useEscape"
 import {
   useReportRun,
   useRerunReport,
@@ -74,6 +75,18 @@ export function ReportViewer({
 
     leaving.current = scheduleClose(() => setShown(false), onClose)
   }
+
+  // Q114 (README:663): "every dismissible overlay takes Escape." Through the
+  // drawer's own `close` rather than `onClose`, so the key leaves the way the
+  // backdrop click leaves — sliding out over the drawn .26s instead of
+  // vanishing — and the guard above swallows a second press during the exit.
+  //
+  // The shared hook rather than a private `keydown` listener, which is what
+  // the console's other drawers each grew: its stack closes only the innermost
+  // overlay, so the day something is raised over this one, Escape does not
+  // take both. It is also the close path the rest of the product's overlays
+  // reach Escape through, so the key behaves the same on every one.
+  useEscape(close)
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 290 }}>

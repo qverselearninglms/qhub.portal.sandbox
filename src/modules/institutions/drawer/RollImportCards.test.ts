@@ -477,13 +477,25 @@ describe("RESULT (MI:2477-2508)", () => {
     expect(markup).not.toContain("Duplicates skipped")
   })
 
-  it("says of an updated row what the preview card promised about it", () => {
+  it("sub-lines the updated-rows stat in the words bundle 45 draws", () => {
+    // MI:7073 draws label, value and sub together; ruling 40 (README:1546-
+    // 1547) is the relabel. Nothing about this stat is written here.
     expect(resultStats(run())[3]).toEqual({
       label: "Rows updated",
       value: "1",
-      sub: "already on the roll · updated, never created twice",
+      sub: "already on the roll · refreshed, never duplicated",
       color: "var(--txt)",
     })
+  })
+
+  it("has dropped the sub the lift used to write for this stat", () => {
+    // The stat's sub was the lift's own sentence until b45 drew one. The
+    // preview card's "never created twice" IS drawn (MI:2561) and stays -
+    // this pins that only the stat's sub went.
+    expect(CODE).not.toContain("already on the roll · updated")
+    expect(CODE).toContain(
+      "an existing student is updated, never created twice."
+    )
   })
 
   it("names every rejected row, with whose move it is", () => {

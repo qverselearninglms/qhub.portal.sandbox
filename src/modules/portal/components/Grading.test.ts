@@ -5,10 +5,14 @@ import { describe, expect, it, vi } from "vitest"
 import {
   clamp,
   commitMark,
+  gradebookTitle,
   Grading,
+  noTermRunning,
+  NO_TERM_SENTENCE,
   shownStatus,
   type SentMarks,
 } from "@/modules/portal/components/Grading"
+import { NO_SCHEME_SENTENCE } from "@/modules/portal/data/gradebook"
 import type { GradebookRow } from "@/modules/portal/seed"
 import type { WireCourseAggregate } from "@/services/gradebookApi"
 
@@ -456,6 +460,8 @@ function markup(props: {
   courses?: WireCourseAggregate[]
   caps?: { k: string; v: string }[]
   course?: string
+  /** Empty exactly when no term is running — see the no-term suite below. */
+  termLabel?: string
 }) {
   return renderToStaticMarkup(
     createElement(Grading, {
@@ -466,7 +472,7 @@ function markup(props: {
       courses: props.courses ?? [],
       caps: props.caps ?? [],
       terms: [],
-      termLabel: "2025/2026 · First semester",
+      termLabel: props.termLabel ?? "2025/2026 · First semester",
       termReadOnly: false,
       search: "",
       onSearch: () => {},
@@ -538,5 +544,102 @@ describe("the roster grouped by course", () => {
     expect(html).toContain("EXAM / 70")
     expect(html).toContain("CA entered out of")
     expect(html).not.toContain("this course resolves to one scheme")
+  })
+})
+
+/**
+ * The gradebook's third empty (README 1550-1551, closing D-16).
+ *
+ * README 508-509 rules three empty sentences onto this surface and only two
+ * shipped, so a lecturer opening the gradebook between sessions was told "You
+ * hold no course offerings this term." — the registry's calendar, written up
+ * as the lecturer's empty timetable — over a card headed "Gradebook — " with
+ * the em dash hanging on nothing and an empty mono chip beside the chips.
+ *
+ * The state is read off the term label, which the hub already derives from the
+ * wire's null `semester` (gradebookApi WireGradebook), so none of this needs a
+ * new prop from the contended portal hub.
+ */
+describe("the gradebook while no term is running", () => {
+  const term = "2025/2026 · First semester"
+
+  it("reads the empty label as the no-term state and nothing else as it", () => {
+    expect(noTermRunning("")).toBe(true)
+    expect(noTermRunning("   ")).toBe(true)
+    expect(noTermRunning(term)).toBe(false)
+    expect(noTermRunning("· First semester")).toBe(false)
+  })
+
+  it("heads the card with the bare title, and keeps the separator where there is a term", () => {
+    expect(gradebookTitle("")).toBe("Gradebook")
+    expect(gradebookTitle(term)).toBe(`Gradebook — ${term}`)
+  })
+
+  it("prints the title with no trailing separator", () => {
+    const html = markup({ rows: [], termLabel: "" })
+
+    expect(html).toContain(">Gradebook<")
+    expect(html).not.toContain("Gradebook —")
+  })
+
+  it("drops the empty mono term chip", () => {
+    const withTerm = markup({ rows: [] })
+    const withNone = markup({ rows: [], termLabel: "" })
+
+    expect(withTerm).toContain(
+      `<span class="portal-mono" style="font-size:11.5px">${term}</span>`
+    )
+    expect(withNone).not.toContain('<span class="portal-mono"')
+    // The selector itself stays: a past term is the way out of this empty.
+    expect(withNone).toContain("M6 9l6 6 6-6")
+  })
+
+  it("states the ruled sentence instead of blaming the lecturer for the calendar", () => {
+    const html = markup({ rows: [], termLabel: "", course: "All" })
+
+    expect(html).toContain(
+      "No term is running — the gradebook opens with the session."
+    )
+    expect(html).not.toContain("You hold no course offerings this term.")
+  })
+
+  it("wins over the per-course empty too", () => {
+    const html = markup({ rows: [], termLabel: "", course: "CSC 201" })
+
+    expect(html).toContain(NO_TERM_SENTENCE)
+    expect(html).not.toContain("No rows for this course yet.")
+  })
+
+  it("leaves all three of the term-running behaviours as they were", () => {
+    const all = markup({ rows: [], course: "All" })
+    const one = markup({ rows: [], course: "CSC 201" })
+
+    expect(all).toContain(`Gradebook — ${term}`)
+    expect(all).toContain(
+      `<span class="portal-mono" style="font-size:11.5px">${term}</span>`
+    )
+    expect(all).toContain("You hold no course offerings this term.")
+    expect(all).not.toContain(NO_TERM_SENTENCE)
+    expect(one).toContain("No rows for this course yet.")
+    expect(one).not.toContain(NO_TERM_SENTENCE)
+  })
+
+  it("leaves the Q48 no-scheme sentence exactly as README 1551 confirmed it", () => {
+    // Ruling 42 confirms the shipped wording verbatim, so this slice changes
+    // nothing about it — the sentence is pinned here so a later edit to the
+    // empties cannot take it with them.
+    expect(NO_SCHEME_SENTENCE).toBe(
+      "No grading scheme is attached to these students' programmes · marks cannot be entered until the registry sets one"
+    )
+
+    const html = markup({
+      rows: [row({ caCap: null, examCap: null })],
+      courses: [course()],
+      course: "CSC 201",
+    })
+
+    expect(html).toContain(
+      "No grading scheme is attached to these students&#x27; programmes · marks cannot be entered until the registry sets one"
+    )
   })
 })

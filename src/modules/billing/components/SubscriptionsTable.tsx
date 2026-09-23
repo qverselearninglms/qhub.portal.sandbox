@@ -373,12 +373,14 @@ export function statusTone(status: SubscriptionStatus): {
     case "TRIALING":
       return { color: "var(--warn)", background: "var(--warn-bg)" }
 
-    // The warn tone, per the ruling on this state (decisions D-08). What it
-    // must never be is the healthy one: PAST_DUE means an invoice has gone
-    // unpaid, and a row drawn in the ACTIVE tone hides the money it is the
-    // ledger's whole job to show.
+    // The neg tone, ruled (bundle 67 ruling 20, README:1501-1502: "PAST_DUE
+    // pill: neg-bg/neg text"). This overturns the warn tone D-08 had given it:
+    // PAST_DUE means an invoice has gone unpaid, and warn is the colour this
+    // table already spends on a trial that is merely running out. Drawn in
+    // neg it reads as what it is — money owed — and, as the ruling closes,
+    // never as the healthy one.
     case "PAST_DUE":
-      return { color: "var(--warn)", background: "var(--warn-bg)" }
+      return { color: "var(--neg)", background: "var(--neg-bg)" }
     case "LAPSED":
       return { color: "var(--neg)", background: "var(--neg-bg)" }
     default:
@@ -494,6 +496,39 @@ export function subscriptionNote(s: Subscription): string {
     return s.trialEndsOn === null
       ? "trial ended with no payment method — portal read-only until subscribed"
       : `trial ended ${date(s.trialEndsOn)} with no payment method — portal read-only until subscribed`
+  }
+
+  // Said ahead of the trial and billing lines below it, and of the invoicing
+  // history under those: bundle 67 ruling 20 (README:1501-1502) draws the
+  // row meta "payment overdue {n} days" beside the neg pill, and a past-due
+  // row that fell through to "Invoiced through 31 Aug 2026" or "Started 9 Jan
+  // 2026" would answer the one question about it with the healthy-sounding
+  // meta the ruling is written against.
+  //
+  // The figure is whatever the API counted (Subscription.overdueDays) and is
+  // never worked out here. Two counts are withheld rather than printed:
+  //
+  //  - null, meaning the institution has no unpaid issued invoice at all, so
+  //    there is no number of days to name. The row still says the payment is
+  //    overdue, because the status says so.
+  //  - zero, meaning an invoice came due today — owed, but not a day late.
+  //    "payment overdue 0 days" would read as a contradiction of its own
+  //    first two words.
+  //
+  // Both fall back to the ruling's string with the part nobody knows dropped,
+  // never to an invented figure.
+  //
+  // The one day the ruling's template cannot be typed out as written is the
+  // first: "{n} days" at n === 1 reads "payment overdue 1 days". The ruling
+  // wrote a template with a placeholder, not a fixed line, so it is silent on
+  // the agreement of the word beside the placeholder, and the next tier of
+  // precedence — a shipped string on the same console — has already answered
+  // it: CustomDomainCard.tsx:262 draws "Waiting {n} day/days" off exactly this
+  // test. The figure and the ruling's words are untouched; only the "s" moves.
+  if (s.status === "PAST_DUE") {
+    return s.overdueDays === null || s.overdueDays === 0
+      ? "payment overdue"
+      : `payment overdue ${s.overdueDays} day${s.overdueDays === 1 ? "" : "s"}`
   }
 
   if (s.inTrial) {

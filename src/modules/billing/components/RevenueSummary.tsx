@@ -56,7 +56,7 @@ export function RevenueSummary({
             {row.sessionContractMinor > 0 && (
               <div>
                 <div className="text-xs text-muted-foreground">
-                  Session contracts · at today&rsquo;s roll
+                  Session contracts · at today&apos;s roll
                 </div>
                 <div className="mt-0.5 font-mono text-base font-semibold text-foreground">
                   {formatMinor(row.sessionContractMinor, row.currency)}

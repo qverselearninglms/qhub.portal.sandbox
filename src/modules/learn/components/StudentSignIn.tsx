@@ -231,7 +231,7 @@ export function StudentSignIn({
             }}
             placeholder={STUDENT_MATRIC_PLACEHOLDER}
             autoComplete="username"
-            className="learn-mono"
+            className="learn-mono learn-focus-ring"
             style={{ ...FIELD, fontSize: 12.5 }}
           />
 
@@ -247,6 +247,7 @@ export function StudentSignIn({
             type="password"
             placeholder="••••••••"
             autoComplete="current-password"
+            className="learn-focus-ring"
             style={FIELD}
           />
 
@@ -260,6 +261,7 @@ export function StudentSignIn({
             type="button"
             disabled={busy}
             onClick={() => void submit()}
+            className="learn-focus-ring"
             style={{
               width: "100%",
               background: "#1D5FBF",
@@ -292,6 +294,7 @@ export function StudentSignIn({
             <button
               type="button"
               onClick={() => onForgot(matric)}
+              className="learn-focus-ring"
               style={{
                 color: "#1D5FBF",
                 cursor: "pointer",
@@ -342,5 +345,4 @@ const FIELD: React.CSSProperties = {
   fontSize: 13.5,
   color: "#151C26",
   fontFamily: "inherit",
-  outline: "none",
 }

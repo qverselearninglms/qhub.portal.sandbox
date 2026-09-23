@@ -84,6 +84,22 @@ export function MediaViewer({
           color: "var(--txt)",
         }}
         onClick={(e) => e.stopPropagation()}
+        // Defence in depth, and deliberately NOT claimed as bundle 65 #8
+        // (README:1419): that ruling is about controls, and this is a
+        // role="dialog" container with no tabIndex and no action of its own.
+        // Nothing dismisses this viewer from the keyboard today — the
+        // backdrop above carries onClick and no key handler, and both
+        // controls in here (Close and the PDF open) are real <button>s, so
+        // an Enter or a Space on either already arrives as a bubbling click
+        // that the onClick above stops. The twin costs nothing and keeps the
+        // guard honest if the backdrop ever listens for keys. No
+        // preventDefault: a container must not swallow the activation of the
+        // control inside it. Escape is left out on purpose — it has to reach
+        // the document listener useEscape installs, or this viewer stops
+        // closing on it.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+        }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ minWidth: 0 }}>

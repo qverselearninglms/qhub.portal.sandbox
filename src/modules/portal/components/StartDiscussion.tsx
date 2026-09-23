@@ -401,5 +401,4 @@ const FIELD: React.CSSProperties = {
   fontSize: 13,
   color: "var(--txt)",
   fontFamily: "inherit",
-  outline: "none",
 }

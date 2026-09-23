@@ -1,9 +1,15 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
 
 import {
+  ContactRegistryControl,
+  contactedTodayState,
+  contactRefusal,
+  contactRegistryLabel,
   estateStats,
   filterInstitutions,
   institutionQuery,
@@ -13,10 +19,12 @@ import {
   issuesToggleLabel,
   openIssueText,
   pageFor,
+  pressContactRegistry,
   storageConsumed,
   type Paging,
 } from "@/modules/institutions/components/InstitutionsView"
 import { consoleSearchHref } from "@/modules/institutions/components/PlatformShell"
+import { institutionSchema } from "@/modules/institutions/schemas"
 import type {
   EstateInstitution,
   EstateOverview,
@@ -513,8 +521,25 @@ describe("the view's wiring of ?q=", () => {
     expect(headers).not.toContain("PLAN")
   })
 
-  it("keeps the drawn column widths the new column has to fit", () => {
-    expect(code).toContain('"1.5fr 120px 110px 130px 1.2fr 160px 40px"')
+  /*
+   * The drawn widths, minus the one the ruling spends. Bundle 67 ruling 18
+   * puts an action on the row, and the drawn last column is 40px — a chevron's
+   * worth — so it is widened to 164px, which is the only column that moves:
+   * the four fixed widths between the name and the action are still the drawn
+   * ones, and the flexible pair either side of them still carries the slack.
+   *
+   * It has to be a NUMBER. One constant sizes both the header strip and every
+   * row; `auto` would resolve to 0px in the header, whose last cell is empty,
+   * and to the control's width in a row, and the `fr` columns would hand the
+   * difference around — header labels ~75px off the cells they name, and two
+   * rows with different labels off each other. A single fixed track is what
+   * keeps the table a table.
+   */
+  it("keeps the drawn column widths, on a last track that is a fixed width", () => {
+    expect(code).toContain('"1.5fr 120px 110px 130px 1.2fr 160px 164px"')
+    expect(code).not.toContain('"1.5fr 120px 110px 130px 1.2fr 160px 40px"')
+    // Not content-sized: the header and the rows share this one constant.
+    expect(code).not.toContain('"1.5fr 120px 110px 130px 1.2fr 160px auto"')
   })
 
   it("draws the line under the name through the fallback, not the slug", () => {
@@ -531,5 +556,317 @@ describe("the view's wiring of ?q=", () => {
     expect(code).toMatch(/query !== ""/)
     expect(code).toMatch(/aria-label="Clear search"/)
     expect(code).toMatch(/onClick=\{\(\) => router\.push\(pathname\)\}/)
+  })
+})
+
+/**
+ * Bundle 67 ruling 18 (README:1496-1498), carrying the bundle 6 spec verbatim
+ * (README:156): "Contact registry" (one nudge/day, then "Contacted today"),
+ * on the estate list's row actions.
+ *
+ * The strings are the small half. The row was one <button> around the whole
+ * grid, which cannot hold an action at all, so these pin the control's four
+ * states, the day's limit in front of the mutation, and the shape the row had
+ * to become to carry it.
+ *
+ * The control is rendered to a string on the server — no DOM, no JSX in this
+ * file (vitest.config.ts). The row itself holds a mutation, so what it does
+ * with the control is read off its source below.
+ */
+function control(
+  props: {
+    contactedToday?: boolean
+    pending?: boolean
+    onPress?: () => void
+  } = {}
+): string {
+  return renderToStaticMarkup(
+    createElement(ContactRegistryControl, {
+      contactedToday: props.contactedToday ?? false,
+      pending: props.pending ?? false,
+      onPress: props.onPress ?? (() => {}),
+    })
+  )
+}
+
+describe("the estate row's registry nudge", () => {
+  it("offers today's nudge in the ruling's own words", () => {
+    expect(contactRegistryLabel(false)).toBe("Contact registry")
+  })
+
+  it("says the nudge has gone in the ruling's own words", () => {
+    expect(contactRegistryLabel(true)).toBe("Contacted today")
+  })
+
+  it("renders an untouched row's control as an enabled button", () => {
+    const html = control()
+
+    expect(html).toContain("<button")
+    expect(html).toContain("Contact registry")
+    expect(html).not.toContain("disabled")
+  })
+
+  it("renders a nudged row's control inert rather than hiding it", () => {
+    const html = control({ contactedToday: true })
+
+    expect(html).toContain("Contacted today")
+    expect(html).toContain("disabled")
+    // Inert, not hidden: the state is the whole reason the words change.
+    expect(html).toContain("<button")
+  })
+
+  it("holds the control while a nudge is in flight", () => {
+    const html = control({ pending: true })
+
+    // No third string: nothing is drawn for in-flight, and the nudge has not
+    // gone yet, so the label is still the one the ruling gives it.
+    expect(html).toContain("Contact registry")
+    expect(html).toContain("disabled")
+  })
+
+  it("sends one nudge when the control is pressed", () => {
+    const contact = vi.fn()
+
+    pressContactRegistry({ contactedToday: false, pending: false, contact })
+
+    expect(contact).toHaveBeenCalledOnce()
+  })
+
+  it("sends nothing once the day's nudge has gone", () => {
+    const contact = vi.fn()
+
+    // One nudge a day is the API's rule (a 409), and the console must not
+    // spend that refusal to find out what the row already says.
+    pressContactRegistry({ contactedToday: true, pending: false, contact })
+
+    expect(contact).not.toHaveBeenCalled()
+  })
+
+  it("sends nothing while a nudge is already in flight", () => {
+    const contact = vi.fn()
+
+    pressContactRegistry({ contactedToday: false, pending: true, contact })
+
+    expect(contact).not.toHaveBeenCalled()
+  })
+
+  it("reads today's nudge off the list it was given", () => {
+    const state = (over: Parameters<typeof contactedTodayState>[0]) =>
+      contactedTodayState(over)
+
+    expect(state({ listed: false, succeeded: false, error: null })).toBe(false)
+    expect(state({ listed: true, succeeded: false, error: null })).toBe(true)
+  })
+
+  it("holds the state a press has just made true", () => {
+    // The rollup is refetched on success, and until it lands the row would
+    // otherwise offer a second nudge the API has already taken.
+    expect(
+      contactedTodayState({ listed: false, succeeded: true, error: null })
+    ).toBe(true)
+  })
+
+  it("believes the API's 409 over a stale list", () => {
+    const refused = {
+      status: 409,
+      message: "This institution has already been contacted today.",
+      data: { message: "This institution has already been contacted today." },
+    }
+
+    expect(
+      contactedTodayState({ listed: false, succeeded: false, error: refused })
+    ).toBe(true)
+  })
+
+  it("reads nothing into a failure that says nothing about the state", () => {
+    expect(
+      contactedTodayState({
+        listed: false,
+        succeeded: false,
+        error: { status: 500, message: "Server error (500)", data: {} },
+      })
+    ).toBe(false)
+    expect(
+      contactedTodayState({
+        listed: undefined,
+        succeeded: false,
+        error: null,
+      })
+    ).toBe(false)
+  })
+
+  it("says nothing while nothing has been refused", () => {
+    expect(contactRefusal(null)).toBeNull()
+    expect(contactRefusal(undefined)).toBeNull()
+  })
+
+  it("shows the API's own sentence when the day's nudge is refused", () => {
+    // The 409 as it actually ships: an abort_if, so the words are the body's
+    // top-level message rather than a typed envelope.
+    const refused = {
+      status: 409,
+      message: "This institution has already been contacted today.",
+      data: { message: "This institution has already been contacted today." },
+    }
+
+    expect(contactRefusal(refused)).toBe(
+      "This institution has already been contacted today."
+    )
+  })
+
+  it("keeps the wire's own field rather than stripping it", () => {
+    // Zod drops what a schema does not declare, so an undeclared field is a
+    // field the console cannot read however faithfully the API sends it.
+    const parsed = institutionSchema.parse({
+      id: 3,
+      uuid: "6f2a",
+      name: "University of Lagos",
+      slug: "unilag",
+      status: "ACTIVE",
+      plan: null,
+      logoUrl: null,
+      supportEmail: null,
+      supportPhone: null,
+      provisionedAt: null,
+      createdAt: null,
+      domains: [],
+      contactedToday: true,
+    })
+
+    expect(parsed.contactedToday).toBe(true)
+  })
+
+  it("reads a payload that cannot say, rather than refusing it", () => {
+    const parsed = institutionSchema.parse({
+      id: 3,
+      uuid: "6f2a",
+      name: "University of Lagos",
+      slug: "unilag",
+      status: "ACTIVE",
+      plan: null,
+      logoUrl: null,
+      supportEmail: null,
+      supportPhone: null,
+      provisionedAt: null,
+      createdAt: null,
+      domains: [],
+    })
+
+    expect(parsed.contactedToday).toBeUndefined()
+  })
+
+  it("falls back only where the server gave no words at all", () => {
+    expect(
+      contactRefusal({ status: 500, message: "Server error (500)", data: {} })
+    ).toBe("The registry was not contacted.")
+  })
+})
+
+/**
+ * The row had to change shape to carry the action: a control inside a control
+ * is not valid HTML, and a row action that is not a real button cannot be
+ * reached by keyboard. Source-read, because the row holds a mutation and this
+ * suite has no renderer for one.
+ */
+describe("the estate row's shape", () => {
+  const code = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/institutions/components/InstitutionsView.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  const row = code.slice(code.indexOf("function InstitutionRow("))
+
+  it("no longer wraps the whole row in one button", () => {
+    // The grid is a div again, as the canvas draws it (MI:653) — the row's
+    // own element cannot be a button and still hold one.
+    expect(row).toMatch(
+      /return \(\s*<div style=\{\{ borderTop: "1px solid var\(--line2\)" \}\}>\s*<div\s+onClick=\{onOpen\}\s+style=\{\{\s*display: "grid",\s*gridTemplateColumns: GRID/
+    )
+    expect(row).not.toMatch(/<button[^>]*\bstyle=\{\{\s*display: "grid"/)
+  })
+
+  it("still opens the whole row on a click, as it is drawn to", () => {
+    // The chevron on the end of the row promises this, and it was true
+    // before the action landed on it.
+    expect(row).toMatch(/<div\s+onClick=\{onOpen\}/)
+    expect(row).toMatch(/cursor: "pointer",/)
+  })
+
+  it("opens the drawer from the name cell, with a real button", () => {
+    // A real button is what makes the row keyboard-operable — focusable and
+    // fired by Enter and Space without a key handler of our own — and it
+    // stops rather than opening the same drawer twice through the row.
+    expect(row).toMatch(
+      /<button\s+type="button"\s+onClick=\{\(event\) => \{\s*event\.stopPropagation\(\)\s*onOpen\(\)\s*\}\}[\s\S]*?\{row\.name\}/
+    )
+  })
+
+  it("puts the action and the chevron in the last cell", () => {
+    expect(row).toMatch(
+      /<ContactRegistryControl[\s\S]*?\/>[\s\S]*?<svg[\s\S]*?aria-hidden="true"/
+    )
+  })
+
+  it("reads the row's own state, and holds it until the list catches up", () => {
+    expect(row).toMatch(
+      /const contactedToday = contactedTodayState\(\{\s*listed: row\.contactedToday,\s*succeeded: contact\.isSuccess,\s*error: contact\.error,\s*\}\)/
+    )
+    expect(row).toMatch(/const contact = useContactRegistry\(row\.id\)/)
+  })
+
+  it("renders a refusal on the row rather than in a toast", () => {
+    expect(row).toMatch(
+      /refusal !== null &&[\s\S]*?role="alert"[\s\S]*?\{refusal\}/
+    )
+    expect(row).not.toMatch(/toast\./)
+  })
+})
+
+/**
+ * The mutation behind the control: where it posts, what it refreshes, and the
+ * toast it deliberately does not raise.
+ */
+describe("the registry nudge's mutation", () => {
+  const hook = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/institutions/hooks/use-institution-mutations.ts"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  const nudge = hook.slice(hook.indexOf("export function contactRegistryPath("))
+
+  it("posts to the tenant's own contact endpoint", () => {
+    expect(nudge).toMatch(
+      /return `\/platform\/tenants\/\$\{tenantId\}\/contact`/
+    )
+    expect(nudge).toMatch(
+      /apiClient\.post<\{ data: RegistryContact \}>\(\s*contactRegistryPath\(tenantId\)/
+    )
+  })
+
+  it("sends no body: the row action is one press, not a note", () => {
+    expect(nudge).toMatch(/contactRegistryPath\(tenantId\),\s*undefined,/)
+  })
+
+  it("refreshes both lists that carry the state", () => {
+    expect(nudge).toMatch(
+      /invalidateQueries\(\{ queryKey: institutionKeys\.lists\(\) \}\)/
+    )
+    expect(nudge).toMatch(
+      /invalidateQueries\(\{\s*queryKey: observabilityKeys\.overview\(\),?\s*\}\)/
+    )
+  })
+
+  it("raises no toast — the console says this refusal inline", () => {
+    expect(nudge).not.toMatch(/toast\./)
   })
 })

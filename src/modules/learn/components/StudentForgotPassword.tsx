@@ -113,6 +113,7 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={onBack}
+                className="learn-focus-ring"
                 style={{
                   display: "block",
                   width: "100%",
@@ -160,6 +161,7 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                 }}
                 placeholder={COPY.placeholder}
                 autoComplete="email"
+                className="learn-focus-ring"
                 style={{
                   width: "100%",
                   boxSizing: "border-box",
@@ -170,7 +172,6 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                   fontSize: 13,
                   color: "#151C26",
                   fontFamily: "inherit",
-                  outline: "none",
                 }}
               />
 
@@ -184,6 +185,7 @@ export function StudentForgotPassword({ onBack }: { onBack: () => void }) {
                 type="button"
                 onClick={() => void submit()}
                 disabled={card.pending}
+                className="learn-focus-ring"
                 style={{
                   display: "block",
                   width: "100%",

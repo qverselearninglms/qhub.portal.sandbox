@@ -10,6 +10,8 @@ import {
   platformTasksService,
 } from "@/modules/platform-tasks/services/platform-tasks.service"
 import type {
+  CreateTaskPayload,
+  PlatformTask,
   TaskScope,
   TaskStatusFilter,
   TaskTimeline,
@@ -30,18 +32,32 @@ export function useTeamMetrics() {
   })
 }
 
+/**
+ * The admins a task may be handed to, for the New task composer's dropdown.
+ *
+ * Fetched once and filtered in the composer: the endpoint returns the whole
+ * directory sorted by username and takes no query parameter, so a keystroke
+ * is not a request.
+ */
+export function useAssignableAdmins() {
+  return useQuery({
+    queryKey: platformTaskKeys.assignable(),
+    queryFn: () => platformTasksService.assignable(),
+  })
+}
+
 /** Everything that changes a task invalidates the same tree. */
-function useTaskMutation<TVars>(
-  fn: (vars: TVars) => Promise<unknown>,
-  success: (vars: TVars) => string,
+function useTaskMutation<TVars, TData = unknown>(
+  fn: (vars: TVars) => Promise<TData>,
+  success: (vars: TVars, data: TData) => string,
   fallback: string
 ) {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: fn,
-    onSuccess: (_data, vars) => {
-      toast.success(success(vars))
+    onSuccess: (data, vars) => {
+      toast.success(success(vars, data))
       void queryClient.invalidateQueries({ queryKey: platformTaskKeys.all })
       // Accepting or ticking a step notifies somebody, so the bell should
       // reflect it without waiting for its next poll.
@@ -51,6 +67,31 @@ function useTaskMutation<TVars>(
     },
     onError: (e) => toast.error(envelopeMessage(e, fallback)),
   })
+}
+
+/**
+ * Raise a task (bundle 70).
+ *
+ * The receipt is built by the caller and not here, because the drawn sentence
+ * names things only the composer knows — the display name it offered
+ * ("A. Rivera", where the created row will say "a.rivera") and the
+ * institution it pinned — and one thing only the response knows, the
+ * reference. So the composer passes the sentence as a function of the created
+ * task, and it still reaches the reader down the module's one receipt path:
+ * the toast, and the bell invalidation beside it.
+ */
+export function useCreateTask() {
+  return useTaskMutation<
+    {
+      payload: CreateTaskPayload
+      receipt: (task: PlatformTask) => string
+    },
+    PlatformTask
+  >(
+    ({ payload }) => platformTasksService.create(payload),
+    ({ receipt }, task) => receipt(task),
+    "That task could not be created."
+  )
 }
 
 export function useAcceptTask() {

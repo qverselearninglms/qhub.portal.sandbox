@@ -7,7 +7,6 @@ import {
   byLine,
   MEDIA_TAB_FOOTNOTE,
   mediaSubtitle,
-  mediaTabOffered,
   targetCell,
 } from "@/modules/institutions/drawer/MediaTab"
 
@@ -80,20 +79,6 @@ describe("the row's by-line", () => {
   })
 })
 
-describe("whether the drawer offers its Media tab (D-42)", () => {
-  it("does not offer it once the API says object storage is off", () => {
-    expect(mediaTabOffered(false)).toBe(false)
-  })
-
-  it("offers it when storage is configured", () => {
-    expect(mediaTabOffered(true)).toBe(true)
-  })
-
-  it("keeps it when the API has not sent the flag: silence is not 'off'", () => {
-    expect(mediaTabOffered(undefined)).toBe(true)
-  })
-})
-
 /**
  * This suite has no JSX runner (vitest.config.ts), so nothing renders the
  * tab. The functions above are tested directly; this guards the other half —
@@ -152,14 +137,18 @@ describe("the tab's wiring", () => {
     expect(code).not.toMatch(/function formatBytes/)
   })
 
-  it("stands the tab down when object storage is off (D-42)", () => {
+  it("says why the shelf is empty when object storage is off (ruling 27)", () => {
+    // D-42 returned null here. The tab now renders, and the one-liner is the
+    // shared constant rather than a fifth wording of the same fact.
+    expect(code).not.toMatch(/return null/)
     expect(code).toMatch(
-      /if \(!mediaTabOffered\(counts\?\.mediaStorageConfigured\)\) return null/
+      /if \(mediaStorageOff\(counts\?\.mediaStorageConfigured\)\) \{/
     )
+    expect(code).toMatch(/\{NO_OBJECT_STORAGE\}/)
     // After every hook — both list queries, not just the first: React calls
     // them in the same order on every render.
     expect(code.lastIndexOf("useMediaLibrary({")).toBeLessThan(
-      code.indexOf("mediaTabOffered(counts?.mediaStorageConfigured)")
+      code.indexOf("mediaStorageOff(counts?.mediaStorageConfigured)")
     )
   })
 
@@ -186,12 +175,11 @@ describe("the tab's wiring", () => {
     )
   })
 
-  it("takes the Media item off the drawer menu with the same gate", () => {
+  it("leaves the Media item on the drawer menu unconditionally", () => {
     const menu = source("src/modules/institutions/drawer/DrawerMenu.tsx")
 
-    expect(menu).toMatch(
-      /item\.key !== "media" \|\| mediaTabOffered\(counts\?\.mediaStorageConfigured\)/
-    )
-    expect(menu).toMatch(/\{items\.map\(\(item\) => \{/)
+    expect(menu).not.toMatch(/mediaTabOffered/)
+    expect(menu).not.toMatch(/useNavCounts/)
+    expect(menu).toMatch(/\{ITEMS\.map\(\(item\) => \{/)
   })
 })

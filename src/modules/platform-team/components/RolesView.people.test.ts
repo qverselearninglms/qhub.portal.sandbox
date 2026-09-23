@@ -3,9 +3,11 @@ import path from "node:path"
 
 import { describe, expect, it, vi } from "vitest"
 
+import { PENDING_LABELS, sendButtonLabel } from "@/lib/auth/recovery"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   attemptPeopleChange,
+  invitationControlLabel,
   isLastOwner,
   lastOwnerNote,
   ownerChipLocked,
@@ -429,6 +431,52 @@ describe("why the close is what makes the banner visible", () => {
   it("and the banner renders in RolesView's own page flow", () => {
     expect(sourceOf("RolesView.tsx")).toMatch(
       /refused !== null && \(\s*<MissingPermissionBanner/
+    )
+  })
+})
+
+describe("an invitation control with its own request out (README:1562-1563)", () => {
+  /*
+   * Ruling 42 makes the in-flight state a label swap and spells the one
+   * string it names: a Resend that is out reads "Resending…". It corrects
+   * D-28, under which both controls borrowed the recovery cards' "Sending…"
+   * — which said a revoke was sending something.
+   */
+  it("swaps a Resend to the ruled word, and never to the struck one", () => {
+    expect(invitationControlLabel("Resend", true)).toBe("Resending…")
+    expect(invitationControlLabel("Resend", true)).not.toBe(PENDING_LABELS.SEND)
+  })
+
+  it("swaps a Revoke to its own word by the same rule", () => {
+    // Not drawn anywhere in b45: resolved by precedence, since leaving it on
+    // "Sending…" keeps the exact string the ruling strikes.
+    expect(invitationControlLabel("Revoke", true)).toBe("Revoking…")
+    expect(invitationControlLabel("Revoke", true)).not.toBe(PENDING_LABELS.SEND)
+  })
+
+  it("leaves the idle labels the drawn ones", () => {
+    expect(invitationControlLabel("Resend", false)).toBe("Resend")
+    expect(invitationControlLabel("Revoke", false)).toBe("Revoke")
+  })
+
+  it("leaves the recovery cards on their own pending word", () => {
+    // The split is the point: "Sending…" is still ruled where a card really
+    // is sending something (README38:1334-1335), so the two controls stop
+    // borrowing that helper rather than the helper changing under the cards.
+    expect(sendButtonLabel(true, "Send reset link")).toBe("Sending…")
+    expect(sourceOf("RolesView.tsx")).not.toMatch(
+      /return sendButtonLabel\(pending, control\)/
+    )
+  })
+
+  it("puts the swapped label on both of the row's controls", () => {
+    const people = sourceOf("RolesView.tsx")
+
+    expect(people).toMatch(
+      /\{invitationControlLabel\("Resend", pending === "Resend"\)\}/
+    )
+    expect(people).toMatch(
+      /\{invitationControlLabel\("Revoke", pending === "Revoke"\)\}/
     )
   })
 })

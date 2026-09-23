@@ -1,7 +1,17 @@
 "use client"
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+
+import { errorCode, errorMessage } from "@/lib/api-error"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import { dayTimeWat, dayWat, monthWat } from "@/lib/datetime"
 import { OffboardingTracker } from "@/modules/institutions/drawer/OffboardingTracker"
+import {
+  primaryAdminKey,
+  primaryAdminService,
+  type PrimaryAdminAccountStatus,
+} from "@/modules/institutions/services"
 import { useInfrastructure } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 import {
@@ -14,6 +24,10 @@ import type {
   InstitutionObservability,
   MetricPoint,
 } from "@/modules/platform-observability/types"
+import {
+  MissingPermissionBanner,
+  missingPermission,
+} from "@/modules/platform-shared/MissingPermissionBanner"
 import { useTicketQueue } from "@/modules/tickets/hooks/use-tickets"
 import type { Institution } from "@/modules/institutions/types"
 
@@ -96,6 +110,7 @@ export function OverviewTab({ institution }: { institution: Institution }) {
             minWidth: 0,
           }}
         >
+          <PrimaryAdminCard tenantId={institution.id} />
           <OpenIssues checks={detail?.checks ?? []} />
           <Integrations checks={detail?.checks ?? []} />
           <RecentActivity
@@ -386,6 +401,390 @@ function LearnerGrowth({ series }: { series: MetricPoint[] }) {
 }
 
 /* ── right column ────────────────────────────────────────────────────── */
+
+/**
+ * The card's heading, which is the line's own name (README:1535-1536).
+ */
+const PRIMARY_ADMIN = "Primary admin"
+
+/** Ruling 37's two controls (README:1536-1537). */
+export const RESEND = "Resend"
+export const REVOKE = "Revoke"
+
+/**
+ * The third control, which the ruling does not name and the rows it points at
+ * do.
+ *
+ * "Same rules as lecturer rows" (README:1535-1538), and a REVOKED row's only
+ * control there is "Invite again" (portal/data/lecturers.ts, IP39:626) — the
+ * state is reachable from this very row's Revoke, so a row that offered
+ * nothing after one would be a dead end of its own making. The label is the
+ * shipped string, not a coinage.
+ */
+export const INVITE_AGAIN = "Invite again"
+
+export type PrimaryAdminControl =
+  | typeof RESEND
+  | typeof REVOKE
+  | typeof INVITE_AGAIN
+
+/**
+ * What each control says while its own request is out (ruling 42,
+ * README:1562-1563).
+ *
+ * Both shipped surfaces of the same ruling already resolved these three words
+ * — RolesView's `INVITATION_PENDING_LABELS` and lecturers.ts's — so this row
+ * reuses them rather than coining a fourth set for the same press.
+ */
+const PENDING_LABELS: Record<PrimaryAdminControl, string> = {
+  [RESEND]: "Resending…",
+  [REVOKE]: "Revoking…",
+  [INVITE_AGAIN]: "Inviting again…",
+}
+
+/**
+ * A control's label while its own request is out: the control says what it is
+ * doing and is disabled, with no spinner (ruling 42).
+ */
+export function primaryAdminControlLabel(
+  control: PrimaryAdminControl,
+  pending: boolean
+): string {
+  return pending ? PENDING_LABELS[control] : control
+}
+
+/**
+ * Which controls the row offers, by the lecturer rows' own branch table
+ * (portal/data/lecturers.ts `lastCell`, IP39:616-627).
+ *
+ * INVITED and EXPIRED get Resend + Revoke — ruling 37's pair. ACTIVE gets
+ * none: the invitation was spent, and both writes are refused on it
+ * (PlatformTenantControlController::guardPrimaryAdminInvitation). REVOKED gets
+ * "Invite again", which resends while the revoked link stays dead. A null
+ * state is not an invitation row at all — a school still provisioning, or one
+ * onboarded before D8a — so it offers nothing rather than a control the API
+ * would refuse.
+ */
+export function primaryAdminControls(
+  status: PrimaryAdminAccountStatus | null
+): PrimaryAdminControl[] {
+  if (status === "INVITED" || status === "EXPIRED") return [RESEND, REVOKE]
+  if (status === "REVOKED") return [INVITE_AGAIN]
+
+  return []
+}
+
+/**
+ * The state chip's four colours, from the lecturer rows' own table (IP39:2925-
+ * 2926, portal/data/lecturers.ts `statusTone`): ACTIVE accent · EXPIRED neg ·
+ * REVOKED muted · INVITED warn.
+ *
+ * The console's own pair (RolesView `invitationTone`) branches on EXPIRED
+ * alone, because the rows it paints are only ever INVITED or EXPIRED. This
+ * row's read reports four states, so it takes the four-state table the ruling
+ * points at rather than colouring ACTIVE and REVOKED as INVITED.
+ */
+export function primaryAdminTone(status: PrimaryAdminAccountStatus): {
+  color: string
+  background: string
+} {
+  if (status === "ACTIVE") {
+    return { color: "var(--accent)", background: "var(--accent-soft)" }
+  }
+  if (status === "EXPIRED") {
+    return { color: "var(--neg)", background: "var(--neg-bg)" }
+  }
+  if (status === "REVOKED") {
+    return { color: "var(--txt4)", background: "var(--panel)" }
+  }
+
+  return { color: "var(--warn)", background: "var(--warn-bg)" }
+}
+
+/**
+ * The one sentence this row says for the one code, however the refusal was
+ * reached.
+ *
+ * THIS ENDPOINT'S WIRE MESSAGE IS NOT OPERATOR COPY, and says so:
+ * PlatformTenantControlController::noInvitation — "The wire message is
+ * developer-facing and never rendered; it names the cause, and never the
+ * address." Its four reachable sentences name a bracketed slug and a raw
+ * status enum ("Institution [unilag] is PROVISIONING and has no database
+ * yet, so it has invited nobody."), which is why the same docblock rules
+ * that "the console maps one code to one sentence however the refusal was
+ * reached". The sibling refusals the same code is raised with say it too
+ * (InvitationService::notPending, PlatformAccountSecurityService::notPending:
+ * "the portal maps INVITATION_NOT_PENDING to its own copy").
+ *
+ * THE SENTENCE IS SHIPPED, NOT COINED. It is the string both shipped surfaces
+ * of this same pair of controls already render for this same code — the
+ * lecturer rows (TeachingStaff, `NOT_PENDING`) and the console's team rows
+ * (RolesView, `invitationRowFailure`), where it answers "a second press, or a
+ * second operator who revoked first". It is true of every state this row can
+ * reach it from: an ACTIVE admin, a second Revoke, a school with no database
+ * yet, a school with no primary admin recorded. Its pair on those surfaces
+ * ("This account has already been set up.") is true of only the first, so it
+ * is not the one code's one sentence.
+ */
+export const NO_PENDING_INVITATION =
+  "There is no pending invitation on this account."
+
+/**
+ * What a press that came back an error leaves on the row — or null, when the
+ * banner is answering it instead.
+ *
+ * RolesView's division (`invitationRowFailure`), which is the shipped half of
+ * this same pair of controls: a missing permission is not a fault and not
+ * correctable here — the answer is a box ticked on a role, which is what the
+ * drawer's banner names.
+ *
+ * WHERE IT PARTS FROM THAT PRECEDENT, AND WHY. Those rows repeat the API's own
+ * sentence because the endpoints behind them author operator sentences. This
+ * one states that it does not (see NO_PENDING_INVITATION), so the refusal it
+ * names by code is answered by code. Everything else these two writes can
+ * raise does carry words meant to be read — the 429 both share on
+ * `staff-invite` carries RouteServiceProvider's `tooManyTries` — so the rest
+ * falls through to the server's own sentence, with RECOVERY_LINES.FAILED for
+ * the errors that carried none.
+ */
+export function primaryAdminRowFailure(error: unknown): string | null {
+  if (missingPermission(error) !== null) return null
+  if (errorCode(error) === "INVITATION_NOT_PENDING")
+    return NO_PENDING_INVITATION
+
+  return errorMessage(error, RECOVERY_LINES.FAILED)
+}
+
+/**
+ * The primary admin's invitation, worked from the drawer (bundle 67 ruling 37,
+ * README:1535-1538): "a 'Primary admin' line … email · INVITED/EXPIRED/ACTIVE
+ * · Resend · Revoke (same rules as lecturer rows)".
+ *
+ * WHERE IT SITS. The ruling puts the line on Overview, under the domain card.
+ * The domain card is not on this tab: it is drawn on Infrastructure (MI:2931)
+ * and shipped there (InfrastructureTab.tsx:672), and ruling 38 works it in
+ * that same place. Moving a card the ruling says nothing about, to give this
+ * line the neighbour it names, would correct a surface the ruling did not
+ * touch — so the line takes the top of Overview's right-hand column instead,
+ * which is the column this tab already keeps the institution's standing state
+ * in. The tab is the ruling's; the position inside it is authored.
+ *
+ * WHY IT READS ITS OWN ROUTE. `GET /tenants/{tenant}` already carries the
+ * address, and nothing else: the state can only be had by opening the
+ * institution's own database, which on the estate list would be a connection
+ * per row. The API answers it separately for that reason, and the chip
+ * therefore re-reads that route after every press rather than being patched
+ * from the answer — the writes return the fresh state too, but a row patched
+ * locally is a row that can disagree with the school.
+ *
+ * NOTHING IS SAID ABOUT A MESSAGE THAT DID NOT GO. A resend answers 200 with
+ * `invitationSent: false` when the link was minted and the mail did not queue.
+ * The shipped rule for exactly that answer is the lecturer rows'
+ * (`rowResendNotice`): the drawn lines claim an invitation went out, so they
+ * are said only when one did, and nothing is said when one did not. There is
+ * no line drawn for this row at all, so there is nothing here to withhold —
+ * the state chip still redraws, because the old link is dead either way.
+ */
+export function PrimaryAdminCard({
+  tenantId,
+  initialFailed = null,
+  initialRefused = null,
+}: {
+  tenantId: number
+  /**
+   * Two render seams, each defaulted to the state the row opens in. The tab
+   * mounts the card with neither, so nothing an operator sees depends on them.
+   *
+   * They exist for the reason CustomDomainCard's do: this suite renders to a
+   * string and has no DOM to click, so without them the failed line and the
+   * refusal banner are unreachable from any assertion — and a write surface no
+   * test renders is one that can be deleted or reworded with the suite green.
+   */
+  initialFailed?: string | null
+  initialRefused?: string | null
+}) {
+  const queryClient = useQueryClient()
+
+  /** Which control's request is out; every control on the row waits for it. */
+  const [busy, setBusy] = useState<PrimaryAdminControl | null>(null)
+  /** The sentence the last press came back with, while it shows. */
+  const [failed, setFailed] = useState<string | null>(initialFailed)
+  /** The permission a refusal named, which the drawer's banner reads. */
+  const [refused, setRefused] = useState<string | null>(initialRefused)
+  const [dismissed, setDismissed] = useState(false)
+
+  const { data, isError, error } = useQuery({
+    queryKey: primaryAdminKey(tenantId),
+    queryFn: () => primaryAdminService.read(tenantId),
+    enabled: Number.isFinite(tenantId) && tenantId > 0,
+  })
+
+  /*
+   * Resend, Revoke and "Invite again", one mutation — RolesView's shape, on
+   * the pair the same ruling gave that surface. They differ only in the
+   * endpoint they call: "Invite again" is a resend, which re-invites while the
+   * revoked link stays dead.
+   *
+   * No toast. Ruling 42 makes both states row states — the pressed control's
+   * label swaps while its request is out, and a press that did not land leaves
+   * its sentence inline under the row.
+   */
+  const invitation = useMutation({
+    mutationFn: (control: PrimaryAdminControl) =>
+      control === REVOKE
+        ? primaryAdminService.revoke(tenantId)
+        : primaryAdminService.resend(tenantId),
+    onMutate: (control: PrimaryAdminControl) => {
+      setBusy(control)
+      // A new press answers the old failure: that line was about the press
+      // before it and is no longer true of anything on screen.
+      setFailed(null)
+    },
+    onError: (thrown: unknown) => {
+      const line = primaryAdminRowFailure(thrown)
+
+      if (line === null) {
+        setRefused(missingPermission(thrown))
+        setDismissed(false)
+
+        return
+      }
+
+      setFailed(line)
+    },
+    onSettled: () => {
+      setBusy(null)
+      /*
+       * Re-read rather than patch, and after a refusal as well as after a
+       * success: a resend moves EXPIRED back to INVITED, a revoke moves an
+       * INVITED row to REVOKED, and a refusal means the row on screen is stale
+       * in some way the console cannot guess.
+       */
+      void queryClient.invalidateQueries({
+        queryKey: primaryAdminKey(tenantId),
+      })
+    },
+  })
+
+  /*
+   * A read that was REFUSED reaches the same banner a refused press reaches.
+   * SUPPORT, BILLING and READ_ONLY hold institutions.read and not
+   * institutions.update, so the common refusal here is a press; but a reader
+   * without institutions.read at all is refused the row itself, and an em dash
+   * would tell them this school has no primary admin recorded.
+   */
+  const readRefusal = isError ? missingPermission(error) : null
+  const banner = dismissed ? null : (refused ?? readRefusal)
+
+  const status = data?.accountStatus ?? null
+  const controls = primaryAdminControls(status)
+
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        borderRadius: 18,
+        padding: "18px 20px",
+        boxShadow: "var(--shadow-card)",
+      }}
+    >
+      <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 10 }}>
+        {PRIMARY_ADMIN}
+      </div>
+
+      {/* The address, in the treatment the console's own people rows give one
+          (RolesView.tsx:2510-2518) — and the em dash this tab marks every
+          figure it could not read with, rather than a blank where an address
+          belongs. */}
+      <div
+        style={{
+          fontSize: 11.5,
+          color: "var(--txt4)",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {data?.primaryAdmin?.email ?? "—"}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          flexWrap: "wrap",
+          marginTop: 9,
+        }}
+      >
+        {status !== null && (
+          <span
+            className="qhub-mono"
+            style={{
+              fontSize: 9,
+              letterSpacing: ".07em",
+              padding: "3px 8px",
+              borderRadius: 999,
+              color: primaryAdminTone(status).color,
+              background: primaryAdminTone(status).background,
+            }}
+          >
+            {status}
+          </span>
+        )}
+
+        {controls.map((control) => (
+          <button
+            key={control}
+            type="button"
+            disabled={busy !== null}
+            onClick={() => invitation.mutate(control)}
+            style={{
+              fontSize: 11,
+              fontWeight: control === REVOKE ? undefined : 500,
+              color: control === REVOKE ? "var(--txt3)" : "var(--accent)",
+              border:
+                control === REVOKE
+                  ? "1px solid var(--line-strong)"
+                  : "1px solid var(--accent-brd)",
+              borderRadius: 7,
+              padding: "4px 10px",
+              cursor: "pointer",
+              background: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            {primaryAdminControlLabel(control, busy === control)}
+          </button>
+        ))}
+      </div>
+
+      {/* A press that did not land, in the words it came back with (ruling
+          42), in the chrome the shipped rows put a failed line in. */}
+      {failed !== null && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--neg)",
+            lineHeight: 1.55,
+            marginTop: 9,
+          }}
+        >
+          {failed}
+        </div>
+      )}
+
+      {banner !== null && (
+        <div style={{ marginTop: 10 }}>
+          <MissingPermissionBanner
+            permission={banner}
+            onDismiss={() => setDismissed(true)}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
 
 function OpenIssues({ checks }: { checks: HealthCheck[] }) {
   const issues = checks.filter((c) => c.status !== "OK")

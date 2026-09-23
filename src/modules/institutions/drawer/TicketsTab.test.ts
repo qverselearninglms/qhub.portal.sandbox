@@ -127,10 +127,16 @@ describe("the drawer Tickets tab PRIORITY column", () => {
     ])
   })
 
-  it("folds a LOW row into P3, like every other ticket surface (D-01)", () => {
+  /**
+   * Bundle 67 ruling 13 (README:1487) puts the "· low" in the drawer meta,
+   * not on the pill — so the fold stays byte-identical here, and this row
+   * chip is what pins that it was not carried onto the chips as well.
+   */
+  it("folds a LOW row into P3, like every other ticket chip (README:1487)", () => {
     expect(priorityChips("LOW")).toEqual([
       { label: "P3", color: "var(--txt3)", background: "var(--panel)" },
     ])
+    expect(priorityChips("LOW")).toEqual(priorityChips("NORMAL"))
   })
 })
 

@@ -1,31 +1,53 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
+  HELD_CREDO_LABEL,
   HELD_EMPTY,
+  HELD_GATEWAY_REFUND_PILL,
+  HELD_MATCH_EMPTY,
+  HELD_MATCH_LABEL,
+  HELD_MATCH_REFUSED,
+  HELD_MATCH_UNREADABLE,
+  HELD_REFUND_HELPER,
   HELD_SUB,
   HELD_TITLE,
+  HELD_UNREADABLE,
   acceptConfirm,
   acceptedNotice,
   clearHeldClaim,
+  credoTransactionUrl,
   formatCompact,
   formatDate,
   formatExact,
   formatFull,
   heldSinceLabel,
+  matchCandidates,
+  matchRefusal,
+  matchTitle,
+  pickerDismiss,
   refundConfirm,
   refundedNotice,
   toHeldCard,
   toHeldRow,
   toInvoice,
   toStats,
+  type HeldRow,
 } from "@/modules/portal/data/billing"
 import type {
   WireInstitutionBilling,
   WireInstitutionInvoice,
 } from "@/services/institutionBillingApi"
-import type { WireHeldPayment } from "@/services/heldPaymentsApi"
+import type {
+  PayerInvoices,
+  WireHeldPayment,
+  WireInvoice,
+} from "@/services/heldPaymentsApi"
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
@@ -41,7 +63,7 @@ import {
   heldPaymentsQueryOptions,
   retryHeldRead,
 } from "@/services/heldPaymentsApi"
-import { Billing } from "@/modules/portal/components/Billing"
+import { Billing, MatchPicker } from "@/modules/portal/components/Billing"
 
 // 4 September 2026, 10:00 WAT.
 const NOW = new Date("2026-09-04T09:00:00Z")
@@ -316,11 +338,14 @@ describe("toHeldRow", () => {
     )
   })
 
-  it("writes an unreadable received amount as a dash, not a zero", () => {
-    // D-36(8). "₦0 received" is a different claim from "nobody can read it".
+  it("names no figure at all when nobody can read what arrived", () => {
+    // Bundle 67 ruling 5 (README:1461-1463) overturns D-36(8): the cell is
+    // replaced whole rather than dashed in one half, because "₦45,000
+    // expected · — received" reads as a figure we are still waiting for when
+    // the truth is that Credo's answer was not an amount.
     const row = toHeldRow(heldWire({ receivedMinor: null }), NOW)
 
-    expect(row.amounts).toBe("₦45,000 expected · — received")
+    expect(row.amounts).toBe("amount unreadable — gateway ref CRD-7719-0042")
     expect(row.received).toBe("—")
     expect(row.shortfall).toBe("—")
   })
@@ -372,7 +397,7 @@ describe("whether Accept as paid is offered", () => {
   })
 
   it("is withheld from a hold that is not about the amount", () => {
-    // D-36(7): those rows are offered "Refund & re-invoice" alone, and the
+    // D-36(7): those rows are offered "Mark refunded" alone, and the
     // endpoint answers 409 HOLD_NOT_ABOUT_THE_AMOUNT to anything else.
     expect(offered({ mismatch: ["currency"] })).toBe(false)
     expect(offered({ mismatch: ["businessRef"] })).toBe(false)
@@ -380,12 +405,66 @@ describe("whether Accept as paid is offered", () => {
     expect(offered({ mismatch: ["amount", "currency"] })).toBe(false)
   })
 
-  it("is withheld from an overpayment", () => {
-    // Both halves of it: the reason recorded, and more money than the bill.
+  it("is offered on ruling 3's overpayment, which D-36(6) withheld it from", () => {
+    // README:1455-1457 gives an accept body FOR an overpayment, so the
+    // control is offered on those rows: both halves of the shape, and more
+    // money than the bill.
     expect(
       offered({ mismatch: ["amount", "overpayment"], receivedMinor: 5_000_000 })
+    ).toBe(true)
+  })
+
+  it("takes ruling 3's shape in either order the wire sends it", () => {
+    // The endpoint sorts before it compares (overpaymentCreditMinor), so a
+    // row is the same decision whichever order heldReason() recorded.
+    expect(
+      offered({ mismatch: ["overpayment", "amount"], receivedMinor: 5_000_000 })
+    ).toBe(true)
+  })
+
+  it("is withheld from a bare overpayment, whatever the figures look like", () => {
+    // The shape a MANUAL verify produces, where the "received" figure is one
+    // an admin typed rather than one Credo reported. The endpoint refuses it
+    // outright (overpaymentCreditMinor requires the exact pair, and a bare
+    // one then meets INVOICE_SETTLED), so the card must not offer it: one
+    // payments.manage holder could otherwise verify their own figure and
+    // accept it into a credit on somebody else's account.
+    expect(
+      offered({ mismatch: ["overpayment"], receivedMinor: 5_000_000 })
     ).toBe(false)
+  })
+
+  it("is withheld from an overpayment held for something else as well", () => {
+    // Ruling 4 (README:1458-1460) leaves a currency mismatch record-refund
+    // only — "we hold no FX" — and the pair has to be exact, not a superset.
+    expect(
+      offered({
+        mismatch: ["amount", "overpayment", "currency"],
+        receivedMinor: 5_000_000,
+      })
+    ).toBe(false)
+    expect(
+      offered({
+        mismatch: ["amount", "overpayment", "gateway_refund"],
+        receivedMinor: 5_000_000,
+      })
+    ).toBe(false)
+  })
+
+  it("is withheld when more arrived on a fee that is not ruling 3's", () => {
+    // An amount-only hold that overshoots is still RECEIVED_AMOUNT_EXCEEDS_FEE:
+    // nothing recorded it as an overpayment, so there is no already-paid fee
+    // for the extra to become a credit beside.
     expect(offered({ receivedMinor: 5_000_000 })).toBe(false)
+  })
+
+  it("is withheld from a double payment that overpays by nothing", () => {
+    // Held for the overpayment because the fee was already paid, but exactly
+    // what it bills arrived: there is no "extra ₦{n}", the endpoint refuses
+    // it, and the ruled body would promise a credit of ₦0.
+    expect(
+      offered({ mismatch: ["amount", "overpayment"], receivedMinor: 4_500_000 })
+    ).toBe(false)
   })
 
   it("is withheld from a hold whose reason was never recorded", () => {
@@ -414,12 +493,24 @@ describe("the two confirms", () => {
     })
   })
 
-  it("refunds in the canvas's words", () => {
+  it("records the refund in the canvas's words", () => {
+    // Institution Portal.dc.html:3250-3253 under README:1450-1454 — a record
+    // of a refund the bursary made, and the fee that was already there
+    // opening again. Exact equality: this is the sentence that stops an
+    // operator believing QHub sent the money.
     expect(refundConfirm(row)).toEqual({
-      title: "Refund PAY-12-2026-000418 and re-invoice?",
-      body: "₦44,500 goes back to the payer and a fresh fee for the full ₦45,000 is issued. They are told why: the amount received didn't match the fee.",
-      label: "Refund & re-invoice",
+      title: "Mark PAY-12-2026-000418 refunded?",
+      body: "Refunds happen at your bank or gateway — this records that ₦44,500 went back, notifies the payer with the reason, and the fee is open again. Only mark it after the bursary has refunded.",
+      label: "Mark refunded",
     })
+  })
+
+  it("names this row's own received amount, not the fixture's", () => {
+    const other = toHeldRow(heldWire({ receivedMinor: 4_000_000 }), NOW)
+
+    expect(refundConfirm(other).body).toContain(
+      "records that ₦40,000 went back"
+    )
   })
 
   it("names this row's own shortfall in both places it appears", () => {
@@ -430,6 +521,48 @@ describe("the two confirms", () => {
 
     expect(copy.body).toContain("The ₦5,000 shortfall is written off")
     expect(copy.label).toBe("Accept — write off ₦5,000")
+  })
+
+  it("accepts an overpayment in the ruling's words", () => {
+    // README:1455-1457, character for character. Exact equality: this is the
+    // sentence that tells a bursar the paid fee is not being touched, and a
+    // paraphrase of it is a different promise.
+    const over = toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 5_000_000,
+      }),
+      NOW
+    )
+
+    expect(acceptConfirm(over)).toEqual({
+      title: "Accept PAY-12-2026-000418 as paid?",
+      body: "This invoice is already paid. Accepting records the extra ₦5,000 as a credit on the account; refunding sends it back. Nothing about the paid fee changes.",
+      label: "Accept as paid",
+    })
+  })
+
+  it("names this row's own extra, and never the shortfall's figure", () => {
+    // received − expected, not expected − received: `h.shortfall` is negative
+    // on these rows and would print "₦-5,000" into the ruled sentence.
+    const over = toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 4_512_500,
+      }),
+      NOW
+    )
+
+    expect(over.overpayment).toBe("₦125")
+    expect(acceptConfirm(over).body).toContain("records the extra ₦125 as a")
+  })
+
+  it("keeps the write-off confirm for a shortfall untouched", () => {
+    // The ruling adds an accept; it does not revise the one that shipped.
+    expect(toHeldRow(heldWire(), NOW).overpayment).toBeNull()
+    expect(acceptConfirm(toHeldRow(heldWire(), NOW)).label).toBe(
+      "Accept — write off ₦500"
+    )
   })
 })
 
@@ -446,19 +579,530 @@ describe("the receipts", () => {
     expect(acceptedNotice(row, 120_000)).toContain("₦1,200 written off")
   })
 
-  it("names the fresh fee as it is stored", () => {
+  it("never reports a credit as ₦0 written off", () => {
+    // recordOverpaymentCredit() answers writtenOffMinor 0 because nothing was
+    // let off — the ruled promise is that nothing about the paid fee changed.
+    // Fallen through to the drawn line, that reads as a decision that did
+    // nothing, on the one surface recording what a bursar just did with real
+    // money.
+    const over = toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 5_000_000,
+      }),
+      NOW
+    )
+
+    expect(acceptedNotice(over, 0)).toBe(
+      "PAY-12-2026-000418 accepted as paid — the extra recorded as a credit on the account · payer notified · logged"
+    )
+    expect(acceptedNotice(over, 0)).not.toContain("written off")
+  })
+
+  it("quotes no figure at all on a credit, the card's own least of all", () => {
+    // `creditedMinor` is the server's and does not reach this function; the
+    // card's subtraction is exactly what the write-off line above refuses to
+    // name. So the line names the thing, and says the same words whatever
+    // the extra was.
+    const small = toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 4_512_500,
+      }),
+      NOW
+    )
+    const large = toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 9_000_000,
+      }),
+      NOW
+    )
+
+    expect(acceptedNotice(small, 0)).toBe(acceptedNotice(large, 0))
+    expect(acceptedNotice(small, 0)).not.toContain("₦")
+  })
+
+  it("says the fee is open again, and names no fee", () => {
     expect(refundedNotice(row)).toBe(
-      "PAY-12-2026-000418 refunded — fresh Acceptance fee issued · payer notified with the reason"
+      "PAY-12-2026-000418 marked refunded — the fee is open again · payer notified with the reason"
     )
   })
 
-  it("keeps the sentence whole when the fee type has gone", () => {
+  it("is the same line whatever the row's fee is called", () => {
+    // README:1454 rules the line names no fee, so the fee type going is not a
+    // sentence to repair: the toast never read it.
     const orphan = toHeldRow(heldWire({ fee: { name: null } }), NOW)
 
     expect(orphan.fee).toBe("—")
-    expect(refundedNotice(orphan)).toBe(
-      "PAY-12-2026-000418 refunded — fresh fee issued · payer notified with the reason"
+    expect(refundedNotice(orphan)).toBe(refundedNotice(row))
+  })
+})
+
+describe("the refund action is a record, not a transfer", () => {
+  // Resolved from this file, not from process.cwd(): a scan that only holds
+  // when vitest happens to be invoked from the repo root is a scan that
+  // quietly reads nothing when it is not.
+  const read = (file: string) =>
+    readFileSync(path.join(import.meta.dirname, file), "utf8")
+
+  const SOURCES = [
+    "billing.ts",
+    "../components/Billing.tsx",
+    "../../../services/heldPaymentsApi.ts",
+  ]
+
+  it("hangs the ruled helper on the action", () => {
+    expect(HELD_REFUND_HELPER).toBe(
+      "Refunds happen at your bank or gateway — this records it and notifies the payer."
     )
+  })
+
+  it("draws the helper wherever the action is drawn", () => {
+    const withRows = renderToStaticMarkup(
+      createElement(Billing, {
+        stats: [],
+        invoices: [],
+        held: [toHeldRow(heldWire(), NOW)],
+      })
+    )
+
+    expect(withRows).toContain("Mark refunded")
+    expect(withRows).toContain(HELD_REFUND_HELPER)
+  })
+
+  it("draws it in the card's own caption treatment, not a new one", () => {
+    // Nothing draws this line, so the only thing keeping it inside "no
+    // invented spacing" is that it reuses a treatment the card already
+    // ships whole. Pinned against the empty line's, which is that treatment.
+    const empty = renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held: [] })
+    )
+    const withRows = renderToStaticMarkup(
+      createElement(Billing, {
+        stats: [],
+        invoices: [],
+        held: [toHeldRow(heldWire(), NOW)],
+      })
+    )
+
+    const caption = /<div style="([^"]*)">Nothing held/.exec(empty)?.[1]
+
+    expect(caption).toBeDefined()
+    expect(withRows).toContain(`<div style="${caption}">${HELD_REFUND_HELPER}`)
+  })
+
+  it("withholds it from a queue with no action in it", () => {
+    // A helper explains a control. An empty queue has none, and a sentence
+    // about refunds under "Nothing held" would be explaining nothing.
+    const empty = renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held: [] })
+    )
+
+    expect(empty).not.toContain(HELD_REFUND_HELPER)
+  })
+
+  it("promises no refund QHub makes and no second fee (README:1450-1454)", () => {
+    // The struck copy, in code and in comment alike: bundle 67 ruling 2 is
+    // "the fee is open again", never "a fresh fee is issued", and the
+    // endpoint only ever opened the invoice that was already there. The
+    // three files are the ones the brief names; a later mention of either
+    // phrase on this surface would itself be the divergence.
+    for (const file of SOURCES) {
+      const source = read(file)
+
+      expect(source).not.toContain("re-invoice")
+      expect(source).not.toContain("fresh fee")
+    }
+  })
+})
+
+describe("a hold whose amount nobody can read (README:1461-1463)", () => {
+  const unreadable = (over: Partial<WireHeldPayment> = {}) =>
+    toHeldRow(heldWire({ receivedMinor: null, ...over }), NOW)
+
+  it("is the ruling's own words", () => {
+    // README:1461-1463, character for character — the em dash included.
+    expect(HELD_UNREADABLE).toBe("amount unreadable")
+    expect(HELD_CREDO_LABEL).toBe("Open in Credo")
+  })
+
+  it("replaces the two-figure cell with the ruled sentence", () => {
+    expect(unreadable().amounts).toBe(
+      "amount unreadable — gateway ref CRD-7719-0042"
+    )
+  })
+
+  it("leaves a readable row's two figures exactly where they were", () => {
+    // The ruling replaces the cell in the unreadable case and nowhere else.
+    expect(toHeldRow(heldWire(), NOW).amounts).toBe(
+      "₦45,000 expected · ₦44,500 received"
+    )
+  })
+
+  it("never guesses a figure", () => {
+    const row = unreadable()
+
+    expect(row.amounts).not.toContain("₦")
+    expect(row.amounts).not.toContain("expected")
+    expect(row.amounts).not.toContain("received")
+  })
+
+  it("drops the ref clause rather than naming OUR reference", () => {
+    // PAY-12-2026-000418 is the string the payer is given and the key QHub's
+    // own ledger is under. It is not a gateway ref, and a support query taken
+    // to Credo with it finds nothing.
+    const row = unreadable({ gatewayReference: null })
+
+    expect(row.amounts).toBe("amount unreadable")
+    expect(row.amounts).not.toContain(row.ref)
+    expect(row.amounts).not.toContain("PAY-")
+  })
+
+  it("treats a blank gateway reference as none at all", () => {
+    expect(unreadable({ gatewayReference: "   " }).amounts).toBe(
+      "amount unreadable"
+    )
+  })
+
+  it("keeps the shortfall a dash, because there is nothing to subtract", () => {
+    expect(unreadable().shortfall).toBe("—")
+  })
+
+  it("still withholds Accept as paid", () => {
+    expect(unreadable().canAccept).toBe(false)
+  })
+
+  it("names no dash in the record's confirm either", () => {
+    // Ruling 5 gives this row the record, and the ruled body
+    // (README:1450-1454) interpolates the received amount — which is the
+    // literal "—" here, so the sentence shipped as "records that — went
+    // back". The cell beside it no longer names a figure at all, so this is
+    // the last place that could tell the operator what they are recording.
+    const copy = refundConfirm(unreadable())
+
+    expect(copy.body).toBe(
+      "Refunds happen at your bank or gateway — this records that the payment went back, notifies the payer with the reason, and the fee is open again. Only mark it after the bursary has refunded."
+    )
+    expect(copy.body).not.toContain("that — went back")
+    expect(copy.title).toBe("Mark PAY-12-2026-000418 refunded?")
+    expect(copy.label).toBe("Mark refunded")
+  })
+
+  it("leaves a readable row's confirm naming its own figure", () => {
+    // The substitution is this row's alone: every readable row keeps the
+    // ruled sentence character for character.
+    expect(refundConfirm(toHeldRow(heldWire(), NOW)).body).toContain(
+      "records that ₦44,500 went back"
+    )
+  })
+})
+
+describe("Open in Credo", () => {
+  const CREDO = "https://app.credo.test/transactions?search={ref}"
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("sends the configured dashboard the gateway's own reference", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    expect(credoTransactionUrl("CRD-7719-0042")).toBe(
+      "https://app.credo.test/transactions?search=CRD-7719-0042"
+    )
+  })
+
+  it("escapes a reference that would otherwise break the address", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    expect(credoTransactionUrl("CRD 77/19&x")).toBe(
+      "https://app.credo.test/transactions?search=CRD%2077%2F19%26x"
+    )
+  })
+
+  it("is withheld, not guessed, when no dashboard address is configured", () => {
+    // An address we invented would 404 or open somebody else's transaction.
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", undefined)
+
+    expect(credoTransactionUrl("CRD-7719-0042")).toBeNull()
+  })
+
+  it("is withheld when the configured address names no {ref}", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_CREDO_DASHBOARD_URL",
+      "https://app.credo.test/transactions"
+    )
+
+    expect(credoTransactionUrl("CRD-7719-0042")).toBeNull()
+  })
+
+  it("has nothing to open when the gateway named no reference", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    expect(credoTransactionUrl(null)).toBeNull()
+    expect(credoTransactionUrl("   ")).toBeNull()
+  })
+
+  it("is carried by the unreadable row alone", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    expect(toHeldRow(heldWire({ receivedMinor: null }), NOW).credoUrl).toBe(
+      "https://app.credo.test/transactions?search=CRD-7719-0042"
+    )
+    expect(toHeldRow(heldWire(), NOW).credoUrl).toBeNull()
+  })
+})
+
+describe("the unreadable row's controls", () => {
+  const CREDO = "https://app.credo.test/transactions?search={ref}"
+
+  const render = (held: HeldRow[]) =>
+    renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held })
+    )
+
+  const count = (html: string, pattern: RegExp) =>
+    (html.match(pattern) ?? []).length
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("are the record and Open in Credo, and nothing else", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    const empty = render([])
+    const row = render([toHeldRow(heldWire({ receivedMinor: null }), NOW)])
+
+    expect(row).toContain("amount unreadable — gateway ref CRD-7719-0042")
+    expect(row).toContain("Mark refunded")
+    expect(row).toContain(HELD_CREDO_LABEL)
+    expect(row).not.toContain("Accept as paid")
+
+    // Exactly two: one button and one link more than the card draws with no
+    // row in it at all.
+    expect(count(row, /<button/g) - count(empty, /<button/g)).toBe(1)
+    expect(count(row, /<a[ >]/g) - count(empty, /<a[ >]/g)).toBe(1)
+  })
+
+  it("opens the gateway's own record, away from the portal", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    const row = render([toHeldRow(heldWire({ receivedMinor: null }), NOW)])
+
+    expect(row).toContain(
+      'href="https://app.credo.test/transactions?search=CRD-7719-0042"'
+    )
+    expect(row).toContain('target="_blank"')
+    expect(row).toContain('rel="noreferrer"')
+  })
+
+  it("draws no link at all when no dashboard address is configured", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", undefined)
+
+    const row = render([toHeldRow(heldWire({ receivedMinor: null }), NOW)])
+
+    expect(row).toContain("amount unreadable — gateway ref CRD-7719-0042")
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain(HELD_CREDO_LABEL)
+  })
+
+  it("leaves a readable row both of the actions it is drawn with", () => {
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    const row = render([toHeldRow(heldWire(), NOW)])
+
+    expect(row).toContain("Accept as paid")
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain(HELD_CREDO_LABEL)
+  })
+})
+
+describe("ruling 3's overpayment row (README:1455-1457)", () => {
+  const overpaid = (over: Partial<WireHeldPayment> = {}) =>
+    toHeldRow(
+      heldWire({
+        mismatch: ["amount", "overpayment"],
+        receivedMinor: 5_000_000,
+        ...over,
+      }),
+      NOW
+    )
+
+  const render = (held: HeldRow[]) =>
+    renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held })
+    )
+
+  it("is drawn with both actions, the accept included", () => {
+    // D-36(6) gave this row "Mark refunded" alone. The ruling gives it an
+    // accept body, so it gets the accept.
+    const row = render([overpaid()])
+
+    expect(row).toContain("Accept as paid")
+    expect(row).toContain("Mark refunded")
+  })
+
+  it("keeps the drawn button words, which do not name a write-off", () => {
+    // The row's button is "Accept as paid" on both kinds of hold
+    // (README:1444-1445); only the confirm behind it differs. The drawn
+    // "Accept — write off {shortfall}" is the CONFIRM's label, and it never
+    // reaches an overpayment row.
+    const row = render([overpaid()])
+
+    expect(row).not.toContain("write off")
+  })
+
+  it("still draws its amounts cell as the card draws every other row's", () => {
+    // More received than expected is not an unreadable amount: ruling 5's
+    // cell is for a row with no figure at all.
+    expect(overpaid().amounts).toBe("₦45,000 expected · ₦50,000 received")
+    expect(overpaid().credoUrl).toBeNull()
+  })
+
+  it("withholds the accept again once the gateway refunds it", () => {
+    // Ruling 11 leaves a record-only row no actions, and the shape is no
+    // longer the exact pair either.
+    const row = render([
+      overpaid({ mismatch: ["amount", "overpayment", "gateway_refund"] }),
+    ])
+
+    expect(row).not.toContain("Accept as paid")
+    expect(row).not.toContain("Mark refunded")
+  })
+})
+
+describe("a refund the gateway made itself (README:1481-1483)", () => {
+  const CREDO = "https://app.credo.test/transactions?search={ref}"
+
+  const gatewayRefund = (over: Partial<WireHeldPayment> = {}) =>
+    toHeldRow(heldWire({ mismatch: ["gateway_refund"], ...over }), NOW)
+
+  const render = (held: HeldRow[]) =>
+    renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held })
+    )
+
+  const count = (html: string, pattern: RegExp) =>
+    (html.match(pattern) ?? []).length
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("is a record, not a decision", () => {
+    expect(gatewayRefund().recordOnly).toBe(true)
+  })
+
+  it("is a record however else the hold was also reasoned", () => {
+    // The wire carries a list: a payment can be refunded AND have arrived in
+    // the wrong amount. One "gateway_refund" in it is enough — Credo reports
+    // the payment refunded, or queued for refund, either way, so the decision
+    // is no longer this card's.
+    expect(
+      gatewayRefund({ mismatch: ["amount", "gateway_refund"] }).recordOnly
+    ).toBe(true)
+  })
+
+  it("leaves every other hold a decision", () => {
+    expect(toHeldRow(heldWire(), NOW).recordOnly).toBe(false)
+    expect(
+      toHeldRow(heldWire({ mismatch: ["currency"] }), NOW).recordOnly
+    ).toBe(false)
+    expect(
+      toHeldRow(heldWire({ mismatch: ["businessRef"] }), NOW).recordOnly
+    ).toBe(false)
+    expect(toHeldRow(heldWire({ mismatch: [] }), NOW).recordOnly).toBe(false)
+  })
+
+  it("never offers the accept either, whatever else is on the hold", () => {
+    // Belt and braces on the ruling: `canAccept` cannot be true beside
+    // "gateway_refund" — the list is either longer than one or names
+    // something other than "amount" — but the row must not depend on that
+    // arithmetic holding, so assert it.
+    expect(gatewayRefund().canAccept).toBe(false)
+    expect(
+      gatewayRefund({ mismatch: ["amount", "gateway_refund"] }).canAccept
+    ).toBe(false)
+  })
+
+  it("draws the muted REFUNDED-BY-GATEWAY pill", () => {
+    const row = render([gatewayRefund()])
+
+    expect(row).toContain("REFUNDED-BY-GATEWAY")
+
+    // The ledger below's own muted status chip, not a second geometry for
+    // this one row: --txt4 on --panel, mono, the same 999px radius.
+    const pill = /<span[^>]*>REFUNDED-BY-GATEWAY<\/span>/.exec(row)?.[0] ?? ""
+
+    expect(pill).toContain("portal-mono")
+    expect(pill).toContain("color:var(--txt4)")
+    expect(pill).toContain("background:var(--panel)")
+    expect(pill).toContain("border-radius:999px")
+    // Muted, per the ruling — not the warn tone D-34 gave it.
+    expect(pill).not.toContain("var(--warn)")
+  })
+
+  it("offers no action at all", () => {
+    const empty = render([])
+    const row = render([gatewayRefund()])
+
+    expect(row).not.toContain("Accept as paid")
+    expect(row).not.toContain("Mark refunded")
+
+    // Not one control more than the card draws with no row in it at all.
+    expect(count(row, /<button/g) - count(empty, /<button/g)).toBe(0)
+  })
+
+  it("keeps Open in Credo when the gateway reported no amount", () => {
+    // Ruling 5 (README:1461-1463) and ruling 11 overlap on one row: a refund
+    // the gateway made itself whose received amount it never reported. The
+    // link is a read, not a decision, and this is the one row where the
+    // gateway's record is the only place the figure still exists — so both
+    // buttons go and the link stays. Pinned because it is the one call this
+    // slice took on its own.
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    const empty = render([])
+    const row = render([gatewayRefund({ receivedMinor: null })])
+
+    expect(row).toContain(HELD_GATEWAY_REFUND_PILL)
+    expect(row).toContain(HELD_CREDO_LABEL)
+    expect(row).not.toContain("Accept as paid")
+    expect(row).not.toContain("Mark refunded")
+
+    // No button over an empty queue, and exactly one link more.
+    expect(count(row, /<button/g) - count(empty, /<button/g)).toBe(0)
+    expect(count(row, /<a[ >]/g) - count(empty, /<a[ >]/g)).toBe(1)
+  })
+
+  it("drops the helper when every row in the queue is a record", () => {
+    // The caption explains "Mark refunded". A queue with no such button in
+    // it has nothing for the sentence to explain.
+    const row = render([gatewayRefund()])
+
+    expect(row).not.toContain(HELD_REFUND_HELPER)
+  })
+
+  it("keeps the helper while one row still carries the action", () => {
+    const rows = render([gatewayRefund(), toHeldRow(heldWire(), NOW)])
+
+    expect(rows).toContain(HELD_REFUND_HELPER)
+  })
+
+  it("leaves an amount mismatch both of its actions", () => {
+    const row = render([toHeldRow(heldWire(), NOW)])
+
+    expect(row).toContain("Accept as paid")
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain("REFUNDED-BY-GATEWAY")
+  })
+
+  it("is the pill the ruling names, character for character", () => {
+    // D-34's "REFUNDED" warn pill is overturned: neither that string nor
+    // that tone survives ruling 11.
+    expect(HELD_GATEWAY_REFUND_PILL).toBe("REFUNDED-BY-GATEWAY")
   })
 })
 
@@ -576,11 +1220,12 @@ describe("a sub-naira mismatch", () => {
     expect(acceptConfirm(half).label).toBe("Accept — write off ₦0.50")
   })
 
-  it("never inflates the fee the refund promises", () => {
-    const over = toHeldRow(heldWire({ expectedMinor: 4_500_050 }), NOW)
-
-    expect(over.expected).toBe("₦45,000.50")
-    expect(refundConfirm(over).body).toContain("the full ₦45,000.50 is issued")
+  it("never rounds the sum the record says went back", () => {
+    // The bursary sent back what arrived, to the kobo. A record rounding it
+    // to whole naira is a receipt for a different amount.
+    expect(refundConfirm(row).body).toContain(
+      "records that ₦44,999.75 went back"
+    )
   })
 })
 
@@ -689,6 +1334,536 @@ describe("retrying the held read", () => {
 
   it("is the policy the query actually carries", () => {
     expect(heldPaymentsQueryOptions.list().retry).toBe(retryHeldRead)
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Ruling 4: a hold for the reference (README:1458-1460)
+ * ------------------------------------------------------------------ */
+
+describe("ruling 4's reference row (README:1458-1460)", () => {
+  const reference = (over: Partial<WireHeldPayment> = {}) =>
+    toHeldRow(
+      heldWire({
+        mismatch: ["businessRef"],
+        // A hold for the reference alone is a hold on money that IS the bill:
+        // an amount that differed would be in the reason beside it, and
+        // matchHeldPayment() refuses the pair it is not
+        // (RECEIVED_AMOUNT_NOT_THE_BILL).
+        receivedMinor: 4_500_000,
+        ...over,
+      }),
+      NOW
+    )
+
+  const render = (held: HeldRow[]) =>
+    renderToStaticMarkup(
+      createElement(Billing, { stats: [], invoices: [], held })
+    )
+
+  const count = (html: string, pattern: RegExp) =>
+    (html.match(pattern) ?? []).length
+
+  it("labels the control in the ruling's own characters", () => {
+    expect(HELD_MATCH_LABEL).toBe("Match to invoice…")
+  })
+
+  it("writes the ellipsis as ONE character, never three dots", () => {
+    // The ruling writes "…". Three periods is a different string, and the
+    // one thing the card's own scan of its copy would not catch by eye.
+    expect(HELD_MATCH_LABEL).not.toContain("...")
+    expect(HELD_MATCH_LABEL.endsWith("…")).toBe(true)
+    expect([...HELD_MATCH_LABEL]).toHaveLength("Match to invoice".length + 1)
+  })
+
+  it("draws exactly two controls: the match and the record", () => {
+    // "one action, "Match to invoice…" (picker), plus record-refund".
+    const row = render([reference()])
+
+    expect(row).toContain(HELD_MATCH_LABEL)
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain("Accept as paid")
+
+    expect(count(row, /<button/g) - count(render([]), /<button/g)).toBe(2)
+  })
+
+  it("leaves a currency hold the record alone — we hold no FX", () => {
+    // The other half of the same ruling, and the half D-36(7) keeps word for
+    // word: no accept AND no match, because there is no rate here to convert
+    // one currency to another with.
+    const row = render([reference({ mismatch: ["currency"] })])
+
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain(HELD_MATCH_LABEL)
+    expect(row).not.toContain("Accept as paid")
+
+    expect(count(row, /<button/g) - count(render([]), /<button/g)).toBe(1)
+  })
+
+  it("leaves an amount hold both of the actions it already had", () => {
+    const row = render([toHeldRow(heldWire(), NOW)])
+
+    expect(row).toContain("Accept as paid")
+    expect(row).toContain("Mark refunded")
+    expect(row).not.toContain(HELD_MATCH_LABEL)
+
+    expect(count(row, /<button/g) - count(render([]), /<button/g)).toBe(2)
+  })
+
+  it("is offered on the EXACT shape and on no superset of it", () => {
+    // matchHeldPayment() tests `$mismatch !== ['businessRef']` and answers
+    // 409 HOLD_NOT_ABOUT_THE_REFERENCE otherwise — for these three by name
+    // (HeldPaymentsMatchTest::holdsThatAreNotReferenceHolds). A
+    // `.includes("businessRef")` gate here would offer all three.
+    expect(reference().canMatch).toBe(true)
+
+    for (const mismatch of [
+      ["amount", "businessRef"],
+      ["businessRef", "currency"],
+      ["businessRef", "overpayment"],
+    ]) {
+      const row = reference({ mismatch })
+
+      expect(row.canMatch).toBe(false)
+      expect(render([row])).not.toContain(HELD_MATCH_LABEL)
+    }
+  })
+
+  it("is withheld once the gateway has refunded it", () => {
+    // Ruling 11 leaves a record-only row no actions at all, this one
+    // included — and the shape is no longer the exact one either.
+    const row = render([
+      reference({ mismatch: ["businessRef", "gateway_refund"] }),
+    ])
+
+    expect(row).not.toContain(HELD_MATCH_LABEL)
+    expect(row).not.toContain("Mark refunded")
+    expect(row).toContain(HELD_GATEWAY_REFUND_PILL)
+  })
+
+  it("asks its question the way this surface asks its other two", () => {
+    expect(matchTitle(reference())).toBe(
+      "Match PAY-12-2026-000418 to an invoice?"
+    )
+  })
+})
+
+describe("the fees ruling 4's picker offers", () => {
+  const row = toHeldRow(
+    heldWire({ mismatch: ["businessRef"], receivedMinor: 4_500_000 }),
+    NOW
+  )
+
+  const invoiceWire = (over: Partial<WireInvoice> = {}): WireInvoice => ({
+    id: 771,
+    invoiceNumber: "INV-2026-000771",
+    userId: 42,
+    feeType: { name: "Acceptance fee" },
+    amount: "45000.00",
+    currency: "NGN",
+    amountPaid: "0.00",
+    amountWrittenOff: "0.00",
+    status: "PENDING",
+    session: { name: "2026/2027" },
+    ...over,
+  })
+
+  const payer = (invoices: WireInvoice[]): PayerInvoices => ({
+    payerUserId: 42,
+    invoices,
+  })
+
+  it("offers a fee this payment settles in full, in the card's own words", () => {
+    expect(matchCandidates(payer([invoiceWire()]), row)).toEqual([
+      {
+        invoiceId: 771,
+        invoiceNumber: "INV-2026-000771",
+        fee: "Acceptance fee · 2026/2027",
+        expects: "₦45,000 expected",
+      },
+    ])
+  })
+
+  it("never offers a fee billed in another currency", () => {
+    // INVOICE_CURRENCY_DIFFERS. "We hold no FX" is ruling 4's own sentence
+    // and the endpoint's rule on this path too, so a fee whose remainder
+    // happens to be the same NUMBER of minor units in another currency is
+    // not the same money and is not offered.
+    expect(
+      matchCandidates(payer([invoiceWire({ currency: "USD" })]), row)
+    ).toEqual([])
+  })
+
+  it("matches a fee's currency the way the endpoint compares it", () => {
+    // strtoupper($to->currency) !== strtoupper($payment->currency): the case
+    // a row is stored in is not a reason to withhold a fee the endpoint
+    // would honour.
+    expect(
+      matchCandidates(payer([invoiceWire({ currency: "ngn" })]), row)
+    ).toHaveLength(1)
+  })
+
+  it("offers a fee whose write-off leaves it expecting exactly this", () => {
+    // The direction that LOSES money if it is wrong. matchHeldPayment()
+    // measures amount − amount_written_off − amount_paid
+    // (billedInCashMinor): a ₦50,000 fee with ₦5,000 written off expects
+    // ₦45,000 in cash, which is exactly what arrived. A filter that ignored
+    // the write-off would hide this row, leave the picker empty and send the
+    // operator to refund a payment the endpoint would have matched.
+    expect(
+      matchCandidates(
+        payer([
+          invoiceWire({ amount: "50000.00", amountWrittenOff: "5000.00" }),
+        ]),
+        row
+      )
+    ).toEqual([
+      {
+        invoiceId: 771,
+        invoiceNumber: "INV-2026-000771",
+        fee: "Acceptance fee · 2026/2027",
+        // The figure is what the fee expects IN CASH, not what it bills.
+        expects: "₦45,000 expected",
+      },
+    ])
+  })
+
+  it("never offers a fee a write-off has already brought below this", () => {
+    // The same subtraction the other way: ₦45,000 billed with ₦5,000 let off
+    // expects ₦40,000, so this payment is ₦5,000 too much for it and the
+    // endpoint refuses it (INVOICE_AMOUNT_DOES_NOT_MATCH).
+    expect(
+      matchCandidates(
+        payer([invoiceWire({ amountWrittenOff: "5000.00" })]),
+        row
+      )
+    ).toEqual([])
+  })
+
+  it("never offers another payer's fee", () => {
+    // INVOICE_NOT_THE_PAYERS. The route was asked for one payer's fees and
+    // the row is checked against the owner anyway: matching this money to a
+    // stranger's fee would pay theirs and leave this payer owing their own.
+    expect(matchCandidates(payer([invoiceWire({ userId: 43 })]), row)).toEqual(
+      []
+    )
+  })
+
+  it("never offers a fee that bills nothing more", () => {
+    // INVOICE_SETTLED: there is nothing on it for this money to settle.
+    for (const status of ["PAID", "CANCELLED", "WAIVED"]) {
+      expect(matchCandidates(payer([invoiceWire({ status })]), row)).toEqual([])
+    }
+  })
+
+  it("offers a part-paid fee whose remainder this payment is exactly", () => {
+    expect(
+      matchCandidates(
+        payer([
+          invoiceWire({
+            status: "PARTIALLY_PAID",
+            amount: "60000.00",
+            amountPaid: "15000.00",
+          }),
+        ]),
+        row
+      )
+    ).toHaveLength(1)
+  })
+
+  it("never offers a fee expecting more or less, to the kobo", () => {
+    // INVOICE_AMOUNT_DOES_NOT_MATCH. More would be held all over again the
+    // moment it landed; less would leave the fee part-paid, which is a
+    // decision about installments ruling 4 does not give this action.
+    expect(
+      matchCandidates(payer([invoiceWire({ amount: "45000.01" })]), row)
+    ).toEqual([])
+    expect(
+      matchCandidates(payer([invoiceWire({ amount: "44999.99" })]), row)
+    ).toEqual([])
+    expect(
+      matchCandidates(payer([invoiceWire({ amountPaid: "0.01" })]), row)
+    ).toEqual([])
+  })
+
+  it("keeps the fee the payment is already on", () => {
+    // matchHeldPayment() DECIDES that one rather than refusing it — it is
+    // the right answer to a reference of ours carrying another
+    // institution's key — so hiding it would withhold a valid decision.
+    // Two fees of this payer's both settled in full by this payment are
+    // both offered, whichever one the payment came off.
+    const both = matchCandidates(
+      payer([
+        invoiceWire(),
+        invoiceWire({ id: 772, invoiceNumber: "INV-2026-000772" }),
+      ]),
+      row
+    )
+
+    expect(both.map((c) => c.invoiceId)).toEqual([771, 772])
+
+    // And the two are told apart. The fee name, the session and the figure
+    // are the same on both by construction — one payer can hold two fees of
+    // a type in a session, and the filter offers only fees expecting exactly
+    // this payment — so the reference is the whole of what distinguishes the
+    // fee the payment is already on from the one it should move to.
+    expect(both.map((c) => c.invoiceNumber)).toEqual([
+      "INV-2026-000771",
+      "INV-2026-000772",
+    ])
+  })
+
+  it("offers nothing at all for an amount nobody can read", () => {
+    // There is no figure to measure a fee against. The control is already
+    // withheld from that row — an unreadable amount is an "amount" mismatch
+    // beside the reference — and the filter refuses it a second time.
+    expect(
+      matchCandidates(
+        payer([invoiceWire()]),
+        toHeldRow(
+          heldWire({ mismatch: ["businessRef"], receivedMinor: null }),
+          NOW
+        )
+      )
+    ).toEqual([])
+  })
+
+  it("says so plainly when the payer has no fee this payment settles", () => {
+    expect(HELD_MATCH_EMPTY).toBe(
+      "No open fee of this payer's expects exactly this payment — mark it refunded instead."
+    )
+  })
+})
+
+describe("the picker ruling 4 draws", () => {
+  // Seeded rather than fetched: the dialog's own read is three requests deep
+  // and what is under test here is what it DRAWS once they have answered.
+  const drawn = (data: PayerInvoices | undefined, row: HeldRow) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    if (data !== undefined) {
+      client.setQueryData(heldPaymentsKeys.payerInvoices(row.paymentId), data)
+    }
+
+    return renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MatchPicker, { row, onClose: () => {} })
+      )
+    )
+  }
+
+  const row = toHeldRow(
+    heldWire({ mismatch: ["businessRef"], receivedMinor: 4_500_000 }),
+    NOW
+  )
+
+  const fee = (over: Partial<WireInvoice> = {}): WireInvoice => ({
+    id: 771,
+    invoiceNumber: "INV-2026-000771",
+    userId: 42,
+    feeType: { name: "Acceptance fee" },
+    amount: "45000.00",
+    currency: "NGN",
+    amountPaid: "0.00",
+    amountWrittenOff: "0.00",
+    status: "PENDING",
+    session: { name: "2026/2027" },
+    ...over,
+  })
+
+  const fees: PayerInvoices = { payerUserId: 42, invoices: [fee()] }
+
+  it("asks which fee, naming the payment it is asking about", () => {
+    const html = drawn(fees, row)
+
+    expect(html).toContain("Match PAY-12-2026-000418 to an invoice?")
+    expect(html).toContain("Cancel")
+  })
+
+  it("draws each fee as the card draws its own rows", () => {
+    // Nothing draws this dialog, so every value in it is taken from
+    // something already drawn on this surface — here the held row's fee cell
+    // and its mono figure.
+    const html = drawn(fees, row)
+
+    expect(html).toContain("Acceptance fee · 2026/2027")
+    expect(html).toContain("₦45,000 expected")
+    expect(html).toContain("portal-mono")
+    expect(html).toContain("INV-2026-000771")
+  })
+
+  it("draws two fees of a kind as two rows that can be told apart", () => {
+    // The collision this picker is one click away from: one payer, two
+    // acceptance fees in one session, both expecting exactly this payment —
+    // one of them frequently the fee the payment is ALREADY on, which the
+    // filter deliberately keeps. The endpoint honours whichever is clicked,
+    // so two rows drawing the same markup would be a money-moving choice
+    // offered as two indistinguishable buttons.
+    const html = drawn(
+      {
+        payerUserId: 42,
+        invoices: [fee(), fee({ id: 772, invoiceNumber: "INV-2026-000772" })],
+      },
+      row
+    )
+
+    expect(html).toContain("INV-2026-000771")
+    expect(html).toContain("INV-2026-000772")
+
+    // And the rows are not otherwise distinguishable: the fee line and the
+    // figure are drawn twice, once each, so the reference is carrying the
+    // whole of the difference.
+    expect(html.split("Acceptance fee · 2026/2027")).toHaveLength(3)
+    expect(html.split("₦45,000 expected")).toHaveLength(3)
+  })
+
+  it("offers no fee it cannot offer, and says so", () => {
+    const html = drawn({ payerUserId: 42, invoices: [] }, row)
+
+    // React escapes the apostrophe in the markup; the sentence is otherwise
+    // the constant, character for character.
+    expect(html).toContain(HELD_MATCH_EMPTY.replaceAll("'", "&#x27;"))
+    expect(html).not.toContain("expected")
+  })
+
+  it("says nothing about the payer's fees until they are read", () => {
+    // An unread list is not an empty one, which is the same three-answer
+    // rule the card behind it draws under.
+    const html = drawn(undefined, row)
+
+    expect(html).toContain("Loading…")
+    expect(html).not.toContain(HELD_MATCH_EMPTY.replaceAll("'", "&#x27;"))
+  })
+
+  it("cannot be dismissed while the match is in flight", () => {
+    // The refusal is this dialog's own state and this dialog is the only
+    // channel for it — there is no bell behind it (portal/page.tsx belongs
+    // to five other slices of this wave). A dismissal taken between the
+    // click and the answer would drop the endpoint's words on the one
+    // decision that moves money BETWEEN fees, leaving the operator unable to
+    // tell whether it moved. All three of the shell's ways out run through
+    // this one handler: Escape, the scrim (Modal's `onClose`) and Cancel.
+    const closed = vi.fn()
+
+    pickerDismiss(true, closed)()
+
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it("hands the way out straight back once the match settles", () => {
+    // Either way it settles: a refusal puts its sentence in the dialog and
+    // Cancel is live again, so the gate is never a trap.
+    const closed = vi.fn()
+
+    pickerDismiss(false, closed)()
+
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("the picker's request and its refusals", () => {
+  beforeEach(() => {
+    get.mockReset()
+    post.mockReset()
+  })
+
+  it("sends the chosen fee's id and nothing else", async () => {
+    post.mockResolvedValue({ paymentId: 91, toInvoiceId: 771 })
+
+    await heldPaymentsApi.match(91, 771)
+
+    expect(post).toHaveBeenCalledWith(
+      "/fees/payments/91/match",
+      { invoiceId: 771 },
+      { access_token: true }
+    )
+  })
+
+  it("finds the payer through the payment, because the queue names no key", async () => {
+    // heldPaymentShape answers the payer's NAME and the number they are
+    // known by, and no id of any kind; /fees/invoices filters by userId or
+    // studentId and by nothing a name could be matched against. Three
+    // reads, in this order, is what the shipped routes allow.
+    get.mockResolvedValueOnce({ data: { invoiceId: 700 } })
+    get.mockResolvedValueOnce({ data: { userId: 42 } })
+    get.mockResolvedValueOnce({ data: [] })
+
+    await expect(heldPaymentsApi.payerInvoices(91)).resolves.toEqual({
+      payerUserId: 42,
+      invoices: [],
+    })
+
+    expect(get.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      "/fees/payments/91",
+      "/fees/invoices/700",
+      "/fees/invoices",
+    ])
+    expect(get.mock.calls[2][1]).toEqual({
+      access_token: true,
+      params: { userId: 42, limit: 100 },
+    })
+  })
+
+  it("is not invalidated by a decision on another row", () => {
+    // The picker's read is three requests deep and is open on ONE row. Under
+    // the queue's own key, every accept and every refund on the card behind
+    // it would refetch all three.
+    expect(heldPaymentsKeys.payerInvoices(91)[0]).toBe("fees")
+    expect(heldPaymentsKeys.payerInvoices(91)).not.toEqual(
+      expect.arrayContaining(["held"])
+    )
+  })
+
+  it("says the server's own words when the match is refused", async () => {
+    // 409 PAYMENT_NOT_HELD — somebody decided this row first. The endpoint's
+    // sentence says what happened and what to do, and the generic fallback
+    // says neither.
+    const conflict = {
+      status: 409,
+      message: "Conflict",
+      data: {
+        message:
+          "This payment is not held for a decision any more — somebody has already decided it, or a later answer settled it. Open Held payments again to see where it stands.",
+        error: { code: "PAYMENT_NOT_HELD" },
+      },
+    }
+
+    post.mockRejectedValue(conflict)
+
+    await expect(heldPaymentsApi.match(91, 771)).rejects.toBe(conflict)
+
+    expect(matchRefusal(conflict)).toBe(conflict.data.message)
+    expect(matchRefusal(conflict)).not.toBe(HELD_MATCH_REFUSED)
+  })
+
+  it("leaves the refused row exactly where it was", () => {
+    // Nothing local removes a row: the card's rows are the server's list and
+    // only the server's (toHeldCard). A refusal keeps the dialog open and
+    // says why; the row is still in the queue behind it, still decidable.
+    const wire = heldWire({ mismatch: ["businessRef"] })
+    const card = toHeldCard(
+      { isPending: false, isError: false, error: null, data: [wire] },
+      NOW
+    )
+
+    expect(card.rows).toHaveLength(1)
+    expect(card.rows?.[0].canMatch).toBe(true)
+  })
+
+  it("falls back only where the server gave no words of its own", () => {
+    // A refusal that reached the server and said nothing — apiClient puts the
+    // status text on `.message`, and "Conflict" is not an answer to show
+    // anybody (api-error.ts). One that never reached it speaks for itself.
+    expect(
+      matchRefusal({ status: 500, message: "Server error (500)", data: {} })
+    ).toBe(HELD_MATCH_REFUSED)
+    expect(matchRefusal(new Error("Network Error"))).toBe("Network Error")
+    expect(HELD_MATCH_REFUSED).toBe("That payment could not be matched.")
+    expect(HELD_MATCH_UNREADABLE).toBe("That payer's fees could not be read.")
   })
 })
 

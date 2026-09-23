@@ -19,6 +19,8 @@ import {
   doneBody,
   emailPlaceholder,
   EMPTY_INVITE_FORM,
+  FIRST_NAME_LABEL,
+  FIRST_NAME_PLACEHOLDER,
   FULL_NAME_LABEL,
   FULL_NAME_PLACEHOLDER,
   INVITE_MAX_LENGTH,
@@ -28,8 +30,11 @@ import {
   invitePayload,
   inviteReady,
   inviteRefusals,
+  LAST_NAME_LABEL,
+  LAST_NAME_PLACEHOLDER,
   MAIL_FAILED_TITLE,
   mailFailedBody,
+  nameHalves,
   offDomainWhileTyping,
   RESEND_NOW,
   resendNowOutcome,
@@ -153,6 +158,10 @@ export function InviteLecturer({
   const emailRefusal =
     refusals.email ?? offDomainWhileTyping(form.email, domain)
   const note = workEmailNote(domain)
+
+  // Ruling 42: the name splits into First/Last, both editable. Each half shows
+  // the split of the typed name until it is edited, and its own value after.
+  const halves = nameHalves(form)
 
   const send = () => {
     if (!ready) return
@@ -297,13 +306,59 @@ export function InviteLecturer({
       </div>
 
       <Label>{FULL_NAME_LABEL}</Label>
+      {/*
+        Retyping the name takes BOTH halves back to tracking it (firstName and
+        lastName to null). A half that stayed pinned to an earlier correction
+        is the one that gets stored — the API takes each half it is sent as an
+        override of its own split (UserModuleService::splitName, "an explicit
+        firstName/lastName overrides its half") — so an admin who fixes Last
+        for one person and then retypes the name for a DIFFERENT one would
+        invite them under the first person's surname, with nothing drawn to
+        say so. The correction is re-applied after the name is settled.
+      */}
       <input
         value={form.fullName}
-        onChange={(e) => edit({ fullName: e.target.value })}
+        onChange={(e) =>
+          edit({ fullName: e.target.value, firstName: null, lastName: null })
+        }
         placeholder={FULL_NAME_PLACEHOLDER}
         maxLength={INVITE_MAX_LENGTH.fullName}
         style={{ ...FIELD, marginBottom: 12 }}
       />
+
+      {/*
+        Bundle 67 ruling 42 (README45:1561), closing D-27/Q10: the name splits
+        into First and Last and BOTH ARE EDITABLE, so the admin fixes a split
+        the rule gets wrong — "Ngozi Okonkwo Eze" whose surname is the middle
+        word — instead of filing a ticket about it afterwards.
+
+        The ruling names the two halves and nothing else; b45 draws no field
+        for them, so the pair is drawn in this modal's own side-by-side shape
+        (the 1fr 1fr grid the staff number and designation already sit in
+        below) and their labels reuse its shipped field-label pattern.
+      */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div>
+          <Label>{FIRST_NAME_LABEL}</Label>
+          <input
+            value={halves.firstName}
+            onChange={(e) => edit({ firstName: e.target.value })}
+            placeholder={FIRST_NAME_PLACEHOLDER}
+            maxLength={INVITE_MAX_LENGTH.firstName}
+            style={{ ...FIELD, padding: "11px 13px", marginBottom: 12 }}
+          />
+        </div>
+        <div>
+          <Label>{LAST_NAME_LABEL}</Label>
+          <input
+            value={halves.lastName}
+            onChange={(e) => edit({ lastName: e.target.value })}
+            placeholder={LAST_NAME_PLACEHOLDER}
+            maxLength={INVITE_MAX_LENGTH.lastName}
+            style={{ ...FIELD, padding: "11px 13px", marginBottom: 12 }}
+          />
+        </div>
+      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div>
@@ -462,7 +517,6 @@ const FIELD: React.CSSProperties = {
   fontSize: 13,
   color: "var(--txt)",
   fontFamily: "inherit",
-  outline: "none",
 }
 
 function Label({

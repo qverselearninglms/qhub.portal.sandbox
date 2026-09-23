@@ -36,6 +36,17 @@ export type EstateInstitution = {
    * to where the school lives.
    */
   contactEmail: string | null
+
+  /**
+   * Whether today's nudge to this institution's registry has already gone.
+   *
+   * Bundle 67 ruling 18, carrying the bundle 6 spec: "Contact registry" (one
+   * nudge/day, then "Contacted today"). The estate row's action reads its
+   * state here, so the list can draw the control without a detail request per
+   * row. Optional: a rollup that does not carry it cannot say the nudge has
+   * gone, which the row reads as not-yet-contacted rather than as an error.
+   */
+  contactedToday?: boolean
   students: number
   lecturers: number
   programs: number

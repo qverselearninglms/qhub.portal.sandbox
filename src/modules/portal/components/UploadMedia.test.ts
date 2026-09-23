@@ -13,6 +13,10 @@ import {
   UPLOAD_CEILING_BYTES,
   UPLOAD_CEILING_LABEL,
 } from "@/modules/platform-media/services/media.service"
+import {
+  NO_OBJECT_STORAGE,
+  uploadWithheld,
+} from "@/modules/portal/components/UploadMedia"
 
 /**
  * The portal's upload modal, now that there is an upload behind it.
@@ -339,5 +343,113 @@ describe("the page's wiring", () => {
       'setBell(withServerReason(e, "That upload could not be saved."))'
     )
     expect(page).toContain("onRefused={(e) =>")
+  })
+})
+
+describe("no object storage behind the shelf (ruling 27, README:1515-1518)", () => {
+  it("withholds the control on a configured off, and only on that", () => {
+    expect(uploadWithheld(false)).toBe(true)
+    expect(uploadWithheld(true)).toBe(false)
+  })
+
+  it("leaves the control armed while the API has not said: silence is not 'off'", () => {
+    // An API that has not sent the flag is an older API, not an estate with
+    // no bucket. Withholding on undefined would take an upload that works
+    // away from every institution the moment this prop landed unwired.
+    expect(uploadWithheld(undefined)).toBe(false)
+  })
+
+  it("says it in the ruling's own characters", () => {
+    expect(NO_OBJECT_STORAGE).toBe("no object storage provisioned")
+  })
+
+  it("declares that sentence here rather than reaching into the console's module", () => {
+    // The console's dialog declares the same characters for its own surfaces.
+    // Importing them would tie a portal component to platform-media for a
+    // string; both halves pin the ruling instead.
+    expect(source).toContain(
+      'export const NO_OBJECT_STORAGE = "no object storage provisioned"'
+    )
+
+    const fromConsole =
+      /import \{[\s\S]*?\} from "@\/modules\/platform-media\/components\/UploadMediaDialog"/.exec(
+        source
+      )?.[0]
+
+    expect(fromConsole).toBeDefined()
+    expect(fromConsole).not.toContain("NO_OBJECT_STORAGE")
+  })
+
+  it("unarms the control before a file has even been chosen", () => {
+    // Folded into the form's own gate, so the button takes the unarmed
+    // treatment it already has for an incomplete form — no second disabled
+    // path to drift from the first.
+    expect(code).toMatch(/const ready =\s*\n\s*!withheld &&/)
+    expect(code).toContain(
+      "const withheld = uploadWithheld(mediaStorageConfigured)"
+    )
+    expect(at("const withheld =")).toBeLessThan(at("const ready ="))
+  })
+
+  it("attempts no upload at all while it is withheld", () => {
+    // Refused BEFORE the attempt is the whole of this ruling's half: the
+    // member is not asked to pick a file and wait for a 503.
+    expect(code).toContain("if (withheld) return")
+    expect(at("if (withheld) return")).toBeLessThan(at(".upload({"))
+    expect(at("if (withheld) return")).toBeLessThan(
+      at("file.size > UPLOAD_CEILING_BYTES")
+    )
+  })
+
+  it("takes the flag as a prop and treats a missing one as armed", () => {
+    expect(source).toContain("mediaStorageConfigured?: boolean")
+  })
+
+  it("draws the withheld control, rather than removing it", () => {
+    const footer = code.slice(at("Cancel"), at('phase === "over"'))
+
+    // The portal's own unarmed treatment — the ground and label this button
+    // already takes when the form is not ready — and the drawn geometry it
+    // keeps when it is armed.
+    expect(footer).toContain(
+      'background: ready ? "var(--accent)" : "var(--line-strong)"'
+    )
+    expect(footer).toContain('color: ready ? "#fff" : "var(--txt4)"')
+    expect(footer).toContain('cursor: ready ? "pointer" : "default"')
+    expect(footer).toContain('padding: "11px 20px"')
+    expect(footer).toContain("borderRadius: 11")
+    expect(footer).toContain("Upload")
+  })
+
+  it("puts the reason under it as its caption, in the picker's own second-line treatment", () => {
+    const caption = code.slice(at("{withheld ? ("), at('phase === "over"'))
+
+    expect(caption).toContain("{NO_OBJECT_STORAGE}")
+    expect(caption).toContain('fontSize: 11.5, color: "var(--txt4)"')
+    // Under the button, not beside it.
+    expect(at("Upload\n              </button>")).toBeLessThan(
+      at("{withheld ? (")
+    )
+  })
+
+  it("keeps the caption off an armed control", () => {
+    // Rendered on the flag, never unconditionally: an estate with storage
+    // sees exactly what it sees today.
+    expect(code).toMatch(/\{withheld \? \([\s\S]*?\) : null\}/)
+  })
+
+  it("keeps the after-the-fact refusal as the backstop it always was", () => {
+    // The flag arrives with the page and can be stale; a 503 that lands
+    // anyway still reaches the page's own refusal treatment. This half adds
+    // an up-front refusal, it does not remove the late one.
+    expect(code).toContain("onRefused?.(error)")
+    expect(code).toMatch(/setPhase\("form"\)\s*onRefused\?\.\(error\)/)
+
+    const settled = code.slice(
+      at(".catch((error: unknown)"),
+      at("<Modal onClose")
+    )
+
+    expect(settled).not.toContain("withheld")
   })
 })

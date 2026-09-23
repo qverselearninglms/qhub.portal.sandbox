@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { dayYearTimeWat } from "@/lib/datetime"
+import { useEscape } from "@/modules/learn/useEscape"
 
 /**
  * The certificate produced when an institution's data is destroyed.
@@ -37,6 +38,11 @@ export function ErasureCertificate({
   approvedAt: string | null
   onClose: () => void
 }) {
+  // Q114 (README:663): every dismissible overlay takes Escape. The same
+  // `onClose` the scrim behind it calls, so the key leaves the way a click
+  // away leaves.
+  useEscape(onClose)
+
   const text = (key: string): string => {
     const value = certificate[key]
 

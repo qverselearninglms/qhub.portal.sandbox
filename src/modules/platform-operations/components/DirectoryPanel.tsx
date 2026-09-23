@@ -75,7 +75,7 @@ export function DirectoryPanel({ institutionId }: { institutionId: number }) {
           // The institution's database could not be read. Say so rather than
           // rendering an empty list that reads as "nobody works here".
           <p role="alert" className="text-xs text-destructive">
-            Could not read this institution&rsquo;s records: {data.error}
+            Could not read this institution&apos;s records: {data.error}
           </p>
         )}
 

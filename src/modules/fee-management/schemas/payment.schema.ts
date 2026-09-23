@@ -23,6 +23,25 @@ export const VerifyPaymentResponseSchema = z.object({
   // status of its own (PaymentService::verifyShape) — so it is read beside
   // the status, not instead of it. Absent from an API that predates it.
   held: z.boolean().optional(),
+  // What the hold is for, as the hold itself named it: "amount", "currency",
+  // "businessRef", "overpayment" or "gateway_refund", more than one where
+  // more than one differed (PaymentService::heldReason). The payer's own
+  // state turns on one of them: bundle 67 ruling 11 (README:1481-1483) tells
+  // the payer of a "gateway_refund" hold that their money went back, not
+  // that a person is deciding. Absent from an API that predates it.
+  heldReason: z.array(z.string()).optional(),
+  // Ruling 11's two facts: what the refund took back, in MINOR units, and
+  // when this institution recorded it (ISO-8601). Null together on every
+  // answer that is not a gateway refund's, and null for a refund Credo has
+  // only queued or whose figure cannot be read — the server withholds what
+  // it cannot measure rather than sending a 0 or today's date
+  // (PaymentService::gatewayRefundFacts), and the sentence withholds the
+  // clause in turn.
+  refundedMinor: z.number().nullable().optional(),
+  refundedAt: z.string().nullable().optional(),
+  // The currency this payment was charged in, so a refunded figure is never
+  // printed under a symbol nobody sent. Absent from an API that predates it.
+  currency: z.string().optional(),
   // Our own PAY- reference: the string the registry quotes back, and the one
   // the held copy names. Absent from an API that predates it.
   reference: z.string().optional(),

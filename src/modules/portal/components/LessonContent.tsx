@@ -31,12 +31,15 @@ const GRID = "100px minmax(0,1.8fr) 130px minmax(0,1.2fr) 110px 110px"
 const UNMEASURED = "—"
 
 /**
- * D-17 / bundle 52 A4/B5: the Moodle clause is struck from all courseware
- * copy. The rest of the drawn line stands — it says the same thing about
- * order, without naming a system this lesson never reaches.
+ * Bundle 67 ruling 42 (README:1550-1554) strikes the Moodle residual at
+ * IP:711 and names the replacement rather than leaving the strike to the
+ * lift: the lesson publishes to the course's lessons, not to another
+ * system's page. D-17 read the strike as "the rest of the drawn line
+ * stands" and dropped the possessive; the ruling overturns that reading,
+ * and the copy of record is the redrawn canvas line, IP:720.
  */
 export const LESSON_CONTENT_SUB =
-  "Published to the course, module by module — students work through them in order"
+  "Published to the course's lessons, module by module — students work through them in order"
 
 /**
  * One authored lesson as the table draws it.

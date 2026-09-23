@@ -6,6 +6,10 @@ import { errorMessage } from "@/lib/api-error"
 import { Overview } from "@/modules/portal/components/Overview"
 import { Announcements } from "@/modules/portal/components/Announcements"
 import { CourseCatalogue } from "@/modules/portal/components/CourseCatalogue"
+import {
+  AssignLecturer,
+  ASSIGN_LECTURER,
+} from "@/modules/portal/components/AssignLecturer"
 import { NewTicket } from "@/modules/portal/components/NewTicket"
 import { Support } from "@/modules/portal/components/Support"
 import {
@@ -14,6 +18,7 @@ import {
   settingsLevels,
 } from "@/modules/portal/components/Settings"
 import { Billing } from "@/modules/portal/components/Billing"
+import { FeeSchedule } from "@/modules/portal/components/FeeSchedule"
 import {
   catalogueFooter,
   catalogueSub,
@@ -60,11 +65,16 @@ import {
 import { toMediaItem } from "@/modules/portal/data/media"
 import { toTicket } from "@/modules/portal/data/tickets"
 import {
+  invitationRowFailure,
+  INVITE_AGAIN,
   mergeStaffRows,
   replaceRow,
+  RESEND,
+  REVOKE,
   revokedNotice,
   rowResendNotice,
   toStaffRow,
+  type InvitationControl,
   type StaffRow,
 } from "@/modules/portal/data/lecturers"
 import {
@@ -206,6 +216,8 @@ import {
 import { TeachingStaff } from "@/modules/portal/components/TeachingStaff"
 import {
   LEVELS,
+  type Assessment,
+  type Course,
   type MediaItem,
   type BuilderQuestion,
 } from "@/modules/portal/seed"
@@ -380,6 +392,16 @@ export default function PortalPage() {
   const mayApprove = perms.includes("grades.approve")
   /** The registry's release — and the permission that writes a mark at all. */
   const mayRelease = perms.includes("grades.manage")
+  /**
+   * Invite, Resend, Revoke and "Invite again" on Lecturers — all four are
+   * LecturerInvitationController's, and it gates all of them on this one.
+   *
+   * Ruling 42 (README:1560-1561) makes this the exception to product rule 1
+   * on that card: the control is NOT withheld, it goes disabled and the
+   * banner names the permission. An admin who cannot invite is the person
+   * most likely to need the string to ask for.
+   */
+  const mayInviteLecturer = perms.includes("lecturers.manage")
 
   // Declared here rather than beside its first mutation: three separate
   // blocks below invalidate through it, and the earliest of them is the
@@ -522,11 +544,40 @@ export default function PortalPage() {
   })
   const staff = (tutorsQuery.data?.data ?? []).map(toStaffRow)
 
-  // The row whose invitation call is out. One at a time is enough: the
-  // controls it disables are that row's, and nothing stops a second row being
-  // acted on while the first is in flight — which is why this is an id and
-  // not a boolean.
-  const [busyRow, setBusyRow] = useState<number | null>(null)
+  /**
+   * The row whose invitation call is out, and WHICH of its controls sent it.
+   *
+   * One at a time is enough: the controls it disables are that row's, and
+   * nothing stops a second row being acted on while the first is in flight —
+   * which is why this is a row and not a boolean. The control travels with it
+   * because bundle 67 ruling 42 (README:1562-1563) makes in-flight a label
+   * swap, and only the control that was actually pressed swaps.
+   */
+  const [busyRow, setBusyRow] = useState<{
+    id: number
+    control: InvitationControl
+  } | null>(null)
+
+  /**
+   * The row whose last invitation press did not land, and the sentence it
+   * came back with — ruling 42's inline neg line under the row.
+   */
+  const [failedRow, setFailedRow] = useState<{
+    id: number
+    line: string
+  } | null>(null)
+
+  /**
+   * A row control being pressed.
+   *
+   * The press takes the row busy and answers the old failure in the same
+   * beat: that line was about the press before it and is no longer true of
+   * anything on screen (RolesView.tsx does the same on its `onMutate`).
+   */
+  const rowPressed = (id: number, control: InvitationControl) => {
+    setBusyRow({ id, control })
+    setFailedRow(null)
+  }
 
   /**
    * What every one of the three row controls does when the API answers.
@@ -547,14 +598,20 @@ export default function PortalPage() {
   /**
    * A refused invitation call.
    *
-   * Nothing is drawn for a failure here (bundle 60 REVOKED rules "toast-free
-   * inline states, drawn with the rows"; IP39 draws only the successes), so
-   * nothing is said. What IS done is refetch: the common refusal is 409
-   * INVITATION_NOT_PENDING, which means the row on screen is stale — the
-   * person set their password while the list sat open — and redrawing it from
-   * the API replaces a control that cannot work with the state that is true.
+   * The row SAYS SO now, inline and in neg, in the words the refusal came
+   * with (invitationRowFailure). Ruling 42 (README:1562-1563) rules that line
+   * on both surfaces and corrects D-28, under which this card drew nothing
+   * for a failure at all — bundle 60 ruled "toast-free inline states, drawn
+   * with the rows" and IP39 draws only the successes, so a press that did not
+   * land changed nothing and said nothing.
+   *
+   * The refetch stays: the common refusal is 409 INVITATION_NOT_PENDING,
+   * which means the row on screen is stale — the person set their password
+   * while the list sat open — and redrawing it from the API replaces a
+   * control that cannot work with the state that is true.
    */
-  const rowRefused = () => {
+  const rowRefused = (error: unknown, id: number) => {
+    setFailedRow({ id, line: invitationRowFailure(error) })
     void qc.invalidateQueries({ queryKey: usersKeys.tutors.all })
     setBusyRow(null)
   }
@@ -644,6 +701,33 @@ export default function PortalPage() {
         ? created
         : await assessmentAuthoringApi.publish(created.id)
     },
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["assessments", "authored"] }),
+  })
+
+  /**
+   * The draft whose "Publish" was pressed, and what the server said if it
+   * refused it.
+   *
+   * The ROW rather than its id: bundle 67 ruling 42 (README45:1558-1559) puts
+   * the control on the assessments-list DRAFT row behind one beat, and the
+   * beat names the paper it was opened from — that row's own title, not a
+   * second lookup into a list that is being refetched underneath it.
+   */
+  const [publishing, setPublishing] = useState<Assessment | null>(null)
+  const [publishRefusal, setPublishRefusal] = useState<string | null>(null)
+
+  /**
+   * Publishing a paper that already exists — the list's act, not the
+   * builder's.
+   *
+   * One call, because the gate is the server's: publishBlockers() answers for
+   * the whole paper and the 422 it refuses with carries the reasons in words.
+   * The same key `savePaper` invalidates, so the row that was published comes
+   * back SCHEDULED from the server rather than being flipped here.
+   */
+  const publishPaper = useMutation({
+    mutationFn: (a: Assessment) => assessmentAuthoringApi.publish(Number(a.id)),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["assessments", "authored"] }),
   })
@@ -786,6 +870,16 @@ export default function PortalPage() {
    * row: the expansion is the only thing that shows them.
    */
   const [openCourse, setOpenCourse] = useState<string | null>(null)
+
+  /**
+   * The catalogue row whose "Assign lecturer" was pressed, or null.
+   *
+   * The row itself rather than its code: README45:1555 puts the control ON the
+   * course row, and the modal it opens names the course it was opened from —
+   * which is that row's own two cells, not a second lookup that could disagree
+   * with them.
+   */
+  const [assignCourse, setAssignCourse] = useState<Course | null>(null)
 
   const openOffering = offeringFor(openCourse, authorableQuery.data ?? [])
 
@@ -1593,7 +1687,13 @@ export default function PortalPage() {
   })
 
   /**
-   * "Refund & re-invoice" (D-36(4)).
+   * "Mark refunded" (bundle 67 ruling 1, README:1450-1454; IP:3250-3253).
+   *
+   * The ruling made this action a RECORD of a refund the bursary takes at its
+   * own bank or gateway, not a refund this platform performs, and the fee
+   * goes "open again" rather than being re-issued (ruling 2). D-36(4)'s
+   * two-verb control is struck: the endpoint is unchanged, but what it means
+   * and what the control above it says are not.
    *
    * The answer is not read: the receipt quotes the row's own reference and
    * fee name, which the card already holds.
@@ -2113,23 +2213,40 @@ export default function PortalPage() {
       )}
 
       {view === "billing" && admin && (
-        <Billing
-          stats={billingStats}
-          invoices={billingInvoices}
-          loading={billingQuery.isPending}
-          held={heldRows}
-          heldLoading={heldQuery.isFetching}
-          heldFailed={heldCard.failed}
-          heldBusy={heldBusy}
-          onAcceptHeld={(row) => {
-            setHeldBusy(row.paymentId)
-            acceptHeld.mutate(row)
-          }}
-          onRefundHeld={(row) => {
-            setHeldBusy(row.paymentId)
-            refundHeld.mutate(row)
-          }}
-        />
+        // IP:1359-1360 stacks the billing column, and bundle 68's fee
+        // schedule is the FIRST card in it — above the held queue and the
+        // ledger, both of which Billing draws. The column's own spacing is
+        // the drawn one, which is also the gap Billing already stacks its
+        // two cards at.
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <FeeSchedule
+            // Reading what the institution charges is fees.read and deciding
+            // it is fees.manage; an account with only the first reads the
+            // schedule and is offered no Edit on it (README:1633).
+            canManage={perms.includes("fees.manage")}
+            onNotice={(text) =>
+              setBell((n) => [{ text, when: "Just now" }, ...n])
+            }
+            onRefused={(e, fallback) => setBell(withServerReason(e, fallback))}
+          />
+          <Billing
+            stats={billingStats}
+            invoices={billingInvoices}
+            loading={billingQuery.isPending}
+            held={heldRows}
+            heldLoading={heldQuery.isFetching}
+            heldFailed={heldCard.failed}
+            heldBusy={heldBusy}
+            onAcceptHeld={(row) => {
+              setHeldBusy(row.paymentId)
+              acceptHeld.mutate(row)
+            }}
+            onRefundHeld={(row) => {
+              setHeldBusy(row.paymentId)
+              refundHeld.mutate(row)
+            }}
+          />
+        </div>
       )}
 
       {settingsOpen && (
@@ -2294,6 +2411,38 @@ export default function PortalPage() {
             setFromOcr([])
             setBuilding(true)
           }}
+          // Ruling 42's publish. Pressing the row only ASKS — opening the beat
+          // clears whatever the last refusal said, so a second draft is never
+          // opened under the first one's words.
+          onPublish={(a) => {
+            setPublishRefusal(null)
+            setPublishing(a)
+          }}
+          publishing={publishing}
+          publishFailure={publishRefusal}
+          onPublishCancel={() => {
+            setPublishing(null)
+            setPublishRefusal(null)
+          }}
+          onPublishConfirm={(a) =>
+            publishPaper.mutate(a, {
+              // Closing is the receipt. The row it was taken on comes back
+              // from the server as SCHEDULED, which is the one statement worth
+              // making — a bell line here would be copy nobody drew.
+              onSuccess: () => setPublishing(null),
+              // The server's own words. publishBlockers() names every reason
+              // the paper cannot go out — a question worth no points, a window
+              // that closes before it opens — and the beat stays open holding
+              // them, because a refusal is owed where the click was.
+              onError: (e: unknown) =>
+                setPublishRefusal(
+                  errorMessage(
+                    e,
+                    "That could not be published just now — try again."
+                  )
+                ),
+            })
+          }
         />
       )}
 
@@ -2838,7 +2987,23 @@ export default function PortalPage() {
               ? catalogue
               : catalogue.filter((c) => myCodes.includes(c.code))
           }
-          loading={coursesQuery.isPending}
+          // Two reads stand between a lecturer and their rows, not one. The
+          // list is `coursesQuery`; WHICH of its rows are theirs is `myCodes`,
+          // and that comes off the gradebook (:1445). While the gradebook is
+          // unanswered — or forever, if it failed — `myCodes` is [], the
+          // filter above yields nothing, and with `loading` false the
+          // catalogue prints ruling 42's "No courses assigned yet — your admin
+          // assigns them from the catalogue." at a lecturer who may well have
+          // courses, sending them to their registry over a read in flight.
+          //
+          // The guard is this page's settled answer to that bug class, twice
+          // over: the media shelf at :1510 and the "My courses" tile at :1971
+          // both withhold until `gradebook !== undefined` for exactly this
+          // reason. Here it withholds by staying in the drawn loading state
+          // the catalogue already has.
+          loading={
+            coursesQuery.isPending || (!admin && gradebook === undefined)
+          }
           title={admin ? "Course catalogue" : "My courses"}
           sub={catalogueSub(admin, catalogue.length)}
           footer={catalogueFooter(admin)}
@@ -2855,50 +3020,67 @@ export default function PortalPage() {
           // disabled, as the media upload is — pass onImport again when a
           // tenant-side endpoint exists.
           actionsFor={(c) => [
-            {
-              label: "Create lesson",
-              // Every one of these carries the course whose row it was pressed
-              // in (IP:3034-3038). They ignored it until now, so a lecturer
-              // who opened CSC 305 and pressed "Create lesson" was asked which
-              // course they meant.
-              run: () => {
-                setComposerCourse(c.code)
-                setView("lessons")
-                setCreating(true)
-              },
-            },
-            {
-              label: "Schedule live class",
-              run: () => {
-                setComposerCourse(c.code)
-                setView("live")
-                setScheduling(true)
-              },
-            },
-            {
-              label: "New quiz or exam",
-              run: () => {
-                setComposerCourse(c.code)
-                setView("assess")
-                setFromOcr([])
-                setBuilding(true)
-              },
-            },
-            {
-              label: "Start discussion",
-              run: () => {
-                setComposerCourse(c.code)
-                setView("disc")
-                setStarting(true)
-              },
-            },
-            {
-              label: "Open gradebook",
-              run: () => {
-                setGradeCourse(c.code)
-                setView("grades")
-              },
-            },
+            // README45:1555 (bundle 67 ruling 42): "Assign lecturer: control
+            // on the course row (admin)". One control, and only this one: the
+            // five in the other branch are the LECTURER's teaching actions,
+            // drawn in a row the canvas opens only for `!isAdmin && mine`
+            // (IP:3073 gates the toggle; IP:3078-3085 is the five). An admin's
+            // row never opened before this slice, so none of them has ever
+            // been offered to an admin — drawing them here would be five
+            // controls nobody drew, on top of the one that was ruled.
+            ...(admin
+              ? [
+                  {
+                    label: ASSIGN_LECTURER,
+                    run: () => setAssignCourse(c),
+                  },
+                ]
+              : [
+                  {
+                    label: "Create lesson",
+                    // Every one of these carries the course whose row it was pressed
+                    // in (IP:3078-3085). They ignored it until now, so a lecturer
+                    // who opened CSC 305 and pressed "Create lesson" was asked which
+                    // course they meant.
+                    run: () => {
+                      setComposerCourse(c.code)
+                      setView("lessons")
+                      setCreating(true)
+                    },
+                  },
+                  {
+                    label: "Schedule live class",
+                    run: () => {
+                      setComposerCourse(c.code)
+                      setView("live")
+                      setScheduling(true)
+                    },
+                  },
+                  {
+                    label: "New quiz or exam",
+                    run: () => {
+                      setComposerCourse(c.code)
+                      setView("assess")
+                      setFromOcr([])
+                      setBuilding(true)
+                    },
+                  },
+                  {
+                    label: "Start discussion",
+                    run: () => {
+                      setComposerCourse(c.code)
+                      setView("disc")
+                      setStarting(true)
+                    },
+                  },
+                  {
+                    label: "Open gradebook",
+                    run: () => {
+                      setGradeCourse(c.code)
+                      setView("grades")
+                    },
+                  },
+                ]),
           ]}
         />
       )}
@@ -2906,11 +3088,13 @@ export default function PortalPage() {
       {view === "lect" && admin && (
         <TeachingStaff
           lecturers={mergeStaffRows(invited, staff)}
+          canInvite={mayInviteLecturer}
           loading={tutorsQuery.isPending}
-          busyId={busyRow}
+          busy={busyRow}
+          failedRow={failedRow}
           onInvite={() => setInviting(true)}
           onResend={(row) => {
-            setBusyRow(row.id)
+            rowPressed(row.id, RESEND)
             resendRow.mutate(row.id, {
               onSuccess: (res) =>
                 rowAnswered(
@@ -2924,7 +3108,7 @@ export default function PortalPage() {
             })
           }}
           onRevoke={(row) => {
-            setBusyRow(row.id)
+            rowPressed(row.id, REVOKE)
             revokeRow.mutate(row.id, {
               onSuccess: (res) =>
                 rowAnswered(
@@ -2934,7 +3118,7 @@ export default function PortalPage() {
             })
           }}
           onInviteAgain={(row) => {
-            setBusyRow(row.id)
+            rowPressed(row.id, INVITE_AGAIN)
             resendRow.mutate(row.id, {
               onSuccess: (res) =>
                 rowAnswered(
@@ -2947,6 +3131,17 @@ export default function PortalPage() {
                 ),
             })
           }}
+        />
+      )}
+
+      {assignCourse !== null && (
+        <AssignLecturer
+          course={assignCourse}
+          // The same rows the Lecturers screen draws (:2974), not a second
+          // read of them: the modal must not be able to offer somebody the
+          // table says does not work here, or miss somebody it says does.
+          lecturers={mergeStaffRows(invited, staff)}
+          onClose={() => setAssignCourse(null)}
         />
       )}
 
