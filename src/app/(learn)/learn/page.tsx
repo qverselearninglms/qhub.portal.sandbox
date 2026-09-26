@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { errorMessage } from "@/lib/api-error"
@@ -55,11 +55,6 @@ import {
   dueSegment,
   liveSegment,
 } from "@/modules/learn/data/today"
-import {
-  SHOWN_KINDS,
-  isShown,
-  toAssessment,
-} from "@/modules/learn/data/assessments"
 import { courseGradeCards } from "@/modules/learn/data/courseGrade"
 import { inWeek, toWeekRow } from "@/modules/learn/data/week"
 import {
@@ -100,9 +95,19 @@ import {
   hasStoredAccessToken,
   loginWithBackend,
   logoutFromBackend,
+  setTabSessionApp,
   storeAuthTokens,
   type BackendStudentProfile,
 } from "@/lib/auth/backendAuth"
+import apiClient from "@/lib/clients/apiClient"
+import { readSessionDrafts, seedSessionDrafts } from "@/lib/session/drafts"
+import { type SessionEndReason } from "@/lib/session/policy"
+import {
+  clearSessionEnd,
+  readSessionEnd,
+  writeSessionEnd,
+} from "@/lib/session/store"
+import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { greetingFor } from "@/modules/learn/greeting"
 import { levelLabel, standingLine, weekLabel } from "@/modules/learn/standing"
 import {
@@ -116,6 +121,9 @@ import { Discussions } from "@/modules/learn/components/Discussions"
 import { LiveClasses } from "@/modules/learn/components/LiveClasses"
 import {
   LearnShell,
+  learnScreenKey,
+  learnScreenLabel,
+  parseLearnScreen,
   type LearnCourse,
   type LearnView,
 } from "@/modules/learn/components/LearnShell"
@@ -490,17 +498,6 @@ export default function LearnPage() {
 
     return () => clearInterval(id)
   }, [])
-
-  // What is due. Moodle-backed, so it is empty until an institution has a
-  // Moodle instance configured — which is an accurate nothing rather than a
-  // failure, and the screen says so in words.
-  const assessmentsQuery = useQuery({
-    // The kind is asked for, not filtered out of the answer: the server's
-    // limit is applied by the database, so narrowing here would narrow a list
-    // that had already been truncated across every kind.
-    ...studentScheduleQueryOptions.assessments(SHOWN_KINDS),
-    enabled: signedIn,
-  })
 
   // The papers this student may sit. Authored in QHub, so they carry questions
   // — the Moodle mirror is a different table and never has one.
@@ -1127,6 +1124,176 @@ export default function LearnPage() {
   const openModule =
     selectedWithContent?.modules.find((m) => m.title === moduleTitle) ?? null
 
+  /**
+   * Everything this session put on the tab, gone — whether the student signed
+   * out or the session ended on its own.
+   *
+   * One function for both, because they are the same act: the ruling attaches a
+   * banner to one of them and not the other, and nothing else differs. A second,
+   * shorter copy for the expiry is how a `?view=forgot` read or the last matric
+   * number typed here survives into somebody else's sign-in.
+   *
+   * The bearer has to go with it. Clearing only the React state left the token
+   * in localStorage, which the rehydrate above would then use to sign the student
+   * straight back in on the next refresh — sign-out that does not survive a
+   * reload is not sign-out.
+   *
+   * `reason` is what the engine passes: null for a deliberate sign-out — this
+   * tab's own, or another tab's arriving over the channel — and the reason it
+   * ended otherwise. It is only used to decide whether a banner is owed, since
+   * the teardown itself is the same either way.
+   *
+   * Stable by construction: every call in it is a `useState` setter or a module
+   * function, so the effect below can depend on it without re-registering on
+   * every keystroke.
+   */
+  const endStudentSession = useCallback(
+    (reason: SessionEndReason | null = null) => {
+      void logoutFromBackend().finally(() => {
+        // The logout request itself can 401, try to refresh, and be refused —
+        // and a refused refresh writes down that the session ended
+        // (`noteRefusedRefresh`), which would greet somebody who pressed Sign
+        // out with a banner explaining that their session ended. After a
+        // deliberate sign-out there is nothing to explain, so it goes. An
+        // expiry's record is left alone: the engine wrote it a moment ago and it
+        // is the whole point of the banner.
+        if (reason === null) clearSessionEnd("student")
+      })
+      setSession(null)
+      setView("home")
+      // A ?view=forgot read on a load whose session was then restored must
+      // not surface now: sign-out lands on an empty sign-in card.
+      setLgView(null)
+      setSignInMatric("")
+    },
+    []
+  )
+
+  /**
+   * Which app's session the bearers in this tab belong to.
+   *
+   * /portal and /learn share this module and its two localStorage keys — one
+   * institution host serves both — so when the server refuses to rotate a
+   * refresh token, the refusal has to be written under the right app's key:
+   * `qv-sx-student` here, which is what puts the STUDENT wording on the banner
+   * rather than the portal's. Only one of the two route groups is ever mounted
+   * in a tab, so registering on mount and letting go on unmount tells them
+   * apart.
+   */
+  useEffect(() => {
+    setTabSessionApp("student")
+
+    return () => setTabSessionApp(null)
+  }, [])
+
+  /**
+   * The student app's session, per the ruling (bundle 46 README §"Bundle 71"):
+   * a 30-day refresh window, NO idle timeout and NO absolute cap.
+   *
+   * THE ABSENCE OF A TIMER HERE IS THE RULING, NOT AN OMISSION. "STUDENT APP:
+   * 30-day refresh, NO idle timeout (phones; friction > risk). Sign out stays
+   * one tap away." So this app binds no activity listeners, runs no ticker and
+   * never opens the "Still there?" warning — `sessionPolicy("student")` is
+   * `0 / 0` and `sessionArms` is false for it. Do not add an idle timeout here
+   * to match the console and the portal; their numbers exist because a staff
+   * account can erase an institution and because a registry PC is shared, and
+   * neither is true of a student's phone. The 30 days is the server's refresh
+   * window, which is why no number for it appears on this side at all.
+   *
+   * What the engine is mounted for, then, is the other two halves of the ruling:
+   *  - the expired banner, for the session that ends anyway — the 30 days
+   *    elapsing, or the session being revoked — and the screen to come back to.
+   *  - "a sign-out in one tab signs out every tab", which this app had in no
+   *    form before: its session is React state plus a localStorage bearer, so a
+   *    second tab knew nothing of the first. The channel is what tells it.
+   */
+  const sx = useSessionTimeout({
+    app: "student",
+    authed: signedIn,
+    // The screen AND, on a course, which course: "your course" cannot be
+    // reopened without it, and `selected` would otherwise fall back to the first
+    // course in the rail — a real screen under a course nobody asked for.
+    view: learnScreenKey(view, courseCode),
+    where: learnScreenLabel(view),
+    // Whose session this is, so the words it kept are only handed back to the
+    // student who typed them. A phone has one owner; a lab machine does not.
+    account: studentId === null ? null : String(studentId),
+    onEnd: endStudentSession,
+    onRestore: (record) => {
+      // "After sign-in the app RETURNS to that screen, with any open draft
+      // restored" (README §"Bundle 71"). The screen first, so the card that owns
+      // a kept draft is the one that mounts; the drafts wait in the registry
+      // until that card asks for them.
+      const kept = parseLearnScreen(record.view)
+      if (kept !== null) {
+        setView(kept.view)
+        if (kept.courseCode !== null) setCourseCode(kept.courseCode)
+      }
+
+      // But only this student's own drafts: a reply to a lecturer and a post in
+      // a graded discussion are somebody's unsaved words, and a record that
+      // names nobody fails closed — unknown is not a match.
+      if (studentId !== null && record.account === String(studentId)) {
+        seedSessionDrafts("student", record.drafts)
+      }
+    },
+  })
+
+  /**
+   * The server refusing to rotate: the one way a student's session ends
+   * unexpectedly, and until now the one the app said nothing about.
+   *
+   * `refreshWithBackend` writes down WHY it was refused before it drops the
+   * bearers (backendAuth's `noteRefusedRefresh`), which is what puts the banner
+   * on the sign-in card. Two things it cannot do from there: it has no idea
+   * which screen this tab is on — a request failing in the background has no
+   * view — and it cannot see the drafts open in this one. So this fills both in,
+   * and then ends the session rather than leaving a signed-in shell whose every
+   * request answers 401 until the student happens to reload.
+   *
+   * Guarded on the record's existence, which is the only honest signal that the
+   * refusal actually happened: a 401 on a request that never tried to refresh —
+   * a wrong password at sign-in, most often — leaves none, and must not sign
+   * anybody out.
+   */
+  useEffect(() => {
+    if (!signedIn) return
+
+    apiClient.setHooks({
+      onUnauthorized: () => {
+        const refused = readSessionEnd("student")
+        if (refused === null) return
+
+        writeSessionEnd("student", {
+          ...refused,
+          view: learnScreenKey(view, courseCode),
+          where: learnScreenLabel(view),
+          // The registry holds what is open in THIS tab, which is the half of
+          // "with any open draft restored" the refusal path could not see.
+          drafts: { ...refused.drafts, ...readSessionDrafts("student") },
+          ...(studentId === null ? {} : { account: String(studentId) }),
+        })
+
+        // The reason goes WITH the teardown. `endStudentSession`'s default is
+        // null, which it reads as "a deliberate sign-out" and answers by
+        // clearing the record — the one written two statements above, which is
+        // this app's only expiry artefact. Dropped, the banner has nothing to
+        // say, `takeSessionEnd` finds no screen to return to and no drafts to
+        // restore, and a second learn tab whose own request then 401s reads
+        // nothing and returns early, leaving a signed-in shell that can no
+        // longer fetch anything.
+        //
+        // `refused.reason` is what the server's refusal was named
+        // (`sessionEndReasonFromCode`, ./store); the fallback is the only
+        // reason this path can mean, and any non-null value takes the same
+        // branch.
+        endStudentSession(refused.reason ?? "refresh")
+      },
+    })
+
+    return () => apiClient.setHooks({ onUnauthorized: undefined })
+  }, [courseCode, endStudentSession, signedIn, studentId, view])
+
   // Nothing is drawn while we do not yet know. Rendering the sign-in screen
   // here would flash it at a student who is already signed in, and rendering
   // anything else would be inventing a screen nobody drew.
@@ -1289,17 +1456,13 @@ export default function LearnPage() {
       }}
       onMarkAllRead={() => readAllNotices.mutate()}
       onSignOut={() => {
-        // The bearer has to go with it. Clearing only the React state left the
-        // token in localStorage, which the rehydrate above would then use to
-        // sign the student straight back in on the next refresh — sign-out
-        // that does not survive a reload is not sign-out.
-        void logoutFromBackend()
-        setSession(null)
-        setView("home")
-        // A ?view=forgot read on a load whose session was then restored must
-        // not surface now: sign-out lands on an empty sign-in card.
-        setLgView(null)
-        setSignInMatric("")
+        // The ruling: "a sign-out in one tab signs out every tab" — new to this
+        // app, whose session was React state and a bearer nothing announced. The
+        // engine tells the other student tabs and keeps nothing; the teardown is
+        // this tab's own, and it is the same one an expiry runs. A deliberate
+        // sign-out leaves no banner and no draft behind.
+        sx.signOutEverywhere()
+        endStudentSession()
       }}
     >
       {overlay === null && view === "home" && (
@@ -1695,14 +1858,10 @@ export default function LearnPage() {
           // — the sync had hardcoded every row as an assignment and now pulls
           // Moodle's quiz module too, so "is this a quiz" is a real question
           // with a real answer instead of a constant.
-          // Two sources, and they are different things. Papers authored in
-          // QHub carry questions and can be SAT; the Moodle mirror carries a
-          // name and a due date for work that happens in Moodle. Authored
-          // first, because those are the ones with a Start on them.
-          rows={[
-            ...(sittableQuery.data ?? []).map(toSittableRow),
-            ...(assessmentsQuery.data ?? []).filter(isShown).map(toAssessment),
-          ]}
+          // One source: papers authored in QHub, which carry questions and
+          // can be SAT. The Moodle mirror that used to be merged in behind
+          // them is gone — it never had a row to contribute.
+          rows={(sittableQuery.data ?? []).map(toSittableRow)}
           onStart={(row) => {
             // Act on the row that was clicked. It used to find the paper by
             // matching its TITLE, which starts the wrong one of two papers
@@ -1715,10 +1874,9 @@ export default function LearnPage() {
 
             if (row.paperId !== undefined) void openAttempt.mutate(row.paperId)
           }}
-          loading={assessmentsQuery.isLoading || sittableQuery.isLoading}
-          failed={assessmentsQuery.isError || sittableQuery.isError}
+          loading={sittableQuery.isLoading}
+          failed={sittableQuery.isError}
           onRetry={() => {
-            void assessmentsQuery.refetch()
             void sittableQuery.refetch()
           }}
         />

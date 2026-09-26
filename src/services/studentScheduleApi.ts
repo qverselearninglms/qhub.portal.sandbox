@@ -26,26 +26,6 @@ export type WireCalendarEvent = {
   courseTitle: string | null
 }
 
-export type WireAssessment = {
-  id: number
-  /** Free text, not an enum. Today every row Moodle sends is "assignment". */
-  assessmentType: string
-  name: string
-  /** Raw HTML when present; null means Moodle sent no description. */
-  description: string | null
-  /** Null means no deadline recorded — NOT "due now". */
-  dueDate: string | null
-  /** Null means not recorded. Zero is a real mark and means something else. */
-  maxGrade: number | null
-  isVisible: boolean
-  /**
-   * The course it belongs to. The server sends this and the type used to drop
-   * it, so a code and a title it already knew were being thrown away before
-   * they reached the row.
-   */
-  course: { code: string; title: string; semesterName: string | null } | null
-}
-
 const AUTH = { access_token: true } as const
 
 export const studentScheduleApi = {
@@ -54,40 +34,11 @@ export const studentScheduleApi = {
     apiClient
       .get<{ data: WireCalendarEvent[] }>("/calendar/events/my/upcoming", AUTH)
       .then((r) => r.data ?? []),
-
-  /**
-   * Not paginated, unlike /assessments/my — the server returns the next ten.
-   *
-   * The kind is asked for rather than filtered out afterwards. The limit is
-   * applied by the database, so narrowing this side would narrow the top ten
-   * of EVERY kind: ten assignments falling before the first quiz would hide
-   * every quiz the student has, and the screen would say nothing is due while
-   * something was.
-   */
-  upcomingAssessments: (types?: string[]) =>
-    apiClient
-      .get<{
-        data: WireAssessment[]
-      }>(
-        types === undefined || types.length === 0
-          ? "/assessments/upcoming"
-          : `/assessments/upcoming?type=${encodeURIComponent(types.join(","))}`,
-        AUTH
-      )
-      .then((r) => r.data ?? []),
 }
 
 export const studentScheduleQueryOptions = {
   events: () => ({
     queryKey: ["calendar", "my", "upcoming"] as const,
     queryFn: () => studentScheduleApi.upcomingEvents(),
-  }),
-  assessments: (types?: string[]) => ({
-    queryKey: [
-      "assessments",
-      "upcoming",
-      (types ?? ["all"]).join(","),
-    ] as const,
-    queryFn: () => studentScheduleApi.upcomingAssessments(types),
   }),
 }

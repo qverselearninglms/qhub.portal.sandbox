@@ -1,6 +1,8 @@
 import type { Assessment } from "@/modules/learn/components/Assessments"
-import { UNMEASURED } from "@/modules/learn/data/assessments"
 import { runnerCanDraw } from "@/modules/learn/data/exam"
+
+/** Not yet measured. Never a number, and never a zero. */
+export const UNMEASURED = "—"
 
 /** A paper authored in QHub, as the student's list is told about it. */
 export type WireSittable = {
