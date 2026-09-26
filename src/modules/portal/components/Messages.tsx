@@ -2,6 +2,11 @@
 
 import { useState } from "react"
 
+import {
+  scopedDraftKey,
+  takeScopedSessionDraft,
+  useSessionDraft,
+} from "@/lib/session/drafts"
 import { initialsOf, type MessageThread } from "@/modules/portal/seed"
 
 /**
@@ -34,8 +39,31 @@ export function Messages({
   /** The thread with a reply in flight. */
   sending: string | null
 }) {
-  const [open, setOpen] = useState<string | null>(null)
-  const [draft, setDraft] = useState("")
+  /**
+   * A half-typed reply is the portal's longest-lived draft — it is written
+   * while reading a thread, which is one of the few ways to spend 58 minutes
+   * here without a keystroke. So it survives a session ending, under the
+   * canvas's own key (`msgDraft`, IP:1975) and the thread it was typed to.
+   *
+   * Taken once, in the initialiser rather than an effect: a kept draft belongs
+   * to the first render of the surface it was kept on, and an effect would
+   * paint an empty box first and then fill it. `takeScopedSessionDraft` clears
+   * it as it reads, so a later remount of this card offers an empty box.
+   */
+  const [kept] = useState(() => takeScopedSessionDraft("portal", "msgDraft"))
+  const [open, setOpen] = useState<string | null>(kept?.scope ?? null)
+  const [draft, setDraft] = useState(kept?.value ?? "")
+
+  // What the warning promises about this composer: "open drafts are kept on
+  // this device". The page's session engine cannot see inside this card, so the
+  // reply names itself — scoped to its thread, because restoring one student's
+  // half-written reply into another student's conversation is worse than not
+  // restoring it at all.
+  useSessionDraft(
+    "portal",
+    scopedDraftKey("msgDraft", open ?? ""),
+    open === null ? "" : draft
+  )
 
   return (
     <div

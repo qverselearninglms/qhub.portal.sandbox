@@ -64,9 +64,18 @@
  * `.dark` on <html> — not a data-theme on this element. Scoping the dark block
  * to `.qhub-learn[data-theme="dark"]` matches nothing, and the app renders
  * light text on a light ground with no error anywhere.
+ *
+ * `:not([data-theme="light"])` is what keeps a scope that is PINNED light —
+ * the sign-in screens, fixed light because they sit on a photograph — out of
+ * this block. Both selectors are ancestor selectors: `.dark` on <html> is an
+ * ancestor of everything, so without this they reach into a light root and
+ * repaint it (a charcoal banner over a card that stayed white), and no
+ * `data-theme="light"` further down can stop them — a descendant selector
+ * only needs SOME ancestor to match. It changes nothing for the app itself,
+ * whose scope carries no such attribute.
  */
-.dark .qhub-learn,
-[data-theme="dark"] .qhub-learn {
+.dark .qhub-learn:not([data-theme="light"]),
+[data-theme="dark"] .qhub-learn:not([data-theme="light"]) {
   --bg: #0a0c10;
   --card: rgba(255, 255, 255, 0.045);
   --panel: rgba(255, 255, 255, 0.045);

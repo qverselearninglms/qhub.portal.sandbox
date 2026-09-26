@@ -32,6 +32,9 @@ import {
 import { errorCode } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import { SessionWarningDialog } from "@/lib/session/SessionWarningDialog"
+import { clearSessionStart } from "@/lib/session/store"
+import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { NotificationBell } from "@/modules/platform-notifications/components/NotificationBell"
 import { ConsoleRail } from "@/modules/platform-rail/ConsoleRail"
 import { ConfirmProvider } from "@/modules/platform-shared/ConfirmProvider"
@@ -199,6 +202,58 @@ export function consoleNavItems(
   can: (permission: string) => boolean
 ): NavItem[] {
   return NAV.filter((item) => item.permission === null || can(item.permission))
+}
+
+/**
+ * The console's screens, by the label each one is actually drawn with.
+ *
+ * Not the canvas's own `names` map (MI:4968). That map is keyed by canvas view
+ * keys, and where it overlaps production it disagrees — it says "Media" where
+ * the nav says "Media library" — so reading it here would print a label nobody
+ * sees anywhere else in the console. The nav array above IS the drawn list of
+ * screen names, and taking them from there means the banner and the sidebar
+ * can never drift apart.
+ *
+ * Settings is the one addition: it is a real destination reached from the
+ * avatar menu rather than the nav, and "Settings" is the string that menu
+ * itself draws. Everything else the console can be standing on — an
+ * institution profile, notifications, operations — has no drawn name, so it
+ * falls through to the ruled fallback, "the screen you were on".
+ */
+const EXTRA_SCREEN_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["/platform/settings", "Settings"],
+]
+
+export function consoleScreenLabel(pathname: string): string | null {
+  const extra = EXTRA_SCREEN_LABELS.find(([href]) => pathname.startsWith(href))
+  if (extra) return extra[1]
+
+  // Longest href first, so a nested route is named by the section it is in
+  // rather than by a shorter prefix that happens to match as well.
+  const match = NAV.filter((item) =>
+    item.exact ? pathname === item.href : pathname.startsWith(item.href)
+  ).sort((a, b) => b.href.length - a.href.length)[0]
+
+  return match?.label ?? null
+}
+
+/**
+ * Whether a remembered screen is safe to return to after signing back in.
+ *
+ * The path comes out of this browser's own storage, so reaching it takes an
+ * XSS in the first place — but "the value was already ours" is how an open
+ * redirect gets shipped, and the check costs one line. Only console routes,
+ * never a protocol-relative `//host` that a bare `startsWith("/")` would wave
+ * through as a local path.
+ */
+export function isConsoleReturnPath(
+  view: string | null | undefined
+): view is string {
+  return (
+    typeof view === "string" &&
+    view.startsWith("/platform") &&
+    !view.startsWith("//")
+  )
 }
 
 /**
@@ -395,12 +450,59 @@ export function PlatformShell({ children }: { children: ReactNode }) {
         if (ended) return
         ended = true
 
+        // This ends the session without passing through either sign-out, so
+        // the absolute cap's start is forgotten here too. Left behind, the
+        // next sign-in in this browser would inherit the last session's eight
+        // hours and could be cut short within minutes of arriving.
+        clearSessionStart("console")
         void signOut({ callbackUrl: SIGNIN_PATH })
       }),
     })
 
     return () => apiClient.setHooks({ onForbidden: undefined })
   }, [])
+
+  /**
+   * The console's session, per the ruling (bundle 46 README §"Bundle 71"):
+   * 8 hours from sign-in, 30 minutes idle, the warning at 28. The tightest of
+   * the three, because a staff account here can erase an institution.
+   *
+   * Mounted on the shell rather than on any one page: the console is
+   * route-based, and a session is not a property of the screen you happen to
+   * be standing on. This is also the only place that survives every navigation
+   * inside it, so there is exactly one ticker and one channel per tab.
+   *
+   * `authed` is false on the sign-in and set-password routes even when a
+   * session exists, so nothing ticks on the way in or out — and the sign-in
+   * transition the hook watches for is the arrival at a console screen, which
+   * is where a restored screen can actually be restored to.
+   *
+   * No `drafts` option, and none is wanted: the console's composers hold theirs
+   * inside dialogs mounted several levels below this, so each one registers its
+   * own instead (`useSessionDraft`, lib/session/drafts) and the engine reads the
+   * registry at the instant it expires. That is what makes the warning's
+   * "open drafts are kept on this device" true here. Passing them up through
+   * the shell would re-render the whole console — sidebar, nav counts, top bar —
+   * on every keystroke in a ticket reply.
+   */
+  const sx = useSessionTimeout({
+    app: "console",
+    authed: isPlatformUser && !isUnauthenticatedRoute,
+    view: pathname,
+    where: consoleScreenLabel(pathname),
+    onEnd: () => {
+      // The same path the console's other session-ending refusal takes: the
+      // sign-in card, which reads the record this hook has already written and
+      // says why. NextAuth's own sign-out is what clears the session cookie.
+      void signOut({ callbackUrl: SIGNIN_PATH })
+    },
+    onRestore: (record) => {
+      // "After sign-in the app RETURNS to that screen" (README §"Bundle 71").
+      if (!isConsoleReturnPath(record.view) || record.view === pathname) return
+
+      router.replace(record.view)
+    },
+  })
 
   if (isUnauthenticatedRoute) {
     /*
@@ -652,6 +754,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
                 session?.user?.email,
                 session?.user?.platformRole ? [session.user.platformRole] : []
               )}
+              onSignOut={sx.signOutEverywhere}
             />
           </div>
 
@@ -662,6 +765,25 @@ export function PlatformShell({ children }: { children: ReactNode }) {
           screen, not part of any one module. */}
         <ConsoleRail enabled={isPlatformUser} />
       </div>
+
+      {/*
+        Over everything, as the ruling means it (§71: a centred modal, never a
+        toast, and the last word before a session goes).
+
+        OUTSIDE the zoomed root, beside ConfirmProvider's own overlay, so that
+        nothing but the z-index decides what covers what. Inside the shell the
+        answer would depend on whether `.qhub-zoomed`'s `zoom` makes this a
+        stacking context the confirm's sibling z-400 sits above: measured in
+        Chrome 152 it does not, and the warning would win there too — but `zoom`
+        did create one before it was standardised, and being invisible to
+        somebody mid-confirm at minute 28 is the whole of what §71 exists to
+        prevent. Here it cannot depend on that.
+
+        It carries the token and zoom classes for the same reason
+        ConfirmProvider's overlay does: outside the shell it would inherit
+        neither, and come out unpainted at the wrong scale.
+      */}
+      <SessionWarningDialog {...sx} className="qhub-console qhub-zoomed" />
     </ConfirmProvider>
   )
 }
@@ -958,9 +1080,18 @@ export function litRowHandlers<K extends string>(
 function AccountMenu({
   username,
   subLine,
+  onSignOut,
 }: {
   username: string
   subLine: string
+  /**
+   * Runs before NextAuth's own sign-out: it ends this session in every other
+   * console tab and forgets the absolute cap's start. The ruling is that "a
+   * sign-out in one tab signs out every tab", and a sign-out that skipped it
+   * would leave the next session in this browser measuring its eight hours
+   * from the last one's sign-in.
+   */
+  onSignOut: () => void
 }) {
   const [open, setOpen] = useState(false)
   // Which row the pointer is over, and which one the keyboard is on. The
@@ -1090,7 +1221,10 @@ function AccountMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => signOut({ callbackUrl: SIGNIN_PATH })}
+            onClick={() => {
+              onSignOut()
+              void signOut({ callbackUrl: SIGNIN_PATH })
+            }}
             {...litRowHandlers("signout", setHovered, setFocused)}
             style={{
               display: "block",

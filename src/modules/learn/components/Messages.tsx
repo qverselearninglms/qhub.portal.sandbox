@@ -3,6 +3,11 @@
 import { useState } from "react"
 
 import {
+  scopedDraftKey,
+  takeScopedSessionDraft,
+  useSessionDraft,
+} from "@/lib/session/drafts"
+import {
   TableError,
   TableSkeleton,
 } from "@/modules/learn/components/TableStates"
@@ -152,13 +157,46 @@ export function Messages({
   failed?: boolean
   onRetry?: () => void
 }) {
+  /**
+   * A reply an ended session kept, claimed on the first render.
+   *
+   * The student app has no idle timeout and no cap — the ruling's own choice —
+   * so the session this outlived was one the server refused to rotate: the
+   * 30-day window elapsed, or it was revoked. The banner on the way back in
+   * still promises "with any open draft restored", and this is the half of that
+   * promise this card owns.
+   *
+   * Taken in the initialiser rather than an effect: a kept draft belongs to the
+   * first render of the screen it was kept on, and an effect would paint an empty
+   * box and then fill it. `takeScopedSessionDraft` clears it as it reads, so a
+   * later remount offers an empty box rather than the same sentence again.
+   */
+  const [kept] = useState(() => takeScopedSessionDraft("student", "msgDraft"))
   // SA:1303 opens nothing: the rows carry a preview each, so the list is
   // readable closed, and opening the first one would mark somebody's message
-  // read because the screen was looked at.
-  const [openId, setOpenId] = useState<string | null>(openThreadId)
+  // read because the screen was looked at. A kept reply is the exception — it
+  // was written INTO a conversation, so that conversation opens with it.
+  const [openId, setOpenId] = useState<string | null>(
+    kept?.scope ?? openThreadId
+  )
   // One draft, cleared whenever a different conversation opens (SA:2020) —
   // half a sentence to one lecturer must never turn up addressed to another.
-  const [draft, setDraft] = useState("")
+  const [draft, setDraft] = useState(kept?.value ?? "")
+
+  /**
+   * And the other direction: what is open here, named for the engine.
+   *
+   * Under the canvas's own key (`msgDraft`, SA:2071) and scoped to the
+   * conversation it was typed into. The canvas has one open thread and one flat
+   * key; production has a list of them, and a reply restored into a different
+   * lecturer's conversation is worse than one not restored at all — it is the
+   * same failure the clear-on-toggle above exists to prevent.
+   */
+  useSessionDraft(
+    "student",
+    scopedDraftKey("msgDraft", openId ?? ""),
+    openId === null ? "" : draft
+  )
   const [composing, setComposing] = useState(false)
   // What `openThreadId` last said, so a NEW request to open a conversation is
   // honoured while the reader's own toggling is not undone on every render.

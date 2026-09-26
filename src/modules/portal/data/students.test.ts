@@ -373,7 +373,12 @@ describe("the portal page's student roll", () => {
     // roll of three.
     const switchFrom = page.indexOf("onSwitchRole={")
     const switchTo = page.indexOf("notices={portalBell(")
-    const signOutFrom = page.indexOf("onSignOut={")
+    // The teardown is `endPortalSession` now, not the body of the onSignOut
+    // prop: the session-timeout ruling (bundle 46 §71) ends a session two more
+    // ways — 60 minutes idle and the 12-hour cap — and all three run the same
+    // reset. Which is the point of this test rather than a complication of it:
+    // there is one place the roll is reset, and every ending goes through it.
+    const signOutFrom = page.indexOf("const endPortalSession = () => {")
     const signOutTo = page.indexOf('cardsDispatch({ type: "signOut" })')
 
     expect(switchTo).toBeGreaterThan(switchFrom)
@@ -387,6 +392,11 @@ describe("the portal page's student roll", () => {
     expect(page.slice(signOutFrom, signOutTo)).toMatch(
       /setRollView\(ROLL_START\)/
     )
+
+    // And both endings reach it: the avatar's Sign out, and the engine's
+    // onEnd — which is the idle timeout and the absolute cap alike.
+    expect(page).toMatch(/onSignOut=\{\(\) => \{[\s\S]*?endPortalSession\(\)/)
+    expect(page).toMatch(/onEnd: endPortalSession,/)
   })
 })
 

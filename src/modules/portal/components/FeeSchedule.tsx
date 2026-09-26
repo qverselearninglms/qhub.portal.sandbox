@@ -21,6 +21,11 @@ import {
   type ScheduleCard,
   type ScheduleFeeRow,
 } from "@/modules/portal/data/feeSchedule"
+import {
+  scopedDraftKey,
+  takeScopedSessionDraft,
+  useSessionDraft,
+} from "@/lib/session/drafts"
 import { useDelayed } from "@/modules/portal/useDelayed"
 import {
   feeScheduleApi,
@@ -90,6 +95,59 @@ export function FeeSchedule({
   const query = useQuery(feeScheduleQueryOptions.list())
   const card = toScheduleCard(query)
   const [editor, setEditor] = useState<FeeEditor>(null)
+
+  /**
+   * An amount half-typed when the session went, under the canvas's own key
+   * (`fsDraft`, IP:3308-3312) and the fee it was typed against.
+   *
+   * Reopened rather than merely remembered, which takes an effect: the fee's
+   * row carries the programme type the save is addressed to, and the row only
+   * exists once the schedule has been read. Taken in the initialiser so the
+   * claim happens on this card's first render — whichever render finally has
+   * rows is then the one that opens the editor — and `takeScopedSessionDraft`
+   * clears it as it reads, so a later remount opens nothing.
+   */
+  const [kept, setKept] = useState(() =>
+    takeScopedSessionDraft("portal", "fsDraft")
+  )
+
+  useEffect(() => {
+    // `canManage` as well, and not only because the editor would be useless
+    // without it: the row that carries this draft was opened by somebody who
+    // held fees.manage, and the account signing in now on the same machine need
+    // not. Restoring it would hand them an open amount field the save endpoint
+    // refuses — the card's own Edit is gated on exactly this.
+    if (kept === null || !canManage || card.groups === null) return
+
+    const row = card.groups
+      .flatMap((group) => group.fees)
+      .find((fee) => String(fee.id) === kept.scope)
+    if (row === undefined) return
+
+    // The row's own amount first, then the digits that were being typed over
+    // it — so the editor opens exactly as it was left, not as the fee stands.
+    setEditor(typeDraft(openEditor(row), kept.value))
+    // And SPENT, so this can happen once however many times the rows come and
+    // go. The dependency below is only "are there rows", and there being rows is
+    // not a one-way door: `toScheduleCard` reports `groups: null` for a failed
+    // READ, and React Query keeps a query in error with its old data cached —
+    // so a background refetch that 500s and then succeeds flips it null and back
+    // again. Without this the effect fires a second time and resets the amount
+    // the bursar has been typing since the restore, silently, back to the digits
+    // the last session left. It would also reopen an editor they had cancelled.
+    setKept(null)
+    // Once the rows arrive, therefore — not once per read of the schedule.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.groups !== null])
+
+  // What the warning promises: "open drafts are kept on this device". Scoped to
+  // the fee, because an amount restored onto the wrong fee is a price nobody
+  // set.
+  useSessionDraft(
+    "portal",
+    scopedDraftKey("fsDraft", editor?.feeId ?? ""),
+    editor?.draft ?? ""
+  )
 
   /**
    * A schedule that could not be READ says so.

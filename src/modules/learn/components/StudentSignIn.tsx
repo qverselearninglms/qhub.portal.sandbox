@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { SessionEndedBanner } from "@/lib/session/SessionEndedBanner"
+import { useSessionEndBanner } from "@/lib/session/useSessionTimeout"
 import {
   drawsHost,
   drawsLettermark,
@@ -75,6 +77,21 @@ export function StudentSignIn({
 
   const errorLine = signInErrorLine(error, chrome)
 
+  /**
+   * Why the last session ended, if it ended on its own (bundle 46 §"Bundle 71":
+   * "EXPIRED: on the sign-in screen, a top banner").
+   *
+   * The student app has no idle timeout and no absolute cap — that is the
+   * ruling, not an omission — so the only way this banner appears here is the
+   * server refusing to rotate a refresh token: the 30-day window elapsed, or the
+   * session was revoked. It then reads "Your session ended — please sign in
+   * again", the wording the canvas draws for exactly this app (SA:1503).
+   *
+   * Read, not consumed: the record is taken on the next sign-in, by the page,
+   * which is what returns this student to the screen they were on.
+   */
+  const expired = useSessionEndBanner("student")
+
   const submit = async () => {
     if (busy) return
 
@@ -118,6 +135,38 @@ export function StudentSignIn({
         position: "relative",
       }}
     >
+      {/*
+        What the last session left: the reason and the screen to come back to
+        (SA:173-178). Fixed to the top of the window, above the wash and the
+        card — and true of the card whether it is asking for a matric number or
+        showing a refusal, so it is chrome over it rather than a state inside it.
+
+        Wrapped in `.qhub-learn` for one reason: the banner is drawn in the
+        student app's tokens (--surface-solid, --line-strong, --warn), and this
+        card is its own `data-theme="light"` root OUTSIDE the shell, so the
+        selector that defines them (learn-tokens.css:27) does not reach here.
+        The wrapper defines the tokens and paints nothing itself. The class is
+        deliberately not put on the root above, as the portal's card carries
+        `qhub-portal`: that would also hand the card the shell's focus-ring rule,
+        and these two screens already opt into the same ring by their own class
+        (learn-tokens.css:253-291) — one designed surface, two rules painting it.
+
+        Light, because both roots of this screen are fixed light by ruling and a
+        dark banner over a light card is the one thing on it at a different
+        theme — and `data-theme="light"` is what MAKES it so, not a note that
+        it is. The dark token block is `.dark .qhub-learn` (learn-tokens.css),
+        an ancestor selector, and next-themes puts `.dark` on <html> for every
+        dark-OS device by default (attribute="class", defaultTheme="system",
+        enableSystem) — so it reaches in here whatever the card's own root
+        says, a descendant selector needing only SOME ancestor to match. That
+        block now excludes `:not([data-theme="light"])`, which is the half of
+        this that lives in the stylesheet; this attribute is the half that
+        lives here, and neither works alone.
+      */}
+      <div className="qhub-learn" data-theme="light">
+        <SessionEndedBanner {...expired} />
+      </div>
+
       <div
         style={{
           position: "absolute",

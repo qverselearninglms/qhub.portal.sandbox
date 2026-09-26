@@ -9,6 +9,8 @@ import {
   signInErrorLine,
   type TenantChrome,
 } from "@/lib/tenant/chrome"
+import { SessionEndedBanner } from "@/lib/session/SessionEndedBanner"
+import { useSessionEndBanner } from "@/lib/session/useSessionTimeout"
 import {
   askForFreshInvitation,
   FRESH_INVITATION,
@@ -118,6 +120,15 @@ export function PortalSignIn({
 
   const errorLine = signInErrorLine(error, chrome)
 
+  /**
+   * Why the last session ended, read here because this is the screen the ruling
+   * draws the banner on (bundle 46 §"Bundle 71": "EXPIRED: on the sign-in
+   * screen, a top banner"). Read, not consumed — the record is taken on the next
+   * sign-in, by the page, which is what returns this person to the screen they
+   * were on and hands their drafts back to the composers that own them.
+   */
+  const expired = useSessionEndBanner("portal")
+
   const submit = async () => {
     if (busy) return
 
@@ -190,6 +201,14 @@ export function PortalSignIn({
         position: "relative",
       }}
     >
+      {/*
+        What the last session left, if it ended on its own: the reason and the
+        screen to come back to (IP:217-222). Fixed to the top of the window,
+        above the wash and the card — and true of the sign-in card whichever
+        step it is on, so it is chrome over it rather than a step inside it.
+      */}
+      <SessionEndedBanner {...expired} />
+
       <div
         style={{
           position: "absolute",

@@ -222,7 +222,9 @@ import {
   type BuilderQuestion,
 } from "@/modules/portal/seed"
 import {
+  isPortalView,
   portalRoleFor,
+  portalScreenLabel,
   type PortalNotice,
   type PortalRole,
   type PortalView,
@@ -236,7 +238,14 @@ import {
   toPortalShells,
   type PortalShells,
 } from "@/modules/portal/data/shells"
-import { loginWithBackend, storeAuthTokens } from "@/lib/auth/backendAuth"
+import {
+  loginWithBackend,
+  setTabSessionApp,
+  storeAuthTokens,
+} from "@/lib/auth/backendAuth"
+import { seedSessionDrafts } from "@/lib/session/drafts"
+import { clearSessionStart } from "@/lib/session/store"
+import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
 import { useTenant } from "@/lib/tenant/tenant-context"
 import { academicCalendarQueryOptions } from "@/modules/timetable/services/timetable.service"
@@ -282,6 +291,17 @@ export default function PortalPage() {
   // never from the address typed at sign-in.
   const [role, setRole] = useState<PortalRole | null>(null)
   const [me, setMe] = useState("")
+  /**
+   * WHICH ACCOUNT this is, as the server's own id — not the name beside it.
+   *
+   * `me` is what the top bar draws, and two people can be called the same
+   * thing; this is the identity an ended session is written down under, so that
+   * the words it kept are only ever handed back to the person who typed them.
+   * The machine is shared — that is the ruling's own reason for the 60-minute
+   * rule — so the next sign-in on it is a different person until proven
+   * otherwise. Empty while signed out.
+   */
+  const [meId, setMeId] = useState("")
   /**
    * Which shells this session holds (D14c), from /auth/me's own answer rather
    * than from a second reading of the role list here. Only a dual-role account
@@ -1789,6 +1809,147 @@ export default function PortalPage() {
   })
 
   /**
+   * Everything this session put on the tab, gone — whether it was signed out
+   * deliberately or ended on its own.
+   *
+   * One function for both, because they are the same act: the ruling attaches a
+   * banner to one of them and not the other, and nothing else about the teardown
+   * differs. A second, shorter version for the expiry is how the roll's search
+   * term or a stranger's permission list survives an idle timeout and greets
+   * whoever signs in next.
+   *
+   * The bearers are deliberately NOT cleared, which is exactly what this page's
+   * Sign out has always done. /portal and /learn are served from the same
+   * institution host and share one pair of localStorage keys, so clearing them
+   * would sign a student out of a tab in the same browser that knows nothing
+   * about it. The session itself is gone either way — this page keeps none
+   * across a load, so the leftover bearer reaches no portal surface — and the
+   * shared-origin question is one decision, not one this slice makes twice.
+   */
+  const endPortalSession = () => {
+    setRole(null)
+    setMe("")
+    // With the name, the identity: whoever signs in next is somebody else until
+    // they have signed in, and a stale id here would make this session's kept
+    // drafts look like theirs.
+    setMeId("")
+    setShells(NO_SHELLS)
+    setView("overview")
+    // The bell holds this session's receipts now, and a receipt names
+    // what this person did — a payment accepted, a mark released, a
+    // refusal they were given. None of it is the next person's to read,
+    // and neither is what they waved off the top of the dashboard.
+    setBell([])
+    setDismissedNotices([])
+    // The opened ticket closes with the session it was opened in. Its own
+    // read is the one gate on the page that the role does not close on its
+    // own, and an emptied cache under a still-open ticket is a request for
+    // that thread again rather than nothing.
+    setOpenTicket(null)
+    // The roll's search box, its level chip and its page number are this
+    // person's question, not the next person's. Left standing they would
+    // greet whoever signs in next with a stranger's search term typed
+    // into the box and a page number the new roll may not reach.
+    setRollView(ROLL_START)
+    // The import this registrar started is theirs. The run keeps running
+    // — it is a queued job inside the institution — but the ref, the
+    // modal and the run in hand go with the session that opened them.
+    setImporting(false)
+    setRollRef(null)
+    setStartedRun(null)
+    setGradePage(1)
+    // The permission list belongs to the account that signed in, and the
+    // next one is somebody else: left standing it would decide what the
+    // first render after their sign-in draws.
+    setPerms([])
+    // Whoever signs in next is somebody else, and nothing this person was
+    // shown is theirs to be drawn: the roll, but equally the gradebook,
+    // the messages, the marking queue, the authored assessments, the
+    // discussions and the support tickets, all of which the cache would
+    // otherwise still hold (Providers.tsx keeps them fresh for two
+    // minutes). The whole tab's cache goes.
+    qc.clear()
+    // Lands on an empty sign-in card, as /learn does: not the address
+    // typed before a forgot trip.
+    cardsDispatch({ type: "signOut" })
+  }
+
+  /**
+   * Which app's session the bearers in this tab belong to.
+   *
+   * /portal and /learn share this module and its two localStorage keys, so when
+   * the server refuses to rotate a refresh token the refusal has to be written
+   * under the right app's key — `qv-sx-portal` here. Only one of the two route
+   * groups is ever mounted in a tab, so registering on mount and clearing on
+   * unmount is enough to tell them apart.
+   */
+  useEffect(() => {
+    setTabSessionApp("portal")
+
+    return () => setTabSessionApp(null)
+  }, [])
+
+  /**
+   * The portal's session, per the ruling (bundle 46 README §"Bundle 71"):
+   * 12 hours from sign-in, 60 minutes idle, the warning at 58. Looser than the
+   * console's because the work here is longer, and enforced at all because a
+   * registry PC is shared — "so a shared registry PC doesn't stay signed in".
+   *
+   * `authed` is the role, which is this page's whole notion of a session: null
+   * on the sign-in and forgot cards, set the moment a shell opens. So the
+   * sign-in transition the hook watches for is exactly the arrival at a portal
+   * screen, which is where a restored screen can be restored to.
+   *
+   * No `drafts` option. The portal's two composers — a reply to a student and a
+   * fee amount — live inside cards several levels below this page, and each
+   * names its own draft to the engine instead (`useSessionDraft`), scoped to the
+   * thread or the fee it was typed against. Passing them up through here would
+   * re-render the whole shell on every keystroke of a reply.
+   */
+  const sx = useSessionTimeout({
+    app: "portal",
+    authed: role !== null,
+    view,
+    where: role === null ? null : portalScreenLabel(role, view),
+    // Whose session this is, written into the record so the drafts it keeps can
+    // be matched to the account that comes back for them.
+    account: meId === "" ? null : meId,
+    onEnd: endPortalSession,
+    onRestore: (record) => {
+      // "After sign-in the app RETURNS to that screen, with any open draft
+      // restored" (README §"Bundle 71"). The view first, so the card that owns
+      // a kept draft is the one that mounts; the drafts wait in the registry
+      // until that card asks for them.
+      //
+      // BUT ONLY THIS ACCOUNT'S DRAFTS. The screen is a place and the role gate
+      // below is the right gate for it; a draft is somebody's unsaved words,
+      // and the device this ran on is shared — which is the ruling's own reason
+      // for the 60-minute rule. Fee ids are institution-wide, so without this
+      // the registrar whose session lapsed mid-edit on a fee hands their digits
+      // to the bursar who signs in next on the same PC, pre-filled under the
+      // bursar's name. Matched against the server's id and dropped otherwise, a
+      // record carrying no id included: unknown is not a match.
+      if (meId !== "" && record.account === meId) {
+        seedSessionDrafts("portal", record.drafts)
+      }
+
+      // Only a screen THIS role can reach. The two shells draw different navs,
+      // and the account signing in now need not be the one that was signed out
+      // — a lecturer on the registry's machine after the registrar's session
+      // lapsed would otherwise land on Billing, which their shell has no door
+      // to and no way back from. `portalScreenLabel` answers over exactly the
+      // role's own nav, which is that set.
+      if (
+        role !== null &&
+        isPortalView(record.view) &&
+        portalScreenLabel(role, record.view) !== null
+      ) {
+        setView(record.view)
+      }
+    },
+  })
+
+  /**
    * Settings' own two reads (Q26, product rule 6).
    *
    * Only the admin shell draws Settings, and the health read is admin-only on
@@ -1879,7 +2040,17 @@ export default function PortalPage() {
               refreshToken: user.refreshToken,
             })
 
+            // A sign-in HERE is a new session, so the twelve hours start again
+            // from this moment. The stored start is otherwise adopted rather
+            // than overwritten — which is what lets a session resume instead of
+            // being handed a fresh twelve — and this is the one place that can
+            // tell a new session from a resumed one.
+            clearSessionStart("portal")
+
             setMe(user.name.trim() !== "" ? user.name : email)
+            // And who that is, for the session record: the server's id, which
+            // is what a kept draft is matched against on the next sign-in.
+            setMeId(user.id)
             // What the server says this account may do, before anything that
             // reads it is drawn.
             setPerms(user.permissions)
@@ -1967,48 +2138,14 @@ export default function PortalPage() {
             { msgs: unreadThreads(messagesQuery.data?.threads) }),
       }}
       onSignOut={() => {
-        setRole(null)
-        setMe("")
-        setShells(NO_SHELLS)
-        setView("overview")
-        // The bell holds this session's receipts now, and a receipt names
-        // what this person did — a payment accepted, a mark released, a
-        // refusal they were given. None of it is the next person's to read,
-        // and neither is what they waved off the top of the dashboard.
-        setBell([])
-        setDismissedNotices([])
-        // The opened ticket closes with the session it was opened in. Its own
-        // read is the one gate on the page that the role does not close on its
-        // own, and an emptied cache under a still-open ticket is a request for
-        // that thread again rather than nothing.
-        setOpenTicket(null)
-        // The roll's search box, its level chip and its page number are this
-        // person's question, not the next person's. Left standing they would
-        // greet whoever signs in next with a stranger's search term typed
-        // into the box and a page number the new roll may not reach.
-        setRollView(ROLL_START)
-        // The import this registrar started is theirs. The run keeps running
-        // — it is a queued job inside the institution — but the ref, the
-        // modal and the run in hand go with the session that opened them.
-        setImporting(false)
-        setRollRef(null)
-        setStartedRun(null)
-        setGradePage(1)
-        // The permission list belongs to the account that signed in, and the
-        // next one is somebody else: left standing it would decide what the
-        // first render after their sign-in draws.
-        setPerms([])
-        // Whoever signs in next is somebody else, and nothing this person was
-        // shown is theirs to be drawn: the roll, but equally the gradebook,
-        // the messages, the marking queue, the authored assessments, the
-        // discussions and the support tickets, all of which the cache would
-        // otherwise still hold (Providers.tsx keeps them fresh for two
-        // minutes). The whole tab's cache goes.
-        qc.clear()
-        // Lands on an empty sign-in card, as /learn does: not the address
-        // typed before a forgot trip.
-        cardsDispatch({ type: "signOut" })
+        // The ruling: "a sign-out in one tab signs out every tab". The engine
+        // tells the other portal tabs and forgets the twelve-hour clock; the
+        // teardown is this tab's own, and it is the same one an expiry runs.
+        // Nothing is kept — a deliberate sign-out leaves no banner and no draft.
+        sx.signOutEverywhere()
+        endPortalSession()
       }}
+      sessionWarning={sx}
     >
       {view === "overview" && (
         <Overview

@@ -1,8 +1,36 @@
 import { UserRole } from "@/config/nav.config"
 import { errorCode, errorStatus } from "@/lib/api-error"
 import apiClient, { type RequestOptions } from "@/lib/clients/apiClient"
+import { type SessionApp } from "@/lib/session/policy"
+import {
+  readSessionEnd,
+  sessionEndReasonFromCode,
+  writeSessionEnd,
+} from "@/lib/session/store"
 
 const REFRESH_TOKEN_KEY = "refresh_token"
+
+/**
+ * Which app's session these bearers belong to, for the tab that is open.
+ *
+ * The institution portal and the student app share this module, and they share
+ * its `access_token` / `refresh_token` keys — they are served from the same
+ * institution host, so localStorage does not tell them apart. But the ruling
+ * gives them different session keys (`qv-sx-portal` against `qv-sx-student`),
+ * so when the server refuses to rotate a refresh token, the banner has to be
+ * written under the key of the app that was actually being used.
+ *
+ * Only one of the two route groups is ever mounted in a tab, so the shell that
+ * mounted registers itself here (`useSessionTimeout`'s app, set beside it) and
+ * clears it on unmount. Null means no session surface is mounted — the legacy
+ * dashboard, say — and then nothing is written down: a banner belongs to a
+ * sign-in screen that draws one.
+ */
+let tabSessionApp: SessionApp | null = null
+
+export const setTabSessionApp = (app: SessionApp | null): void => {
+  tabSessionApp = app
+}
 let refreshInFlight: Promise<string | null> | null = null
 const isDev = process.env.NODE_ENV === "development"
 
@@ -383,6 +411,33 @@ export const registerWithBackend = async (
   return apiClient.post<BackendAuthResponse>("/auth/register", payload)
 }
 
+/**
+ * Why the server refused to rotate, written down before the bearers go.
+ *
+ * The server is the authority on the absolute cap: it stamps the sign-in
+ * instant on the refresh token itself and carries it across every rotation, so
+ * a session over its twelve hours is refused here even if this tab's own ticker
+ * never noticed. Without reading its code first, that refusal reached the
+ * sign-in card as nothing at all — a blank form where the ruling draws an
+ * explanation — because this catch discarded the error and only logged it.
+ *
+ * Only when nothing has been recorded already. The shell's own ticker usually
+ * gets there first, and it knows the screen and the open drafts, which this
+ * path cannot see: a request failing in the background has no view.
+ */
+const noteRefusedRefresh = (error: unknown): void => {
+  const app = tabSessionApp
+  if (app === null || readSessionEnd(app)) return
+
+  writeSessionEnd(app, {
+    view: null,
+    drafts: {},
+    at: Date.now(),
+    reason: sessionEndReasonFromCode(errorCode(error)),
+    where: null,
+  })
+}
+
 const refreshWithBackend = async (): Promise<string | null> => {
   if (refreshInFlight) {
     logRefreshDebug("join-in-flight")
@@ -425,6 +480,7 @@ const refreshWithBackend = async (): Promise<string | null> => {
       logRefreshDebug("failed", {
         error: error instanceof Error ? error.message : "unknown",
       })
+      noteRefusedRefresh(error)
       clearStoredAuthTokens()
       return null
     }

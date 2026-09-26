@@ -3,6 +3,11 @@
 import { useState } from "react"
 
 import {
+  scopedDraftKey,
+  takeScopedSessionDraft,
+  useSessionDraft,
+} from "@/lib/session/drafts"
+import {
   TableError,
   TableSkeleton,
 } from "@/modules/learn/components/TableStates"
@@ -140,18 +145,65 @@ export function Discussions({
   failed?: boolean
   onRetry?: () => void
 }) {
-  const [openId, setOpenId] = useState<string | null>(
-    openThreadId ?? threads[0]?.id ?? null
+  /**
+   * The two drafts an ended session kept on this screen, claimed on the first
+   * render — a post written to a thread (`discDraft`, SA:1742) and a reply
+   * written to a post inside it (`replyDraft`, SA:1743).
+   *
+   * Taken in the initialisers rather than an effect, so neither box is painted
+   * empty and then filled, and spent as they are read: reopening the thread
+   * later offers an empty box rather than the same sentence a second time.
+   *
+   * Both can only ever have been open on the SAME thread — a post box belongs
+   * to the open thread and a reply box to a post inside it — so the post draft's
+   * thread decides which thread opens, and the reply's own thread stands in when
+   * only a reply was kept.
+   */
+  const [keptPost] = useState(() =>
+    takeScopedSessionDraft("student", "discDraft")
   )
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [keptReply] = useState(() =>
+    takeScopedSessionDraft("student", "replyDraft")
+  )
+  const [openId, setOpenId] = useState<string | null>(
+    keptPost?.scope ??
+      // The reply's key is `thread|post`, so its thread is the half before the
+      // bar (see `key` below).
+      keptReply?.scope.split("|")[0] ??
+      openThreadId ??
+      threads[0]?.id ??
+      null
+  )
+  const [drafts, setDrafts] = useState<Record<string, string>>(
+    keptPost === null ? {} : { [keptPost.scope]: keptPost.value }
+  )
   // Which posts have their replies open, keyed by thread|post. Replies are
   // collapsed until asked for — a thread is its top-level posts, and every
   // answer to every one of them unrolled at once is a different screen.
   const [shown, setShown] = useState<Record<string, boolean>>({})
   // One reply box at a time, and one draft behind it. The canvas holds the
   // same single `discReplyKey` + `replyDraft` pair (SA:1703-1705).
-  const [replyTo, setReplyTo] = useState<string | null>(null)
-  const [replyDraft, setReplyDraft] = useState("")
+  const [replyTo, setReplyTo] = useState<string | null>(
+    keptReply?.scope ?? null
+  )
+  const [replyDraft, setReplyDraft] = useState(keptReply?.value ?? "")
+
+  /**
+   * And the other direction: what is open here, named for the session engine
+   * (bundle 46 §"Bundle 72"). The drawn keys, each scoped to what it was typed
+   * against — the thread for a post, the post for a reply — because a sentence
+   * restored under somebody else's question is worse than one not restored.
+   */
+  useSessionDraft(
+    "student",
+    scopedDraftKey("discDraft", openId ?? ""),
+    openId === null ? "" : (drafts[openId] ?? "")
+  )
+  useSessionDraft(
+    "student",
+    scopedDraftKey("replyDraft", replyTo ?? ""),
+    replyTo === null ? "" : replyDraft
+  )
   // What `openThreadId` last said, so a NEW request to open a thread is
   // honoured while the reader's own toggling is not undone on every render.
   const [named, setNamed] = useState<string | null>(openThreadId)

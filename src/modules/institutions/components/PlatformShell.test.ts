@@ -7,7 +7,9 @@ import {
   NAV,
   accountSubLine,
   consoleNavItems,
+  consoleScreenLabel,
   consoleSearchHref,
+  isConsoleReturnPath,
   isMacPlatform,
   isSearchShortcut,
   platformForbiddenHandler,
@@ -359,5 +361,145 @@ describe("a console request refused for want of an authenticator", () => {
     handle(null)
 
     expect(endSession).not.toHaveBeenCalled()
+  })
+})
+
+describe("consoleScreenLabel", () => {
+  it("names each section with the label the sidebar draws", () => {
+    expect(consoleScreenLabel("/platform")).toBe("Institutions")
+    expect(consoleScreenLabel("/platform/overview")).toBe("Systems Overview")
+    expect(consoleScreenLabel("/platform/tickets")).toBe("Tickets")
+    expect(consoleScreenLabel("/platform/tasks")).toBe("My Tasks")
+    expect(consoleScreenLabel("/platform/team")).toBe("Roles & Permissions")
+    expect(consoleScreenLabel("/platform/media")).toBe("Media library")
+    expect(consoleScreenLabel("/platform/audit")).toBe("Audit log")
+  })
+
+  it("names a nested screen by the section it is inside", () => {
+    expect(consoleScreenLabel("/platform/tickets/8821")).toBe("Tickets")
+    expect(consoleScreenLabel("/platform/reports/usage")).toBe("Reports")
+  })
+
+  it("names Settings, which is reached from the avatar menu", () => {
+    expect(consoleScreenLabel("/platform/settings")).toBe("Settings")
+  })
+
+  /*
+   * The banner's own fallback — "the screen you were on" — is the drawn
+   * answer for a screen with no name, and inventing one here would put a
+   * label in the banner that appears nowhere else in the console.
+   */
+  it("has no name for a screen the design never named", () => {
+    expect(consoleScreenLabel("/platform/4821")).toBeNull()
+    expect(consoleScreenLabel("/platform/notifications")).toBeNull()
+    expect(consoleScreenLabel("/platform/operations")).toBeNull()
+  })
+})
+
+describe("isConsoleReturnPath", () => {
+  it("returns to a console screen", () => {
+    expect(isConsoleReturnPath("/platform")).toBe(true)
+    expect(isConsoleReturnPath("/platform/billing")).toBe(true)
+  })
+
+  it("refuses anything that is not one", () => {
+    expect(isConsoleReturnPath("//evil.example.com")).toBe(false)
+    expect(isConsoleReturnPath("https://evil.example.com/platform")).toBe(false)
+    expect(isConsoleReturnPath("/portal")).toBe(false)
+    expect(isConsoleReturnPath("")).toBe(false)
+    expect(isConsoleReturnPath(null)).toBe(false)
+    expect(isConsoleReturnPath(undefined)).toBe(false)
+  })
+})
+
+/**
+ * The session the ruling asks for is MOUNTED, not merely available.
+ *
+ * Everything above proves the helpers the shell hands the engine; none of it
+ * would fail if the `useSessionTimeout` call were deleted. The trunk is the
+ * wiring: where the hook is mounted, what counts as authed, what a sign-out
+ * does to the other tabs, and the two places that forget the absolute cap's
+ * start. Each of those is one line, and losing any of them is silent — the
+ * console goes on working and simply stops signing anybody out.
+ *
+ * So the wiring is pinned by reading the source, the way escape-overlays.test
+ * pins its sweep: this suite has no JSX runner, so a render test of the shell
+ * is a larger lift than the gap warrants, while a regex over the module catches
+ * exactly the silent removal.
+ */
+describe("the shell's wiring of the session (bundle 46 §71)", () => {
+  const strip = (file: string) =>
+    readFileSync(path.resolve(process.cwd(), file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  const shell = strip("src/modules/institutions/components/PlatformShell.tsx")
+  const signin = strip("src/app/(platform)/platform/signin/page.tsx")
+
+  it("mounts the engine on the shell, under the console's policy", () => {
+    expect(shell).toMatch(/const sx = useSessionTimeout\(\{\s*app: "console",/)
+  })
+
+  /*
+   * The clause that stops a restore firing on the way in: a NextAuth session
+   * exists on the sign-in and set-password routes, and without this the hook
+   * would arm there and try to return somebody to a console screen from the
+   * card they are still signing in on.
+   */
+  it("does not tick on the unauthenticated routes", () => {
+    expect(shell).toMatch(/authed: isPlatformUser && !isUnauthenticatedRoute,/)
+  })
+
+  it("tells the engine the screen, by path and by drawn name", () => {
+    expect(shell).toMatch(/view: pathname,/)
+    expect(shell).toMatch(/where: consoleScreenLabel\(pathname\),/)
+  })
+
+  it("ends the session the way the console's other refusal does", () => {
+    expect(shell).toMatch(
+      /onEnd: \(\) => \{\s*void signOut\(\{ callbackUrl: SIGNIN_PATH \}\)\s*\},/
+    )
+  })
+
+  it("returns to the kept screen, and only to a console one", () => {
+    expect(shell).toMatch(
+      /onRestore: \(record\) => \{\s*if \(!isConsoleReturnPath\(record\.view\)[\s\S]*?router\.replace\(record\.view\)/
+    )
+  })
+
+  /* "A sign-out in one tab signs out every tab" (§72) — true for the console
+     only because the avatar menu's own Sign out goes through the engine. */
+  it("hands the avatar menu the cross-tab sign-out", () => {
+    expect(shell).toMatch(/onSignOut=\{sx\.signOutEverywhere\}/)
+  })
+
+  /*
+   * Both halves of the absolute cap's clock. The start is ADOPTED on every
+   * mount, which is what makes a reload resume the session it interrupted — so
+   * the only thing that distinguishes a new session from a resumed one is
+   * these two clears. Without the signin one the cap is not enforced at all:
+   * the next sign-in inherits the last session's eight hours.
+   */
+  it("forgets the cap's start on the MFA refusal and on a fresh sign-in", () => {
+    expect(shell).toMatch(/clearSessionStart\("console"\)/)
+    expect(signin).toMatch(/clearSessionStart\("console"\)/)
+    expect(signin).toMatch(/case "console":\s*clearSessionStart\("console"\)/)
+  })
+
+  /*
+   * Mounted as a sibling of the confirm overlay rather than inside the zoomed
+   * shell — the placement its z-index depends on, since `zoom` makes the shell
+   * a stacking context that no descendant can escape. Pinned as "the last thing
+   * inside ConfirmProvider" because that is exactly the property that matters.
+   */
+  it("puts the warning outside the zoomed root, beside the confirm", () => {
+    expect(shell).toMatch(
+      /<SessionWarningDialog \{\.\.\.sx\} className="qhub-console qhub-zoomed" \/>\s*<\/ConfirmProvider>/
+    )
+  })
+
+  it("leaves the expired banner on the sign-in screen, as drawn", () => {
+    expect(signin).toMatch(/useSessionEndBanner\("console"\)/)
+    expect(signin).toMatch(/<SessionEndedBanner \{\.\.\.expired\} \/>/)
   })
 })

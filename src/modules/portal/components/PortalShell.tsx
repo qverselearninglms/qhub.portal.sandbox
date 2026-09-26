@@ -5,6 +5,10 @@ import { useTheme } from "next-themes"
 
 import "./portal-tokens.css"
 import {
+  SessionWarningDialog,
+  type SessionWarningDialogProps,
+} from "@/lib/session/SessionWarningDialog"
+import {
   NAV_ADMIN,
   NAV_LECTURER,
   type PortalNotice,
@@ -60,6 +64,7 @@ export function PortalShell({
   notices,
   badges,
   onSignOut,
+  sessionWarning,
   children,
 }: {
   role: PortalRole
@@ -83,7 +88,20 @@ export function PortalShell({
   notices: PortalNotice[]
   /** Per-nav counts. A key absent means no badge, not a zero. */
   badges: Partial<Record<PortalView, number>>
+  /**
+   * Ends the session — the avatar row's Sign out, and also what the two-minute
+   * warning's "Sign out now" runs. The page's own teardown plus the engine's
+   * cross-tab notice, so a sign-out here reaches every other portal tab (bundle
+   * 46 §"Bundle 71").
+   */
   onSignOut: () => void
+  /**
+   * The countdown the session engine reports, for the warning the shell draws
+   * over the app. The hook lives on the page, which is what holds the session;
+   * where the modal MOUNTS is a shell decision, because the shell is the app it
+   * interrupts.
+   */
+  sessionWarning: SessionWarningDialogProps
   children: ReactNode
 }) {
   // next-themes rather than local state: the app already runs it, and it
@@ -606,6 +624,20 @@ export function PortalShell({
           {children}
         </main>
       </div>
+
+      {/*
+        "Still there? You'll be signed out soon" — drawn over the app, not over
+        the sign-in card (IP:204-216), so it mounts here rather than on the page.
+
+        Inside the zoom root deliberately, unlike the console's: everything the
+        portal opens — every Modal, the host room, the Results drawers — is
+        inside this same root, and the highest z-index among them is 75. The
+        dialog's own 2100 clears all of it in one stacking context, so there is
+        no sibling overlay outside the zoom for it to have to reach above, and
+        keeping it inside means it renders at the portal's scale like every other
+        panel here.
+      */}
+      <SessionWarningDialog {...sessionWarning} />
     </div>
   )
 }

@@ -212,8 +212,28 @@ describe("the two screens outside the root class still get the ring", () => {
     // If either screen ever moves inside `.qhub-learn`, the scoped rule covers
     // it and this whole opt-in arrangement is dead weight — so the premise is
     // asserted rather than assumed.
-    expect(code(file)).not.toContain("qhub-learn")
-    expect(code(file)).toContain('data-theme="light"')
+    //
+    // The one permitted appearance is a token scope wrapped around something
+    // with no controls in it: the ended-session banner is drawn in this app's
+    // tokens (bundle 46 §"Bundle 71") and these two roots define none, so it
+    // brings the scope with it. Its subtree holds no focusable control, so the
+    // count below is what the premise actually rests on — nothing that can take
+    // focus is inside the class. Any OTHER use of it here is the screen moving
+    // into the scope, which is the thing this asserts against.
+    //
+    // The scope must also be PINNED light where it appears: `.dark .qhub-learn`
+    // is an ancestor selector and next-themes puts `.dark` on <html> for every
+    // dark-OS device, so an unmarked scope paints a charcoal banner over a card
+    // that is fixed light.
+    const source = code(file)
+    const scopes = source.match(/className="qhub-learn"/g) ?? []
+    const banners =
+      source.match(
+        /className="qhub-learn" data-theme="light">\s*<SessionEndedBanner/g
+      ) ?? []
+
+    expect(scopes).toHaveLength(banners.length)
+    expect(source).toContain('data-theme="light"')
   })
 
   it.each(OUTSIDE_THE_ROOT)("%s rings every control it draws", (file) => {

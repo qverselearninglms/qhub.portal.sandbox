@@ -10,6 +10,7 @@ import {
   todayWat,
   weekdayOf,
 } from "@/lib/datetime"
+import { useSessionDraft } from "@/lib/session/drafts"
 import { useInstitutions } from "@/modules/institutions/hooks/use-institutions"
 import type { Institution } from "@/modules/institutions/types"
 import { useEscape } from "@/modules/learn/useEscape"
@@ -414,6 +415,16 @@ function ClearButton({
 export function NewTaskDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
+
+  /*
+   * What the session warning promises about this composer: "Anything you'd
+   * saved stays saved; open drafts are kept on this device." The console's
+   * session engine cannot see inside this dialog, so the two fields name
+   * themselves to it while they are open — under the canvas's own keys
+   * (MI:6174-6175), so a kept record reads the same as the drawing's.
+   */
+  useSessionDraft("console", "nkTitle", title)
+  useSessionDraft("console", "nkBody", body)
 
   const [assignee, setAssignee] = useState<AssignableAdmin | null>(null)
   const [assigneeQuery, setAssigneeQuery] = useState("")

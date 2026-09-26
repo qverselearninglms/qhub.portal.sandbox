@@ -308,24 +308,38 @@ describe("the portal page's wiring", () => {
     expect(code).not.toMatch(/usersQueryOptions\.students\.list\(/)
   })
 
-  it("forgets the roll when the person signs out", () => {
-    const start = code.indexOf("onSignOut={() => {")
-    expect(start).toBeGreaterThan(-1)
-    const handler = code.slice(start, code.indexOf("}}", start))
+  /**
+   * The teardown a session ending runs — `endPortalSession`, which is no longer
+   * the body of the onSignOut prop.
+   *
+   * The session-timeout ruling (bundle 46 §71) gives the portal two more ways
+   * to end a session: 60 minutes idle and a 12-hour cap from sign-in. All three
+   * run this one function, so the reads and the state this describe block is
+   * about are forgotten whichever way the session went — which is the reason it
+   * was lifted out of the prop, and why every assertion below reads it here.
+   */
+  const teardown = (() => {
+    const start = code.indexOf("const endPortalSession = () => {")
 
-    expect(handler).toMatch(/qc\.clear\(\)|forgetStudentRolls\(qc\)/)
+    return start === -1 ? "" : code.slice(start, code.indexOf("\n  }", start))
+  })()
+
+  it("runs one teardown for a sign-out and for an expiry alike", () => {
+    expect(teardown).not.toBe("")
+    expect(code).toMatch(/onSignOut=\{\(\) => \{[\s\S]*?endPortalSession\(\)/)
+    expect(code).toMatch(/onEnd: endPortalSession,/)
+  })
+
+  it("forgets the roll when the person signs out", () => {
+    expect(teardown).toMatch(/qc\.clear\(\)|forgetStudentRolls\(qc\)/)
   })
 
   it("forgets the rest of the person's portal with it", () => {
-    const start = code.indexOf("onSignOut={() => {")
-    const handler = code.slice(start, code.indexOf("}}", start))
-
-    expect(handler).toContain("qc.clear()")
+    expect(teardown).toContain("qc.clear()")
   })
 
   it("closes the opened ticket with the session that opened it", () => {
-    const start = code.indexOf("onSignOut={() => {")
-    const handler = code.slice(start, code.indexOf("}}", start))
+    const handler = teardown
 
     // Otherwise the support read is still enabled on the next render and asks
     // for that thread again, into the cache sign-out just emptied.

@@ -79,6 +79,74 @@ const NAV: { key: LearnView; label: string; d: string }[] = [
   },
 ]
 
+/**
+ * What the canvas calls the single-course screen (SA:1351, `course`).
+ *
+ * The one label below that is NOT read off the rail, because a course is opened
+ * from the rail rather than listed in it — there is no nav entry to read. The
+ * canvas names it, so the canvas's word is used.
+ */
+const COURSE_SCREEN_LABEL = "your course"
+
+/**
+ * The drawn label of the screen a student was on, for the expired banner's
+ * "…you'll land back on {screen}" (bundle 46 README §"Bundle 71").
+ *
+ * Read off NAV rather than the canvas's own `names` map (SA:1351). That map is
+ * shared by all three canvases and, where it overlaps this union, it disagrees:
+ * it has no entry at all for `lessons`, `medialib` or `msgs` — three of the nine
+ * screens in the rail — and it calls `assess` "Assessments" where the rail says
+ * "Quizzes & exams". The rail IS the drawn list of screen names, so taking them
+ * from here means the banner and the rail cannot drift apart.
+ *
+ * Null for anything with no drawn name, and then the caller draws the ruled
+ * fallback, "the screen you were on".
+ */
+export function learnScreenLabel(view: LearnView): string | null {
+  if (view === "course") return COURSE_SCREEN_LABEL
+
+  return NAV.find((entry) => entry.key === view)?.label ?? null
+}
+
+/**
+ * The screen an ended session writes down, and reading it back.
+ *
+ * A view key alone is enough for eight of the nine screens, and not for the
+ * ninth: "your course" is whichever course was open, and the page keeps that in
+ * a second piece of state. Written down as the view alone, a restored session
+ * would land on `courses.at(0)` — a real course screen, under a course nobody
+ * asked for, which is the failure the promise "you'll land back on your course"
+ * cannot have. So the code travels with it, in the shape the crumb already uses.
+ */
+export function learnScreenKey(
+  view: LearnView,
+  courseCode: string | null
+): string {
+  return view === "course" && courseCode !== null && courseCode !== ""
+    ? "course:" + courseCode
+    : view
+}
+
+export function parseLearnScreen(
+  kept: string | null | undefined
+): { view: LearnView; courseCode: string | null } | null {
+  if (typeof kept !== "string" || kept === "") return null
+
+  if (kept.startsWith("course:")) {
+    const code = kept.slice("course:".length)
+
+    return code === "" ? null : { view: "course", courseCode: code }
+  }
+
+  // Not `course` on its own: the screen names a course and this one does not,
+  // so there is nothing to return anybody to. The value also comes out of this
+  // browser's own storage, so a union that changed between releases has to read
+  // as "no screen" rather than be set as a view.
+  return NAV.some((entry) => entry.key === kept)
+    ? { view: kept as LearnView, courseCode: null }
+    : null
+}
+
 export type LearnCourse = {
   code: string
   /**

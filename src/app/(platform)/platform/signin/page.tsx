@@ -13,6 +13,9 @@ import {
   type PlatformSigninNext,
 } from "@/lib/auth/platformAuth"
 import { startPlatformEnrolment } from "@/lib/auth/platformSetPassword"
+import { SessionEndedBanner } from "@/lib/session/SessionEndedBanner"
+import { clearSessionStart } from "@/lib/session/store"
+import { useSessionEndBanner } from "@/lib/session/useSessionTimeout"
 
 /**
  * Sign-in for platform staff.
@@ -124,6 +127,16 @@ export default function PlatformSigninPage() {
   // (createPlatformSigninGate). Made once, on first render.
   const [signinGate] = useState(createPlatformSigninGate)
 
+  /**
+   * What an ended session left behind, if one did: the reason and the screen.
+   *
+   * Read here rather than in the shell because this is the screen the ruling
+   * draws it on — "EXPIRED: on the sign-in screen, a top banner". The record is
+   * only consumed on the next sign-in, by the shell, which is what returns the
+   * person to the screen they were on.
+   */
+  const expired = useSessionEndBanner("console")
+
   const toSignin = () => {
     setMode("signin")
     setSent(false)
@@ -165,6 +178,12 @@ export default function PlatformSigninPage() {
 
     switch (step.next) {
       case "console":
+        // A sign-in that happened HERE is a new session, so the absolute cap
+        // starts again from this moment. The stored start is otherwise adopted
+        // on the shell's next mount — which is what makes a reload resume the
+        // session it interrupted instead of being handed a fresh eight hours —
+        // and this is the one place that can tell the two apart.
+        clearSessionStart("console")
         router.replace("/platform")
         router.refresh()
         return
@@ -256,6 +275,13 @@ export default function PlatformSigninPage() {
         position: "relative",
       }}
     >
+      {/*
+        Above the card and above the wash, fixed to the top of the window as
+        drawn (MI:199). It is true of all five modes of this card, so it is
+        chrome over it rather than a sixth mode inside it.
+      */}
+      <SessionEndedBanner {...expired} />
+
       <div
         style={{
           position: "absolute",

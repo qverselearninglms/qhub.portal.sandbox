@@ -141,3 +141,45 @@ export function portalRoleFor(roles: string[]): PortalRole | null {
 
   return null
 }
+
+/**
+ * The drawn label of the screen someone was on, for the expired banner's
+ * "…you'll land back on {screen}" (bundle 46 §"Bundle 71").
+ *
+ * Read off the nav sets above rather than the canvas's own `names` map
+ * (IP:2025). That map is keyed by canvas view keys and, where it overlaps this
+ * union, it disagrees: it has no entry at all for `msgs`, `results`, `lessons`
+ * or `support`, and it names `lect` "lecturers" — so five of the admin shell's
+ * ten screens and two of the lecturer's twelve would silently fall through to
+ * the fallback while a sixth printed a label nobody sees in the sidebar. The
+ * nav IS the drawn list of screen names, so taking them from there means the
+ * banner and the sidebar cannot drift apart.
+ *
+ * Per ROLE, because the same view carries a different label in each shell — an
+ * admin's "Courses" is a lecturer's "My courses" — and the banner should say
+ * what that person was actually looking at. The role's own nav is also exactly
+ * the set of screens that shell can reach, so anything outside it has no drawn
+ * name and returns null: the caller then draws the ruled fallback, "the screen
+ * you were on".
+ */
+export function portalScreenLabel(
+  role: PortalRole,
+  view: PortalView
+): string | null {
+  const nav = role === "admin" ? NAV_ADMIN : NAV_LECTURER
+
+  return nav.find((entry) => entry.view === view)?.label ?? null
+}
+
+/** Whether a remembered screen is one of this shell's own — see the banner's
+ * return-to promise. The value comes out of this browser's own storage, so a
+ * string that is no longer a view (a union that changed between releases)
+ * must not be set as one. */
+export function isPortalView(
+  view: string | null | undefined
+): view is PortalView {
+  return (
+    typeof view === "string" &&
+    NAV_ADMIN.concat(NAV_LECTURER).some((entry) => entry.view === view)
+  )
+}

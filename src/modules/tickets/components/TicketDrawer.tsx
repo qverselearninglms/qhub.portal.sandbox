@@ -4,6 +4,7 @@ import { useSession } from "next-auth/react"
 import { useEffect, useRef, useState } from "react"
 
 import { dayTimeWat } from "@/lib/datetime"
+import { useSessionDraft } from "@/lib/session/drafts"
 import { AssignTicketDialog } from "@/modules/tickets/components/AssignTicketDialog"
 import {
   useAcceptTicket,
@@ -50,6 +51,15 @@ export function TicketDrawer({
   const [draft, setDraft] = useState("")
   const [attachments, setAttachments] = useState<File[]>([])
   const [assigning, setAssigning] = useState(false)
+
+  /*
+   * A half-typed reply is the console's longest-lived draft — it is written
+   * while reading a thread, which is exactly the way to spend 28 minutes
+   * without a keystroke. It names itself to the session engine under the
+   * canvas's key (`tDraft`, MI:8272), so an expiry keeps what the warning says
+   * it keeps. Attachments are not a draft: a File cannot be written down.
+   */
+  useSessionDraft("console", "tDraft", draft)
 
   const filePicker = useRef<HTMLInputElement>(null)
 
