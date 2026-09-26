@@ -38,7 +38,7 @@ export function AssessmentList() {
   const handlePullAll = async () => {
     try {
       const result = await pullAll.mutateAsync()
-      toast.success(`Pulled ${result.pulled} assessment(s) from Moodle`)
+      toast.success(`Pulled ${result.pulled} assessment(s)`)
     } catch (err) {
       toast.error(errorMessage(err, "Pull failed"))
     }
@@ -50,7 +50,7 @@ export function AssessmentList() {
     <div className="space-y-3">
       <PushPullToolbar
         title="Assessments"
-        subtitle="Read-only — pulled from Moodle assignments, quizzes, and forums."
+        subtitle="Read-only — pulled from assignments, quizzes, and forums."
         onPull={handlePullAll}
         pullLabel="Pull All"
         pullPending={pullAll.isPending}
@@ -91,7 +91,7 @@ export function AssessmentList() {
         <EmptyState
           icon={ClipboardList}
           title="No assessments"
-          description="Nothing has been pulled from Moodle yet."
+          description="Nothing has been pulled yet."
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card">

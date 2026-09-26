@@ -43,7 +43,7 @@ export const SETTING_GROUPS: {
   },
   {
     value: "moodle",
-    label: "Moodle",
+    label: "LMS",
     icon: BookOpen,
     description: "LMS integration settings",
   },

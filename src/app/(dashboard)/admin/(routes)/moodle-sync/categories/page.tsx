@@ -16,7 +16,7 @@ export default function MoodleSyncCategoriesPage() {
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
           <ShieldOff size={40} className="opacity-40" />
           <p className="text-sm">
-            You do not have permission to view Moodle category sync.
+            You do not have permission to view category sync.
           </p>
         </div>
       }
@@ -31,7 +31,7 @@ export default function MoodleSyncCategoriesPage() {
             href="/admin/moodle-sync"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ArrowLeft size={13} /> Back to Moodle Sync
+            <ArrowLeft size={13} /> Back to LMS Sync
           </Link>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -43,8 +43,8 @@ export default function MoodleSyncCategoriesPage() {
                   Category Hierarchy
                 </h1>
                 <p className="text-xs text-muted-foreground">
-                  Your Academic Structure tree, mapped to Moodle categories —
-                  any shape, any depth.
+                  Your Academic Structure tree, mapped to LMS categories — any
+                  shape, any depth.
                 </p>
               </div>
             </div>

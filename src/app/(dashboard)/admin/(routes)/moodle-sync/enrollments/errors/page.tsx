@@ -14,7 +14,7 @@ export default function MoodleSyncEnrollmentErrorsPage() {
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
           <ShieldOff size={40} className="opacity-40" />
           <p className="text-sm">
-            You do not have permission to view Moodle enrollment errors.
+            You do not have permission to view enrollment errors.
           </p>
         </div>
       }
@@ -40,7 +40,7 @@ export default function MoodleSyncEnrollmentErrorsPage() {
                 Failed Enrollment Syncs
               </h1>
               <p className="text-xs text-muted-foreground">
-                Debug and retry enrollments that failed to sync to Moodle.
+                Debug and retry enrollments that failed to sync.
               </p>
             </div>
           </div>

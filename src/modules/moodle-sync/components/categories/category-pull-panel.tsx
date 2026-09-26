@@ -25,7 +25,7 @@ export function CategoryPullPanel() {
       title="Category Hierarchy"
       subtitle={formatLastPulled(data)}
       onPull={() => pullAll.mutate()}
-      pullLabel="Pull All from Moodle"
+      pullLabel="Pull All"
       pullPending={pullAll.isPending}
     />
   )

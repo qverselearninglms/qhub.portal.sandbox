@@ -15,7 +15,7 @@ export function GradeList() {
   const handlePullAll = async () => {
     try {
       const result = await pullAll.mutateAsync()
-      toast.success(`Pulled ${result.pulled} grade item(s) from Moodle`)
+      toast.success(`Pulled ${result.pulled} grade item(s)`)
     } catch (err) {
       toast.error(errorMessage(err, "Pull failed"))
     }
@@ -26,8 +26,8 @@ export function GradeList() {
   return (
     <div className="space-y-3">
       <PushPullToolbar
-        title="Moodle Gradebook Items"
-        subtitle="Read-only — pulled from Moodle's gradebook. Separate from official portal Results."
+        title="Gradebook Items"
+        subtitle="Read-only — pulled from the LMS gradebook. Separate from official portal Results."
         onPull={handlePullAll}
         pullLabel="Pull All"
         pullPending={pullAll.isPending}
@@ -51,7 +51,7 @@ export function GradeList() {
         <EmptyState
           icon={Award}
           title="No grade items"
-          description="Nothing has been pulled from Moodle yet."
+          description="Nothing has been pulled yet."
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card">

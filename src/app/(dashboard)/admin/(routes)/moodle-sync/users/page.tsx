@@ -17,7 +17,7 @@ export default function MoodleSyncUsersPage() {
     try {
       const result = await pullUsers.mutateAsync()
       toast.success(
-        `Matched ${result.matched}, created ${result.created} user(s) from Moodle`
+        `Matched ${result.matched}, created ${result.created} user(s)`
       )
     } catch (err) {
       toast.error(errorMessage(err, "Pull failed"))
@@ -31,7 +31,7 @@ export default function MoodleSyncUsersPage() {
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
           <ShieldOff size={40} className="opacity-40" />
           <p className="text-sm">
-            You do not have permission to view Moodle user sync.
+            You do not have permission to view user sync.
           </p>
         </div>
       }
@@ -46,7 +46,7 @@ export default function MoodleSyncUsersPage() {
             href="/admin/moodle-sync"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ArrowLeft size={13} /> Back to Moodle Sync
+            <ArrowLeft size={13} /> Back to LMS Sync
           </Link>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -76,7 +76,7 @@ export default function MoodleSyncUsersPage() {
                 ) : (
                   <Download size={13} />
                 )}
-                Pull from Moodle
+                Pull
               </Button>
             </PermissionGate>
           </div>

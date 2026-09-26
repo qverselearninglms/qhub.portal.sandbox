@@ -44,8 +44,6 @@ const ENTITY_OPTIONS: AuditEntityType[] = [
   "StudentEnrollment",
   "Document",
   "Announcement",
-  "MoodleUser",
-  "MoodleEnrollment",
 ]
 
 const ALL_ACTIONS_VALUE = "__all_actions"

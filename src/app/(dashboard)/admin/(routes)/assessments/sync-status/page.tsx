@@ -34,7 +34,7 @@ export default function AdminAssessmentsSyncStatusPage() {
 
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold">Moodle Sync Status</h1>
+              <h1 className="text-xl font-bold">LMS Sync Status</h1>
             </div>
           </div>
         </motion.div>

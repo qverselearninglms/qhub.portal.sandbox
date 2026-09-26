@@ -876,7 +876,6 @@ function OpenIssues({ checks }: { checks: HealthCheck[] }) {
  */
 function Integrations({ checks }: { checks: HealthCheck[] }) {
   const rows: Array<{ label: string; key: string }> = [
-    { label: "Moodle / LMS bridge", key: "moodle" },
     { label: "Payment gateway", key: "payments" },
     { label: "Database", key: "database" },
     { label: "Migrations", key: "migrations" },

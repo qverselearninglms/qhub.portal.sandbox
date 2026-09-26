@@ -38,7 +38,7 @@ export function CategoryPushDialog() {
   const submit = form.handleSubmit(async (values) => {
     try {
       await pushCategory.mutateAsync(values)
-      toast.success("Node pushed to Moodle")
+      toast.success("Node pushed")
       setOpen(false)
       form.reset()
     } catch (err) {
@@ -61,7 +61,7 @@ export function CategoryPushDialog() {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Push Node to Moodle"
+        title="Push Node"
         subtitle="Manually push one node from the Academic Structure tree."
         size="sm"
         footer={
@@ -109,7 +109,7 @@ export function CategoryPushDialog() {
 
           <div className="space-y-1.5">
             <Label htmlFor="parent-category-id">
-              Parent Moodle Category ID (optional)
+              Parent Category ID (optional)
             </Label>
             <Input
               id="parent-category-id"

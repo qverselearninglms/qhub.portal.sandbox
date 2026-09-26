@@ -27,7 +27,7 @@ export function CourseSyncTable() {
   const handlePush = async (courseOfferingId: number) => {
     try {
       await pushCourse.mutateAsync(courseOfferingId)
-      toast.success("Course pushed to Moodle")
+      toast.success("Course pushed")
     } catch (err) {
       toast.error(errorMessage(err, "Failed to push course"))
     }
@@ -70,7 +70,7 @@ export function CourseSyncTable() {
         <div className="grid grid-cols-[auto_1.4fr_1fr_1fr_auto] items-center gap-3 border-b border-border bg-muted/20 px-4 py-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
           <span />
           <span>Course</span>
-          <span>Moodle Short Name</span>
+          <span>Short Name</span>
           <span>Status</span>
           <span className="text-right">Action</span>
         </div>

@@ -23,7 +23,7 @@ export function EnrollmentSyncTable() {
   const handlePush = async (enrollmentId: number) => {
     try {
       await pushEnrollment.mutateAsync(enrollmentId)
-      toast.success("Enrollment pushed to Moodle")
+      toast.success("Enrollment pushed")
     } catch (err) {
       toast.error(errorMessage(err, "Failed to push enrollment"))
     }

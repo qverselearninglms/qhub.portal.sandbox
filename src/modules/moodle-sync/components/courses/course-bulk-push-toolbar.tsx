@@ -24,7 +24,7 @@ export function CourseBulkPushToolbar() {
       const result = await pushBulk.mutateAsync({
         courseOfferingIds: selectedCourseOfferingIds,
       })
-      toast.success(`${result.pushed} course offering(s) pushed to Moodle`)
+      toast.success(`${result.pushed} course offering(s) pushed`)
       clearSelectedCourses()
     } catch (err) {
       toast.error(errorMessage(err, "Bulk push failed"))

@@ -81,8 +81,8 @@ const check = (
   over: Partial<WireIntegrationCheck> = {}
 ): WireIntegrationCheck =>
   ({
-    key: "moodle",
-    label: "Moodle / LMS bridge",
+    key: "payments",
+    label: "Payment gateway",
     status: "OK",
     summary: "Configured.",
     detail: null,
@@ -119,6 +119,16 @@ describe("the seeded record is gone from the source", () => {
     // The seeded calendar: a session and a registration date nobody measured.
     expect(CODE).not.toContain("2026/2027")
     expect(CODE).not.toContain("Regulator")
+  })
+
+  /**
+   * The LMS-bridge row is gone from the card, and the grep is on the whole
+   * file rather than the stripped code: a comment still naming it would answer
+   * a reader's own grep and invite the row back.
+   */
+  it("names no LMS bridge anywhere in the file", () => {
+    expect(SOURCE.toLowerCase()).not.toContain("moodle")
+    expect(SOURCE.toLowerCase()).not.toContain("lms")
   })
 })
 
@@ -248,27 +258,23 @@ describe("integrationRows", () => {
 
   it("says Not measured when a check has never run", () => {
     const rows = integrationRows([
-      check({ key: "moodle", status: null, summary: null, checkedAt: null }),
-      check({ key: "payments", label: "Payment gateway", status: "OK" }),
+      check({ status: null, summary: null, checkedAt: null }),
     ])
 
-    expect(valueOf(rows, "Moodle / LMS bridge")).toBe("Not measured")
-    expect(valueOf(rows, "Payment gateway")).toBe("Healthy")
+    expect(valueOf(rows, "Payment gateway")).toBe("Not measured")
   })
 
   it("says Not measured for a check the endpoint did not answer for", () => {
-    const rows = integrationRows([check({ key: "moodle", status: "WARN" })])
+    const rows = integrationRows([
+      check({ key: "database", label: "Database", status: "WARN" }),
+    ])
 
-    expect(rows).toHaveLength(2)
-    expect(valueOf(rows, "Moodle / LMS bridge")).toBe("Degraded")
+    expect(rows).toHaveLength(1)
     expect(valueOf(rows, "Payment gateway")).toBe("Not measured")
   })
 
   it("says Not measured before any read has answered", () => {
-    expect(integrationRows(undefined).map((r) => r.v)).toEqual([
-      "Not measured",
-      "Not measured",
-    ])
+    expect(integrationRows(undefined).map((r) => r.v)).toEqual(["Not measured"])
   })
 
   /**
@@ -285,13 +291,14 @@ describe("integrationRows", () => {
   })
 
   /**
-   * The endpoint answers the drawer's four checks. Database and Migrations are
-   * the platform's view of the school's schema; the Settings card draws two
-   * rows, and those two are the ones it draws.
+   * The endpoint answers the whole drawer's read. Database and Migrations are
+   * the platform's view of the school's schema, and a key the card does not
+   * draw is not drawn because the wire carried it — including a key the
+   * collector wrote before it was dropped, whose rows outlive that deploy.
    */
-  it("draws only the two integrations this card draws", () => {
+  it("draws only the integrations this card draws", () => {
     const rows = integrationRows([
-      check({ key: "moodle" }),
+      check({ key: "moodle", label: "Moodle / LMS bridge" }),
       check({ key: "payments", label: "Payment gateway" }),
       check({ key: "database", label: "Database" }),
       check({
@@ -302,9 +309,11 @@ describe("integrationRows", () => {
       }),
     ])
 
-    expect(rows.map((r) => r.key)).toEqual(["moodle", "payments"])
+    expect(rows.map((r) => r.key)).toEqual(["payments"])
     expect(JSON.stringify(rows)).not.toContain("Migrations")
     expect(JSON.stringify(rows)).not.toContain("Database")
+    expect(JSON.stringify(rows)).not.toContain("Moodle")
+    expect(JSON.stringify(rows)).not.toContain("LMS")
   })
 })
 

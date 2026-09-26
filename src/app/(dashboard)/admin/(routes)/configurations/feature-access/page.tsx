@@ -70,6 +70,14 @@ export default function PortalSettingsPage() {
     form.reset(merged)
   }, [data?.flags, registry, form])
 
+  // A dependency is named by its catalogue label, not its registry key: the key
+  // is an identifier, and drawing it puts snake_case on screen — for the LMS
+  // rows, the vendor's name with it. Same rule the API's refusal follows.
+  const labelOf = useMemo(
+    () => new Map(registry.map((feature) => [feature.key, feature.label])),
+    [registry]
+  )
+
   const featuresByCategory = useMemo(() => {
     return registry.reduce<Record<string, typeof registry>>((acc, feature) => {
       const key = feature.category?.trim() || "General"
@@ -212,7 +220,13 @@ export default function PortalSettingsPage() {
 
                         {dependencies.length > 0 && (
                           <p className="text-xs text-muted-foreground">
-                            Depends on: {dependencies.join(", ")}
+                            Depends on:{" "}
+                            {dependencies
+                              .map(
+                                (dependency) =>
+                                  labelOf.get(dependency) ?? dependency
+                              )
+                              .join(", ")}
                           </p>
                         )}
 

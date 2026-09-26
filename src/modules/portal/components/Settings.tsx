@@ -76,18 +76,17 @@ export const NOT_RECORDED = "—"
 export const HEALTH_UNREADABLE = "Integration health could not be loaded."
 
 /**
- * The two integrations this card draws (canvas IP:3203-3206).
+ * The integrations this card draws (canvas IP:3203-3206).
  *
- * The endpoint answers the console drawer's four — Database and Migrations as
- * well — because it is deliberately the drawer's own read. Those two are the
- * platform's view of the school's schema, which no line of this card draws, so
- * they are carried on the wire and not rendered here.
+ * The endpoint answers every check the console drawer reads — Database and
+ * Migrations as well — because it is deliberately the drawer's own read. Those
+ * two are the platform's view of the school's schema, which no line of this card
+ * draws, so they are carried on the wire and not rendered here.
  *
  * The labels are the card's own drawn words, and the server sends the same
  * ones; its label wins when it answered, so a rename happens in one place.
  */
 const DRAWN_CHECKS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "moodle", label: "Moodle / LMS bridge" },
   { key: "payments", label: "Payment gateway" },
 ]
 
@@ -197,7 +196,7 @@ function statusTone(status: string | null | undefined): {
 /**
  * The integration rows, from the health read.
  *
- * Both rows are drawn whatever the read carried: a check the endpoint did not
+ * Every row is drawn whatever the read carried: a check the endpoint did not
  * answer for is "Not measured", never a missing row, so the card's shape does
  * not itself report something.
  */

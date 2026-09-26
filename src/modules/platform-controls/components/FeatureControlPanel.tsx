@@ -40,6 +40,14 @@ export function FeatureControlPanel({
 
   const offCount = (features ?? []).filter((f) => !f.enabled).length
 
+  // A dependency is named the way the API's own refusal names it — by the
+  // catalogue label, not the registry key (PlatformTenantActionService, "Labels,
+  // in the order the catalogue declares the dependencies"). The key is an
+  // identifier: drawing it puts snake_case on screen, and for the LMS rows the
+  // vendor's name with it. Every dependency is itself a catalogue row, so the
+  // map covers them all; the raw key stays as the fallback for an orphan.
+  const labelOf = new Map((features ?? []).map((f) => [f.key, f.label]))
+
   return (
     <Card>
       <CardHeader>
@@ -90,7 +98,13 @@ export function FeatureControlPanel({
 
                     {feature.dependencies.length > 0 && (
                       <span className="block text-xs text-muted-foreground">
-                        Needs {feature.dependencies.join(", ")}
+                        Needs{" "}
+                        {feature.dependencies
+                          .map(
+                            (dependency) =>
+                              labelOf.get(dependency) ?? dependency
+                          )
+                          .join(", ")}
                       </span>
                     )}
 

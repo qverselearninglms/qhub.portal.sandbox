@@ -24,7 +24,7 @@ export function UserSyncTable() {
   const handlePush = async (userId: number) => {
     try {
       await pushUser.mutateAsync(userId)
-      toast.success("User pushed to Moodle")
+      toast.success("User pushed")
     } catch (err) {
       toast.error(errorMessage(err, "Failed to push user"))
     }
@@ -68,7 +68,7 @@ export function UserSyncTable() {
           <span />
           <span>Name / Email</span>
           <span>Portal Role</span>
-          <span>Moodle Role</span>
+          <span>LMS Role</span>
           <span>Status</span>
           <span className="text-right">Action</span>
         </div>
@@ -124,7 +124,7 @@ export function UserSyncTable() {
                     title={
                       isStudent
                         ? "Students sync automatically on tuition verification"
-                        : "Push to Moodle"
+                        : "Push"
                     }
                     onClick={() => handlePush(user.userId)}
                   >

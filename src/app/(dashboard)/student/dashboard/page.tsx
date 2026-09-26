@@ -243,9 +243,7 @@ export default function StudentDashboardPage() {
               href="/student/courses"
               className="flex items-center justify-between rounded-2xl border border-border/70 bg-background/60 p-3 transition-colors hover:bg-accent/40"
             >
-              <p className="text-sm font-medium text-foreground">
-                Continue on Moodle
-              </p>
+              <p className="text-sm font-medium text-foreground">Continue</p>
               <BookOpen size={16} className="text-primary" />
             </Link>
           </div>

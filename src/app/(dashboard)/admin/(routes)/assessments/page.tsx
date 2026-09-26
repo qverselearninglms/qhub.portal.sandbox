@@ -57,7 +57,7 @@ export default function AdminAssessmentsPage() {
             <div>
               <h1 className="text-xl font-bold">All Assessments</h1>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                View and manage all Moodle-synced assessments
+                View and manage all synced assessments
               </p>
             </div>
           </div>

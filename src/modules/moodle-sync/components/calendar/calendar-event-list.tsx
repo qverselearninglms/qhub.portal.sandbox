@@ -28,7 +28,7 @@ export function CalendarEventList() {
   const handlePullAll = async () => {
     try {
       const result = await pullAll.mutateAsync()
-      toast.success(`Pulled ${result.pulled} calendar event(s) from Moodle`)
+      toast.success(`Pulled ${result.pulled} calendar event(s)`)
     } catch (err) {
       toast.error(errorMessage(err, "Pull failed"))
     }
@@ -40,7 +40,7 @@ export function CalendarEventList() {
     <div className="space-y-3">
       <PushPullToolbar
         title="Calendar & Zoom Events"
-        subtitle="Read-only — pulled from Moodle's calendar and Zoom activity module."
+        subtitle="Read-only — pulled from the LMS calendar and Zoom activity module."
         onPull={handlePullAll}
         pullLabel="Pull All"
         pullPending={pullAll.isPending}
@@ -64,7 +64,7 @@ export function CalendarEventList() {
         <EmptyState
           icon={CalendarDays}
           title="No calendar events"
-          description="Nothing has been pulled from Moodle yet."
+          description="Nothing has been pulled yet."
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card">

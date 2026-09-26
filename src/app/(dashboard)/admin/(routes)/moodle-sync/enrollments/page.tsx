@@ -14,7 +14,7 @@ export default function MoodleSyncEnrollmentsPage() {
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
           <ShieldOff size={40} className="opacity-40" />
           <p className="text-sm">
-            You do not have permission to view Moodle enrollment sync.
+            You do not have permission to view enrollment sync.
           </p>
         </div>
       }
@@ -29,7 +29,7 @@ export default function MoodleSyncEnrollmentsPage() {
             href="/admin/moodle-sync"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ArrowLeft size={13} /> Back to Moodle Sync
+            <ArrowLeft size={13} /> Back to LMS Sync
           </Link>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -41,7 +41,7 @@ export default function MoodleSyncEnrollmentsPage() {
                   Enrollments
                 </h1>
                 <p className="text-xs text-muted-foreground">
-                  Student ↔ course enrollment sync to Moodle.
+                  Student ↔ course enrollment sync.
                 </p>
               </div>
             </div>

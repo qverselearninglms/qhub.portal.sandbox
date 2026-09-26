@@ -59,7 +59,7 @@ export function AssessmentBrowseList({
       <EmptyState
         icon={ClipboardList}
         title="No assessments found"
-        description="Try adjusting your filters or check back after the next Moodle sync."
+        description="Try adjusting your filters or check back after the next sync."
       />
     )
   }

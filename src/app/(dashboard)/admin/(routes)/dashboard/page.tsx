@@ -47,8 +47,8 @@ export default function AdminPage() {
       tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
     },
     {
-      title: "Moodle assessment sync",
-      meta: "Moodle Sync module",
+      title: "Assessment sync",
+      meta: "Sync module",
       description:
         d.unsyncedAssessments != null
           ? `${d.unsyncedAssessments} assessment${d.unsyncedAssessments !== 1 ? "s" : ""} pending or failed sync.`
@@ -116,9 +116,9 @@ export default function AdminPage() {
           tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
         },
         {
-          title: "Moodle sync status",
+          title: "Sync status",
           href: "/admin/moodle-sync/assessments",
-          description: "Check assessment sync health with Moodle.",
+          description: "Check assessment sync health.",
           icon: WifiSyncIcon,
           tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
         },

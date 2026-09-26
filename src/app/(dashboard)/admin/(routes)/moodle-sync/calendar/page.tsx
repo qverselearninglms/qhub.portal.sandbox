@@ -14,7 +14,7 @@ export default function MoodleSyncCalendarPage() {
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
           <ShieldOff size={40} className="opacity-40" />
           <p className="text-sm">
-            You do not have permission to view Moodle calendar sync.
+            You do not have permission to view calendar sync.
           </p>
         </div>
       }
@@ -29,7 +29,7 @@ export default function MoodleSyncCalendarPage() {
             href="/admin/moodle-sync"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ArrowLeft size={13} /> Back to Moodle Sync
+            <ArrowLeft size={13} /> Back to LMS Sync
           </Link>
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10">
@@ -40,7 +40,7 @@ export default function MoodleSyncCalendarPage() {
                 Calendar & Zoom
               </h1>
               <p className="text-xs text-muted-foreground">
-                Calendar events and Zoom meeting links pulled from Moodle.
+                Calendar events and Zoom meeting links pulled from the LMS.
               </p>
             </div>
           </div>

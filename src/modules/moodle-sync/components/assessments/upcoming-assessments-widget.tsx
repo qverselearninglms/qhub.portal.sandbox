@@ -25,7 +25,7 @@ export function UpcomingAssessmentsWidget() {
           <Clock size={14} className="text-primary" />
         </div>
         <span className="text-sm font-semibold text-foreground">
-          Upcoming Moodle Deadlines
+          Upcoming Deadlines
         </span>
       </div>
 

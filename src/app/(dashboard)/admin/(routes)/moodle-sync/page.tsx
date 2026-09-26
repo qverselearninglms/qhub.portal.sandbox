@@ -99,12 +99,12 @@ export default function MoodleSyncOverviewPage() {
         </div>
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Moodle Sync
+            LMS Sync
           </h1>
           <p className="text-sm text-muted-foreground">
-            Bidirectional sync between the portal and the Moodle LMS —
-            categories, users, courses, enrollments, and read-only assessments,
-            grades, and calendar/Zoom events.
+            Bidirectional sync between the portal and the LMS — categories,
+            users, courses, enrollments, and read-only assessments, grades, and
+            calendar/Zoom events.
           </p>
         </div>
       </motion.div>
@@ -137,7 +137,7 @@ export default function MoodleSyncOverviewPage() {
           href="/admin/moodle-sync/courses"
           icon={BookOpen}
           title="Courses"
-          description="Course offerings ↔ Moodle courses"
+          description="Course offerings ↔ LMS courses"
           total={courses.data?.length ?? 0}
           healthy={
             courses.data?.filter((c) => c.syncStatus === "SYNCED").length ?? 0
@@ -169,7 +169,7 @@ export default function MoodleSyncOverviewPage() {
           href="/admin/moodle-sync/grades"
           icon={Award}
           title="Grades"
-          description="Read-only — Moodle gradebook items"
+          description="Read-only — gradebook items"
           total={grades.data?.data.length ?? 0}
           healthy={grades.data?.data.length ?? 0}
           isLoading={grades.isLoading}

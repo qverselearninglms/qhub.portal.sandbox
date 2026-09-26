@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -688,5 +691,38 @@ describe("a press that was refused", () => {
     readError = { status: 500, data: { message: "Server error (500)" } }
 
     expect(card()).not.toContain("Missing permission:")
+  })
+})
+
+/**
+ * The LMS-bridge row was retired from the Integrations card: it named a
+ * third-party product on a console surface, and the check behind it no longer
+ * exists (API TenantMetricsCollector). Pinned on the source, the way MediaTab's
+ * wiring is pinned, because `Integrations` is internal to the module.
+ *
+ * Asserted as an absence as well as a list: the Open-issues card above it draws
+ * `issue.summary` and `issue.key` straight off the API, so a row that came back
+ * would render the name here with no label map to intercept it — the only
+ * defence is that nothing emits it and nothing on this tab names it.
+ */
+describe("the Integrations card's rows", () => {
+  const code = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/institutions/drawer/OverviewTab.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  it("reads the three checks the collector still writes", () => {
+    expect(code).toContain('{ label: "Payment gateway", key: "payments" }')
+    expect(code).toContain('{ label: "Database", key: "database" }')
+    expect(code).toContain('{ label: "Migrations", key: "migrations" }')
+  })
+
+  it("names no LMS vendor anywhere the tab draws", () => {
+    expect(code).not.toMatch(/moodle/i)
   })
 })

@@ -7,10 +7,10 @@ export default function StudentMoodleUpcomingAssessmentsPage() {
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
       <div>
         <h1 className="text-xl font-bold text-foreground">
-          Upcoming Moodle Deadlines
+          Upcoming Deadlines
         </h1>
         <p className="text-xs text-muted-foreground">
-          Assignments, quizzes, and forum deadlines from your Moodle courses.
+          Assignments, quizzes, and forum deadlines from your courses.
         </p>
       </div>
       <UpcomingAssessmentsWidget />

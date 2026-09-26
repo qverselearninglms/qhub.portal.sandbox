@@ -189,7 +189,7 @@ export function CategoryTree() {
       <EmptyState
         icon={Building2}
         title="No categories yet"
-        description="Nothing has been pushed to or pulled from Moodle."
+        description="Nothing has been pushed or pulled yet."
       />
     )
   }

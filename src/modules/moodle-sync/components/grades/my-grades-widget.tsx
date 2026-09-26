@@ -29,7 +29,7 @@ export function MyGradesWidget() {
       <div className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/4 px-4 py-3">
         <Info size={14} className="mt-0.5 shrink-0 text-primary" />
         <p className="text-xs text-muted-foreground">
-          These are Moodle activity grades (assignments, quizzes, forums). Your
+          These are activity grades (assignments, quizzes, forums). Your
           official results are available under{" "}
           <span className="font-medium text-foreground">Results</span>.
         </p>
@@ -47,8 +47,8 @@ export function MyGradesWidget() {
       ) : groups.size === 0 ? (
         <EmptyState
           icon={Award}
-          title="No Moodle grades yet"
-          description="Grades will appear here once your instructors grade activities on Moodle."
+          title="No grades yet"
+          description="Grades will appear here once your instructors grade activities."
         />
       ) : (
         Array.from(groups.entries()).map(([code, group]) => (

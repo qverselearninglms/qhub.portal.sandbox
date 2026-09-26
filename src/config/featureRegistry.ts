@@ -103,16 +103,16 @@ const FEATURE_REGISTRY_RAW = [
   },
   {
     key: "moodle_lms",
-    label: "Moodle LMS Integration",
-    description: "Core Moodle connectivity for sync and LMS operations.",
+    label: "LMS Integration",
+    description: "Core connectivity for sync and LMS operations.",
     category: "integrations",
     defaultEnabled: true,
     immutable: true,
   },
   {
     key: "moodle_sso",
-    label: "Moodle SSO",
-    description: "Single sign-on between portal and Moodle.",
+    label: "LMS SSO",
+    description: "Single sign-on between portal and LMS.",
     category: "integrations",
     defaultEnabled: true,
     dependencies: ["moodle_lms"],
@@ -120,7 +120,7 @@ const FEATURE_REGISTRY_RAW = [
   {
     key: "course_sync",
     label: "Course Sync Management",
-    description: "Portal to Moodle course and enrollment sync.",
+    description: "Portal to LMS course and enrollment sync.",
     category: "integrations",
     defaultEnabled: true,
     dependencies: ["moodle_lms"],
@@ -173,7 +173,7 @@ const FEATURE_REGISTRY_RAW = [
   {
     key: "calendar_timetable_sync",
     label: "Calendar and Timetable Sync",
-    description: "Calendar and timetable sync with Moodle and portal.",
+    description: "Calendar and timetable sync with the LMS and portal.",
     category: "integrations",
     defaultEnabled: true,
     dependencies: ["moodle_lms", "session_semester"],
