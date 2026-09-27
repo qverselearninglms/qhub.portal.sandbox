@@ -17,7 +17,10 @@ import {
   useRerunReport,
   useToggleSchedule,
 } from "@/modules/platform-reports/hooks/use-platform-reports"
-import { platformReportsService } from "@/modules/platform-reports/services/platform-reports.service"
+import {
+  platformReportsService,
+  REPORT_RUNS_PAGE_SIZE,
+} from "@/modules/platform-reports/services/platform-reports.service"
 import type {
   ReportRun,
   ReportSchedule,
@@ -91,7 +94,13 @@ export function ReportsPage() {
   const [seedTemplate, setSeedTemplate] = useState<string | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
 
-  const { data: runs, isLoading } = useReportRuns(status, page)
+  // The size is stated here, where the table is drawn, rather than left to
+  // whatever the endpoint would default to.
+  const { data: runs, isLoading } = useReportRuns(
+    status,
+    page,
+    REPORT_RUNS_PAGE_SIZE
+  )
   const { data: schedules } = useReportSchedules()
 
   const rows = (runs?.data ?? []).filter((r) => {

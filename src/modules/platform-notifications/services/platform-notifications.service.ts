@@ -8,6 +8,15 @@ import type {
 
 const AUTH = { access_token: true } as const
 
+/**
+ * How many notifications the full page lists at a time.
+ *
+ * Eight, the smallest of the console's page sizes (8 / 16 / 32). Not the
+ * bell's number: the dropdown shows the latest 14 by its own ruling, asks a
+ * different route, and is not sized from here.
+ */
+export const NOTIFICATIONS_PAGE_SIZE = 8
+
 export const platformNotificationKeys = {
   all: ["platform", "notifications"] as const,
   feed: () => [...platformNotificationKeys.all, "feed"] as const,
@@ -36,7 +45,7 @@ export const platformNotificationsService = {
     if (params.kind && params.kind !== "all") query.set("kind", params.kind)
     if (params.unreadOnly) query.set("unreadOnly", "1")
     if (params.page) query.set("page", String(params.page))
-    query.set("perPage", String(params.perPage ?? 30))
+    query.set("perPage", String(params.perPage ?? NOTIFICATIONS_PAGE_SIZE))
 
     return apiClient.get<NotificationPage>(
       `/platform/notifications/all?${query.toString()}`,

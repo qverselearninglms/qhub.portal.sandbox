@@ -8,6 +8,7 @@ import { envelopeMessage } from "@/lib/api-error"
 import {
   platformReportKeys,
   platformReportsService,
+  REPORT_RUNS_PAGE_SIZE,
   type CreateReportPayload,
   type ScheduleReportPayload,
 } from "@/modules/platform-reports/services/platform-reports.service"
@@ -49,10 +50,14 @@ export function useReportTemplates() {
   })
 }
 
-export function useReportRuns(status: string, page: number) {
+export function useReportRuns(
+  status: string,
+  page: number,
+  perPage: number = REPORT_RUNS_PAGE_SIZE
+) {
   return useQuery({
-    queryKey: platformReportKeys.runs(status, page),
-    queryFn: () => platformReportsService.runs({ status, page }),
+    queryKey: platformReportKeys.runs(status, page, perPage),
+    queryFn: () => platformReportsService.runs({ status, page, perPage }),
     placeholderData: (previous) => previous,
     /**
      * A run goes QUEUED → RUNNING → READY without the console asking again, so

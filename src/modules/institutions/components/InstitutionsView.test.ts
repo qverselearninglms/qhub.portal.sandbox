@@ -500,8 +500,16 @@ describe("the view's wiring of ?q=", () => {
     expect(code).toMatch(/<Institutions \{\.\.\.props\} \/>/)
   })
 
-  it("pages six rows at a time, as the pager is drawn", () => {
-    expect(code).toMatch(/const PAGE_SIZE = 6\b/)
+  it("pages eight rows at a time, like every other console table", () => {
+    // Bundle 74's drift fix: every console pager opens on eight. This page
+    // draws Previous/Next with no Rows control, so eight is the whole of it.
+    expect(code).toMatch(/const PAGE_SIZE = 8\b/)
+    expect(code).not.toMatch(/const PAGE_SIZE = 6\b/)
+    // The constant sizes the page slice as well as the page count — a page
+    // size that no longer reaches the slice would page eight and draw six.
+    expect(code).toContain(
+      "const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)"
+    )
   })
 
   it("draws the columns the draft draws, in that order", () => {

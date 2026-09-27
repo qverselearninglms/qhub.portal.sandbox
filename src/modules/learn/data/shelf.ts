@@ -185,11 +185,18 @@ export function toStudentAnnouncement(
     kind: a.sentAsCourse === null ? "GENERAL" : "COURSE",
     title: a.title,
     when: shortDate(a.publishedAt),
-    // The office, or a tutor's course code in its place — never both, and
-    // never the person.
-    from: [a.sentAsCourse ?? a.sentAs ?? "", institution, to]
-      .filter((part) => part !== "")
-      .join(" · "),
+    // A lecturer's course announcement is bylined by the course code alone.
+    // The code is the authority the student recognises, and the row reached
+    // them because they are in that course — so the institution and the
+    // audience would both be telling them something they already know. The
+    // institution's own announcements keep office · institution · audience,
+    // each segment dropping with its separator. Never the person, either way.
+    from:
+      a.sentAsCourse === null
+        ? [a.sentAs ?? "", institution, to]
+            .filter((part) => part !== "")
+            .join(" · ")
+        : a.sentAsCourse,
     body: a.content,
   }
 }

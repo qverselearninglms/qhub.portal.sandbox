@@ -51,11 +51,22 @@ export type ScheduleReportPayload = {
   tenantIds?: number[]
 }
 
+/**
+ * How many runs the history lists at a time.
+ *
+ * Eight, the smallest of the console's page sizes (8 / 16 / 32). Named and
+ * sent rather than left to the endpoint's own default of 25: the server
+ * decides nothing about how this table looks.
+ */
+export const REPORT_RUNS_PAGE_SIZE = 8
+
 export const platformReportKeys = {
   all: ["platform", "reports"] as const,
   templates: () => [...platformReportKeys.all, "templates"] as const,
-  runs: (status: string, page: number) =>
-    [...platformReportKeys.all, "runs", status, page] as const,
+  // The size is part of the key: two sizes of the same page are two different
+  // answers, and a key that leaves it out serves the first one for both.
+  runs: (status: string, page: number, perPage: number) =>
+    [...platformReportKeys.all, "runs", status, page, perPage] as const,
   schedules: () => [...platformReportKeys.all, "schedules"] as const,
 }
 
@@ -75,10 +86,12 @@ export const platformReportsService = {
   runs: async (params: {
     status?: string
     page?: number
+    perPage?: number
   }): Promise<ReportRunPage> => {
     const query = new URLSearchParams()
     if (params.status) query.set("status", params.status)
     if (params.page) query.set("page", String(params.page))
+    query.set("perPage", String(params.perPage ?? REPORT_RUNS_PAGE_SIZE))
 
     return apiClient.get<ReportRunPage>(
       `/platform/reports?${query.toString()}`,

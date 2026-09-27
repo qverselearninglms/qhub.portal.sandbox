@@ -146,7 +146,7 @@ describe("toStudentAnnouncement", () => {
     ).toBe("University of Lagos · to 100L")
   })
 
-  it("bylines a course announcement with its course, not an office", () => {
+  it("bylines a course announcement with its course code and nothing else", () => {
     const mapped = toStudentAnnouncement(
       {
         ...ours(["CSC101"]),
@@ -156,10 +156,33 @@ describe("toStudentAnnouncement", () => {
       "University of Lagos"
     )
 
-    expect(mapped.from).toBe("CSC101 · University of Lagos · to CSC101")
+    expect(mapped.from).toBe("CSC101")
     // And it is a different kind of thing from the registry's, which the
     // canvas has its own tone for.
     expect(mapped.kind).toBe("COURSE")
+  })
+
+  it("keeps the institution and the audience out of a lecturer's byline", () => {
+    // The hard case: an office recorded as well, and an audience of levels
+    // rather than the course itself, so every segment the general byline
+    // joins is present and distinguishable. A course announcement carries
+    // none of them — a byline that joined any back in would read as the
+    // registry speaking, which is the thing the course tone exists to
+    // distinguish.
+    const mapped = toStudentAnnouncement(
+      {
+        ...ours(["100L", "200L"], "Registry"),
+        sentAsCourseId: 4,
+        sentAsCourse: "CSC101",
+      },
+      "University of Lagos"
+    )
+
+    expect(mapped.from).toBe("CSC101")
+    expect(mapped.from).not.toContain("University of Lagos")
+    expect(mapped.from).not.toContain("Registry")
+    expect(mapped.from).not.toContain("to ")
+    expect(mapped.from).not.toContain("·")
   })
 
   it("never carries the author's id into anything a student reads", () => {

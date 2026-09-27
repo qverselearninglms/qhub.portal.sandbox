@@ -8,10 +8,16 @@ import { useState } from "react"
  * A sentence about the whole set on the left, the paging controls on the
  * right. The sentence matters as much as the controls: "Page 1 of 2" tells
  * you where you are, and "8 of 118 institutions" tells you what you are
- * looking at a slice of — without it a table of six reads as an estate of six.
+ * looking at a slice of — without it a table of eight reads as an estate of
+ * eight.
+ *
+ * `initialSize` is eight, and the Rows control below is derived from it, so
+ * every table that takes the default offers 8 / 16 / 32 — bundle 74's drift
+ * fix, and the same three every console table that names its own sizes
+ * already offers (D-41, bundle 12).
  */
 
-export function useTablePage<T>(rows: T[], initialSize = 6) {
+export function useTablePage<T>(rows: T[], initialSize = 8) {
   const [size, setSize] = useState(initialSize)
   const [page, setPage] = useState(0)
 

@@ -263,7 +263,7 @@ const OUTSTANDING_CONTROLS = [
   "src/app/(dashboard)/admin/(routes)/audit/_components/AuditGroupedView.tsx:135",
   "src/modules/academics/_components/academic-year/components/SetupStepper.tsx:81",
   "src/modules/academics/_components/academic-year/components/SetupStepper.tsx:122",
-  "src/modules/institutions/components/InstitutionsView.tsx:768",
+  "src/modules/institutions/components/InstitutionsView.tsx:776",
   "src/modules/institutions/drawer/BulkImportTab.tsx:178",
 ]
 

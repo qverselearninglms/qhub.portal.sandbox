@@ -38,7 +38,15 @@ import { envelopeMessage, errorStatus } from "@/lib/api-error"
  * which is the whole reason the drawing gives the column a number at all.
  */
 const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 164px"
-const PAGE_SIZE = 6
+
+/**
+ * Rows a page (bundle 74). Eight, like every other console table.
+ *
+ * This pager is hand-rolled — Previous/Next and a page label, with no Rows
+ * control drawn beside them — so eight is the whole of it here; the
+ * 8 / 16 / 32 list belongs to the tables that draw the control.
+ */
+const PAGE_SIZE = 8
 
 /**
  * The top-bar search's query, as the console shell writes it to `?q=`.
