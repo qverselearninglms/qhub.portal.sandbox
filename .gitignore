@@ -43,3 +43,8 @@ bruno
 /bruno
 /bruno/
 test.txt
+
+# Local agent/editor state. Kept out of the repo deliberately: this was
+# only ever excluded per-clone via .git/info/exclude, which a fresh clone
+# does not carry.
+.claude/
