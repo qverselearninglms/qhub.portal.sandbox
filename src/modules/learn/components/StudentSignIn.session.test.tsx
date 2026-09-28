@@ -15,8 +15,10 @@ import { StudentSignIn } from "@/modules/learn/components/StudentSignIn"
  * banner").
  *
  * This app has no idle timeout and no absolute cap — the ruling's own choice —
- * so the session this banner reports on is one the SERVER ended: the 30-day
- * refresh window elapsed, or it was revoked. Which makes reaching the screen the
+ * so the session this banner reports on ended for the one reason it can: the
+ * 30-day refresh window closed, noticed by the client's own clock or by the
+ * server refusing to rotate, or it was revoked. Which makes reaching the screen
+ * the
  * thing worth proving. A regex over the source cannot: the card can import the
  * banner and still never mount it, or mount it where the wash paints over it.
  */

@@ -13,8 +13,10 @@ import {
   sessionArms,
   sessionExpiredBody,
   sessionExpiredTitle,
+  sessionKeepsStart,
   sessionPolicy,
   sessionWarningBody,
+  sessionWatchesActivity,
 } from "@/lib/session/policy"
 import {
   learnScreenKey,
@@ -25,12 +27,14 @@ import {
 
 /**
  * The student app's half of the session ruling (bundle 46 README §"Bundle 71" /
- * §"Bundle 72"): a 30-day refresh window, NO idle timeout and NO absolute cap.
+ * §"Bundle 72", bundle 47 §"Bundle 73"): a 30-day refresh window, NO idle
+ * timeout and NO absolute cap.
  *
  * The engine itself is proved in lib/session. What is proved here is the part
- * that is this app's and nobody else's — that it arms no timer at all, that the
- * banner it does draw carries the student's own wording, and the screen it
- * promises to return somebody to.
+ * that is this app's and nobody else's — that it watches no pointer and opens no
+ * warning, that the one rule it does keep is the 30 days, that the banner it
+ * draws carries the student's own wording, and the screen it promises to return
+ * somebody to.
  *
  * Every sentence asserted below is quoted from "Student App.dc.html" character
  * for character. A paraphrase is the failure this file exists to catch.
@@ -77,15 +81,30 @@ describe("the student app's ruled session numbers", () => {
   it("has no idle timeout and no cap, which IS the ruling", () => {
     // README:1638-1639 — "STUDENT APP: 30-day refresh, NO idle timeout
     // (phones; friction > risk). Sign out stays one tap away." The canvas
-    // passes `{ idle: 0, cap: 0 }` (SA:1503) and its ticker's two branches are
-    // both dead as a result. A number appearing here later is a policy change,
-    // not a fix.
+    // passes `{ idle: 0, cap: 0 }` (SA:1511) and its ticker's idle and cap
+    // branches are both dead as a result. A number appearing in either of these
+    // later is a policy change, not a fix.
     expect(policy.idleMinutes).toBe(0)
     expect(policy.capHours).toBe(0)
-    // So the engine binds no activity listeners and runs no ticker for it.
-    expect(sessionArms(policy)).toBe(false)
+    // So the engine binds no activity listeners for it, and never opens the
+    // "Still there?" warning.
+    expect(sessionWatchesActivity(policy)).toBe(false)
     // SA:1348 — one string is both the localStorage key and the channel name.
     expect(policy.key).toBe("qv-sx-student")
+  })
+
+  it("keeps the 30 days as a client rule, with the ticker to enforce it", () => {
+    // SA:1511 — `refreshDays: 30`, enforced by the canvas's own ticker at
+    // SA:1382. The server is still the authority (it issues the refresh token
+    // with that lifetime and refuses to rotate it afterwards); this side gets
+    // there first, which is what lets the banner name the reason rather than
+    // leaving a phone to meet a bare failed request.
+    expect(policy.refreshDays).toBe(30)
+    // Watching no pointer does NOT mean running no clock: this app ticks.
+    expect(sessionArms(policy)).toBe(true)
+    // And the 30 days is measured from sign-in, so the start is written down —
+    // 30 days is a great many reloads to survive.
+    expect(sessionKeepsStart(policy)).toBe(true)
   })
 
   it("has no warning to draw, because nothing here expires on a clock", () => {
@@ -95,9 +114,10 @@ describe("the student app's ruled session numbers", () => {
   })
 
   it("never claims a timeout it does not have", () => {
-    // SA:1503's `expTitle`, with a literal em dash (U+2014). The reason a
-    // student's session ends is the server refusing to rotate — the 30 days
-    // elapsed, or it was revoked — and this is the sentence for it.
+    // SA:1511's `expTitle`, with a literal em dash (U+2014). The reason a
+    // student's session ends is the 30 days closing — noticed here by
+    // `refreshDays`, or by the server refusing to rotate — or a revocation, and
+    // this is the sentence for all of them.
     expect(sessionExpiredTitle(policy, "refresh")).toBe(
       "Your session ended — please sign in again"
     )
@@ -267,7 +287,21 @@ describe("the learn page's session wiring", () => {
     // The logout request can itself 401, try to refresh and be refused, and a
     // refused refresh writes down that the session ended — which would explain
     // an ending to somebody who chose it. An expiry's record is left alone.
-    expect(page).toMatch(/if \(reason === null\) clearSessionEnd\("student"\)/)
+    //
+    // The RECORD, and nothing else. §73's "any sign-out that isn't an expiry
+    // removes `{KEY}`, `{KEY}-at` and `{KEY}-drafts`" is true of this app through
+    // the engine, not through here: every path that reaches this branch has
+    // already had `useSessionTimeout` clear all three synchronously — the Sign
+    // out button calls `signOutEverywhere` immediately before this, and a
+    // sign-out arriving over the channel is cleared in the channel's own branch.
+    // `clearSessionEnd` is here because it has to run AFTER the logout request
+    // settles, which is the one thing the engine cannot do; `{KEY}-drafts` needs
+    // no such copy, because `noteRefusedRefresh` writes `{KEY}` alone. Asserted
+    // NEGATIVELY on purpose: a second clear here is a line nothing can make fire,
+    // and a test that asserted its presence would pass on dead code.
+    expect(page).toMatch(
+      /if \(reason === null\) \{\s*clearSessionEnd\("student"\)\s*\}/
+    )
   })
 
   it("claims this tab's bearers for the student app, and lets go", () => {
@@ -307,6 +341,23 @@ describe("the learn page's session wiring", () => {
     expect(page).toMatch(
       /drafts: \{ \.\.\.refused\.drafts, \.\.\.readSessionDrafts\("student"\) \},/
     )
+    // And the words having MOVED into `{KEY}`, the key that was holding them a
+    // second at a time goes — exactly as the engine's own `expire` does it, and
+    // here because this is the one ending that passes through no engine path. The
+    // EFFECT is pinned in ../../../app/(learn)/learn/session-refusal.test.tsx,
+    // which mounts the page and reads the key back; this is the placement, which
+    // has to be after the write and inside this handler.
+    const wrote = page.indexOf('writeSessionEnd("student", {')
+    const cleared = page.indexOf('clearSessionLiveDrafts("student")')
+    const ended = page.indexOf('endStudentSession(refused.reason ?? "refresh")')
+
+    expect(wrote).toBeGreaterThan(-1)
+    expect(cleared).toBeGreaterThan(wrote)
+    expect(ended).toBeGreaterThan(cleared)
+    // And exactly one of it in this file: the sign-out branch's copy was removed
+    // as unreachable, and a second one there would silently make this ordering
+    // assertion pass against the wrong call.
+    expect(page.match(/clearSessionLiveDrafts\("student"\)/g)).toHaveLength(1)
     // And it ends the session, rather than leaving a signed-in shell whose
     // every request answers 401 until the student happens to reload — WITH the
     // refusal's own reason. `endStudentSession`'s default is null, which it

@@ -10,7 +10,8 @@
  * device."
  *
  * The canvas satisfies that with a regex over its one component state bag
- * (`/Draft$|^nkTitle$|^nkBody$|^msgDraft$|^tDraft$/`, MI:4969). Production has
+ * (`/Draft$|^nkTitle$|^nkBody$|^msgDraft$|^tDraft$/`, MI:4995 · IP:2028 ·
+ * SA:1354). Production has
  * no such bag: the console's composers hold their text inside dialogs mounted
  * three or four levels under the shell, and the shell is where the session
  * engine lives. So the direction is reversed — instead of the engine reaching
@@ -181,7 +182,38 @@ export const takeScopedSessionDraft = (
   return null
 }
 
-/** Test hygiene, as `resetSessionDrafts` is for the open half. */
+/**
+ * What the shell seeded and no composer has claimed yet.
+ *
+ * Read by the engine, not by a composer, and for one reason: the live autosave
+ * (./store, `writeSessionLiveDrafts`) has to write down every draft this device
+ * is keeping, and between a restore and the moment the owning card is opened
+ * these are kept HERE and nowhere else. Left out, a reload in that window — and
+ * it can be a long window, since the card may be a thread nobody has pressed yet
+ * — would find the autosave holding nothing and drop the very words the banner
+ * had just promised were restored.
+ */
+export const readKeptSessionDrafts = (
+  app: SessionApp
+): Record<string, string> => Object.fromEntries(keptFor(app))
+
+/**
+ * Empty it — and NOT only for test hygiene, which is what the open half's
+ * `resetSessionDrafts` is for.
+ *
+ * The open half needs no such call in production: each composer registers its
+ * text from an effect and drops it on unmount, so signing out, which unmounts
+ * the whole shell, empties it by itself. This half has no owner to do that. What
+ * a restore seeds waits here for a card that may never be opened, and this is
+ * MODULE state — per page instance, not per session — while both shipped shells
+ * sign out in place with no reload. So the words of a session that has ended
+ * would still be here for the next one, which `openDrafts` would gather and the
+ * autosave would then write down under the NEXT account's name.
+ *
+ * So the engine calls this at every session boundary it can see, and again on the
+ * way in before it seeds anything (./useSessionTimeout). The unclaimed half is
+ * kept exactly as long as the session that was handed it.
+ */
 export const resetKeptSessionDrafts = (app: SessionApp): void => {
   keptFor(app).clear()
 }

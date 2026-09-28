@@ -463,8 +463,45 @@ describe("the shell's wiring of the session (bundle 46 §71)", () => {
 
   it("returns to the kept screen, and only to a console one", () => {
     expect(shell).toMatch(
-      /onRestore: \(record\) => \{\s*if \(!isConsoleReturnPath\(record\.view\)[\s\S]*?router\.replace\(record\.view\)/
+      /if \(!isConsoleReturnPath\(record\.view\)[\s\S]*?router\.replace\(record\.view\)/
     )
+  })
+
+  /*
+   * §73 names the console's own composers among the keys the live autosave keeps
+   * ("open composer drafts (…Draft, nkTitle, nkBody, msgDraft, tDraft)"), and
+   * `{KEY}-drafts` is account-scoped and fails closed on BOTH sides — so a shell
+   * that names nobody can neither write the key nor read it back, and the
+   * console's half of §73 would be permanently dead code with a teardown
+   * guarding a state it could never reach. The rule is that drafts be SCOPED.
+   *
+   * The id is the server's own, off the NextAuth session, and it is the same
+   * value the record's `account` is matched against — a match made here, at the
+   * shell, because the hook is never told who signs in next. The gate itself is
+   * `sessionDraftsAreMine`, proved in lib/session/store.test.ts; that it is the
+   * STRICT one, and not the lenient write-side rule, is the whole of the scoping.
+   */
+  it("tells the engine whose console session this is", () => {
+    expect(shell).toMatch(/account: session\?\.user\?\.id \?\? null,/)
+  })
+
+  it("hands the kept drafts back to that account and to no other", () => {
+    expect(shell).toMatch(
+      /if \(sessionDraftsAreMine\(record\.account, session\?\.user\?\.id \?\? null\)\) \{\s*seedSessionDrafts\("console", record\.drafts\)\s*\}/
+    )
+  })
+
+  /*
+   * BEFORE the screen gate, which returns early: a draft kept on a screen this
+   * console will not return to is still that account's to have back when they
+   * reopen the dialog that owns it.
+   */
+  it("seeds them before the screen gate can return early", () => {
+    const seed = shell.indexOf('seedSessionDrafts("console"')
+    const gate = shell.indexOf("if (!isConsoleReturnPath(record.view)")
+
+    expect(seed).toBeGreaterThan(-1)
+    expect(gate).toBeGreaterThan(seed)
   })
 
   /* "A sign-out in one tab signs out every tab" (§72) — true for the console
@@ -484,6 +521,23 @@ describe("the shell's wiring of the session (bundle 46 §71)", () => {
     expect(shell).toMatch(/clearSessionStart\("console"\)/)
     expect(signin).toMatch(/clearSessionStart\("console"\)/)
     expect(signin).toMatch(/case "console":\s*clearSessionStart\("console"\)/)
+  })
+
+  /*
+   * §73's third key, on the FOURTH of the four production teardown paths: "any
+   * sign-out that isn't an expiry removes `{KEY}`, `{KEY}-at` and
+   * `{KEY}-drafts`." This handler reaches neither sign-out, so nothing else in
+   * the console will do it — a console left holding a ticket reply typed by
+   * whoever was refused here is a console keeping words it cannot attribute.
+   *
+   * NOT on the fresh sign-in, deliberately: that is where the drafts are handed
+   * BACK, and a clear there would make the autosave write-only.
+   */
+  it("forgets the live drafts on the MFA refusal, and not on the way in", () => {
+    expect(shell).toMatch(
+      /clearSessionStart\("console"\)[\s\S]{0,600}?clearSessionLiveDrafts\("console"\)/
+    )
+    expect(signin).not.toMatch(/clearSessionLiveDrafts/)
   })
 
   /*

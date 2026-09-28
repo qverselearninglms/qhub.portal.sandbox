@@ -18,8 +18,9 @@ import {
  * The reply a student was half-way through, kept — and handed back.
  *
  * The student app has no idle timeout and no absolute cap (bundle 46 §"Bundle
- * 71"), so the session this survives is one the server refused to rotate: the
- * 30-day window elapsed, or it was revoked. The banner on the way back in still
+ * 71"), so the session this survives ended on its 30-day refresh window — the
+ * client's own clock reaching it, or the server refusing to rotate — or was
+ * revoked. The banner on the way back in still
  * promises "with any open draft restored", and this card owns half of that.
  *
  * Neither half is provable by reading the source: a card can name the right key

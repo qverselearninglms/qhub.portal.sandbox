@@ -55,7 +55,12 @@ import apiClient, {
 } from "@/lib/clients/apiClient"
 import { setSessionDraft } from "@/lib/session/drafts"
 import { sessionPolicy } from "@/lib/session/policy"
-import { readSessionEnd, writeSessionEnd } from "@/lib/session/store"
+import {
+  readSessionEnd,
+  sessionLiveDraftsKey,
+  writeSessionEnd,
+  writeSessionLiveDrafts,
+} from "@/lib/session/store"
 import LearnPage from "@/app/(learn)/learn/page"
 
 const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -214,6 +219,43 @@ describe("the student page when the server refuses to rotate", () => {
     expect(host.textContent).toContain(
       "Sign in and you'll land back on Home — with any open draft restored."
     )
+  })
+
+  /**
+   * §73's third key on the student app's ONLY expiry path.
+   *
+   * The engine's own `expire` removes `{KEY}-drafts` the moment it writes the
+   * words into `{KEY}`, which is what makes the merge on the way back in
+   * unambiguous: a session that ENDED leaves one key or the other, never both.
+   * This app never reaches `expire` — it has no idle timeout and no cap — so the
+   * refusal handler is where that has to happen, and nothing else will do it.
+   *
+   * Asserted as an effect rather than as a line of source: the shape is pinned in
+   * ../../../modules/learn/components/LearnSession.test.ts, and a shape test
+   * passes just as well when the call is in a branch that never runs.
+   */
+  it("stops holding the words once they have moved into the record", async () => {
+    await signIn()
+    writeSessionLiveDrafts("student", {
+      account: "7",
+      drafts: { "msgDraft:th1": "Good afternoon sir, about the" },
+    })
+    setSessionDraft("student", "msgDraft:th1", "Good afternoon sir, about the")
+    refusalArrives()
+
+    await act(async () => {
+      hooks.onUnauthorized?.(unauthorized())
+    })
+    await act(async () => {
+      await logoutFromBackend.mock.results[0]?.value
+    })
+
+    // In the record, which is the one the banner and the next sign-in read.
+    expect(readSessionEnd("student")?.drafts).toEqual({
+      "msgDraft:th1": "Good afternoon sir, about the",
+    })
+    // And no longer in the key that was holding them a second at a time.
+    expect(localStorage.getItem(sessionLiveDraftsKey("student"))).toBeNull()
   })
 
   it("does not sign anybody out on a 401 that no refusal preceded", async () => {

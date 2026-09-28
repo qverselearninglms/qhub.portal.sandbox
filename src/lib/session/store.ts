@@ -30,6 +30,8 @@
  * merely losing a draft.
  */
 
+import { errorCode, errorEnvelope } from "@/lib/api-error"
+
 import { type SessionApp, type SessionEndReason, sessionPolicy } from "./policy"
 
 export interface SessionEndRecord {
@@ -186,32 +188,101 @@ export const takeSessionEnd = (app: SessionApp): SessionEndRecord | null => {
 /* ------------------------------------------------- the server's refusals -- */
 
 /**
- * The two codes the backend answers a refused refresh with, in the
+ * THE code the backend answers every refused refresh with, in the
  * `{ error: { code } }` envelope `errorCode()` reads.
  *
- * Pinned against the shipped constants, not guessed: AuthTokenService
- * `CODE_SESSION_CAP_REACHED` and `CODE_REFRESH_TOKEN_INVALID`, which the
- * platform refresh route reuses rather than inventing its own. Idleness has
- * no code because no server enforces it — idleness is a client fact, decided
- * by ./policy's `sessionTick`.
+ * Design of record: bundle 47 README §"Bundle 73" — "return 401
+ * `SESSION_EXPIRED` with reason `cap|idle|refresh` so the client banner can
+ * name it." Pinned against the shipped constant, not guessed: AuthTokenService
+ * `CODE_SESSION_EXPIRED`, which the platform refresh route and the platform
+ * enrolment gate both refuse through rather than inventing their own.
+ */
+export const SESSION_EXPIRED_CODE = "SESSION_EXPIRED"
+
+/**
+ * The two codes the backend answered with BEFORE the reason existed.
+ *
+ * Kept, and read, because the two repos deploy separately: an API that has not
+ * yet shipped the reason still sends these, and dropping them would turn every
+ * capped session on a portal that HAS shipped into an ordinary "your session
+ * ended" — the one banner the ruling draws its own sentence for. They are also
+ * still the API's internal grounds (AuthTokenService keeps both constants and
+ * picks the reason from them), so they are not strings that vanish on a deploy.
+ *
+ * Idleness has never had a code for the same reason it has no reason on the
+ * wire: see `SERVER_SESSION_REASONS`.
  */
 export const SESSION_CAP_CODE = "SESSION_CAP_REACHED"
 export const REFRESH_TOKEN_INVALID_CODE = "REFRESH_TOKEN_INVALID"
 
 /**
- * Which banner a refused refresh earns. Anything other than the cap — an
- * expired window, a revoked token, a token that never parsed — is the
- * ordinary "refresh" reason, which is what the student app's 30-day window
- * eventually produces.
+ * The reasons a SERVER is allowed to name — and `idle` is not one of them.
+ *
+ * The banner names three (idle / cap / refresh) and `SessionEndReason` carries
+ * all three, because the first is the ending this client detects and names by
+ * itself (./policy's `sessionTick`, off pointer and key events on this device).
+ * The API cannot observe it: it sees a refresh arrive or not arrive, and one
+ * that never arrives produces no response to put a reason in.
+ *
+ * So a refusal claiming `idle` is a refusal claiming something the sender
+ * cannot know, and this is a positive allow-list rather than a comment saying
+ * the same thing: such a value falls through to the code below and is named
+ * from what the code says, which is the honest answer — something ended the
+ * session on the server, and only the cap gets its own sentence.
+ */
+export const SERVER_SESSION_REASONS: readonly SessionEndReason[] = [
+  "cap",
+  "refresh",
+]
+
+const isServerReason = (value: unknown): value is SessionEndReason =>
+  typeof value === "string" &&
+  SERVER_SESSION_REASONS.includes(value as SessionEndReason)
+
+/**
+ * Which banner a refused refresh earns when all we have is its code — the
+ * fallback for an API that has not shipped the reason yet.
+ *
+ * Anything other than the cap — an expired window, a revoked token, a token
+ * that never parsed — is the ordinary "refresh" reason, which is what the
+ * student app's 30-day window eventually produces. That also makes
+ * SESSION_EXPIRED itself read as "refresh", which is exactly right: a reason
+ * was sent and it is the reason, not the code, that names a cap.
  */
 export const sessionEndReasonFromCode = (
   code: string | null
 ): SessionEndReason => (code === SESSION_CAP_CODE ? "cap" : "refresh")
 
-/* -------------------------------------------- the absolute cap's clock -- */
+/**
+ * Which banner a refused refresh earns — the reason it carried, or its code.
+ *
+ * The reason FIRST, because it is the thing the server actually decided:
+ * mapping a code to a banner meant this file had to know that
+ * SESSION_CAP_REACHED was the cap and that every other string the API might
+ * ever refuse with was not, and a ground added on the server would have arrived
+ * here silently renamed. `error.reason` moves that decision to the side that
+ * makes it.
+ *
+ * The code SECOND, and not as a tidiness: the API and this app deploy
+ * separately, so an API still on the two-code contract answers with no reason
+ * at all, and a capped staff session on that pair has to keep reaching its own
+ * banner rather than the ordinary one.
+ */
+export const sessionEndReasonFromRefusal = (
+  error: unknown
+): SessionEndReason => {
+  const reason = errorEnvelope<{ reason?: unknown }>(error)?.reason
+
+  return isServerReason(reason)
+    ? reason
+    : sessionEndReasonFromCode(errorCode(error))
+}
+
+/* ------------------------------------------- the session start's clock -- */
 
 /**
- * Where the absolute cap is measured from, kept per app.
+ * Where the rules measured from sign-in are measured from, kept per app: the
+ * absolute cap (console, portal) and the student's 30-day refresh window.
  *
  * The ruling is explicit that the cap runs from SIGN-IN — "8h absolute ...
  * measured from sign-in" — and the cap is the one ending drawn with no warning
@@ -225,6 +296,18 @@ export const sessionEndReasonFromCode = (
  * cleared on the next sign-in, and this has to outlive exactly the moment the
  * record does not — a reload in the middle of a live session.
  *
+ * THE KEY IS `{app key}-at`, which is the ruled and drawn name: bundle 47
+ * README §"Bundle 73" ("`{KEY}-at` is written at sign-in"), and `const AT = KEY
+ * + "-at"` in all three canvases (MI:4990 · IP:2023 · SA:1349). It shipped
+ * briefly as `-sat`, after the server's `sat` claim rather than after the
+ * drawing. Renaming it has one consequence, accepted rather than worked
+ * around: a browser holding a live `-sat` stamp right now does not carry it
+ * over. That session loses its start ONCE, re-stamps from the next mount, and
+ * so gets at most one extended cap before the server — which never read this
+ * key — refuses the rotation anyway. Migrating the old name would mean
+ * shipping a read of a key that is not the drawn one, to buy one session's
+ * worth of precision on a rule the API also enforces.
+ *
  * The server holds the authority: `sat` is stamped at sign-in and carried
  * forward by every rotation (AuthTokenService), so a session in flight already
  * carries the start its cap will be measured from. That claim rides the REFRESH
@@ -233,7 +316,7 @@ export const sessionEndReasonFromCode = (
  * refuse it, and the server remains the thing that cannot be lied to.
  */
 export const sessionStartKey = (app: SessionApp): string =>
-  sessionPolicy(app).key + "-sat"
+  sessionPolicy(app).key + "-at"
 
 /** The stored session start, or null when there is no usable one. */
 export const readSessionStart = (app: SessionApp): number | null => {
@@ -263,7 +346,7 @@ export const writeSessionStart = (app: SessionApp, at: number): void => {
 }
 
 /**
- * Forget the cap's start, so the NEXT sign-in measures its own eight hours.
+ * Forget the session start, so the NEXT sign-in measures its own eight hours.
  * Every path that ends a session calls this — the two expiries and both
  * deliberate sign-outs. A shell whose own Sign out bypasses
  * `signOutEverywhere` leaves this behind, and the next session inherits the
@@ -274,6 +357,160 @@ export const clearSessionStart = (app: SessionApp): void => {
 
   try {
     localStorage.removeItem(sessionStartKey(app))
+  } catch {
+    // Same reasoning as clearSessionEnd.
+  }
+}
+
+/* ------------------------------------------- the live draft autosave -- */
+
+/**
+ * Where the composers open RIGHT NOW leave their text, a second at a time.
+ *
+ * Design of record: bundle 47 README §"Bundle 73" — "LIVE DRAFT AUTOSAVE: every
+ * tick (1s), open composer drafts (…Draft, nkTitle, nkBody, msgDraft, tDraft)
+ * are written to `{KEY}-drafts` when they change and removed when empty — so a
+ * crash, closed tab or reload keeps them, not only an expiry." Drawn as `const
+ * DR = KEY + "-drafts"` in all three canvases (MI:4990 · IP:2023 · SA:1349).
+ *
+ * A third key rather than a field on either sibling, for the reason each of
+ * those exists. `{KEY}` is written only when a session ENDS, and is taken and
+ * cleared by the next sign-in; `{KEY}-at` is a number. This has to be written
+ * while the session is still RUNNING, and to outlive a tab that never got to
+ * end — a crash, a closed tab, a reload — which is the whole case it covers and
+ * the one an expiry snapshot cannot reach.
+ *
+ * ACCOUNT-SCOPED, exactly as `SessionEndRecord.account` is and for the same
+ * reason. The ruling's own argument for the portal's 60 minutes is "so a shared
+ * registry PC doesn't stay signed in", so the next person at that machine need
+ * not be this one, and `drafts` is somebody's unsaved words — a fee amount
+ * half-typed by the registrar, a reply half-written to a student. Unscoped, this
+ * key would hand them to whoever signs in next, pre-filled under their name. So
+ * whose they are is written down beside them and `sessionDraftsAreMine` is the
+ * match every restore is gated on.
+ *
+ * Every access is wrapped like the two keys above it: in a private window, or
+ * with site data blocked, a read can throw or come back empty, and this one is
+ * written once a second — an unguarded write would throw a second at a time.
+ */
+export interface SessionLiveDrafts {
+  /**
+   * WHOSE words these are, as the server issued the id — or null when the
+   * writer could not say. Null is not a match on the read side: see
+   * `sessionDraftsAreMine`.
+   */
+  readonly account: string | null
+  /** Open drafts, enumerated by the engine. Non-empty strings only. */
+  readonly drafts: Record<string, string>
+}
+
+/** `{KEY}-drafts`, the drawn sibling name. */
+export const sessionLiveDraftsKey = (app: SessionApp): string =>
+  sessionPolicy(app).key + "-drafts"
+
+/**
+ * Whether stored words belong to the account signing in NOW.
+ *
+ * The strict counterpart of `sameSessionAccount`. That one is lenient because
+ * it answers the WRITE question — whether two records may be merged, where an
+ * absent account means "nobody wrote one down" and refusing would drop the
+ * drafts of the very tab that is ending. This answers the read question, where
+ * unknown has to mean no: a record nobody signed cannot be SHOWN to be this
+ * person's, and on a machine other people sign in on, "cannot be shown" is the
+ * whole of the answer.
+ */
+export const sessionDraftsAreMine = (
+  recorded: string | null | undefined,
+  account: string | null | undefined
+): boolean => !!recorded && !!account && recorded === account
+
+/**
+ * Parse defensively, like `parseSessionEnd`. A record whose drafts all filter
+ * away reads as ABSENT rather than as an empty one: the key is removed when the
+ * composers are empty, so an empty record is not a state this writes, and every
+ * caller would otherwise have to re-ask whether there was anything in it.
+ */
+export const parseSessionLiveDrafts = (
+  raw: string | null
+): SessionLiveDrafts | null => {
+  if (!raw) return null
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+
+  if (!parsed || typeof parsed !== "object") return null
+
+  const record = parsed as Record<string, unknown>
+  const drafts = sessionDrafts(record.drafts as Record<string, unknown> | null)
+  if (Object.keys(drafts).length === 0) return null
+
+  return {
+    account:
+      typeof record.account === "string" && record.account
+        ? record.account
+        : null,
+    drafts,
+  }
+}
+
+export const readSessionLiveDrafts = (
+  app: SessionApp
+): SessionLiveDrafts | null => {
+  if (typeof window === "undefined") return null
+
+  try {
+    return parseSessionLiveDrafts(
+      localStorage.getItem(sessionLiveDraftsKey(app))
+    )
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Written when they have changed — and REMOVED when they are all empty, which
+ * is the ruled behaviour ("removed when empty") and not merely a tidiness: a
+ * key left holding the last thing typed before a composer was cleared would
+ * restore text the person had deleted on purpose.
+ */
+export const writeSessionLiveDrafts = (
+  app: SessionApp,
+  record: SessionLiveDrafts
+): void => {
+  if (typeof window === "undefined") return
+
+  const drafts = sessionDrafts(record.drafts)
+
+  try {
+    if (Object.keys(drafts).length === 0) {
+      localStorage.removeItem(sessionLiveDraftsKey(app))
+
+      return
+    }
+
+    localStorage.setItem(
+      sessionLiveDraftsKey(app),
+      JSON.stringify({ account: record.account, drafts })
+    )
+  } catch {
+    // Same reasoning as writeSessionEnd, and more pressing: this runs once a
+    // second, so an unguarded write would throw once a second.
+  }
+}
+
+/**
+ * The third thing a deliberate sign-out removes: §73's "any sign-out that isn't
+ * an expiry removes `{KEY}`, `{KEY}-at` and `{KEY}-drafts`."
+ */
+export const clearSessionLiveDrafts = (app: SessionApp): void => {
+  if (typeof window === "undefined") return
+
+  try {
+    localStorage.removeItem(sessionLiveDraftsKey(app))
   } catch {
     // Same reasoning as clearSessionEnd.
   }

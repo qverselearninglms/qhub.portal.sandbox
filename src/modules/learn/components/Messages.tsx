@@ -161,8 +161,9 @@ export function Messages({
    * A reply an ended session kept, claimed on the first render.
    *
    * The student app has no idle timeout and no cap — the ruling's own choice —
-   * so the session this outlived was one the server refused to rotate: the
-   * 30-day window elapsed, or it was revoked. The banner on the way back in
+   * so the session this outlived ended on its 30-day refresh window, whether the
+   * client's own clock reached it first or the server refused to rotate, or it
+   * was revoked. The banner on the way back in
    * still promises "with any open draft restored", and this is the half of that
    * promise this card owns.
    *

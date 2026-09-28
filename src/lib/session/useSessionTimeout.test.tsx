@@ -3,7 +3,13 @@ import { act, type ReactElement, StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { resetSessionDrafts, setSessionDraft } from "@/lib/session/drafts"
+import {
+  readKeptSessionDrafts,
+  resetKeptSessionDrafts,
+  resetSessionDrafts,
+  seedSessionDrafts,
+  setSessionDraft,
+} from "@/lib/session/drafts"
 import {
   type SessionApp,
   type SessionEndReason,
@@ -11,7 +17,11 @@ import {
   sessionExpiredTitle,
   sessionPolicy,
 } from "@/lib/session/policy"
-import { type SessionEndRecord, writeSessionEnd } from "@/lib/session/store"
+import {
+  type SessionEndRecord,
+  sessionDraftsAreMine,
+  writeSessionEnd,
+} from "@/lib/session/store"
 import {
   type SessionEndBannerVals,
   type SessionTimeoutVals,
@@ -100,22 +110,46 @@ const seen: {
   banner: SessionEndBannerVals | null
   ended: (SessionEndReason | null)[]
   restored: SessionEndRecord[]
-} = { vals: null, banner: null, ended: [], restored: [] }
+  /** Sign in again in the SAME tab, without remounting the hook. */
+  signIn: (() => void) | null
+  /**
+   * Name the account a commit LATER than `authed` — what a shell that resolves
+   * its identity from a second source does, and what the hook's one-shot restore
+   * used to lose the words of.
+   */
+  setAccount: ((account: string | null) => void) | null
+} = {
+  vals: null,
+  banner: null,
+  ended: [],
+  restored: [],
+  signIn: null,
+  setAccount: null,
+}
 
 const Harness = ({
   app,
   view = "students",
   where = "Students",
   drafts = { msgDraft: "Dear parents," },
-  account = null,
+  account: initialAccount = null,
+  seedKept = false,
 }: {
   app: SessionApp
   view?: string | null
   where?: string | null
   drafts?: Record<string, string>
   account?: string | null
+  /**
+   * What the two production shells do in `onRestore` and this harness otherwise
+   * does not: put the kept record's drafts into the registry the composers claim
+   * from, gated on the same strict account match. Opt-in, so the tests that only
+   * watch `seen.restored` are unaffected.
+   */
+  seedKept?: boolean
 }) => {
   const [authed, setAuthed] = useState(true)
+  const [account, setAccount] = useState(initialAccount)
 
   const values = useSessionTimeout({
     app,
@@ -130,11 +164,16 @@ const Harness = ({
     },
     onRestore: (record) => {
       seen.restored.push(record)
+      if (seedKept && sessionDraftsAreMine(record.account, account)) {
+        seedSessionDrafts(app, record.drafts)
+      }
     },
   })
 
   useEffect(() => {
     seen.vals = values
+    seen.signIn = () => setAuthed(true)
+    seen.setAccount = (next) => setAccount(next)
   })
 
   return null
@@ -167,10 +206,15 @@ beforeEach(() => {
   resetSessionDrafts("console")
   resetSessionDrafts("portal")
   resetSessionDrafts("student")
+  resetKeptSessionDrafts("console")
+  resetKeptSessionDrafts("portal")
+  resetKeptSessionDrafts("student")
   seen.vals = null
   seen.banner = null
   seen.ended = []
   seen.restored = []
+  seen.signIn = null
+  seen.setAccount = null
 })
 
 afterEach(async () => {
@@ -415,18 +459,76 @@ describe("the institution portal", () => {
 })
 
 describe("the student app", () => {
-  it("arms neither rule — no listeners, no ticker, no expiry", async () => {
+  const DAY = 24 * 60 * MIN
+
+  it("watches nothing — no listeners and no warning, for 29 days", async () => {
     await mount(<Harness app="student" view="learn" where="Courses" />)
 
+    // Past `bump`'s one-second throttle FIRST. A pointer dispatched in the same
+    // millisecond as the sign-in is swallowed by that throttle whether a
+    // listener is bound or not, so asserting on it proves nothing — which is
+    // exactly how this assertion used to pass on a build that bound the
+    // student's listeners. The console's counterpart above posts an "act" from
+    // this same sequence; here nothing is bound, so nothing is posted.
+    await advance(2000)
     window.dispatchEvent(new Event("mousemove"))
+    window.dispatchEvent(new Event("keydown"))
     expect(sentTypes()).toEqual([])
 
-    await advance(31 * 24 * 60 * MIN)
+    await advance(29 * DAY)
 
     expect(seen.ended).toEqual([])
     expect(seen.vals?.sxWarnOn).toBe(false)
     expect(seen.vals?.sxBody).toBe("")
     expect(stored("qv-sx-student")).toBeNull()
+  })
+
+  it("does tick, and signs out at 30 days with the refresh reason", async () => {
+    await mount(<Harness app="student" view="learn" where="Courses" />)
+
+    await advance(30 * DAY - 1000)
+    expect(seen.ended).toEqual([])
+
+    await advance(1000)
+
+    expect(seen.ended).toEqual(["refresh"])
+    expect(stored("qv-sx-student")?.reason).toBe("refresh")
+    // And still no warning was ever opened: the 30 days expires straight to the
+    // banner, exactly as the cap does.
+    expect(seen.vals?.sxWarnOn).toBe(false)
+  })
+
+  it("names the ending with the student's own drawn sentence", async () => {
+    await mount(<Harness app="student" view="learn" where="Courses" />)
+    await advance(30 * DAY)
+
+    const first = host
+    await act(async () => {
+      root.unmount()
+    })
+    first.remove()
+
+    await mount(<BannerHarness app="student" />)
+
+    expect(seen.banner?.sxExpOn).toBe(true)
+    expect(seen.banner?.sxExpTitle).toBe(
+      "Your session ended — please sign in again"
+    )
+  })
+
+  it("keeps its 30 days across reloads rather than restarting them", async () => {
+    // Signed in 29 days and 23 hours ago; the app is reopened now. An hour
+    // later it is the 30th day, and a reopened phone does not get a fresh
+    // month — which is the whole reason the start is written down.
+    localStorage.setItem("qv-sx-student-at", String(T0 - (30 * DAY - 60 * MIN)))
+
+    await mount(<Harness app="student" view="learn" where="Courses" />)
+
+    await advance(60 * MIN - 1000)
+    expect(seen.ended).toEqual([])
+
+    await advance(1000)
+    expect(seen.ended).toEqual(["refresh"])
   })
 
   it("still signs out in every tab", async () => {
@@ -591,9 +693,10 @@ describe("a record written by something that does not know the screen", () => {
    * nothing else — no view, no screen name, no drafts — and it does not itself
    * end the session, so the record sits in storage while the console runs on.
    *
-   * `errorCode()` reads a `{ error: { code } }` envelope, so a plain network
-   * failure gives null and the reason comes out "refresh". A wifi drop or a
-   * laptop sleeping and waking during an eight-hour console day is enough.
+   * `sessionEndReasonFromRefusal` reads `error.reason` out of the 401
+   * `SESSION_EXPIRED` envelope (B73), so a plain network failure carries
+   * neither and the reason comes out "refresh". A wifi drop or a laptop
+   * sleeping and waking during an eight-hour console day is enough.
    *
    * The merge must not defer to it. If it did, the ending that really happened
    * would be titled with the blip's reason, and — the record having no view —
@@ -863,19 +966,19 @@ describe("whose drafts an ended session kept", () => {
   })
 })
 
-describe("the cap's clock across a reload", () => {
+describe("the session start's clock across a reload", () => {
   const HOUR = 60 * MIN
 
   it("stamps the session start where a reload can find it", async () => {
     await mount(<Harness app="console" />)
 
-    expect(localStorage.getItem("qv-sx-console-sat")).toBe(String(T0))
+    expect(localStorage.getItem("qv-sx-console-at")).toBe(String(T0))
   })
 
   it("resumes the cap rather than granting a fresh eight hours", async () => {
     // Signed in 7h59m ago, and the shell remounts now — F5, a hard navigation,
     // a route change. The cap is one minute away, not eight hours.
-    localStorage.setItem("qv-sx-console-sat", String(T0 - (8 * HOUR - MIN)))
+    localStorage.setItem("qv-sx-console-at", String(T0 - (8 * HOUR - MIN)))
 
     await mount(<Harness app="console" />)
 
@@ -886,7 +989,7 @@ describe("the cap's clock across a reload", () => {
     expect(seen.ended).toEqual(["cap"])
     expect(stored("qv-sx-console")?.reason).toBe("cap")
     // And the clock is gone, so the next sign-in measures its own cap.
-    expect(localStorage.getItem("qv-sx-console-sat")).toBeNull()
+    expect(localStorage.getItem("qv-sx-console-at")).toBeNull()
   })
 
   it("keeps the same start across a remount, and idleness starts again", async () => {
@@ -902,7 +1005,7 @@ describe("the cap's clock across a reload", () => {
 
     await mount(<Harness app="console" />)
 
-    expect(localStorage.getItem("qv-sx-console-sat")).toBe(String(T0))
+    expect(localStorage.getItem("qv-sx-console-at")).toBe(String(T0))
     // The reload is itself activity, so the 28th minute is counted from it.
     await advance(28 * MIN - 1000)
     expect(seen.vals?.sxWarnOn).toBe(false)
@@ -912,11 +1015,11 @@ describe("the cap's clock across a reload", () => {
   })
 
   it("discards a start in the future, so a clock moved back cannot defeat it", async () => {
-    localStorage.setItem("qv-sx-console-sat", String(T0 + 4 * HOUR))
+    localStorage.setItem("qv-sx-console-at", String(T0 + 4 * HOUR))
 
     await mount(<Harness app="console" />)
 
-    expect(localStorage.getItem("qv-sx-console-sat")).toBe(String(T0))
+    expect(localStorage.getItem("qv-sx-console-at")).toBe(String(T0))
   })
 
   it("forgets the start on a deliberate sign-out", async () => {
@@ -926,12 +1029,508 @@ describe("the cap's clock across a reload", () => {
       seen.vals?.sxNow()
     })
 
-    expect(localStorage.getItem("qv-sx-console-sat")).toBeNull()
+    expect(localStorage.getItem("qv-sx-console-at")).toBeNull()
   })
 
-  it("keeps no clock for the student app, which has no cap", async () => {
+  it("keeps one for the student app too, whose 30 days runs from sign-in", async () => {
     await mount(<Harness app="student" view="learn" where="Courses" />)
 
-    expect(localStorage.getItem("qv-sx-student-sat")).toBeNull()
+    expect(localStorage.getItem("qv-sx-student-at")).toBe(String(T0))
+  })
+})
+
+/* ---------------------------------------------- the live draft autosave -- */
+
+const MINE = "8812"
+const SOMEBODY_ELSE = "9017"
+
+/** A `{KEY}-drafts` written by a session this test is not running. */
+const liveDrafts = (account: string | null, drafts: Record<string, string>) =>
+  localStorage.setItem(
+    "qv-sx-portal-drafts",
+    JSON.stringify(account === null ? { drafts } : { account, drafts })
+  )
+
+describe("the live draft autosave", () => {
+  /**
+   * §73: "every tick (1s), open composer drafts (…Draft, nkTitle, nkBody,
+   * msgDraft, tDraft) are written to `{KEY}-drafts` when they change and removed
+   * when empty — so a crash, closed tab or reload keeps them, not only an
+   * expiry."
+   *
+   * The expiry snapshot in `{KEY}` only ever exists because a session ENDED. A
+   * tab that is killed, closed, or reloaded never runs `expire`, so before this
+   * key there was exactly one way to keep a half-typed reply and it was the one
+   * way that needs the app to still be running.
+   */
+  it("writes the open composers down on the tick, with whose they are", async () => {
+    await mount(
+      <Harness
+        app="portal"
+        account={MINE}
+        drafts={{ "msgDraft:t-4": "The mark was released on" }}
+      />
+    )
+
+    // Not at the mount: it is the ticker that writes, as drawn.
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+
+    await advance(1000)
+
+    expect(stored("qv-sx-portal-drafts")).toEqual({
+      account: MINE,
+      drafts: { "msgDraft:t-4": "The mark was released on" },
+    })
+  })
+
+  it("writes only when they have CHANGED, not once a second", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+
+    const setItem = vi.spyOn(localStorage, "setItem")
+    await advance(30_000)
+
+    expect(
+      setItem.mock.calls.filter(([key]) => key === "qv-sx-portal-drafts")
+    ).toEqual([])
+    setItem.mockRestore()
+
+    // And it does write again the moment a composer changes.
+    setSessionDraft("portal", "fsDraft:11", "45000")
+    await advance(1000)
+
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      msgDraft: "Dear parents,",
+      "fsDraft:11": "45000",
+    })
+  })
+
+  it("removes the key when the composers are all empty", async () => {
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+
+    setSessionDraft("portal", "msgDraft:t-4", "The mark was released on")
+    await advance(1000)
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+
+    // Cleared on purpose: a key left holding the sentence would restore text the
+    // registrar had just deleted.
+    setSessionDraft("portal", "msgDraft:t-4", "")
+    await advance(1000)
+
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+  })
+
+  it("keeps nothing at all when the shell cannot say whose words they are", async () => {
+    // Words that cannot be shown to belong to anybody could never be handed back
+    // under the scoping rule, so rather than leave unattributable text on a
+    // shared machine, nothing is written. All three shipped shells do name an
+    // account; this is the rule a fourth would meet.
+    await mount(<Harness app="console" />)
+
+    await advance(5 * MIN)
+
+    expect(localStorage.getItem("qv-sx-console-drafts")).toBeNull()
+  })
+
+  it("survives a tab that never got to end", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+
+    const firstHost = host
+    await act(async () => {
+      root.unmount()
+    })
+    firstHost.remove()
+
+    // No expiry happened, so there is no `{KEY}` at all — and the words are
+    // still here.
+    expect(localStorage.getItem("qv-sx-portal")).toBeNull()
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      msgDraft: "Dear parents,",
+    })
+
+    await mount(<Harness app="portal" account={MINE} />)
+  })
+
+  it("hands the words to the expiry snapshot and stops holding them", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+    expect(localStorage.getItem("qv-sx-portal-drafts")).not.toBeNull()
+
+    await advance(60 * MIN)
+
+    expect(stored("qv-sx-portal")?.drafts).toEqual({
+      msgDraft: "Dear parents,",
+    })
+    // Removed as the canvas's own `expire` removes it, which is also what makes
+    // the merge on the way back in unambiguous: a session that ENDED leaves one
+    // key or the other, never both.
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+  })
+
+  it("writes the next session's words down, not the last one's", async () => {
+    // The change-detection ref is what makes the autosave cheap, and a ref left
+    // holding the last session's JSON would read this session's identical first
+    // draft as unchanged — so it would never be written down at all, and the
+    // crash net would be missing for exactly as long as nobody typed anything
+    // new.
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+
+    await act(async () => {
+      seen.vals?.sxNow()
+    })
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+
+    // Signed in again in the SAME tab — the same hook instance, so the same ref
+    // — with the same words still open.
+    await act(async () => {
+      seen.signIn?.()
+    })
+    await advance(1000)
+
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      msgDraft: "Dear parents,",
+    })
+  })
+
+  it("keeps what a restore seeded and no composer has claimed yet", async () => {
+    // The window between "with any open draft restored" and the moment the
+    // person opens the thread it belongs to. The drafts live only in the
+    // registry then; left out of the autosave, a reload in that window would
+    // find the key empty and drop them.
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    await advance(5 * MIN)
+
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+  })
+})
+
+describe("restoring the live drafts on the way in", () => {
+  it("restores them with no expiry record at all", async () => {
+    // The crash, the closed tab, the reload: `{KEY}` was never written, so
+    // before §73 this session came back to an empty box.
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+
+    await mount(<Harness app="portal" account={MINE} />)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+    // And no banner-shaped record is invented to carry them: there is no screen
+    // to return to and no reason to name.
+    expect(seen.restored).toEqual([])
+  })
+
+  it("MERGES them with the expiry snapshot rather than choosing one", async () => {
+    // The canvas falls back — `getItem(KEY) || getItem(DR)` — and the README
+    // says merged. Merged loses nothing: the two keys can only differ by words
+    // one of them does not have.
+    writeSessionEnd("portal", {
+      view: "billing",
+      drafts: { "fsDraft:11": "45000" },
+      at: T0 - MIN,
+      reason: "idle",
+      where: "Billing",
+      account: MINE,
+    })
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+
+    await mount(<Harness app="portal" account={MINE} seedKept />)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({
+      "fsDraft:11": "45000",
+      "msgDraft:t-4": "The mark was released on",
+    })
+    // The screen still comes from the expiry record, which is the only one that
+    // knows it.
+    expect(seen.restored[0]?.view).toBe("billing")
+  })
+
+  it("lets the live key win a collision, being the later write", async () => {
+    writeSessionEnd("portal", {
+      view: "billing",
+      drafts: { "fsDraft:11": "45000" },
+      at: T0 - MIN,
+      reason: "idle",
+      where: "Billing",
+      account: MINE,
+    })
+    liveDrafts(MINE, { "fsDraft:11": "45000000" })
+
+    await mount(<Harness app="portal" account={MINE} seedKept />)
+
+    expect(readKeptSessionDrafts("portal")["fsDraft:11"]).toBe("45000000")
+  })
+
+  it("refuses another account's words", async () => {
+    // The whole reason the key is scoped: the bursar's half-typed fee amount
+    // must not be pre-filled under the registrar's name on the same registry PC.
+    liveDrafts(SOMEBODY_ELSE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} />)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("fails closed on words nobody signed", async () => {
+    liveDrafts(null, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} />)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("fails closed when the shell itself names no account", async () => {
+    liveDrafts(MINE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" />)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("does not consume the key, so a second reload still finds them", async () => {
+    // `{KEY}` is taken and cleared, because a screen restored twice would be
+    // wrong. This is the crash net: a reload between the restore and the moment
+    // the owning card is opened has to find it still there.
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+
+    await mount(<Harness app="portal" account={MINE} />)
+
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+  })
+
+  it("waits for a shell that names its account a commit later", async () => {
+    // Both shipped shells happen to name the account in the same commit that
+    // flips `authed` — the portal sets `meId` and `role` in one callback, /learn
+    // derives both from one piece of state — which is an accident of two call
+    // sites and not a property of the hook. A one-shot restore refuses such a
+    // shell's words once and never offers them again, and the first tick after
+    // the account arrives then serialises an empty set over them.
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+
+    await mount(<Harness app="portal" drafts={{}} />)
+    await advance(1000)
+
+    // Neither handed back nor destroyed: they cannot be shown to be anybody's
+    // yet, and nothing has been written this session to be emptied over them.
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+
+    await act(async () => {
+      seen.setAccount?.(MINE)
+    })
+
+    expect(readKeptSessionDrafts("portal")).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+
+    // And the autosave carries them on from there rather than emptying the key.
+    await advance(1000)
+    expect(stored("qv-sx-portal-drafts")?.drafts).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+  })
+
+  it("asks again for the NEXT session in this tab, having answered for the last", async () => {
+    // The restore is answered once per session, and `{KEY}-drafts` is shared by
+    // every tab of the app — so a sibling tab still signed in goes on autosaving
+    // into it while this one sits on the sign-in card. A second sign-in here has
+    // to put the question again rather than stand on the answer it gave the
+    // session before, which is what the arming reset is for.
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    await act(async () => {
+      seen.vals?.sxNow()
+    })
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+
+    liveDrafts(MINE, { "msgDraft:t-4": "The mark was released on" })
+    await act(async () => {
+      seen.signIn?.()
+    })
+
+    expect(readKeptSessionDrafts("portal")).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+  })
+
+  it("does not delete the words it refused to hand over", async () => {
+    // Refused is refused, not destroyed. They are somebody else's — which is why
+    // they are not handed over, and equally why they are not this session's to
+    // throw away. The first thing this account types replaces the record anyway.
+    liveDrafts(SOMEBODY_ELSE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    await advance(5 * MIN)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+    expect(stored("qv-sx-portal-drafts")).toEqual({
+      account: SOMEBODY_ELSE,
+      drafts: { "fsDraft:11": "45000" },
+    })
+  })
+})
+
+describe("what the kept-drafts registry may outlive", () => {
+  /**
+   * The half of the device that is not `localStorage`.
+   *
+   * A restore hands words to a MODULE-LEVEL registry (../session/drafts,
+   * `seedSessionDrafts`) and they wait there for the card that owns them, which
+   * may never be opened. Nothing unmounts that the way a composer's own effect
+   * cleanup unmounts the open half — and both shipped shells sign out IN PAGE,
+   * with no reload to reset the module: the portal drops `role`/`meId`,
+   * /learn drops `session`.
+   *
+   * So the registry is per page instance, the session is not, and a
+   * restored-but-unclaimed draft would be gathered by `openDrafts` long after the
+   * session it belonged to had ended — and written down under the NEXT account's
+   * name, at which point the strict gate PASSES, because the record now
+   * truthfully names them. That is the account scoping defeated by the helper
+   * added to serve it, so every boundary here empties the registry.
+   */
+  it("hands nothing of one registrar's to the next person at the machine", async () => {
+    liveDrafts(MINE, { "fsDraft:11": "45000 registrar digits" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    await advance(1000)
+    expect(stored("qv-sx-portal-drafts")).toEqual({
+      account: MINE,
+      drafts: { "fsDraft:11": "45000 registrar digits" },
+    })
+
+    // The registrar signs out and walks away. Their words go with the session.
+    await act(async () => {
+      seen.vals?.sxNow()
+    })
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+
+    const firstHost = host
+    await act(async () => {
+      root.unmount()
+    })
+    firstHost.remove()
+
+    // The bursar arrives. The module has not been reloaded — this is the same
+    // page instance the registrar was signed in on.
+    await mount(<Harness app="portal" account={SOMEBODY_ELSE} drafts={{}} />)
+    await advance(1000)
+
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("does not carry a registry the LAST session left into this one", async () => {
+    // Two production endings pass through none of this hook's boundaries:
+    // /learn's 401 handler and the console's MFA refusal both end the session at
+    // the shell. Seeded and then left, as those leave it.
+    seedSessionDrafts("portal", { "fsDraft:11": "45000 registrar digits" })
+
+    await mount(<Harness app="portal" account={SOMEBODY_ELSE} drafts={{}} />)
+    await advance(1000)
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+    expect(localStorage.getItem("qv-sx-portal-drafts")).toBeNull()
+  })
+
+  it("holds nothing in memory once this tab has signed out", async () => {
+    liveDrafts(MINE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    expect(readKeptSessionDrafts("portal")).toEqual({ "fsDraft:11": "45000" })
+
+    await act(async () => {
+      seen.vals?.signOutEverywhere()
+    })
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("holds nothing in memory when another tab signs out deliberately", async () => {
+    liveDrafts(MINE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    expect(readKeptSessionDrafts("portal")).toEqual({ "fsDraft:11": "45000" })
+    const other = new BroadcastChannel("qv-sx-portal")
+
+    await act(async () => {
+      other.postMessage({ t: "out", reason: null })
+    })
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("holds nothing in memory after an expiry, which moved the words", async () => {
+    // The expiry gathers them into `{KEY}`, where the next sign-in reads them
+    // back THROUGH the account gate. Left in the registry they would be read back
+    // around it.
+    liveDrafts(MINE, { "fsDraft:11": "45000" })
+
+    await mount(<Harness app="portal" account={MINE} drafts={{}} />)
+    await advance(60 * MIN)
+
+    expect(seen.ended).toEqual(["idle"])
+    expect(stored("qv-sx-portal")?.drafts).toEqual({ "fsDraft:11": "45000" })
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+})
+
+describe("what a deliberate sign-out keeps", () => {
+  /**
+   * §73: "DELIBERATE SIGN-OUT KEEPS NOTHING: any sign-out that isn't an expiry
+   * removes `{KEY}`, `{KEY}-at` and `{KEY}-drafts`." Two of the three production
+   * paths are in this hook; the third is pinned at the shell that owns it
+   * (PlatformShell.test.ts, the console's MFA refusal, which reaches neither).
+   */
+  const allThree = () => [
+    localStorage.getItem("qv-sx-portal"),
+    localStorage.getItem("qv-sx-portal-at"),
+    localStorage.getItem("qv-sx-portal-drafts"),
+  ]
+
+  it("removes all three keys on Sign out now", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+    expect(localStorage.getItem("qv-sx-portal-drafts")).not.toBeNull()
+
+    await act(async () => {
+      seen.vals?.sxNow()
+    })
+
+    expect(allThree()).toEqual([null, null, null])
+  })
+
+  it("removes all three on the shell's own Sign out control", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+
+    await act(async () => {
+      seen.vals?.signOutEverywhere()
+    })
+
+    expect(allThree()).toEqual([null, null, null])
+  })
+
+  it("removes all three when another tab signs out deliberately", async () => {
+    await mount(<Harness app="portal" account={MINE} />)
+    await advance(1000)
+    const other = new BroadcastChannel("qv-sx-portal")
+
+    await act(async () => {
+      other.postMessage({ t: "out", reason: null })
+    })
+
+    expect(seen.ended).toEqual([null])
+    expect(allThree()).toEqual([null, null, null])
   })
 })

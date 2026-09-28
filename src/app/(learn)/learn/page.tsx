@@ -104,6 +104,7 @@ import { readSessionDrafts, seedSessionDrafts } from "@/lib/session/drafts"
 import { type SessionEndReason } from "@/lib/session/policy"
 import {
   clearSessionEnd,
+  clearSessionLiveDrafts,
   readSessionEnd,
   writeSessionEnd,
 } from "@/lib/session/store"
@@ -1157,7 +1158,17 @@ export default function LearnPage() {
         // deliberate sign-out there is nothing to explain, so it goes. An
         // expiry's record is left alone: the engine wrote it a moment ago and it
         // is the whole point of the banner.
-        if (reason === null) clearSessionEnd("student")
+        //
+        // §73's third key is NOT cleared here, deliberately. Every path that
+        // reaches this branch has already had the engine clear it synchronously
+        // — `signOutEverywhere`, which the Sign out button calls immediately
+        // before this, and the channel's own deliberate-sign-out branch — and
+        // `noteRefusedRefresh` writes `{KEY}` alone, so the 401 the logout
+        // request may itself meet leaves nothing in `{KEY}-drafts` for a second
+        // clear to find. A copy here would be a line nothing can make fire.
+        if (reason === null) {
+          clearSessionEnd("student")
+        }
       })
       setSession(null)
       setView("home")
@@ -1187,20 +1198,30 @@ export default function LearnPage() {
   }, [])
 
   /**
-   * The student app's session, per the ruling (bundle 46 README §"Bundle 71"):
-   * a 30-day refresh window, NO idle timeout and NO absolute cap.
+   * The student app's session, per the ruling (bundle 46 README §"Bundle 71",
+   * bundle 47 README §"Bundle 73"): a 30-day refresh window, NO idle timeout
+   * and NO absolute cap.
    *
-   * THE ABSENCE OF A TIMER HERE IS THE RULING, NOT AN OMISSION. "STUDENT APP:
-   * 30-day refresh, NO idle timeout (phones; friction > risk). Sign out stays
-   * one tap away." So this app binds no activity listeners, runs no ticker and
-   * never opens the "Still there?" warning — `sessionPolicy("student")` is
-   * `0 / 0` and `sessionArms` is false for it. Do not add an idle timeout here
-   * to match the console and the portal; their numbers exist because a staff
-   * account can erase an institution and because a registry PC is shared, and
-   * neither is true of a student's phone. The 30 days is the server's refresh
-   * window, which is why no number for it appears on this side at all.
+   * THE ABSENCE OF AN IDLE TIMER HERE IS THE RULING, NOT AN OMISSION. "STUDENT
+   * APP: 30-day refresh, NO idle timeout (phones; friction > risk). Sign out
+   * stays one tap away." So this app binds no activity listeners and never
+   * opens the "Still there?" warning — `sessionPolicy("student")` is `0 / 0` on
+   * idleness and the cap, and `sessionWatchesActivity` is false for it. Do not
+   * add an idle timeout here to match the console and the portal; their numbers
+   * exist because a staff account can erase an institution and because a
+   * registry PC is shared, and neither is true of a student's phone.
    *
-   * What the engine is mounted for, then, is the other two halves of the ruling:
+   * What it DOES run is a ticker, for the one number it has: `refreshDays: 30`,
+   * measured from sign-in and persisted, so no amount of reloading extends it.
+   * The server remains the authority — it issues the refresh token with that
+   * lifetime and refuses to rotate it afterwards — and the client rule is the
+   * courtesy that gets there first, which is what lets the banner say "Your
+   * session ended — please sign in again" instead of leaving a phone to meet the
+   * refusal as a failed request. An earlier version of this comment said the 30
+   * days was the server's alone and "no number for it appears on this side at
+   * all"; that is no longer true, and the change was deliberate.
+   *
+   * The engine is mounted for the other two halves of the ruling as well:
    *  - the expired banner, for the session that ends anyway — the 30 days
    *    elapsing, or the session being revoked — and the screen to come back to.
    *  - "a sign-out in one tab signs out every tab", which this app had in no
@@ -1273,6 +1294,14 @@ export default function LearnPage() {
           drafts: { ...refused.drafts, ...readSessionDrafts("student") },
           ...(studentId === null ? {} : { account: String(studentId) }),
         })
+
+        // The words have MOVED into `{KEY}` — that is the line above — so the key
+        // that was holding them a second at a time goes, exactly as the engine's
+        // own `expire` does it. This is the ONE ending that does not pass through
+        // the engine, so nothing else will: left behind, both keys would hold the
+        // same drafts and §73's "a session that ENDED leaves one key or the
+        // other" would be false on the student app's only expiry path.
+        clearSessionLiveDrafts("student")
 
         // The reason goes WITH the teardown. `endStudentSession`'s default is
         // null, which it reads as "a deliberate sign-out" and answers by

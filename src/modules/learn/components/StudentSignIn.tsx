@@ -83,8 +83,10 @@ export function StudentSignIn({
    *
    * The student app has no idle timeout and no absolute cap — that is the
    * ruling, not an omission — so the only way this banner appears here is the
-   * server refusing to rotate a refresh token: the 30-day window elapsed, or the
-   * session was revoked. It then reads "Your session ended — please sign in
+   * 30-day refresh window closing, or the session being revoked. Either the
+   * client's own clock reached the 30 days first (`refreshDays`, ./lib/session
+   * policy) or the server refused to rotate the refresh token; both arrive as
+   * the reason `refresh`, and both read "Your session ended — please sign in
    * again", the wording the canvas draws for exactly this app (SA:1503).
    *
    * Read, not consumed: the record is taken on the next sign-in, by the page,

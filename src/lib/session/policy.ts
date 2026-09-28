@@ -28,9 +28,10 @@
  *  2. Cap before idle, exactly as the canvas ticker orders them (its cap
  *     branch returns before the idle branch can open a warning). A session
  *     that is both over its cap and idle is named by the cap.
- *  3. The absolute cap has NO warning. That is the ruling, not an omission:
- *     the canvas expires straight to the banner. Do not add one here — it
- *     would be an undrawn state.
+ *  3. The absolute cap has NO warning, and neither has the student's 30-day
+ *     refresh window. That is the ruling, not an omission: the canvas expires
+ *     straight to the banner in both cases. Do not add one here — it would be
+ *     an undrawn state.
  *  4. Session start is reset on sign-out as well as sign-in. The canvas's
  *     avatar/header sign-out handler leaves `_sxAt` stamped, so a second
  *     session in the same tab would measure its cap from the first sign-in
@@ -41,9 +42,12 @@
 export type SessionApp = "console" | "portal" | "student"
 
 /**
- * Why a session ended. Exactly the canvas's three reasons: `idle` and `cap`
- * are decided here, `refresh` is the server refusing to rotate a refresh
- * token (see ./store, `sessionEndReasonFromCode`).
+ * Why a session ended. Exactly the canvas's three reasons, and all three are
+ * decided here: `idle`, `cap` and — since the client keeps the student's
+ * 30-day window too — `refresh`. `refresh` also arrives the other way, from the
+ * server refusing to rotate a refresh token (see ./store,
+ * `sessionEndReasonFromCode`); the two paths name the same ending, and which
+ * one gets there first is only a matter of who notices the date sooner.
  */
 export type SessionEndReason = "idle" | "cap" | "refresh"
 
@@ -54,6 +58,14 @@ export interface SessionPolicy {
   readonly idleMinutes: number
   /** Hours from sign-in before sign-out. 0 = no absolute cap. */
   readonly capHours: number
+  /**
+   * Days from sign-in before the refresh window closes. 0 = no such rule.
+   *
+   * Drawn as `pol.refreshDays` — MI:4991 · IP:2024 · SA:1350, each reading
+   * `const REFRESH_DAYS = pol.refreshDays || 0` — and given a number by
+   * exactly one app: the student's 30 (SA:1511).
+   */
+  readonly refreshDays: number
   /** The sentence in the warning body that names the policy and the why. */
   readonly why: string
   /** The expired-banner title for an app with no idle timeout (student). */
@@ -80,16 +92,29 @@ export const SESSION_ENDED_TITLE = "Your session ended — please sign in again"
  * One table, keyed by app, with the ruled numbers. The keys are the ruled
  * `qv-sx-{app}` names (MI:4965 · IP:2022 · SA:1348).
  *
- * The student app is `0 / 0` on purpose: 30-day refresh, no idle timeout and
- * no cap. Phones; friction outweighs the risk, and sign out stays one tap
- * away. The 30 days is the server's refresh window, not a client rule, which
- * is why no number for it appears here.
+ * The student app is `0 / 0` on idleness and on the cap, on purpose: phones;
+ * friction outweighs the risk, and sign out stays one tap away.
+ *
+ * Its 30 days, though, ARE a client rule as well as a server one —
+ * `refreshDays: 30`, drawn at SA:1511 and enforced by `sessionTick` below. The
+ * server stays the authority: it issues the refresh token with the 30-day
+ * lifetime and refuses to rotate it once that has passed, and nothing on this
+ * side can extend it. The client rule is a courtesy that gets there first, and
+ * getting there first is what lets the banner NAME the ending — "Your session
+ * ended — please sign in again" — instead of leaving a phone to discover it as
+ * a failed request some minutes later.
+ *
+ * An earlier version of this docblock argued the opposite: that the 30 days
+ * was the server's window, "not a client rule, which is why no number for it
+ * appears here". That argument is withdrawn deliberately, and this paragraph
+ * is here so nobody reads the number as a slip.
  */
 export const SESSION_POLICIES: Record<SessionApp, SessionPolicy> = {
   console: {
     key: "qv-sx-console",
     idleMinutes: 30,
     capHours: 8,
+    refreshDays: 0,
     why: CONSOLE_SESSION_WHY,
     expTitle: null,
   },
@@ -97,6 +122,7 @@ export const SESSION_POLICIES: Record<SessionApp, SessionPolicy> = {
     key: "qv-sx-portal",
     idleMinutes: 60,
     capHours: 12,
+    refreshDays: 0,
     why: PORTAL_SESSION_WHY,
     expTitle: null,
   },
@@ -104,6 +130,7 @@ export const SESSION_POLICIES: Record<SessionApp, SessionPolicy> = {
     key: "qv-sx-student",
     idleMinutes: 0,
     capHours: 0,
+    refreshDays: 30,
     why: "",
     expTitle: SESSION_ENDED_TITLE,
   },
@@ -113,13 +140,40 @@ export const sessionPolicy = (app: SessionApp): SessionPolicy =>
   SESSION_POLICIES[app]
 
 /**
- * Whether this app's engine has anything to enforce. False for the student
- * app, which arms neither an idle timeout nor a cap — it still joins the
- * broadcast channel, so a sign-out in one tab reaches the others, but it
- * binds no activity listeners and runs no ticker.
+ * Whether this app's engine has anything to enforce on a clock — and so
+ * whether the one-second ticker runs at all.
+ *
+ * True for all three apps. The student has no idle timeout and no cap, but it
+ * does have the 30-day refresh window, and a rule nothing ticks is a rule
+ * nothing enforces.
  */
 export const sessionArms = (policy: SessionPolicy): boolean =>
-  policy.idleMinutes > 0 || policy.capHours > 0
+  policy.idleMinutes > 0 || policy.capHours > 0 || policy.refreshDays > 0
+
+/**
+ * Whether this app watches the pointer and the keyboard — the activity
+ * listeners, and with them the "Still there?" warning.
+ *
+ * Deliberately NOT the same question as `sessionArms`, which is why they are
+ * two functions. The student app ticks and watches nothing: the ruling gives
+ * it no idle timeout, so there is nothing a pointer could postpone and no
+ * warning to open. Answer both with one predicate and you get either a phone
+ * with an idle dialog it was ruled out of, or 30 days nothing enforces.
+ */
+export const sessionWatchesActivity = (policy: SessionPolicy): boolean =>
+  policy.idleMinutes > 0
+
+/**
+ * Whether this app's session start has to be written down (./store,
+ * `sessionStartKey`) — true wherever a rule is measured from sign-in rather
+ * than from the last pointer.
+ *
+ * The cap is one such rule; the student's 30 days is the other, and it is the
+ * one that needs the stamp most: 30 days is a great many reloads, and a start
+ * held only in this hook's refs would be re-stamped by every one of them.
+ */
+export const sessionKeepsStart = (policy: SessionPolicy): boolean =>
+  policy.capHours > 0 || policy.refreshDays > 0
 
 /* ------------------------------------------------------------------ copy -- */
 
@@ -272,10 +326,12 @@ export type SessionTick =
  * What this instant means for the session — the canvas ticker, as one pure
  * decision.
  *
- * Order is load-bearing: the cap is checked before idleness, so a session
- * that is over both is named by the cap, exactly as the canvas's cap branch
- * returns before its idle branch can open a warning. The cap gets no warning
- * at all; only the idle path does.
+ * Order is load-bearing, and it is the canvas's: cap, then the refresh
+ * window, then idleness (MI:5022-5027 · IP:2055-2060 · SA:1381-1386, each
+ * branch returning before the next can run). A session over more than one of
+ * them is named by the earliest branch, so the cap wins over idleness and over
+ * the refresh window. Neither the cap nor the refresh window gets a warning
+ * before it — only the idle path does.
  */
 export const sessionTick = (
   engine: SessionEngine,
@@ -287,6 +343,10 @@ export const sessionTick = (
 
   if (policy.capHours && now - startedAt >= policy.capHours * 3600000) {
     return { kind: "expired", reason: "cap" }
+  }
+
+  if (policy.refreshDays && now - startedAt >= policy.refreshDays * 86400000) {
+    return { kind: "expired", reason: "refresh" }
   }
 
   if (!policy.idleMinutes) return { kind: "none" }

@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import {
   clearSessionDraft,
+  readKeptSessionDrafts,
   readSessionDrafts,
+  resetKeptSessionDrafts,
   resetSessionDrafts,
+  seedSessionDrafts,
   setSessionDraft,
+  takeScopedSessionDraft,
   useSessionDraft,
 } from "@/lib/session/drafts"
 
@@ -148,5 +152,59 @@ describe("a composer's one line", () => {
     expect(readSessionDrafts("console")).toEqual({})
 
     await unmount()
+  })
+})
+
+describe("what a restore left waiting for its composer", () => {
+  /**
+   * The live autosave has to write down every draft this device is keeping, and
+   * between a restore and the moment the owning card is opened these are kept
+   * HERE and nowhere else. So the engine can read them — the only reader, and
+   * the reason this exists (see ./useSessionTimeout's `openDrafts`).
+   */
+  beforeEach(() => {
+    resetKeptSessionDrafts("portal")
+  })
+
+  it("is what the shell seeded and no composer has claimed", () => {
+    seedSessionDrafts("portal", { "msgDraft:t-4": "The mark was released on" })
+
+    expect(readKeptSessionDrafts("portal")).toEqual({
+      "msgDraft:t-4": "The mark was released on",
+    })
+  })
+
+  it("no longer offers one the composer has taken", () => {
+    seedSessionDrafts("portal", { "msgDraft:t-4": "The mark was released on" })
+    takeScopedSessionDraft("portal", "msgDraft")
+
+    // Now the open registry holds it instead, which is what the autosave reads
+    // second — so the word is written down exactly once either way.
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+  })
+
+  it("keeps the apps apart, as the open half does", () => {
+    seedSessionDrafts("portal", { "msgDraft:t-4": "The mark was released on" })
+
+    expect(readKeptSessionDrafts("console")).toEqual({})
+    expect(readKeptSessionDrafts("student")).toEqual({})
+  })
+
+  /*
+   * The open half needs no such call in production — a composer registers from an
+   * effect and drops on unmount, so signing out empties it by unmounting the
+   * shell. This half has no owner to do that, so the engine empties it at every
+   * session boundary: it is module state, per page instance and not per session,
+   * and both shipped shells sign out with no reload. Left behind, what a restore
+   * handed one account and no card ever claimed is what the NEXT account's
+   * autosave writes down as theirs (../session/useSessionTimeout).
+   */
+  it("is emptied on demand, which is what a session boundary does", () => {
+    seedSessionDrafts("portal", { "msgDraft:t-4": "The mark was released on" })
+
+    resetKeptSessionDrafts("portal")
+
+    expect(readKeptSessionDrafts("portal")).toEqual({})
+    expect(takeScopedSessionDraft("portal", "msgDraft")).toBeNull()
   })
 })

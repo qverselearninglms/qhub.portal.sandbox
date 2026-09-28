@@ -1,8 +1,8 @@
-import { errorCode, errorMessage } from "@/lib/api-error"
+import { errorMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import {
   readSessionEnd,
-  sessionEndReasonFromCode,
+  sessionEndReasonFromRefusal,
   writeSessionEnd,
 } from "@/lib/session/store"
 import {
@@ -284,9 +284,10 @@ const performPlatformRefresh = async (): Promise<string | null> => {
   } catch (error) {
     // Why the refresh was refused, before the tokens go. The server is the
     // authority on the absolute cap — it carries the sign-in instant on the
-    // refresh token itself and refuses with SESSION_CAP_REACHED — and without
-    // reading its code here that refusal reaches the sign-in card as nothing
-    // at all, which is a blank screen where the ruling draws an explanation.
+    // refresh token itself and refuses 401 SESSION_EXPIRED with reason `cap`
+    // (B73) — and without reading that reason here the refusal reaches the
+    // sign-in card as nothing at all, which is a blank screen where the ruling
+    // draws an explanation.
     //
     // Only when nothing has been recorded already: the shell's own ticker
     // usually gets there first, and it knows the screen and the drafts, which
@@ -296,7 +297,7 @@ const performPlatformRefresh = async (): Promise<string | null> => {
         view: null,
         drafts: {},
         at: Date.now(),
-        reason: sessionEndReasonFromCode(errorCode(error)),
+        reason: sessionEndReasonFromRefusal(error),
         where: null,
       })
     }

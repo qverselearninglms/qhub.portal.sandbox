@@ -8,11 +8,13 @@ import {
   idleSession,
   noteSessionActivity,
   PORTAL_SESSION_WHY,
+  type SessionPolicy,
   SESSION_ENDED_TITLE,
   type SessionEngine,
   sessionArms,
   sessionExpiredBody,
   sessionExpiredTitle,
+  sessionKeepsStart,
   SESSION_POLICIES,
   sessionTick,
   SESSION_WARNING_SECONDS,
@@ -20,6 +22,7 @@ import {
   SESSION_WARNING_STAY,
   SESSION_WARNING_TITLE,
   sessionWarningBody,
+  sessionWatchesActivity,
   SESSION_WHERE_FALLBACK,
 } from "@/lib/session/policy"
 
@@ -28,7 +31,8 @@ import {
  *
  * Bundle 46 README §"Bundle 71 (session timeout — the ruling)": console 8h
  * absolute / 30 min idle / warning at 28; institution portal 12h absolute /
- * 60 min idle / warning at 58; student app 30-day refresh, no idle and no cap.
+ * 60 min idle / warning at 58; student app 30-day refresh (a CLIENT rule as
+ * well as the server's, per bundle 47 README §"Bundle 73"), no idle and no cap.
  *
  * Every rule here is a function of `now`, so the 28th and 58th minute, the
  * 2:00 countdown, the eighth and twelfth hour and the cap-before-idle ordering
@@ -40,6 +44,7 @@ const codePoints = (s: string) => [...s].map((c) => c.codePointAt(0))
 
 const MIN = 60000
 const HOUR = 3600000
+const DAY = 86400000
 const T0 = 1_760_000_000_000
 
 const console_ = SESSION_POLICIES.console
@@ -50,12 +55,14 @@ describe("SESSION_POLICIES", () => {
   it("carries the ruled numbers for the console", () => {
     expect(console_.idleMinutes).toBe(30)
     expect(console_.capHours).toBe(8)
+    expect(console_.refreshDays).toBe(0)
     expect(console_.key).toBe("qv-sx-console")
   })
 
   it("carries the ruled numbers for the institution portal", () => {
     expect(portal.idleMinutes).toBe(60)
     expect(portal.capHours).toBe(12)
+    expect(portal.refreshDays).toBe(0)
     expect(portal.key).toBe("qv-sx-portal")
   })
 
@@ -65,10 +72,32 @@ describe("SESSION_POLICIES", () => {
     expect(student.key).toBe("qv-sx-student")
   })
 
-  it("arms the console and the portal, and neither rule for the student", () => {
+  it("gives the student app the ruled 30-day refresh window", () => {
+    // SA:1511 — `refreshDays: 30`, which the canvas's ticker enforces at
+    // MI:5023 · IP:2056 · SA:1382. A client rule as well as a server one; the
+    // API's refusal is still the authority and this only gets there first.
+    expect(student.refreshDays).toBe(30)
+  })
+
+  it("ticks for all three apps, and watches the pointer for only two", () => {
+    // Two questions, two predicates. The student ticks because it has a rule
+    // measured from sign-in; it watches nothing because it has no idle timeout.
     expect(sessionArms(console_)).toBe(true)
     expect(sessionArms(portal)).toBe(true)
-    expect(sessionArms(student)).toBe(false)
+    expect(sessionArms(student)).toBe(true)
+
+    expect(sessionWatchesActivity(console_)).toBe(true)
+    expect(sessionWatchesActivity(portal)).toBe(true)
+    expect(sessionWatchesActivity(student)).toBe(false)
+  })
+
+  it("writes down a session start wherever a rule runs from sign-in", () => {
+    // The cap on two apps, the refresh window on the third.
+    expect(sessionKeepsStart(console_)).toBe(true)
+    expect(sessionKeepsStart(portal)).toBe(true)
+    expect(sessionKeepsStart(student)).toBe(true)
+
+    expect(sessionKeepsStart({ ...student, refreshDays: 0 })).toBe(false)
   })
 })
 
@@ -341,21 +370,114 @@ describe("sessionTick · the absolute cap", () => {
 })
 
 describe("sessionTick · the student app", () => {
-  it("arms neither rule — no warning and no cap, ever", () => {
+  it("never warns and never caps, however long it sits", () => {
     const engine = armSession(T0)
 
-    for (const elapsed of [
-      28 * MIN,
-      30 * MIN,
-      12 * HOUR,
-      24 * HOUR,
-      30 * 24 * HOUR,
-      90 * 24 * HOUR,
-    ]) {
+    // Every interval that would have meant something on the console or the
+    // portal, and means nothing here: the 28th minute, the 30th, the 8th and
+    // 12th hour. A phone was ruled out of all of them.
+    for (const elapsed of [28 * MIN, 30 * MIN, 8 * HOUR, 12 * HOUR, 29 * DAY]) {
       expect(sessionTick(engine, student, T0 + elapsed)).toEqual({
         kind: "none",
       })
     }
+  })
+
+  it("holds right up to the last second of the 30th day", () => {
+    const engine = armSession(T0)
+
+    expect(sessionTick(engine, student, T0 + 30 * DAY - 1000)).toEqual({
+      kind: "none",
+    })
+  })
+
+  it("ends at exactly 30 days, and calls it a refused refresh", () => {
+    // SA:1382 — `if (REFRESH_DAYS && now - this._sxAt >= REFRESH_DAYS *
+    // 86400000) { expire("refresh"); return; }`. The reason is what puts the
+    // student's own sentence on the banner, tested below.
+    const engine = armSession(T0)
+
+    expect(sessionTick(engine, student, T0 + 30 * DAY)).toEqual({
+      kind: "expired",
+      reason: "refresh",
+    })
+    expect(sessionTick(engine, student, T0 + 45 * DAY)).toEqual({
+      kind: "expired",
+      reason: "refresh",
+    })
+  })
+
+  it("names the ending with the sentence the ruling gives verbatim", () => {
+    expect(sessionExpiredTitle(student, "refresh")).toBe(
+      "Your session ended — please sign in again"
+    )
+  })
+
+  it("measures the 30 days from sign-in, not from the last thing tapped", () => {
+    // A student who opens the app every single day still signs in again on the
+    // 30th: the window runs from the session's start, and activity does not
+    // push it out. The server's refresh token expires on the same terms.
+    let engine = armSession(T0)
+    for (let day = 1; day < 30; day += 1) {
+      engine = noteSessionActivity(engine, T0 + day * DAY)
+    }
+
+    expect(sessionTick(engine, student, T0 + 30 * DAY)).toEqual({
+      kind: "expired",
+      reason: "refresh",
+    })
+  })
+
+  it("enforces nothing at all once signed out", () => {
+    expect(sessionTick(idleSession(), student, T0 + 60 * DAY)).toEqual({
+      kind: "none",
+    })
+  })
+})
+
+describe("sessionTick · the branch order, as the canvas writes it", () => {
+  /**
+   * The canvas checks cap, then the refresh window, then idleness, each branch
+   * returning before the next can run (MI:5022-5027 · IP:2055-2060 ·
+   * SA:1381-1386). No shipped app carries all three numbers, so the ordering is
+   * proved against a policy made here — which is the point: the order is a
+   * property of the engine, not an accident of which app happens to use it.
+   */
+  const all: SessionPolicy = {
+    key: "qv-sx-test",
+    idleMinutes: 30,
+    capHours: 8,
+    refreshDays: 30,
+    why: "",
+    expTitle: null,
+  }
+
+  it("names the cap over a refresh window that has also elapsed", () => {
+    expect(sessionTick(armSession(T0), all, T0 + 31 * DAY)).toEqual({
+      kind: "expired",
+      reason: "cap",
+    })
+  })
+
+  it("names the refresh window over idleness, and opens no warning first", () => {
+    const engine = armSession(T0)
+    const capless: SessionPolicy = { ...all, capHours: 0 }
+
+    // Idle for the whole 30 days, so the idle branch would have fired on the
+    // 30th minute had it run first. It does not: the refresh branch returns.
+    expect(sessionTick(engine, capless, T0 + 30 * DAY)).toEqual({
+      kind: "expired",
+      reason: "refresh",
+    })
+    // And the refresh window gets no countdown before it, exactly as the cap
+    // gets none. Two minutes before the 30th day is an ordinary moment.
+    expect(
+      sessionTick(
+        noteSessionActivity(engine, T0 + 30 * DAY - 3 * MIN),
+        capless,
+        T0 + 30 * DAY - 2 * MIN
+      )
+    ).toEqual({ kind: "none" })
   })
 })
 

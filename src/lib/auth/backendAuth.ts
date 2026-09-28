@@ -4,7 +4,7 @@ import apiClient, { type RequestOptions } from "@/lib/clients/apiClient"
 import { type SessionApp } from "@/lib/session/policy"
 import {
   readSessionEnd,
-  sessionEndReasonFromCode,
+  sessionEndReasonFromRefusal,
   writeSessionEnd,
 } from "@/lib/session/store"
 
@@ -417,9 +417,13 @@ export const registerWithBackend = async (
  * The server is the authority on the absolute cap: it stamps the sign-in
  * instant on the refresh token itself and carries it across every rotation, so
  * a session over its twelve hours is refused here even if this tab's own ticker
- * never noticed. Without reading its code first, that refusal reached the
+ * never noticed. Without reading the reason it sent, that refusal reached the
  * sign-in card as nothing at all — a blank form where the ruling draws an
  * explanation — because this catch discarded the error and only logged it.
+ *
+ * `sessionEndReasonFromRefusal` reads `error.reason` off the 401
+ * `SESSION_EXPIRED` envelope (B73) and falls back to the code for an API that
+ * has not shipped the reason yet — the two repos deploy separately.
  *
  * Only when nothing has been recorded already. The shell's own ticker usually
  * gets there first, and it knows the screen and the open drafts, which this
@@ -433,7 +437,7 @@ const noteRefusedRefresh = (error: unknown): void => {
     view: null,
     drafts: {},
     at: Date.now(),
-    reason: sessionEndReasonFromCode(errorCode(error)),
+    reason: sessionEndReasonFromRefusal(error),
     where: null,
   })
 }

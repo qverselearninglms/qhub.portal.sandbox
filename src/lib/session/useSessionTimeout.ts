@@ -33,12 +33,13 @@
  *  5. A sign-out arriving over the channel is not re-broadcast, so two tabs
  *     cannot bounce the message between them.
  *
- * The cap's start is persisted (see ./store, `readSessionStart`) rather than
+ * The session start is persisted (see ./store, `readSessionStart`) rather than
  * held in this hook's refs, so a reload or a shell remount resumes the existing
- * cap instead of granting a fresh eight hours. The authoritative cap is still
- * the server's — a signed `sat` claim carried across every refresh rotation —
- * and this is the courtesy that signs the tab out before the API has to refuse
- * it.
+ * clock instead of granting a fresh eight hours — or, on the student app, a
+ * fresh thirty days. The authority for both is still the server's: a signed
+ * `sat` claim carried across every refresh rotation, and a refresh token whose
+ * own lifetime is the 30 days. This is the courtesy that signs the tab out, and
+ * names the reason, before the API has to refuse it.
  *
  * One limit worth naming: the stamp is cleared where this hook can see a session
  * end — either expiry, `sxNow`, `signOutEverywhere`. A shell whose own Sign out
@@ -46,11 +47,39 @@
  * behind, and the next sign-in in that browser inherits the last session's cap.
  * Route every shell's sign-out through `signOutEverywhere`; it is what makes the
  * ruling's "a sign-out in one tab signs out every tab" true as well.
+ *
+ * The open composers are written down too, once a second and only when they have
+ * changed (bundle 47 README §"Bundle 73", `{KEY}-drafts`), so what a session was
+ * in the middle of typing survives a crash, a closed tab or a reload and not only
+ * an expiry. Read back where the expiry snapshot is read back — on the way in,
+ * which is also the reload path — merged with it, and account-scoped, since the
+ * device is shared. Removed by every teardown: §73's "any sign-out that isn't an
+ * expiry removes `{KEY}`, `{KEY}-at` and `{KEY}-drafts`". THREE paths do that in
+ * production, not the canvas's two — the two in this hook, marked TEARDOWN 1 and
+ * 2 below, plus PlatformShell's forbidden handler, which ends a session without
+ * passing through either sign-out.
+ *
+ * The device is not only `localStorage`. Drafts a restore hands back wait in a
+ * MODULE-LEVEL registry (./drafts, `seedSessionDrafts`) until the card that owns
+ * them is opened, and nothing unmounts THAT the way a composer's own effect
+ * cleanup unmounts the open half. Both shipped shells sign out and in again
+ * without a reload, so a restored-but-unclaimed draft would outlive the session
+ * it belonged to and be re-persisted under the next account's name — the very
+ * leak the account scoping exists to stop, through the helper added to serve it.
+ * So every path here that ends a session empties the registry
+ * (`resetKeptSessionDrafts`), and the sign-in transition empties it again before
+ * it seeds anything: that is the clear that holds however the last session ended,
+ * including at a shell this hook never hears from.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import { readSessionDrafts } from "./drafts"
+import {
+  readKeptSessionDrafts,
+  readSessionDrafts,
+  resetKeptSessionDrafts,
+  seedSessionDrafts,
+} from "./drafts"
 import {
   armSession,
   endSession,
@@ -63,21 +92,27 @@ import {
   sessionArms,
   sessionExpiredBody,
   sessionExpiredTitle,
+  sessionKeepsStart,
   sessionPolicy,
   sessionTick,
   SESSION_WARNING_SECONDS,
   sessionWarningBody,
+  sessionWatchesActivity,
 } from "./policy"
 import {
   clearSessionEnd,
+  clearSessionLiveDrafts,
   clearSessionStart,
   readSessionEnd,
+  readSessionLiveDrafts,
   readSessionStart,
   sameSessionAccount,
-  type SessionEndRecord,
   sessionDrafts,
+  sessionDraftsAreMine,
+  type SessionEndRecord,
   takeSessionEnd,
   writeSessionEnd,
+  writeSessionLiveDrafts,
   writeSessionStart,
 } from "./store"
 
@@ -86,7 +121,7 @@ type SessionMessage =
   | { readonly t: "act"; readonly at: number }
   | { readonly t: "out"; readonly reason: SessionEndReason | null }
 
-/** Drawn: the five listeners, on `window`, passive. MI:4981-4984. */
+/** Drawn: the five listeners, on `window`, passive. MI:5010 · IP:2043 · SA:1369. */
 const ACTIVITY_EVENTS = [
   "pointerdown",
   "keydown",
@@ -156,12 +191,37 @@ export interface SessionTimeoutVals {
 export function useSessionTimeout(
   options: SessionTimeoutOptions
 ): SessionTimeoutVals {
-  const { app, authed, enabled = true } = options
+  const { account = null, app, authed, enabled = true } = options
   const policy = sessionPolicy(app)
 
   const engineRef = useRef<SessionEngine>(idleSession())
   const channelRef = useRef<BroadcastChannel | null>(null)
   const throttleRef = useRef(0)
+  /**
+   * What the live autosave last wrote, as its own JSON — the canvas's `_sxDr`
+   * (MI:5026 · IP:2059 · SA:1385). The ruling is "written … when they change",
+   * and a composer changes on every keystroke while the ticker runs once a
+   * second, so without this the key would be re-serialised and re-written every
+   * second of every session whether or not a character had been typed.
+   *
+   * Empty string means "nothing written down". It is reset to that in exactly
+   * ONE place — the sign-in transition below — and that is enough rather than
+   * thrifty: the autosave only runs against an ARMED engine, and the only thing
+   * that arms one is that same transition. So a second session in this tab
+   * always starts with an empty ref, and its identical first draft is written
+   * down instead of being read as unchanged since the last session's.
+   */
+  const savedDraftsRef = useRef("")
+  /**
+   * Whether the live-draft restore has been DECIDED for this session.
+   *
+   * Not "has run": deciding needs an account, and a shell may resolve one a
+   * commit later than it flips `authed`. Until it does the stored words can be
+   * neither handed back — they cannot be shown to be this person's — nor thrown
+   * away, since they may well be. So the restore is RETRIED: the sign-in effect
+   * re-runs on every change of `account` until this reads true.
+   */
+  const liveRestoredRef = useRef(false)
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
   // The ticker and the channel handler run outside React's render, so they
@@ -183,6 +243,145 @@ export function useSessionTimeout(
       // A closed or unavailable channel is same-tab-only, not a failure.
     }
   }, [])
+
+  /**
+   * Every draft this device is keeping, from the three places they live: the
+   * ones a restore seeded and no composer has claimed yet, the ones open in this
+   * tab, and the ones a shell enumerated itself. The shell's win a collision,
+   * being the most specific of the three, and a restored-but-unclaimed draft
+   * loses to the composer that has since claimed it.
+   *
+   * One function because the expiry snapshot and the live autosave must not
+   * disagree about what "open drafts are kept on this device" covers: the
+   * autosave removes `{KEY}-drafts` at the moment the expiry writes `{KEY}`, so
+   * anything the two sets differed by would be words that existed in the key
+   * being deleted and not in the one replacing it.
+   *
+   * The kept half is the one with no owner to close it, so this hook closes it:
+   * every session boundary below empties the registry, and without that a draft
+   * restored and never claimed would still be here — and still be gathered by
+   * this function — for the NEXT account's autosave to write down as theirs.
+   */
+  const openDrafts = useCallback(
+    () =>
+      sessionDrafts({
+        ...readKeptSessionDrafts(app),
+        ...readSessionDrafts(app),
+        ...latest.current.drafts,
+      }),
+    [app]
+  )
+
+  /**
+   * The live autosave: §73's "every tick (1s), open composer drafts … are
+   * written to `{KEY}-drafts` when they change and removed when empty — so a
+   * crash, closed tab or reload keeps them, not only an expiry."
+   *
+   * FAILS CLOSED when the shell cannot say whose words these are. The key is
+   * scoped to an account because the device is shared (./store,
+   * `SessionLiveDrafts`), and a record nobody signed could never be restored
+   * under that rule — so rather than write words that will never be handed back,
+   * nothing is written at all, and anything written earlier in this session goes.
+   * The console is the shell this describes today: it passes no `account`, so it
+   * keeps no live drafts. Closing that is the console's own line to add, not a
+   * reason to keep unattributable text on a staff machine.
+   */
+  const autosave = useCallback(() => {
+    const account = latest.current.account ?? null
+
+    // Answered BEFORE the drafts are gathered, not after. This runs once a
+    // second for the whole of a session — twelve hours of them on the portal,
+    // thirty days of them on the student app — and gathering three objects and
+    // serialising them only to throw the result away is work done every second
+    // of every session a shell names no account for.
+    if (account === null) {
+      if (savedDraftsRef.current === "") return
+
+      savedDraftsRef.current = ""
+      clearSessionLiveDrafts(app)
+
+      return
+    }
+
+    const drafts = openDrafts()
+    const next = JSON.stringify(drafts)
+    if (next === savedDraftsRef.current) return
+
+    // An empty set REMOVES the key, which is the ruled "removed when empty" and
+    // is there so text somebody deliberately cleared does not come back. But
+    // only once this session has written something down: before that the key
+    // holds what the LAST run of this app left, and this session having no
+    // composer open yet is not the same fact as a composer having been cleared.
+    //
+    // Without this, the first tick after arming would serialise "{}" and delete
+    // words the restore had declined to hand over — a shell whose account
+    // resolves a commit late, or one signing in beside another account's kept
+    // words — one second after arming, neither restoring them nor keeping them.
+    // `savedDraftsRef` is emptied at arming, so "" is exactly "this session has
+    // written nothing".
+    if (Object.keys(drafts).length === 0 && savedDraftsRef.current === "") {
+      return
+    }
+
+    savedDraftsRef.current = next
+    // `writeSessionLiveDrafts` removes the key when `drafts` is empty, which is
+    // the ruled "removed when empty".
+    writeSessionLiveDrafts(app, { account, drafts })
+  }, [app, openDrafts])
+
+  /**
+   * The live drafts handed back: §73's "Restored on the next sign-in (or on
+   * reload) and merged with the expiry snapshot in `{KEY}`."
+   *
+   * Answers whether the restore is DECIDED, which is what the sign-in effect
+   * records. Three outcomes, and the third is the reason this returns anything:
+   *
+   *  - nothing stored — decided, with nothing to do.
+   *  - stored and the account known — decided either way. Seeded on the STRICT
+   *    match (./store, `sessionDraftsAreMine`), refused otherwise, and refused
+   *    for good. A refusal leaves the words WHERE THEY ARE rather than deleting
+   *    them: they are somebody else's, which is the reason they are not handed
+   *    over and equally the reason they are not this session's to destroy. The
+   *    first thing this account actually types replaces the record anyway.
+   *  - stored and the shell cannot yet say whose session this is — NOT decided.
+   *    The caller retries on the next `account`. Nothing is restored and,
+   *    because the autosave will not remove a key this session never wrote,
+   *    nothing is destroyed while we wait.
+   *
+   * Gated here rather than at the shell because this hook owns the key.
+   *
+   * Seeded into the registry rather than into the record, and AFTER the shell's
+   * own `onRestore`, so the live key wins a collision — it is the later write of
+   * the two wherever they can both exist. The canvas falls back from one key to
+   * the other (`JSON.parse(getItem(KEY)) || (getItem(DR) ? … : null)`, MI:5018 ·
+   * IP:2051 · SA:1377) and the README says merged; merged is strictly better and
+   * loses nothing, since the two keys can only differ by words one of them does
+   * not have. Both existing at once means the `{KEY}` was written by
+   * `noteRefusedRefresh` (lib/auth/backendAuth) from a background rotation while
+   * the session was still live and typing, which is strictly earlier — and that
+   * path writes `drafts: {}`, so in practice there is nothing there to beat.
+   *
+   * The key is NOT consumed. `{KEY}` is, because restoring a screen twice would
+   * be wrong; this is the crash net, and a reload between the seed and the moment
+   * the owning card is opened must find it still there. The autosave keeps it
+   * true from the next tick on — `openDrafts` counts what was seeded and not yet
+   * claimed for exactly that reason — and the teardowns are what take it away.
+   */
+  const restoreLiveDrafts = useCallback(
+    (signedInAs: string | null): boolean => {
+      const live = readSessionLiveDrafts(app)
+      if (!live) return true
+
+      if (signedInAs === null) return false
+
+      if (sessionDraftsAreMine(live.account, signedInAs)) {
+        seedSessionDrafts(app, live.drafts)
+      }
+
+      return true
+    },
+    [app]
+  )
 
   /**
    * The session ends, here or because another tab said so.
@@ -223,10 +422,7 @@ export function useSessionTimeout(
 
       const first = readSessionEnd(app)
       const account = latest.current.account ?? null
-      const mine = sessionDrafts({
-        ...readSessionDrafts(app),
-        ...latest.current.drafts,
-      })
+      const mine = openDrafts()
       // The union is over ONE person's tabs. Two tabs of this app signed in as
       // two different accounts — a registrar's and a bursar's on one registry
       // PC — is the case the account exists for, and in it neither one's
@@ -253,17 +449,39 @@ export function useSessionTimeout(
             }
       )
 
+      // The words are in `{KEY}` now, so the key that was holding them a second
+      // at a time goes — as the canvas's own `expire` does (`removeItem(AT);
+      // removeItem(DR)`, MI:5000 · IP:2033 · SA:1359). It is also what makes the
+      // merge on the way back in unambiguous, since it means a session that
+      // ENDED leaves one key or the other and not both.
+      clearSessionLiveDrafts(app)
+      // And the in-memory half on the same argument. The words were gathered
+      // into `{KEY}` a statement ago, where the next sign-in reads them back
+      // through the account gate; left in the registry they would be read back
+      // around it, since nothing else unmounts a restored-but-unclaimed draft.
+      resetKeptSessionDrafts(app)
+
       if (broadcast) post({ t: "out", reason })
       latest.current.onEnd(reason)
     },
-    [app, post]
+    [app, openDrafts, post]
   )
 
+  /**
+   * TEARDOWN 1 of 3. §73: "any sign-out that isn't an expiry removes `{KEY}`,
+   * `{KEY}-at` and `{KEY}-drafts`." This is the path `sxNow` and every shell's
+   * own Sign out control take.
+   */
   const signOutEverywhere = useCallback(() => {
     engineRef.current = endSession(null)
     setSecondsLeft(null)
     clearSessionEnd(app)
     clearSessionStart(app)
+    clearSessionLiveDrafts(app)
+    // Including the words held only in memory. A deliberate sign-out keeps
+    // nothing, and a tab left sitting on the sign-in card must not still be
+    // holding the last person's half-typed reply for the next one to inherit.
+    resetKeptSessionDrafts(app)
     post({ t: "out", reason: null })
   }, [app, post])
 
@@ -301,6 +519,12 @@ export function useSessionTimeout(
    * Nothing here touches React state: the warning is reported as
    * `secondsLeft !== null && authed`, so signing out closes it without a
    * second render, and the ticker settles the counter itself.
+   *
+   * TWO jobs, and only the first is once-per-session. Arming, the stamp and the
+   * `{KEY}` restore happen on the transition; the live-draft restore sits outside
+   * that block and is retried on every change of `account`, because it is the one
+   * thing here that needs to know WHO signed in and a shell may not say so in the
+   * same commit. It stops being retried when it is decided, not when it has run.
    */
   useEffect(() => {
     if (!enabled) return
@@ -315,22 +539,78 @@ export function useSessionTimeout(
       return
     }
 
-    if (engineRef.current.signedInAt !== null) return
+    if (engineRef.current.signedInAt === null) {
+      const now = Date.now()
+      // Every app that measures a rule from sign-in keeps a start: the cap on
+      // the console and the portal, the 30-day refresh window on the student
+      // app. The student's is the one a reload most easily defeats — 30 days is
+      // a great many reloads — so it is written down exactly like the others.
+      const keepsStart = sessionKeepsStart(policy)
+      const stored = keepsStart ? readSessionStart(app) : null
+      const startedAt = stored !== null && stored <= now ? stored : now
+      if (keepsStart && startedAt !== stored) {
+        writeSessionStart(app, startedAt)
+      }
 
-    const now = Date.now()
-    // Only a capped app has a start worth keeping; the student app has no cap.
-    const stored = policy.capHours ? readSessionStart(app) : null
-    const startedAt = stored !== null && stored <= now ? stored : now
-    if (policy.capHours && startedAt !== stored) {
-      writeSessionStart(app, startedAt)
+      engineRef.current = armSession(now, startedAt)
+      throttleRef.current = now
+      // A session writes its own drafts down from scratch, whatever the last one
+      // in this tab had got as far as saving.
+      savedDraftsRef.current = ""
+      liveRestoredRef.current = false
+
+      /*
+       * THE CLEAR THAT HOLDS WHATEVER ENDED THE LAST SESSION.
+       *
+       * The kept-drafts registry is module state, so it is per PAGE INSTANCE and
+       * not per session — and both shipped shells sign out in place, without a
+       * reload: the portal drops `role`/`meId`, /learn drops `session`. So a
+       * draft a restore handed back and no composer ever claimed is still sitting
+       * here when the next person signs in at the same machine, where
+       * `openDrafts` would gather it and the autosave would write it down under
+       * THEIR account — at which point the strict gate passes, because the record
+       * now truthfully names them, and the registrar's half-typed fee amount
+       * opens in the bursar's composer. That is the leak the scoping exists to
+       * stop, arriving through the helper that serves it.
+       *
+       * Every session boundary this hook can see empties the registry as it goes.
+       * This clear is the one that does not depend on which boundary that was: a
+       * session ended at a shell — /learn's 401 handler, the console's MFA
+       * refusal — passes through none of them, and a page that reloaded starts
+       * with an empty module and loses nothing by clearing it again.
+       *
+       * BEFORE `takeSessionEnd`, necessarily: what follows seeds this registry.
+       */
+      resetKeptSessionDrafts(app)
+
+      const kept = takeSessionEnd(app)
+      if (kept) latest.current.onRestore?.(kept)
     }
 
-    engineRef.current = armSession(now, startedAt)
-    throttleRef.current = now
-
-    const kept = takeSessionEnd(app)
-    if (kept) latest.current.onRestore?.(kept)
-  }, [app, authed, enabled, policy])
+    /*
+     * And the live autosave, which is the half that makes §73's "a crash, closed
+     * tab or reload keeps them, not only an expiry" true. THIS EFFECT IS THE
+     * RELOAD PATH as well as the sign-in one: it runs whenever `authed` goes
+     * true, and after a reload that is the shell rebuilding a live session from a
+     * bearer that outlived the page (/learn's rehydrate, the console's NextAuth
+     * cookie) — no expiry happened, so `takeSessionEnd` finds nothing and
+     * `{KEY}-drafts` is the only thing left holding the open composers.
+     *
+     * OUTSIDE the arming block, and with `account` in this effect's deps, because
+     * the restore needs something arming does not: a known account. Both shipped
+     * shells happen to name theirs in the same commit that flips `authed` — the
+     * portal sets `meId` and `role` in one callback, /learn derives `signedIn`
+     * and `studentId` from one piece of state — but that is an accident of two
+     * call sites, not a property of this hook. A shell that resolves its account
+     * a commit later used to have its words refused once and never re-offered.
+     * Now the attempt is repeated until it is DECIDED (`restoreLiveDrafts`), and
+     * the autosave will not delete a key this session has not written, so the
+     * words survive the wait either way.
+     */
+    if (!liveRestoredRef.current) {
+      liveRestoredRef.current = restoreLiveDrafts(account)
+    }
+  }, [account, app, authed, enabled, policy, restoreLiveDrafts])
 
   /** Listeners, channel and ticker — created together, undone together. */
   useEffect(() => {
@@ -353,6 +633,12 @@ export function useSessionTimeout(
 
         return
       }
+
+      // Drawn inside the ticker, after the cap and the refresh-window branches
+      // and before the idle one (MI:5026 · IP:2059 · SA:1385). Guarded on a live
+      // session: the ticker runs while the shell is mounted, and a signed-out tab
+      // has no composer whose text is anybody's to keep.
+      if (engineRef.current.signedInAt !== null) autosave()
 
       setSecondsLeft(tick.kind === "warn" ? tick.secondsLeft : null)
     }
@@ -380,18 +666,30 @@ export function useSessionTimeout(
             return
           }
 
+          // TEARDOWN 2 of 3: a deliberate sign-out in ANOTHER tab. It keeps
+          // nothing either — the person pressed Sign out, and which tab they
+          // happened to press it in is not something their drafts survive.
           engineRef.current = endSession(null)
           setSecondsLeft(null)
           clearSessionEnd(app)
           clearSessionStart(app)
+          clearSessionLiveDrafts(app)
+          resetKeptSessionDrafts(app)
           latest.current.onEnd(null)
         }
       }
     }
 
-    // The student app arms neither rule, so it binds no listeners and runs no
-    // ticker — it keeps only the channel, for cross-tab sign-out.
+    // Two separate questions, deliberately. `armed` is whether anything is
+    // enforced on a clock, which decides the ticker; `watches` is whether
+    // idleness is one of those things, which decides the activity listeners and
+    // with them the "Still there?" warning. The student app is the reason they
+    // are not one flag: it ticks, because its 30-day refresh window is measured
+    // from sign-in, and it watches nothing, because the ruling gives a phone no
+    // idle timeout. Collapse them and the student either gets an undrawn idle
+    // dialog or gets 30 days nothing enforces.
     const armed = sessionArms(policy)
+    const watches = sessionWatchesActivity(policy)
 
     const bump = () => {
       const now = Date.now()
@@ -408,7 +706,7 @@ export function useSessionTimeout(
       settle()
     }
 
-    if (armed) {
+    if (watches) {
       for (const event of ACTIVITY_EVENTS) {
         window.addEventListener(event, bump, { passive: true })
       }
@@ -417,7 +715,7 @@ export function useSessionTimeout(
     const ticker = armed ? window.setInterval(settle, 1000) : null
 
     return () => {
-      if (armed) {
+      if (watches) {
         for (const event of ACTIVITY_EVENTS) {
           window.removeEventListener(event, bump)
         }
@@ -436,7 +734,7 @@ export function useSessionTimeout(
 
       channelRef.current = null
     }
-  }, [app, enabled, expire, policy, post])
+  }, [app, autosave, enabled, expire, policy, post])
 
   const sxBody = useMemo(() => sessionWarningBody(policy), [policy])
 

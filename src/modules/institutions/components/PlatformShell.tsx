@@ -33,7 +33,12 @@ import { errorCode } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { SessionWarningDialog } from "@/lib/session/SessionWarningDialog"
-import { clearSessionStart } from "@/lib/session/store"
+import { seedSessionDrafts } from "@/lib/session/drafts"
+import {
+  clearSessionLiveDrafts,
+  clearSessionStart,
+  sessionDraftsAreMine,
+} from "@/lib/session/store"
 import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { NotificationBell } from "@/modules/platform-notifications/components/NotificationBell"
 import { ConsoleRail } from "@/modules/platform-rail/ConsoleRail"
@@ -455,6 +460,13 @@ export function PlatformShell({ children }: { children: ReactNode }) {
         // next sign-in in this browser would inherit the last session's eight
         // hours and could be cut short within minutes of arriving.
         clearSessionStart("console")
+        // TEARDOWN 3 of 3, for the same reason and by the same argument: §73's
+        // "any sign-out that isn't an expiry removes `{KEY}`, `{KEY}-at` and
+        // `{KEY}-drafts`". Nothing else will — this path reaches neither
+        // sign-out — and a console left holding the ticket reply typed by
+        // whoever was refused here would offer it back on the next sign-in by
+        // the same account, after a refusal that ended their session.
+        clearSessionLiveDrafts("console")
         void signOut({ callbackUrl: SIGNIN_PATH })
       }),
     })
@@ -484,12 +496,21 @@ export function PlatformShell({ children }: { children: ReactNode }) {
    * "open drafts are kept on this device" true here. Passing them up through
    * the shell would re-render the whole console — sidebar, nav counts, top bar —
    * on every keystroke in a ticket reply.
+   *
+   * It DOES name its account, which is what buys the console §73's live-draft
+   * autosave (`{KEY}-drafts`, the composer keys §73 lists by name: tDraft,
+   * nkTitle, nkBody). The key is account-scoped and fails closed on both sides,
+   * so a shell that named nobody could neither write it nor read it back — and
+   * the rule is that drafts be SCOPED, not that this console name nobody. The id
+   * is the server's own, off the NextAuth session, the same value the record's
+   * `account` is matched against below.
    */
   const sx = useSessionTimeout({
     app: "console",
     authed: isPlatformUser && !isUnauthenticatedRoute,
     view: pathname,
     where: consoleScreenLabel(pathname),
+    account: session?.user?.id ?? null,
     onEnd: () => {
       // The same path the console's other session-ending refusal takes: the
       // sign-in card, which reads the record this hook has already written and
@@ -497,6 +518,21 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       void signOut({ callbackUrl: SIGNIN_PATH })
     },
     onRestore: (record) => {
+      // "With any open draft restored" — and only this account's own, on the
+      // strict match the portal and /learn make: a record that names somebody
+      // else, or names nobody, hands nothing back. A console account can erase
+      // an institution, and a ticket reply half-written to a named school is as
+      // much somebody's unsaved words as a fee amount is. The composers claim
+      // theirs from the registry when their dialog opens, which is why this can
+      // run before the screen is even settled.
+      //
+      // FIRST, because the screen gate below returns early: a kept draft on a
+      // screen this console will not return to is still that account's to have
+      // back when they reopen the dialog.
+      if (sessionDraftsAreMine(record.account, session?.user?.id ?? null)) {
+        seedSessionDrafts("console", record.drafts)
+      }
+
       // "After sign-in the app RETURNS to that screen" (README §"Bundle 71").
       if (!isConsoleReturnPath(record.view) || record.view === pathname) return
 
