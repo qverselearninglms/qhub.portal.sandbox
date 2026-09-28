@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qverse Product Guide</title>
+<!-- The canvas runtime renders through React and expects both globals to
+     exist before it loads; the handoff copy relies on the design tool to
+     supply them. Pinned production builds, loaded in order. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#E8EBEF;--card:#FFFFFF;--panel:#F5F7FA;--txt:#151C26;--txt2:#48525E;--txt3:#7A8490;--txt4:#A4ACB6;--line:#EDF0F4;--line-strong:#DFE4EA;--accent:#1D5FBF;--accent-hover:#174C99;--accent-soft:#E8EFFA;--accent-brd:#C9D9F0;--series2:#E8853D;--neg:#B4553C;--neg-bg:#F9EBE6;--warn:#8A6A22;--warn-bg:#F6EFDD;}
+[data-theme="dark"]{--bg:#0A0C10;--card:#12161C;--panel:#181D24;--txt:#ECEFF3;--txt2:#B2BAC4;--txt3:#89929D;--txt4:#6C7480;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);--accent:#5897F2;--accent-hover:#7AAEF6;--accent-soft:rgba(88,151,242,.16);--accent-brd:rgba(88,151,242,.4);--series2:#F09A55;--neg:#E08464;--neg-bg:rgba(224,132,100,.14);--warn:#D3A84E;--warn-bg:rgba(211,168,78,.14);}
+html,body{margin:0;padding:0;background:var(--bg);scroll-behavior:smooth;}
+*{box-sizing:border-box;}
+a{color:var(--accent);text-decoration:none;}
+a:hover{color:var(--accent-hover);text-decoration:underline;}
+li{margin:4px 0;}
+</style>
+</helmet>
+<div data-theme="{{ theme }}" style="background:var(--bg); color:var(--txt); font-family:'Geist', system-ui, sans-serif; min-height:100vh;">
+<div style="max-width:1240px; margin:0 auto; padding:28px 24px 80px; display:flex; flex-wrap:wrap; gap:32px; align-items:flex-start;">
+
+<nav style="flex:0 1 220px; min-width:200px; position:sticky; top:20px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 16px; font-size:13px; line-height:1.5; max-height:calc(100vh - 40px); overflow-y:auto; overflow-x:hidden;">
+  <sc-if value="{{ isLight }}" hint-placeholder-val="{{ true }}"><img src="assets/qverse-lockup-color-dark.gif" alt="Qverse" style="height:28px; display:block; margin-bottom:16px;"></sc-if>
+  <sc-if value="{{ isDark }}" hint-placeholder-val="{{ false }}"><img src="assets/qverse-lockup-color-white.gif" alt="Qverse" style="height:28px; display:block; margin-bottom:16px;"></sc-if>
+  <div style="font-family:'Geist Mono', monospace; font-size:10px; letter-spacing:.1em; color:var(--txt4); margin-bottom:8px;">CONTENTS</div>
+  <div style="display:flex; flex-direction:column; gap:5px;">
+    <a href="#overview">1 · Overview</a>
+    <a href="#people">2 · Who uses it</a>
+    <a href="#tenancy">3 · Schools, addresses &amp; setup</a>
+    <a href="#auth">4 · Accounts &amp; sign-in</a>
+    <a href="#sessions">5 · Sessions &amp; timeouts</a>
+    <a href="#console">6 · Console (QHub staff)</a>
+    <a href="#portal-admin">7 · Portal — admin</a>
+    <a href="#portal-lecturer">8 · Portal — lecturer</a>
+    <a href="#student">9 · Student app</a>
+    <a href="#screens" style="padding-left:12px;">9b · Screens, annotated</a>
+    <a href="#flows">10 · Core flows, end to end</a>
+    <a href="#money">11 · Billing &amp; fees</a>
+    <a href="#emails">12 · Emails</a>
+    <a href="#signals">13 · Notifications &amp; audit</a>
+    <a href="#rules">14 · Product rules</a>
+    <a href="#numbers">15 · Numbers reference</a>
+    <a href="#pilot">16 · Out of the pilot</a>
+    <a href="#glossary">17 · Glossary</a>
+  </div>
+</nav>
+
+<main style="flex:1 1 560px; min-width:0; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:44px 48px 56px;">
+
+<div style="font-family:'Geist Mono', monospace; font-size:11px; letter-spacing:.1em; color:var(--accent);">PRODUCT DOCUMENTATION · 25 SEP 2026</div>
+<h1 style="font-size:40px; line-height:1.1; font-weight:600; letter-spacing:-0.03em; margin:12px 0 14px; text-wrap:balance;">Qverse — the complete guide</h1>
+<p style="font-size:17px; line-height:1.6; color:var(--txt2); margin:0; max-width:68ch; text-wrap:pretty;">What the platform is, who uses each part, every feature by surface, and how the important flows actually work. The decision ledger in <span style="font-family:'Geist Mono', monospace; font-size:14px;">qhub_handoff/README.md</span> remains the spec of record; this is the readable version.</p>
+<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:22px;">
+  <a href="Marketing Intelligence.dc.html" style="font-size:12.5px; font-weight:500; background:var(--accent-soft); border:1px solid var(--accent-brd); padding:7px 12px; border-radius:9px; white-space:nowrap;">Console canvas →</a>
+  <a href="Institution Portal.dc.html" style="font-size:12.5px; font-weight:500; background:var(--accent-soft); border:1px solid var(--accent-brd); padding:7px 12px; border-radius:9px; white-space:nowrap;">Institution portal →</a>
+  <a href="Student App.dc.html" style="font-size:12.5px; font-weight:500; background:var(--accent-soft); border:1px solid var(--accent-brd); padding:7px 12px; border-radius:9px; white-space:nowrap;">Student app →</a>
+  <a href="QHub Emails.dc.html" style="font-size:12.5px; font-weight:500; background:var(--accent-soft); border:1px solid var(--accent-brd); padding:7px 12px; border-radius:9px; white-space:nowrap;">Email templates →</a>
+</div>
+
+<!-- 1 -->
+<section id="overview" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">01</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Overview</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 14px;">Qverse (Qverse Technologies; internal name <b style="font-weight:600;">QHub</b>) is a multi-tenant learning platform for universities and polytechnics. Each school is a <b style="font-weight:600;">tenant</b> with its own data, address, staff and students. Qverse runs the estate; the school runs its teaching, registry and fees; students learn, sit papers and see results.</p>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 18px;">There are four surfaces, all sharing one set of design tokens, the Geist type family and a light/dark theme:</p>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px;">
+    <div style="background:var(--panel); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px;">Console</div>
+      <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt3); margin:3px 0 8px;">QHub staff · desktop</div>
+      <div style="font-size:13.5px; line-height:1.6; color:var(--txt2);">Onboard schools, watch health, run tickets, tasks, billing, reports, roles, media and the audit log across every tenant.</div>
+    </div>
+    <div style="background:var(--panel); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px;">Institution portal</div>
+      <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt3); margin:3px 0 8px;">School staff · desktop</div>
+      <div style="font-size:13.5px; line-height:1.6; color:var(--txt2);">Admins run the roll, lecturers, results, fees and announcements. Lecturers teach: lessons, live classes, discussions, papers, marking.</div>
+    </div>
+    <div style="background:var(--panel); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px;">Student app</div>
+      <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt3); margin:3px 0 8px;">Students · web / PWA</div>
+      <div style="font-size:13.5px; line-height:1.6; color:var(--txt2);">Courses and lessons, live classes, discussions, quizzes and exams, media, grades, announcements, messages.</div>
+    </div>
+    <div style="background:var(--panel); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px;">Transactional email</div>
+      <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt3); margin:3px 0 8px;">Everyone</div>
+      <div style="font-size:13.5px; line-height:1.6; color:var(--txt2);">Sign-in codes, invitations, password resets and registry digests — branded by whoever the reader belongs to.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="people" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">02</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Who uses it</h2>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">QHub operator</b><span style="color:var(--txt2);">Qverse staff on the console. Must enrol an authenticator (MFA) before the console opens. Five platform roles over 25 permissions; the owner role is a superuser flag, transferred never granted.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Institution admin</b><span style="color:var(--txt2);">Registry / school administration in the portal. Owns the student roll, invites teaching staff, approves and releases results, manages fees and announcements. The primary admin is invited at provisioning.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">HOD / dean</b><span style="color:var(--txt2);">Approve or return submitted marks in Results. Their office (not their name) is the byline on announcements they send.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Lecturer (tutor)</b><span style="color:var(--txt2);">Teaching staff scoped to the courses the admin assigned them. "Tutor" is the role name everywhere. Someone holding both an admin role and tutor gets the admin shell with a <i>Teaching view</i> switch — one login, two views.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Bursary</b><span style="color:var(--txt2);">Sees Held payments and fee records once billing scope splits from admin.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,180px) minmax(0,1fr); gap:16px; padding:13px 16px; font-size:14px; line-height:1.6;"><b style="font-weight:600;">Student</b><span style="color:var(--txt2);">Chooses a password at registration; the roll row references that registered account. Signs in with matric number (or email if no matric yet).</span></div>
+  </div>
+  <p style="font-size:14px; line-height:1.65; color:var(--txt3); max-width:72ch; margin:14px 0 0;">Institution tier: 55 permissions across 18 modules, 11 roles (principal is the superuser). The pilot manages <b style="font-weight:600; color:var(--txt2);">teaching</b> staff only; non-teaching accounts go through QHub support.</p>
+</section>
+
+<!-- 3 -->
+<section id="tenancy" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">03</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Schools, addresses &amp; setup</h2>
+  <h3 style="font-size:16px; font-weight:600; margin:22px 0 8px;">Two addresses per school</h3>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li><b style="font-weight:600;">Instant address</b> — <span style="font-family:'Geist Mono', monospace; font-size:13px;">{slug}.qhub.qverselearning.org</span>, live the moment provisioning finishes. Slug rule: lowercase, non-alphanumerics → "-", trimmed, max 20; "_" is forbidden in new slugs.</li>
+    <li><b style="font-weight:600;">Custom domain</b> (e.g. <span style="font-family:'Geist Mono', monospace; font-size:13px;">lms.mak.ac.ug</span>) — the school's own. Qverse only records it; their IT adds one CNAME to <span style="font-family:'Geist Mono', monospace; font-size:13px;">edge.qverselearning.org</span>. Resolution proves ownership; a per-host certificate issues automatically.</li>
+    <li>Domain states: <i>Waiting on their IT</i> → <i>Pointed · securing</i> → <i>Live</i>, or <i>Issuance failed</i> (with retry — never a failed onboarding).</li>
+    <li>User-facing links (resets, invitations) use the instant address until the custom domain is Live, then switch. Webhook URLs stay on the instant address permanently.</li>
+  </ul>
+  <h3 style="font-size:16px; font-weight:600; margin:24px 0 8px;">Onboarding a school (console wizard)</h3>
+  <p style="font-size:14.5px; line-height:1.65; color:var(--txt2); max-width:72ch; margin:0 0 10px;">Steps: <b style="font-weight:600;">Identity &amp; admin → Academics → Platform → Review</b> (production splits admin into its own step: five total).</p>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li><b style="font-weight:600;">Identity &amp; admin</b> — name, official domain (becomes the staff email-domain rule), primary admin name + work email (off-domain refused). No operator-typed passwords.</li>
+    <li><b style="font-weight:600;">Academics</b> — programmes and programme types, levels (Year 1–6 / Postgraduate), calendar. Courses are never created here — the catalogue fills from bulk import.</li>
+    <li><b style="font-weight:600;">Platform</b> — plan, custom host (default <span style="font-family:'Geist Mono', monospace; font-size:13px;">lms.{domain}</span>), student onboarding method (Excel/CSV, QHub API, or the school's SIS), database: shared cluster or dedicated server.</li>
+    <li><b style="font-weight:600;">Provisioning</b> — a queued server job (polled every 3s, safe to close) streaming 12 staged operations, including registering the instant address and inviting the primary admin. Dedicated databases pause at step 1 for a one-time credential (paused runs expire after 7 days and clean up). Failure names the step and rolls back.</li>
+    <li>Success: "A 7-day invitation went to the primary admin — they can't sign in until they set a password from it."</li>
+  </ul>
+</section>
+
+<!-- 4 -->
+<section id="auth" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">04</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Accounts &amp; sign-in</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">Password-based everywhere. <b style="font-weight:600;">There is no SSO</b> in the pilot and no self-signup for staff. Tokens are single-use; nothing about an account is shown until its token is checked.</p>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px;">
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px; margin-bottom:8px;">Console</div>
+      <ul style="font-size:13.5px; line-height:1.6; color:var(--txt2); padding-left:18px; margin:0;">
+        <li>Email + password, then a 6-digit authenticator code.</li>
+        <li>Invited staff set a password at <span style="font-family:'Geist Mono', monospace; font-size:12px;">/platform/set-password</span>, which walks straight into MFA enrolment and shows 10 recovery codes once.</li>
+        <li>Staff invitations last 24 hours (higher privilege, shorter window).</li>
+      </ul>
+    </div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px; margin-bottom:8px;">Institution portal</div>
+      <ul style="font-size:13.5px; line-height:1.6; color:var(--txt2); padding-left:18px; margin:0;">
+        <li>Email first; the role is inferred server-side, then an identity card ("Welcome back… Not you?") and password reveal.</li>
+        <li>Invitations last 7 days; set-password on the school's host.</li>
+        <li>No second factor for school staff in the pilot.</li>
+      </ul>
+    </div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px;">
+      <div style="font-weight:600; font-size:14.5px; margin-bottom:8px;">Student app</div>
+      <ul style="font-size:13.5px; line-height:1.6; color:var(--txt2); padding-left:18px; margin:0;">
+        <li>Matric number (or email) + the password chosen at registration.</li>
+        <li>Forgot-password sends to the registered email; registry fixes unusable addresses.</li>
+        <li>After a reset: "Sign in with the details on your admission letter."</li>
+      </ul>
+    </div>
+  </div>
+  <h3 style="font-size:16px; font-weight:600; margin:24px 0 8px;">States every sign-in surface handles</h3>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li><b style="font-weight:600;">Forgot password</b> — one "Check your email" state for every outcome (deliberately identical whether or not the address exists).</li>
+    <li><b style="font-weight:600;">Not set up</b> — invited but no password yet; points at the invitation.</li>
+    <li><b style="font-weight:600;">Invitation expired</b> — own copy plus "Ask for a fresh invitation" (notifies the admin; if none, a QHub ticket). A reset link also activates an expired, unrevoked invitation.</li>
+    <li><b style="font-weight:600;">Inactive / deactivated</b> — "nothing is wrong with your password."</li>
+    <li><b style="font-weight:600;">Throttled</b> — "Too many tries — wait 10 minutes. Your account is not locked."</li>
+    <li><b style="font-weight:600;">Server failure</b> — "Something went wrong on our side — nothing changed. Try again." inline under the button.</li>
+    <li><b style="font-weight:600;">Set-password link</b> — Valid / Expired / Used / Invalid; audience-adaptive (staff vs student) from the token check.</li>
+    <li><b style="font-weight:600;">Revoked</b> — a revoked invitee's link and sign-in get the Expired treatment; reset requests send nothing but show the same sent state. Revoking frees the email and staff number.</li>
+  </ul>
+</section>
+
+<!-- 5 -->
+<section id="sessions" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">05</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Sessions &amp; timeouts</h2>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:14px;">
+    <div style="display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:12px; padding:10px 16px; background:var(--panel); font-family:'Geist Mono', monospace; font-size:10.5px; letter-spacing:.08em; color:var(--txt3);"><span>APP</span><span>HARD LIMIT</span><span>IDLE</span><span>WARNING</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:12px; padding:12px 16px; border-top:1px solid var(--line);"><b style="font-weight:600;">Console</b><span style="font-family:'Geist Mono', monospace;">8h</span><span style="font-family:'Geist Mono', monospace;">30 min</span><span style="font-family:'Geist Mono', monospace;">at 28 min</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:12px; padding:12px 16px; border-top:1px solid var(--line);"><b style="font-weight:600;">Institution portal</b><span style="font-family:'Geist Mono', monospace;">12h</span><span style="font-family:'Geist Mono', monospace;">60 min</span><span style="font-family:'Geist Mono', monospace;">at 58 min</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:12px; padding:12px 16px; border-top:1px solid var(--line);"><b style="font-weight:600;">Student app</b><span style="font-family:'Geist Mono', monospace;">30-day refresh</span><span style="font-family:'Geist Mono', monospace;">none</span><span style="font-family:'Geist Mono', monospace;">—</span></div>
+  </div>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:16px 0 0; max-width:72ch;">
+    <li>Access tokens last 15 minutes and refresh silently; the table governs the refresh.</li>
+    <li>"Idle" means no pointer, key or touch in <i>any</i> tab of that app — tabs share activity, and signing out in one signs out all.</li>
+    <li><b style="font-weight:600;">Warning</b>: a centred modal with a 2:00 countdown, "Sign out now" / "Stay signed in". Never a toast; never interrupts mid-keystroke.</li>
+    <li><b style="font-weight:600;">Expired</b>: the sign-in screen names why (idle, hard limit, refresh) and the screen you'll return to. After signing in, the app restores that screen and any open composer drafts. A deliberate sign-out keeps nothing.</li>
+    <li><b style="font-weight:600;">Drafts autosave</b> on the device every second while you type, so a crash, closed tab or reload keeps them — not only a timeout. They come back on the next sign-in.</li>
+    <li><b style="font-weight:600;">Reloading doesn't reset the clock</b>: the session's start is kept, so the 8h / 12h limit and the student 30-day refresh count from the original sign-in. A fresh sign-in starts a fresh clock.</li>
+    <li>Changing a password or revoking signs out every other session immediately.</li>
+  </ul>
+</section>
+
+<!-- 6 -->
+<section id="console" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">06</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 8px;">Console (QHub staff)</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">Desktop tool (1500px canvas). Sidebar with live count badges, search, notification bell, avatar menu (Settings, Sign out).</p>
+  <div style="display:flex; flex-direction:column; gap:10px;">
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Systems overview</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">KPI strip, traffic chart, and tabs: <b style="font-weight:600;">Tenant health</b> (probe-fed, never hand-entered), <b style="font-weight:600;">Incidents</b> (SEV-1/2/3; affected schools see a banner in their portal), <b style="font-weight:600;">Provisioning</b>, <b style="font-weight:600;">Upgrades</b>, <b style="font-weight:600;">Usage anomalies</b> (acknowledge = "seen and judged expected"; re-alerts if it doubles). Download-this-view CSV, logged.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Institutions</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Searchable estate list; each row opens a 95%-width <b style="font-weight:600;">profile drawer</b> with tabs: Overview, Students (roll status and assisted import), Lecturers (platform facts only — never employment status), Billing (incl. student fee revenue per programme type), Tickets, Audit log (support-session history on top), Feature flags (35 flags with dependencies), Maintenance (announce or close the portal), Media, Bulk import, and <b style="font-weight:600;">Infrastructure</b> (database, backups, restore, quotas, storage, compute, secrets, custom domain). Infrastructure opens read-only; writes need a 30-minute "enable writes" gate. Lifecycle: Suspend, Archive (24-month retention), Offboard (second-owner approval, 30-day clock, erasure certificate).</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Support sessions</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Open a tenant's console only with a stated reason the school can read. Runs read-only for 30 minutes inside an undismissible orange frame; any write attempt is refused and logged.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Tickets</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Queue with SLA clocks (on time / breached / no target), filters, date ranges, bulk assign/resolve. Ticket drawer with thread, internal notes, attachments, assignment. Unaccepted assignments are tagged "NOT ACCEPTED YET".</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Announcements</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">General / Maintenance / Incident / Feature notices to all or selected schools, instant or scheduled (WAT). Scheduled items can be edited, sent now or cancelled; sent items can be deleted (emails can't be recalled — the confirm says so).</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Billing</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Qverse's own invoices to schools, plans and subscriptions. See <a href="#money">§11</a>.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">My tasks</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">My tasks / All tasks (admin). <b style="font-weight:600;">New task</b> (with tasks.manage): title, description, assignee (searchable, admins with tasks.read only; unassigned is legal), priority, optional institution, optional resolve-by. Acceptance: pick a timeline (4h–3d) unless a resolve-by was set, then one click. Assignees may add resolution steps; each tick is timestamped and notifies the assigner. Status derives from timestamps.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Reports</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Six templates; a builder (sections, scope, period, HTML/XLSX/CSV, once/weekly/monthly, recipients). Runs RUNNING → READY; viewer drawer; scheduled reports with pause/resume. Every preview is logged.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Roles &amp; permissions</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Platform and institution tiers. Role cards, compare-two-roles, permission matrix with explicit save, People list (last owner locked; no-role accounts flagged loudly), invite user with roles at creation, INVITED/EXPIRED rows with Resend/Revoke, read-only mode naming the missing permission.</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Media library</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Video, audio and PDF uploaded on behalf of instructors, targeted per school and per level. Course and tutor are picked from the school's catalogue/directory, never typed. Upload → PROCESSING → READY. 32 MB limit today (2 GB with chunked upload later).</div></div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:16px 18px;"><div style="font-weight:600; font-size:15px;">Audit log, notifications, settings</div><div style="font-size:13.5px; line-height:1.65; color:var(--txt2); margin-top:6px;">Fleet-wide append-only audit (polls every 6s; connection-lost state keeps rows). Full notifications page by kind. Settings: password, MFA, sessions &amp; devices, notification preferences (mute the bell, not the record).</div></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="portal-admin" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">07</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 8px;">Institution portal — admin</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">The school's side, on its own address. Platform incidents show as a dismissible top strip; platform notices sit read-only above the school's own.</p>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Overview</b><span style="color:var(--txt2);">KPIs, activity chart, notices, quick actions, engagement cards.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Students</b><span style="color:var(--txt2);">The roll with derived statuses. <b style="font-weight:600;">Import roll</b>: pick → preview (nothing written) → ingesting → result with rejected rows. See <a href="#flows">§10</a>.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Lecturers</b><span style="color:var(--txt2);">Invite with name, work email (domain rule enforced), department, staff number, designation. Rows: ACTIVE, INVITED, EXPIRED, REVOKED with Resend / Revoke / Invite again.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Courses</b><span style="color:var(--txt2);">Catalogue from bulk import only. "Assign lecturer" per offering.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Results</b><span style="color:var(--txt2);">Pipeline strip, HOD approval queue (Approve / Return with reason), registry release per semester.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Media</b><span style="color:var(--txt2);">Items badged PLATFORM (from Qverse) or PORTAL (school's own); failed uploads removable.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Announcements</b><span style="color:var(--txt2);">Composer with "Sent as" office, audience by level or course chips, instant or scheduled. Untargeted = every active student; staff are never notified.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Billing</b><span style="color:var(--txt2);">Qverse invoices (read-only, per-head at the negotiated rate), fee schedule per programme type, held payments.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Support</b><span style="color:var(--txt2);">Ticket threads with Qverse; new-ticket modal.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; font-size:14px; line-height:1.6;"><b style="font-weight:600;">Settings</b><span style="color:var(--txt2);">School settings; integration health reads the same checks as the console.</span></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="portal-lecturer" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">08</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 8px;">Institution portal — lecturer</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">Scoped to assigned courses. A lecturer with none sees "No courses assigned yet — your admin assigns them from the catalogue."</p>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">My teaching</b><span style="color:var(--txt2);">Attendance, involvement and grading-queue cards.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Lessons</b><span style="color:var(--txt2);">Module-grouped composer. Blocks: VIDEO, AUDIO, TEXT, PDF, QUIZ (and mixed layouts). Each block needs a label; TEXT needs a body; media needs a library pick. Publish is gated with the reason shown.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Live classes</b><span style="color:var(--txt2);">Schedule with a real calendar + WAT time chips. "Enter room" makes the class LIVE; host room shows self-view, who's in the room with minutes, mic/cam. "End class" finalises the register. "Open register" on ended classes allows corrections (PRESENT / ABSENT / EXCUSED) with a required reason.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Discussions</b><span style="color:var(--txt2);">Graded (points, closing date required) or ungraded (open-ended). Threads with one level of replies; score posters and repliers from the thread, then release — students see marks on the thread.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Assessments</b><span style="color:var(--txt2);">Builder for MCQ, multi-select, short answer, essay; answer keys, per-question points, optional timer, availability window, QUIZ/EXAM type. OCR import of typed papers with HIGH/MEDIUM/LOW confidence. Save as draft or publish. Manual marking queue for written answers.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Grading</b><span style="color:var(--txt2);">Roster by enrolment: CA / EXAM / TOTAL / GRADE / STATUS, grouped by course with caps on separator rows. Submit per course to the HOD.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; font-size:14px; line-height:1.6;"><b style="font-weight:600;">Messages · Media · Announcements · Support</b><span style="color:var(--txt2);">Student→lecturer threads (2-working-day reply boundary stated), media shelf, course announcements (byline = course code), support tickets.</span></div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="student" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">09</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 8px;">Student app</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">Header reads "{shortName} Learning". Sidebar plus a My Courses rail with per-course progress (a dashed ring when progress isn't measured yet).</p>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Home</b><span style="color:var(--txt2);">Profile banner, stat strip, Today card (due quiz, live class, closing discussion), Continue learning, This week, Latest marks, Recent activity (newest 5 notifications).</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Courses</b><span style="color:var(--txt2);">Course hub → modules → module overview → lesson viewer, one page per block. Video counts at 90%. Later pages lock until reached; "Finish — mark lesson complete" ticks it.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Live classes</b><span style="color:var(--txt2);">Room runs inside Qverse; join under your matric number. States: waiting for host, live, connection lost, ended. Present after 10 minutes; the register (not the browser clock) is the official time. Pilot is listen-only.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Discussions</b><span style="color:var(--txt2);">Threads, post and reply; "YOUR MARK · 8/10" once released.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Quizzes &amp; exams</b><span style="color:var(--txt2);">Timed or untimed runner, every answer autosaved to the server, offline banner, resume the same attempt, review-and-submit naming unanswered questions. Choice-only papers mark instantly; mixed papers show AWAITING GRADING.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Media library</b><span style="color:var(--txt2);">All media for her level; course/type filters, list/grid, viewer overlay. Opens are logged.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Grades</b><span style="color:var(--txt2);">CA / EXAM / TOTAL / GRADE per course — "—" until the registry publishes the semester.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,160px) minmax(0,1fr); gap:16px; padding:13px 16px; font-size:14px; line-height:1.6;"><b style="font-weight:600;">Announcements · Messages</b><span style="color:var(--txt2);">Level-targeted notices (read = opening; critical ones pin); messages only to lecturers on registered courses.</span></div>
+  </div>
+</section>
+
+<!-- 9b -->
+<section id="screens" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">09B</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 8px;">Screens, annotated</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 8px;">Every main screen of the four experiences, captured from the live canvases at 1500px wide. Numbered pins match the legend under each screenshot; hover either one to highlight both. Labels sit on the image where there is room — on narrow windows, hover a pin to read its label. Click a screenshot to open it full size.</p>
+  <p style="font-size:14px; line-height:1.65; color:var(--txt3); max-width:72ch; margin:0;">Each app's shell (sidebar, top bar) is the same on every screen, so it is annotated once, on that app's first screen. Buttons marked "canvas-only" exist to demo states in the design file and are not product features.</p>
+  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:18px;">
+    <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+      <a href="#{{ g.id }}" style="font-size:13px; font-weight:600; background:var(--accent-soft); border:1px solid var(--accent-brd); padding:7px 12px; border-radius:9px; white-space:nowrap;">{{ g.title }} · {{ g.count }}</a>
+    </sc-for>
+  </div>
+  <sc-for list="{{ groups }}" as="g" hint-placeholder-count="1">
+    <div id="{{ g.id }}" style="margin-top:44px; padding-top:28px; border-top:1px dashed var(--line-strong); scroll-margin-top:16px;">
+      <div style="font-family:'Geist Mono', monospace; font-size:10.5px; letter-spacing:.1em; color:var(--txt4);">{{ g.kicker }}</div>
+      <h3 style="font-size:22px; font-weight:600; letter-spacing:-0.02em; margin:4px 0 6px;">{{ g.title }}</h3>
+      <p style="font-size:14px; line-height:1.65; color:var(--txt2); max-width:72ch; margin:0 0 12px;">{{ g.sub }}</p>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <sc-for list="{{ g.shots }}" as="s" hint-placeholder-count="6">
+          <a href="#{{ s.id }}" style="font-size:12px; font-weight:500; background:var(--panel); border:1px solid var(--line); padding:5px 10px; border-radius:8px; white-space:nowrap;">{{ s.title }}</a>
+        </sc-for>
+      </div>
+      <sc-for list="{{ g.shots }}" as="s" hint-placeholder-count="1">
+        <div id="{{ s.id }}" style="margin-top:36px; scroll-margin-top:16px;">
+          <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+            <span style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4);">{{ s.num }}</span>
+            <h4 style="font-size:17px; font-weight:600; letter-spacing:-0.01em; margin:0;">{{ s.title }}</h4>
+          </div>
+          <p style="font-size:14px; line-height:1.65; color:var(--txt2); max-width:72ch; margin:6px 0 14px;">{{ s.sub }}</p>
+          <div style="position:relative; border:1px solid var(--line-strong); border-radius:12px; overflow:hidden; background:var(--panel);">
+            <a href="{{ s.src }}" target="_blank" style="display:block;"><img src="{{ s.src }}" alt="{{ s.title }}" loading="lazy" style="display:block; width:100%; height:auto;"></a>
+            <sc-for list="{{ s.tags }}" as="p" hint-placeholder-count="0">
+              <div style="position:absolute; left:{{ p.tl }}; top:{{ p.tt }}; z-index:{{ p.tagZ }}; background:{{ p.tagBg }}; color:#fff; font-size:11px; font-weight:500; line-height:13px; padding:3px 7px; border-radius:5px; white-space:nowrap; pointer-events:none; box-shadow:0 1px 4px rgba(0,0,0,.28);">{{ p.label }}</div>
+            </sc-for>
+            <sc-for list="{{ s.pins }}" as="p" hint-placeholder-count="0">
+              <div onMouseEnter="{{ p.on }}" onMouseLeave="{{ p.off }}" style="position:absolute; left:{{ p.left }}; top:{{ p.top }}; z-index:4; transform:translate(-50%,-50%) scale({{ p.scale }}); width:22px; height:22px; border-radius:999px; background:{{ p.bg }}; color:#fff; font-family:'Geist Mono', monospace; font-size:10.5px; font-weight:600; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.35); transition:transform .15s, background .15s; cursor:default;">{{ p.n }}</div>
+            </sc-for>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:4px 20px; margin-top:14px;">
+            <sc-for list="{{ s.pins }}" as="p" hint-placeholder-count="4">
+              <div onMouseEnter="{{ p.on }}" onMouseLeave="{{ p.off }}" style="display:flex; gap:10px; align-items:flex-start; padding:8px; border-radius:8px; background:{{ p.rowBg }}; transition:background .15s;">
+                <span style="flex:0 0 22px; height:22px; border-radius:999px; background:#E8853D; color:#fff; font-family:'Geist Mono', monospace; font-size:10.5px; font-weight:600; display:flex; align-items:center; justify-content:center; margin-top:1px;">{{ p.n }}</span>
+                <div style="font-size:13px; line-height:1.55; color:var(--txt2); min-width:0;"><b style="font-weight:600; color:var(--txt);">{{ p.label }}</b> — {{ p.text }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </sc-for>
+</section>
+
+<!-- 10 -->
+<section id="flows" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">10</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 16px;">Core flows, end to end</h2>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">A school goes live</h3>
+  <ol style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:22px; margin:0 0 24px; max-width:72ch;">
+    <li>QHub operator runs the wizard; provisioning creates the tenant and the instant address.</li>
+    <li>Primary admin receives a 7-day invitation from "{Institution} via Qverse", sets a password.</li>
+    <li>Admin imports the course catalogue and the student roll; invites lecturers and assigns courses.</li>
+    <li>School IT points the CNAME whenever ready; links switch once the custom domain is Live.</li>
+  </ol>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">Roll import</h3>
+  <ol style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:22px; margin:0 0 10px; max-width:72ch;">
+    <li><b style="font-weight:600;">Pick</b> — columns: email, matric no, name, programme, level, status, admission reference.</li>
+    <li><b style="font-weight:600;">Preview</b> — automatic column mapping with override; sample rows; nothing written yet.</li>
+    <li><b style="font-weight:600;">Ingest</b> — a queued job; closing the page doesn't stop it; result lands in the bell.</li>
+    <li><b style="font-weight:600;">Result</b> — accepted / rejected / rows updated; each rejected row has a reason, a fix and an owner (REGISTRY or QHUB). Download rejected rows, fix, re-upload.</li>
+  </ol>
+  <p style="font-size:14px; line-height:1.65; color:var(--txt3); max-width:72ch; margin:0 0 24px;">Rows key on matric number: re-uploading updates, never duplicates. A row without a registered account is rejected. Levels must fit the programme's duration. The console's import is the same flow, QHub-assisted; the primary admin is notified with run ref and counts.</p>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">Results lifecycle</h3>
+  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 12px; font-family:'Geist Mono', monospace; font-size:11.5px;">
+    <span style="background:var(--panel); padding:5px 10px; border-radius:7px; color:var(--txt3);">NOT ENTERED</span><span style="color:var(--txt4);">→</span>
+    <span style="background:var(--panel); padding:5px 10px; border-radius:7px;">DRAFT</span><span style="color:var(--txt4);">→</span>
+    <span style="background:var(--warn-bg); color:var(--warn); padding:5px 10px; border-radius:7px;">SUBMITTED</span><span style="color:var(--txt4);">→</span>
+    <span style="background:var(--accent-soft); color:var(--accent); padding:5px 10px; border-radius:7px;">APPROVED</span><span style="color:var(--txt4);">→</span>
+    <span style="background:var(--accent); color:#fff; padding:5px 10px; border-radius:7px;">PUBLISHED</span>
+    <span style="color:var(--txt4); margin-left:8px;">·</span>
+    <span style="background:var(--neg-bg); color:var(--neg); padding:5px 10px; border-radius:7px;">RETURNED → DRAFT</span>
+  </div>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0 0 24px; max-width:72ch;">
+    <li>First keystroke into a cell creates the draft; cells clamp to the scheme's caps.</li>
+    <li>Lecturer submits per course; the confirm counts rows hidden by search too.</li>
+    <li>HOD approves or returns with a reason the lecturer reads verbatim.</li>
+    <li>Registry releases once per semester; the confirm names what's left behind. One notification per student.</li>
+    <li>Grade colours follow scale position (top grade / below pass mark), never letter literals.</li>
+  </ul>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">Assessments &amp; marking</h3>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0 0 24px; max-width:72ch;">
+    <li>Choice questions auto-mark (multi-select is all-or-nothing unless the builder allows partial credit).</li>
+    <li>OCR never guesses a key; unkeyed choice questions carry "NO ANSWER KEY" and queue for manual marking.</li>
+    <li>Written answers go to the marking queue; an attempt is released to the student only when every written answer is marked. Nothing reopens a submitted attempt.</li>
+    <li>Untimed papers submit as-is at close via a server sweep. The server's clock rules.</li>
+    <li>Attempt marks live on the paper's row, never in registry Grades.</li>
+  </ul>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">Live class</h3>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0 0 24px; max-width:72ch;">
+    <li>Room opens 15 minutes before; the attendance window starts when the host enters and ends at End class.</li>
+    <li>A class the lecturer never joined marks nobody. A host drop returns the room to waiting, never ended.</li>
+    <li>End class disconnects everyone. Corrections are logged and never overwritten by the sweep.</li>
+    <li>Host refusals: not set up (503), already ended (409), not the host (403).</li>
+  </ul>
+
+  <h3 style="font-size:16px; font-weight:600; margin:0 0 10px;">Announcements</h3>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li>Byline is the office (Registry, Faculty of Engineering) or course code — never a person. Dean before HOD.</li>
+    <li>Date-first byline: "25 Aug · Registry". Notifications carry the office in the title.</li>
+    <li>A composer only renders for roles the send will accept.</li>
+  </ul>
+</section>
+
+<!-- 11 -->
+<section id="money" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">11</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Billing &amp; fees</h2>
+  <p style="font-size:15px; line-height:1.7; color:var(--txt2); max-width:72ch; margin:0 0 16px;">Two separate money streams. They never mix.</p>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px;">
+    <div style="border:1px solid var(--line); border-radius:12px; padding:18px;">
+      <div style="font-weight:600; font-size:15px; margin-bottom:8px;">Qverse → school</div>
+      <ul style="font-size:13.5px; line-height:1.6; color:var(--txt2); padding-left:18px; margin:0;">
+        <li>Per student, per academic session, at a negotiated rate (₦0 is a real pilot state).</li>
+        <li>Bills raised by hand: preview (students counted × rate) before commit; if the roll moved, it re-previews instead of billing.</li>
+        <li>Plans in NGN, USD, ZAR — revenue per currency, no combined total (no FX).</li>
+        <li>Subscription states: ACTIVE, TRIAL, PAST DUE, LAPSED (read-only), CANCELLED.</li>
+        <li>Invoices: send reminder, mark paid, raise invoice.</li>
+      </ul>
+    </div>
+    <div style="border:1px solid var(--line); border-radius:12px; padding:18px;">
+      <div style="font-weight:600; font-size:15px; margin-bottom:8px;">Student → school</div>
+      <ul style="font-size:13.5px; line-height:1.6; color:var(--txt2); padding-left:18px; margin:0;">
+        <li>Fee schedule per programme type (degree, PGD, certificate…). A student is only charged their own type's fees.</li>
+        <li>Unset fee = "not set — refuses to charge"; the payer sees it isn't set up and nothing was charged.</li>
+        <li>Fee changes apply from the next charge; issued invoices untouched; logged.</li>
+        <li>Payments via Credo gateway; verify page shows pending, held or confirmed.</li>
+        <li><b style="font-weight:600;">Held payments</b>: amount, currency or reference mismatches wait for a person — accept as paid, match to invoice, or record a refund. New checkouts on a held fee are blocked.</li>
+        <li>Console sees fee revenue per type (billed vs collected, from verified payments) for support only.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="emails" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">12</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Emails</h2>
+  <div style="display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Sign-in code</b><span style="color:var(--txt2);">6-digit code, 10 minutes, no link ever.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Staff invitation</b><span style="color:var(--txt2);">Qverse-branded; roles shown; 24 hours; MFA follows.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Staff password reset</b><span style="color:var(--txt2);">60 minutes; signs out other sessions.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Institution invitation</b><span style="color:var(--txt2);">"You've been added — {institution} on Qverse"; 7 days; admin variant and logo-header variant.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Institution reset</b><span style="color:var(--txt2);">"Reset your {institution} password"; 60 minutes.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,200px) minmax(0,1fr); gap:16px; padding:13px 16px; font-size:14px; line-height:1.6;"><b style="font-weight:600;">Registry digest</b><span style="color:var(--txt2);">Roll import counts and run ref; never a name.</span></div>
+  </div>
+  <p style="font-size:14px; line-height:1.65; color:var(--txt3); max-width:72ch; margin:14px 0 0;">Institution emails carry the school's identity (logo, or an accent lettermark from up to two significant words) and the footer "Sent on behalf of {institution} · operated by Qverse Technologies". Timestamps read "13 Sep 2026, 14:14 WAT".</p>
+</section>
+
+<!-- 13 -->
+<section id="signals" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">13</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Notifications &amp; audit</h2>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li>Seven notification kinds: ticket, task, incident, billing, user, report, tenant. The bell polls every 15s and shows the latest 14.</li>
+    <li>You are never notified of your own action. Muting a kind mutes the bell, not the record.</li>
+    <li>Every generation, download, export, preview, secret write and support session is written to the audit log.</li>
+    <li>Badges: hidden at 0, literal 1–9, "9+" beyond. Announcements badge counts unread announcements; the bell counts notifications.</li>
+    <li>All live surfaces poll — there is no streaming.</li>
+  </ul>
+</section>
+
+<!-- 14 -->
+<section id="rules" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">14</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Product rules</h2>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px;">
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">No dead controls.</b> A control that can't work yet is withheld, not faked.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Refusals name the permission.</b> "Missing permission: roles.manage" — a banner, never a toast.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">One more beat for consequences.</b> Confirms state what happens, to whom, and whether it's reversible.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Unmeasured is "—", never 0.</b> Unmeasured progress is a dashed ring.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Server-side truth.</b> Counts, health and filters are computed by the server; confirms read totals outside the active filter.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Money.</b> Integer minor units; mono type for amounts, refs and timestamps.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Dates.</b> Day-first, Lagos time: "13 Sep · 10:00", "Fri 11 Sep", "Today · 08:00". Past days and time chips disabled.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Three list states.</b> Loading = skeleton rows; error = "We couldn't load this just now — try again."; empty = its own sentence.</div>
+    <div style="background:var(--panel); border-radius:10px; padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--txt2);"><b style="font-weight:600; color:var(--txt);">Accessibility.</b> 2px accent focus ring, 2px offset; Escape closes every dismissible overlay.</div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section id="numbers" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">15</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Numbers reference</h2>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); border-top:1px solid var(--line); border-left:1px solid var(--line);">
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Institution invitation</span><span style="font-family:'Geist Mono', monospace;">7 days</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Staff invitation</span><span style="font-family:'Geist Mono', monospace;">24 hours</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Reset link</span><span style="font-family:'Geist Mono', monospace;">60 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Sign-in code</span><span style="font-family:'Geist Mono', monospace;">10 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Throttle wait</span><span style="font-family:'Geist Mono', monospace;">10 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">MFA recovery codes</span><span style="font-family:'Geist Mono', monospace;">10</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Support session</span><span style="font-family:'Geist Mono', monospace;">30 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Infra writes gate</span><span style="font-family:'Geist Mono', monospace;">30 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Compute TOTP window</span><span style="font-family:'Geist Mono', monospace;">10 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Offboarding clock</span><span style="font-family:'Geist Mono', monospace;">30 days</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Archive retention</span><span style="font-family:'Geist Mono', monospace;">24 months</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Export link</span><span style="font-family:'Geist Mono', monospace;">24 hours</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Paused provisioning</span><span style="font-family:'Geist Mono', monospace;">7 days</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Backup retention</span><span style="font-family:'Geist Mono', monospace;">30 days</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Upload limit</span><span style="font-family:'Geist Mono', monospace;">32 MB</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Quota warning</span><span style="font-family:'Geist Mono', monospace;">85%</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Live attendance threshold</span><span style="font-family:'Geist Mono', monospace;">10 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Room opens early</span><span style="font-family:'Geist Mono', monospace;">15 min</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Table page sizes</span><span style="font-family:'Geist Mono', monospace;">8 / 16 / 32</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Bell / audit poll</span><span style="font-family:'Geist Mono', monospace;">15s / 6s</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">Secret minimum</span><span style="font-family:'Geist Mono', monospace;">8 chars</span></div>
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:11px 14px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); font-size:13.5px;"><span style="color:var(--txt2);">OCR confidence</span><span style="font-family:'Geist Mono', monospace;">≥.85 / .60 / &lt;.60</span></div>
+  </div>
+</section>
+
+<!-- 16 -->
+<section id="pilot" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">16</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Out of the pilot, or waiting on a source</h2>
+  <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
+    <li>SSO / SAML — out entirely.</li>
+    <li>Raise hand and student microphones — listen-only until the grant backend exists; the host room's Raised Hands panel stays drawn as the target.</li>
+    <li>Row-level "End class" — lives inside the room only until provider credentials land.</li>
+    <li>Attendance or quiz weight in grades — no component exists; any weight becomes grading-scheme data.</li>
+    <li>"My standing" card, read-by %, per-student media progress — return with their data sources.</li>
+    <li>Learning outcomes — return when a schema field exists.</li>
+    <li>Non-teaching staff accounts — via QHub support.</li>
+    <li>Chunked uploads to 2 GB, a dedicated secret manager, per-school storage region sign-off (NDPA).</li>
+  </ul>
+  <div style="background:var(--warn-bg); border-radius:10px; padding:14px 16px; margin-top:16px; font-size:13.5px; line-height:1.6; color:var(--txt2); max-width:72ch;"><b style="font-weight:600; color:var(--warn);">Server-side only:</b> the session engine is complete in all three apps (see <a href="#sessions">§5</a>). The API must still issue 30-day student refresh tokens, refuse refresh past the 8h / 12h cap measured from the session's original sign-in, and return 401 SESSION_EXPIRED with the reason — the client clock is a courtesy, the server is the authority.</div>
+</section>
+
+<!-- 17 -->
+<section id="glossary" style="border-top:1px solid var(--line); margin-top:44px; padding-top:36px;">
+  <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--accent); letter-spacing:.08em;">17</div>
+  <h2 style="font-size:26px; font-weight:600; letter-spacing:-0.02em; margin:6px 0 14px;">Glossary</h2>
+  <div style="display:flex; flex-direction:column;">
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Tenant</b><span style="color:var(--txt2);">One school's isolated space on the platform.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Roll</b><span style="color:var(--txt2);">The registry's list of students, keyed by matric number.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Level</b><span style="color:var(--txt2);">Student group (100L, Year 1…) used to target media and announcements.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Offering</b><span style="color:var(--txt2);">A course running in a given term, to which lecturers are assigned.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Scheme</b><span style="color:var(--txt2);">A programme's grading scheme: caps (e.g. CA 30 / Exam 70), grade bands, pass mark.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Register</b><span style="color:var(--txt2);">A live class's server-side attendance ledger; the official record.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Office</b><span style="color:var(--txt2);">The organisational unit shown as an announcement byline.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:1.6;"><b style="font-weight:600;">Held payment</b><span style="color:var(--txt2);">A gateway payment that didn't match its fee, waiting for a person.</span></div>
+    <div style="display:grid; grid-template-columns:minmax(0,170px) minmax(0,1fr); gap:16px; padding:10px 0; font-size:14px; line-height:1.6;"><b style="font-weight:600;">WAT</b><span style="color:var(--txt2);">West Africa Time (Africa/Lagos) — the clock for every date in the product.</span></div>
+  </div>
+</section>
+
+<div style="margin-top:48px; padding-top:18px; border-top:1px solid var(--line); font-size:12px; color:var(--txt4);">© 2026 Qverse Technologies</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;light&quot;,&quot;tsType&quot;:&quot;'light'|'dark'&quot;},&quot;showTags&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;}}">
+const SHOTS_CONSOLE = [
+  { key: "overview", file: "con-overview.jpg", w: 1500, h: 1391, title: "Systems overview", sub: "The landing screen after sign-in: estate-wide health at a glance, plus the shell every other screen shares.", pins: [
+    [130, 330, "Main navigation", "every console module. Badges count items waiting on you (hidden at 0, 9+ past nine); the Audit log dot means the feed is live."],
+    [72, 605, "Theme toggle", "light / dark. The choice persists on this device."],
+    [650, 50, "Search", "find any institution across the estate."],
+    [1048, 48, "Notification bell", "unread count; opens the latest 14 with mark-read, and a link to the full Notifications page. Polls every 15s."],
+    [1105, 48, "Account menu", "Settings, the session-timeout previews, and Sign out.", "b"],
+    [700, 150, "Estate KPIs", "institutions live, active learners, sessions, 30-day uptime, open tickets, failed jobs — each with its change."],
+    [1008, 263, "Chart range", "7D / 1M / 3M / 1Y — redraws every series for that window."],
+    [460, 302, "Chart legend", "click a series to hide or show it."],
+    [640, 395, "Traffic (blue)", "platform request volume, as % change against the start of the window."],
+    [960, 350, "Active learners (orange)", "distinct learners signed in, as % change."],
+    [440, 355, "Error rate (grey)", "share of failed requests, as % change — lower is better."],
+    [822, 318, "Hover tooltip", "the three values for the day under the cursor."],
+    [836, 540, "Day marker", "the day the tooltip is reading."],
+    [1092, 450, "Y axis", "% change, −10% to +10%."],
+    [540, 551, "X axis", "months in the chosen range."],
+    [600, 630, "Folder tabs", "Tenant health, Incidents (log a SEV-1/2/3), Provisioning (onboardings in flight), Upgrades, Usage anomalies (acknowledge; re-alerts if it doubles)."],
+    [1094, 628, "View menu", "one action: download this view as CSV, exactly as filtered. The download is logged."],
+    [700, 1000, "Tenant health table", "fed by probes and sync, never typed. Click a row to expand it: open the tenant console, escalate to engineering, suspend, or add an internal note."],
+    [840, 1331, "Rows and paging", "8 / 16 / 32 rows per page, and previous / next."],
+    [1310, 120, "Support tickets", "open tickets across all tenants with today's change; 7D picks the window."],
+    [1416, 203, "SLA ring", "share of open tickets breaching SLA (orange) against the rest (blue)."],
+    [1310, 310, "Priority split", "P1 critical, P2 high, awaiting tenant reply, resolved today."],
+    [1310, 470, "Newest tenants", "the most recently onboarded schools."],
+    [1310, 655, "Platform load", "sign-ins in the last 24h with change; 7D picks the window."],
+    [1195, 800, "Daily sign-ins bars", "one bar per day; the tallest (peak) day is highlighted blue."],
+    [1313, 848, "Bar days", "day of month for each bar."],
+    [1310, 915, "Load figures", "job queue depth, failed jobs in 24h, collector freshness — measured figures only."],
+    [1310, 1010, "Estate storage", "total storage across all tenants against the pool, with growth."]
+  ] },
+  { key: "institutions", file: "con-institutions.jpg", w: 1500, h: 1144, title: "Institutions", sub: "The estate list. Every school on the platform, and the way into each one's profile drawer.", pins: [
+    [860, 112, "System issues filter", "shows only schools with open issues."],
+    [1037, 112, "Onboard institution", "opens the setup wizard (Identity & admin → Academics → Platform → Review), then live provisioning."],
+    [700, 210, "Estate stats", "total institutions, degraded now (red), sync failures in 24h, learners, storage consumed and open tickets."],
+    [700, 520, "Estate table", "institution and contact, region, learners, last sync, open issue and health. Click a row to open its profile drawer."],
+    [1000, 735, "Paging", "previous / next through the estate."]
+  ] },
+  { key: "t-overview", file: "con-t-overview.jpg", w: 1425, h: 996, title: "Institution drawer — Overview", sub: "Opens from any Institutions row. Everything in the drawer is scoped to one tenant.", pins: [
+    [300, 48, "Identity line", "name, health badge, country, contact, environment, tenant age, last sync — and where its data lives (dedicated or shared database)."],
+    [1165, 47, "Open tenant console", "a support session: needs a reason the school can read, runs read-only for 30 minutes inside an orange frame, and is logged."],
+    [1296, 47, "Escalate", "send the open issue to Engineering with team, urgency (page on-call or business hours) and a note."],
+    [1380, 47, "Close", "closes the drawer."],
+    [118, 330, "Drawer menu", "Overview, Students, Lecturers, Billing, Tickets, Infrastructure, Media, Feature flags, Maintenance, Bulk import, Audit log."],
+    [830, 160, "Tenant KPIs", "learners, educators, active courses, storage against quota, uptime, open tickets."],
+    [360, 284, "Health & usage legend", "Health score (63, −16 this week), sign-ins in 24h, activity events — current values with change."],
+    [958, 253, "Comparison note", "the chart is read against the fleet median."],
+    [900, 322, "Health (blue)", "0–100 health score per day."],
+    [640, 322, "Sign-ins (orange)", "daily sign-ins, scaled to the same chart."],
+    [420, 318, "Activity events (grey)", "daily activity events, scaled."],
+    [300, 343, "Threshold line", "dotted line at 80 on the 0–100 health scale — the fixed threshold."],
+    [640, 483, "Date axis", "the last 30 days."],
+    [400, 557, "Learner growth", "cumulative learners since the school was onboarded."],
+    [935, 556, "Current total", "learners on the platform today."],
+    [800, 612, "Growth curve", "running total, month by month."],
+    [640, 686, "Month axis", "months since onboarding."],
+    [1218, 330, "Open issues", "this school's P1–P3 problems and their state."],
+    [1218, 555, "Integrations", "LMS bridge, payment gateway, database, migrations. \"Not measured\" is shown honestly."],
+    [1218, 770, "Recent activity", "latest notable events for this tenant."],
+    [190, 965, "Tenant reference", "tenant id, environment, data-protection and residency line."],
+    [1170, 965, "Lifecycle actions", "export profile, jump to the audit log, suspend (portal closes on next request), archive (24-month retention). Each is confirmed."]
+  ] },
+  { key: "t-students", file: "con-t-students.jpg", w: 1425, h: 793, title: "Institution drawer — Students", sub: "The school's roll, read-only from the console. For a school whose roll is still pending, this tab shows the assisted roll import instead.", pins: [
+    [1255, 140, "Read-only note", "the institution owns its records; QHub only imports on its behalf."],
+    [405, 183, "Search", "by name, matric number or programme — runs server-side against the full roll."],
+    [665, 184, "Status chips", "All, Active, Suspended, Graduated."],
+    [1310, 183, "Programme filter", "narrow to one programme."],
+    [820, 440, "Roll table", "matric number, name, programme, level, CGPA, last active and status."],
+    [520, 675, "Count line", "how many are shown out of the whole roll."]
+  ] },
+  { key: "t-infra", file: "con-t-infra.jpg", w: 1425, h: 2160, title: "Institution drawer — Infrastructure", sub: "Database, domain, secrets, storage, backups and compute for one school. Opens read-only.", pins: [
+    [550, 131, "Markers", "✓ existing · + net-new · ⚠ needs an infrastructure decision — which parts are built today."],
+    [1270, 139, "Enable writes", "a 30-minute, confirmed and audited gate. Nothing below can change until it's open."],
+    [830, 290, "Custom domain", "the school's own domain and the instant address, the domain state (LIVE here), reachability and certificate expiry."],
+    [1356, 270, "Staff email domain rule", "the domain staff invitations must use. The portal reads it; editing never breaks existing accounts."],
+    [590, 530, "Database", "schema name, shared or dedicated host, size trend, connection health, migrations status."],
+    [590, 700, "Table breakdown", "rows and bytes for the largest tables."],
+    [1165, 600, "Secrets", "payment and live-class keys. Write-only: entered once, stored encrypted, never shown; Replace is the only edit."],
+    [1165, 803, "Health line", "names exactly what's missing and what that breaks."],
+    [1165, 910, "Webhook URLs", "to register with the payment and live-class providers — on the permanent instant address."],
+    [1165, 1140, "Named operations", "take backup, re-run migrations, rotate credentials, set quota. No raw SQL, deliberately."],
+    [1165, 1430, "File storage", "S3 prefix, region, usage against quota (warns at 85%)."],
+    [1165, 1650, "Backups", "30-day history; Restore needs the school's name typed and takes a fresh backup first."],
+    [830, 1900, "Compute & storage", "volumes and buckets with resize, detach and destroy."],
+    [1228, 1796, "Second lock", "compute changes need a 6-digit authenticator code (one per 10 minutes; Destroy asks again)."],
+    [830, 2115, "Open decisions", "what's still undecided (region, who pays, accounts), shown instead of a fake screen."]
+  ] },
+  { key: "tickets", file: "con-tickets.jpg", w: 1500, h: 1137, title: "Tickets", sub: "The support queue across every school, with SLA clocks.", pins: [
+    [1032, 116, "Log ticket for a tenant", "pick the school, subject, priority, description and (optionally) an assignee or email."],
+    [700, 215, "Queue stats", "open, breaching SLA, P1 critical, unassigned, median first response, resolved this week."],
+    [530, 321, "Queue tabs", "Open, Unassigned, Breaching, Resolved, All — with counts."],
+    [323, 405, "Row checkbox", "select rows for bulk Assign to me or Resolve selected (confirmed)."],
+    [545, 455, "Priority", "P1 / P2 / P3."],
+    [678, 512, "Assignee", "\"NOT ACCEPTED YET\" means assigned but not accepted — the response clock is running."],
+    [843, 455, "SLA clock", "time left or breached, in red when breached; tickets from before SLA targets show \"no target\"."],
+    [1100, 405, "Open ticket", "opens the ticket drawer: thread, reply or internal note, attachments, assign, resolve."],
+    [845, 718, "Rows per page", "8 / 16 / 32, and paging."]
+  ] },
+  { key: "announce", file: "con-announce.jpg", w: 1500, h: 1144, title: "Announcements", sub: "Notices from Qverse to schools — instant or scheduled.", pins: [
+    [1035, 115, "New announcement", "type, title, body, audience (all or chosen schools), instant or scheduled in WAT; a live sentence states what will happen."],
+    [700, 205, "Stats", "scheduled, sent in 30 days, average read rate, reachable institutions."],
+    [420, 299, "Status tabs", "All, Scheduled, Sent."],
+    [935, 299, "Type chips", "General, Maintenance, Incident, Feature."],
+    [352, 398, "Type badge", "colour-coded by type."],
+    [597, 397, "Audience", "all institutions, or the targeted schools."],
+    [704, 397, "Delivery", "scheduled time or when it was sent."],
+    [868, 398, "Status", "SCHEDULED or SENT."],
+    [980, 554, "Read rate", "share of recipients who opened it (sent items)."],
+    [1050, 397, "Row actions", "expand, Edit (scheduled only), Send now or Cancel — both confirmed. Sent items can be deleted; emails can't be recalled."]
+  ] },
+  { key: "billing", file: "con-billing.jpg", w: 1500, h: 1144, title: "Billing", sub: "Qverse's invoices to schools, plus plans and subscriptions.", pins: [
+    [855, 123, "Tabs", "Invoices, or Plans & subscriptions (revenue per currency, plan catalogue, subscription states, negotiated per-student rates)."],
+    [1056, 123, "Raise invoice", "choose the school, description, amount and due date; lands UNPAID at the top."],
+    [700, 220, "Ledger stats", "outstanding, overdue, collected in 30 days, next automatic run."],
+    [650, 318, "Filters", "search, status (All / Paid / Unpaid / Overdue / Paid late) and institution."],
+    [700, 560, "Invoice table", "reference, school, period, amount, issued and due date (coloured when late)."],
+    [1115, 430, "Status & actions", "status badge; open invoices get Send reminder and Mark paid, plus the PDF."],
+    [500, 827, "Footer", "marking paid is written to the tenant's audit log."]
+  ] },
+  { key: "tasks", file: "con-tasks.jpg", w: 1500, h: 1144, title: "My tasks", sub: "Work assigned to QHub staff, with response-time tracking.", pins: [
+    [1084, 109, "New task", "shown only with tasks.manage: title, description, assignee, priority, optional institution and resolve-by."],
+    [700, 205, "Response stats", "your open tasks, team awaiting acceptance, average time to accept and to resolve — you vs team."],
+    [500, 299, "Status tabs", "All, Awaiting acceptance, In progress, Resolved."],
+    [1010, 299, "Scope", "My tasks, or All tasks (admin) to see every task in the fleet."],
+    [700, 395, "Task rows", "click to expand: accept (pick a timeline, or one click if a resolve-by was set), add resolution steps, tag a colleague."],
+    [873, 351, "Status pill", "derived from timestamps — there's no status picker."],
+    [1050, 351, "Deadline", "the resolve-by attached at creation, or \"pick a timeline on accepting\"."],
+    [700, 640, "Team table", "per person: open, awaiting acceptance, average accept and resolve times."]
+  ] },
+  { key: "reports", file: "con-reports.jpg", w: 1500, h: 1600, title: "Reports", sub: "Generated from live platform data. Every generation and download is logged.", pins: [
+    [1063, 114, "New report", "the builder: template, sections, scope, period, HTML / XLSX / CSV, once / weekly / monthly, recipients."],
+    [700, 205, "Stats", "generated in 30 days, scheduled, most-used template, email deliveries."],
+    [700, 490, "Templates", "six starting points; Use template opens the builder pre-filled."],
+    [577, 759, "Search", "find a generated report."],
+    [952, 759, "Status filter", "All, Ready, Running, Scheduled, Failed."],
+    [985, 843, "Row actions", "View (opens the report in a drawer), Download, Re-run, Delete."],
+    [535, 1105, "Failure reason", "failed runs say why and what to change."],
+    [700, 1450, "Scheduled reports", "frequency, next run, recipients, format and status, with Pause / Resume."]
+  ] },
+  { key: "roles", file: "con-roles.jpg", w: 1500, h: 1144, title: "Roles & permissions", sub: "Who can do what — for QHub staff (platform tier) and inside schools (institution tier).", pins: [
+    [525, 170, "Tier switch", "Platform tier (25 permissions, 5 roles) or Institution tier (55 permissions, 11 roles)."],
+    [755, 170, "View as read_only", "see the screen as a read-only user; any attempt names the missing permission."],
+    [938, 170, "Invite user", "name, work email and roles at creation; at least one role; owner is never grantable."],
+    [1070, 170, "New role", "create a custom role."],
+    [430, 225, "Sub-tabs", "Roles, Permission matrix (explicit save), People (role chips, last owner locked, INVITED / EXPIRED rows)."],
+    [495, 375, "Role card", "BUILT-IN / CUSTOM / SUPERUSER badges, permission count, members, and the delete rule stated under the button."],
+    [364, 429, "Open in matrix", "jump to this role's permissions."],
+    [400, 1023, "Compare two roles", "shows only the permissions where two roles differ."]
+  ] },
+  { key: "media", file: "con-media.jpg", w: 1500, h: 1144, title: "Media library", sub: "Recorded lectures uploaded for instructors, targeted per school and level.", pins: [
+    [1055, 123, "Upload media", "title → institution → target levels → course (picked from the catalogue) → optional tutor → file."],
+    [700, 220, "Stats", "items in the library, storage used, transcoding now, institutions covered."],
+    [560, 323, "Search & filter", "by title, course or uploader, and by institution."],
+    [1041, 323, "List / Grid", "dense table or 3-up cards."],
+    [339, 444, "Type icon", "video (blue), audio (orange), PDF (red)."],
+    [600, 445, "Target", "the school and the levels that can see it."],
+    [722, 444, "Course", "from the school's own catalogue — never typed."],
+    [1050, 886, "Status", "PROCESSING while transcoding, then READY."]
+  ] },
+  { key: "audit", file: "con-audit.jpg", w: 1500, h: 1137, title: "Audit log", sub: "Every action on the platform, append-only.", pins: [
+    [497, 104, "Stream badge", "LIVE while new events arrive every few seconds; PAUSED (shown) while you read. If the connection drops, a banner says so and the rows already shown stay."],
+    [1062, 114, "Pause / Resume stream", "stop new rows arriving while you read, then pick up where it left off."],
+    [700, 205, "Stats", "events in 24h, active actors, security events, exports logged."],
+    [550, 301, "Search & actor class", "search tenant, actor, action or IP; filter Tenant / QHub / System."],
+    [525, 343, "Category chips", "Data, Sync, Security, Access, Platform, Billing."],
+    [700, 555, "Event rows", "time, tenant, actor, action, category, source IP. Nothing can be edited or deleted."],
+    [860, 758, "Rows per page", "8 / 16 / 32, and paging."]
+  ] },
+  { key: "notifications", file: "con-notifications.jpg", w: 1500, h: 1144, title: "Notifications", sub: "The full page behind the bell.", pins: [
+    [1058, 123, "Mark all read", "clears every unread dot."],
+    [530, 172, "Kind tabs", "All, Task, Ticket, Incident, Billing, User, Report, Tenant."],
+    [600, 229, "Notification", "kind badge and what happened, naming the record."],
+    [1085, 229, "Time & unread dot", "when it arrived; the dot clears when read."],
+    [470, 519, "Retention note", "older notifications move to the audit log."]
+  ] },
+  { key: "settings", file: "con-settings.jpg", w: 1500, h: 1144, title: "Settings", sub: "The signed-in staff member's own account (avatar menu → Settings).", pins: [
+    [700, 220, "Password", "current + new (8 characters minimum); changing it signs out every other session."],
+    [700, 352, "Two-factor authentication", "enrolment status; Re-enrol device walks through QR, code and recovery codes."],
+    [700, 540, "Sessions & devices", "each signed-in device with location, IP and last active; THIS DEVICE is marked."],
+    [1030, 450, "Sign out everywhere", "ends every session (confirmed)."],
+    [1058, 560, "End session", "ends one device's session."],
+    [700, 800, "Notification preferences", "per-kind toggles. They mute the bell, not the record."]
+  ] }
+];
+
+const SHOTS_ADMIN = [
+  { key: "ip-overview", file: "ip-overview.jpg", w: 1500, h: 995, title: "Overview", sub: "The institution admin's home: the school's numbers, activity and shortcuts — plus the shell every admin screen shares.", pins: [
+    [300, 18, "Incident strip", "a platform incident logged by QHub; dismissible per incident, updates follow in Announcements."],
+    [150, 85, "School identity", "the school's name and the address its links use (instant address until the custom domain is live)."],
+    [140, 360, "Admin navigation", "every admin area. Badges count what waits on you: Results = marks to approve, Support = open tickets."],
+    [68, 612, "Theme toggle", "light / dark."],
+    [1066, 80, "Notifications", "the bell; the dot means unread."],
+    [1215, 80, "Session previews", "canvas-only buttons that demo the idle warning and the 12-hour limit."],
+    [1410, 80, "Account", "who is signed in and their role; sign out from here."],
+    [700, 154, "Platform notice", "a read-only notice from Qverse; dismissible."],
+    [880, 240, "School KPIs", "students on the roll, active this week, teaching staff, media storage against the file-storage quota."],
+    [390, 342, "Institution activity", "weekly figures for the last 12 weeks; counts update nightly."],
+    [958, 344, "Chart legend", "blue = sign-ins, orange = activity events."],
+    [1000, 425, "Sign-ins (blue)", "weekly sign-ins across the school."],
+    [860, 492, "Activity events (orange)", "weekly activity events (lessons opened, posts, submissions)."],
+    [674, 615, "Month axis", "the 12 weeks, labelled by month."],
+    [1280, 440, "This session", "academic session, registration deadline, catalogue size, open tickets, platform health."],
+    [1280, 665, "Quick actions", "invite a lecturer, upload media, raise a support ticket."],
+    [474, 860, "Live class attendance", "attendance rate per faculty this week (bar = rate)."],
+    [878, 860, "Discussion involvement", "graded vs ungraded participation and posts this week."],
+    [1283, 860, "Assessments in flight", "quizzes this week, exams scheduled, written answers awaiting marking."]
+  ] },
+  { key: "ip-results", file: "ip-results.jpg", w: 1500, h: 658, title: "Results", sub: "Where marks are approved (HOD) and released (registry). Badge = marks awaiting approval.", pins: [
+    [870, 180, "Pipeline strip", "counts at each stage: draft with lecturers, awaiting approval, approved awaiting release, published."],
+    [640, 285, "Approval queue", "marks lecturers have submitted, waiting for the HOD."],
+    [870, 342, "Mark row", "student, course, CA, exam and total."],
+    [1302, 342, "Return with reason", "sends the mark back with a note (5+ characters) the lecturer reads verbatim.", "b"],
+    [1414, 342, "Approve", "passes the mark to the registry's release.", "l"],
+    [690, 443, "Semester release", "one release per semester; every student is notified once; the release is logged."],
+    [1363, 443, "Release button", "names how many approved marks go out; the confirm names what is left behind.", "b"]
+  ] },
+  { key: "ip-students", file: "ip-students.jpg", w: 1500, h: 837, title: "Students", sub: "The registry's roll — the record every other screen reads from.", pins: [
+    [980, 170, "Search", "by name or matric number.", "b"],
+    [1228, 170, "Level chips", "filter by level.", "b"],
+    [1410, 170, "Import roll", "pick a file → preview (nothing written) → ingest → result with rejected rows to fix.", "b"],
+    [640, 480, "Roll table", "matric number, name, programme, level, status, last active."],
+    [1255, 410, "Status", "derived from enrolment, never set by hand: ACTIVE, SUSPENDED, RUSTICATED, DEFERRED, GRADUATED."],
+    [1395, 769, "Paging", "the full roll pages server-side.", "l"]
+  ] },
+  { key: "ip-lect", file: "ip-lect.jpg", w: 1500, h: 723, title: "Lecturers", sub: "Teaching staff accounts the school controls.", pins: [
+    [1218, 170, "Search", "by name or department.", "b"],
+    [1399, 170, "Invite lecturer", "name, work email (domain rule applies), department, staff number, designation — a 7-day invitation.", "b"],
+    [460, 400, "Staff table", "name and email, department with its faculty, courses, students, status, last active."],
+    [880, 263, "Teaching", "course codes this person teaches."],
+    [1248, 615, "Invitation status", "INVITED / EXPIRED / REVOKED rows replace last-active.", "t"],
+    [1395, 615, "Resend / Revoke", "resend kills the old link and sends a fresh 7-day one; revoke frees the email and staff number.", "b"],
+    [640, 664, "Removal note", "removing a lecturer keeps their courses and media."]
+  ] },
+  { key: "ip-courses", file: "ip-courses.jpg", w: 1500, h: 658, title: "Courses", sub: "The catalogue — filled by bulk import, never typed.", pins: [
+    [1173, 170, "Search", "by code or title.", "b"],
+    [1377, 171, "Import courses (CSV)", "the only way courses enter the catalogue.", "b"],
+    [560, 390, "Catalogue", "code, title, department, level, assigned lecturer, students, media items."],
+    [1110, 253, "Lecturer", "assigned per offering by the admin."],
+    [670, 573, "Catalogue rule", "courses are never typed in by hand."]
+  ] },
+  { key: "ip-media", file: "ip-media.jpg", w: 1500, h: 658, title: "Media", sub: "Everything delivered to students — from Qverse or uploaded here.", pins: [
+    [1220, 170, "Type filter", "All, Video, Audio, PDF.", "b"],
+    [1399, 170, "Upload media", "title, course, target levels, file; lands PROCESSING, then READY.", "b"],
+    [470, 231, "Item", "title and crediting instructor."],
+    [895, 231, "Course & level", "who can see it."],
+    [1232, 231, "Source", "PLATFORM = delivered by Qverse on your behalf; PORTAL = uploaded here."],
+    [625, 563, "Audit note", "every student open is logged."]
+  ] },
+  { key: "ip-announce", file: "ip-announce.jpg", w: 1500, h: 658, title: "Announcements", sub: "Qverse notices (read-only) above the school's own, and the composer.", pins: [
+    [634, 260, "Feed", "Qverse notices first (staff only, read-only), then the school's own."],
+    [345, 225, "Type badge", "Maintenance, Feature, General."],
+    [412, 452, "Byline", "who it was sent as, the levels it went to, and the read rate."],
+    [1240, 170, "Composer", "title and message, delivered in-app to students.", "b"],
+    [1150, 397, "Audience", "pick levels — at least one; nothing goes institution-wide by accident.", "b"],
+    [1240, 470, "Send now", "inert until title, message and audience are set.", "b"]
+  ] },
+  { key: "ip-support", file: "ip-support.jpg", w: 1500, h: 658, title: "Support", sub: "Tickets between the school and the Qverse platform team.", pins: [
+    [1408, 170, "New ticket", "subject, priority, description; goes to the Qverse platform team.", "b"],
+    [330, 225, "Ticket ref", "quote it in follow-ups.", "b"],
+    [389, 225, "Priority", "URGENT pages the on-call engineer.", "t"],
+    [575, 226, "Subject", "opens the thread with Qverse's replies."],
+    [1429, 225, "Status", "OPEN / RESOLVED.", "b"]
+  ] },
+  { key: "ip-billing", file: "ip-billing.jpg", w: 1500, h: 1229, title: "Billing", sub: "Student fees (the school's money) and the school's account with Qverse — kept apart.", pins: [
+    [750, 159, "Fee schedule", "fees per programme type for the session; a PGD student is never charged a degree fee.", "b"],
+    [360, 189, "Programme type", "name, number of programmes and students."],
+    [1130, 219, "Amount", "in naira."],
+    [1300, 219, "When charged", "on admission, each session, per module, on enrolment."],
+    [1433, 219, "Edit", "inline, digits only; applies from the next charge; every change logged.", "b"],
+    [1155, 576, "Unset fee", "\"not set — refuses to charge\": the student is told it isn't set up; nothing is charged.", "l"],
+    [1423, 577, "Set fee", "set an unset fee.", "b"],
+    [660, 705, "Held payments", "payments that don't match their fee, waiting for a person to decide."],
+    [865, 746, "Expected vs received", "the mismatch, in mono.", "b"],
+    [1292, 746, "Accept as paid", "one-beat confirm naming the shortfall; logged.", "t"],
+    [1404, 746, "Mark refunded", "records a refund made at the bank or gateway and notifies the payer.", "b"],
+    [880, 860, "Qverse account", "outstanding, overdue, paid this session, and the negotiated per-student rate."],
+    [700, 1090, "Invoices from Qverse", "per student per session at the negotiated rate; read-only here."],
+    [1423, 1045, "Invoice status", "UNPAID / PAID.", "l"]
+  ] },
+  { key: "ip-settings", file: "ip-settings.jpg", w: 1500, h: 658, title: "Settings", sub: "The school's record, levels, calendar and connectors.", pins: [
+    [575, 280, "Institution", "legal name, domain, tenant address, regulator, contact — changes go through Qverse support."],
+    [486, 510, "Levels (groups)", "what media, announcements and cohort reports target."],
+    [1180, 250, "Academic calendar", "session, structure, semester dates, registration deadline."],
+    [1180, 450, "Integrations", "health read from the same checks the console uses."]
+  ] }
+];
+
+const SHOTS_LECT = [
+  { key: "lc-overview", file: "lc-overview.jpg", w: 1500, h: 961, title: "My teaching", sub: "The lecturer's home, scoped to their assigned courses — plus the lecturer shell.", pins: [
+    [120, 135, "Role label", "LECTURER — this shell only reaches the courses the admin assigned."],
+    [140, 400, "Lecturer navigation", "teaching areas; Messages badge = unread student messages."],
+    [880, 240, "My KPIs", "courses, students across them, media items, engagement this month."],
+    [390, 342, "Course activity", "weekly figures for the last 12 weeks; counts update nightly."],
+    [1000, 425, "Sign-ins (blue)", "weekly sign-ins on your courses."],
+    [860, 520, "Activity events (orange)", "weekly activity events on your courses."],
+    [674, 615, "Month axis", "the 12 weeks, labelled by month."],
+    [1280, 410, "My teaching", "engagement per course, media awaiting transcode, next teaching week."],
+    [1280, 630, "Quick actions", "upload media to a course, announce to students, raise a ticket."],
+    [474, 830, "Live class attendance", "attendance for your last three classes."],
+    [878, 830, "Discussion involvement", "share of students who posted, per thread."],
+    [1283, 830, "Marks by status", "your grade rows: published, awaiting approval, draft / returned."]
+  ] },
+  { key: "lc-lessons", file: "lc-lessons.jpg", w: 1500, h: 742, title: "Lessons", sub: "The courseware composer's list — lessons grouped by course and module.", pins: [
+    [1399, 170, "Create lesson", "course, module, layout, then stacked blocks (video, audio, text, PDF, quiz); publish is gated until every block is complete.", "b"],
+    [400, 220, "Course group", "lessons per course with the published count."],
+    [330, 256, "Module", "the module the lesson sits in.", "b"],
+    [855, 256, "Layout", "Video lesson, Reading or Mixed media.", "t"],
+    [1020, 256, "Blocks", "the content blocks in the lesson.", "b"],
+    [1228, 256, "Completion", "students who reached the end.", "t"],
+    [1379, 256, "Status", "PUBLISHED or DRAFT.", "b"]
+  ] },
+  { key: "lc-live", file: "lc-live.jpg", w: 1500, h: 742, title: "Live classes", sub: "Scheduling, hosting and the attendance register.", pins: [
+    [1384, 170, "Schedule live class", "course, title, date (calendar) and WAT time.", "b"],
+    [640, 300, "Class list", "upcoming classes plus this semester's ended ones."],
+    [1195, 260, "Status", "SCHEDULED, LIVE, ENDED.", "t"],
+    [1324, 260, "Enter room", "entering as host makes the class LIVE and opens the attendance window.", "b"],
+    [1340, 372, "Attendance bar", "present out of enrolled, from the room's register; orange when lower."],
+    [1417, 358, "Open register", "see and correct attendance; each correction needs a reason and is logged.", "t"],
+    [556, 532, "Demo chips", "canvas-only — preview the host refusals (not set up, ended, not the host)."]
+  ] },
+  { key: "lc-disc", file: "lc-disc.jpg", w: 1500, h: 742, title: "Discussions", sub: "Graded and ungraded threads across your courses.", pins: [
+    [1392, 170, "Start discussion", "course, prompt, graded (points + required closing date) or ungraded.", "b"],
+    [435, 229, "Thread", "open it to read posts and replies, score them, and release marks."],
+    [900, 229, "Grading", "GRADED · points, or UNGRADED.", "b"],
+    [1022, 229, "Posts", "total posts.", "t"],
+    [1170, 235, "Involvement", "share of students who posted or replied.", "b"],
+    [1275, 229, "Closes", "closing date; — for open-ended.", "t"],
+    [1383, 229, "State", "OPEN / CLOSED.", "b"]
+  ] },
+  { key: "lc-assess", file: "lc-assess.jpg", w: 1500, h: 742, title: "Assessments", sub: "Quizzes and exams — build, import, schedule and publish.", pins: [
+    [1205, 171, "OCR import", "upload typed questions; each gets a confidence (HIGH / MEDIUM / LOW) and low ones are flagged for review.", "b"],
+    [1388, 170, "New quiz or exam", "builder: MCQ, multi-select, short answer, essay; answer keys, points, timer, availability window.", "t"],
+    [325, 255, "Kind", "QUIZ or EXAM.", "b"],
+    [1008, 255, "Window", "open / closed / scheduled and when; untimed papers say so.", "t"],
+    [1147, 255, "Submitted", "attempts in, out of students enrolled.", "b"],
+    [1270, 255, "Average", "mean score; — before any attempt.", "t"],
+    [1363, 255, "Status", "OPEN, CLOSED, SCHEDULED, DRAFT.", "b"]
+  ] },
+  { key: "lc-grades", file: "lc-grades.jpg", w: 1500, h: 1392, title: "Grading", sub: "The marking queue for written answers, and the gradebook where CA and exam marks are entered and submitted.", pins: [
+    [358, 148, "Course chips", "All, or one course.", "b"],
+    [588, 148, "Term selector", "current or past terms (past terms are read-only).", "b"],
+    [816, 148, "Search", "by student name or matric number.", "b"],
+    [1257, 148, "Scheme note", "letters derive from each programme's own grading scheme.", "b"],
+    [590, 215, "Marking queue", "written answers waiting on you; a paper releases only when every answer on it is marked."],
+    [340, 393, "Score field", "bounded to the question's points.", "b"],
+    [432, 393, "Save mark", "enabled once the score is valid.", "t"],
+    [555, 393, "Release to student", "releases the attempt once every written answer is marked."],
+    [640, 680, "Gradebook", "CA and exam per student, bounded by the scheme; the letter derives from the total."],
+    [526, 784, "Course separator", "course code and its caps."],
+    [935, 871, "Mark cells", "typing creates a DRAFT; cells clamp to the caps."],
+    [1253, 1017, "Grade", "toned by position on the scale, never by letter."],
+    [1356, 1100, "Status", "NOT ENTERED → DRAFT → SUBMITTED → APPROVED → PUBLISHED; or RETURNED."],
+    [560, 1220, "Returned note", "the HOD's reason, shown under the student."],
+    [380, 1262, "Departed student", "withdrawn or dropped rows are muted and not editable."],
+    [692, 1333, "Lifecycle note", "you enter and submit; the HOD approves; the registry releases."]
+  ] },
+  { key: "lc-msgs", file: "lc-msgs.jpg", w: 1500, h: 742, title: "Messages", sub: "Student → lecturer conversations; replies land in the student app.", pins: [
+    [480, 234, "Thread", "student, matric number, course; orange dot = unread."],
+    [1435, 234, "Time", "last message.", "l"],
+    [573, 407, "Reply boundary", "students are told replies come within 2 working days."]
+  ] }
+];
+
+const SHOTS_STUDENT = [
+  { key: "st-home", file: "st-home.jpg", w: 1500, h: 1229, title: "Home", sub: "The student's day at a glance — plus the student shell.", pins: [
+    [160, 48, "School header", "\"{shortName} Learning\" and the address.", "b"],
+    [140, 300, "Student navigation", "every area; badges count unread items."],
+    [140, 600, "My courses rail", "per-course progress; a dashed ring when not measured yet."],
+    [1125, 42, "Notifications", "the bell.", "b"],
+    [1216, 42, "Session preview", "canvas-only button demoing session expiry.", "b"],
+    [1384, 42, "Account", "name, matric number, level.", "b"],
+    [700, 142, "Profile banner", "greeting (Lagos time), matric, level, programme, date and teaching week."],
+    [880, 255, "Stat strip", "semester progress (— until measured), due this week, attendance, semester average, unread."],
+    [478, 385, "Due today", "today's quiz with Start."],
+    [878, 385, "Next live class", "time, room and the join rule."],
+    [1278, 385, "Closing discussion", "a graded thread closing soon."],
+    [880, 570, "Continue learning", "resume lessons exactly where you stopped."],
+    [530, 820, "This week", "the next seven days: quizzes, classes, assignments, discussions."],
+    [960, 850, "My standing", "attendance, discussion and quiz bars per course with an on-track / at-risk chip (waits for its quiz source in production)."],
+    [1310, 760, "Latest marks", "marks the registry has released."],
+    [1310, 1040, "Recent activity", "your newest five notifications."]
+  ] },
+  { key: "st-courses", file: "st-courses.jpg", w: 1500, h: 790, title: "Courses", sub: "Course rail on the left, modules and lessons on the right.", pins: [
+    [415, 280, "Course rail", "your courses with progress; \"not measured yet\" when unmeasured."],
+    [1020, 180, "Course progress", "% complete and what counts toward it."],
+    [710, 262, "Module", "opens the module overview page."],
+    [1360, 270, "Module progress", "% of the module complete.", "b"],
+    [720, 470, "Lesson list", "reading, mixed media, PDF, quiz, discussion — each opens its viewer."],
+    [1386, 583, "Due badge", "deadline for today's quiz.", "l"],
+    [1446, 527, "Done tick", "filled once the lesson is finished.", "l"]
+  ] },
+  { key: "st-live", file: "st-live.jpg", w: 1500, h: 765, title: "Live classes", sub: "Rooms run inside Qverse; attendance comes from the room's register.", pins: [
+    [575, 231, "Class row", "title, time, lecturer and what happened."],
+    [1316, 231, "Join in Qverse", "opens the room here; you join under your matric number.", "b"],
+    [1306, 290, "Join opens", "locked until 15 minutes before the start.", "l"],
+    [1418, 290, "State", "LIVE NOW, UPCOMING, PRESENT, ABSENT.", "b"],
+    [1319, 349, "Watch recording", "recordings don't count as attendance.", "l"],
+    [880, 472, "Semester attendance", "classes attended out of classes held, from the register."]
+  ] },
+  { key: "st-disc", file: "st-disc.jpg", w: 1500, h: 765, title: "Discussions", sub: "Threads from all your courses.", pins: [
+    [440, 186, "Thread", "open it to read, post and reply (one level of replies)."],
+    [1300, 186, "Your mark", "your released score, shown on the thread.", "b"],
+    [1413, 186, "You posted", "shows you've taken part.", "t"],
+    [1426, 247, "Closed", "no more posts.", "l"]
+  ] },
+  { key: "st-assess", file: "st-assess.jpg", w: 1500, h: 765, title: "Quizzes & exams", sub: "Every paper, its attempts and its mark.", pins: [
+    [323, 186, "Kind", "QUIZ, ASSIGNMENT or EXAM.", "b"],
+    [505, 186, "Paper", "questions, points, timer, closing time."],
+    [1255, 186, "Attempts", "attempts used; the best is kept.", "b"],
+    [1403, 186, "Start attempt", "opens the runner — hard timer, every answer autosaved to the server.", "t"],
+    [1345, 307, "Mark", "score once released.", "b"],
+    [1426, 307, "Status", "OPEN, GRADED, AWAITING GRADING.", "t"]
+  ] },
+  { key: "st-media", file: "st-media.jpg", w: 1500, h: 765, title: "Media library", sub: "All media delivered to your level.", pins: [
+    [1028, 133, "Course filter", "one course or all.", "b"],
+    [1197, 133, "Type chips", "All, Video, Audio, PDF.", "b"],
+    [1390, 133, "List / Grid", "layout toggle.", "b"],
+    [463, 195, "Item", "opens the viewer; the open is logged."],
+    [1330, 195, "Resume state", "where you stopped.", "b"]
+  ] },
+  { key: "st-grades", file: "st-grades.jpg", w: 1500, h: 765, title: "Grades", sub: "Registry-released results for the semester.", pins: [
+    [880, 155, "Grade stats", "semester average, courses graded, attendance, awaiting release."],
+    [1358, 239, "Spec chips", "canvas-only — preview the loaded, loading and error states.", "b"],
+    [640, 390, "Grades table", "CA, exam, total and grade per course."],
+    [1195, 331, "Unreleased", "— until the registry publishes the semester."],
+    [1393, 373, "Grade", "the letter from your programme's scheme.", "l"]
+  ] },
+  { key: "st-announce", file: "st-announce-v2.jpg", w: 1500, h: 770, title: "Announcements", sub: "Only what targets your level reaches you.", pins: [
+    [333, 187, "Type badge", "General, Maintenance, Course.", "b"],
+    [510, 188, "Announcement", "opening it marks it read; the sidebar badge counts unread."],
+    [330, 418, "Byline", "the office and audience for school notices; course code only for lecturer notices — never a person."],
+    [1430, 187, "Date", "day-first.", "l"]
+  ] },
+  { key: "st-msgs", file: "st-msgs.jpg", w: 1500, h: 765, title: "Messages", sub: "Conversations with your lecturers.", pins: [
+    [1398, 132, "New message", "only to a lecturer on one of your registered courses.", "b"],
+    [500, 196, "Thread", "lecturer, course, last message; dot = unread."],
+    [1425, 196, "Time", "last message.", "l"]
+  ] }
+];
+
+const GROUPS = [
+  { key: "console", title: "Console (QHub staff)", kicker: "9B.1 · PLATFORM ADMIN", sub: "Qverse's estate console. The shell (sidebar, top bar, right rail) is annotated on Systems overview.", shots: SHOTS_CONSOLE },
+  { key: "admin", title: "Institution portal — admin", kicker: "9B.2 · SCHOOL ADMINISTRATION", sub: "The registry's view of one school. The shell is annotated on Overview.", shots: SHOTS_ADMIN },
+  { key: "lect", title: "Institution portal — lecturer", kicker: "9B.3 · TEACHING STAFF", sub: "Same portal, lecturer shell — scoped to assigned courses. The shell is annotated on My teaching.", shots: SHOTS_LECT },
+  { key: "student", title: "Student app", kicker: "9B.4 · STUDENTS", sub: "What a student sees. The shell is annotated on Home.", shots: SHOTS_STUDENT }
+];
+
+// Places each label beside its pin without overlapping other labels or pins; labels with no free spot are hidden (hover shows them).
+function placeTags(s, cw, hotIdx) {
+  const k = s.w / Math.max(cw, 200);
+  const r = 13 * k, gap = 5 * k, H = 19 * k;
+  const boxes = s.pins.map(p => ({ x: p[0] - r, y: p[1] - r, w: 2 * r, h: 2 * r }));
+  const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const placed = [];
+  return s.pins.map((p, i) => {
+    const W = (p[2].length * 6.2 + 14) * k, px = p[0], py = p[1];
+    const C = { r: [px + r + gap, py - H / 2], l: [px - r - gap - W, py - H / 2], b: [px - W / 2, py + r + gap], t: [px - W / 2, py - r - gap - H],
+      br: [px + r * .6, py + r * .6 + gap], tr: [px + r * .6, py - r * .6 - gap - H], bl: [px - r * .6 - W, py + r * .6 + gap], tl: [px - r * .6 - W, py - r * .6 - gap - H] };
+    const order = [p[4], "r", "l", "b", "t", "br", "tr", "bl", "tl"].filter((v, j, a) => v && a.indexOf(v) === j);
+    let best = null;
+    for (const o of order) {
+      const bx = { x: C[o][0], y: C[o][1], w: W, h: H };
+      if (bx.x < 2 || bx.y < 2 || bx.x + bx.w > s.w - 2 || bx.y + bx.h > s.h - 2) continue;
+      let cost = 0; boxes.forEach((b2, j) => { if (j !== i) cost += ov(bx, b2); }); placed.forEach(b2 => { cost += ov(bx, b2); });
+      if (!best || cost < best.cost) best = { bx, cost };
+      if (cost === 0) break;
+    }
+    if (!best) best = { bx: { x: Math.min(Math.max(2, C.r[0]), s.w - W - 2), y: Math.max(2, C.r[1]), w: W, h: H }, cost: 1 };
+    const fits = best.cost === 0;
+    if (fits) placed.push(best.bx);
+    const show = hotIdx === null ? fits : hotIdx === i;
+    return { show, tl: (best.bx.x / s.w * 100).toFixed(2) + "%", tt: (best.bx.y / s.h * 100).toFixed(2) + "%" };
+  });
+}
+
+class Component extends DCLogic {
+  state = { hot: null, cw: 880 };
+  componentDidMount() {
+    const measure = () => { const el = document.getElementById("screens"); if (!el) return; const w = Math.round(el.clientWidth / 10) * 10; if (w && w !== this.state.cw) this.setState({ cw: w }); };
+    measure(); setTimeout(measure, 800);
+    if (typeof ResizeObserver !== "undefined") { this._ro = new ResizeObserver(measure); const el = document.getElementById("screens"); if (el) this._ro.observe(el); else setTimeout(() => { const e2 = document.getElementById("screens"); if (e2) this._ro.observe(e2); }, 800); }
+  }
+  componentWillUnmount() { if (this._ro) this._ro.disconnect(); }
+  renderVals() {
+    const theme = this.props.theme ?? "light";
+    const hot = this.state.hot;
+    const showTags = this.props.showTags ?? true, cw = this.state.cw;
+    const groups = GROUPS.map((g, gi) => ({
+      id: "sc-" + g.key, title: g.title, kicker: g.kicker, sub: g.sub, count: g.shots.length,
+      shots: g.shots.map((s, si) => {
+        const hotIdx = hot && hot.split(":")[0] === s.key ? +hot.split(":")[1] : null;
+        const place = placeTags(s, cw, hotIdx);
+        const pins = s.pins.map((p, i) => {
+          const k = s.key + ":" + i, on = hotIdx === i;
+          return { n: i + 1, label: p[2], text: p[3], left: (p[0] / s.w * 100).toFixed(2) + "%", top: (p[1] / s.h * 100).toFixed(2) + "%",
+            bg: on ? "#1D5FBF" : "#E8853D", scale: on ? 1.3 : 1, rowBg: on ? "var(--accent-soft)" : "transparent",
+            tl: place[i].tl, tt: place[i].tt, show: place[i].show, tagBg: on ? "#1D5FBF" : "rgba(21,28,38,.9)", tagZ: on ? 5 : 3,
+            on: () => this.setState({ hot: k }), off: () => this.setState({ hot: null }) };
+        });
+        return { id: "sc-" + s.key, num: "9b." + (gi + 1) + "." + (si + 1), title: s.title, sub: s.sub, src: "shots/" + s.file,
+          pins, tags: pins.filter(p => p.show && (showTags || hotIdx !== null)) };
+      })
+    }));
+    return { theme, groups, isDark: theme === "dark", isLight: theme !== "dark", logoSrc: theme === "dark" ? "assets/qverse-lockup-color-white.gif" : "assets/qverse-lockup-color-dark.gif" };
+  }
+}
+</script>
+</body>
+</html>
