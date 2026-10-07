@@ -20,15 +20,6 @@ import { useFeeManagementUiStore } from "../../store/fee-management-ui.store"
 import { useInvoice } from "../../hooks/use-invoices"
 import type { InitiatePaymentDto, PaymentMethod } from "../../types"
 
-// Offline bank details — rendered when checkoutUrl is null
-const BANK_DETAILS = {
-  bankName: "First Bank of Nigeria",
-  accountName: "University Bursary Account",
-  accountNumber: "2020202020",
-  sortCode: "011-2",
-  note: "Use your invoice number as the payment narration.",
-} as const
-
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   GATEWAY: "Online (Card / Transfer)",
   CARD: "Debit Card",
@@ -119,9 +110,22 @@ export function PaymentModal() {
     })
   }
 
-  // Offline instructions shown after successful initiation with no checkoutUrl
-  const offlineData =
-    initiate.isSuccess && !initiate.data?.checkoutUrl ? initiate.data : null
+  /**
+   * The school's payment setup is not complete (B80 ruling 2).
+   *
+   * No checkout URL came back, so no provider ever saw this and nothing was
+   * charged. This surface used to answer that with bank details carrying a
+   * hard-coded account number — the same one for every institution — which
+   * told a payer to send school fees to an account nobody owns. It now says
+   * what actually happened and offers no way to pay.
+   *
+   * The payment reference is deliberately not shown either: a reference
+   * beside "nothing was charged" reads as something to quote at a bank.
+   *
+   * This whole tree is retired once /learn Payments ships and
+   * /student/fees redirects to it; until then this is its only state.
+   */
+  const setupIncomplete = initiate.isSuccess && !initiate.data?.checkoutUrl
 
   return (
     <Modal
@@ -131,9 +135,9 @@ export function PaymentModal() {
       subtitle={invoice?.feeType.name ?? ""}
       size="sm"
       footer={
-        offlineData ? (
+        setupIncomplete ? (
           <Button onClick={handleClose} className="w-full">
-            Done — I have the bank details
+            Close
           </Button>
         ) : (
           <>
@@ -161,30 +165,13 @@ export function PaymentModal() {
         )
       }
     >
-      {/* ── Offline payment instructions (post-initiation, checkoutUrl null) ── */}
-      {offlineData ? (
+      {/* ── Setup incomplete: no checkout opened, nothing charged (B80 r2) ── */}
+      {setupIncomplete ? (
         <div className="space-y-4">
-          <p className="text-sm font-medium text-foreground">
-            Bank Transfer Details
+          <p className="text-sm text-foreground">
+            Payments are paused — the school&apos;s payment setup isn&apos;t
+            complete. Nothing was charged; try again later.
           </p>
-          <dl className="space-y-2 rounded-xl border border-border bg-muted/40 p-4 text-sm">
-            {Object.entries({
-              "Bank Name": BANK_DETAILS.bankName,
-              "Account Name": BANK_DETAILS.accountName,
-              "Account Number": BANK_DETAILS.accountNumber,
-              "Sort Code": BANK_DETAILS.sortCode,
-              Reference: offlineData.referenceNumber,
-            }).map(([label, value]) => (
-              <div
-                key={label}
-                className="flex items-start justify-between gap-3"
-              >
-                <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                <dd className="text-right font-medium break-all">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="text-xs text-muted-foreground">{BANK_DETAILS.note}</p>
         </div>
       ) : (
         <div className="space-y-5">
