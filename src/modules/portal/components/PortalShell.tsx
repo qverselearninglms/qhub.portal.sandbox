@@ -25,6 +25,9 @@ import {
   type TenantChrome,
 } from "@/lib/tenant/chrome"
 import { TenantIncidentBanner } from "@/modules/announcements/components/TenantIncidentBanner"
+import { visibleNav } from "@/lib/feature-flags/moduleGate"
+import { portalViewFlag } from "@/modules/portal/data/moduleGate"
+import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
 
 /**
  * The institution portal's frame, lifted from the bundle 25 canvas.
@@ -65,6 +68,7 @@ export function PortalShell({
   badges,
   onSignOut,
   sessionWarning,
+  flags,
   children,
 }: {
   role: PortalRole
@@ -102,6 +106,14 @@ export function PortalShell({
    * interrupts.
    */
   sessionWarning: SessionWarningDialogProps
+  /**
+   * This institution's module flags, from GET /tenant/features.
+   *
+   * `undefined` while the read is in flight or after it failed, which hides
+   * the gated entries too: a pill that opens a module the school may not own
+   * is the one mistake this gate exists to stop.
+   */
+  flags: FeatureFlagMap | undefined
   children: ReactNode
 }) {
   // next-themes rather than local state: the app already runs it, and it
@@ -111,6 +123,17 @@ export function PortalShell({
   const [read, setRead] = useState(false)
 
   const nav = role === "admin" ? NAV_ADMIN : NAV_LECTURER
+  /**
+   * The rail. The role's nav minus the entries whose module this institution
+   * does not have — README B75 GATING, "off → the menu item is removed in the
+   * portal (admin)". The canvas filters its own NAV array the same way
+   * (IP:3086) rather than drawing a greyed pill.
+   *
+   * `here` is read off the UNFILTERED nav, because the crumb over the
+   * isn't-enabled card still has to say "Accommodation". Filtering both would
+   * have the card headed "Overview".
+   */
+  const railNav = visibleNav(nav, (entry) => portalViewFlag(entry.view), flags)
   const here = nav.find((n) => n.view === view) ?? nav[0]!
   const initials = identity.name
     .split(" ")
@@ -273,7 +296,7 @@ export function PortalShell({
               overflowY: "auto",
             }}
           >
-            {nav.map((n) => {
+            {railNav.map((n) => {
               const on = view === n.view
               const badge = badges[n.view]
 

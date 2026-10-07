@@ -17,7 +17,12 @@ export type PortalView =
   | "msgs"
   | "announce"
   | "support"
+  // The two flag-gated admin views (B75, B77). Both are in the nav set below
+  // and both are governed by `moduleGate`: the entry is drawn only where the
+  // institution has the module AND this build has its screens.
+  | "acc"
   | "billing"
+  | "inst"
   | "settings"
 
 export type NavEntry = { view: PortalView; label: string; d: string }
@@ -60,7 +65,29 @@ export const NAV_ADMIN: NavEntry[] = [
     label: "Support",
     d: "M21 11.5a8.38 8.38 0 01-8.5 8.5 8.5 8.5 0 118.5-8.5zM12 17v.5M12 13a2.5 2.5 0 10-2.5-2.5",
   },
+  /**
+   * IP:3053 — label and icon verbatim, and in the canvas's own position:
+   * Accommodation, then Billing, then Instalments. Both of these entries are
+   * flag-gated (README B75 GATING, B77 FLAG), so `moduleGate` decides whether
+   * they reach the rail; they stay in this list either way, because the crumb
+   * over the isn't-enabled card is read from here.
+   */
+  {
+    view: "acc",
+    label: "Accommodation",
+    d: "M3 18V7M3 14h18v4M21 18v-3a3 3 0 00-3-3h-8v2M7 12a2 2 0 100-4 2 2 0 000 4z",
+  },
   { view: "billing", label: "Billing", d: "M2 7h20v10H2zM2 11h20" },
+  /**
+   * IP:3055. "Instalments" in the rail, one L, as drawn — the registry's own
+   * label for the same flag is "Installment plans", and the isn't-enabled card
+   * uses each spelling exactly where the canvas puts it.
+   */
+  {
+    view: "inst",
+    label: "Instalments",
+    d: "M2 7h20v10H2zM6 11h3M11 11h3M16 11h2M6 14h12",
+  },
   {
     view: "settings",
     label: "Settings",

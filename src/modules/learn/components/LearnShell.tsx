@@ -18,7 +18,10 @@ import "@/modules/learn/components/learn-tokens.css"
  */
 
 import { drawsHost } from "@/lib/tenant/chrome"
+import { visibleNav } from "@/lib/feature-flags/moduleGate"
+import { learnViewFlag } from "@/modules/learn/data/moduleGate"
 import { UnmeasuredRing } from "@/modules/learn/components/TableStates"
+import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
 
 export type LearnView =
   | "home"
@@ -31,6 +34,11 @@ export type LearnView =
   | "assess"
   | "medialib"
   | "grades"
+  // The two flag-gated student views (B76, B75). Both are in the rail below
+  // and both are governed by `moduleGate`: the entry is drawn only where the
+  // institution has the module AND this build has its screens.
+  | "payments"
+  | "acc"
   | "announce"
   | "msgs"
 
@@ -66,6 +74,23 @@ const NAV: { key: LearnView; label: string; d: string }[] = [
     key: "grades",
     label: "Grades",
     d: "M12 20h9M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z",
+  },
+  /**
+   * SA:1908-1909 — labels and icons verbatim, and in the canvas's own
+   * position: after Grades, Payments then Accommodation. Both are flag-gated
+   * (README B76, B75), so `moduleGate` decides whether they reach the rail;
+   * they stay in this list either way, because `learnScreenLabel` and the
+   * crumb over the isn't-enabled card are read from here.
+   */
+  {
+    key: "payments",
+    label: "Payments",
+    d: "M2 7h20v10H2zM2 11h20M6 15h4",
+  },
+  {
+    key: "acc",
+    label: "Accommodation",
+    d: "M3 18V7M3 14h18v4M21 18v-3a3 3 0 00-3-3h-8v2M7 12a2 2 0 100-4 2 2 0 000 4z",
   },
   {
     key: "announce",
@@ -203,6 +228,7 @@ export function LearnShell({
   badges,
   onSignOut,
   onMarkAllRead,
+  flags,
   children,
 }: {
   view: LearnView
@@ -230,12 +256,33 @@ export function LearnShell({
   /** Per-nav unread counts. A key absent means no badge, not a zero. */
   badges: Partial<Record<LearnView, number>>
   onSignOut: () => void
+  /**
+   * This institution's module flags, from GET /tenant/features.
+   *
+   * README B75 GATING: off → "the menu item is removed… in the student app".
+   * Removed from the rail, not greyed in it — so the rail is filtered here
+   * rather than each entry drawn in a disabled form. `undefined` while the
+   * read is in flight or after it failed, which hides the gated entries too:
+   * a pill that opens a module the school may not own is the one mistake this
+   * gate exists to stop.
+   */
+  flags: FeatureFlagMap | undefined
   children: ReactNode
 }) {
   // next-themes rather than local state: the app already runs it, and it
   // writes the class before first paint, so nothing flashes the wrong theme.
   const { setTheme } = useTheme()
   const [bellOpen, setBellOpen] = useState(false)
+
+  /**
+   * The rail. NAV minus the entries whose module this school does not have —
+   * the canvas splices them out of its own NAV array (SA:1914, SA:1917) rather
+   * than drawing them in a disabled form.
+   *
+   * The crumb above is NOT read from this: the page passes it, and over the
+   * isn't-enabled card it still has to name the module.
+   */
+  const railNav = visibleNav(NAV, (item) => learnViewFlag(item.key), flags)
 
   return (
     <div
@@ -326,7 +373,7 @@ export function LearnShell({
         <RailLabel>STUDENT</RailLabel>
 
         <nav style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          {NAV.map((item) => {
+          {railNav.map((item) => {
             const on = view === item.key
             const n = badges[item.key]
 

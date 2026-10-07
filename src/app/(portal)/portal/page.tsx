@@ -197,6 +197,14 @@ import {
 } from "@/modules/portal/components/UploadMedia"
 import { InviteLecturer } from "@/modules/portal/components/InviteLecturer"
 import { PortalShell } from "@/modules/portal/components/PortalShell"
+import { ModuleNotEnabled } from "@/modules/portal/components/ModuleNotEnabled"
+import {
+  portalModuleNotice,
+  portalRestoreOpens,
+  portalShowsNotEnabled,
+  type ModuleTicket,
+} from "@/modules/portal/data/moduleGate"
+import { useTenantFeatures } from "@/hooks/useTenantFeatures"
 import { PortalForgotPassword } from "@/modules/portal/components/PortalForgotPassword"
 import { PortalSignIn } from "@/modules/portal/components/PortalSignIn"
 import {
@@ -322,6 +330,16 @@ export default function PortalPage() {
    * cards show only the chrome built from it.
    */
   const tenant = useTenant()
+  /**
+   * Which of this institution's modules are switched on (START_HERE §5 step 1,
+   * GET /tenant/features). The shell's rail is filtered by it, the two
+   * flag-gated views are opened or refused by it, and the restored-screen gate
+   * below consults it too.
+   *
+   * `role !== null` is the session, as every other read on this page is
+   * written: the call carries the bearer.
+   */
+  const { flags } = useTenantFeatures(role !== null)
 
   /**
    * `/portal?view=forgot` opens the forgot card with an empty address — where
@@ -361,6 +379,15 @@ export default function PortalPage() {
   const [uploading, setUploading] = useState(false)
   const [uploaded, setUploaded] = useState<MediaItem[]>([])
   const [raising, setRaising] = useState(false)
+  /**
+   * The words the composer opens with, when something else filled them in.
+   *
+   * The isn't-enabled card's button raises a PRE-FILLED ticket (README B75
+   * GATING; IP:4047 writes both the subject and the body). Null for the
+   * composer opened from Support or from the Overview shortcut, which opens
+   * empty as it always has.
+   */
+  const [ticketDraft, setTicketDraft] = useState<ModuleTicket | null>(null)
   const [scheduling, setScheduling] = useState(false)
   const [creating, setCreating] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -1942,7 +1969,21 @@ export default function PortalPage() {
       if (
         role !== null &&
         isPortalView(record.view) &&
-        portalScreenLabel(role, record.view) !== null
+        portalScreenLabel(role, record.view) !== null &&
+        // And not a screen this INSTITUTION is known not to have. A module
+        // switched off in the console between the sign-out and the sign-in
+        // would otherwise be reopened by the back door, past a rail that no
+        // longer draws a door to it.
+        //
+        // KNOWN not to have: this runs in the same render that first enables
+        // the flags read, so `flags` is undefined here every time and a gate
+        // demanding a definite "on" would refuse every gated screen always —
+        // including at a school that owns the module, after a banner that
+        // promised "you'll land back on {screen}". `portalRestoreOpens`
+        // refuses on a definite off and on a module with no screens in this
+        // build, and otherwise restores the view and lets the view's own gate
+        // draw the isn't-enabled card when the answer arrives.
+        portalRestoreOpens(record.view, flags)
       ) {
         setView(record.view)
       }
@@ -2146,6 +2187,7 @@ export default function PortalPage() {
         endPortalSession()
       }}
       sessionWarning={sx}
+      flags={flags}
     >
       {view === "overview" && (
         <Overview
@@ -2348,6 +2390,41 @@ export default function PortalPage() {
           onRefused={(e, fallback) => setBell(withServerReason(e, fallback))}
         />
       )}
+
+      {/*
+        THE FLAG-GATED MODULES (START_HERE §5 step 1).
+
+        A module this institution does not have answers with the drawn
+        isn't-enabled card, not a 404 and not a blank frame — Accommodation at
+        IP:1501-1506, Instalments at IP:1961. Admin-only, like the nav entries
+        they stand in for: neither view is in the lecturer's shell.
+
+        There is no branch for the module being ON because neither module's
+        screens exist in this build yet. `MODULE_SURFACE_BUILT` keeps the rail
+        from drawing a door to an empty room until they do, and the slice that
+        lifts them flips that entry and adds the branch here.
+      */}
+      {admin &&
+        portalShowsNotEnabled(view, flags) &&
+        (() => {
+          const notice = portalModuleNotice(view, chrome?.school ?? "")
+
+          // Null on a host whose school did not resolve: the heading is a
+          // sentence about THIS institution, and the portal's rule is to draw
+          // no identity rather than one that is not this one (chromeFor).
+          return notice === null ? null : (
+            <ModuleNotEnabled
+              notice={notice}
+              onRaiseTicket={(ticket) => {
+                // IP:4047 — the card's button opens the Support composer with
+                // the ticket already written.
+                setTicketDraft(ticket)
+                setView("support")
+                setRaising(true)
+              }}
+            />
+          )
+        })()}
 
       {view === "billing" && admin && (
         // IP:1359-1360 stacks the billing column, and bundle 68's fee
@@ -2993,7 +3070,11 @@ export default function PortalPage() {
 
       {raising && (
         <NewTicket
-          onClose={() => setRaising(false)}
+          initial={ticketDraft}
+          onClose={() => {
+            setRaising(false)
+            setTicketDraft(null)
+          }}
           onRaise={async ({ subject, body }) => {
             // Bundle 30 removed the priority chips: the platform team sets
             // priority when they pick a ticket up, which is what the endpoint
@@ -3010,6 +3091,7 @@ export default function PortalPage() {
               ...n,
             ])
             setRaising(false)
+            setTicketDraft(null)
           }}
         />
       )}

@@ -13,14 +13,25 @@ import { Modal } from "@/modules/portal/components/Modal"
  */
 
 export function NewTicket({
+  initial = null,
   onClose,
   onRaise,
 }: {
+  /**
+   * The words the composer opens with, for a ticket something else already
+   * wrote — the isn't-enabled card's "Raise a support ticket" names the module
+   * and says what is wanted (README B75 GATING: "the portal offers a
+   * pre-filled support ticket"). Null, and the fields open empty.
+   *
+   * Both fields are still editable: this is a draft, not a submission. The
+   * composer is remounted per opening, so a second one opens with its own.
+   */
+  initial?: { subject: string; body: string } | null
   onClose: () => void
   onRaise: (t: { subject: string; body: string }) => void
 }) {
-  const [subject, setSubject] = useState("")
-  const [body, setBody] = useState("")
+  const [subject, setSubject] = useState(initial?.subject ?? "")
+  const [body, setBody] = useState(initial?.body ?? "")
 
   const ready = subject.trim().length > 2 && body.trim().length > 5
 

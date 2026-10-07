@@ -5,6 +5,13 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { errorMessage } from "@/lib/api-error"
 import { useTenantChrome } from "@/lib/tenant/chrome"
+import { useTenantFeatures } from "@/hooks/useTenantFeatures"
+import { ModuleNotEnabled } from "@/modules/learn/components/ModuleNotEnabled"
+import {
+  learnModuleNotice,
+  learnRestoreOpens,
+  learnShowsNotEnabled,
+} from "@/modules/learn/data/moduleGate"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
@@ -319,6 +326,11 @@ const CRUMB: Record<LearnView, string> = {
   assess: "Quizzes & exams",
   medialib: "Media library",
   grades: "Grades",
+  // The two flag-gated views (B76, B75). Their crumbs are the rail's own
+  // labels, like every other entry here — the crumb still names the module
+  // over the isn't-enabled card.
+  payments: "Payments",
+  acc: "Accommodation",
   announce: "Announcements",
   msgs: "Messages",
 }
@@ -388,6 +400,13 @@ export default function LearnPage() {
   // returns below.
   const chrome = useTenantChrome()
   const signedIn = student !== null
+  /**
+   * Which of this institution's modules are switched on (START_HERE §5 step 1,
+   * GET /tenant/features). The rail is filtered by it, the two flag-gated
+   * views are opened or refused by it, and the restored-screen gate below
+   * consults it too.
+   */
+  const { flags } = useTenantFeatures(signedIn)
   const studentId = student?.profile?.id ?? null
 
   /**
@@ -1246,7 +1265,20 @@ export default function LearnPage() {
       // a kept draft is the one that mounts; the drafts wait in the registry
       // until that card asks for them.
       const kept = parseLearnScreen(record.view)
-      if (kept !== null) {
+      // And not a screen this INSTITUTION is known not to have. A module
+      // switched off between the sign-out and the sign-in would otherwise be
+      // reopened by the back door, past a rail that no longer draws a door to
+      // it.
+      //
+      // KNOWN not to have: this runs in the same render that first enables the
+      // flags read, so `flags` is undefined here every time and a gate
+      // demanding a definite "on" would refuse every gated screen always —
+      // including at a school that owns the module, after a banner that
+      // promised "you'll land back on {screen}". `learnRestoreOpens` refuses
+      // on a definite off and on a module with no screens in this build, and
+      // otherwise restores the screen and lets the view's own gate draw the
+      // isn't-available card when the answer arrives.
+      if (kept !== null && learnRestoreOpens(kept.view, flags)) {
         setView(kept.view)
         if (kept.courseCode !== null) setCourseCode(kept.courseCode)
       }
@@ -1483,6 +1515,7 @@ export default function LearnPage() {
         msgs: messagesQuery.data?.unread ?? 0,
         announce: unreadAnnouncements,
       }}
+      flags={flags}
       onMarkAllRead={() => readAllNotices.mutate()}
       onSignOut={() => {
         // The ruling: "a sign-out in one tab signs out every tab" — new to this
@@ -1494,6 +1527,30 @@ export default function LearnPage() {
         endStudentSession()
       }}
     >
+      {/*
+        THE FLAG-GATED MODULES (START_HERE §5 step 1).
+
+        A module this institution does not have answers with the drawn
+        isn't-enabled card, not a 404 and not a blank frame — Payments at
+        SA:1102-1104, Accommodation at SA:1221-1226. Behind `overlay === null`
+        like every other view here, so a lesson or a quiz still covers it.
+
+        There is no branch for the module being ON because neither module's
+        screens exist in this build yet. `MODULE_SURFACE_BUILT` keeps the rail
+        from drawing a door to an empty room until they do, and the slice that
+        lifts them flips that entry and adds the branch here.
+      */}
+      {overlay === null &&
+        learnShowsNotEnabled(view, flags) &&
+        (() => {
+          const notice = learnModuleNotice(view, chrome?.school ?? "")
+
+          // Null on a host whose school did not resolve: both bodies are
+          // sentences about THIS institution, and the app's rule is to draw no
+          // identity rather than one that is not this one (chromeFor).
+          return notice === null ? null : <ModuleNotEnabled notice={notice} />
+        })()}
+
       {overlay === null && view === "home" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <HomeBanner
