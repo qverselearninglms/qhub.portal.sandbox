@@ -74,6 +74,26 @@ function apiWords(error: unknown): string | null {
  * (`new Error("Pick a file first")`), or the network's ("Network Error").
  */
 export function errorMessage(error: unknown, fallback: string): string {
+  return serverWords(error) ?? fallback
+}
+
+/**
+ * The same words, and NULL when the refusal carried none — for a caller that
+ * has no sentence of its own to put there and must not write one.
+ *
+ * WHY THIS EXISTS. B81 #5 is explicit about the module-off refusals ("the
+ * server sends `message` and clients render it VERBATIM; clients never compose
+ * their own"), and every refusal in the accommodation tree follows the same
+ * envelope. A generic client sentence for a wordless refusal is authored copy:
+ * invisible at review, permanent in the product, and never drawn by Design. So
+ * a surface whose canvas has no failure state asks for the words, renders them
+ * when they are there, and reports the hole when they are not — rather than
+ * filling it.
+ *
+ * `errorMessage` is this function plus a caller-supplied sentence, which is
+ * right wherever that sentence is one Design drew for exactly that refusal.
+ */
+export function serverWords(error: unknown): string | null {
   const e = error as ApiErrorShape | null
 
   const words = apiWords(error)
@@ -92,7 +112,7 @@ export function errorMessage(error: unknown, fallback: string): string {
     return top
   }
 
-  return fallback
+  return null
 }
 
 /**

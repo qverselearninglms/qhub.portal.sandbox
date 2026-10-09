@@ -2,7 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState } from "react"
 
-import { errorMessage } from "@/lib/api-error"
+import { errorMessage, serverWords } from "@/lib/api-error"
 import { Overview } from "@/modules/portal/components/Overview"
 import { Announcements } from "@/modules/portal/components/Announcements"
 import { CourseCatalogue } from "@/modules/portal/components/CourseCatalogue"
@@ -198,10 +198,12 @@ import {
 import { InviteLecturer } from "@/modules/portal/components/InviteLecturer"
 import { PortalShell } from "@/modules/portal/components/PortalShell"
 import { ModuleNotEnabled } from "@/modules/portal/components/ModuleNotEnabled"
+import { Accommodation } from "@/modules/portal/components/accommodation/Accommodation"
 import {
   portalModuleNotice,
   portalRestoreOpens,
   portalShowsNotEnabled,
+  portalViewOpens,
   type ModuleTicket,
 } from "@/modules/portal/data/moduleGate"
 import { useTenantFeatures } from "@/hooks/useTenantFeatures"
@@ -2399,10 +2401,12 @@ export default function PortalPage() {
         IP:1501-1506, Instalments at IP:1961. Admin-only, like the nav entries
         they stand in for: neither view is in the lecturer's shell.
 
-        There is no branch for the module being ON because neither module's
-        screens exist in this build yet. `MODULE_SURFACE_BUILT` keeps the rail
-        from drawing a door to an empty room until they do, and the slice that
-        lifts them flips that entry and adds the branch here.
+        THE OTHER HALF OF THIS BRANCH IS `portalViewOpens`, NOT `!this`. An
+        unknown flag — the read in flight, or failed — draws NEITHER this card
+        nor the module: the card's first line is a sentence about what this
+        institution owns, and the module is a screen for a school that owns it.
+        `MODULE_SURFACE_BUILT` is the second half of that condition and keeps
+        the rail and this seam from drawing a door to an empty room.
       */}
       {admin &&
         portalShowsNotEnabled(view, flags) &&
@@ -2425,6 +2429,53 @@ export default function PortalPage() {
             />
           )
         })()}
+
+      {/*
+        ACCOMMODATION & HOSTELS (B75), the staff side.
+
+        Admin-only and flag-gated, like the nav entry it stands behind: the
+        branch above draws the isn't-enabled card when the institution does
+        not have the module, and this draws the module when the flag is a
+        DEFINITE on and this build has the screens. The surface is
+        self-contained — it owns its own reads and writes, as `FeeSchedule`
+        does — so what the page hands it is the session's permission strings
+        and the two reporters every other surface gets.
+      */}
+      {view === "acc" && admin && portalViewOpens(view, flags) && (
+        <Accommodation
+          school={chrome?.school ?? ""}
+          canManage={perms.includes("accommodation.manage")}
+          canManageResidents={perms.includes("accommodation.residents.manage")}
+          canManageMaintenance={perms.includes(
+            "accommodation.maintenance.manage"
+          )}
+          canManageRequests={perms.includes("accommodation.requests.manage")}
+          canManageMoney={perms.includes("accommodation.money.manage")}
+          onNotice={(text) =>
+            setBell((n) => [{ text, when: "Just now" }, ...n])
+          }
+          /*
+           * THE SERVER'S WORDS, OR DESIGN'S, OR NONE. `drawn` arrives only
+           * from the one act whose refusal the canvas wrote a sentence for
+           * (js:425); every other refusal speaks for itself, and one that
+           * carries no words puts no line on the bell at all. That silence is
+           * reported as a design gap — the accommodation canvas draws no
+           * failure state — and is not papered over with a sentence this app
+           * made up.
+           */
+          onRefused={(e, drawn) => {
+            const said = drawn ?? serverWords(e)
+
+            if (said !== null)
+              setBell((n) => [{ text: said, when: "Just now" }, ...n])
+          }}
+          onRaiseTicket={(ticket) => {
+            setTicketDraft(ticket)
+            setView("support")
+            setRaising(true)
+          }}
+        />
+      )}
 
       {view === "billing" && admin && (
         // IP:1359-1360 stacks the billing column, and bundle 68's fee

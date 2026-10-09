@@ -13,6 +13,7 @@ import {
   portalRestoreOpens,
   portalShowsNotEnabled,
   portalViewFlag,
+  portalViewOpens,
 } from "@/modules/portal/data/moduleGate"
 import {
   NAV_ADMIN,
@@ -203,6 +204,41 @@ describe("whether the admin shell reopens a restored screen", () => {
     expect(portalRestoreOpens("billing", undefined, built)).toBe(true)
     expect(portalRestoreOpens("overview", {}, built)).toBe(true)
     expect(portalRestoreOpens("support", { accommodation: false }, built)).toBe(
+      true
+    )
+  })
+})
+
+describe("whether the admin view may draw the module", () => {
+  /*
+   * NOT `!portalShowsNotEnabled`. That is false on an unknown flag, so the
+   * page drew the module while the flags read was still in flight — the exact
+   * case `showsNotEnabled` refuses to draw the CARD for, for the same reason.
+   */
+  const built = withBuilt(ACCOMMODATION, INSTALLMENTS)
+
+  it("draws nothing while the read has no answer", () => {
+    expect(portalViewOpens("acc", undefined, built)).toBe(false)
+    expect(portalShowsNotEnabled("acc", undefined)).toBe(false)
+  })
+
+  it("draws the module on a definite on, with the screens built", () => {
+    expect(portalViewOpens("acc", { accommodation: true }, built)).toBe(true)
+  })
+
+  it("refuses a definite off", () => {
+    expect(portalViewOpens("acc", { accommodation: false }, built)).toBe(false)
+  })
+
+  it("refuses a module this build has no screens for, flag or no flag", () => {
+    expect(portalViewOpens("acc", { accommodation: true }, withBuilt())).toBe(
+      false
+    )
+  })
+
+  it("lets an ungated view through whatever the flags say", () => {
+    expect(portalViewOpens("billing", undefined, built)).toBe(true)
+    expect(portalViewOpens("billing", { accommodation: false }, built)).toBe(
       true
     )
   })

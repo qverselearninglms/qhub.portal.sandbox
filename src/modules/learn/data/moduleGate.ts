@@ -1,5 +1,6 @@
 import {
   ACCOMMODATION,
+  moduleViewOpens,
   moduleViewRestores,
   PAYMENTS,
   showsNotEnabled,
@@ -57,6 +58,22 @@ export function learnShowsNotEnabled(
   flags: FeatureFlagMap | undefined
 ): boolean {
   return showsNotEnabled(learnViewFlag(view), flags)
+}
+
+/**
+ * Whether this screen may draw the MODULE — not the negation of the card.
+ *
+ * `!learnShowsNotEnabled` is false while the flags read is in flight, so it
+ * drew the module before anyone knew whether the school had it. A definite
+ * "on" is the condition, and the built surface with it, so this seam and the
+ * rail answer the same question. See `portalViewOpens`, which says the same.
+ */
+export function learnViewOpens(
+  view: LearnView,
+  flags: FeatureFlagMap | undefined,
+  built?: ModuleSurfaceMap
+): boolean {
+  return moduleViewOpens(learnViewFlag(view), flags, built)
 }
 
 export type LearnModuleNotice = { heading: string; body: string }

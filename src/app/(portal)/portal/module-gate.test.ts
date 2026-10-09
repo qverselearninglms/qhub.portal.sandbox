@@ -134,6 +134,53 @@ describe("where the page writes the gate", () => {
     expect(PAGE).toContain('portalModuleNotice(view, chrome?.school ?? "")')
   })
 
+  it("draws a module on a DEFINITE on, never on the negation of the card", () => {
+    /*
+     * `!portalShowsNotEnabled(view, flags)` was the condition on the
+     * accommodation branch, and it is false while the flag state is "unknown"
+     * — so the module drew before anyone knew whether the institution had it,
+     * against the rule `showsNotEnabled` itself states. The positive gate
+     * requires a definite "on" and the built surface, which is also what the
+     * rail requires, so a pill the rail will not draw cannot be opened by
+     * anything else that can set the view.
+     */
+    expect(PAGE).toContain(
+      'view === "acc" && admin && portalViewOpens(view, flags)'
+    )
+    expect(PAGE).not.toContain("!portalShowsNotEnabled(view, flags)")
+  })
+
+  it("says a refusal in the server's words, and says nothing when it had none", () => {
+    /*
+     * The accommodation surface's `onRefused` used to take a required
+     * `fallback: string`, and its eighteen call sites each wrote one. The
+     * canvas draws no failure state for any of them, so every one of those
+     * sentences was this lift's own. `serverWords` returns null instead, and
+     * `drawn` carries only the one sentence Design wrote for a refusal
+     * (js:425).
+     */
+    expect(PAGE).toContain("const said = drawn ?? serverWords(e)")
+    expect(PAGE).toContain("if (said !== null)")
+
+    const surface = readFileSync(
+      path.join(
+        process.cwd(),
+        "src/modules/portal/components/accommodation/Accommodation.tsx"
+      ),
+      "utf8"
+    )
+
+    // No slot to put one in, and not one of the eighteen sentences left. The
+    // word "fallback" survives in the paragraph on the prop that says why it
+    // is gone, so what is asserted is the CODE shape, not the word.
+    expect(surface).toContain(
+      "onRefused: (error: unknown, drawn?: string) => void"
+    )
+    expect(surface).not.toMatch(/fallback: "/)
+    expect(surface).not.toContain("options.fallback")
+    expect(surface.match(/could not/g)).toBeNull()
+  })
+
   it("opens the Support composer already written, from the card's button", () => {
     // README B75 GATING: "the portal offers a pre-filled support ticket".
     expect(PAGE).toContain("setTicketDraft(ticket)")

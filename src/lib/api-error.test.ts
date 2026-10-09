@@ -8,6 +8,7 @@ import {
   errorCode,
   errorEnvelope,
   errorMessage,
+  serverWords,
 } from "@/lib/api-error"
 
 /**
@@ -476,5 +477,63 @@ describe("errorCode and errorEnvelope", () => {
 
     expect(errorCode(bare)).toBeNull()
     expect(errorEnvelope(bare)).toBeNull()
+  })
+})
+
+describe("serverWords", () => {
+  /*
+   * The same precedence as `errorMessage` with the caller's sentence taken
+   * away — for a surface whose canvas draws no failure state and which must
+   * therefore not write one. `errorMessage` is this plus a fallback, so the
+   * two cannot drift.
+   */
+  it("reads the refusal's own words, wherever it carried them", () => {
+    expect(serverWords(refused)).toBe(
+      "Writes are not enabled for this institution."
+    )
+
+    expect(
+      serverWords({
+        message: "Unprocessable Content",
+        status: 422,
+        data: { message: "Pick at least one eligible level." },
+      })
+    ).toBe("Pick at least one eligible level.")
+
+    expect(
+      serverWords({
+        message: "Not Found",
+        status: 404,
+        data: { success: false, error: "Feature 'x' not found" },
+      })
+    ).toBe("Feature 'x' not found")
+  })
+
+  it("answers null for a refusal that carried none, where errorMessage invents", () => {
+    // The status text is not words: `apiClient` puts "Conflict" on `.message`
+    // when the body had no message, and showing that to a member is worse
+    // than showing nothing.
+    const wordless = { message: "Conflict", status: 409, data: {} }
+
+    expect(serverWords(wordless)).toBeNull()
+    expect(errorMessage(wordless, "Design drew this one.")).toBe(
+      "Design drew this one."
+    )
+  })
+
+  it("still lets an error that never reached the server speak", () => {
+    // One of our own, or the network's — no status, so there is nothing else
+    // it could be.
+    expect(serverWords(new Error("Network Error"))).toBe("Network Error")
+    expect(serverWords(new Error("An unexpected error occurred."))).toBeNull()
+  })
+
+  it("is what errorMessage is built on, so the two cannot disagree", () => {
+    const source = readFileSync(
+      path.join(process.cwd(), "src/lib/api-error.ts"),
+      "utf8"
+    )
+
+    expect(source).toContain("return serverWords(error) ?? fallback")
   })
 })

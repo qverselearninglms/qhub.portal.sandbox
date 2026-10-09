@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
-import { errorMessage } from "@/lib/api-error"
+import { errorMessage, serverWords } from "@/lib/api-error"
 import { useTenantChrome } from "@/lib/tenant/chrome"
 import { useTenantFeatures } from "@/hooks/useTenantFeatures"
 import { ModuleNotEnabled } from "@/modules/learn/components/ModuleNotEnabled"
@@ -11,7 +11,27 @@ import {
   learnModuleNotice,
   learnRestoreOpens,
   learnShowsNotEnabled,
+  learnViewOpens,
 } from "@/modules/learn/data/moduleGate"
+import { accommodationGateNotice } from "@/modules/learn/data/accommodationGate"
+import {
+  NOTICES as ACC_NOTICES,
+  faultyItems,
+  repairRows,
+  requestBlockLine,
+  requestRows,
+} from "@/modules/learn/data/accommodation"
+import {
+  myAccommodationApi,
+  myAccommodationQueryOptions,
+  type CheckOutBody,
+  type ReportRepairBody,
+  type RoomChangeBody,
+} from "@/services/myAccommodationApi"
+import { AccommodationView } from "@/modules/learn/components/accommodation/AccommodationView"
+import { ReportRepairDialog } from "@/modules/learn/components/accommodation/ReportRepairDialog"
+import { RoomChangeDialog } from "@/modules/learn/components/accommodation/RoomChangeDialog"
+import { CheckOutEarlyDialog } from "@/modules/learn/components/accommodation/CheckOutEarlyDialog"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
@@ -978,6 +998,163 @@ export default function LearnPage() {
    * of them: the accordion draws one course at a time, and the rail's rings
    * come from the progress call below, which is one request for the lot.
    */
+  /*
+   * ACCOMMODATION — the resident surface (B75), its four reads and its six
+   * acts.
+   *
+   * ENABLED ON THE VIEW, not on `signedIn` like the rest of this page. Every
+   * path in this tree sits behind `feature:accommodation`, so at a school
+   * without the module each of these answers 403 with the B81 #5 envelope —
+   * four refusals per student per page load, on every other screen, for a
+   * module they are not looking at. The other reads here feed the home strip
+   * and are wanted immediately; these feed one view and are asked for when it
+   * opens.
+   */
+  const accOn = signedIn && view === "acc"
+
+  const accApplicationQuery = useQuery({
+    ...myAccommodationQueryOptions.application(),
+    enabled: accOn,
+  })
+
+  const accResidencyQuery = useQuery({
+    ...myAccommodationQueryOptions.residency(),
+    enabled: accOn,
+  })
+
+  const accRepairsQuery = useQuery({
+    ...myAccommodationQueryOptions.repairs(),
+    enabled: accOn,
+  })
+
+  const accRequestsQuery = useQuery({
+    ...myAccommodationQueryOptions.requests(),
+    enabled: accOn,
+  })
+
+  /** Which accommodation dialog is open, if any. One at a time, as drawn. */
+  const [accDialog, setAccDialog] = useState<
+    "repair" | "roomChange" | "checkOut" | null
+  >(null)
+
+  /**
+   * The server's own words when it refused the open dialog's act.
+   *
+   * Kept beside the dialog rather than only on the bell: all three carry a
+   * reason the student has typed, and closing on a refusal would throw it
+   * away. The box is the drawn one; the sentence is always the API's.
+   */
+  const [accRefusal, setAccRefusal] = useState<string | null>(null)
+
+  /** Which condition items the resident has marked, before they confirm. */
+  const [accMarked, setAccMarked] = useState<Record<string, boolean>>({})
+
+  const accNotice = (text: string) =>
+    setLocalNotices((all) => [{ text, when: "Just now" }, ...all])
+
+  /**
+   * A refusal on one of the three dialogs, IN THE SERVER'S OWN WORDS.
+   *
+   * No fallback sentence. This used to take one and five were authored here,
+   * one per act; the accommodation canvas draws no failure state for any of
+   * them (the canvas cannot fail — its store is localStorage), so those
+   * sentences were this lift's invention. A refusal that carries no words now
+   * leaves the dialog open with nothing added, and the missing generic failure
+   * state is reported as a design gap rather than written here.
+   */
+  const accRefused = (e: unknown) => {
+    const said = serverWords(e)
+
+    if (said === null) return
+
+    setAccRefusal(said)
+    accNotice(said)
+  }
+
+  /** The same, for the acts with no dialog open to put the sentence in. */
+  const accRefusedQuietly = (e: unknown) => {
+    const said = serverWords(e)
+
+    if (said !== null) accNotice(said)
+  }
+
+  /**
+   * Confirm the room's condition, or report what is wrong with it.
+   *
+   * ONE CALL FOR BOTH — an empty list confirms and a non-empty one disputes,
+   * which is why the drawn button has two labels and not two buttons. The
+   * receipt differs with it, as drawn.
+   */
+  const accRecordCondition = useMutation({
+    mutationFn: (items: string[]) => myAccommodationApi.recordCondition(items),
+    onSuccess: (_outcome, items) => {
+      accNotice(
+        items.length === 0
+          ? ACC_NOTICES.conditionConfirmed
+          : ACC_NOTICES.conditionDisputed
+      )
+      setAccMarked({})
+      void accResidencyQuery.refetch()
+      // A dispute RAISES a repair, so the list that draws it has to be re-read.
+      void accRepairsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accReportRepair = useMutation({
+    mutationFn: (body: ReportRepairBody) =>
+      myAccommodationApi.reportRepair(body),
+    onSuccess: () => {
+      accNotice(ACC_NOTICES.repairReported)
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accRepairsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  const accConfirmRepair = useMutation({
+    mutationFn: (id: number) => myAccommodationApi.confirmRepair(id),
+    onSuccess: (repair) => {
+      accNotice(ACC_NOTICES.repairClosed(repair.reference))
+      void accRepairsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accReopenRepair = useMutation({
+    mutationFn: (id: number) => myAccommodationApi.reopenRepair(id),
+    onSuccess: (repair) => {
+      accNotice(ACC_NOTICES.repairReopened(repair.reference))
+      void accRepairsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accRequestRoomChange = useMutation({
+    mutationFn: (body: RoomChangeBody) =>
+      myAccommodationApi.requestRoomChange(body),
+    onSuccess: () => {
+      accNotice(ACC_NOTICES.roomChangeRequested)
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accRequestsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  const accRequestCheckOut = useMutation({
+    mutationFn: (body: CheckOutBody) =>
+      myAccommodationApi.requestCheckOut(body),
+    onSuccess: () => {
+      accNotice(ACC_NOTICES.checkOutRequested)
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accRequestsQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
   const coursewareQuery = useQuery({
     ...coursewareQueryOptions.forOffering(selected?.offeringId ?? 0),
     enabled: signedIn && selected !== null,
@@ -1967,6 +2144,119 @@ export default function LearnPage() {
           }}
         />
       )}
+
+      {/*
+        ACCOMMODATION (SA, the ACCOMMODATION block; B75).
+
+        Behind `learnViewOpens` — a DEFINITE "on" and the built surface — so
+        this and the gate branch above can never both draw AND NEITHER DRAWS
+        WHILE THE FLAGS READ IS IN FLIGHT. `!learnShowsNotEnabled` was the
+        condition here and it is false on an unknown flag, so this drew the
+        module before anyone knew whether the school had it. The two branches
+        answer different questions: that one a flag that is a definite OFF,
+        this one the API refusing a module the flag said was on. Both are real
+        — the flag read is three minutes stale by design, and
+        FEATURE_NOT_RELEASED is answered on a flag that is on (B82 #1).
+
+        THE REFUSAL'S OWN SENTENCE IS THE HEADING, per B81 #5: the server sends
+        `message` and the client renders it verbatim, never composing one. Which
+        of the four reads refused does not matter — all four are gated on the
+        same flag by the same middleware — so the first refusal that carries the
+        envelope is the one that speaks.
+      */}
+      {overlay === null &&
+        view === "acc" &&
+        learnViewOpens(view, flags) &&
+        (() => {
+          const refusal = [
+            accApplicationQuery.error,
+            accResidencyQuery.error,
+            accRepairsQuery.error,
+            accRequestsQuery.error,
+          ].find((e) => e !== null && e !== undefined)
+
+          const gate = accommodationGateNotice(refusal, chrome?.school ?? "")
+
+          if (gate !== null) return <ModuleNotEnabled notice={gate} />
+
+          const requests = accRequestsQuery.data
+
+          return (
+            <>
+              <AccommodationView
+                application={accApplicationQuery.data ?? null}
+                residency={accResidencyQuery.data ?? null}
+                repairs={repairRows(accRepairsQuery.data ?? [])}
+                requests={requestRows(requests?.rows ?? [])}
+                requestsBlocked={requests?.hasPendingRequest ?? false}
+                requestBlockLine={requestBlockLine(
+                  requests?.hasPendingRequest ?? false
+                )}
+                marked={accMarked}
+                savingCondition={accRecordCondition.isPending}
+                onToggleItem={(item) =>
+                  setAccMarked((all) => ({
+                    ...all,
+                    [item]: all[item] !== true,
+                  }))
+                }
+                onSubmitCondition={() => {
+                  const residency = accResidencyQuery.data
+
+                  if (residency === null || residency === undefined) return
+
+                  void accRecordCondition.mutate(
+                    faultyItems(residency.condition.itemsOffered, accMarked)
+                  )
+                }}
+                onReportRepair={() => {
+                  setAccRefusal(null)
+                  setAccDialog("repair")
+                }}
+                onConfirmRepair={(id) => void accConfirmRepair.mutate(id)}
+                onReopenRepair={(id) => void accReopenRepair.mutate(id)}
+                onRoomChange={() => {
+                  setAccRefusal(null)
+                  setAccDialog("roomChange")
+                }}
+                onCheckOut={() => {
+                  setAccRefusal(null)
+                  setAccDialog("checkOut")
+                }}
+              />
+
+              {accDialog === "repair" && (
+                <ReportRepairDialog
+                  // The office reads the bed, so the dialog names it. The
+                  // residency's own label, composed server-side.
+                  bedLabel={accResidencyQuery.data?.place?.label ?? ""}
+                  refusal={accRefusal}
+                  sending={accReportRepair.isPending}
+                  onSend={(body) => void accReportRepair.mutate(body)}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+
+              {accDialog === "roomChange" && (
+                <RoomChangeDialog
+                  refusal={accRefusal}
+                  sending={accRequestRoomChange.isPending}
+                  onSend={(body) => void accRequestRoomChange.mutate(body)}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+
+              {accDialog === "checkOut" && (
+                <CheckOutEarlyDialog
+                  refusal={accRefusal}
+                  sending={accRequestCheckOut.isPending}
+                  onSend={(body) => void accRequestCheckOut.mutate(body)}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+            </>
+          )
+        })()}
 
       {viewing !== null && (
         <MediaViewer

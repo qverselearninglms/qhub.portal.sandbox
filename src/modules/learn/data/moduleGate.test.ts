@@ -12,6 +12,7 @@ import {
   learnModuleNotice,
   learnRestoreOpens,
   learnShowsNotEnabled,
+  learnViewOpens,
   learnViewFlag,
 } from "@/modules/learn/data/moduleGate"
 import {
@@ -183,6 +184,34 @@ describe("whether the student app reopens a restored screen", () => {
     expect(learnRestoreOpens("home", undefined, built)).toBe(true)
     expect(learnRestoreOpens("grades", {}, built)).toBe(true)
     expect(learnRestoreOpens("lessons", { payments: false }, built)).toBe(true)
+  })
+})
+
+describe("whether the student view may draw the module", () => {
+  /*
+   * NOT `!learnShowsNotEnabled` — false on an unknown flag, which is how the
+   * page came to draw the module before the flags read had landed.
+   */
+  const built = withBuilt(PAYMENTS, ACCOMMODATION)
+
+  it("draws nothing while the read has no answer", () => {
+    expect(learnViewOpens("acc", undefined, built)).toBe(false)
+    expect(learnShowsNotEnabled("acc", undefined)).toBe(false)
+  })
+
+  it("draws the module on a definite on, with the screens built", () => {
+    expect(learnViewOpens("acc", { accommodation: true }, built)).toBe(true)
+  })
+
+  it("refuses a definite off, and a module with no screens in this build", () => {
+    expect(learnViewOpens("acc", { accommodation: false }, built)).toBe(false)
+    expect(learnViewOpens("acc", { accommodation: true }, withBuilt())).toBe(
+      false
+    )
+  })
+
+  it("lets an ungated screen through whatever the flags say", () => {
+    expect(learnViewOpens("grades", undefined, built)).toBe(true)
   })
 })
 

@@ -55,6 +55,11 @@ describe("the surface map the app itself reads", () => {
     // The single switch the slice that lifts a module flips. If this ever
     // disagrees with the view branches in the two pages, a nav pill opens an
     // empty frame.
+    //
+    // `accommodation` WAS BRIEFLY TRUE and is back down: the student surface
+    // draws one of the seven states its own header enumerates, so the claim
+    // that earned the flip ("draws every one of its states") was false. The
+    // reads and routes that would earn it are listed on `MODULE_SURFACE_BUILT`.
     for (const key of ALL) expect(MODULE_SURFACE_BUILT[key]).toBe(false)
     expect(Object.keys(MODULE_SURFACE_BUILT).sort()).toEqual([...ALL].sort())
   })

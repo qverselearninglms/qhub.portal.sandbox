@@ -1,6 +1,7 @@
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  moduleViewOpens,
   moduleViewRestores,
   showsNotEnabled,
   type ModuleFlagKey,
@@ -61,6 +62,27 @@ export function portalShowsNotEnabled(
   flags: FeatureFlagMap | undefined
 ): boolean {
   return showsNotEnabled(portalViewFlag(view), flags)
+}
+
+/**
+ * Whether this screen may draw the MODULE — the other half of that branch, and
+ * not the negation of it.
+ *
+ * `!portalShowsNotEnabled` is the wrong condition and was the one in the page:
+ * it is false while the flags read is in flight ("unknown"), so the module drew
+ * before anyone knew whether the institution had it — against the rule
+ * `showsNotEnabled` states two functions up, that an unknown flag draws
+ * NEITHER the module nor the card. This requires a definite "on", and the built
+ * surface with it, so the view seam and the nav rail answer the same question
+ * (`moduleViewOpens`: "a pill the rail does not draw must not be openable by
+ * whatever else can set the view").
+ */
+export function portalViewOpens(
+  view: PortalView,
+  flags: FeatureFlagMap | undefined,
+  built?: ModuleSurfaceMap
+): boolean {
+  return moduleViewOpens(portalViewFlag(view), flags, built)
 }
 
 /**

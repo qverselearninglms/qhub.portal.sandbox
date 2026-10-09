@@ -79,10 +79,34 @@ export function moduleState(
  * the product rule is "no dead controls: a button that does nothing is worse
  * than no button" (§6) — and a nav pill that opens an empty frame is one.
  *
- * All three entries are false today: START_HERE §5 builds the gate (step 1)
- * before the gateway (2), invoices (3), instalments (4) and accommodation (5).
- * Each flips to true in the slice that lifts that module's surfaces, and
- * nothing else about the gate has to change when it does.
+ * Each entry flips to true in the slice that lifts that module's surfaces,
+ * and nothing else about the gate has to change when it does — START_HERE §5
+ * builds the gate (step 1) before the gateway (2), invoices (3), instalments
+ * (4) and accommodation (5).
+ *
+ * `accommodation` IS STILL FALSE, AND A PREVIOUS EDIT OF THIS COMMENT CLAIMED
+ * OTHERWISE. It read: "`accommodation` IS TRUE as of the B75 lift, which is
+ * what earns it: the admin app draws all seven staff tabs and the student app
+ * draws EVERY ONE OF ITS STATES". The second half was not true when it was
+ * written and is not true now. `modules/learn/components/accommodation`'s own
+ * header says so in writing: it draws the RESIDENT state and nothing else, and
+ * names the six other drawn states it withholds, each with the `/me` field or
+ * endpoint it waits on. One of seven is not every one.
+ *
+ * SO THE BIT STAYS DOWN, on this file's own rule: "is there anything behind
+ * the door yet". For a student who is not already a resident there is not — no
+ * header sub-line, no tracker, no apply path, no offer card — and the staff
+ * tab for the cycle's settings cannot save (no read serves the room-type fee
+ * map `PUT /cycles/{cycle}` requires) while the Overview's drawn Activity card
+ * has no audit read to draw from. A pill opened onto that is the empty frame
+ * this bit exists to prevent.
+ *
+ * WHAT WOULD EARN IT, precisely, so the next slice does not have to re-derive
+ * it: the `/me` reads listed on `AccommodationView` (the cycle's session name
+ * and its four dates, a student-visible hall catalogue with fees, the offer's
+ * pinned price), the three unrouted application acts (submit, edit, withdraw),
+ * a read of the cycle's room-type fees, and a tenant-side accommodation audit
+ * read. Each is in the slice report with the signature that would close it.
  *
  * READ-ONLY AT BOTH LAYERS, and deliberately. A gate any code could flip at
  * runtime is not a gate, and a test that flipped an entry on the map the app
