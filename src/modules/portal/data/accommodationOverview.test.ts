@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import { DASH } from "@/modules/portal/data/accommodation"
 import {
+  ACTIVITY_ROWS,
+  ACTIVITY_SUB,
   REOPEN_NOTICE,
   TODO_EMPTY,
   accBadgeCounts,
+  activityRows,
   allocationLines,
   allocationMethodNote,
   allocationRunNotice,
@@ -22,6 +25,7 @@ import {
 
 import type {
   AllocationSummary,
+  AuditRow,
   CycleOverview,
   CycleRow,
   HallWithBeds,
@@ -375,6 +379,72 @@ describe("'Needs you' (acTodo, js:331)", () => {
     expect(TODO_EMPTY).toBe(
       "Nothing waiting — claims, requests, urgent repairs and refunds land here."
     )
+  })
+})
+
+describe("Activity (acAudit, js:369)", () => {
+  /**
+   * `text` is a SERVED string in every case below, lifted from the API's own
+   * `AccommodationAuditSentenceTest`, which compares each template character
+   * for character against `qhub_handoff/b75/ACCOMMODATION_AUDIT.md`.
+   */
+  const served = (over: Partial<AuditRow> = {}): AuditRow => ({
+    id: 91,
+    action: "residency.checked_in",
+    actionLabel: "Resident checked in",
+    text: "Mrs. B. Ogunleye checked Ada Obi into Moremi Hall · Room A104 · Bed B",
+    entityType: "AccommodationResidency",
+    entityId: 12,
+    actor: { id: 4, name: "Mrs. B. Ogunleye" },
+    role: "Hall office",
+    at: new Date(2026, 9, 12, 14, 5).toISOString(),
+    ...over,
+  })
+
+  it("carries the served sentence through untouched", () => {
+    const [row] = activityRows([served()])
+
+    expect(row.text).toBe(
+      "Mrs. B. Ogunleye checked Ada Obi into Moremi Hall · Room A104 · Bed B"
+    )
+  })
+
+  it("draws the role and the time, as the spec's own example reads", () => {
+    expect(activityRows([served()])[0].second).toBe(
+      "Hall office · 12 Oct · 14:05"
+    )
+    expect(activityRows([served({ role: "Registry" })])[0].second).toBe(
+      "Registry · 12 Oct · 14:05"
+    )
+  })
+
+  it("drops the word and keeps the row when no role was ruled", () => {
+    const rows = activityRows([served({ role: null })])
+
+    // A row is never hidden because a slot is missing, and no word is
+    // invented in the gap — the second line is the time alone.
+    expect(rows).toHaveLength(1)
+    expect(rows[0].second).toBe("12 Oct · 14:05")
+  })
+
+  it("draws the dash where no timestamp was served", () => {
+    expect(activityRows([served({ at: null })])[0].second).toBe(
+      `Hall office · ${DASH}`
+    )
+  })
+
+  it("keeps the canvas's seven rows out of a larger page", () => {
+    const page = Array.from({ length: 8 }, (_, i) => served({ id: i + 1 }))
+
+    expect(activityRows(page)).toHaveLength(ACTIVITY_ROWS)
+    expect(activityRows(page).map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it("draws no rows, and no empty copy, on an empty page", () => {
+    // The canvas draws NO empty state for this card, unlike "Needs you" —
+    // so there is no constant here to assert, which is the point.
+    expect(activityRows([])).toEqual([])
+    expect(ACTIVITY_SUB).toBe("Every change is logged with who made it")
   })
 })
 

@@ -2,6 +2,7 @@ import {
   DASH,
   PHASES,
   accDate,
+  accDateTime,
   accDay,
   accMonthYear,
   genderWord,
@@ -10,6 +11,7 @@ import {
 
 import type {
   AllocationSummary,
+  AuditRow,
   CycleOverview,
   CycleRow,
   HallWithBeds,
@@ -347,6 +349,56 @@ export function todoRows(todo: CycleOverview["todo"]): TodoRow[] {
     })
 
   return rows
+}
+
+// ---- Activity (acAudit, js:369) --------------------------------------------
+
+/** The card's drawn sub, verbatim (markup:1594). */
+export const ACTIVITY_SUB = "Every change is logged with who made it"
+
+/**
+ * `st.audit.slice(0, 7)` (js:369) — the canvas draws seven rows and no pager.
+ *
+ * NOT THE PAGE SIZE, and the two are deliberately far apart: the read asks for
+ * 32 because the server drops unruled rows after paging, so the page it sends
+ * can be shorter than it looks. This is what the card draws out of whatever
+ * arrives. Named rather than inlined because the two numbers are different
+ * facts — one is drawn, one is served.
+ */
+export const ACTIVITY_ROWS = 7
+
+export type ActivityRow = {
+  id: number
+  /** The server's ruled sentence. Never composed, never joined, never cut. */
+  text: string
+  /** "Hall office · 12 Oct · 14:05" — the role and the time, not the name. */
+  second: string
+}
+
+/**
+ * The canvas's seven newest rows: the served sentence, over the role and the
+ * time. The page arrives newest-first, so the cap takes the newest seven.
+ *
+ * NOTHING HERE TOUCHES `text`. The sentence arrives ruled and rendered and is
+ * carried through untouched; the only thing shaped is the second line, whose
+ * " · " is the canvas's own separator between `{{ x.who }}` and `{{ x.when }}`.
+ *
+ * A ROW WITH NO ROLE DROPS THE WORD AND KEEPS THE ROW. The server serves a
+ * null role for an actor whose grants match none of the four ruled words, and
+ * the spec's rule is that a row is never hidden because a slot is missing — so
+ * the second line falls back to the time alone rather than to an invented word.
+ */
+export function activityRows(rows: readonly AuditRow[]): ActivityRow[] {
+  return rows.slice(0, ACTIVITY_ROWS).map((row) => {
+    const when = accDateTime(row.at)
+
+    return {
+      id: row.id,
+      text: row.text,
+      second:
+        row.role === null || row.role === "" ? when : `${row.role} · ${when}`,
+    }
+  })
 }
 
 // ---- the `run` dialog ------------------------------------------------------

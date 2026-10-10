@@ -239,6 +239,26 @@ export function Accommodation({
   })
 
   /*
+   * The Activity card's own read, NOT SCOPED TO THE CYCLE: `GET
+   * /accommodation/audit` is the module's whole trail and takes no cycle
+   * filter, which is the read's own shape — a bed blocked or a hall closed is
+   * not an act inside one cycle, and the card's claim is "every change".
+   *
+   * `perPage: 32` AND NOT THE 8 THE CARD DRAWS SEVEN OF. The server drops the
+   * rows whose action has no ruled sentence AFTER it has paged, so a page of 8
+   * can arrive with fewer than 7 drawable rows — or none. Two of the four
+   * unruled keys, `ACCOMMODATION_CHARGE_RAISED` (the hostel-fee bill, written
+   * once per student who accepts an offer) and `ACCOMMODATION_REFUND_DUE`, are
+   * written in ordinary flows rather than rare ones, so during the accept
+   * window the newest rows are full of them. 32 is the API's own default size
+   * and leaves the drawn seven a 25-row cushion. The card still draws seven.
+   */
+  const auditQuery = useQuery({
+    ...accommodationQueryOptions.audit({ perPage: 32 }),
+    enabled: tab === "overview",
+  })
+
+  /*
    * THE CYCLE AGAIN, AND NOT THE ROW THE LIST ALREADY GAVE: `GET /cycles`
    * serves no `fees` key and `GET /cycles/{cycle}` serves the cycle and its
    * room-type fee map together. The settings form reads both from this one
@@ -652,9 +672,13 @@ export function Accommodation({
             submittedCount={
               overviewQuery.data.applications.byStatus.SUBMITTED ?? 0
             }
+            activity={auditQuery.data?.data ?? []}
+            activityLoading={auditQuery.isPending}
+            activityFailed={auditQuery.isError}
             canManage={canManage}
             busy={busy}
             onRetryHalls={() => void hallsQuery.refetch()}
+            onRetryActivity={() => void auditQuery.refetch()}
             onOpenHall={(hallId) => {
               setGrid({ hallId, block: null, floor: null, bedId: null })
               onTab("rooms")

@@ -18,6 +18,7 @@ import {
 
 import type {
   ApplicationRow,
+  AuditRow,
   ChargeMeta,
   CycleOverview,
   CycleRow,
@@ -168,6 +169,40 @@ const application: ApplicationRow = {
   holdsABed: false,
 }
 
+/**
+ * Two rows as the API SERVES them — `text` already a ruled sentence.
+ *
+ * Both sentences are lifted from the API's own
+ * `AccommodationAuditSentenceTest`, which compares every template character
+ * for character against `qhub_handoff/b75/ACCOMMODATION_AUDIT.md`. Nothing in
+ * this repo composes either one, and the second carries its amount INSIDE the
+ * sentence, which is the money rule the card draws no figure column for.
+ */
+const activity: AuditRow[] = [
+  {
+    id: 91,
+    action: "residency.checked_in",
+    actionLabel: "Resident checked in",
+    text: "Mrs. B. Ogunleye checked Ada Obi into Moremi Hall · Room A104 · Bed B",
+    entityType: "AccommodationResidency",
+    entityId: 12,
+    actor: { id: 4, name: "Mrs. B. Ogunleye" },
+    role: "Hall office",
+    at: new Date(2026, 9, 12, 14, 5).toISOString(),
+  },
+  {
+    id: 90,
+    action: "charge.refund_recorded",
+    actionLabel: "Refund recorded",
+    text: "Mrs. B. Ogunleye recorded a ₦25,000 refund to Ada Obi (HST-1043)",
+    entityType: "AccommodationCharge",
+    entityId: 31,
+    actor: { id: 4, name: "Mrs. B. Ogunleye" },
+    role: "Registry",
+    at: new Date(2026, 9, 12, 9, 30).toISOString(),
+  },
+]
+
 const chargeMeta: ChargeMeta = {
   total: 0,
   currentPage: 1,
@@ -190,9 +225,13 @@ describe("Overview", () => {
         hallsLoading={false}
         hallsFailed={false}
         submittedCount={80}
+        activity={activity}
+        activityLoading={false}
+        activityFailed={false}
         canManage
         busy={false}
         onRetryHalls={noop}
+        onRetryActivity={noop}
         onOpenHall={noop}
         onTodo={noop}
         onReopen={noop}
@@ -210,14 +249,15 @@ describe("Overview", () => {
   })
 
   /*
-   * The canvas draws an "Activity" card last in the right column and there is
-   * NO accommodation audit read anywhere in the API — routes/api/audit.php
-   * carries no accommodation surface and /platform/audit is QHub-staff-only.
-   * A heading over nothing claims a feed it has not got, so the card is
-   * reported rather than drawn.
+   * The Activity card. It replaces a test that asserted this card was ABSENT
+   * — "draws no Activity card, because no read serves one" — whose premise
+   * was that no accommodation audit read existed. `GET /accommodation/audit`
+   * is that read, and it serves the sentence ready-made.
    */
-  it("draws no Activity card, because no read serves one", () => {
-    const host = render(
+  const overviewWith = (
+    props: Partial<React.ComponentProps<typeof OverviewTab>>
+  ) =>
+    render(
       <OverviewTab
         cycle={cycle}
         sessionEndDate={null}
@@ -226,39 +266,127 @@ describe("Overview", () => {
         hallsLoading={false}
         hallsFailed={false}
         submittedCount={80}
+        activity={activity}
+        activityLoading={false}
+        activityFailed={false}
         canManage
         busy={false}
         onRetryHalls={noop}
+        onRetryActivity={noop}
         onOpenHall={noop}
         onTodo={noop}
         onReopen={noop}
         onPhaseAction={noop}
+        {...props}
       />
     )
 
-    expect(host.textContent).not.toContain("Activity")
-    expect(host.textContent).not.toContain("Every change is logged")
+  it("draws the Activity heading and its drawn sub, verbatim", () => {
+    const host = overviewWith({})
+
+    expect(host.textContent).toContain("Activity")
+    expect(host.textContent).toContain(
+      "Every change is logged with who made it"
+    )
+  })
+
+  it("draws the card last in the right column, under 'Needs you'", () => {
+    const text = overviewWith({}).textContent ?? ""
+
+    /*
+     * The canvas puts this card last in the right column, below "Needs you"
+     * (markup:1581-1601). Asserted as an ORDER rather than as presence,
+     * because presence passes wherever on the tab the card happens to land.
+     */
+    expect(text.indexOf("Needs you")).toBeGreaterThan(-1)
+    expect(text.indexOf("Activity")).toBeGreaterThan(text.indexOf("Needs you"))
+  })
+
+  it("draws the served sentence unchanged, amount and all", () => {
+    const host = overviewWith({})
+
+    /*
+     * THE WHOLE STRING, not a fragment. A substring match on "checked Ada Obi"
+     * would pass on a row this client had re-composed around the server's
+     * words, which is the one thing the card must not do.
+     */
+    expect(host.textContent).toContain(
+      "Mrs. B. Ogunleye checked Ada Obi into Moremi Hall · Room A104 · Bed B"
+    )
+
+    // The money rule: the figure is inside the sentence, and there is no
+    // figure column anywhere on the card to put it in instead.
+    expect(host.textContent).toContain(
+      "Mrs. B. Ogunleye recorded a ₦25,000 refund to Ada Obi (HST-1043)"
+    )
+  })
+
+  it("shows the role and the time on the second line, and not the name", () => {
+    const host = overviewWith({})
+
+    expect(host.textContent).toContain("Hall office · 12 Oct · 14:05")
+    expect(host.textContent).toContain("Registry · 12 Oct · 09:30")
+
+    /*
+     * THE DISCRIMINATING HALF. The actor's name is "Mrs. B. Ogunleye" and it
+     * is inside both sentences, so a text search for it passes either way.
+     * What proves the second line is a role is that the name never appears
+     * followed by the separator and the time — which is what the card would
+     * draw if it had kept the canvas's pre-spec `{{ x.who }}`.
+     */
+    expect(host.textContent).not.toContain("Mrs. B. Ogunleye · 12 Oct")
+  })
+
+  it("keeps a row whose actor has no ruled role, dropping the word", () => {
+    const host = overviewWith({
+      activity: [{ ...activity[1], role: null }],
+    })
+
+    // The row survives — a row is never hidden for a missing slot — and the
+    // second line falls back to the time with no invented word before it.
+    expect(host.textContent).toContain(
+      "Mrs. B. Ogunleye recorded a ₦25,000 refund to Ada Obi (HST-1043)"
+    )
+    expect(host.textContent).toContain("12 Oct · 09:30")
+    expect(host.textContent).not.toContain(" · 12 Oct · 09:30")
+  })
+
+  /*
+   * THE CANVAS DRAWS NO EMPTY STATE FOR THIS CARD. Its siblings do — "Needs
+   * you" has `acTodoEmpty` and Applications has `acApEmpty` — and this card
+   * has no `sc-if` at all (markup:1592-1601, js:369). So the empty case is the
+   * heading and the sub over nothing, and this asserts that rather than
+   * asserting copy this client would have had to write.
+   */
+  it("draws the heading and the sub over nothing when no change is logged", () => {
+    const host = overviewWith({ activity: [] })
+
+    expect(host.textContent).toContain("Activity")
+    expect(host.textContent).toContain(
+      "Every change is logged with who made it"
+    )
+    expect(host.textContent).not.toContain("Mrs. B. Ogunleye")
+    expect(host.textContent).not.toContain("12 Oct")
+  })
+
+  it("draws the shared failed state over the rows, and retries", () => {
+    let retried = 0
+    const host = overviewWith({
+      activityFailed: true,
+      onRetryActivity: () => {
+        retried += 1
+      },
+    })
+
+    expect(host.textContent).toContain("Activity")
+    expect(host.textContent).not.toContain("Mrs. B. Ogunleye checked Ada Obi")
+
+    click(buttonLabelled(host, "try again"))
+    expect(retried).toBe(1)
   })
 
   it("withholds the phase control from an account that cannot decide", () => {
-    const host = render(
-      <OverviewTab
-        cycle={cycle}
-        sessionEndDate={null}
-        overview={overview}
-        halls={[hall]}
-        hallsLoading={false}
-        hallsFailed={false}
-        submittedCount={80}
-        canManage={false}
-        busy={false}
-        onRetryHalls={noop}
-        onOpenHall={noop}
-        onTodo={noop}
-        onReopen={noop}
-        onPhaseAction={noop}
-      />
-    )
+    const host = overviewWith({ canManage: false })
 
     /*
      * Asserted on the BUTTONS, not on the page text: the drawn phase note is

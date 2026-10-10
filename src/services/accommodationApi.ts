@@ -298,6 +298,41 @@ export type ChargeMeta = PageMeta & {
   damagesUnpaid: Money
 }
 
+/**
+ * One row of the Overview tab's Activity card — `GET /accommodation/audit`.
+ *
+ * `text` IS THE WHOLE SENTENCE AND THIS CLIENT NEVER COMPOSES IT. The server
+ * fills the Bundle 85 templates from the labels each write site snapshotted
+ * onto the row, so a bed or a student renamed later never rewrites history.
+ * A key with no ruled sentence is not served at all — the server drops the row
+ * and counts it as `audit.template_missing` — which is why a page can come
+ * back shorter than `perPage` while `meta.total` still counts every row the
+ * scope matched.
+ *
+ * `role` IS THE SECOND LINE'S WORD, not the actor's name: "Hall office",
+ * "Registry", "Student" or "Automatic". It is null for an actor whose grants
+ * match none of the four — the bursary, who records a refund and has no ruled
+ * word — and a null role drops the word rather than hiding the row, because a
+ * row is never hidden for a missing slot.
+ *
+ * `old_values` and `new_values` are NOT served: a money action names the
+ * amount of the event inside its own sentence, and no diff is drawn anywhere.
+ */
+export type AuditRow = {
+  id: number
+  action: string
+  actionLabel: string
+  /** The ruled sentence, rendered server-side. Drawn exactly as sent. */
+  text: string
+  entityType: string
+  entityId: number | null
+  /** Redundant beside `text`, which already names the actor. Not drawn. */
+  actor: { id: number | null; name: string }
+  /** One of "Hall office" / "Registry" / "Student" / "Automatic", or null. */
+  role: string | null
+  at: string | null
+}
+
 export type CycleOverview = {
   cycle: CycleRow
   beds: {
@@ -488,6 +523,19 @@ export const accommodationApi = {
       `${ROOT}/cycles/${cycleId}/charges`,
       { ...AUTH, params: query }
     ),
+
+  /**
+   * The Overview tab's Activity card — this module's own trail, newest first.
+   *
+   * Scoped server-side to a published list of the module's eight entity types,
+   * so "every change" is all eight interleaved in one page rather than the
+   * newest of each kind merged here.
+   */
+  audit: (query: { perPage: number; page?: number }) =>
+    apiClient.get<Paged<AuditRow[]>>(`${ROOT}/audit`, {
+      ...AUTH,
+      params: query,
+    }),
 
   /** Gated on `accommodation.manage`, not `.read`. `summary` only. */
   allocationPlan: (cycleId: number) =>
@@ -705,6 +753,8 @@ export const accommodationKeys = {
     ["accommodation", "requests", query] as const,
   charges: (cycleId: number, query: Record<string, unknown>) =>
     ["accommodation", "charges", cycleId, query] as const,
+  audit: (query: Record<string, unknown>) =>
+    ["accommodation", "audit", query] as const,
   allocationPlan: (cycleId: number) =>
     ["accommodation", "allocation-plan", cycleId] as const,
 }
@@ -776,6 +826,10 @@ export const accommodationQueryOptions = {
   charges: (cycleId: number, query: { perPage: number; page?: number }) => ({
     queryKey: accommodationKeys.charges(cycleId, query),
     queryFn: () => accommodationApi.charges(cycleId, query),
+  }),
+  audit: (query: { perPage: number; page?: number }) => ({
+    queryKey: accommodationKeys.audit(query),
+    queryFn: () => accommodationApi.audit(query),
   }),
   allocationPlan: (cycleId: number) => ({
     queryKey: accommodationKeys.allocationPlan(cycleId),

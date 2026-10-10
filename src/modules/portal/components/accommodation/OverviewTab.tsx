@@ -3,6 +3,7 @@
 import {
   AccEmpty,
   Card,
+  CardSub,
   CardTitle,
   KpiStrip,
   OutlineAccentButton,
@@ -10,7 +11,9 @@ import {
   PrimaryButton,
 } from "@/modules/portal/components/accommodation/parts"
 import {
+  ACTIVITY_SUB,
   TODO_EMPTY,
+  activityRows,
   hallBars,
   overviewKpis,
   overviewTracker,
@@ -26,6 +29,7 @@ import {
 } from "@/modules/learn/components/TableStates"
 
 import type {
+  AuditRow,
   CycleOverview,
   CycleRow,
   HallWithBeds,
@@ -34,34 +38,40 @@ import type {
 /**
  * Accommodation → Overview.
  *
- * THE "ACTIVITY" CARD IS NOT HERE, AND THE REASON IS SHARPER THAN THIS NOTE
- * USED TO SAY. The canvas draws it last in the right column — heading
- * "Activity", sub "Every change is logged with who made it", rows of
- * "{x.text}" over "{x.who} · {x.when}".
+ * THE "ACTIVITY" CARD IS DRAWN, LAST IN THE RIGHT COLUMN — heading "Activity",
+ * sub "Every change is logged with who made it", rows of the sentence over a
+ * second line (markup:1592-1601, js:369).
  *
- * There IS a tenant audit read, and this note previously said there was not:
- * `GET /audit/logs` (routes/api/audit.php), paged, newest id first, filtered
- * by `userId` / `action` / `entityType` / `entityId` / `startDate` / `endDate`
- * / `limit`. Three things stop it drawing this card, and none of them is
- * something a client may paper over:
+ * This note used to argue it could not be built, and all three of its
+ * objections are now closed — by `GET /accommodation/audit`, which is the
+ * module's OWN read and not the generic `GET /audit/logs` the old note was
+ * describing:
  *
- *  1. IT HAS NO SENTENCE. It serves `action`, `entityType`, `entityId` and the
- *     old/new value blobs. The drawn row's `x.text` is PROSE — the canvas's
- *     own `log(s, "…")` lines, "Mrs. B. Ogunleye checked Adaeze Okafor into
- *     Moremi A104-B" — and composing that here out of an action name and an id
- *     would be this client authoring the module's audit copy.
- *  2. IT FILTERS ONE ENTITY TYPE AT A TIME. The module writes eight
- *     (`AccommodationApplication`, `…Bed`, `…Charge`, `…Cycle`, `…Hall`,
- *     `…Maintenance`, `…Request`, `…Residency`), and "every change" is all
- *     eight interleaved. Eight requests merged client-side give a feed that is
- *     not the newest rows of the module, only the newest of each kind.
- *  3. IT IS A DIFFERENT PERMISSION. `audit.read`, where this whole tab is
- *     `accommodation.read` — so the card would 403 for the hall officer the
- *     rest of the screen is drawn for.
+ *  1. THE SENTENCE IS SERVED. `text` arrives ruled and rendered, filled
+ *     server-side from the Bundle 85 templates and the labels each write site
+ *     snapshotted onto the row. This file draws it as sent.
+ *  2. THE EIGHT ENTITY TYPES COME INTERLEAVED. The read is scoped to a
+ *     published list of the module's types in one `whereIn`, so "every change"
+ *     is one page of the newest rows rather than eight merged feeds.
+ *  3. IT IS THIS TAB'S OWN PERMISSION. `accommodation.read` plus the staff
+ *     check, so the hall officer the rest of the screen is drawn for reaches
+ *     it, and a student does not.
  *
- * A card with a heading over nothing is a box that claims a feed it has not
- * got, so the dependency is reported with the signature that would close it
- * rather than drawn empty or filled from somewhere else.
+ * THIS CARD COMPOSES NOTHING. `row.text` is carried through untouched: the
+ * sentence names the actor, the student, the bed and — where there is one —
+ * the amount, all inside itself. There is no figure column, because the money
+ * rule puts the figure in the sentence. The second line is the actor's ROLE
+ * and the time, never their name.
+ *
+ * TWO THINGS THE CANVAS DOES NOT DRAW FOR THIS CARD, and neither is invented
+ * here: no empty state (its siblings "Needs you" and Applications both have
+ * one, this card has none), and no pager (it draws seven rows and stops). The
+ * empty case therefore renders the heading and the sub over nothing, and both
+ * gaps are reported rather than papered over with copy this client wrote.
+ *
+ * The loading and failed states are the repo's existing `TableSkeleton` and
+ * `TableError`, the same pair the occupancy card above uses — shared
+ * primitives carrying their own copy, not new words for this card.
  */
 export function OverviewTab({
   cycle,
@@ -71,9 +81,13 @@ export function OverviewTab({
   hallsLoading,
   hallsFailed,
   submittedCount,
+  activity,
+  activityLoading,
+  activityFailed,
   canManage,
   busy,
   onRetryHalls,
+  onRetryActivity,
   onOpenHall,
   onTodo,
   onReopen,
@@ -87,10 +101,15 @@ export function OverviewTab({
   hallsLoading: boolean
   hallsFailed: boolean
   submittedCount: number
+  /** `GET /accommodation/audit` → `data`, newest first. */
+  activity: readonly AuditRow[]
+  activityLoading: boolean
+  activityFailed: boolean
   /** `accommodation.manage`: the phase controls are decisions, not reads. */
   canManage: boolean
   busy: boolean
   onRetryHalls: () => void
+  onRetryActivity: () => void
   onOpenHall: (hallId: number) => void
   onTodo: (row: TodoRow) => void
   onReopen: () => void
@@ -99,6 +118,7 @@ export function OverviewTab({
   const bars = hallBars(halls)
   const action = phaseAction(cycle, submittedCount)
   const todo = todoRows(overview.todo)
+  const logged = activityRows(activity)
 
   return (
     <>
@@ -386,6 +406,49 @@ export function OverviewTab({
                 </OutlineAccentButton>
               </div>
             ))}
+          </Card>
+
+          <Card>
+            <CardTitle>Activity</CardTitle>
+            <CardSub>{ACTIVITY_SUB}</CardSub>
+
+            {activityLoading && (
+              <TableSkeleton columns="minmax(0,1fr)" textColumn={0} />
+            )}
+            {!activityLoading && activityFailed && (
+              <TableError onRetry={onRetryActivity} />
+            )}
+
+            {!activityLoading &&
+              !activityFailed &&
+              logged.map((row) => (
+                <div
+                  key={row.id}
+                  style={{
+                    padding: "10px 0",
+                    borderBottom: "1px solid var(--line)",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--txt2)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {row.text}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--txt4)",
+                      marginTop: 2,
+                    }}
+                  >
+                    {row.second}
+                  </div>
+                </div>
+              ))}
           </Card>
         </div>
       </div>
