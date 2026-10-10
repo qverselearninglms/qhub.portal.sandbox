@@ -32,6 +32,8 @@ import {
   accommodationKeys,
   accommodationQueryOptions,
   type AccPageSize,
+  type CycleRow,
+  type CycleWithFees,
 } from "@/services/accommodationApi"
 import { feeManagementQueryOptions } from "@/services/feeManagementApi"
 
@@ -93,6 +95,14 @@ import {
   refundedNotice,
   type ChargeTableRow,
 } from "@/modules/portal/data/accommodationCharges"
+import {
+  SAVE_NOTICE,
+  SAVE_REFUSAL,
+  levelsAccepted,
+  settingsDraft,
+  settingsSaveRequest,
+  type SettingsDraft,
+} from "@/modules/portal/data/accommodationSettings"
 import {
   accommodationPortalGateNotice,
   firstFeatureRefusal,
@@ -190,6 +200,25 @@ export function Accommodation({
   }>({ page: 1, perPage: 8 })
 
   /*
+   * The Cycle & settings draft AND THE ROW IT WAS TYPED OVER, null until
+   * something moves.
+   *
+   * Null is "the cycle as the server holds it" rather than a copy of it, which
+   * is what makes the form clean on a fresh read, keeps Discard off the screen
+   * and keeps Save refused: there is one value for "nothing has been changed"
+   * and it cannot drift from the row underneath it.
+   *
+   * THE ROW TRAVELS WITH THE DRAFT because the row can move while the draft is
+   * open — any write on this page invalidates, and this tab's read answers
+   * again — and a draft is only a draft OF a row. `settingsForm` below is
+   * where the pair is checked.
+   */
+  const [settings, setSettings] = useState<{
+    row: CycleWithFees
+    draft: SettingsDraft
+  } | null>(null)
+
+  /*
    * The clock, read once per render rather than per row: the drawn offer
    * countdown is the one thing on these screens that moves on its own, and the
    * row shaping stays pure by taking it as a value.
@@ -207,6 +236,19 @@ export function Accommodation({
   const overviewQuery = useQuery({
     ...accommodationQueryOptions.overview(cycle?.id ?? 0),
     enabled: cycle !== undefined,
+  })
+
+  /*
+   * THE CYCLE AGAIN, AND NOT THE ROW THE LIST ALREADY GAVE: `GET /cycles`
+   * serves no `fees` key and `GET /cycles/{cycle}` serves the cycle and its
+   * room-type fee map together. The settings form reads both from this one
+   * response, which is the API's own reason for folding them into it — a form
+   * whose window dates and whose prices came from two reads of the same row
+   * could show a pair that never existed together.
+   */
+  const cycleQuery = useQuery({
+    ...accommodationQueryOptions.cycle(cycle?.id ?? 0),
+    enabled: cycle !== undefined && tab === "cfg",
   })
 
   const hallsQuery = useQuery(accommodationQueryOptions.halls())
@@ -343,14 +385,29 @@ export function Accommodation({
    */
   const write = <T,>(
     run: () => Promise<T>,
-    options: { notice: (result: T) => string; drawn?: string }
+    options: {
+      notice: (result: T) => string
+      drawn?: string
+      /**
+       * For the one act whose own response is the answer, instead of
+       * `refreshAll()`.
+       *
+       * `PUT /cycles/{cycle}` REPLACES the room-type fee map, so only what it
+       * sends back says which room types the save left priced — a re-read
+       * would answer the same question a moment later, but the form has to
+       * repopulate from the write that changed it, not from a race with it.
+       */
+      reconcile?: (result: T) => void
+    }
   ) => {
     setBusy(true)
 
     return run()
       .then((result) => {
         onNotice(options.notice(result))
-        refreshAll()
+
+        if (options.reconcile === undefined) refreshAll()
+        else options.reconcile(result)
       })
       .catch((error: unknown) => onRefused(error, options.drawn))
       .finally(() => setBusy(false))
@@ -403,6 +460,55 @@ export function Accommodation({
     overviewQuery.data === undefined
       ? {}
       : accBadgeCounts(overviewQuery.data.todo)
+
+  /*
+   * The settings tab's own cycle, RE-READ WHENEVER ANYTHING INVALIDATES: this
+   * is whatever the last `GET /cycles/{cycle}` answered, and a write made
+   * anywhere on this page (or by another officer, picked up by the same
+   * refresh) can land a second answer under an open form.
+   */
+  const settingsCycle = cycleQuery.data
+
+  /**
+   * The form over ONE row: the draft if it was typed over THIS row, and the
+   * row's own values if it was not.
+   *
+   * A DRAFT WHOSE ROW HAS BEEN RE-READ IS DISCARDED, and that is the whole of
+   * the fix for a body composed out of two reads. `PUT /cycles/{cycle}`
+   * replaces the row and carries no version or etag, so last-write-wins is the
+   * endpoint's and no client can take it back; what a client CAN do is make
+   * sure every field it sends describes one row.
+   *
+   * AND IT IS THE LEVELS AND THE PRIORITY GROUPS THAT A STALE DRAFT DESTROYS,
+   * not the prices — an earlier version of this paragraph named the prices and
+   * was wrong, which matters because it is the argument for the row check
+   * earning its place. `settingsFeeMap` takes an untouched row's amount off
+   * THE CYCLE BEING SAVED, so a stale draft's fees are rescued and come out as
+   * read 2's figures anyway. `eligibleLevels` and the switched-on half of
+   * `priorityGroups` have no such rescue: they are sent from the draft alone.
+   * Measured with the row check removed — a level another officer had just
+   * added came back `undefined` in the body and the replace DELETED it. That is
+   * what this check is actually for.
+   *
+   * SO THE SERVER'S COPY WINS, as `mergeStaffRows` already rules for the
+   * Lecturers list: a row the API has answered again is drawn from the API's
+   * copy and the session's is dropped. On this form that lands exactly on the
+   * drawn Discard behaviour, arriving by itself — the boxes go back to the
+   * server's values, the Discard link has nothing left to put back and leaves,
+   * and Save is refused on a clean form. Nothing new is drawn and nothing is
+   * said. REPORTED as a design gap: telling the officer their unsaved change
+   * was dropped because the cycle moved would need a sentence nobody drew, so
+   * the change goes quietly rather than in words this lift invented.
+   *
+   * IDENTITY IS THE TEST, and a refresh that changed nothing is not a move:
+   * the cache's structural sharing hands back the SAME object when the read
+   * returns the same row, so the draft survives every refresh that did not
+   * actually move the cycle.
+   */
+  const settingsForm = (row: CycleWithFees): SettingsDraft =>
+    settings !== null && settings.row === row
+      ? settings.draft
+      : settingsDraft(row)
 
   const onTab = (next: AccTab) => {
     // Switching a tab clears any open dialog (js:302, `set({ tab, m: null })`).
@@ -772,15 +878,27 @@ export function Accommodation({
       )}
 
       {/*
-        THE SETTINGS TAB TAKES NO DRAFT AND NO HANDLERS, because it cannot
-        save: `PUT /cycles/{cycle}` requires the whole room-type fee map and no
-        read serves it. It used to take both, and its `onSave` was
-        `() => setDraft(null)` — no endpoint, the draft cleared, and nothing on
-        screen to tell the save from one that worked. The tab's own header
-        argues the read-only state; the missing explanatory sentence is a
-        reported design gap.
+        THE SETTINGS TAB READS ITS OWN CYCLE, for the fee map `GET /cycles`
+        does not carry, and it is the one tab whose read can therefore be
+        pending or refused on its own. The skeleton and the retry card are the
+        two the Overview branch above already draws for the same case.
       */}
-      {tab === "cfg" && <SettingsTab cycle={cycle} />}
+      {tab === "cfg" &&
+        (cycleQuery.isPending ? (
+          <TableSkeleton columns="minmax(0,1fr)" textColumn={0} />
+        ) : cycleQuery.isError || settingsCycle === undefined ? (
+          <TableError onRetry={() => void cycleQuery.refetch()} />
+        ) : (
+          <SettingsTab
+            cycle={settingsCycle}
+            draft={settingsForm(settingsCycle)}
+            canManage={canManage}
+            busy={busy}
+            onDraft={(draft) => setSettings({ row: settingsCycle, draft })}
+            onDiscard={() => setSettings(null)}
+            onSave={() => onSaveSettings(settingsCycle)}
+          />
+        ))}
 
       {dialog?.kind === "app" && (
         <ApplicationDialog
@@ -1183,6 +1301,64 @@ export function Accommodation({
     }
 
     setDialog({ kind: "resolve", row, note: "" })
+  }
+
+  /**
+   * "Save settings" — the whole cycle to `PUT /cycles/{cycle}`.
+   *
+   * THE DRAWN SAVE-TIME CHECK FIRST (js:477): a cycle with no eligible level
+   * is refused here, in the canvas's own sentence, rather than sent for the
+   * endpoint to refuse in its. Every other refusal this save can take — the
+   * 409 on a frozen method, a fee type that does not exist, a cycle left with
+   * no price at all — speaks for itself through `write`'s own `onRefused`,
+   * which is the path every act on this screen already uses.
+   */
+  function onSaveSettings(current: CycleWithFees) {
+    /*
+     * THE SAME PAIR THE FORM IS DRAWN FROM, through the same function: a
+     * draft typed over another read of this cycle is not this cycle's draft,
+     * and `settingsForm` is where that is decided for the screen too.
+     */
+    const draft = settingsForm(current)
+
+    if (!levelsAccepted(draft)) {
+      onNotice(SAVE_REFUSAL)
+
+      return
+    }
+
+    void write(
+      () =>
+        accommodationApi.saveSettings(
+          current.id,
+          settingsSaveRequest(current, draft)
+        ),
+      {
+        notice: () => SAVE_NOTICE,
+        /*
+         * THE SAVED ROW, FROM THE RESPONSE. The save REPLACES the fee map, so
+         * the response is the only thing that knows which room types it left
+         * priced — a room type whose box was cleared is gone from it.
+         *
+         * Into the single-cycle cache, which is what the form reads, and into
+         * the list, which is the row the header line is drawn from, so the
+         * two cannot disagree about the cycle they both describe. And the
+         * draft goes with it: re-opening the tab then shows what the server
+         * holds, not what somebody typed into the save that has landed.
+         */
+        reconcile: (result) => {
+          const saved = result.data
+
+          client.setQueryData(accommodationKeys.cycle(saved.id), saved)
+          client.setQueryData(
+            accommodationKeys.cycles(),
+            (rows: CycleRow[] | undefined) =>
+              rows?.map((row) => (row.id === saved.id ? saved : row))
+          )
+          setSettings(null)
+        },
+      }
+    )
   }
 
   function onMarkRefunded(row: ChargeTableRow) {

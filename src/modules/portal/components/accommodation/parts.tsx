@@ -236,12 +236,16 @@ export function Toggle({
   onToggle?: () => void
   ariaLabel?: string
   /**
-   * A knob the server will not take a change to — the settings tab's priority
-   * groups, which cannot be saved while no read serves the fee map `PUT
-   * /cycles/{cycle}` requires. It keeps its drawn place and its drawn state
-   * (the knob's position IS the row's data) and does not move under the
-   * pointer, which is the same choice `ChipRow` already makes for the method
-   * chips the server locks. The canvas draws no other treatment for it.
+   * A knob this reader may not move — the settings tab's priority groups for
+   * someone without `accommodation.manage`, which is the permission `PUT
+   * /cycles/{cycle}` itself requires. The groups DO take changes now; this is
+   * the one case left, and it used to be the whole tab while no read served
+   * the fee map the save needs.
+   *
+   * It keeps its drawn place and its drawn state (the knob's position IS the
+   * row's data) and does not move under the pointer, which is the same choice
+   * `ChipRow` already makes for the method chips the server locks. The canvas
+   * draws no other treatment for it.
    */
   disabled?: boolean
 }) {

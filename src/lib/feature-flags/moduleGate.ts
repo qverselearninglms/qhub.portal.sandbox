@@ -119,15 +119,17 @@ export function moduleState(
  * submit / edit / withdraw acts). That header is stale on the API and correct
  * on the screens.
  *
- * `portal` — all seven staff tabs are drawn and wired, and two of their ACTS
- * are not:
+ * `portal` — all seven staff tabs are drawn and wired, and TWO OF THEM ARE
+ * NOT FINISHED:
  *
- *   1. CYCLE & SETTINGS CANNOT SAVE. `SettingsTab` is read-only because
- *      `PUT /cycles/{cycle}` requires the whole room-type fee map and no read
- *      served it. THAT READ HAS SINCE LANDED — `GET /cycles/{cycle}` now
- *      serves `fees` — so the tab's own note ("the day a fee read lands the
- *      draft comes back and this link with it") is now a description of
- *      outstanding work rather than of a blocked state.
+ *   1. CYCLE & SETTINGS HAS TWO CONTROLS NOBODY HAS DRAWN. The save itself is
+ *      wired: `GET /cycles/{cycle}` serves `fees`, which is the read the tab
+ *      was read-only without, and `PUT /cycles/{cycle}` now takes the whole
+ *      cycle from the form. What is still missing is drawn, not served — the
+ *      four date boxes hold PROSE the endpoint's five instants cannot be
+ *      parsed out of, so they stay `readOnly`, and `fee_type_id` has no
+ *      per-room-type picker at all, without which a newly-priced room type
+ *      cannot be charged. Both are Design's to draw.
  *   2. THE OVERVIEW'S ACTIVITY CARD HAS NO SENTENCE TO DRAW. The module now has
  *      its own audit read, `GET /audit`, which closes two of the three
  *      objections `OverviewTab`'s header raises: it interleaves all eight

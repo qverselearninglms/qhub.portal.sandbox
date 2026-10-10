@@ -68,6 +68,38 @@ export type CycleRow = {
   methodEditable: boolean
 }
 
+/**
+ * One room type's price in one cycle — THE READ SHAPE, and a LIST not a map.
+ *
+ * `GET /cycles/{cycle}` serves these ordered by `room_type`, where the write
+ * below sends a map KEYED by it. The two are deliberately separate types: this
+ * one carries the formatted amount, the beds-per-room, the server's own label
+ * and `billable`, none of which the endpoint accepts, and `SaveCycleSettings`
+ * carries `amountMinor` and `feeTypeId`, which is all of it the endpoint takes.
+ * One type serving both is how a read and a write end up disagreeing about
+ * whether a cycle can be charged.
+ */
+export type CycleFee = {
+  roomType: string
+  amount: Money
+  bedsPerRoom: number | null
+  /** `RoomTypeFee::LABELS` — "En-suite · 2 per room". */
+  label: string
+  feeTypeId: number | null
+  /** `feeTypeId !== null` — whether this room type can be charged at all. */
+  billable: boolean
+}
+
+/**
+ * The cycle AND its fee map, which is what `GET /cycles/{cycle}` serves and
+ * what `PUT /cycles/{cycle}` answers with.
+ *
+ * NOT `CycleRow`, because `GET /cycles` — the list — serves `cycleRow()` alone
+ * and has no `fees` key on it at all. Only the two single-cycle endpoints
+ * answer this shape, so only the reads typed with it may read `fees`.
+ */
+export type CycleWithFees = CycleRow & { fees: CycleFee[] }
+
 export type HallBeds = {
   occupied: number
   reserved: number
@@ -318,6 +350,17 @@ export type AllocationSummary = {
 
 export type DamagePrice = { item: string; amount: Money }
 
+/**
+ * THE WRITE SHAPE of `PUT /cycles/{cycle}`, which is not the read shape.
+ *
+ * THE FIVE DATES ARE `present`: each key must be sent even when its value is
+ * null, so this type requires all five rather than making them optional.
+ *
+ * `fees` IS KEYED BY ROOM TYPE AND IT REPLACES. A room type left out of the
+ * map is DELETED from the cycle, and the amount is kobo with a `min:1` floor —
+ * the API reads a fee of `<= 0` as "not priced", so a price is cleared by
+ * omitting its key and never by sending a zero.
+ */
 export type SaveCycleSettings = {
   appOpenAt: string | null
   appCloseAt: string | null
@@ -340,9 +383,10 @@ export const accommodationApi = {
       .get<Wrapped<CycleRow[]>>(`${ROOT}/cycles`, AUTH)
       .then((r) => r.data ?? []),
 
+  /** The cycle AND its fee map — the Cycle & settings tab's whole read. */
   cycle: (cycleId: number) =>
     apiClient
-      .get<Wrapped<CycleRow>>(`${ROOT}/cycles/${cycleId}`, AUTH)
+      .get<Wrapped<CycleWithFees>>(`${ROOT}/cycles/${cycleId}`, AUTH)
       .then((r) => r.data),
 
   /** The six tiles, the tracker position and every "Needs you" count — one read. */
@@ -622,8 +666,20 @@ export const accommodationApi = {
       AUTH
     ),
 
+  /**
+   * The Cycle & settings save.
+   *
+   * IT ANSWERS WITH THE SAVED CYCLE, fee map and all, through the same
+   * presenter `GET /cycles/{cycle}` uses — and that answer is the only thing
+   * that knows what the replace did, because a room type the body left out is
+   * gone from it.
+   */
   saveSettings: (cycleId: number, body: SaveCycleSettings) =>
-    apiClient.put<Wrapped<unknown>>(`${ROOT}/cycles/${cycleId}`, body, AUTH),
+    apiClient.put<Wrapped<CycleWithFees>>(
+      `${ROOT}/cycles/${cycleId}`,
+      body,
+      AUTH
+    ),
 }
 
 export const accommodationKeys = {
@@ -657,6 +713,11 @@ export const accommodationQueryOptions = {
   cycles: () => ({
     queryKey: accommodationKeys.cycles(),
     queryFn: () => accommodationApi.cycles(),
+  }),
+  /** The read with the fee map on it — see `CycleWithFees`. */
+  cycle: (cycleId: number) => ({
+    queryKey: accommodationKeys.cycle(cycleId),
+    queryFn: () => accommodationApi.cycle(cycleId),
   }),
   overview: (cycleId: number) => ({
     queryKey: accommodationKeys.overview(cycleId),

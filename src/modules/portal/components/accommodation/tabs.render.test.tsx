@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest"
 import { createRoot } from "react-dom/client"
-import { act } from "react"
+import { act, useState } from "react"
 
 import { ApplicationsTab } from "@/modules/portal/components/accommodation/ApplicationsTab"
 import { HallsTab } from "@/modules/portal/components/accommodation/HallsTab"
@@ -11,11 +11,17 @@ import { PaymentsTab } from "@/modules/portal/components/accommodation/PaymentsT
 import { ResidentsTab } from "@/modules/portal/components/accommodation/ResidentsTab"
 import { SettingsTab } from "@/modules/portal/components/accommodation/SettingsTab"
 
+import {
+  settingsDraft,
+  type SettingsDraft,
+} from "@/modules/portal/data/accommodationSettings"
+
 import type {
   ApplicationRow,
   ChargeMeta,
   CycleOverview,
   CycleRow,
+  CycleWithFees,
   HallWithBeds,
 } from "@/services/accommodationApi"
 
@@ -47,6 +53,35 @@ function render(node: React.ReactElement) {
 }
 
 const noop = () => {}
+
+/** A real click, so the listener that runs is React's own delegated one. */
+const click = (element: Element | undefined) =>
+  act(() => {
+    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+
+/**
+ * A keystroke in a controlled input, THROUGH THE PROTOTYPE'S SETTER.
+ *
+ * React patches an instance-level `value` setter that records the value it
+ * believes the node holds, so assigning `input.value` directly updates that
+ * record too — React then sees no change and never calls `onChange`. Going
+ * through the prototype's setter leaves the record stale, which is what a real
+ * keystroke leaves behind.
+ */
+const typeInto = (input: HTMLInputElement, value: string) =>
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set
+
+    setter?.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+const buttonLabelled = (host: HTMLElement, label: string) =>
+  [...host.querySelectorAll("button")].find((b) => b.textContent === label)
 
 const cycle: CycleRow = {
   id: 7,
@@ -566,9 +601,77 @@ describe("Payments", () => {
   })
 })
 
+/**
+ * The cycle as `GET /cycles/{cycle}` serves it: the row AND its fee map.
+ *
+ * The fees come back ORDERED BY ROOM TYPE, which is not the order the three
+ * rows are drawn in (`Object.keys(RT)`, js:475) — so a tab that read them
+ * positionally would show every price against the wrong room type.
+ */
+const settingsCycle: CycleWithFees = {
+  ...cycle,
+  fees: [
+    {
+      roomType: "ens2",
+      amount: { minor: 18_000_000, display: "₦180,000" },
+      bedsPerRoom: 2,
+      label: "En-suite · 2 per room",
+      feeTypeId: 31,
+      billable: true,
+    },
+    {
+      roomType: "std2",
+      amount: { minor: 14_000_000, display: "₦140,000" },
+      bedsPerRoom: 2,
+      label: "Standard · 2 per room",
+      feeTypeId: 30,
+      billable: true,
+    },
+    {
+      roomType: "std4",
+      amount: { minor: 12_000_000, display: "₦120,000" },
+      bedsPerRoom: 4,
+      label: "Standard · 4 per room",
+      feeTypeId: 29,
+      billable: true,
+    },
+  ],
+}
+
+/**
+ * The tab with the parent's draft state behind it, which is the only way the
+ * dirty states can be reached: the draft is null until a control moves, as it
+ * is in `Accommodation`, and that null is what "clean" means.
+ */
+function SettingsHarness({
+  cycle: row = settingsCycle,
+  canManage = true,
+  busy = false,
+  onSave = noop,
+}: {
+  cycle?: CycleWithFees
+  canManage?: boolean
+  busy?: boolean
+  onSave?: () => void
+}) {
+  const [draft, setDraft] = useState<SettingsDraft | null>(null)
+
+  return (
+    <SettingsTab
+      cycle={row}
+      draft={draft ?? settingsDraft(row)}
+      canManage={canManage}
+      busy={busy}
+      onDraft={setDraft}
+      onDiscard={() => setDraft(null)}
+      onSave={onSave}
+    />
+  )
+}
+
 describe("Cycle & settings", () => {
   it("draws all four cards and the drawn footer", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
+    const host = render(<SettingsHarness />)
 
     expect(host.textContent).toContain("Dates")
     expect(host.textContent).toContain("Check-in window")
@@ -585,16 +688,14 @@ describe("Cycle & settings", () => {
   })
 
   /*
-   * PUT /cycles/{cycle} requires the whole room-type fee map and no read
-   * serves it, so no save this client could assemble would be accepted. The
-   * drawn control keeps its place in the canvas's own not-dirty treatment.
+   * `btn()`'s refused treatment (js:477) on a form nobody has changed: there
+   * is nothing to save, and the canvas draws that as `var(--panel)` /
+   * `var(--txt4)`.
    */
-  it("draws 'Save settings' refused, because the fee map has no read", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
+  it("draws 'Save settings' refused until something moves", () => {
+    const host = render(<SettingsHarness />)
 
-    const save = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent === "Save settings"
-    )
+    const save = buttonLabelled(host, "Save settings")
 
     expect(save).toBeDefined()
     expect(save?.disabled).toBe(true)
@@ -603,35 +704,29 @@ describe("Cycle & settings", () => {
   })
 
   it("does not draw the canvas-only demo reset", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
+    const host = render(<SettingsHarness />)
 
     expect(host.textContent).not.toContain("Reset demo data")
   })
 
   it("locks the method chips on the server's own methodEditable", () => {
     const host = render(
-      <SettingsTab cycle={{ ...cycle, methodEditable: false }} />
+      <SettingsHarness cycle={{ ...settingsCycle, methodEditable: false }} />
     )
 
     expect(host.textContent).toContain(
       "Locked — the allocation has already run this cycle."
     )
-    const method = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent === "First come, first served"
+    expect(buttonLabelled(host, "First come, first served")?.disabled).toBe(
+      true
     )
-    expect(method?.disabled).toBe(true)
+
+    // And only the method: the rest of the form is still the officer's.
+    expect(buttonLabelled(host, "48 hours")?.disabled).toBe(false)
   })
 
-  /*
-   * THE TAB CANNOT SAVE, SO NOTHING IN IT TAKES A CHANGE. The offer-hours,
-   * method, level and priority controls used to be live, which put the drawn
-   * Discard link on screen beside a Save the server would never accept — and
-   * the save handler cleared the draft, which reads as a save that worked.
-   */
-  it("leaves every settings control inert while the save is blocked", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
-
-    const buttons = [...host.querySelectorAll("button")]
+  it("leaves every settings control live once a fee read serves the map", () => {
+    const host = render(<SettingsHarness />)
 
     for (const label of [
       "24 hours",
@@ -640,44 +735,186 @@ describe("Cycle & settings", () => {
       "Priority groups, then ballot",
       "First come, first served",
       "100L",
-      "Save settings",
     ]) {
-      const control = buttons.find((b) => b.textContent === label)
+      const control = buttonLabelled(host, label)
 
       expect(control, label).toBeDefined()
-      expect(control?.disabled, label).toBe(true)
+      expect(control?.disabled, label).toBe(false)
     }
 
     // The six priority knobs carry the group's name as their label.
-    const knob = buttons.find(
+    const knob = [...host.querySelectorAll("button")].find(
       (b) => b.getAttribute("aria-label") === "Medical or disability"
     )
 
     expect(knob).toBeDefined()
-    expect(knob?.disabled).toBe(true)
-
-    // Every fee input is read-only too — no read serves the amounts.
-    expect([...host.querySelectorAll("input")].every((i) => i.readOnly)).toBe(
-      true
-    )
+    expect(knob?.disabled).toBe(false)
   })
 
   /*
-   * `acCfg.dirty` (js:477) is the gate the canvas draws Discard behind, and
-   * nothing in a tab with no editable control can become dirty.
+   * THE FEE BOXES CARRY THE CYCLE'S OWN AMOUNTS AND TAKE A CHANGE. They were
+   * read-only with a comment saying no read served them; `GET /cycles/{cycle}`
+   * serves `fees` and the comment is gone with the lock.
    */
-  it("draws no Discard link, because nothing can become dirty", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
+  it("fills the three fee boxes from the read, in the drawn order", () => {
+    const host = render(<SettingsHarness />)
 
-    expect(host.textContent).not.toContain("Discard")
+    const fees = [...host.querySelectorAll("input")].slice(4)
+
+    expect(fees.map((i) => i.value)).toEqual(["120000", "140000", "180000"])
+    expect(fees.some((i) => i.readOnly)).toBe(false)
   })
 
   it("leaves the drawn date inputs read-only, pending a date-control ruling", () => {
-    const host = render(<SettingsTab cycle={cycle} />)
+    const host = render(<SettingsHarness />)
 
     const inputs = [...host.querySelectorAll("input")]
 
     expect(inputs.length).toBeGreaterThanOrEqual(4)
     expect(inputs.slice(0, 4).every((i) => i.readOnly)).toBe(true)
+  })
+
+  /*
+   * `acCfg.dirty` (js:477) is the gate the canvas draws Discard behind, and
+   * `settingsDirty` is that predicate — the same one the Save treatment reads.
+   */
+  it("draws no Discard link on a form nobody has changed", () => {
+    const host = render(<SettingsHarness />)
+
+    expect(host.textContent).not.toContain("Discard")
+  })
+
+  it("draws Discard, and offers the save, as soon as one chip moves", () => {
+    const host = render(<SettingsHarness />)
+
+    click(buttonLabelled(host, "48 hours"))
+
+    expect(host.textContent).toContain("Discard")
+
+    const save = buttonLabelled(host, "Save settings")
+
+    expect(save?.disabled).toBe(false)
+    expect(save?.style.background).toBe("var(--accent)")
+    expect(save?.style.color).toBe("#fff")
+  })
+
+  it("draws Discard as soon as one fee box is typed in", () => {
+    const host = render(<SettingsHarness />)
+
+    typeInto([...host.querySelectorAll("input")][4], "130000")
+
+    expect(host.textContent).toContain("Discard")
+    expect([...host.querySelectorAll("input")][4].value).toBe("130000")
+  })
+
+  /** Discard puts the form back on the row the server holds. */
+  it("takes the form back to the server's own values", () => {
+    const host = render(<SettingsHarness />)
+
+    click(buttonLabelled(host, "24 hours"))
+    expect(buttonLabelled(host, "24 hours")?.style.fontWeight).toBe("600")
+
+    click(buttonLabelled(host, "Discard"))
+
+    expect(host.textContent).not.toContain("Discard")
+    expect(buttonLabelled(host, "72 hours")?.style.fontWeight).toBe("600")
+    expect(buttonLabelled(host, "Save settings")?.disabled).toBe(true)
+  })
+
+  it("asks for the save when the drawn Save is pressed", () => {
+    let asked = 0
+    const host = render(<SettingsHarness onSave={() => (asked += 1)} />)
+
+    click(buttonLabelled(host, "48 hours"))
+    click(buttonLabelled(host, "Save settings"))
+
+    expect(asked).toBe(1)
+  })
+
+  /*
+   * NOTHING IS LIVE WITHOUT `accommodation.manage`, which is the permission
+   * `PUT /cycles/{cycle}` itself requires — and the read-only rendering is
+   * the one this whole tab shipped with while the save was blocked.
+   */
+  it("renders read-only for a reader who cannot manage the module", () => {
+    const host = render(<SettingsHarness canManage={false} />)
+
+    for (const label of [
+      "24 hours",
+      "Priority groups, then ballot",
+      "100L",
+      "Save settings",
+    ])
+      expect(buttonLabelled(host, label)?.disabled, label).toBe(true)
+
+    expect([...host.querySelectorAll("input")].every((i) => i.readOnly)).toBe(
+      true
+    )
+    expect(host.textContent).not.toContain("Discard")
+  })
+
+  /*
+   * A FORM NOBODY CHANGED, WITH A KEY IN ITS DRAFT. Typing into the box of a
+   * room type the cycle does not price adds a row to the draft, and clearing
+   * the box leaves that row behind holding "". Nothing the save would send has
+   * moved — so Discard has nothing to put back and Save has nothing to put.
+   */
+  it("leaves the form clean when an unpriced box is typed in and cleared", () => {
+    const host = render(
+      <SettingsHarness
+        cycle={{ ...settingsCycle, fees: settingsCycle.fees.slice(1) }}
+      />
+    )
+
+    // The third drawn row is ens2, which this cycle does not price.
+    const box = () => [...host.querySelectorAll("input")][6]
+
+    expect(box().value).toBe("")
+
+    typeInto(box(), "50000")
+    expect(host.textContent).toContain("Discard")
+
+    typeInto(box(), "")
+
+    expect(host.textContent).not.toContain("Discard")
+    expect(buttonLabelled(host, "Save settings")?.disabled).toBe(true)
+  })
+
+  /*
+   * THE SAME ON A KNOB: `togglePriority` adds a tier an older cycle's map
+   * never carried, and switching it back off leaves the key behind. The map
+   * the save would send is the cycle's own again, so the form is clean.
+   */
+  it("leaves the form clean when an unnamed priority group is toggled on and off", () => {
+    const host = render(
+      <SettingsHarness
+        cycle={{ ...settingsCycle, priorityGroups: { medical: true } }}
+      />
+    )
+    const knob = () =>
+      [...host.querySelectorAll("button")].find(
+        (b) => b.getAttribute("aria-label") === "Student union executive"
+      )
+
+    click(knob())
+    expect(host.textContent).toContain("Discard")
+
+    click(knob())
+
+    expect(host.textContent).not.toContain("Discard")
+    expect(buttonLabelled(host, "Save settings")?.disabled).toBe(true)
+  })
+
+  /** `!busy && …`, as every footer in this module computes its own enabled. */
+  it("refuses the save while a write is in flight", () => {
+    const host = render(<SettingsHarness busy />)
+
+    click(buttonLabelled(host, "48 hours"))
+
+    const save = buttonLabelled(host, "Save settings")
+
+    expect(host.textContent).toContain("Discard")
+    expect(save?.disabled).toBe(true)
+    expect(save?.style.background).toBe("var(--panel)")
   })
 })

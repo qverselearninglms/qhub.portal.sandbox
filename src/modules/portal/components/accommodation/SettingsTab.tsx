@@ -23,67 +23,85 @@ import {
   methodChips,
   methodNote,
   offerHoursChips,
+  pickMethod,
+  pickOfferHours,
   priorityToggles,
-  saveAvailable,
   settingsDateFields,
-  settingsDraft,
+  settingsDirty,
+  toggleLevel,
+  togglePriority,
+  typeFeeAmount,
+  type SettingsDraft,
 } from "@/modules/portal/data/accommodationSettings"
 
-import type { CycleRow } from "@/services/accommodationApi"
-
-/**
- * `ChipRow` requires an `onPick`, and a disabled chip row has nothing to pick.
- *
- * Named rather than written inline at three call sites so that a grep for a
- * handler that does nothing finds one place and this paragraph: the row is
- * `disabled`, so the browser never dispatches the click, and this exists only
- * to satisfy the prop.
- */
-const NO_PICK = () => {}
+import type { CycleWithFees } from "@/services/accommodationApi"
 
 /**
  * Accommodation → Cycle & settings (`acTCfg`).
  *
- * READ-ONLY, AND NOT BY A CHOICE MADE HERE. `PUT /cycles/{cycle}` requires the
- * whole room-type fee map and no read on the module serves it, so no save this
- * client could assemble would be accepted — the argument is on
- * `accommodationSettings.ts`. Every drawn control keeps its drawn place, its
- * drawn chrome and its drawn value; the Save button is drawn in `btn()`'s own
- * refused treatment (`var(--panel)` / `var(--txt4)`, js:477), and nothing is
- * stubbed.
+ * THE DRAFT IS BACK, because the read it was waiting for has landed. This tab
+ * shipped read-only — `PUT /cycles/{cycle}` requires the whole room-type fee
+ * map and nothing served it, so no save this client could assemble would be
+ * accepted — and this header said "the day a fee read lands the draft comes
+ * back and this link with it". `GET /cycles/{cycle}` now serves `fees`, so the
+ * offer window, the method, the levels, the priority groups and the three fee
+ * boxes all take changes again, the drawn Discard link appears as soon as one
+ * lands, and Save puts the whole cycle to the endpoint.
  *
  * ===================================================================
- * WHY THERE IS NO DRAFT HERE ANY MORE
+ * WHAT IS STILL LOCKED, AND WHY — THREE DIFFERENT REASONS
  * ===================================================================
- * This tab used to hold an editable draft: the offer-hours, method, level and
- * priority controls took changes, the drawn Discard link appeared as soon as
- * one landed, and the Save button beside it was refused forever with no
- * sentence anywhere saying why. Worse, the save handler was
- * `() => setDraft(null)` — no endpoint, the draft cleared, indistinguishable
- * from a save that worked.
- *
- * So the draft is gone rather than guarded. The controls read the cycle as the
- * server holds it and are `disabled`, which is the choice this tab ALREADY
- * made twice: the four date inputs are `readOnly` (prose in, five instants
- * wanted) and the method chips are disabled off the server's own
- * `methodEditable`. Nothing dims and nothing moves — a knob's position and a
- * chip's fill ARE the row's data, and dimming them would misreport the cycle.
- *
- * REPORTED, NOT INVENTED: the canvas draws no sentence explaining a settings
- * tab that cannot be saved, and none is written here. Design treatment
- * requested in the slice report.
+ *  1. THE FOUR DATE BOXES. `SETTINGS_DATES_EDITABLE` is false: they are drawn
+ *     as free-text PROSE ("26 Oct – 1 Nov 2026") and the endpoint wants five
+ *     instants, with the check-in window split in two. Parsing the prose, or
+ *     picking a date widget, are Design's decisions. The save echoes the
+ *     server's own instants, so this lock cannot silently rewrite a calendar.
+ *  2. THE METHOD CHIPS, on the SERVER'S `methodEditable`, read rather than
+ *     recomputed from the phase. The model refuses a `method` change once the
+ *     cycle leaves its editable phases and the module answers 409, which the
+ *     page's own refusal path says in the server's words.
+ *  3. EVERYTHING, for a reader without `accommodation.manage` — see
+ *     `canManage` below.
  *
  * "RESET DEMO DATA · CANVAS-ONLY" IS NOT LIFTED — the control says so itself,
  * and it clears a localStorage key that has no counterpart in a tenant's
  * database.
  */
-export function SettingsTab({ cycle }: { cycle: CycleRow }) {
-  /*
-   * The cycle as the server holds it, which is also the only value any of
-   * these controls can show while there is nothing to save it with.
+export function SettingsTab({
+  cycle,
+  draft,
+  canManage,
+  busy,
+  onDraft,
+  onDiscard,
+  onSave,
+}: {
+  cycle: CycleWithFees
+  draft: SettingsDraft
+  /**
+   * `accommodation.manage`, which is the permission the save itself requires.
+   *
+   * Without it every control renders exactly as this whole tab did while the
+   * save was blocked — disabled chips and knobs, read-only boxes, no Discard,
+   * Save in `btn()`'s refused treatment — because that is the only read-only
+   * state this canvas has drawn. A live form over a save that 403s is the one
+   * thing worse than a form that says it cannot be saved.
    */
-  const draft = settingsDraft(cycle)
-  const canSave = saveAvailable()
+  canManage: boolean
+  busy: boolean
+  onDraft: (draft: SettingsDraft) => void
+  onDiscard: () => void
+  onSave: () => void
+}) {
+  const dirty = settingsDirty(cycle, draft)
+
+  /*
+   * `!busy && <the form's own check>`, which is how every dialog footer in
+   * this module computes its own `enabled`, and the two drawn treatments
+   * follow it: `btn()` draws an unavailable save in `var(--panel)` /
+   * `var(--txt4)` (js:477) and the gate beside it is the dirty flag.
+   */
+  const canSave = !busy && canManage && dirty
 
   return (
     <>
@@ -147,8 +165,8 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
             <ChipRow
               chips={offerHoursChips(draft)}
               marginTop={0}
-              disabled
-              onPick={NO_PICK}
+              disabled={!canManage}
+              onPick={(key) => onDraft(pickOfferHours(draft, key))}
             />
             <div
               style={{
@@ -163,13 +181,13 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
               chips={methodChips(draft)}
               marginTop={0}
               /*
-               * Disabled for both reasons at once, and `methodNote` below
-               * still says which: the server's own `methodEditable` is false
-               * once the allocation has run, and nothing in this tab can be
-               * saved either way.
+               * The SERVER'S own lock, and `methodNote` below says which one
+               * is on: the method freezes once the allocation has run, and
+               * the model refuses the change with a 409 whatever this client
+               * draws.
                */
-              disabled
-              onPick={NO_PICK}
+              disabled={!canManage || !cycle.methodEditable}
+              onPick={(key) => onDraft(pickMethod(draft, key))}
             />
             <div
               style={{
@@ -193,8 +211,8 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
             <ChipRow
               chips={levelChips(draft)}
               marginTop={0}
-              disabled
-              onPick={NO_PICK}
+              disabled={!canManage}
+              onPick={(key) => onDraft(toggleLevel(draft, key))}
             />
           </Card>
         </div>
@@ -221,7 +239,12 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
                   borderBottom: "1px solid var(--line)",
                 }}
               >
-                <Toggle on={group.on} ariaLabel={group.label} disabled />
+                <Toggle
+                  on={group.on}
+                  ariaLabel={group.label}
+                  disabled={!canManage}
+                  onToggle={() => onDraft(togglePriority(draft, group.type))}
+                />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 13 }}>{group.label}</div>
                   <div
@@ -241,7 +264,7 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
           <Card>
             <CardTitle>{FEES_TITLE}</CardTitle>
             <CardSub>{FEES_SUB}</CardSub>
-            {feeRows().map((fee) => (
+            {feeRows(draft).map((fee) => (
               <div
                 key={fee.roomType}
                 style={{
@@ -254,9 +277,15 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
               >
                 <div style={{ fontSize: 13, flex: 1 }}>{fee.label}</div>
                 <span style={{ fontSize: 12, color: "var(--txt4)" }}>₦</span>
-                {/* No read serves the cycle's room-type fees, so there is no
-                    amount to show and none to send. Reported. */}
-                <AccInput value={fee.value} width={120} mono readOnly />
+                <AccInput
+                  value={fee.value}
+                  width={120}
+                  mono
+                  readOnly={!canManage}
+                  onChange={(value) =>
+                    onDraft(typeFeeAmount(draft, fee.roomType, value))
+                  }
+                />
               </div>
             ))}
           </Card>
@@ -284,15 +313,39 @@ export function SettingsTab({ cycle }: { cycle: CycleRow }) {
           </div>
           {/*
             DISCARD IS DRAWN ONLY WHEN THE FORM IS DIRTY (`acCfg.dirty`,
-            js:477), and nothing in this tab can become dirty, so it is not
-            drawn. It is not removed from the lift: `settingsDirty` is still
-            the predicate, and the day a fee read lands the draft comes back
-            and this link with it.
+            js:477), which is `settingsDirty` and no other predicate.
+
+            ITS CHROME IS THIS MODULE'S OWN SECONDARY-BESIDE-PRIMARY LINK,
+            value for value: `AccDialog`'s footer draws Cancel at 13px over
+            `var(--txt2)` with `10px 6px` of padding, no border and no
+            background, beside a primary in exactly the `btn()` pair the Save
+            below uses. REPORTED: the Discard control's own line in the canvas
+            is not in this repo to check it against, so the treatment is the
+            nearest lifted sibling rather than a verified copy, and wants a
+            Design confirmation.
           */}
+          {dirty && (
+            <button
+              type="button"
+              onClick={onDiscard}
+              style={{
+                fontSize: 13,
+                color: "var(--txt2)",
+                padding: "10px 6px",
+                cursor: "pointer",
+                background: "transparent",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Discard
+            </button>
+          )}
           <PrimaryButton
             disabled={!canSave}
             background={canSave ? "var(--accent)" : "var(--panel)"}
             color={canSave ? "#fff" : "var(--txt4)"}
+            onClick={onSave}
           >
             Save settings
           </PrimaryButton>
