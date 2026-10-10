@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
-import { errorMessage, serverWords } from "@/lib/api-error"
+import { errorCode, errorMessage, serverWords } from "@/lib/api-error"
 import { useTenantChrome } from "@/lib/tenant/chrome"
 import { useTenantFeatures } from "@/hooks/useTenantFeatures"
 import { ModuleNotEnabled } from "@/modules/learn/components/ModuleNotEnabled"
@@ -21,9 +21,32 @@ import {
   requestBlockLine,
   requestRows,
 } from "@/modules/learn/data/accommodation"
+import { accommodationScreen } from "@/modules/learn/data/accommodationScreen"
+import {
+  EMPTY_DRAFT,
+  editBody,
+  savedNotice,
+  seedFromApplication,
+  submitBody,
+  submittedNotice,
+  type FormDraft,
+  type FormStep,
+} from "@/modules/learn/data/accommodationForm"
+import {
+  TRACKER_NOTICES,
+  withdrawDialogSub,
+} from "@/modules/learn/data/accommodationTracker"
+import { offerCard } from "@/modules/learn/data/accommodationOffer"
+import { giveUpBedCopy } from "@/modules/learn/data/accommodationSlip"
+import {
+  GATEWAY_NOT_CONFIGURED,
+  type PayPhase,
+} from "@/modules/learn/data/accommodationPay"
+import { nairaFromMinor } from "@/modules/learn/data/accommodation"
 import {
   myAccommodationApi,
   myAccommodationQueryOptions,
+  type AcceptOfferMethod,
   type CheckOutBody,
   type ReportRepairBody,
   type RoomChangeBody,
@@ -32,6 +55,10 @@ import { AccommodationView } from "@/modules/learn/components/accommodation/Acco
 import { ReportRepairDialog } from "@/modules/learn/components/accommodation/ReportRepairDialog"
 import { RoomChangeDialog } from "@/modules/learn/components/accommodation/RoomChangeDialog"
 import { CheckOutEarlyDialog } from "@/modules/learn/components/accommodation/CheckOutEarlyDialog"
+import { DeclineOfferDialog } from "@/modules/learn/components/accommodation/DeclineOfferDialog"
+import { WithdrawApplicationDialog } from "@/modules/learn/components/accommodation/WithdrawApplicationDialog"
+import { GiveUpBedDialog } from "@/modules/learn/components/accommodation/GiveUpBedDialog"
+import { PayDialog } from "@/modules/learn/components/accommodation/PayDialog"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 import { enrollmentsQueryOptions } from "@/services/enrollmentsApi"
 import { liveQueryOptions } from "@/services/liveApi"
@@ -1017,6 +1044,31 @@ export default function LearnPage() {
     enabled: accOn,
   })
 
+  /*
+   * THE APPLICANT CYCLE AND THE APPLICANT CATALOGUE — the two reads the three
+   * no-application states are drawn from.
+   *
+   * SEPARATE FROM `application()` BECAUSE THE DECIDING CASE HAS NO APPLICATION:
+   * `/me/application` answers null for a student who has not applied and
+   * carries no cycle block at all, and that student is the one the intro, the
+   * closed notice and the form are all for. Both sit behind `accOn` with the
+   * other four, for the reason the comment above gives.
+   *
+   * NOT THE SAME CYCLE AS `application.cycle`, and nothing drawn beside an
+   * application reads this one: `Cycle::applicantCycle()` ranks `draft` above
+   * `session`, so for a resident between sessions these answer different rows
+   * (MyAccommodationController:734-766).
+   */
+  const accCycleQuery = useQuery({
+    ...myAccommodationQueryOptions.cycle(),
+    enabled: accOn,
+  })
+
+  const accHallsQuery = useQuery({
+    ...myAccommodationQueryOptions.halls(),
+    enabled: accOn,
+  })
+
   const accResidencyQuery = useQuery({
     ...myAccommodationQueryOptions.residency(),
     enabled: accOn,
@@ -1034,8 +1086,33 @@ export default function LearnPage() {
 
   /** Which accommodation dialog is open, if any. One at a time, as drawn. */
   const [accDialog, setAccDialog] = useState<
-    "repair" | "roomChange" | "checkOut" | null
+    | "repair"
+    | "roomChange"
+    | "checkOut"
+    | "decline"
+    | "withdraw"
+    | "giveUp"
+    | "pay"
+    | null
   >(null)
+
+  /**
+   * THE APPLICATION FORM'S DRAFT, WHICH IS LOCAL STATE AND IS DRAWN THAT WAY.
+   *
+   * `S.form` / `S.f` / `S.step` (accommodation.js:664-667). Three facts, held
+   * separately for the reason the canvas holds them separately: Cancel clears
+   * the flag and the step and NOT the draft (js:713), so a student who backs
+   * out and taps Start again gets their half-filled form back. The flag is only
+   * half of `formOn` — `accommodationScreen` ANDs it with the cycle being open,
+   * so if the registry closes applications under an open draft the form goes
+   * away with the draft still in hand.
+   *
+   * It survives a refetch and not a reload, which is what the canvas's own
+   * store does and is therefore the drawn behaviour.
+   */
+  const [accFormOpen, setAccFormOpen] = useState(false)
+  const [accFormStep, setAccFormStep] = useState<FormStep>(0)
+  const [accFormDraft, setAccFormDraft] = useState<FormDraft>(EMPTY_DRAFT)
 
   /**
    * The server's own words when it refused the open dialog's act.
@@ -1154,6 +1231,168 @@ export default function LearnPage() {
     },
     onError: (e: unknown) => accRefused(e),
   })
+
+  /**
+   * A notice the API did not give the pieces for is NOT SENT.
+   *
+   * `submittedNotice` and `savedNotice` both quote a cycle date and both answer
+   * null when it is absent (js:729). The bell takes a sentence, so a null is
+   * dropped rather than rendered — "Application submitted — allocation runs "
+   * is the hole this lift refuses, and it is a hole the bell would keep.
+   */
+  const accNoticeIfDrawn = (text: string | null) => {
+    if (text !== null) accNotice(text)
+  }
+
+  /** Closes the form and resets the step, leaving the draft (js:713). */
+  const accCloseForm = () => {
+    setAccFormOpen(false)
+    setAccFormStep(0)
+  }
+
+  /**
+   * SUBMIT OR SAVE — one footer, two verbs, and the same five-step draft.
+   *
+   * Which one runs is `nextLabel`'s own condition (js:709): a SUBMITTED
+   * application is being edited and takes the PUT, anything else takes the
+   * POST. The two bodies are identical (`editBody` is `submitBody`) and the two
+   * notices are not, which is why this is one mutation per verb rather than one
+   * with a flag.
+   */
+  const accSubmitApplication = useMutation({
+    mutationFn: () => myAccommodationApi.submit(submitBody(accFormDraft)),
+    onSuccess: () => {
+      accNoticeIfDrawn(
+        submittedNotice(accCycleQuery.data?.cycle?.allocDate ?? null)
+      )
+      // THE DRAFT IS NOT CLEARED HERE, because the canvas's submit does not
+      // clear it either (js:727 writes `{ form: false, step: 0 }` and leaves
+      // `f` alone). Clearing it is unobservable — every later entry to the form
+      // either seeds from the application or resets for a withdrawal — so it
+      // would be a decision with no drawn consequence, which is one more than
+      // this lift gets to make.
+      accCloseForm()
+      void accApplicationQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accEditApplication = useMutation({
+    mutationFn: () => myAccommodationApi.edit(editBody(accFormDraft)),
+    onSuccess: () => {
+      accNoticeIfDrawn(
+        savedNotice(accCycleQuery.data?.cycle?.appCloseAt ?? null)
+      )
+      accCloseForm()
+      void accApplicationQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accWithdrawApplication = useMutation({
+    mutationFn: () => myAccommodationApi.withdraw(),
+    onSuccess: () => {
+      accNotice(TRACKER_NOTICES.applicationWithdrawn)
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accApplicationQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  const accRejoinWaitlist = useMutation({
+    mutationFn: () => myAccommodationApi.rejoinWaitlist(),
+    onSuccess: () => {
+      accNotice(TRACKER_NOTICES.rejoinedWaitlist)
+      void accApplicationQuery.refetch()
+    },
+    onError: (e: unknown) => accRefusedQuietly(e),
+  })
+
+  const accDeclineOffer = useMutation({
+    mutationFn: () => myAccommodationApi.declineOffer(),
+    onSuccess: () => {
+      accNotice(TRACKER_NOTICES.offerDeclined)
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accApplicationQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  /**
+   * Give up the paid bed.
+   *
+   * THE FIGURE IN THE BELL IS THE ONE THE SERVER RECORDED, not the one the
+   * dialog quoted. The dialog's comes from the cycle's `refundPercent` and the
+   * paid amount, and the response carries the refund charge the act actually
+   * raised (`refundMinor`), so this reads that — the student is told what they
+   * are getting, not what they were offered. A charge with no refund figure on
+   * it leaves the notice unsent rather than quoting a blank.
+   */
+  const accGiveUpBed = useMutation({
+    mutationFn: () => myAccommodationApi.giveUpBed(),
+    onSuccess: ({ refund }) => {
+      accNoticeIfDrawn(
+        refund.refundMinor === null
+          ? null
+          : TRACKER_NOTICES.bedGivenUp(nairaFromMinor(refund.refundMinor))
+      )
+      setAccDialog(null)
+      setAccRefusal(null)
+      void accApplicationQuery.refetch()
+      void accResidencyQuery.refetch()
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  /**
+   * Accept the offer by paying for it.
+   *
+   * THE DIALOG CANNOT REACH ITS `done` PHASE, AND THAT IS REPORTED RATHER THAN
+   * FAKED. `POST /me/offer/accept` opens a gateway checkout; it does NOT move
+   * the application to PAID. The bed is confirmed by the Fee module's
+   * acceptance hook, which no client calls and no client can observe
+   * (`AccommodationUsableOverHttpTest:424-432` says so in as many words). So
+   * the drawn "Payment received" and its receipt line have no moment to be
+   * true in, and the dialog's resting state after a 200 is the drawn `busy`
+   * — "Waiting for your bank…" — which is exactly what is happening.
+   *
+   * A CHECKOUT URL IS FOLLOWED, which is the repo's settled reading of the
+   * field (`fee-management/components/student/payment-modal.tsx:99-102`: a full
+   * navigation to the gateway-hosted page). A method that opens no hosted page
+   * serves null and leaves the student on `busy`.
+   */
+  const accAcceptOffer = useMutation({
+    mutationFn: (method: AcceptOfferMethod) =>
+      myAccommodationApi.acceptOffer(method),
+    onSuccess: ({ checkout }) => {
+      if (checkout.checkoutUrl === null) return
+
+      window.location.href = checkout.checkoutUrl
+    },
+    onError: (e: unknown) => accRefused(e),
+  })
+
+  /**
+   * Which of the pay dialog's phases is drawn.
+   *
+   * IN FLIGHT FIRST, because that is the only one of the four that is about
+   * this request rather than about its answer. Then the two refusals, which are
+   * one drawn box each and are told apart by the server's own code — B80 #2
+   * keys the paused box on GATEWAY_NOT_CONFIGURED and every other refusal is
+   * the declined-payment box. Then a 200, which rests on `busy` for the reason
+   * above. `choose` is the state before anything has been sent.
+   */
+  const accPayPhase: PayPhase = accAcceptOffer.isPending
+    ? "busy"
+    : accAcceptOffer.isError
+      ? errorCode(accAcceptOffer.error) === GATEWAY_NOT_CONFIGURED
+        ? "paused"
+        : "failed"
+      : accAcceptOffer.isSuccess
+        ? "busy"
+        : "choose"
 
   const coursewareQuery = useQuery({
     ...coursewareQueryOptions.forOffering(selected?.offeringId ?? 0),
@@ -2172,6 +2411,8 @@ export default function LearnPage() {
         (() => {
           const refusal = [
             accApplicationQuery.error,
+            accCycleQuery.error,
+            accHallsQuery.error,
             accResidencyQuery.error,
             accRepairsQuery.error,
             accRequestsQuery.error,
@@ -2182,11 +2423,137 @@ export default function LearnPage() {
           if (gate !== null) return <ModuleNotEnabled notice={gate} />
 
           const requests = accRequestsQuery.data
+          const application = accApplicationQuery.data ?? null
+          const cycleRead = accCycleQuery.data ?? null
+
+          /*
+           * WHICH OF THE SEVEN IS ON. One predicate for one screen — see
+           * `accommodationScreen`, which is named and tested rather than
+           * inlined here.
+           */
+          const screen = accommodationScreen({
+            application,
+            cycle: cycleRead?.cycle ?? null,
+            draftOpen: accFormOpen,
+          })
+
+          /*
+           * THE COUNTDOWN'S INSTANT IS WHEN THE OFFER WAS READ, NOT NOW.
+           *
+           * "OFFER · 7h 41m left" is `expiresAt` minus an instant, and the
+           * canvas takes that instant from `Date.now()` inside the view it
+           * returns (js:44) — re-read on every render, driven by no timer,
+           * because `tick()` runs on state changes only. React forbids the
+           * literal lift: `Date.now()` during render is `react-hooks/purity`,
+           * and the rule is right that a value which changes without a render
+           * cause is unstable.
+           *
+           * So the instant is `dataUpdatedAt` — when this very read, carrying
+           * this very `expiresAt`, came back. It is pure, it moves on every
+           * refetch, and it is the honest reading of the pair: the time left as
+           * of the data on screen.
+           *
+           * THE CONSEQUENCE IS REPORTED AND NOT PAPERED OVER: between refetches
+           * the pill does not tick down. Closing it needs either a drawn
+           * refresh interval for this card or a served "time left", and a
+           * one-minute timer added here would be motion nobody drew.
+           */
+          const now = accApplicationQuery.dataUpdatedAt
 
           return (
             <>
               <AccommodationView
-                application={accApplicationQuery.data ?? null}
+                screen={screen}
+                cycleRead={cycleRead}
+                halls={accHallsQuery.data ?? []}
+                now={now}
+                formStep={accFormStep}
+                formDraft={accFormDraft}
+                onStartApplication={() => {
+                  /*
+                   * A WITHDRAWN APPLICATION STARTS FROM A BLANK DRAFT (js:683):
+                   * the canvas passes `f: null` for one, which its own
+                   * `F` default then reads as the empty draft. Every other
+                   * entry keeps whatever draft is in hand, which is how a
+                   * cancelled half-filled form comes back.
+                   */
+                  if (application?.status === "WITHDRAWN") {
+                    setAccFormDraft(EMPTY_DRAFT)
+                  }
+
+                  setAccFormStep(0)
+                  setAccFormOpen(true)
+                }}
+                onEditApplication={() => {
+                  /*
+                   * "Change my choices" (js:758) — the draft is seeded from the
+                   * application it is about to overwrite.
+                   *
+                   * THE CONTROL AND THE FORM ARE GATED ON DIFFERENT CYCLES, AND
+                   * THEY STILL CANNOT DISAGREE. `isEditable` is served against
+                   * the APPLICATION's cycle (controller:578, 675) and `formOn`
+                   * reads the APPLICANT cycle, so this looked like a tap that
+                   * opens nothing. It cannot be: `isEditable` requires that
+                   * cycle's phase to be `open`, `open` is in
+                   * `Cycle::APPLICANT_LIVE_PHASES`, that tier ranks first in
+                   * `applicantCycle()` and holds AT MOST ONE ROW — so an
+                   * editable application's cycle IS the applicant cycle.
+                   * Checked rather than assumed, because the alternative was
+                   * either a disabled control with no drawn copy or a form
+                   * opened against the wrong cycle's catalogue.
+                   */
+                  if (application === null) return
+
+                  setAccFormDraft(seedFromApplication(application))
+                  setAccFormStep(0)
+                  setAccFormOpen(true)
+                }}
+                onFormStep={setAccFormStep}
+                onFormDraftChange={setAccFormDraft}
+                onCancelForm={accCloseForm}
+                onSubmitForm={() => {
+                  // The PUT for a SUBMITTED application, the POST otherwise —
+                  // `nextLabel`'s own condition (js:709).
+                  if (
+                    application !== null &&
+                    application.status === "SUBMITTED"
+                  ) {
+                    void accEditApplication.mutate()
+
+                    return
+                  }
+
+                  void accSubmitApplication.mutate()
+                }}
+                onWithdraw={() => {
+                  setAccRefusal(null)
+                  setAccDialog("withdraw")
+                }}
+                onRejoinWaitlist={() => void accRejoinWaitlist.mutate()}
+                onPayDamages={() => {
+                  /*
+                   * DRAWN AND REFUSED, so there is nothing to do here. No route
+                   * pays a damages charge — `POST /me/offer/accept` bills the
+                   * hostel fee and nothing else — and wiring this to it would
+                   * charge the student for the wrong thing. `TrackerCard`
+                   * disables the control; the handler is kept so the day the
+                   * endpoint lands this is one call, not a prop change.
+                   */
+                }}
+                onAcceptOffer={() => {
+                  setAccRefusal(null)
+                  accAcceptOffer.reset()
+                  setAccDialog("pay")
+                }}
+                onDeclineOffer={() => {
+                  setAccRefusal(null)
+                  setAccDialog("decline")
+                }}
+                onGiveUpBed={() => {
+                  setAccRefusal(null)
+                  setAccDialog("giveUp")
+                }}
+                application={application}
                 residency={accResidencyQuery.data ?? null}
                 repairs={repairRows(accRepairsQuery.data ?? [])}
                 requests={requestRows(requests?.rows ?? [])}
@@ -2256,6 +2623,79 @@ export default function LearnPage() {
                   onClose={() => setAccDialog(null)}
                 />
               )}
+
+              {accDialog === "decline" && (
+                <DeclineOfferDialog
+                  refusal={accRefusal}
+                  sending={accDeclineOffer.isPending}
+                  onDecline={() => void accDeclineOffer.mutate()}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+
+              {accDialog === "withdraw" && (
+                <WithdrawApplicationDialog
+                  // The sub branches on the APPLICATION's own cycle phase
+                  // (js:847), which is the phase the application belongs to and
+                  // not the applicant cycle's — but where its phase is `open`
+                  // the two are the same row (at most one cycle can be
+                  // applicant-live), which is what lets the open reading quote
+                  // the close instant from the cycle read. Same argument as
+                  // `savedNotice` below, which already quotes it.
+                  sub={withdrawDialogSub(
+                    application?.status ?? "",
+                    application?.cycle?.phase ?? null,
+                    accCycleQuery.data?.cycle?.appCloseAt ?? null
+                  )}
+                  refusal={accRefusal}
+                  sending={accWithdrawApplication.isPending}
+                  onWithdraw={() => void accWithdrawApplication.mutate()}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+
+              {accDialog === "giveUp" && application !== null && (
+                <GiveUpBedDialog
+                  copy={giveUpBedCopy(application)}
+                  refusal={accRefusal}
+                  sending={accGiveUpBed.isPending}
+                  onGiveUp={() => void accGiveUpBed.mutate()}
+                  onClose={() => setAccDialog(null)}
+                />
+              )}
+
+              {accDialog === "pay" &&
+                application !== null &&
+                (() => {
+                  const card = offerCard(application, now)
+
+                  /*
+                   * NO FIGURE, NO DIALOG. The amount is the offer's PINNED
+                   * price and the API serves null rather than ₦0 for an
+                   * unpinned one; a pay dialog titled "Pay " is the hole this
+                   * lift refuses, and the card's own primary is already not
+                   * drawn in that case, so this is the same withholding twice
+                   * rather than a second decision.
+                   */
+                  if (card.fee === null || card.paySub === null) return null
+
+                  return (
+                    <PayDialog
+                      variant="accommodation"
+                      phase={accPayPhase}
+                      amount={card.fee}
+                      what={card.paySub}
+                      // The receipt the `done` phase would print. That phase
+                      // is unreachable — see `accAcceptOffer` — so nothing
+                      // reads this, and an invented reference is not supplied
+                      // for it.
+                      reference=""
+                      refusal={accRefusal}
+                      onPay={(method) => void accAcceptOffer.mutate(method)}
+                      onClose={() => setAccDialog(null)}
+                    />
+                  )
+                })()}
             </>
           )
         })()}

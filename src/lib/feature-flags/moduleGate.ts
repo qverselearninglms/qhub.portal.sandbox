@@ -104,20 +104,34 @@ export function moduleState(
  * and every seam inside that app inherits it.
  *
  * ===================================================================
- * BOTH ACCOMMODATION BITS ARE STILL FALSE, FOR DIFFERENT REASONS
+ * THE STUDENT ACCOMMODATION BIT IS NOW UP. THE PORTAL'S IS NOT.
  * ===================================================================
- * The split is structural. It does not itself open either door, and neither is
- * open yet — but they are now blocked on their own work rather than on each
- * other.
+ * This is what the split was for: the two doors move on their own work.
  *
- * `student` — the student app draws the RESIDENT state and nothing else.
- * `modules/learn/components/accommodation`'s own header names the six other
- * drawn states it withholds. One of seven is not every one. Those six are
- * blocked on the DRAWN CANVAS, not on this API: every `/me` read that header
- * lists as missing is now served (the cycle's session name and its four dates,
- * a student-visible hall catalogue with fees, the offer's pinned price, and the
- * submit / edit / withdraw acts). That header is stale on the API and correct
- * on the screens.
+ * `student` — ALL SEVEN DRAWN STATES ARE BUILT AND WIRED. The header, the
+ * five-dot rail, the intro with its hall catalogue, "applications aren't open",
+ * the five-step application form, the tracker, the offer card, the allocation
+ * slip with its room grid, and the resident surface. Which one draws is
+ * `accommodationScreen`, a named predicate with a suite that calls it rather
+ * than grepping the page. Every `/me` read the old paragraph here listed as
+ * missing is served, and the six states that waited on them are drawn.
+ *
+ * WHAT IS STILL WITHHELD IS A LIST OF LINES, NOT A LIST OF STATES, which is why
+ * the door opens. The nav pill's question is whether it leads to a screen, and
+ * it does; each of these leaves one line or one control short and is filed with
+ * the field that closes it:
+ *
+ *   · the header's sub-line `acCycleLine`, which needs the student's `name` on
+ *     `/me/cycle`'s `student` block, and the drawn reading of its last clause
+ *     for a male student;
+ *   · the tracker's open-phase body and the withdraw dialog's open-phase sub,
+ *     both of which need `appCloseAt` on the nested application cycle;
+ *   · "Pay damages", drawn and REFUSED because no route pays a damages charge;
+ *   · the allocation slip's download, drawn and REFUSED because the document
+ *     opens with the student's name and programme and neither is served;
+ *   · the pay dialog's `done` phase, which has no moment to be true in: the bed
+ *     is confirmed by the Fee module's acceptance hook and no client can
+ *     observe it.
  *
  * `portal` — all seven staff tabs are drawn and wired, and TWO OF THEM ARE
  * NOT FINISHED:
@@ -143,7 +157,8 @@ export function moduleState(
  *      sentence belongs on the row and the card waits for it.
  *
  * Each bit flips in the slice that closes its own list, independently of the
- * other, which is what this split is for.
+ * other, which is what this split is for — and the student bit has now done
+ * exactly that while the portal's stayed down.
  *
  * READ-ONLY AT BOTH LAYERS, and deliberately. A gate any code could flip at
  * runtime is not a gate, and a test that flipped an entry on a map the app
@@ -170,7 +185,7 @@ export const PORTAL_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
 export const STUDENT_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   payments: false,
   installments: false,
-  accommodation: false,
+  accommodation: true,
 })
 
 /**

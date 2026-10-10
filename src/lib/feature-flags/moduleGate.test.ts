@@ -53,18 +53,32 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
 }
 
 describe("the surface maps the two apps read", () => {
-  it("has one map per app, one entry per module, and every one false today", () => {
+  it("has one map per app and one entry per module", () => {
     // The switches each module's lifting slice flips. If either map disagrees
     // with its app's view branches, a nav pill opens an empty frame.
-    //
-    // BOTH `accommodation` BITS ARE DOWN, and the split is why they can be
-    // down for different reasons: the student app draws one of the seven
-    // states its own header enumerates, and the console draws all seven staff
-    // tabs but two of their acts do not work yet. Each list is on
-    // `MODULE_SURFACE_BUILT`'s own docblock.
     for (const map of [PORTAL_SURFACE_BUILT, STUDENT_SURFACE_BUILT]) {
-      for (const key of ALL) expect(map[key]).toBe(false)
       expect(Object.keys(map).sort()).toEqual([...ALL].sort())
+    }
+  })
+
+  it("has the student app's accommodation door open and the console's shut", () => {
+    /*
+     * THE ONE BIT THAT HAS MOVED, and the state of play written down rather
+     * than described. The student app draws all seven of its states; the
+     * console draws all seven staff tabs and two of their acts are not
+     * finished. Each list is on `MODULE_SURFACE_BUILT`'s own docblock.
+     *
+     * Asserted as the exact pair and not as "at least one is true", so that a
+     * slice flipping the wrong map fails here.
+     */
+    expect(STUDENT_SURFACE_BUILT.accommodation).toBe(true)
+    expect(PORTAL_SURFACE_BUILT.accommodation).toBe(false)
+  })
+
+  it("keeps payments and installments shut on both apps", () => {
+    for (const map of [PORTAL_SURFACE_BUILT, STUDENT_SURFACE_BUILT]) {
+      expect(map[PAYMENTS]).toBe(false)
+      expect(map[INSTALLMENTS]).toBe(false)
     }
   })
 
@@ -102,9 +116,9 @@ describe("the surface maps the two apps read", () => {
 
     expect(() => {
       // @ts-expect-error the surface map is frozen; pass a map instead
-      STUDENT_SURFACE_BUILT.accommodation = true
+      STUDENT_SURFACE_BUILT.accommodation = false
     }).toThrow(TypeError)
-    expect(STUDENT_SURFACE_BUILT.accommodation).toBe(false)
+    expect(STUDENT_SURFACE_BUILT.accommodation).toBe(true)
   })
 
   it("keeps the two apps independent — flipping one leaves the other shut", () => {
