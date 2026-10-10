@@ -74,22 +74,22 @@ export function TicketDrawer({
     return () => cancelAnimationFrame(id)
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  }, [onClose])
+  /*
+   * NO ESCAPE HANDLER, AND NO SCRIM CLICK — Bundle 75: drawers close only from
+   * their Close button, and the duplicate back-arrow is gone. Q114 ("every
+   * dismissible overlay takes Escape") is satisfied rather than broken: its
+   * sweep requires the key of overlays whose scrim closes them, and this one's
+   * no longer does, so the drawer leaves that set. It also leaves the sweep's
+   * WIRED list for the same reason.
+   */
 
   const resolved = ticket?.status === "RESOLVED" || ticket?.status === "CLOSED"
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
+      {/* The dim is decoration now, not a control. */}
       <div
-        onClick={onClose}
+        aria-hidden="true"
         style={{
           position: "absolute",
           inset: 0,
@@ -126,36 +126,8 @@ export function TicketDrawer({
             background: "var(--card)",
           }}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back to the queue"
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              background: "var(--panel)",
-              border: "none",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
-          >
-            <svg
-              style={{ stroke: "var(--icon-strong)" }}
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
-          </button>
+          {/* The duplicate back-arrow is gone (Bundle 75): it called the
+              same `onClose` as the ✕ and announced it as navigation. */}
 
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

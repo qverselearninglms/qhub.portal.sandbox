@@ -119,7 +119,7 @@ function read(file: string): string {
 
 const VIEWER = read("platform-reports/components/ReportViewer.tsx")
 
-describe("the platform report viewer takes Escape (Q114)", () => {
+describe("the platform report viewer, which closes only from its ✕ (B75)", () => {
   it("closes on an Escape keydown, exactly once", () => {
     const close = vi.fn()
     const dismiss = openViewer(close)
@@ -151,18 +151,28 @@ describe("the platform report viewer takes Escape (Q114)", () => {
     expect(close).not.toHaveBeenCalled()
   })
 
-  it("leaves by the drawer's own guarded close, not by unmounting it", () => {
-    expect(VIEWER).toContain(
-      'import { useEscape } from "@/modules/learn/useEscape"'
-    )
-    // `close`, never `onClose`: the raw prop would take the panel out of the
-    // tree in the same frame and the drawn .26s slide would never be seen.
-    expect(VIEWER).toContain("useEscape(close)")
-    expect(VIEWER).not.toContain("useEscape(onClose)")
+  /*
+   * THESE TWO ASSERTED THE OPPOSITE AND ARE RE-PREMISED, NOT DELETED. They
+   * held that the viewer imports `useEscape`, calls it as `useEscape(close)`,
+   * and that its scrim carries `onClick={close}` — all true until Bundle 75:
+   * "the institution drawer, ticket drawer and report viewer no longer close
+   * on a scrim click", under the heading "DRAWERS CLOSE ONLY FROM THEIR CLOSE
+   * BUTTON".
+   *
+   * Q114 is not overruled by that. Its sweep below requires the key of every
+   * overlay whose full-bleed scrim has an onClick, so removing the onClick
+   * removes this file from the set the ruling reaches — which is why the
+   * viewer also comes off WIRED rather than being exempted from it.
+   */
+  it("takes no Escape, because only its Close button closes it", () => {
+    // THE CALL AND THE IMPORT, not the bare word: the file's own comment
+    // explains which ruling took the hook away and names it, so a substring
+    // check on "useEscape" matches the explanation and fails on prose.
+    expect(VIEWER).not.toContain("useEscape(")
+    expect(VIEWER).not.toContain('from "@/modules/learn/useEscape"')
   })
 
-  it("dismisses through the same close path as the backdrop", () => {
-    // The scrim only — the header's ✕ is not the backdrop.
+  it("has a scrim that is decoration and not a way out", () => {
     const at = VIEWER.indexOf(
       '<div style={{ position: "fixed", inset: 0, zIndex: 290 }}>'
     )
@@ -173,7 +183,11 @@ describe("the platform report viewer takes Escape (Q114)", () => {
       VIEWER.indexOf('background: "rgba(8,12,18,.45)"')
     )
 
-    expect(scrim).toContain("onClick={close}")
+    // Neither the drawer's guarded close nor the raw prop.
+    expect(scrim).not.toContain("onClick={close}")
+    expect(scrim).not.toContain("onClick={onClose}")
+    // And nothing for a screen reader to announce as a second Close.
+    expect(scrim).toContain('aria-hidden="true"')
   })
 
   it("hands the key a close that a second press cannot double", () => {
@@ -311,22 +325,30 @@ const SCRIMS = overlays()
  * with no other slice of this wave holding their files. The rest took the
  * key already.
  */
+/*
+ * THE THREE CONSOLE DRAWERS ARE NO LONGER ON THIS LIST, and they were not
+ * un-wired by accident. Bundle 75: "DRAWERS CLOSE ONLY FROM THEIR CLOSE
+ * BUTTON: the institution drawer, ticket drawer and report viewer no longer
+ * close on a scrim click." The sweep below holds every DISMISSIBLE overlay to
+ * Q114, and its own definition of dismissible is a full-bleed `inset: 0`
+ * element with an onClick — so taking the click off those three scrims takes
+ * the files out of the set this ruling governs, rather than exempting them
+ * from it. The sweep proves that: it fails if any of the three still has a
+ * dismissible scrim, because then it would demand the key back.
+ */
 const WIRED = [
   "announcements/components/AnnouncementViewer.tsx",
   "billing/components/ChangePlanDialog.tsx",
   "institutions/drawer/ErasureCertificate.tsx",
-  "institutions/drawer/InstitutionDrawer.tsx",
   "learn/components/Announcements.tsx",
   "learn/components/JoinLiveClass.tsx",
   "learn/components/MediaViewer.tsx",
   "learn/components/Messages.tsx",
   "learn/components/QuizRunner.tsx",
-  "platform-reports/components/ReportViewer.tsx",
   "platform-shared/ConfirmProvider.tsx",
   "portal/components/Grading.tsx",
   "portal/components/Modal.tsx",
   "portal/components/Results.tsx",
-  "tickets/components/TicketDrawer.tsx",
 ]
 
 /**
@@ -412,9 +434,10 @@ describe("every dismissible overlay takes Escape (Q114, README:663)", () => {
     expect(read(file)).toContain("useEscape(onClose)")
   })
 
-  it("wires this wave's five through the shared hook", () => {
-    // Messages' composer, both of Results' confirms, Grading's submit confirm
-    // and the report viewer — the four files W5-A11Y-2 enumerated.
+  it("wires this wave's four through the shared hook", () => {
+    // Messages' composer, both of Results' confirms and Grading's submit
+    // confirm. The report viewer was the fifth and is no longer one of them:
+    // Bundle 75 took the click off its scrim, so Q114 no longer reaches it.
     expect(read("learn/components/Messages.tsx")).toContain(
       "useEscape(onClose)"
     )
@@ -427,7 +450,6 @@ describe("every dismissible overlay takes Escape (Q114, README:663)", () => {
     expect(read("portal/components/Grading.tsx")).toContain(
       "useEscape(() => setConfirm(null), confirm !== null)"
     )
-    expect(VIEWER).toContain("useEscape(close)")
   })
 })
 

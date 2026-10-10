@@ -122,34 +122,44 @@ export function InstitutionDrawer({
     return () => cancelAnimationFrame(id)
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
-    }
-
-    document.addEventListener("keydown", onKey)
-
-    return () => document.removeEventListener("keydown", onKey)
-  }, [onClose])
+  /*
+   * NO ESCAPE HANDLER, AND NO SCRIM CLICK — Bundle 75: "DRAWERS CLOSE ONLY
+   * FROM THEIR CLOSE BUTTON: the institution drawer, ticket drawer and report
+   * viewer no longer close on a scrim click; the duplicate back-arrow in the
+   * institution and ticket drawers is gone."
+   *
+   * THIS LOOKS LIKE IT CONTRADICTS Q114 ("every dismissible overlay takes
+   * Escape") AND DOES NOT. Q114's own sweep defines dismissible as a
+   * full-bleed `inset: 0` element with an onClick, and requires the key of
+   * exactly those. Taking the click off the scrim below takes this drawer out
+   * of that set, so the ruling no longer reaches it — which is why this file
+   * also comes off the sweep's WIRED list rather than being exempted from it.
+   * A drawer with one way out is the later and more specific ruling of the two.
+   *
+   * WHAT IT COSTS: a keyboard user has to reach the ✕ rather than pressing
+   * Escape. The drawer holds a school's lifecycle actions, and a stray Escape
+   * over a half-filled form closing it is what the ruling is answering.
+   */
 
   const badge = lifecycleBadge(institution.status)
   const chip = storageChip(infrastructure?.fileStorage)
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
-      <button
-        type="button"
-        aria-label="Close"
-        onClick={onClose}
+      {/*
+        THE DIM IS DECORATION NOW, not a control: a plain div, so there is
+        nothing here to click, nothing in the tab order and nothing for a
+        screen reader to announce as a second Close. Its own `aria-label` said
+        "Close", which is what it stopped being.
+      */}
+      <div
+        aria-hidden="true"
         style={{
           position: "absolute",
           inset: 0,
           background: "rgba(8,12,18,.45)",
           opacity: shown ? 1 : 0,
           transition: "opacity .34s",
-          border: "none",
-          padding: 0,
-          cursor: "default",
         }}
       />
 
@@ -183,36 +193,12 @@ export function InstitutionDrawer({
             background: "var(--card)",
           }}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back to the estate"
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 11,
-              background: "var(--panel)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              border: "none",
-              cursor: "pointer",
-            }}
-          >
-            <svg
-              style={{ stroke: "var(--icon-strong)" }}
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
-          </button>
+          {/*
+            THE DUPLICATE BACK-ARROW IS GONE (Bundle 75). It called the same
+            `onClose` as the ✕ in the header, so the drawer drew two controls
+            for one act and announced the second as "Back to the estate" —
+            which read as navigation rather than as closing what is open.
+          */}
 
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
