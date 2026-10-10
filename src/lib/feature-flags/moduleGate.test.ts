@@ -4,6 +4,8 @@ import {
   ACCOMMODATION,
   INSTALLMENTS,
   MODULE_SURFACE_BUILT,
+  PORTAL_SURFACE_BUILT,
+  STUDENT_SURFACE_BUILT,
   moduleState,
   moduleViewOpens,
   moduleViewRestores,
@@ -50,24 +52,42 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
   }
 }
 
-describe("the surface map the app itself reads", () => {
-  it("has an entry per module and every one of them is false today", () => {
-    // The single switch the slice that lifts a module flips. If this ever
-    // disagrees with the view branches in the two pages, a nav pill opens an
-    // empty frame.
+describe("the surface maps the two apps read", () => {
+  it("has one map per app, one entry per module, and every one false today", () => {
+    // The switches each module's lifting slice flips. If either map disagrees
+    // with its app's view branches, a nav pill opens an empty frame.
     //
-    // `accommodation` WAS BRIEFLY TRUE and is back down: the student surface
-    // draws one of the seven states its own header enumerates, so the claim
-    // that earned the flip ("draws every one of its states") was false. The
-    // reads and routes that would earn it are listed on `MODULE_SURFACE_BUILT`.
-    for (const key of ALL) expect(MODULE_SURFACE_BUILT[key]).toBe(false)
-    expect(Object.keys(MODULE_SURFACE_BUILT).sort()).toEqual([...ALL].sort())
+    // BOTH `accommodation` BITS ARE DOWN, and the split is why they can be
+    // down for different reasons: the student app draws one of the seven
+    // states its own header enumerates, and the console draws all seven staff
+    // tabs but two of their acts do not work yet. Each list is on
+    // `MODULE_SURFACE_BUILT`'s own docblock.
+    for (const map of [PORTAL_SURFACE_BUILT, STUDENT_SURFACE_BUILT]) {
+      for (const key of ALL) expect(map[key]).toBe(false)
+      expect(Object.keys(map).sort()).toEqual([...ALL].sort())
+    }
+  })
+
+  it("is indexed by the API catalogue's own two surface names", () => {
+    /*
+     * The API's `FeatureCatalogue` entries declare
+     * `surfaces => ['portal' => …, 'student' => …]`. This map is that field
+     * client-side, so its keys are those two and no others — a third app
+     * appearing here without a catalogue key, or a catalogue key with no map,
+     * is the drift this asserts against.
+     */
+    expect(Object.keys(MODULE_SURFACE_BUILT).sort()).toEqual([
+      "portal",
+      "student",
+    ])
+    expect(MODULE_SURFACE_BUILT.portal).toBe(PORTAL_SURFACE_BUILT)
+    expect(MODULE_SURFACE_BUILT.student).toBe(STUDENT_SURFACE_BUILT)
   })
 
   it("cannot be assigned into — by a test or by anything else", () => {
     /*
-     * TWO ASSERTIONS, one per layer. The `@ts-expect-error` is itself the
-     * typecheck one: if the map ever stops being `Readonly` the write becomes
+     * TWO ASSERTIONS PER MAP, one per layer. The `@ts-expect-error` is itself
+     * the typecheck one: if a map ever stops being `Readonly` the write becomes
      * legal and the directive becomes an unused-directive error. The throw is
      * the runtime one, which `Readonly` alone does not give — a type is not a
      * lock, and this file used to flip an entry on the map the app reads and
@@ -76,10 +96,33 @@ describe("the surface map the app itself reads", () => {
      */
     expect(() => {
       // @ts-expect-error the surface map is frozen; pass a map instead
-      MODULE_SURFACE_BUILT.accommodation = true
+      PORTAL_SURFACE_BUILT.accommodation = true
     }).toThrow(TypeError)
+    expect(PORTAL_SURFACE_BUILT.accommodation).toBe(false)
 
-    expect(MODULE_SURFACE_BUILT.accommodation).toBe(false)
+    expect(() => {
+      // @ts-expect-error the surface map is frozen; pass a map instead
+      STUDENT_SURFACE_BUILT.accommodation = true
+    }).toThrow(TypeError)
+    expect(STUDENT_SURFACE_BUILT.accommodation).toBe(false)
+  })
+
+  it("keeps the two apps independent — flipping one leaves the other shut", () => {
+    /*
+     * THE WHOLE POINT OF THE SPLIT, asserted rather than described. Before it,
+     * `accommodation` was one bit for both apps, so the finished console could
+     * not open without the unfinished student screens opening with it. These
+     * are the two maps a slice would ship; the gate must read them apart.
+     */
+    const portalOnly = withBuilt(ACCOMMODATION)
+    const studentShut = withBuilt()
+
+    expect(
+      navItemShown(ACCOMMODATION, { accommodation: true }, portalOnly)
+    ).toBe(true)
+    expect(
+      navItemShown(ACCOMMODATION, { accommodation: true }, studentShut)
+    ).toBe(false)
   })
 })
 
@@ -201,8 +244,8 @@ describe("whether a nav item is drawn", () => {
   it("leaves every ungated entry alone, flags or no flags", () => {
     const NAV = [{ view: "overview" }, { view: "settings" }]
 
-    expect(visibleNav(NAV, () => null, undefined)).toHaveLength(2)
-    expect(visibleNav(NAV, () => null, {})).toHaveLength(2)
+    expect(visibleNav(NAV, () => null, undefined, withBuilt())).toHaveLength(2)
+    expect(visibleNav(NAV, () => null, {}, withBuilt())).toHaveLength(2)
   })
 })
 
@@ -222,8 +265,8 @@ describe("whether a nav click opens a module's view", () => {
   })
 
   it("never refuses a view no flag governs", () => {
-    expect(moduleViewOpens(null, undefined)).toBe(true)
-    expect(moduleViewOpens(null, {})).toBe(true)
+    expect(moduleViewOpens(null, undefined, withBuilt())).toBe(true)
+    expect(moduleViewOpens(null, {}, withBuilt())).toBe(true)
   })
 })
 
@@ -268,8 +311,8 @@ describe("whether a RESTORED session reopens a module's view", () => {
   })
 
   it("never refuses a screen no flag governs, answered or not", () => {
-    expect(moduleViewRestores(null, undefined)).toBe(true)
-    expect(moduleViewRestores(null, {})).toBe(true)
+    expect(moduleViewRestores(null, undefined, withBuilt())).toBe(true)
+    expect(moduleViewRestores(null, {}, withBuilt())).toBe(true)
   })
 })
 

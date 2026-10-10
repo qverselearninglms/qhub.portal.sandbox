@@ -1713,7 +1713,9 @@ export default function LearnPage() {
         like every other view here, so a lesson or a quiz still covers it.
 
         There is no branch for the module being ON because neither module's
-        screens exist in this build yet. `MODULE_SURFACE_BUILT` keeps the rail
+        screens exist in this build yet. `STUDENT_SURFACE_BUILT` — this app's
+        half of the surface gate, which is per-app since the console's
+        accommodation tabs are drawn and this app's are not — keeps the rail
         from drawing a door to an empty room until they do, and the slice that
         lifts them flips that entry and adds the branch here.
       */}

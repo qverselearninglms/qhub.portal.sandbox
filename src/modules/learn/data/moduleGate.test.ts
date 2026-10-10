@@ -81,10 +81,18 @@ describe("the two entries in the student rail", () => {
 
   it("leaves the rail when the institution does not have the module", () => {
     const entries = RAIL.map((view) => ({ key: view }))
-    const off = visibleNav(entries, (e) => learnViewFlag(e.key), {
-      payments: false,
-      accommodation: false,
-    }).map((e) => e.key)
+    /*
+     * BUILT ON PURPOSE. The surface map says both modules' screens exist, so
+     * the only thing left that can remove the entries is the institution's
+     * flag — which is what this case is about. With an unbuilt map it would
+     * pass whether the flag was read or not.
+     */
+    const off = visibleNav(
+      entries,
+      (e) => learnViewFlag(e.key),
+      { payments: false, accommodation: false },
+      withBuilt(PAYMENTS, ACCOMMODATION)
+    ).map((e) => e.key)
 
     expect(off).not.toContain("payments")
     expect(off).not.toContain("acc")

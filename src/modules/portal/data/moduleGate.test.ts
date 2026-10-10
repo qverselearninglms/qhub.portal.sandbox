@@ -81,10 +81,18 @@ describe("the two entries in the admin rail", () => {
   })
 
   it("leaves the rail when the institution does not have the module", () => {
-    const off = visibleNav(NAV_ADMIN, (entry) => portalViewFlag(entry.view), {
-      accommodation: false,
-      installments: false,
-    }).map((e) => e.view)
+    /*
+     * BUILT ON PURPOSE. The surface map says both modules' screens exist, so
+     * the only thing left that can remove the entries is the institution's
+     * flag — which is what this case is about. With an unbuilt map it would
+     * pass whether the flag was read or not.
+     */
+    const off = visibleNav(
+      NAV_ADMIN,
+      (entry) => portalViewFlag(entry.view),
+      { accommodation: false, installments: false },
+      withBuilt(ACCOMMODATION, INSTALLMENTS)
+    ).map((e) => e.view)
 
     expect(off).not.toContain("acc")
     expect(off).not.toContain("inst")

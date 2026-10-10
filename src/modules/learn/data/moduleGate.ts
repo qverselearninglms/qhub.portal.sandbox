@@ -4,6 +4,7 @@ import {
   moduleViewRestores,
   PAYMENTS,
   showsNotEnabled,
+  STUDENT_SURFACE_BUILT,
   type ModuleFlagKey,
   type ModuleSurfaceMap,
 } from "@/lib/feature-flags/moduleGate"
@@ -44,7 +45,7 @@ export function learnViewFlag(view: LearnView): ModuleFlagKey | null {
 export function learnRestoreOpens(
   view: LearnView,
   flags: FeatureFlagMap | undefined,
-  built?: ModuleSurfaceMap
+  built: ModuleSurfaceMap = STUDENT_SURFACE_BUILT
 ): boolean {
   return moduleViewRestores(learnViewFlag(view), flags, built)
 }
@@ -71,7 +72,7 @@ export function learnShowsNotEnabled(
 export function learnViewOpens(
   view: LearnView,
   flags: FeatureFlagMap | undefined,
-  built?: ModuleSurfaceMap
+  built: ModuleSurfaceMap = STUDENT_SURFACE_BUILT
 ): boolean {
   return moduleViewOpens(learnViewFlag(view), flags, built)
 }

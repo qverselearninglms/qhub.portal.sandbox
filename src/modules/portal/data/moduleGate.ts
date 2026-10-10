@@ -3,6 +3,7 @@ import {
   INSTALLMENTS,
   moduleViewOpens,
   moduleViewRestores,
+  PORTAL_SURFACE_BUILT,
   showsNotEnabled,
   type ModuleFlagKey,
   type ModuleSurfaceMap,
@@ -48,7 +49,7 @@ export function portalViewFlag(view: PortalView): ModuleFlagKey | null {
 export function portalRestoreOpens(
   view: PortalView,
   flags: FeatureFlagMap | undefined,
-  built?: ModuleSurfaceMap
+  built: ModuleSurfaceMap = PORTAL_SURFACE_BUILT
 ): boolean {
   return moduleViewRestores(portalViewFlag(view), flags, built)
 }
@@ -80,7 +81,7 @@ export function portalShowsNotEnabled(
 export function portalViewOpens(
   view: PortalView,
   flags: FeatureFlagMap | undefined,
-  built?: ModuleSurfaceMap
+  built: ModuleSurfaceMap = PORTAL_SURFACE_BUILT
 ): boolean {
   return moduleViewOpens(portalViewFlag(view), flags, built)
 }

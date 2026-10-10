@@ -18,7 +18,10 @@ import "@/modules/learn/components/learn-tokens.css"
  */
 
 import { drawsHost } from "@/lib/tenant/chrome"
-import { visibleNav } from "@/lib/feature-flags/moduleGate"
+import {
+  visibleNav,
+  STUDENT_SURFACE_BUILT,
+} from "@/lib/feature-flags/moduleGate"
 import { learnViewFlag } from "@/modules/learn/data/moduleGate"
 import { UnmeasuredRing } from "@/modules/learn/components/TableStates"
 import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
@@ -282,7 +285,12 @@ export function LearnShell({
    * The crumb above is NOT read from this: the page passes it, and over the
    * isn't-enabled card it still has to name the module.
    */
-  const railNav = visibleNav(NAV, (item) => learnViewFlag(item.key), flags)
+  const railNav = visibleNav(
+    NAV,
+    (item) => learnViewFlag(item.key),
+    flags,
+    STUDENT_SURFACE_BUILT
+  )
 
   return (
     <div

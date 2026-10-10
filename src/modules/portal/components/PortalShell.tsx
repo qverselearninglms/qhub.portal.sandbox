@@ -25,7 +25,10 @@ import {
   type TenantChrome,
 } from "@/lib/tenant/chrome"
 import { TenantIncidentBanner } from "@/modules/announcements/components/TenantIncidentBanner"
-import { visibleNav } from "@/lib/feature-flags/moduleGate"
+import {
+  visibleNav,
+  PORTAL_SURFACE_BUILT,
+} from "@/lib/feature-flags/moduleGate"
 import { portalViewFlag } from "@/modules/portal/data/moduleGate"
 import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
 
@@ -133,7 +136,12 @@ export function PortalShell({
    * isn't-enabled card still has to say "Accommodation". Filtering both would
    * have the card headed "Overview".
    */
-  const railNav = visibleNav(nav, (entry) => portalViewFlag(entry.view), flags)
+  const railNav = visibleNav(
+    nav,
+    (entry) => portalViewFlag(entry.view),
+    flags,
+    PORTAL_SURFACE_BUILT
+  )
   const here = nav.find((n) => n.view === view) ?? nav[0]!
   const initials = identity.name
     .split(" ")

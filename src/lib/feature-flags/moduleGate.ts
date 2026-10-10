@@ -79,50 +79,108 @@ export function moduleState(
  * the product rule is "no dead controls: a button that does nothing is worse
  * than no button" (§6) — and a nav pill that opens an empty frame is one.
  *
- * Each entry flips to true in the slice that lifts that module's surfaces,
- * and nothing else about the gate has to change when it does — START_HERE §5
- * builds the gate (step 1) before the gateway (2), invoices (3), instalments
- * (4) and accommodation (5).
+ * ===================================================================
+ * ONE BIT PER MODULE PER APP, NOT ONE PER MODULE
+ * ===================================================================
+ * This used to be a single map, so `accommodation` was one bit standing for
+ * both apps at once. That bit could not express what is actually true of this
+ * repository: the admin console draws all seven staff tabs, and the student app
+ * draws ONE of its seven drawn states. A single bit forces those two to ship
+ * together, which means the finished console waits on the unfinished student
+ * screens for no reason either app can see.
  *
- * `accommodation` IS STILL FALSE, AND A PREVIOUS EDIT OF THIS COMMENT CLAIMED
- * OTHERWISE. It read: "`accommodation` IS TRUE as of the B75 lift, which is
- * what earns it: the admin app draws all seven staff tabs and the student app
- * draws EVERY ONE OF ITS STATES". The second half was not true when it was
- * written and is not true now. `modules/learn/components/accommodation`'s own
- * header says so in writing: it draws the RESIDENT state and nothing else, and
- * names the six other drawn states it withholds, each with the `/me` field or
- * endpoint it waits on. One of seven is not every one.
+ * So the surface is now the pair it always was. The API's own catalogue has
+ * carried this shape from the start — `FeatureCatalogue`'s entries declare
+ * `surfaces => ['portal' => …, 'student' => …]` — and this file was the half
+ * that collapsed it. The two maps below are that field, client-side.
  *
- * SO THE BIT STAYS DOWN, on this file's own rule: "is there anything behind
- * the door yet". For a student who is not already a resident there is not — no
- * header sub-line, no tracker, no apply path, no offer card — and the staff
- * tab for the cycle's settings cannot save (no read serves the room-type fee
- * map `PUT /cycles/{cycle}` requires) while the Overview's drawn Activity card
- * has no audit read to draw from. A pill opened onto that is the empty frame
- * this bit exists to prevent.
+ * AND THE SHARED PREDICATES NO LONGER DEFAULT. `navItemShown`, `moduleViewOpens`,
+ * `moduleViewRestores` and `visibleNav` take the map as a REQUIRED argument,
+ * where they used to default to the single map. There is no app-agnostic answer
+ * to "are this module's screens built" any more, so a function that cannot know
+ * which app it is running in must not be able to guess: the default is removed
+ * so the typecheck names every call site instead. Each app's own wrapper module
+ * supplies its map once (`portal/data/moduleGate.ts`, `learn/data/moduleGate.ts`)
+ * and every seam inside that app inherits it.
  *
- * WHAT WOULD EARN IT, precisely, so the next slice does not have to re-derive
- * it: the `/me` reads listed on `AccommodationView` (the cycle's session name
- * and its four dates, a student-visible hall catalogue with fees, the offer's
- * pinned price), the three unrouted application acts (submit, edit, withdraw),
- * a read of the cycle's room-type fees, and a tenant-side accommodation audit
- * read. Each is in the slice report with the signature that would close it.
+ * ===================================================================
+ * BOTH ACCOMMODATION BITS ARE STILL FALSE, FOR DIFFERENT REASONS
+ * ===================================================================
+ * The split is structural. It does not itself open either door, and neither is
+ * open yet — but they are now blocked on their own work rather than on each
+ * other.
+ *
+ * `student` — the student app draws the RESIDENT state and nothing else.
+ * `modules/learn/components/accommodation`'s own header names the six other
+ * drawn states it withholds. One of seven is not every one. Those six are
+ * blocked on the DRAWN CANVAS, not on this API: every `/me` read that header
+ * lists as missing is now served (the cycle's session name and its four dates,
+ * a student-visible hall catalogue with fees, the offer's pinned price, and the
+ * submit / edit / withdraw acts). That header is stale on the API and correct
+ * on the screens.
+ *
+ * `portal` — all seven staff tabs are drawn and wired, and two of their ACTS
+ * are not:
+ *
+ *   1. CYCLE & SETTINGS CANNOT SAVE. `SettingsTab` is read-only because
+ *      `PUT /cycles/{cycle}` requires the whole room-type fee map and no read
+ *      served it. THAT READ HAS SINCE LANDED — `GET /cycles/{cycle}` now
+ *      serves `fees` — so the tab's own note ("the day a fee read lands the
+ *      draft comes back and this link with it") is now a description of
+ *      outstanding work rather than of a blocked state.
+ *   2. THE OVERVIEW'S ACTIVITY CARD HAS NO SENTENCE TO DRAW. The module now has
+ *      its own audit read, `GET /audit`, which closes two of the three
+ *      objections `OverviewTab`'s header raises: it interleaves all eight
+ *      entity types rather than filtering one, and it is gated at
+ *      `accommodation.read` rather than `audit.read`. The third stands. The
+ *      drawn row is a SENTENCE — "Mrs. B. Ogunleye checked Adaeze Okafor into
+ *      Moremi A104-B" — naming the actor, the subject and the bed; the row
+ *      serves `actionLabel`, `actor.name` and `at`, which is a label and not
+ *      that sentence. Composing it here is the thing that header already
+ *      refused as this client authoring the module's audit copy, so the
+ *      sentence belongs on the row and the card waits for it.
+ *
+ * Each bit flips in the slice that closes its own list, independently of the
+ * other, which is what this split is for.
  *
  * READ-ONLY AT BOTH LAYERS, and deliberately. A gate any code could flip at
- * runtime is not a gate, and a test that flipped an entry on the map the app
+ * runtime is not a gate, and a test that flipped an entry on a map the app
  * itself reads would leak a built surface into every case after a forgotten
  * reset. `Readonly` refuses the write at the typecheck; `Object.freeze` refuses
  * it in the running bundle, where ES modules are strict and the assignment
- * throws rather than passing silently. Every predicate below takes a surface
- * map as its last argument instead, defaulted to this one: the app passes
- * nothing, and a test passes its own.
+ * throws rather than passing silently. Every predicate takes a surface map as
+ * an argument instead: the app's wrapper passes its own, and a test passes its
+ * own.
  */
 export type ModuleSurfaceMap = Readonly<Record<ModuleFlagKey, boolean>>
 
-export const MODULE_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
+/** Which app a surface map belongs to — the API catalogue's two `surfaces` keys. */
+export type ModuleSurfaceApp = "portal" | "student"
+
+/** The admin console's built surfaces. */
+export const PORTAL_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   payments: false,
   installments: false,
   accommodation: false,
+})
+
+/** The student app's built surfaces. */
+export const STUDENT_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
+  payments: false,
+  installments: false,
+  accommodation: false,
+})
+
+/**
+ * The two maps by app name, for a caller that holds the app as data rather than
+ * as a choice of import — the registry test reads it to assert that every app
+ * the API catalogue declares has a map here.
+ */
+export const MODULE_SURFACE_BUILT: Readonly<
+  Record<ModuleSurfaceApp, ModuleSurfaceMap>
+> = Object.freeze({
+  portal: PORTAL_SURFACE_BUILT,
+  student: STUDENT_SURFACE_BUILT,
 })
 
 /**
@@ -135,7 +193,7 @@ export const MODULE_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
 export function navItemShown(
   key: ModuleFlagKey,
   flags: FeatureFlagMap | undefined,
-  built: ModuleSurfaceMap = MODULE_SURFACE_BUILT
+  built: ModuleSurfaceMap
 ): boolean {
   return moduleState(key, flags) === "on" && built[key]
 }
@@ -153,7 +211,7 @@ export function navItemShown(
 export function moduleViewOpens(
   key: ModuleFlagKey | null,
   flags: FeatureFlagMap | undefined,
-  built: ModuleSurfaceMap = MODULE_SURFACE_BUILT
+  built: ModuleSurfaceMap
 ): boolean {
   return key === null ? true : navItemShown(key, flags, built)
 }
@@ -188,7 +246,7 @@ export function moduleViewOpens(
 export function moduleViewRestores(
   key: ModuleFlagKey | null,
   flags: FeatureFlagMap | undefined,
-  built: ModuleSurfaceMap = MODULE_SURFACE_BUILT
+  built: ModuleSurfaceMap
 ): boolean {
   if (key === null) return true
 
@@ -227,7 +285,7 @@ export function visibleNav<T>(
   entries: readonly T[],
   flagOf: (entry: T) => ModuleFlagKey | null,
   flags: FeatureFlagMap | undefined,
-  built: ModuleSurfaceMap = MODULE_SURFACE_BUILT
+  built: ModuleSurfaceMap
 ): T[] {
   return entries.filter((entry) => moduleViewOpens(flagOf(entry), flags, built))
 }

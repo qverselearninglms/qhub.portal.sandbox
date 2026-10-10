@@ -2405,8 +2405,11 @@ export default function PortalPage() {
         unknown flag — the read in flight, or failed — draws NEITHER this card
         nor the module: the card's first line is a sentence about what this
         institution owns, and the module is a screen for a school that owns it.
-        `MODULE_SURFACE_BUILT` is the second half of that condition and keeps
-        the rail and this seam from drawing a door to an empty room.
+        `PORTAL_SURFACE_BUILT` — this app's half of the surface gate — is the
+        second half of that condition and keeps the rail and this seam from
+        drawing a door to an empty room. It is per-app because all seven
+        accommodation tabs here are drawn while the student app draws one of
+        its seven states, and one bit could not say both.
       */}
       {admin &&
         portalShowsNotEnabled(view, flags) &&
