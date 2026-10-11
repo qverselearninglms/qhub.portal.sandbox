@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
-  HELD_CREDO_LABEL,
   HELD_EMPTY,
   HELD_GATEWAY_REFUND_PILL,
   HELD_MATCH_EMPTY,
@@ -21,7 +20,8 @@ import {
   acceptConfirm,
   acceptedNotice,
   clearHeldClaim,
-  credoTransactionUrl,
+  gatewayDashboardUrl,
+  heldGatewayLabel,
   formatCompact,
   formatDate,
   formatExact,
@@ -258,6 +258,11 @@ const heldWire = (over: Partial<WireHeldPayment> = {}): WireHeldPayment => ({
   // Longer than the drawn "PAY-88412": production references are tenant-keyed.
   reference: "PAY-12-2026-000418",
   gatewayReference: "CRD-7719-0042",
+  // The canvas's row is one of the school's 4,182 past Credo payments
+  // (qhub_handoff/b75/gateway.js:45), so the fixture is stamped `credo` — which
+  // is also the only provider a dashboard address is held for, and therefore
+  // the only one whose rows draw the link at all.
+  gatewayProvider: "credo",
   payer: { name: "Adaeze Okafor", identifier: "CSC/2026/0412" },
   fee: { name: "Acceptance fee" },
   session: { name: "2026/2027" },
@@ -724,7 +729,9 @@ describe("a hold whose amount nobody can read (README:1461-1463)", () => {
   it("is the ruling's own words", () => {
     // README:1461-1463, character for character — the em dash included.
     expect(HELD_UNREADABLE).toBe("amount unreadable")
-    expect(HELD_CREDO_LABEL).toBe("Open in Credo")
+    // The label is a template since B84 and the provider is the payment's own
+    // stamp, so the canvas's Credo row still reads the drawn words exactly.
+    expect(unreadable().gatewayLabel).toBe("Open in Credo")
   })
 
   it("replaces the two-figure cell with the ruled sentence", () => {
@@ -798,17 +805,50 @@ describe("a hold whose amount nobody can read (README:1461-1463)", () => {
   })
 })
 
-describe("Open in Credo", () => {
+describe("Open in {provider} (Design B84)", () => {
   const CREDO = "https://app.credo.test/transactions?search={ref}"
 
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
+  it("names the provider the payment was taken through", () => {
+    // Design's ruling: the label is a template over the PAYMENT's own stamp,
+    // so the two providers in the one queue read differently. The words come
+    // from Design's own NAME map (qhub_handoff/b75/gateway.js:20-22).
+    expect(heldGatewayLabel("credo")).toBe("Open in Credo")
+    expect(heldGatewayLabel("globalpay")).toBe("Open in Global Pay")
+  })
+
+  it("falls through to the slug for a provider Design has not named", () => {
+    // Design's NAME falls through to the key, and the registry's vocabulary is
+    // wider than this build's adapters. A slug is truthful; a guessed
+    // capitalisation is not.
+    expect(heldGatewayLabel("paystack")).toBe("Open in paystack")
+  })
+
+  it("names nothing for a payment no gateway took", () => {
+    // No stamp, no provider to name, and no sentence this card is authorised
+    // to invent — so the control is withheld whole.
+    expect(heldGatewayLabel(null)).toBeNull()
+    expect(heldGatewayLabel("   ")).toBeNull()
+  })
+
+  it("survives an API that has not shipped the field yet", () => {
+    // The portal and the API deploy separately, so a row may arrive with the
+    // field simply absent. Both readers must treat that exactly as they treat
+    // null — the control withheld, never a link to the wrong dashboard. Cast
+    // because the wire type says required, which is what it will be.
+    const absent = undefined as unknown as string | null
+
+    expect(heldGatewayLabel(absent)).toBeNull()
+    expect(gatewayDashboardUrl(absent, "CRD-7719-0042")).toBeNull()
+  })
+
   it("sends the configured dashboard the gateway's own reference", () => {
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
 
-    expect(credoTransactionUrl("CRD-7719-0042")).toBe(
+    expect(gatewayDashboardUrl("credo", "CRD-7719-0042")).toBe(
       "https://app.credo.test/transactions?search=CRD-7719-0042"
     )
   })
@@ -816,16 +856,30 @@ describe("Open in Credo", () => {
   it("escapes a reference that would otherwise break the address", () => {
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
 
-    expect(credoTransactionUrl("CRD 77/19&x")).toBe(
+    expect(gatewayDashboardUrl("credo", "CRD 77/19&x")).toBe(
       "https://app.credo.test/transactions?search=CRD%2077%2F19%26x"
     )
+  })
+
+  it("never sends one provider's reference to another's dashboard", () => {
+    // THE DISCRIMINATING CASE, and the one B84 adds: Credo's dashboard address
+    // is configured and Global Pay's does not exist. A reference means nothing
+    // outside the system that issued it, so handing a Global Pay reference to
+    // Credo's dashboard is "payment not found" at best and somebody else's
+    // transaction at worst. Remove the provider from the resolution and this
+    // returns Credo's address for a Global Pay payment.
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    expect(gatewayDashboardUrl("globalpay", "552305106709XXXX")).toBeNull()
+    expect(gatewayDashboardUrl("paystack", "CRD-7719-0042")).toBeNull()
+    expect(gatewayDashboardUrl(null, "CRD-7719-0042")).toBeNull()
   })
 
   it("is withheld, not guessed, when no dashboard address is configured", () => {
     // An address we invented would 404 or open somebody else's transaction.
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", undefined)
 
-    expect(credoTransactionUrl("CRD-7719-0042")).toBeNull()
+    expect(gatewayDashboardUrl("credo", "CRD-7719-0042")).toBeNull()
   })
 
   it("is withheld when the configured address names no {ref}", () => {
@@ -834,23 +888,50 @@ describe("Open in Credo", () => {
       "https://app.credo.test/transactions"
     )
 
-    expect(credoTransactionUrl("CRD-7719-0042")).toBeNull()
+    expect(gatewayDashboardUrl("credo", "CRD-7719-0042")).toBeNull()
   })
 
   it("has nothing to open when the gateway named no reference", () => {
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
 
-    expect(credoTransactionUrl(null)).toBeNull()
-    expect(credoTransactionUrl("   ")).toBeNull()
+    expect(gatewayDashboardUrl("credo", null)).toBeNull()
+    expect(gatewayDashboardUrl("credo", "   ")).toBeNull()
   })
 
-  it("is carried by the unreadable row alone", () => {
+  it("is carried by the unreadable row alone, label and link together", () => {
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
 
-    expect(toHeldRow(heldWire({ receivedMinor: null }), NOW).credoUrl).toBe(
+    const row = toHeldRow(heldWire({ receivedMinor: null }), NOW)
+
+    expect(row.gatewayUrl).toBe(
       "https://app.credo.test/transactions?search=CRD-7719-0042"
     )
-    expect(toHeldRow(heldWire(), NOW).credoUrl).toBeNull()
+    expect(row.gatewayLabel).toBe("Open in Credo")
+
+    const readable = toHeldRow(heldWire(), NOW)
+
+    expect(readable.gatewayUrl).toBeNull()
+    expect(readable.gatewayLabel).toBeNull()
+  })
+
+  it("draws a Global Pay row its own name and no link", () => {
+    // The row that proves the template is read rather than assumed: same
+    // queue, same unreadable amount, a different provider — so a different
+    // word, and no destination, because no Global Pay dashboard address
+    // exists to send it to.
+    vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
+
+    const row = toHeldRow(
+      heldWire({
+        receivedMinor: null,
+        gatewayProvider: "globalpay",
+        gatewayReference: "552305106709XXXX",
+      }),
+      NOW
+    )
+
+    expect(row.gatewayLabel).toBe("Open in Global Pay")
+    expect(row.gatewayUrl).toBeNull()
   })
 })
 
@@ -869,7 +950,7 @@ describe("the unreadable row's controls", () => {
     vi.unstubAllEnvs()
   })
 
-  it("are the record and Open in Credo, and nothing else", () => {
+  it("are the record and Open in {provider}, and nothing else", () => {
     vi.stubEnv("NEXT_PUBLIC_CREDO_DASHBOARD_URL", CREDO)
 
     const empty = render([])
@@ -877,7 +958,7 @@ describe("the unreadable row's controls", () => {
 
     expect(row).toContain("amount unreadable — gateway ref CRD-7719-0042")
     expect(row).toContain("Mark refunded")
-    expect(row).toContain(HELD_CREDO_LABEL)
+    expect(row).toContain("Open in Credo")
     expect(row).not.toContain("Accept as paid")
 
     // Exactly two: one button and one link more than the card draws with no
@@ -905,7 +986,7 @@ describe("the unreadable row's controls", () => {
 
     expect(row).toContain("amount unreadable — gateway ref CRD-7719-0042")
     expect(row).toContain("Mark refunded")
-    expect(row).not.toContain(HELD_CREDO_LABEL)
+    expect(row).not.toContain("Open in Credo")
   })
 
   it("leaves a readable row both of the actions it is drawn with", () => {
@@ -915,7 +996,7 @@ describe("the unreadable row's controls", () => {
 
     expect(row).toContain("Accept as paid")
     expect(row).toContain("Mark refunded")
-    expect(row).not.toContain(HELD_CREDO_LABEL)
+    expect(row).not.toContain("Open in Credo")
   })
 })
 
@@ -958,7 +1039,7 @@ describe("ruling 3's overpayment row (README:1455-1457)", () => {
     // More received than expected is not an unreadable amount: ruling 5's
     // cell is for a row with no figure at all.
     expect(overpaid().amounts).toBe("₦45,000 expected · ₦50,000 received")
-    expect(overpaid().credoUrl).toBeNull()
+    expect(overpaid().gatewayUrl).toBeNull()
   })
 
   it("withholds the accept again once the gateway refunds it", () => {
@@ -1055,7 +1136,7 @@ describe("a refund the gateway made itself (README:1481-1483)", () => {
     expect(count(row, /<button/g) - count(empty, /<button/g)).toBe(0)
   })
 
-  it("keeps Open in Credo when the gateway reported no amount", () => {
+  it("keeps Open in {provider} when the gateway reported no amount", () => {
     // Ruling 5 (README:1461-1463) and ruling 11 overlap on one row: a refund
     // the gateway made itself whose received amount it never reported. The
     // link is a read, not a decision, and this is the one row where the
@@ -1068,7 +1149,7 @@ describe("a refund the gateway made itself (README:1481-1483)", () => {
     const row = render([gatewayRefund({ receivedMinor: null })])
 
     expect(row).toContain(HELD_GATEWAY_REFUND_PILL)
-    expect(row).toContain(HELD_CREDO_LABEL)
+    expect(row).toContain("Open in Credo")
     expect(row).not.toContain("Accept as paid")
     expect(row).not.toContain("Mark refunded")
 

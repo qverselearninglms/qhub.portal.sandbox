@@ -347,12 +347,18 @@ describe("the drawn rows", () => {
 })
 
 describe("the health line", () => {
-  it("draws the four canvas lines word for word", () => {
+  // Two of the three below are the canvas's words; PAYMENTS_MISSING quotes
+  // Design's B84 refusal instead of the canvas's "Credo is not configured",
+  // because Credo is verify-only from B84 on and a line naming it would send
+  // an operator to rows for a gateway that takes no money. The sentence is
+  // Design's exactly, full stop included, and names no provider — see
+  // HEALTH_LINES.
+  it("draws the canvas lines word for word, and B84's refusal for the payments one", () => {
     expect(HEALTH_LINES.NONE_SET).toBe(
       "Nothing set — gateway payments refuse and live classes cannot open until these land."
     )
     expect(HEALTH_LINES.PAYMENTS_MISSING).toBe(
-      "Live classes fully configured · payment secrets missing — gateway payments refuse with “Credo is not configured”."
+      "Live classes fully configured · payment secrets missing — gateway payments refuse with “Online payments aren't set up for this school yet.”"
     )
     expect(HEALTH_LINES.ALL_SET).toBe(
       "All five set · payments and live classes fully configured for this school."

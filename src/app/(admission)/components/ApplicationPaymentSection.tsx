@@ -126,8 +126,7 @@ export function ApplicationPaymentSection({ student, fees }: StepSectionProps) {
                   {naira(appFee?.amount ?? null)}
                 </span>{" "}
                 to gain access to the admission application form. This fee is
-                non-refundable and will be processed via the Credo payment
-                gateway.
+                non-refundable.
               </p>
             </div>
           </motion.div>

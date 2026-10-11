@@ -107,7 +107,7 @@ export function AcceptanceFeeSection({ student, fees }: StepSectionProps) {
                 <span className="font-semibold text-foreground">
                   {naira(accFee?.amount ?? null)}
                 </span>
-                . Payment will be processed via the Credo payment gateway.
+                .
               </p>
             </div>
           </motion.div>

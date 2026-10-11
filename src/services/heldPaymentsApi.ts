@@ -19,8 +19,27 @@ export type WireHeldPayment = {
   paymentId: number
   /** Ours, PAY-{tenant id}-YYYY-NNNNNN — the string the payer is given too. */
   reference: string
-  /** Credo's transRef. Not drawn on the card; carried for support queries. */
+  /** The gateway's own reference. Not drawn on the card; carried for support queries. */
   gatewayReference: string | null
+  /**
+   * Which gateway took this payment, off the row's own stamp — `credo`,
+   * `globalpay`, or null for a payment no gateway took.
+   *
+   * The slug the backend stamps, never a display name: the registry owns that
+   * vocabulary (PaymentGatewayRegistry) and the words the card draws are looked
+   * up from it in `@/modules/portal/data/billing`. It is what the "Open in
+   * {provider}" control is named and addressed from (Design B84), and it is the
+   * payment's own stamp rather than the school's current provider, so a Credo
+   * payment goes on reading "Open in Credo" after the school is re-pointed.
+   *
+   * TYPED AS REQUIRED, AND THE CARD SURVIVES ITS ABSENCE ANYWAY, which matters
+   * because this portal and the API deploy separately. An API that has not
+   * shipped the field yet sends nothing, and both readers treat `undefined`
+   * exactly as they treat null — `heldGatewayLabel` and `gatewayDashboardUrl`
+   * both coalesce to the empty slug and withhold the control whole. So the
+   * worst a deploy-order mismatch costs is the link, never a wrong one.
+   */
+  gatewayProvider: string | null
   payer: {
     /** First and last joined; empty for a payer recorded with neither. */
     name: string

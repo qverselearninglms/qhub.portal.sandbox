@@ -233,7 +233,62 @@ export const HELD_REFUND_HELPER =
  */
 export const HELD_UNREADABLE = "amount unreadable"
 
-export const HELD_CREDO_LABEL = "Open in Credo"
+/**
+ * The provider names this card DRAWS, keyed by the slug the wire carries.
+ *
+ * Design's own map, lifted: `PROVIDERS = { globalpay: "Global Pay" }` and
+ * `LEGACY = { credo: "Credo" }`, read by `NAME = k => PROVIDERS[k] ||
+ * LEGACY[k] || k` (qhub_handoff/b75/gateway.js:20-22). The split between
+ * current and legacy is Design's and belongs to the gateway console, which
+ * draws one as a selectable chip and the other as a verify-only row; this card
+ * only needs the words, so it holds one map and no selectability.
+ *
+ * THE SLUG IS THE FALL-THROUGH, exactly as Design's NAME falls through to `k`.
+ * The registry owns a six-provider vocabulary and this build has adapters for
+ * two of them (PaymentGatewayRegistry), so a payment stamped `paystack` is a
+ * row this map has no word for — and its own slug is a truthful label where a
+ * guessed capitalisation is not. It also means a provider added to the backend
+ * draws something readable before Design has named it, rather than drawing
+ * nothing.
+ */
+const PROVIDER_NAMES: Record<string, string> = {
+  globalpay: "Global Pay",
+  credo: "Credo",
+}
+
+/**
+ * "Open in Credo", "Open in Global Pay" — the control on a hold whose received
+ * amount cannot be read, named after the gateway THAT PAYMENT was taken
+ * through (Design B84).
+ *
+ * A TEMPLATE AND NOT A CONSTANT, which is the whole of the change. The label
+ * used to be the fixed string `HELD_CREDO_LABEL = "Open in Credo"`, written
+ * when Credo was the only gateway any payment had been taken through. Under B84
+ * it is verify-only and Global Pay takes the new money, so both kinds of row
+ * now sit in one queue: a Credo row still says "Open in Credo", because that is
+ * where its transaction is, and a Global Pay row must not.
+ *
+ * FROM THE PAYMENT'S OWN STAMP, never the school's current provider. The wire
+ * carries `gatewayProvider` off the row (PaymentService::heldPaymentShape),
+ * which is the field that does not move when an operator re-points the school;
+ * a label read off the pointer would rename every historic payment the day
+ * Credo stopped being selectable.
+ *
+ * NULL FOR A ROW WITH NO PROVIDER TO NAME, and null rather than a sentence.
+ * Design ruled a template whose one variable is the payment's provider, so a
+ * row carrying no provider has no label this card is authorised to draw —
+ * "Open in null" is wrong and anything else would be a sentence nobody ruled.
+ * The row has no destination either (`gatewayDashboardUrl` withholds the link
+ * without a stamp), so the control is withheld whole, which is what this card
+ * already does to every control the far side will not honour.
+ */
+export function heldGatewayLabel(provider: string | null): string | null {
+  const slug = provider?.trim() ?? ""
+
+  if (slug === "") return null
+
+  return `Open in ${PROVIDER_NAMES[slug] ?? slug}`
+}
 
 /**
  * The pill on a hold the gateway itself refunded (README:1481-1483,
@@ -272,7 +327,27 @@ export function unreadableAmounts(gatewayReference: string | null): string {
 }
 
 /**
- * Where "Open in Credo" goes, and null when there is nowhere to send it.
+ * Where "Open in {provider}" goes, and null when there is nowhere to send it.
+ *
+ * ONE DASHBOARD ADDRESS IS HELD AND IT IS CREDO'S, which is why this is keyed
+ * by the payment's own provider and withholds the link for every other one.
+ * B84 puts Credo and Global Pay rows in one queue, and the address below is
+ * Credo's dashboard: handing a Global Pay reference to it would send a bursar
+ * to "payment not found" for a payment that exists, or — worse, since a
+ * reference means nothing outside the system that issued it — to some Credo
+ * merchant's unrelated transaction. That is the same reasoning the paragraphs
+ * below already give for refusing to invent an address, applied to the second
+ * provider: an unknown provider's link is withheld, and the row keeps the
+ * record alone, which is what it offers today.
+ *
+ * REPORTED: a Global Pay dashboard address is owed and does not exist. When
+ * one lands it is one more entry in DASHBOARD_TEMPLATES — a
+ * NEXT_PUBLIC_GLOBALPAY_DASHBOARD_URL beside Credo's, or, better, the
+ * per-tenant settings row the last paragraph here already asks for, which
+ * would close the one-address-per-deployment limit for both providers at once.
+ * Until then an unreadable Global Pay hold draws its reference in the cell and
+ * no link, which is strictly what bundle 67 ruling 5 promises minus a
+ * destination nobody has published.
  *
  * The ruling names the control, not an address, and QHub holds no Credo
  * dashboard address to fall back on: `credo_base_url` is the API host, per
@@ -310,16 +385,44 @@ export function unreadableAmounts(gatewayReference: string | null): string {
  * follows the tenant the row belongs to. Backend follow-up, filed at the
  * wave's close.
  */
-export function credoTransactionUrl(
+/**
+ * Each provider's dashboard-address template, by the slug the wire carries.
+ *
+ * ONE ENTRY, because one address is configured. Credo's is
+ * NEXT_PUBLIC_CREDO_DASHBOARD_URL, read exactly as before; Global Pay has no
+ * published dashboard address and therefore no entry, which is what makes
+ * `gatewayDashboardUrl` withhold the link for its rows rather than send them
+ * to Credo's.
+ *
+ * READ THROUGH A THUNK AND NOT AS A VALUE, which matters for a NEXT_PUBLIC_*
+ * variable. `process.env.NEXT_PUBLIC_*` is substituted at BUILD time, so the
+ * expression has to survive to the call: a map holding the resolved STRING
+ * would be evaluated once at module load, which is also what the test suite
+ * does — every case here that sets the variable per test (see billing.test.ts)
+ * would read whatever was set when this module was first imported. The thunk
+ * keeps the read where it was, inside the call.
+ */
+const DASHBOARD_TEMPLATES: Record<string, () => string | undefined> = {
+  credo: () => process.env.NEXT_PUBLIC_CREDO_DASHBOARD_URL,
+}
+
+export function gatewayDashboardUrl(
+  provider: string | null,
   gatewayReference: string | null
 ): string | null {
+  // THE PROVIDER FIRST, BEFORE THE REFERENCE AND BEFORE ANY ADDRESS IS READ.
+  // A reference means nothing outside the system that issued it, so the only
+  // question that can be answered without one is which dashboard this payment
+  // belongs to — and a row whose provider we hold no address for is withheld
+  // whatever its reference says.
+  const slug = provider?.trim() ?? ""
+  const template = DASHBOARD_TEMPLATES[slug]?.()?.trim() ?? ""
+
+  if (template === "" || !template.includes("{ref}")) return null
+
   const ref = gatewayReference?.trim() ?? ""
 
   if (ref === "") return null
-
-  const template = process.env.NEXT_PUBLIC_CREDO_DASHBOARD_URL?.trim() ?? ""
-
-  if (!template.includes("{ref}")) return null
 
   return template.replaceAll("{ref}", encodeURIComponent(ref))
 }
@@ -473,24 +576,42 @@ export type HeldRow = {
    * the accept was already withheld, but the record was not, and the ruling
    * withholds it.
    *
-   * It does NOT suppress "Open in Credo" (`credoUrl`). That link is a read,
-   * not a decision — the card's own treatment already separates the two, and
-   * a gateway refund whose amount Credo did not report is the one row where
-   * the gateway's record is the only place the figure exists (ruling 5,
-   * README:1461-1463). "no actions" takes the two buttons.
+   * It does NOT suppress "Open in {provider}" (`gatewayUrl`). That link is a
+   * read, not a decision — the card's own treatment already separates the two,
+   * and a gateway refund whose amount the gateway did not report is the one
+   * row where the gateway's record is the only place the figure exists
+   * (ruling 5, README:1461-1463). "no actions" takes the two buttons.
    */
   recordOnly: boolean
   /**
-   * Where this payment opens in Credo, and null where nothing opens.
+   * Where this payment opens at its own gateway, and null where nothing opens.
    *
    * Only the unreadable row carries it: bundle 67 ruling 5 gives that row the
-   * record and "Open in Credo" and nothing else, and the rulings beside it
-   * name each other row's controls without this one (ruling 4). It is null on
-   * every readable row for that reason, and null on an unreadable row whose
-   * gateway reference or dashboard address is missing
-   * (`credoTransactionUrl`).
+   * record and the "Open in {provider}" control and nothing else, and the
+   * rulings beside it name each other row's controls without this one
+   * (ruling 4). It is null on every readable row for that reason, and null on
+   * an unreadable row whose gateway reference, PROVIDER, or dashboard address
+   * is missing (`gatewayDashboardUrl`) — the provider being the clause B84
+   * adds, since one dashboard address is held and it is not every provider's.
    */
-  credoUrl: string | null
+  gatewayUrl: string | null
+  /**
+   * What that control is CALLED — "Open in Credo", "Open in Global Pay" —
+   * named after the gateway this payment was taken through, and null where
+   * there is no provider to name.
+   *
+   * A FIELD AND NOT A CONSTANT SINCE B84, which is Design's ruling: the label
+   * names the provider the PAYMENT was taken through, from that payment's own
+   * stamp, so an old Credo payment still says "Open in Credo" and a new one
+   * says "Open in Global Pay". `heldGatewayLabel` builds it; the card draws it
+   * rather than holding a string of its own.
+   *
+   * It moves with `gatewayUrl` and is null exactly where a provider cannot be
+   * named — a subset of where the link is null, since an address can be
+   * missing for a provider that IS named. The card tests the link, draws the
+   * label, and never draws one without the other.
+   */
+  gatewayLabel: string | null
 }
 
 /** The confirm a decision takes one beat for (Institution Portal.dc.html:419-430). */
@@ -633,8 +754,15 @@ export function toHeldRow(h: WireHeldPayment, now?: Date): HeldRow {
     // superset of it — see `canMatch`.
     canMatch: h.mismatch.length === 1 && h.mismatch[0] === "businessRef",
     recordOnly: h.mismatch.includes("gateway_refund"),
-    credoUrl:
-      h.receivedMinor === null ? credoTransactionUrl(h.gatewayReference) : null,
+    // Both halves of ruling 5's control, from the payment's OWN provider stamp
+    // (Design B84) and never the school's current pointer — see
+    // `heldGatewayLabel`. Only the unreadable row carries either.
+    gatewayUrl:
+      h.receivedMinor === null
+        ? gatewayDashboardUrl(h.gatewayProvider, h.gatewayReference)
+        : null,
+    gatewayLabel:
+      h.receivedMinor === null ? heldGatewayLabel(h.gatewayProvider) : null,
   }
 }
 

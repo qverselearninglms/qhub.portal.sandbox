@@ -80,6 +80,19 @@ export type SecretEntry = { key: string; value: string }
  *    no attendance rows, attendance_swept_at set. The line now says what it
  *    can prove, in the drawn wording around it (wave 1 close-out, carried
  *    from W1-LIVE-2).
+ *
+ * PAYMENTS_MISSING NAMES NO PROVIDER SINCE B84, and the replacement is
+ * Design's own sentence rather than this console's paraphrase. The line used
+ * to quote the refusal as "Credo is not configured", which was the operator
+ * sentence CredoGatewayClient raised; B84 makes Credo verify-only and Global
+ * Pay the provider new checkouts open through, so a line naming Credo would
+ * tell an operator to go and fill in rows for a gateway that no longer takes
+ * money. Design rules the quoted refusal "Online payments aren't set up for
+ * this school yet." — a sentence naming no provider, which is also the shape
+ * the backend actually serves a payer (GatewayPayerRefusal::PAYER_PAUSED names
+ * none either). The words around the quotation are the drawn ones and are
+ * untouched; the quotation carries its own full stop, so no second one follows
+ * it.
  */
 export const HEALTH_LINES: Record<string, string> = {
   NONE_SET:
@@ -87,7 +100,7 @@ export const HEALTH_LINES: Record<string, string> = {
   LIVE_KEYS_NO_WEBHOOK:
     "SDK keys set · webhook secret missing — rooms open and go LIVE when the host arrives, but no attendance is recorded; store the secret BEFORE registering the URL or every delivery is refused.",
   PAYMENTS_MISSING:
-    "Live classes fully configured · payment secrets missing — gateway payments refuse with “Credo is not configured”.",
+    "Live classes fully configured · payment secrets missing — gateway payments refuse with “Online payments aren't set up for this school yet.”",
   LIVE_MISSING: "Payment secrets set · live keys missing — rooms cannot open.",
   ALL_SET:
     "All five set · payments and live classes fully configured for this school.",

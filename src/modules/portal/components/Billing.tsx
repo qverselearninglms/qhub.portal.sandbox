@@ -3,7 +3,6 @@
 import { ConfirmBeat } from "@/modules/portal/components/ConfirmBeat"
 import { Modal } from "@/modules/portal/components/Modal"
 import {
-  HELD_CREDO_LABEL,
   HELD_EMPTY,
   HELD_GATEWAY_REFUND_PILL,
   HELD_MATCH_EMPTY,
@@ -333,10 +332,18 @@ export function Billing({
                       mute it the way the record's own button is muted.
                       Nothing draws a link on this card, so it takes the
                       treatment of the button beside it whole rather than a
-                      second one invented for it. */}
-                  {h.credoUrl !== null && (
+                      second one invented for it.
+
+                      ITS NAME COMES OFF THE ROW SINCE B84 (`gatewayLabel`),
+                      not from a constant here: Design rules the label names
+                      the provider the PAYMENT was taken through, so a Credo
+                      row still reads "Open in Credo" and a Global Pay one
+                      reads "Open in Global Pay". Both halves are tested, and
+                      a link whose provider cannot be named is not drawn at
+                      all, because there would be no words to put on it. */}
+                  {h.gatewayUrl !== null && h.gatewayLabel !== null && (
                     <a
-                      href={h.credoUrl}
+                      href={h.gatewayUrl}
                       target="_blank"
                       rel="noreferrer"
                       style={{
@@ -352,7 +359,7 @@ export function Billing({
                         textDecoration: "none",
                       }}
                     >
-                      {HELD_CREDO_LABEL}
+                      {h.gatewayLabel}
                     </a>
                   )}
                 </div>
