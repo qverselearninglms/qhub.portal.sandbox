@@ -10,10 +10,11 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  type LucideIcon,
 } from "lucide-react"
 import { DashboardMetric } from "../types/director.types"
 
-const ICON_MAP: Record<string, React.FC<any>> = {
+const ICON_MAP: Record<string, LucideIcon> = {
   users: Users,
   "book-open": BookOpen,
   banknote: Banknote,

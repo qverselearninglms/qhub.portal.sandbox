@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Bell, Lock, Palette, Save, ShieldCheck, UserCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,72 @@ const DEFAULT_SETTINGS: SettingsState = {
    twoFactorEnabled: false,
 };
 
+// The saved settings live in localStorage, which is outside React, so they are
+// read with useSyncExternalStore rather than copied into state by an effect:
+// an effect that copies them cascades a second render on every mount, and the
+// two copies can disagree. getSnapshot has to return a stable reference, so the
+// parsed value is cached and re-parsed only when the stored string changes.
+let storedSettings: SettingsState = DEFAULT_SETTINGS;
+let storedRaw: string | null = null;
+const storedSettingsListeners = new Set<() => void>();
+
+function readStoredSettings(): SettingsState {
+   if (typeof window === "undefined") return DEFAULT_SETTINGS;
+
+   let raw: string | null;
+   try {
+      raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+   } catch {
+      // Storage blocked by the browser: keep whatever this session has.
+      return storedSettings;
+   }
+
+   if (raw === storedRaw) return storedSettings;
+   storedRaw = raw;
+
+   if (!raw) {
+      storedSettings = DEFAULT_SETTINGS;
+      return storedSettings;
+   }
+
+   try {
+      storedSettings = {
+         ...DEFAULT_SETTINGS,
+         ...(JSON.parse(raw) as Partial<SettingsState>),
+      };
+   } catch {
+      storedSettings = DEFAULT_SETTINGS;
+   }
+   return storedSettings;
+}
+
+function subscribeToStoredSettings(onStoreChange: () => void): () => void {
+   storedSettingsListeners.add(onStoreChange);
+   const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === SETTINGS_STORAGE_KEY) {
+         onStoreChange();
+      }
+   };
+   window.addEventListener("storage", onStorage);
+   return () => {
+      storedSettingsListeners.delete(onStoreChange);
+      window.removeEventListener("storage", onStorage);
+   };
+}
+
+function writeStoredSettings(next: SettingsState): void {
+   storedSettings = next;
+   storedRaw = JSON.stringify(next);
+   if (typeof window !== "undefined") {
+      try {
+         window.localStorage.setItem(SETTINGS_STORAGE_KEY, storedRaw);
+      } catch {
+         // Storage blocked: the change holds for this session only.
+      }
+   }
+   storedSettingsListeners.forEach((listener) => listener());
+}
+
 export default function StudentSettingsPage() {
    const hydrated = useAppHydrated();
    const { user, updateUser } = useAppStore();
@@ -62,7 +128,12 @@ export default function StudentSettingsPage() {
    const [department, setDepartment] = useState("");
    const [level, setLevel] = useState("");
    const [avatarUrl, setAvatarUrl] = useState("");
-   const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
+   const settings = useSyncExternalStore(
+      subscribeToStoredSettings,
+      readStoredSettings,
+      () => DEFAULT_SETTINGS,
+   );
+   const [mirroredUser, setMirroredUser] = useState<typeof user>(null);
 
    const [currentPassword, setCurrentPassword] = useState("");
    const [newPassword, setNewPassword] = useState("");
@@ -73,36 +144,20 @@ export default function StudentSettingsPage() {
       [notifications],
    );
 
-   useEffect(() => {
-      if (!user) return;
+   // The signed-in user seeds the profile fields during render, guarded on the
+   // user's identity, which is what the effect's [user] dependency watched.
+   // Done in an effect instead, every arrival of a user costs a second render.
+   if (user && user !== mirroredUser) {
+      setMirroredUser(user);
       setDisplayName(user.name ?? "");
       setEmail(user.email ?? "");
       setDepartment(user.department ?? "");
       setLevel(user.level ?? "");
       setAvatarUrl(user.avatar ?? "");
-   }, [user]);
-
-   useEffect(() => {
-      if (typeof window === "undefined") return;
-
-      try {
-         const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-         if (!raw) return;
-         const parsed = JSON.parse(raw) as Partial<SettingsState>;
-         setSettings({ ...DEFAULT_SETTINGS, ...parsed });
-      } catch {
-         setSettings(DEFAULT_SETTINGS);
-      }
-   }, []);
+   }
 
    function patchSettings(patch: Partial<SettingsState>) {
-      setSettings((prev) => {
-         const next = { ...prev, ...patch };
-         if (typeof window !== "undefined") {
-            window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-         }
-         return next;
-      });
+      writeStoredSettings({ ...settings, ...patch });
    }
 
    function handleSaveProfile() {

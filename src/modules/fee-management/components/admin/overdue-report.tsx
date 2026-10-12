@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { motion } from "framer-motion"
 import { AlertTriangle, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,6 +12,9 @@ import { useOverdueInvoices } from "../../hooks/use-invoices"
 import type { FeeCategory } from "../../types"
 
 export function OverdueReport() {
+  // Read once, on mount: the clock is outside React, so reading it during a
+  // render makes that render impure and its output depend on when it ran.
+  const [now] = useState(() => Date.now())
   const { data, isLoading, refetch } = useOverdueInvoices()
   const invoices = data?.data ?? []
 
@@ -115,7 +119,7 @@ export function OverdueReport() {
                   Number(inv.amount) - Number(inv.amountPaid)
                 )
                 const daysOverdue = Math.floor(
-                  (Date.now() - new Date(inv.dueDate).getTime()) /
+                  (now - new Date(inv.dueDate).getTime()) /
                     (1000 * 60 * 60 * 24)
                 )
                 return (

@@ -45,6 +45,26 @@ const STATUS_OPTIONS: { value: InvoiceStatus | "ALL"; label: string }[] = [
 type SortKey = "dueDate" | "amount" | "amountPaid" | "status"
 type SortDir = "asc" | "desc"
 
+// Declared here rather than inside InvoiceAdminTable: a component defined
+// during a render is a new component type on every render, so React remounts
+// it instead of updating it.
+function SortIcon({
+  col,
+  sortKey,
+  sortDir,
+}: {
+  col: SortKey
+  sortKey: SortKey
+  sortDir: SortDir
+}) {
+  if (sortKey !== col) return null
+  return sortDir === "asc" ? (
+    <ChevronUp size={12} className="ml-0.5 inline" />
+  ) : (
+    <ChevronDown size={12} className="ml-0.5 inline" />
+  )
+}
+
 export function InvoiceAdminTable({ onViewDetail }: InvoiceAdminTableProps) {
   const { invoiceTableFilters, setInvoiceTableFilters } =
     useFeeManagementUiStore()
@@ -94,15 +114,6 @@ export function InvoiceAdminTable({ onViewDetail }: InvoiceAdminTableProps) {
       setSortKey(key)
       setSortDir("asc")
     }
-  }
-
-  function SortIcon({ col }: { col: SortKey }) {
-    if (sortKey !== col) return null
-    return sortDir === "asc" ? (
-      <ChevronUp size={12} className="ml-0.5 inline" />
-    ) : (
-      <ChevronDown size={12} className="ml-0.5 inline" />
-    )
   }
 
   const hasFilters =
@@ -227,28 +238,32 @@ export function InvoiceAdminTable({ onViewDetail }: InvoiceAdminTableProps) {
                   onClick={() => toggleSort("amount")}
                 >
                   Amount
-                  <SortIcon col="amount" />
+                  <SortIcon col="amount" sortKey={sortKey} sortDir={sortDir} />
                 </th>
                 <th
                   className="cursor-pointer px-4 py-3 text-right font-medium text-muted-foreground select-none"
                   onClick={() => toggleSort("amountPaid")}
                 >
                   Paid
-                  <SortIcon col="amountPaid" />
+                  <SortIcon
+                    col="amountPaid"
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                  />
                 </th>
                 <th
                   className="cursor-pointer px-4 py-3 text-left font-medium text-muted-foreground select-none"
                   onClick={() => toggleSort("dueDate")}
                 >
                   Due
-                  <SortIcon col="dueDate" />
+                  <SortIcon col="dueDate" sortKey={sortKey} sortDir={sortDir} />
                 </th>
                 <th
                   className="cursor-pointer px-4 py-3 text-center font-medium text-muted-foreground select-none"
                   onClick={() => toggleSort("status")}
                 >
                   Status
-                  <SortIcon col="status" />
+                  <SortIcon col="status" sortKey={sortKey} sortDir={sortDir} />
                 </th>
                 <th className="px-4 py-3 text-right font-medium text-muted-foreground">
                   Actions

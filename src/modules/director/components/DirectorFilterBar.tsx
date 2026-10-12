@@ -54,11 +54,11 @@ export function DirectorFilterBar({
   const { register, handleSubmit, watch, reset } = useForm<DirectorFilterInput>({
     resolver: zodResolver(DirectorFilterSchema),
     defaultValues: {
-      faculty: filter.faculty as any,
+      faculty: filter.faculty,
       department: filter.department,
       academicYear: filter.academicYear,
-      semester: filter.semester as any,
-      level: filter.level as any,
+      semester: filter.semester,
+      level: filter.level,
       search: filter.search,
     },
   });
@@ -149,7 +149,7 @@ export function DirectorFilterBar({
         {/* Status */}
         {showStatus && statusOptions.length > 0 && (
           <div className="filter-field">
-            <select {...register("status" as any)} className="filter-select" disabled={isLoading}>
+            <select {...register("status")} className="filter-select" disabled={isLoading}>
               <option value="all">All Statuses</option>
               {statusOptions.map((s) => (
                 <option key={s.value} value={s.value}>{s.label}</option>

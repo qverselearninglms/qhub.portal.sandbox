@@ -26,6 +26,11 @@ const eslintConfig = defineConfig([
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // public/ is served byte-for-byte and never compiled. It holds the
+      // design-canvas runtime (public/docs/support.js), which START_HERE.md
+      // says explicitly is never to be ported, so linting it reports on code
+      // this project does not own.
+      "public/**",
    ]),
 ]);
 

@@ -17,7 +17,14 @@ export interface Column<T> {
   render?: (row: T) => ReactNode
 }
 
-interface DataTableProps<T extends Record<string, any>> {
+// A column addresses its cell by a string key, which no generic row type can
+// be checked against. The lookup is therefore cast once, here, rather than
+// every caller's row type being widened to an index signature.
+function cellValue<T>(row: T, key: string): ReactNode {
+  return (row as Record<string, ReactNode>)[key] ?? "—"
+}
+
+interface DataTableProps<T> {
   columns: Column<T>[]
   data: T[]
   pagination?: PaginationState
@@ -27,7 +34,7 @@ interface DataTableProps<T extends Record<string, any>> {
   rowKey?: (row: T) => string
 }
 
-export function DataTable<T extends Record<string, any>>({
+export function DataTable<T>({
   columns,
   data,
   pagination,
@@ -85,7 +92,7 @@ export function DataTable<T extends Record<string, any>>({
                       key={col.key}
                       style={{ textAlign: col.align || "left" }}
                     >
-                      {col.render ? col.render(row) : (row[col.key] ?? "—")}
+                      {col.render ? col.render(row) : cellValue(row, col.key)}
                     </td>
                   ))}
                 </tr>
