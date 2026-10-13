@@ -15,7 +15,7 @@ import {
   useRemoveProgramCourse,
 } from "@/hooks/useCourseManagement"
 import { useAllPrograms } from "@/hooks/useCourseStructure"
-import type { ProgramCourse } from "@/types/school"
+import type { ProgramCourseMapping } from "@/services/courseManagementApi"
 import Combobox from "@/components/custom/Combobox"
 import StatusBadge from "@/components/custom/StatusBadge"
 import Modal from "@/components/custom/Modal"
@@ -182,6 +182,9 @@ function ProgramAssignments({
 
   const mappings = useMemo(() => data?.data ?? [], [data])
   const allCourses = useMemo(() => allCoursesData?.data ?? [], [allCoursesData])
+  // A mapping's `id` is its course's id, not the junction row's (that one is
+  // `mapping_id`) — the filter below compares it against a Course's own id, so
+  // the junction id would leave every assigned course in the dropdown.
   const assignedCourseIds = useMemo(
     () => new Set(mappings.map((m) => m.id)),
     [mappings]
@@ -216,8 +219,9 @@ function ProgramAssignments({
   }
 
   // No dedicated "update mapping" endpoint exists — toggling isRequired is a
-  // real remove-then-reassign against the two endpoints that do exist.
-  const toggleRequired = async (mapping: ProgramCourse) => {
+  // real remove-then-reassign against the two endpoints that do exist. Both
+  // are keyed by the course, so both legs send `mapping.id`.
+  const toggleRequired = async (mapping: ProgramCourseMapping) => {
     setTogglingId(mapping.id)
     try {
       await removeMut.mutateAsync({ programId, courseId: mapping.id })

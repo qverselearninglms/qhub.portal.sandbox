@@ -141,14 +141,41 @@ export const coursesApi = {
 // program" (used here) — and no dedicated update-mapping endpoint, so
 // toggling `isRequired` is implemented as remove+reassign at the call site.
 
+// GET /courses/programs/:programId lists junction rows, not courses: `id` is
+// the program_courses row's own id and `courseId` is the course it points at
+// (CourseController::programCourses). Both endpoints that write a mapping are
+// keyed by the (programId, courseId) pair — POST validates `exists:courses,id`
+// and DELETE resolves the row by `course_id` (routes/api/course.php:9-11) — so
+// the course's id is the only one either of them accepts.
+type WireProgramCourse = WireCourse & {
+  courseId: number
+  isRequired: boolean
+}
+
+/**
+ * `id` is the course's id, as `extends Course` promises; the junction row's
+ * own id stays beside it as `mapping_id`. Reading the wire's `id` as a course
+ * id is what sent DELETE the junction id instead — a 404 in the ordinary case,
+ * and an unmapping of whichever course carried that number when the two
+ * collided.
+ */
+export interface ProgramCourseMapping extends ProgramCourse {
+  mapping_id: number
+}
+
 export const programCoursesApi = {
-  async listByProgram(programId: number): Promise<{ data: ProgramCourse[] }> {
-    const res = await apiClient.get<{
-      data: (WireCourse & { isRequired: boolean })[]
-    }>(`/courses/programs/${programId}`, AUTH)
+  async listByProgram(
+    programId: number
+  ): Promise<{ data: ProgramCourseMapping[] }> {
+    const res = await apiClient.get<{ data: WireProgramCourse[] }>(
+      `/courses/programs/${programId}`,
+      AUTH
+    )
     return {
       data: res.data.map((c) => ({
         ...mapCourse(c),
+        id: c.courseId,
+        mapping_id: c.id,
         is_required: c.isRequired,
       })),
     }
