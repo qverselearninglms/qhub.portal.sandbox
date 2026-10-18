@@ -12,6 +12,7 @@ export type DrawerTab =
   | "maint"
   | "import"
   | "infra"
+  | "settlements"
   | "media"
   | "audit"
 
@@ -67,6 +68,16 @@ const ITEMS: Array<{
     key: "infra",
     label: "Infrastructure",
     d: "M4 5h16v5H4zM4 14h16v5H4zM7 7.5h.01M7 16.5h.01",
+  },
+  {
+    // Drawn in the same menuDefs list as every item above it, between
+    // Infrastructure and Media (MI menuDefs: `{ key: "settle", label:
+    // "Settlements", d: "M3 6h18v12H3zM3 10h18M7 15h3" }`). The key is
+    // spelled out here where the canvas abbreviates it, so it reads as the
+    // grant and the module do.
+    key: "settlements",
+    label: "Settlements",
+    d: "M3 6h18v12H3zM3 10h18M7 15h3",
   },
   {
     key: "media",

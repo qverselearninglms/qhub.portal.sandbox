@@ -38,6 +38,7 @@ import { MaintenanceTab } from "@/modules/institutions/drawer/MaintenanceTab"
 import { AuditTab } from "@/modules/institutions/drawer/AuditTab"
 import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
+import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
 import { InfrastructureTab } from "@/modules/institutions/drawer/InfrastructureTab"
@@ -437,6 +438,11 @@ export function InstitutionDrawer({
                 slug={institution.slug}
               />
             )}
+
+            {/* No tenant is passed, and none is missing: the estate revenue
+                read crosses every school and takes no tenant in its path.
+                See the note at the top of SettlementsTab. */}
+            {tab === "settlements" && <SettlementsTab />}
 
             {tab === "media" && <MediaTab tenantId={institution.id} />}
             {tab === "audit" && <AuditTab tenantId={institution.id} />}
