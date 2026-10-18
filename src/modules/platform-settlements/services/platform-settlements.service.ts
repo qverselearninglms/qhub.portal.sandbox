@@ -1,10 +1,15 @@
 import apiClient from "@/lib/clients/apiClient"
 import {
+  estateRevenueCsvQuerySchema,
+  estateRevenueQuerySchema,
   issueStatementSchema,
   recordRemittanceSchema,
   withdrawStatementSchema,
 } from "@/modules/platform-settlements/schemas"
 import type {
+  EstateRevenue,
+  EstateRevenueCsvQuery,
+  EstateRevenueQuery,
   RecordRemittancePayload,
   SettlementStatement,
   SettlementStatementSummary,
@@ -19,6 +24,9 @@ const statementsPath = (tenantId: number) =>
 
 const periodPath = (tenantId: number, period: string) =>
   `${statementsPath(tenantId)}/${period}`
+
+/** The estate read — no tenant in the path; it crosses all of them. */
+const REVENUE_PATH = "/platform/settlements/revenue"
 
 /*
  * These six routes answer with a BARE body — `response()->json($work())`, and
@@ -89,6 +97,41 @@ export const platformSettlementsService = {
       withdrawStatementSchema.parse(payload),
       AUTH
     ),
+
+  /**
+   * Revenue across every school, for a month or a span of them. Needs
+   * `settlements.read`.
+   *
+   * The query is parsed on the way out, as every outbound payload in this
+   * module is: it is the one place that refuses an empty `schools` array,
+   * which axios would otherwise drop from the query string and turn into an
+   * estate-wide read (see `estateRevenueQuerySchema`). A non-empty array
+   * serialises as `schools[]=a&schools[]=b`, which is the form the API reads.
+   */
+  estateRevenue: (query: EstateRevenueQuery): Promise<EstateRevenue> =>
+    apiClient.get<EstateRevenue>(REVENUE_PATH, {
+      ...AUTH,
+      params: estateRevenueQuerySchema.parse(query),
+    }),
+
+  /**
+   * The same read as a CSV attachment, uncapped — every outstanding row, not
+   * the hundred the JSON carries.
+   *
+   * A blob for the same reason `statementCsv` is one: the API needs the
+   * bearer and a plain link carries no headers. It stops at the file; handing
+   * it to the browser belongs to a surface, and none is designed yet.
+   *
+   * Refuses with REVENUE_NO_SCHOOL_RESPONDED (409) when nobody answered —
+   * there is nothing to put in a file — which the JSON read does not do: it
+   * answers with nulls and the two missing-school lists instead.
+   */
+  estateRevenueCsv: (query: EstateRevenueCsvQuery): Promise<Blob> =>
+    apiClient.get<Blob>(`${REVENUE_PATH}/csv`, {
+      ...AUTH,
+      params: estateRevenueCsvQuerySchema.parse(query),
+      responseType: "blob",
+    }),
 }
 
 /**
@@ -102,4 +145,12 @@ export const platformSettlementKeys = {
     [...platformSettlementKeys.all, "statements", tenantId] as const,
   statement: (tenantId: number, period: string) =>
     [...platformSettlementKeys.statements(tenantId), period] as const,
+  /**
+   * A sibling of `statements()`, not a child: the estate read is not a
+   * tenant's, and no tenant's act should invalidate it by accident. The
+   * query is part of the key, so a narrowed retry caches beside the full
+   * read rather than over it.
+   */
+  revenue: (query: EstateRevenueQuery) =>
+    [...platformSettlementKeys.all, "revenue", query] as const,
 }

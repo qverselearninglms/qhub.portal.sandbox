@@ -163,7 +163,8 @@ export const SETTLEMENT_REFUSAL_CODES = [
   "STATEMENT_ISSUER_CANNOT_VOID",
   "STATEMENT_VOIDER_CANNOT_REISSUE",
   "STATEMENT_ISSUER_CANNOT_REFUND",
-  // 404
+  // 404 on the statements routes — and 422 on the two revenue routes, which
+  //     validate the month they are handed rather than looking one up.
   "STATEMENT_PERIOD_INVALID",
   // 409
   "STATEMENT_MOVE_NOT_ALLOWED",
@@ -181,10 +182,232 @@ export const SETTLEMENT_REFUSAL_CODES = [
   "STATEMENT_PIN_NOT_ALLOWED",
   "BURSARY_NAME_REQUIRED",
   "BURSARY_EMAIL_INVALID",
+  // The estate revenue routes, appended rather than filed under the status
+  // groups above because they are the only two codes that are not a
+  // statement's.
+  //
+  // 409 — the CSV only: there is nothing to put in a file.
+  "REVENUE_NO_SCHOOL_RESPONDED",
+  // 422 — both revenue routes. The span is capped at 24 months.
+  "REVENUE_RANGE_TOO_LONG",
 ] as const
 
 /** The wire shape of a refusal: `{ message, error: { code } }`. */
 export const settlementRefusalEnvelopeSchema = z.object({
   message: z.string(),
   error: z.object({ code: z.enum(SETTLEMENT_REFUSAL_CODES) }),
+})
+
+/* -------------------------------------------------------------------------
+ * Estate revenue — GET /platform/settlements/revenue and …/revenue/csv
+ * ---------------------------------------------------------------------- */
+
+/** A month as both routes take it and as the response echoes it: `YYYY-MM`. */
+export const revenuePeriodSchema = z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/)
+
+/**
+ * The query both revenue routes take.
+ *
+ * `to` is left off rather than filled in: the server defaults it to `from`,
+ * and a client that copies the default owns a rule the server already owns.
+ *
+ * `schools[]` is a RETRY parameter, not a filter — it narrows the read to
+ * exactly those schools so a caller can merge the answer into a read it
+ * already holds. Absent means every school.
+ *
+ * An EMPTY array is refused here, and that is a deliberate departure from the
+ * wire contract, where present-but-empty means no school at all. Axios drops
+ * an empty array from the query string entirely (verified against axios
+ * 1.14.0: `{ schools: [] }` serialises to nothing), so the request that would
+ * actually leave the client carries no `schools[]` and the server reads it as
+ * EVERY school — the exact opposite of what the caller asked, and an
+ * estate-wide fan-out at that. There is no query-string spelling of an empty
+ * PHP array to send instead, so the degenerate retry is refused at the
+ * boundary rather than inverted on the wire.
+ */
+export const estateRevenueQuerySchema = z.object({
+  from: revenuePeriodSchema,
+  to: revenuePeriodSchema.optional(),
+  schools: z.array(z.string().min(1)).min(1).optional(),
+})
+
+/**
+ * The CSV takes no `schools[]`, deliberately — it is the whole estate or
+ * nothing. `.omit()` rather than a second literal object so the two queries
+ * cannot drift apart, and so a caller that hands the CSV a narrowed query
+ * has the slugs STRIPPED here rather than silently sent.
+ */
+export const estateRevenueCsvQuerySchema = estateRevenueQuerySchema.omit({
+  schools: true,
+})
+
+/**
+ * What became of one school's read.
+ *
+ * `unreachable` and `incomplete` are two different kinds of missing and are
+ * never to be merged: a school whose database did not open may be worth
+ * retrying, a school that answered but could not be priced will fail
+ * identically for ever.
+ */
+export const REVENUE_SCHOOL_STATUSES = [
+  "ok",
+  "unreachable",
+  "incomplete",
+] as const
+
+/** Identity — present whatever became of the read. */
+const revenueSchoolIdentity = z.object({
+  slug: z.string(),
+  name: z.string(),
+  shortName: z.string(),
+})
+
+/**
+ * Money is only on a school that answered. Modelled as a discriminated union
+ * rather than three nullable numbers beside a string: `status === "ok"` then
+ * narrows the figures to present, and nothing else does.
+ */
+export const answeredRevenueSchoolSchema = z.object({
+  ...revenueSchoolIdentity.shape,
+  status: z.literal("ok"),
+  /** Signed: negative on a school whose gateway fees outran its commission. */
+  qverseRevenueMinor: minorAmount,
+  owedToSchoolMinor: minorAmount,
+  remittedMinor: minorAmount,
+})
+
+/** The figures a school that did not answer carries: all three null. */
+const unpricedSchoolFigures = {
+  qverseRevenueMinor: z.null(),
+  owedToSchoolMinor: z.null(),
+  remittedMinor: z.null(),
+}
+
+/** The database did not open. Worth retrying. */
+export const unreachableRevenueSchoolSchema = z.object({
+  ...revenueSchoolIdentity.shape,
+  status: z.literal("unreachable"),
+  ...unpricedSchoolFigures,
+})
+
+/** It answered and could not be priced. Retrying changes nothing. */
+export const incompleteRevenueSchoolSchema = z.object({
+  ...revenueSchoolIdentity.shape,
+  status: z.literal("incomplete"),
+  ...unpricedSchoolFigures,
+})
+
+export const estateRevenueSchoolSchema = z.discriminatedUnion("status", [
+  answeredRevenueSchoolSchema,
+  unreachableRevenueSchoolSchema,
+  incompleteRevenueSchoolSchema,
+])
+
+/**
+ * The headline. Null on the whole response when NO school answered — never
+ * an object of zeros, because "nobody answered" and "they answered nothing"
+ * are different facts and only one of them is worth showing.
+ */
+export const estateRevenueTotalsSchema = z.object({
+  qverseRevenueMinor: minorAmount,
+  owedToSchoolMinor: minorAmount,
+  remittedMinor: minorAmount,
+  discountsGivenMinor: minorAmount,
+})
+
+/** One fee's contribution to the headline. */
+export const estateRevenueFeeSourceSchema = z.object({
+  feeName: z.string(),
+  revenueOwner: z.string(),
+  minor: minorAmount,
+  payments: z.number().int(),
+})
+
+/**
+ * Where the headline came from. It reconciles:
+ *
+ *   Σ fees.minor + commissionMinor − gatewayAbsorbedMinor
+ *     === totals.qverseRevenueMinor
+ *
+ * `gatewayOnQverseOwnMinor` is a DISCLOSURE and is deliberately outside that
+ * identity — it is the fee Qverse pays on its own money, reported but not
+ * deducted. `qverseRevenueFromSource()` in the module root computes the left
+ * side; subtracting the disclosure from it breaks the identity.
+ */
+export const estateRevenueBySourceSchema = z.object({
+  fees: z.array(estateRevenueFeeSourceSchema),
+  commissionMinor: minorAmount,
+  gatewayAbsorbedMinor: minorAmount,
+  gatewayOnQverseOwnMinor: minorAmount,
+})
+
+/** One month of the trend. */
+export const estateRevenueMonthSchema = z.object({
+  period: z.string(),
+  collectedMinor: minorAmount,
+})
+
+/** The three states an open invoice is in. Closed invoices are not listed. */
+export const OUTSTANDING_INVOICE_STATUSES = [
+  "PENDING",
+  "PARTIALLY_PAID",
+  "OVERDUE",
+] as const
+
+/** One open invoice, carrying the school it belongs to. */
+export const outstandingInvoiceRowSchema = z.object({
+  invoiceNumber: z.string(),
+  studentName: z.string().nullable(),
+  matricNumber: z.string().nullable(),
+  feeName: z.string(),
+  status: z.enum(OUTSTANDING_INVOICE_STATUSES),
+  dueDate: z.string().nullable(),
+  outstandingMinor: minorAmount,
+  slug: z.string(),
+  schoolName: z.string(),
+  schoolShortName: z.string(),
+})
+
+/**
+ * What is still owed.
+ *
+ * `count` is NOT `rows.length`. It counts every open invoice in the estate,
+ * while `rows` is capped at 100 on the JSON read; `everyRow` is true only on
+ * the CSV's uncapped read. A caller needs both numbers to say "showing N of
+ * M", and `outstandingTally()` in the module root is the way to get them
+ * under names that cannot be mistaken for each other.
+ */
+export const estateOutstandingSchema = z.object({
+  totalMinor: minorAmount,
+  count: z.number().int(),
+  rows: z.array(outstandingInvoiceRowSchema),
+  everyRow: z.boolean(),
+})
+
+/**
+ * The estate read.
+ *
+ * Four of its members are nullable, and null means "no school answered" — it
+ * never means zero. They are not to be defaulted to `{}` or `[]` anywhere:
+ * an empty `months` array is a range nobody collected in, a null `months` is
+ * a range nobody could be asked about.
+ *
+ * `unreachable` and `incomplete` repeat the slugs of the schools in
+ * `schools` whose status matches, as two separate lists; `complete` is false
+ * when either is non-empty.
+ */
+export const estateRevenueSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  complete: z.boolean(),
+  schools: z.array(estateRevenueSchoolSchema),
+  totals: estateRevenueTotalsSchema.nullable(),
+  bySource: estateRevenueBySourceSchema.nullable(),
+  /** Newest first, as the server orders it. Rendered in the order given. */
+  months: z.array(estateRevenueMonthSchema).nullable(),
+  outstanding: estateOutstandingSchema.nullable(),
+  /** Slugs whose database did not open. The retryable kind. */
+  unreachable: z.array(z.string()),
+  /** Slugs that answered and could not be priced. Retrying changes nothing. */
+  incomplete: z.array(z.string()),
 })

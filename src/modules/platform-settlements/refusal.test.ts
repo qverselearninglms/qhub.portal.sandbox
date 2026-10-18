@@ -69,9 +69,48 @@ describe("narrowing a settlement refusal", () => {
     })
   })
 
+  /**
+   * The revenue routes refuse with codes of their own, and they go through
+   * this same narrowing rather than a second one — a caller switching on a
+   * settlement refusal reaches them exhaustively.
+   */
+  it("narrows the two revenue refusals", () => {
+    expect(
+      settlementRefusal(
+        refused(
+          409,
+          "REVENUE_NO_SCHOOL_RESPONDED",
+          "No school responded, so there's nothing to export."
+        )
+      )?.code
+    ).toBe("REVENUE_NO_SCHOOL_RESPONDED")
+    expect(
+      settlementRefusal(
+        refused(422, "REVENUE_RANGE_TOO_LONG", "That span is too long.")
+      )?.code
+    ).toBe("REVENUE_RANGE_TOO_LONG")
+  })
+
+  /**
+   * The same code the statements routes send as a 404. It arrives here as a
+   * 422, and the narrowing does not read the status — which is what lets one
+   * union serve both.
+   */
+  it("narrows STATEMENT_PERIOD_INVALID as a 422 as well as a 404", () => {
+    expect(
+      settlementRefusal(refused(422, "STATEMENT_PERIOD_INVALID", "Bad month."))
+    ).toEqual({ code: "STATEMENT_PERIOD_INVALID", message: "Bad month." })
+    expect(
+      settlementRefusal(refused(404, "STATEMENT_PERIOD_INVALID", "Bad month."))
+        ?.code
+    ).toBe("STATEMENT_PERIOD_INVALID")
+  })
+
   it("guards a bare string against the code list", () => {
     expect(isSettlementRefusalCode("BURSARY_NO_CONTACT")).toBe(true)
     expect(isSettlementRefusalCode("BURSARY_NO_CONTACTS")).toBe(false)
+    expect(isSettlementRefusalCode("REVENUE_RANGE_TOO_LONG")).toBe(true)
+    expect(isSettlementRefusalCode("REVENUE_RANGE_TOO_SHORT")).toBe(false)
     expect(isSettlementRefusalCode(null)).toBe(false)
   })
 })

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  estateRevenueCsvQuerySchema,
+  estateRevenueQuerySchema,
+  estateRevenueSchema,
+  estateRevenueSchoolSchema,
   recordRemittanceSchema,
   settlementLineSchema,
   settlementStatementSchema,
@@ -187,5 +191,316 @@ describe("the remittance reference", () => {
     expect(recordRemittanceSchema.safeParse({ reference: "   " }).success).toBe(
       false
     )
+  })
+})
+
+/**
+ * One estate read. June 2026, two schools missing out of three, and a
+ * headline that went NEGATIVE: the gateway absorbed more than the commission
+ * brought in. Nothing in this module may assume a figure is positive.
+ */
+const REVENUE = {
+  from: "2026-06",
+  to: "2026-06",
+  complete: false,
+  schools: [
+    {
+      slug: "unilag",
+      name: "University of Lagos",
+      shortName: "UNILAG",
+      status: "ok",
+      qverseRevenueMinor: -75_000,
+      owedToSchoolMinor: 9_850_000,
+      remittedMinor: 4_000_000,
+    },
+    {
+      slug: "bells",
+      name: "Bells University of Technology",
+      shortName: "BELLS",
+      status: "unreachable",
+      qverseRevenueMinor: null,
+      owedToSchoolMinor: null,
+      remittedMinor: null,
+    },
+    {
+      slug: "cova",
+      name: "Covenant University",
+      shortName: "COVA",
+      status: "incomplete",
+      qverseRevenueMinor: null,
+      owedToSchoolMinor: null,
+      remittedMinor: null,
+    },
+  ],
+  totals: {
+    qverseRevenueMinor: -75_000,
+    owedToSchoolMinor: 9_850_000,
+    remittedMinor: 4_000_000,
+    discountsGivenMinor: 320_000,
+  },
+  bySource: {
+    fees: [
+      {
+        feeName: "Tuition",
+        revenueOwner: "school",
+        minor: 2_400_000,
+        payments: 120,
+      },
+      {
+        feeName: "Acceptance",
+        revenueOwner: "qverse",
+        minor: -150_000,
+        payments: 3,
+      },
+    ],
+    commissionMinor: 180_000,
+    gatewayAbsorbedMinor: 2_505_000,
+    /** Non-zero on purpose: a disclosure of zero would prove nothing. */
+    gatewayOnQverseOwnMinor: 42_000,
+  },
+  months: [
+    { period: "2026-06", collectedMinor: 5_600_000 },
+    { period: "2026-05", collectedMinor: 4_100_000 },
+  ],
+  outstanding: {
+    totalMinor: 18_400_000,
+    count: 412,
+    rows: [
+      {
+        invoiceNumber: "INV-2026-0441",
+        studentName: "Adaeze Okafor",
+        matricNumber: "190403021",
+        feeName: "Tuition",
+        status: "PARTIALLY_PAID",
+        dueDate: "2026-05-31",
+        outstandingMinor: 120_000,
+        slug: "unilag",
+        schoolName: "University of Lagos",
+        schoolShortName: "UNILAG",
+      },
+      {
+        invoiceNumber: "INV-2026-0442",
+        studentName: null,
+        matricNumber: null,
+        feeName: "Acceptance",
+        status: "OVERDUE",
+        dueDate: null,
+        outstandingMinor: 50_000,
+        slug: "unilag",
+        schoolName: "University of Lagos",
+        schoolShortName: "UNILAG",
+      },
+    ],
+    everyRow: false,
+  },
+  unreachable: ["bells"],
+  incomplete: ["cova"],
+}
+
+describe("parsing the estate revenue read", () => {
+  it("accepts a negative headline, on the school and on the totals", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+    const [first] = parsed.schools
+
+    expect(parsed.totals?.qverseRevenueMinor).toBe(-75_000)
+    expect(first.status).toBe("ok")
+    expect(first.status === "ok" && first.qverseRevenueMinor).toBe(-75_000)
+  })
+
+  it("refuses a headline that is not a whole number of kobo", () => {
+    expect(() =>
+      estateRevenueSchema.parse({
+        ...REVENUE,
+        totals: { ...REVENUE.totals, qverseRevenueMinor: -75_000.5 },
+      })
+    ).toThrow()
+  })
+
+  it("keeps the months in the order the server sent, newest first", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+
+    expect(parsed.months?.map((month) => month.period)).toEqual([
+      "2026-06",
+      "2026-05",
+    ])
+  })
+})
+
+describe("the two kinds of missing school", () => {
+  it("stay distinct, and are not merged into one list", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+
+    expect(parsed.unreachable).toEqual(["bells"])
+    expect(parsed.incomplete).toEqual(["cova"])
+    expect(parsed.unreachable).not.toContain("cova")
+    expect(parsed.incomplete).not.toContain("bells")
+    expect(parsed.schools.map((school) => school.status)).toEqual([
+      "ok",
+      "unreachable",
+      "incomplete",
+    ])
+  })
+
+  it("narrows the figures: only an answered school has any", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+    const missing = parsed.schools.filter((school) => school.status !== "ok")
+
+    expect(missing).toHaveLength(2)
+    missing.forEach((school) => {
+      expect(school.qverseRevenueMinor).toBe(null)
+      expect(school.owedToSchoolMinor).toBe(null)
+      expect(school.remittedMinor).toBe(null)
+    })
+  })
+
+  it("refuses an unreachable school that carries figures", () => {
+    expect(
+      estateRevenueSchoolSchema.safeParse({
+        ...REVENUE.schools[1],
+        qverseRevenueMinor: 0,
+      }).success
+    ).toBe(false)
+  })
+
+  it("refuses an answered school whose figures are null", () => {
+    expect(
+      estateRevenueSchoolSchema.safeParse({
+        ...REVENUE.schools[0],
+        qverseRevenueMinor: null,
+      }).success
+    ).toBe(false)
+  })
+
+  it("refuses a fourth kind of status rather than reading it as answered", () => {
+    expect(
+      estateRevenueSchoolSchema.safeParse({
+        ...REVENUE.schools[1],
+        status: "pending",
+      }).success
+    ).toBe(false)
+  })
+})
+
+describe("a read nobody answered", () => {
+  const SILENT = {
+    ...REVENUE,
+    schools: [REVENUE.schools[1], REVENUE.schools[2]],
+    totals: null,
+    bySource: null,
+    months: null,
+    outstanding: null,
+  }
+
+  it("keeps its nulls as nulls, and never as zeros", () => {
+    const parsed = estateRevenueSchema.parse(SILENT)
+
+    expect(parsed.totals).toBe(null)
+    expect(parsed.bySource).toBe(null)
+    expect(parsed.months).toBe(null)
+    expect(parsed.outstanding).toBe(null)
+    expect(parsed.totals?.qverseRevenueMinor).toBeUndefined()
+  })
+
+  /**
+   * The guard that makes the null meaningful: an all-zero totals object is a
+   * DIFFERENT answer — "they answered, and it came to nothing" — so the two
+   * must not be interchangeable at the schema.
+   */
+  it("is not the same read as one whose totals came to zero", () => {
+    const zeroed = estateRevenueSchema.parse({
+      ...SILENT,
+      totals: {
+        qverseRevenueMinor: 0,
+        owedToSchoolMinor: 0,
+        remittedMinor: 0,
+        discountsGivenMinor: 0,
+      },
+    })
+
+    expect(zeroed.totals).not.toBe(null)
+    expect(zeroed.totals?.qverseRevenueMinor).toBe(0)
+  })
+
+  it("refuses an empty object standing in for the totals", () => {
+    expect(
+      estateRevenueSchema.safeParse({ ...SILENT, totals: {} }).success
+    ).toBe(false)
+  })
+})
+
+describe("outstanding", () => {
+  it("counts every open invoice, not the rows it carries", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+
+    expect(parsed.outstanding?.count).toBe(412)
+    expect(parsed.outstanding?.rows).toHaveLength(2)
+    expect(parsed.outstanding?.count).not.toBe(parsed.outstanding?.rows.length)
+    expect(parsed.outstanding?.everyRow).toBe(false)
+  })
+
+  it("refuses an invoice status outside the three open ones", () => {
+    expect(
+      estateRevenueSchema.safeParse({
+        ...REVENUE,
+        outstanding: {
+          ...REVENUE.outstanding,
+          rows: [{ ...REVENUE.outstanding.rows[0], status: "PAID" }],
+        },
+      }).success
+    ).toBe(false)
+  })
+})
+
+describe("the revenue query", () => {
+  it("sends `from` alone and lets the server default `to`", () => {
+    expect(estateRevenueQuerySchema.parse({ from: "2026-06" })).toEqual({
+      from: "2026-06",
+    })
+  })
+
+  it("refuses a month that is not YYYY-MM", () => {
+    expect(estateRevenueQuerySchema.safeParse({ from: "2026-6" }).success).toBe(
+      false
+    )
+    expect(
+      estateRevenueQuerySchema.safeParse({ from: "2026-13" }).success
+    ).toBe(false)
+    expect(
+      estateRevenueQuerySchema.safeParse({ from: "2026-06-01" }).success
+    ).toBe(false)
+  })
+
+  it("carries the retry slugs through untouched", () => {
+    expect(
+      estateRevenueQuerySchema.parse({
+        from: "2026-06",
+        to: "2026-07",
+        schools: ["bells", "cova"],
+      })
+    ).toEqual({ from: "2026-06", to: "2026-07", schools: ["bells", "cova"] })
+  })
+
+  /**
+   * Axios drops an empty array from the query string, so the request that
+   * would leave the client has no `schools[]` at all — which the API reads
+   * as EVERY school. Refusing it here is the only thing standing between a
+   * retry of nothing and an estate-wide read.
+   */
+  it("refuses an empty retry, which the wire cannot express", () => {
+    expect(
+      estateRevenueQuerySchema.safeParse({ from: "2026-06", schools: [] })
+        .success
+    ).toBe(false)
+  })
+
+  it("strips `schools` from the CSV's query rather than sending it", () => {
+    const csv = estateRevenueCsvQuerySchema.parse({
+      from: "2026-06",
+      to: "2026-07",
+      schools: ["bells"],
+    })
+
+    expect(csv).toEqual({ from: "2026-06", to: "2026-07" })
+    expect(csv).not.toHaveProperty("schools")
   })
 })
