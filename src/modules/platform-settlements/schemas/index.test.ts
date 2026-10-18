@@ -208,6 +208,7 @@ const REVENUE = {
       slug: "unilag",
       name: "University of Lagos",
       shortName: "UNILAG",
+      readAt: "2026-10-14T13:22:00Z",
       status: "ok",
       qverseRevenueMinor: -75_000,
       owedToSchoolMinor: 9_850_000,
@@ -217,6 +218,7 @@ const REVENUE = {
       slug: "bells",
       name: "Bells University of Technology",
       shortName: "BELLS",
+      readAt: "2026-10-14T13:05:00Z",
       status: "unreachable",
       qverseRevenueMinor: null,
       owedToSchoolMinor: null,
@@ -226,6 +228,7 @@ const REVENUE = {
       slug: "cova",
       name: "Covenant University",
       shortName: "COVA",
+      readAt: "2026-10-14T12:40:00Z",
       status: "incomplete",
       qverseRevenueMinor: null,
       owedToSchoolMinor: null,
@@ -378,6 +381,31 @@ describe("the two kinds of missing school", () => {
         status: "pending",
       }).success
     ).toBe(false)
+  })
+
+  /**
+   * B102 §4's merge keeps "each school's own read time", and §C4 draws it
+   * ("Read 14 Oct, 14:22", "last tried {HH:mm}"). Both need the moment on
+   * the SCHOOL and not on the response, including on the two kinds that
+   * carry no figures: a school that did not respond was still tried.
+   */
+  it("carries a read time on every kind of row, each its own", () => {
+    const parsed = estateRevenueSchema.parse(REVENUE)
+
+    expect(parsed.schools.map((school) => school.readAt)).toEqual([
+      "2026-10-14T13:22:00Z",
+      "2026-10-14T13:05:00Z",
+      "2026-10-14T12:40:00Z",
+    ])
+    expect(new Set(parsed.schools.map((s) => s.readAt)).size).toBe(3)
+  })
+
+  it("refuses a school with no read time at all", () => {
+    for (const school of REVENUE.schools) {
+      const { readAt: _dropped, ...without } = school
+
+      expect(estateRevenueSchoolSchema.safeParse(without).success).toBe(false)
+    }
   })
 })
 

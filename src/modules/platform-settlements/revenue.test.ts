@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   incompleteSchools,
+  mergeRetriedSchools,
   outstandingTally,
   qverseRevenueFromSource,
   schoolAnswered,
@@ -17,6 +18,7 @@ const ANSWERED: EstateRevenueSchool = {
   slug: "unilag",
   name: "University of Lagos",
   shortName: "UNILAG",
+  readAt: "2026-10-14T13:22:00Z",
   status: "ok",
   qverseRevenueMinor: -75_000,
   owedToSchoolMinor: 9_850_000,
@@ -27,6 +29,7 @@ const UNREACHABLE: EstateRevenueSchool = {
   slug: "bells",
   name: "Bells University of Technology",
   shortName: "BELLS",
+  readAt: "2026-10-14T13:05:00Z",
   status: "unreachable",
   qverseRevenueMinor: null,
   owedToSchoolMinor: null,
@@ -37,6 +40,7 @@ const INCOMPLETE: EstateRevenueSchool = {
   slug: "cova",
   name: "Covenant University",
   shortName: "COVA",
+  readAt: "2026-10-14T12:40:00Z",
   status: "incomplete",
   qverseRevenueMinor: null,
   owedToSchoolMinor: null,
@@ -229,5 +233,265 @@ describe("counting what is outstanding", () => {
     expect(
       outstandingTally({ totalMinor: 0, count: 0, rows: [], everyRow: false })
     ).toEqual({ rowsShown: 0, openInvoices: 0, capped: false })
+  })
+})
+
+describe("B102 §4 · merging a retry into the read already held", () => {
+  /**
+   * The estate: one school that answered, two that did not. The two silent
+   * ones differ in the only dimension the merge reads a row back out on —
+   * their slug — and ALL THREE carry a different `readAt`, so a merge that
+   * kept the wrong school's read time, or stamped one moment across the
+   * row set, cannot pass the assertions below.
+   */
+  const ABU: EstateRevenueSchool = {
+    slug: "abu",
+    name: "Ahmadu Bello University",
+    shortName: "ABU",
+    readAt: "2026-10-14T13:05:00Z",
+    status: "unreachable",
+    qverseRevenueMinor: null,
+    owedToSchoolMinor: null,
+    remittedMinor: null,
+  }
+
+  const OAU: EstateRevenueSchool = {
+    slug: "oau",
+    name: "Obafemi Awolowo University",
+    shortName: "OAU",
+    readAt: "2026-10-14T13:06:00Z",
+    status: "unreachable",
+    qverseRevenueMinor: null,
+    owedToSchoolMinor: null,
+    remittedMinor: null,
+  }
+
+  /** The aggregates the estate read computed over the school that answered. */
+  const TOTALS = {
+    qverseRevenueMinor: 4_200_000_00,
+    owedToSchoolMinor: 1_150_000_00,
+    remittedMinor: 900_000_00,
+    discountsGivenMinor: 75_000_00,
+  }
+  const BY_SOURCE = {
+    fees: [
+      {
+        feeName: "Tuition",
+        revenueOwner: "school",
+        minor: 2_400_000_00,
+        payments: 120,
+      },
+    ],
+    commissionMinor: 300_000_00,
+    gatewayAbsorbedMinor: 40_000_00,
+    gatewayOnQverseOwnMinor: 61_500_00,
+  }
+  const MONTHS = [
+    { period: "2026-10", collectedMinor: 1_000_000_00 },
+    { period: "2026-09", collectedMinor: 900_000_00 },
+  ]
+  const OUTSTANDING = {
+    totalMinor: 185_000_00,
+    count: 3,
+    rows: [],
+    everyRow: false,
+  }
+
+  /**
+   * The aggregates a NARROWED read answers with — computed over the retried
+   * schools alone, and every one of them a different object carrying
+   * different figures from the estate's. A fixture that handed both reads
+   * the same four objects would pass a merge that took the narrowed ones,
+   * which is exactly the failure these assertions exist to catch.
+   */
+  const SUBTOTALS = {
+    qverseRevenueMinor: 310_000_00,
+    owedToSchoolMinor: 90_000_00,
+    remittedMinor: 25_000_00,
+    discountsGivenMinor: 1_000_00,
+  }
+  const SUB_BY_SOURCE = {
+    fees: [
+      {
+        feeName: "Acceptance",
+        revenueOwner: "qverse",
+        minor: 110_000_00,
+        payments: 7,
+      },
+    ],
+    commissionMinor: 20_000_00,
+    gatewayAbsorbedMinor: 3_000_00,
+    gatewayOnQverseOwnMinor: 900_00,
+  }
+  const SUB_MONTHS = [{ period: "2026-10", collectedMinor: 310_000_00 }]
+  const SUB_OUTSTANDING = {
+    totalMinor: 12_000_00,
+    count: 1,
+    rows: [],
+    everyRow: false,
+  }
+
+  /** The estate's own read, or — with `narrowed` — a retry's. */
+  function estate(
+    schools: EstateRevenueSchool[],
+    narrowed = false
+  ): EstateRevenue {
+    return {
+      ...read(schools),
+      totals: narrowed ? SUBTOTALS : TOTALS,
+      bySource: narrowed ? SUB_BY_SOURCE : BY_SOURCE,
+      months: narrowed ? SUB_MONTHS : MONTHS,
+      outstanding: narrowed ? SUB_OUTSTANDING : OUTSTANDING,
+    }
+  }
+
+  const HELD = estate([ANSWERED, ABU, OAU])
+
+  /** ABU comes back; OAU is silent again, with a fresh moment of its own. */
+  const RETRIED = estate(
+    [
+      {
+        slug: "abu",
+        name: "Ahmadu Bello University",
+        shortName: "ABU",
+        readAt: "2026-10-14T14:00:00Z",
+        status: "ok",
+        qverseRevenueMinor: 310_000_00,
+        owedToSchoolMinor: 90_000_00,
+        remittedMinor: 25_000_00,
+      },
+      { ...OAU, readAt: "2026-10-14T14:00:30Z" },
+    ],
+    true
+  )
+
+  const merged = mergeRetriedSchools(HELD, RETRIED)
+
+  it("keeps a school that was never re-read, figures and read time alike", () => {
+    const unilag = merged.schools.find((school) => school.slug === "unilag")
+
+    // "A school that was fine isn't re-read, so it can't drop out because of
+    // a retry" — and its read time is its own, not the retry's.
+    expect(unilag).toBe(ANSWERED)
+    expect(unilag?.readAt).toBe("2026-10-14T13:22:00Z")
+    expect(unilag?.status === "ok" && unilag.qverseRevenueMinor).toBe(-75_000)
+  })
+
+  it("takes the retried school's new row, and its new read time with it", () => {
+    const abu = merged.schools.find((school) => school.slug === "abu")
+
+    expect(abu?.status).toBe("ok")
+    expect(abu?.status === "ok" && abu.qverseRevenueMinor).toBe(310_000_00)
+    expect(abu?.readAt).toBe("2026-10-14T14:00:00Z")
+  })
+
+  it("leaves a school that failed again listed, with the moment it was tried", () => {
+    const oau = merged.schools.find((school) => school.slug === "oau")
+
+    expect(oau?.status).toBe("unreachable")
+    expect(oau?.readAt).toBe("2026-10-14T14:00:30Z")
+    expect(merged.unreachable).toContain("oau")
+  })
+
+  it("re-counts the two missing lists, and `complete` with them", () => {
+    expect(merged.unreachable).toEqual(["oau"])
+    expect(merged.incomplete).toEqual([])
+    expect(merged.complete).toBe(false)
+    expect(HELD.unreachable, "the held read is not mutated").toEqual([
+      "abu",
+      "oau",
+    ])
+  })
+
+  it("says complete once every school has come back", () => {
+    const all = mergeRetriedSchools(
+      HELD,
+      estate(
+        [
+          {
+            ...ABU,
+            status: "ok",
+            qverseRevenueMinor: 1,
+            owedToSchoolMinor: 1,
+            remittedMinor: 1,
+          } as EstateRevenueSchool,
+          {
+            ...OAU,
+            status: "ok",
+            qverseRevenueMinor: 2,
+            owedToSchoolMinor: 2,
+            remittedMinor: 2,
+          } as EstateRevenueSchool,
+        ],
+        true
+      )
+    )
+
+    expect(all.unreachable).toEqual([])
+    expect(all.complete).toBe(true)
+  })
+
+  it("keeps the estate's own order, with no row added or dropped", () => {
+    expect(merged.schools.map((school) => school.slug)).toEqual([
+      "unilag",
+      "abu",
+      "oau",
+    ])
+  })
+
+  /**
+   * The four aggregates in the narrowed answer were computed over the
+   * RETRIED schools alone. Taking any of them would put a two-school
+   * subtotal under a label that says "All schools".
+   */
+  it("never takes the narrowed read's estate-wide aggregates", () => {
+    // By identity AND by figure. The narrowed read carries a different
+    // object with different numbers in each of the four slots, so neither
+    // check can pass on the other read's answer.
+    expect(merged.totals).toBe(TOTALS)
+    expect(merged.bySource).toBe(BY_SOURCE)
+    expect(merged.months).toBe(MONTHS)
+    expect(merged.outstanding).toBe(OUTSTANDING)
+
+    expect(merged.totals?.qverseRevenueMinor).toBe(4_200_000_00)
+    expect(merged.totals?.discountsGivenMinor).toBe(75_000_00)
+    expect(merged.bySource?.commissionMinor).toBe(300_000_00)
+    expect(merged.bySource?.fees.map((fee) => fee.feeName)).toEqual(["Tuition"])
+    expect(merged.months?.map((month) => month.period)).toEqual([
+      "2026-10",
+      "2026-09",
+    ])
+    expect(merged.outstanding?.count).toBe(3)
+
+    // And not one of the narrowed read's own figures reached the merge.
+    expect(merged.totals?.qverseRevenueMinor).not.toBe(310_000_00)
+    expect(merged.bySource?.commissionMinor).not.toBe(20_000_00)
+    expect(merged.months).toHaveLength(2)
+    expect(merged.outstanding?.totalMinor).not.toBe(12_000_00)
+  })
+
+  it("ignores a slug the held read does not have, rather than appending it", () => {
+    const stranger = mergeRetriedSchools(
+      HELD,
+      estate(
+        [
+          {
+            ...ABU,
+            slug: "nobody",
+            status: "ok",
+            qverseRevenueMinor: 5,
+            owedToSchoolMinor: 5,
+            remittedMinor: 5,
+          } as EstateRevenueSchool,
+        ],
+        true
+      )
+    )
+
+    expect(stranger.schools.map((school) => school.slug)).toEqual([
+      "unilag",
+      "abu",
+      "oau",
+    ])
   })
 })

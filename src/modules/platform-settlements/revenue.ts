@@ -59,6 +59,62 @@ export function incompleteSchools(
 }
 
 /**
+ * B102 §4's retry, as a merge: "Results merge into the current read, keeping
+ * each school's own read time. The strip re-counts from the merged state. If
+ * a retried school fails again, it stays listed. A school that was fine
+ * isn't re-read, so it can't drop out because of a retry."
+ *
+ * `retried` is the answer to a NARROWED read — `schools[]` carrying only the
+ * slugs that did not respond. Every one of its estate-wide members was
+ * therefore computed over those schools ALONE, and taking any of them would
+ * silently replace the estate's figures with a two-school subtotal. So:
+ *
+ * - `schools` — merged BY SLUG, the retried row over the held one. A held
+ *   school the retry did not ask about keeps its row and its own `readAt`
+ *   untouched, which is the ruling's last two clauses. A slug in `retried`
+ *   that the held read does not have is IGNORED rather than appended: the
+ *   caller only ever asks for slugs it holds, and a narrowed read is not
+ *   evidence about the membership of the estate.
+ * - `unreachable`, `incomplete`, `complete` — RECOMPUTED from the merged
+ *   schools. These three are not independent facts; the schema defines them
+ *   as the slugs of the schools whose status matches and "false when either
+ *   is non-empty". Carrying the held read's copies would leave the merged
+ *   object stating one thing in `schools` and another beside it.
+ * - `totals`, `bySource`, `months`, `outstanding` — KEPT FROM THE HELD READ,
+ *   untouched. They are the four aggregates the narrowed read computes over
+ *   the retried schools only. Nothing rules how two of them combine, and two
+ *   of them could not be combined even with a rule: `outstanding.rows` is
+ *   cut to the hundred most overdue and `months` is the server's own
+ *   ordered series, so a concatenation could not reconstruct either. The
+ *   consequence is deliberate and reported: a school that comes back on a
+ *   retry gains its row and leaves the strip, but the KPI row and the three
+ *   breakdown cards still exclude it until the whole read is taken again.
+ * - `from`, `to` — kept; the narrowed read is for the same period, and the
+ *   held read is what the figures on screen are for.
+ */
+export function mergeRetriedSchools(
+  held: EstateRevenue,
+  retried: EstateRevenue
+): EstateRevenue {
+  const fresh = new Map(retried.schools.map((school) => [school.slug, school]))
+  const schools = held.schools.map((school) => fresh.get(school.slug) ?? school)
+  const unreachable = schools
+    .filter((school) => school.status === "unreachable")
+    .map((school) => school.slug)
+  const incomplete = schools
+    .filter((school) => school.status === "incomplete")
+    .map((school) => school.slug)
+
+  return {
+    ...held,
+    schools,
+    unreachable,
+    incomplete,
+    complete: unreachable.length === 0 && incomplete.length === 0,
+  }
+}
+
+/**
  * The headline, rebuilt from its sources:
  *
  *   Σ fees.minor + commissionMinor − gatewayAbsorbedMinor

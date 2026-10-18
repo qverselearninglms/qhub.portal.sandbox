@@ -6,6 +6,8 @@ import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import {
   MONTHS_SHORT,
   addDays,
+  clockWat,
+  dayWat,
   fmtDayYear,
   isoDay,
   todayWat,
@@ -13,6 +15,7 @@ import {
 import { useEstateRevenue } from "@/modules/platform-settlements/hooks/use-platform-settlements"
 import {
   incompleteSchools,
+  mergeRetriedSchools,
   outstandingTally,
   schoolAnswered,
   unreachableSchools,
@@ -51,9 +54,13 @@ import {
  * composed payer (B105.1 §4), §C2's truncation footer and the canvas's own
  * empty line.
  *
- * NOT here, and deliberately: the period control (§B3), the retry states
- * (§C4) and the CSV export. Each is its own slice, and the seams are marked
- * below.
+ * Fourth slice: §B3's period control (:116-121 markup, :336-339/:341/:362-363
+ * logic) and §C4's retry states (:122 markup, :353/:370 logic), including the
+ * MERGE the first slice drew the Retry button for and deliberately left
+ * unwired — B102 §4, `mergeRetriedSchools()` in the data layer.
+ *
+ * NOT here, and deliberately: the CSV export (§D3, B105.1 §3). Its seam is
+ * marked below.
  *
  * The read is ESTATE-WIDE. `GET /platform/settlements/revenue` takes no
  * tenant — its `schools[]` is a retry parameter and not a filter
@@ -74,31 +81,156 @@ import {
  */
 const READ_PERMISSION = "settlements.read"
 
+/** A span of whole months, as both revenue routes take it: `YYYY-MM`. */
+export type MonthRange = { from: string; to: string }
+
 /**
- * The period the tab reads, until §B3's segmented control exists.
+ * The session, which is §B3's default period.
  *
- * The default is "This session", which is §B3's own default, computed by the
- * canvas's rule: the session year is this year from September onwards and
- * last year before it, and a session runs September to August
- * (`sesY`/`RNG.session`, Settlements.dc.html:338).
+ * The canvas's own rule: the session year is this year from September
+ * onwards and last year before it, and a session runs September to August
+ * (`sesY`/`RNG.session`, Settlements.dc.html:336).
  *
  * Read off the LAGOS day rather than the browser's own getters, like every
  * other date the console reads: an operator in another zone must not get a
  * different session out of the same instant.
- *
- * Taken as a prop so the control can hand it down when it is built. Nothing
- * on this surface picks it yet.
  */
-export function sessionPeriod(now: Date = new Date()): {
-  from: string
-  to: string
-} {
+export function sessionPeriod(now: Date = new Date()): MonthRange {
   const today = todayWat(now)
   const year = Number(today.slice(0, 4))
   const month = Number(today.slice(5, 7))
   const sessionYear = month >= 9 ? year : year - 1
 
   return { from: `${sessionYear}-09`, to: `${sessionYear + 1}-08` }
+}
+
+/* ------------------------------------------------ 0 · §B3's period control */
+
+/**
+ * §B3's five options, in the drawn order, with the canvas's labels
+ * (`pers`, Settlements.dc.html:363). The keys are the canvas's too, so the
+ * two can be read against each other.
+ */
+export const REVENUE_PERIODS = [
+  ["month", "This month"],
+  ["last", "Last month"],
+  ["session", "This session"],
+  ["lastsession", "Last session"],
+  ["custom", "Custom"],
+] as const
+
+export type RevenuePeriodKey = (typeof REVENUE_PERIODS)[number][0]
+
+/** §B3: "The default is **This session**." The canvas's `S.rvPer || "session"`. */
+export const DEFAULT_PERIOD: RevenuePeriodKey = "session"
+
+/** The Lagos month, `YYYY-MM` — never the browser's own `getMonth()`. */
+export function thisMonth(now: Date = new Date()): string {
+  return todayWat(now).slice(0, 7)
+}
+
+/**
+ * A `YYYY-MM` month `n` months on, or back for a negative `n`.
+ *
+ * Counted in whole months from year zero rather than handed to `Date`, so
+ * December rolls into January without a thirteenth month and without a
+ * local-zone getter anywhere near it.
+ */
+export function addMonths(period: string, n: number): string {
+  const months =
+    Number(period.slice(0, 4)) * 12 + Number(period.slice(5, 7)) - 1 + n
+
+  return `${Math.floor(months / 12)}-${String((months % 12) + 1).padStart(2, "0")}`
+}
+
+/** The session before this one (`RNG.lastsession`, :336): the same span, a year back. */
+export function lastSessionPeriod(now: Date = new Date()): MonthRange {
+  const session = sessionPeriod(now)
+
+  return { from: addMonths(session.from, -12), to: addMonths(session.to, -12) }
+}
+
+/**
+ * How many whole months a range covers, counting BOTH ends — the canvas's
+ * `cMonths` (:337), which is what its 24 is measured against. One month to
+ * itself is 1, not 0, and a backwards range is 0 or less.
+ */
+export function monthSpan(from: string, to: string): number {
+  return (
+    (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+    (Number(to.slice(5, 7)) - Number(from.slice(5, 7))) +
+    1
+  )
+}
+
+/** §B3's refusal, word for word, under the pickers. */
+const RANGE_TOO_LONG =
+  "Choose 24 months or fewer — longer reports are too slow to read live."
+
+/**
+ * The canvas's second refusal (:338). §B3 names only the 24-month one, but a
+ * from–to pair can also be given backwards and the canvas has words for it,
+ * so it is lifted rather than invented or left silent.
+ */
+const RANGE_BACKWARDS = "The end month must be after the start month."
+
+/** Whichever refusal a custom range earns, or "" when it is good. */
+export function customRangeError(from: string, to: string): string {
+  const span = monthSpan(from, to)
+
+  if (span > 24) return RANGE_TOO_LONG
+  if (span < 1) return RANGE_BACKWARDS
+
+  return ""
+}
+
+/**
+ * What the two month pickers start on (`cf`/`ct`, :337): the session's own
+ * September, through the month we are in.
+ */
+export function defaultCustomRange(now: Date = new Date()): MonthRange {
+  return { from: sessionPeriod(now).from, to: thisMonth(now) }
+}
+
+/**
+ * The months a chosen option asks for.
+ *
+ * A REFUSED custom range falls back to the session, which is the canvas's
+ * own `rng` (:339): `PD === "custom" ? (perErr ? RNG.session : […]) : RNG[PD]`.
+ *
+ * That makes the 24-month bound a CLIENT-side refusal as well as a
+ * server-side one, and it is the canvas's decision rather than this slice's:
+ * the control simply never asks for the span it has just refused, so
+ * REVENUE_RANGE_TOO_LONG cannot come back to this surface. The server still
+ * owns the rule — it is the only side that can enforce it, and the CSV route
+ * and any later caller still meet it — but this control does not walk into
+ * it. Reported.
+ */
+export function periodRange(
+  key: RevenuePeriodKey,
+  custom: MonthRange,
+  now: Date = new Date()
+): MonthRange {
+  switch (key) {
+    case "month": {
+      const month = thisMonth(now)
+
+      return { from: month, to: month }
+    }
+    case "last": {
+      const month = addMonths(thisMonth(now), -1)
+
+      return { from: month, to: month }
+    }
+    case "lastsession":
+      return lastSessionPeriod(now)
+    case "custom":
+      return customRangeError(custom.from, custom.to) === ""
+        ? custom
+        : sessionPeriod(now)
+    case "session":
+      return sessionPeriod(now)
+  }
 }
 
 /** How many decimals this money counts in, asked of Intl, never hardcoded. */
@@ -245,10 +377,73 @@ export function unreachableSentence(
   return `${n} school${n > 1 ? "s" : ""} didn't respond — figures exclude ${n > 1 ? "them" : "it"}: ${list}.`
 }
 
-/** §A2's button. "Retry counts unreachable schools only." */
-export function retryLabel(unreachable: number): string {
-  return `Retry ${unreachable}`
+/**
+ * §A2's button. "Retry counts unreachable schools only."
+ *
+ * §C4's in-flight state is the same button, not a second one: "the button
+ * reads 'Retrying {n}…' and is disabled" (`retryLabel`,
+ * Settlements.dc.html:370). The count is the same count — the schools being
+ * asked about — and the ELLIPSIS is U+2026, as drawn.
+ */
+export function retryLabel(unreachable: number, inFlight = false): string {
+  return inFlight ? `Retrying ${unreachable}…` : `Retry ${unreachable}`
 }
+
+/**
+ * §C4's read time: "always date and time, 'Read 14 Oct, 14:22'. Anything
+ * older than an hour reads 'Read {n} h ago'."
+ *
+ * Both forms are on the Lagos clock, through `dayWat()` and `clockWat()`,
+ * like every other date the console shows. The separator is the ruling's own
+ * COMMA and not the product's " · ": §C4 spells the sentence out, and this
+ * is the one place the house separator is not what was ruled. Reported.
+ *
+ * An hour is counted from the moment, not from the clock face, so 13:59 read
+ * at 15:00 is "1 h ago" and not two. A `readAt` that cannot be read produces
+ * "" rather than a guessed moment, and the caller drops the clause.
+ */
+export function readTime(readAt: string, now: Date = new Date()): string {
+  const at = new Date(readAt).getTime()
+
+  if (Number.isNaN(at)) return ""
+
+  const hours = Math.floor((now.getTime() - at) / 3_600_000)
+
+  if (hours >= 1) return `Read ${hours} h ago`
+
+  const day = dayWat(readAt)
+
+  return day === "" ? "" : `Read ${day}, ${clockWat(readAt)}`
+}
+
+/**
+ * §C4's third state, on a school that was retried and did not respond
+ * again: "Didn't respond · last tried {HH:mm}".
+ *
+ * The moment is the SCHOOL'S OWN `readAt` and not one timestamp for the
+ * whole retry: the retry re-stamped it when it tried that school, which is
+ * exactly what B102 §4 means by keeping each school's own read time. The
+ * canvas has one `S.retriedAt` for all of them (:353) because it retries a
+ * fixture.
+ */
+export function lastTried(readAt: string): string {
+  const clock = clockWat(readAt)
+
+  return clock === "" ? "" : `last tried ${clock}`
+}
+
+/**
+ * Which schools a retry is about, and whether it is still out.
+ *
+ * `slugs` is the set the LAST retry asked for, and it outlives the request:
+ * a school still in it after the merge is a school that failed again, which
+ * is what tells §C4's "Didn't respond · last tried {HH:mm}" from the plain
+ * read time. The canvas keeps the same two facts as `S.retrying` and
+ * `S.retriedAt` (:353).
+ */
+export type RetryView = { slugs: string[]; inFlight: boolean }
+
+const NO_RETRY: RetryView = { slugs: [], inFlight: false }
 
 /**
  * §A2's second strip, word for word: the schools that answered and could not
@@ -462,6 +657,31 @@ export type SchoolRow = {
 const NO_FIGURE = "—"
 
 /**
+ * §C4's sub-line on a school whose database did not open.
+ *
+ * Only the UNREACHABLE rows take it. A school that can't be calculated is
+ * never in a retry — the canvas puts its sentence ahead of the retry states
+ * in the same chain (:353) for that reason — so it keeps the sentence §A2
+ * gave it whatever a retry is doing.
+ *
+ * A `readAt` nobody can read drops the clause rather than guessing a
+ * moment, and the row falls back to the half §A2 states on its own.
+ */
+function unreachableDown(
+  school: UnreachableRevenueSchool,
+  retry: RetryView,
+  now: Date
+): string {
+  const inRetry = retry.slugs.includes(school.slug)
+
+  if (inRetry && retry.inFlight) return "Retrying…"
+
+  const when = inRetry ? lastTried(school.readAt) : readTime(school.readAt, now)
+
+  return when === "" ? "Didn't respond" : `Didn't respond · ${when}`
+}
+
+/**
  * The by-school rows: the schools that did not answer first, then the ones
  * that did, by Qverse revenue descending (§C3).
  *
@@ -474,16 +694,22 @@ const NO_FIGURE = "—"
  * parsing the figure it has already formatted (:358), which cannot see its
  * own U+2212 and ranks every negative school as positive.
  */
-export function schoolRows(revenue: EstateRevenue): SchoolRow[] {
+export function schoolRows(
+  revenue: EstateRevenue,
+  retry: RetryView = NO_RETRY,
+  now: Date = new Date()
+): SchoolRow[] {
   const missing: SchoolRow[] = [
     ...unreachableSchools(revenue).map((school) => ({
       school,
-      // §C4 owns the rest of this sentence — the canvas writes "Didn't
-      // respond · read {date}, {HH:mm}" (:353) and §C4 re-rules that read
-      // time as "Read 14 Oct, 14:22". Neither the format nor a read
-      // timestamp is settled for this slice, so the row says the half that
-      // is: that the school did not respond. Reported.
-      down: "Didn't respond",
+      // §C4's three states for an unreachable row, in the canvas's own
+      // order (:353): "Retrying…" while the retry is out, "Didn't respond ·
+      // last tried {HH:mm}" once it has come back without this school, and
+      // otherwise the read time §C4 rules. The canvas writes "read {date},
+      // {HH:mm}" with the year; §C4 re-rules that token as "Read 14 Oct,
+      // 14:22" and is the later word, so the format is the ruling's and the
+      // "Didn't respond · " in front of it is the canvas's.
+      down: unreachableDown(school, retry, now),
     })),
     ...incompleteSchools(revenue).map((school) => ({
       school,
@@ -770,8 +996,18 @@ export function truncationFooter(outstanding: EstateOutstanding): string {
   return `Showing the ${rowsShown} most overdue of ${openInvoices} open invoices · the CSV has all of them.`
 }
 
+/** The two month pickers' drawing (:118), less the `outline:none` the
+ * console's focus ring may not be defeated by (drawer/focus-ring.test.ts). */
+const MONTH_PICKER = {
+  background: "var(--card)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 9,
+  padding: "6px 8px",
+  fontSize: 12.5,
+  color: "var(--txt)",
+} as const
+
 export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
-  const session = sessionPeriod()
   const { can } = usePlatformPermissions()
   const [dismissed, setDismissed] = useState(false)
   // §C3's two controls over the by-school table. Both are view state and
@@ -779,14 +1015,39 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
   const [schoolQuery, setSchoolQuery] = useState("")
   const [showAllSchools, setShowAllSchools] = useState(false)
 
+  // §B3. The option, and the two pickers behind "Custom" — which keep their
+  // value while another option is selected, as the canvas's `S.rvFrom`/
+  // `S.rvTo` do (:337).
+  const [periodKey, setPeriodKey] = useState<RevenuePeriodKey>(DEFAULT_PERIOD)
+  const [custom, setCustom] = useState<MonthRange>(defaultCustomRange)
+
+  // §C4 / B102 §4. The slugs the last retry asked about. It OUTLIVES the
+  // request on purpose: a school still unreachable and still in this list is
+  // one that failed again, and §C4 words that row differently.
+  const [retried, setRetried] = useState<string[]>([])
+
   const allowed = can(READ_PERMISSION)
+  const rangeError =
+    periodKey === "custom" ? customRangeError(custom.from, custom.to) : ""
+  const picked = periodRange(periodKey, custom)
+  // The props still win where they are given, as they did before the control
+  // existed: the drawer passes none (InstitutionDrawer.tsx), so the control
+  // is what picks the period in the app.
+  const query = { from: from ?? picked.from, to: to ?? picked.to }
 
   // Not fetched at all without the grant: the request could only 403, and the
   // banner below says the same thing without spending the round trip. A
   // server refusal is still read, in case the session's list is stale.
-  const { data, error } = useEstateRevenue(
-    { from: from ?? session.from, to: to ?? session.to },
-    allowed
+  const { data: held, error } = useEstateRevenue(query, allowed)
+
+  // B102 §4's narrowed re-read: the same months, `schools[]` cut to the
+  // slugs that did not respond. The slugs are part of the query key
+  // (platformSettlementKeys.revenue), so this caches BESIDE the estate read
+  // rather than over it, and the estate read is never replaced by it —
+  // `mergeRetriedSchools()` is the only thing that reads its answer.
+  const retry = useEstateRevenue(
+    { ...query, schools: retried },
+    allowed && retried.length > 0
   )
 
   if ((!allowed || missingPermission(error) !== null) && !dismissed) {
@@ -801,11 +1062,159 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
   // Still out, or refused for some other reason. Nothing is drawn for either
   // — the canvas has no loading state here, and a KPI row of zeroes before
   // the answer arrives would be a claim about money nobody has checked.
-  if (!data) return null
+  if (!held) return null
+
+  const retryView: RetryView = {
+    slugs: retried,
+    inFlight: retry.isFetching === true,
+  }
+  const data =
+    retried.length > 0 && retry.data !== undefined
+      ? mergeRetriedSchools(held, retry.data)
+      : held
 
   const unreachable = unreachableSchools(data)
   const incomplete = incompleteSchools(data)
   const { totals, bySource, months, outstanding } = data
+
+  /** A different period is a different estate read, so a retry of the old
+   * one's silent schools must not follow it: the slugs would narrow a read
+   * for months nobody asked about. */
+  function pickPeriod(key: RevenuePeriodKey) {
+    setPeriodKey(key)
+    setRetried([])
+  }
+
+  function pickCustom(next: MonthRange) {
+    setCustom(next)
+    setRetried([])
+  }
+
+  function onRetry() {
+    if (retryView.inFlight || unreachable.length === 0) return
+
+    const slugs = unreachable.map((school) => school.slug)
+    const same =
+      slugs.length === retried.length &&
+      slugs.every((slug, index) => slug === retried[index])
+
+    // The same slugs are the same query key, and a school that failed again
+    // leaves exactly the same set. Setting state would change nothing and
+    // react-query would hand back the cached silence, so the second press
+    // asks again rather than redrawing the first answer.
+    if (same) {
+      void retry.refetch()
+
+      return
+    }
+
+    setRetried(slugs)
+  }
+
+  /**
+   * §B3's control row (:116-121) and, under it, the refusal §B3 puts
+   * "under the pickers" (:123, which the canvas draws one strip lower).
+   *
+   * Drawn in BOTH branches below, as the canvas draws it outside its
+   * `someOn` guard: an operator whose every school fell silent still has to
+   * be able to ask for a different period.
+   *
+   * The period it NAMES is the answer's months and not the ones just asked
+   * for, which is the reading the by-source subtitle already takes: the
+   * canvas computes one `perName` for both places (:341) because it has no
+   * server to lag behind.
+   *
+   * The canvas's own demo pill beside it (`downLabel`, "Preview: all
+   * reachable", :121) is a canvas control for cycling the missing-school
+   * fixtures, and is not lifted — nor is the flex spacer that pushes it
+   * right.
+   */
+  const periodControl = (
+    <>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          alignItems: "center",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            gap: 2,
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: 3,
+          }}
+        >
+          {REVENUE_PERIODS.map(([key, label]) => {
+            const on = key === periodKey
+
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => pickPeriod(key)}
+                style={{
+                  padding: "6px 11px",
+                  borderRadius: 8,
+                  fontSize: 12.5,
+                  cursor: "pointer",
+                  background: on ? "var(--card)" : "transparent",
+                  boxShadow: on ? "var(--shadow-nav)" : "none",
+                  color: on ? "var(--txt)" : "var(--txt3)",
+                  fontWeight: on ? 600 : 500,
+                  border: "none",
+                  fontFamily: "inherit",
+                }}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        {periodKey === "custom" && (
+          <div
+            style={{
+              display: "flex",
+              gap: 6,
+              alignItems: "center",
+              fontSize: 12,
+              color: "var(--txt3)",
+            }}
+          >
+            <input
+              type="month"
+              value={custom.from}
+              onChange={(event) =>
+                pickCustom({ from: event.target.value, to: custom.to })
+              }
+              style={MONTH_PICKER}
+            />
+            to
+            <input
+              type="month"
+              value={custom.to}
+              onChange={(event) =>
+                pickCustom({ from: custom.from, to: event.target.value })
+              }
+              style={MONTH_PICKER}
+            />
+          </div>
+        )}
+
+        <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+          {periodName(data.from, data.to)}
+        </span>
+      </div>
+
+      {rangeError !== "" && (
+        <div style={{ fontSize: 12.5, color: "var(--neg)" }}>{rangeError}</div>
+      )}
+    </>
+  )
 
   // Null exactly when no school answered (estateRevenueSchema) — never zero.
   // Narrowed here rather than defaulted, which is also what admits the
@@ -823,6 +1232,7 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
   ) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {periodControl}
         <div
           style={{
             background: "var(--card)",
@@ -847,7 +1257,7 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
     unreachable.length + incomplete.length
   )
   const sourceRows = bySourceRows(bySource)
-  const allSchoolRows = schoolRows(data)
+  const allSchoolRows = schoolRows(data, retryView)
   const bounded = schoolTableBounded(data)
   const shownSchools = shownSchoolRows(
     allSchoolRows,
@@ -860,8 +1270,7 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* SEAM: §B3's period control and its "{from} – {to} · collected, by
-          payment date" subtitle go above the strips (:117-121). */}
+      {periodControl}
 
       {/* Unreachable first, then incomplete — §A2, "both strips show,
           unreachable first", which is also the canvas's own order (:123-125). */}
@@ -881,19 +1290,19 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
             {unreachableSentence(unreachable)}
           </span>
 
-          {/* NO HANDLER, and not an oversight. §A2's retry re-reads the
-              unreachable slugs through the hook's `schools` query and MERGES
-              the answer into the read already on screen — the strip then
-              re-counts, which is §C4's "Partial" and a later slice. A
-              narrowed read without the merge would replace the whole view
-              with the retried schools alone and silently shrink every KPI, so
-              the control is drawn and left unwired rather than given half a
-              mechanism. §C4 also owns its "Retrying {n}…" and "Didn't respond
-              · last tried {HH:mm}" states. */}
+          {/* WIRED, at last: §A2's retry re-reads the unreachable slugs
+              through the hook's `schools` query and `mergeRetriedSchools()`
+              merges the answer into the read already on screen, so the strip
+              re-counts (§C4, "Partial") without the narrowed read replacing
+              the estate's figures. §C4's in-flight state is this same
+              button, disabled and reworded, in the canvas's own tone
+              (`retryTone`, :370). */}
           <button
             type="button"
+            onClick={onRetry}
+            disabled={retryView.inFlight}
             style={{
-              color: "var(--accent)",
+              color: retryView.inFlight ? "var(--txt4)" : "var(--accent)",
               fontWeight: 500,
               whiteSpace: "nowrap",
               cursor: "pointer",
@@ -904,7 +1313,7 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
               fontFamily: "inherit",
             }}
           >
-            {retryLabel(unreachable.length)}
+            {retryLabel(unreachable.length, retryView.inFlight)}
           </button>
         </div>
       )}

@@ -16,11 +16,33 @@ import { fmtDayYear, todayWat } from "@/lib/datetime"
  *
  * Rendered to a string on the server \u2014 no DOM, no JSX in this file.
  */
-const { answer, readError, allowed, asked } = vi.hoisted(() => ({
+/**
+ * The tab now makes TWO reads of its own hook — the estate read and B102
+ * §4's narrowed retry — so the mock records them in call order rather than
+ * over each other: `asked` is the first, `retryAsked` the second.
+ *
+ * `retryAnswer` is what the narrowed read comes back with, `retrying` is
+ * react-query's `isFetching` on it, and `refetched` counts the presses that
+ * asked again instead of changing the key.
+ */
+const {
+  answer,
+  readError,
+  allowed,
+  asked,
+  retryAsked,
+  retryAnswer,
+  retrying,
+  refetched,
+} = vi.hoisted(() => ({
   answer: { current: undefined as unknown },
   readError: { current: null as unknown },
   allowed: { current: true },
   asked: { current: null as unknown },
+  retryAsked: { current: null as unknown },
+  retryAnswer: { current: undefined as unknown },
+  retrying: { current: false },
+  refetched: { current: 0 },
 }))
 
 vi.mock("@/lib/auth/platform-permissions", () => ({
@@ -31,16 +53,36 @@ vi.mock("@/lib/auth/platform-permissions", () => ({
   }),
 }))
 
-vi.mock(
-  "@/modules/platform-settlements/hooks/use-platform-settlements",
-  () => ({
-    useEstateRevenue: (query: unknown, enabled: boolean) => {
-      asked.current = { query, enabled }
+vi.mock("@/modules/platform-settlements/hooks/use-platform-settlements", () => {
+  let call = 0
 
-      return { data: answer.current, error: readError.current }
+  return {
+    useEstateRevenue: (query: unknown, enabled: boolean) => {
+      // The tab calls the estate read first and the narrowed retry second,
+      // in that order, on every render.
+      const estate = call % 2 === 0
+
+      call += 1
+
+      if (estate) {
+        asked.current = { query, enabled }
+
+        return { data: answer.current, error: readError.current }
+      }
+
+      retryAsked.current = { query, enabled }
+
+      return {
+        data: retryAnswer.current,
+        error: null,
+        isFetching: retrying.current,
+        refetch: () => {
+          refetched.current += 1
+        },
+      }
     },
-  })
-)
+  }
+})
 
 vi.mock("@/modules/tickets/hooks/use-tickets", () => ({
   useTicketQueue: () => ({ data: { meta: { total: 0 } } }),
@@ -48,27 +90,38 @@ vi.mock("@/modules/tickets/hooks/use-tickets", () => ({
 
 import { DrawerMenu } from "@/modules/institutions/drawer/DrawerMenu"
 import {
+  DEFAULT_PERIOD,
+  REVENUE_PERIODS,
   SettlementsTab,
+  addMonths,
   allMissingSentence,
   bySourceRows,
   bySourceSubtitle,
+  customRangeError,
+  defaultCustomRange,
   dueLabel,
   excludesPrefix,
   incompleteLink,
   incompleteSentence,
+  lastSessionPeriod,
+  lastTried,
   moneyTone,
   monthBars,
   monthLabel,
+  monthSpan,
   naira,
   outstandingRows,
   payerName,
   periodName,
+  periodRange,
+  readTime,
   retryLabel,
   schoolRows,
   schoolTableBounded,
   sessionPeriod,
   showAllLabel,
   shownSchoolRows,
+  thisMonth,
   truncationFooter,
   unreachableSentence,
 } from "@/modules/institutions/drawer/SettlementsTab"
@@ -93,15 +146,36 @@ function esc(text: string): string {
     .replace(/'/g, "&#x27;")
 }
 
+/**
+ * The moment these fixtures are read AT, and the clock every assertion about
+ * a read time stands on: 14:30 on the Lagos wall clock, 14 October 2026.
+ *
+ * Fixed, because §C4's two forms are an hour apart and a suite that asked
+ * the real clock would cross that boundary on its own.
+ */
+const NOW = new Date("2026-10-14T13:30:00Z")
+
+/** 14:22 WAT on 14 Oct — eight minutes before NOW, so inside §C4's hour. */
+const READ_AT = "2026-10-14T13:22:00Z"
+
+/**
+ * A DIFFERENT moment, 14:05 WAT, so that a merge which kept the wrong
+ * school's read time says so. Two schools reading the same instant would
+ * make every merge assertion pass whichever row survived.
+ */
+const OTHER_READ_AT = "2026-10-14T13:05:00Z"
+
 function ok(
   slug: string,
   shortName: string,
-  qverseRevenueMinor = 1_000_00
+  qverseRevenueMinor = 1_000_00,
+  readAt = READ_AT
 ): EstateRevenueSchool {
   return {
     slug,
     name: `University of ${shortName}`,
     shortName,
+    readAt,
     status: "ok",
     qverseRevenueMinor,
     owedToSchoolMinor: 500_00,
@@ -109,11 +183,16 @@ function ok(
   }
 }
 
-function down(slug: string, shortName: string): UnreachableRevenueSchool {
+function down(
+  slug: string,
+  shortName: string,
+  readAt = READ_AT
+): UnreachableRevenueSchool {
   return {
     slug,
     name: `University of ${shortName}`,
     shortName,
+    readAt,
     status: "unreachable",
     qverseRevenueMinor: null,
     owedToSchoolMinor: null,
@@ -121,11 +200,16 @@ function down(slug: string, shortName: string): UnreachableRevenueSchool {
   }
 }
 
-function unpriced(slug: string, shortName: string): IncompleteRevenueSchool {
+function unpriced(
+  slug: string,
+  shortName: string,
+  readAt = READ_AT
+): IncompleteRevenueSchool {
   return {
     slug,
     name: `University of ${shortName}`,
     shortName,
+    readAt,
     status: "incomplete",
     qverseRevenueMinor: null,
     owedToSchoolMinor: null,
@@ -219,6 +303,9 @@ function render(data: EstateRevenue | undefined): string {
   answer.current = data
   readError.current = null
   allowed.current = true
+  retryAnswer.current = undefined
+  retrying.current = false
+  refetched.current = 0
 
   return renderToStaticMarkup(createElement(SettlementsTab, {}))
 }
@@ -732,11 +819,18 @@ describe("§C3 · the by-school table", () => {
           unpriced("ui", "UI"),
           down("abu", "ABU"),
         ],
-      })
+      }),
+      undefined,
+      NOW
     )
 
     expect(rows.map((row) => row.slug)).toEqual(["abu", "ui", "unilag"])
-    expect(rows[0].down).toBe("Didn't respond")
+    // The third slice asserted the half of this sentence that was settled
+    // then — "Didn't respond" — with a note that §C4 owned the rest. §C4 is
+    // now lifted, so the assertion is the WHOLE sentence rather than a
+    // weaker match: the clock is the suite's fixed NOW and the read is
+    // eight minutes old, so this is §C4's dated form.
+    expect(rows[0].down).toBe("Didn't respond · Read 14 Oct, 14:22")
     expect(rows[1].down).toBe(
       "Can't be calculated · a payment's gateway fee payer isn't recorded"
     )
@@ -1380,5 +1474,239 @@ describe("the outstanding card's own states", () => {
       "INV-2026-0442",
       "INV-2026-0443",
     ])
+  })
+})
+
+describe("§B3 · the period control", () => {
+  /** The canvas's own five, keys and labels, in the drawn order (:363). */
+  it("offers the five ruled options, in the drawn order", () => {
+    expect(REVENUE_PERIODS.map(([, label]) => label)).toEqual([
+      "This month",
+      "Last month",
+      "This session",
+      "Last session",
+      "Custom",
+    ])
+    expect(REVENUE_PERIODS.map(([key]) => key)).toEqual([
+      "month",
+      "last",
+      "session",
+      "lastsession",
+      "custom",
+    ])
+  })
+
+  it("defaults to This session, which is what the tab asks for", () => {
+    expect(DEFAULT_PERIOD).toBe("session")
+    expect(periodRange(DEFAULT_PERIOD, defaultCustomRange(NOW), NOW)).toEqual(
+      sessionPeriod(NOW)
+    )
+  })
+
+  /**
+   * Every range is read off the Lagos day. 23:30 UTC on 30 September is
+   * already October in Lagos, so a browser-clock reading would ask for the
+   * month before the one an operator in Lagos is looking at.
+   */
+  it("reads this month and last month off the Lagos day", () => {
+    const turn = new Date("2026-09-30T23:30:00Z")
+
+    expect(thisMonth(turn)).toBe("2026-10")
+    expect(periodRange("month", defaultCustomRange(turn), turn)).toEqual({
+      from: "2026-10",
+      to: "2026-10",
+    })
+    expect(periodRange("last", defaultCustomRange(turn), turn)).toEqual({
+      from: "2026-09",
+      to: "2026-09",
+    })
+  })
+
+  it("rolls the year rather than asking for a thirteenth month", () => {
+    expect(addMonths("2026-01", -1)).toBe("2025-12")
+    expect(addMonths("2026-12", 1)).toBe("2027-01")
+    expect(addMonths("2026-09", -12)).toBe("2025-09")
+  })
+
+  it("asks for a different span on Last month than on This session", () => {
+    const session = periodRange("session", defaultCustomRange(NOW), NOW)
+    const last = periodRange("last", defaultCustomRange(NOW), NOW)
+
+    expect(session).toEqual({ from: "2026-09", to: "2027-08" })
+    expect(last).toEqual({ from: "2026-09", to: "2026-09" })
+    expect(last).not.toEqual(session)
+  })
+
+  /**
+   * The session turns at SEPTEMBER and not at August: `sesY = M >= 8` on the
+   * canvas's zero-based month (:336), which is month 9 counted from one.
+   * The two instants below are an hour apart across that turn, and they are
+   * the only pair that tells this boundary from one a month to either side
+   * of it — every other date in this suite agrees with both.
+   */
+  it("turns the session at September, so August is still the one before", () => {
+    // 23:30 WAT on 31 August.
+    expect(sessionPeriod(new Date("2026-08-31T22:30:00Z"))).toEqual({
+      from: "2025-09",
+      to: "2026-08",
+    })
+    // 00:30 WAT on 1 September, an hour later.
+    expect(sessionPeriod(new Date("2026-08-31T23:30:00Z"))).toEqual({
+      from: "2026-09",
+      to: "2027-08",
+    })
+    expect(lastSessionPeriod(new Date("2026-08-31T22:30:00Z"))).toEqual({
+      from: "2024-09",
+      to: "2025-08",
+    })
+  })
+
+  it("puts last session a whole year behind this one", () => {
+    expect(lastSessionPeriod(NOW)).toEqual({ from: "2025-09", to: "2026-08" })
+    expect(periodRange("lastsession", defaultCustomRange(NOW), NOW)).toEqual({
+      from: "2025-09",
+      to: "2026-08",
+    })
+  })
+
+  it("starts the two pickers on the session's September, through this month", () => {
+    expect(defaultCustomRange(NOW)).toEqual({ from: "2026-09", to: "2026-10" })
+  })
+
+  /** `cMonths` counts both ends (:337), so a month to itself is one. */
+  it("counts a span inclusively, at the bound and either side of it", () => {
+    expect(monthSpan("2026-09", "2026-09")).toBe(1)
+    expect(monthSpan("2025-01", "2026-12")).toBe(24)
+    expect(monthSpan("2025-01", "2027-01")).toBe(25)
+    expect(monthSpan("2026-09", "2026-08")).toBe(0)
+  })
+
+  it("refuses a span over twenty-four months, in §B3's words", () => {
+    expect(customRangeError("2025-01", "2027-01")).toBe(
+      "Choose 24 months or fewer — longer reports are too slow to read live."
+    )
+    expect(customRangeError("2025-01", "2026-12"), "24 is allowed").toBe("")
+  })
+
+  it("refuses a range given backwards, in the canvas's words", () => {
+    expect(customRangeError("2026-09", "2026-08")).toBe(
+      "The end month must be after the start month."
+    )
+  })
+
+  /**
+   * The canvas's `rng` (:339) falls back to the session on a refused custom
+   * range, which is what makes the bound a client-side refusal: the request
+   * the server would answer REVENUE_RANGE_TOO_LONG to is never sent.
+   */
+  it("asks for the session rather than the span it has just refused", () => {
+    expect(
+      periodRange("custom", { from: "2025-01", to: "2027-01" }, NOW)
+    ).toEqual(sessionPeriod(NOW))
+    expect(
+      periodRange("custom", { from: "2025-01", to: "2026-12" }, NOW)
+    ).toEqual({ from: "2025-01", to: "2026-12" })
+  })
+})
+
+describe("§C4 · the retry states", () => {
+  it("rewords and keeps the count while the retry is out", () => {
+    expect(retryLabel(2)).toBe("Retry 2")
+    expect(retryLabel(2, true)).toBe("Retrying 2…")
+    expect(retryLabel(1, true)).toBe("Retrying 1…")
+  })
+
+  /** §C4: "always date and time", then "{n} h ago" past the hour. */
+  it("reads a fresh read as a date and a time", () => {
+    expect(readTime("2026-10-14T13:22:00Z", NOW)).toBe("Read 14 Oct, 14:22")
+  })
+
+  it("turns to hours ago at the hour, and not a minute before", () => {
+    // 59 minutes old, then 61, either side of the one boundary §C4 draws.
+    expect(readTime("2026-10-14T12:31:00Z", NOW)).toBe("Read 14 Oct, 13:31")
+    expect(readTime("2026-10-14T12:29:00Z", NOW)).toBe("Read 1 h ago")
+    expect(readTime("2026-10-14T10:30:00Z", NOW)).toBe("Read 3 h ago")
+    // Exactly an hour counts as the hour.
+    expect(readTime("2026-10-14T12:30:00Z", NOW)).toBe("Read 1 h ago")
+  })
+
+  it("says nothing at all about a moment it cannot read", () => {
+    expect(readTime("not a moment", NOW)).toBe("")
+    expect(lastTried("not a moment")).toBe("")
+  })
+
+  it("reads a retried school's last try off that school's own clock", () => {
+    expect(lastTried("2026-10-14T14:00:30Z")).toBe("last tried 15:00")
+  })
+
+  const RETRY_ESTATE = revenue({
+    schools: [
+      ok("unilag", "UNILAG"),
+      down("abu", "ABU", OTHER_READ_AT),
+      down("oau", "OAU", "2026-10-14T10:30:00Z"),
+      unpriced("ui", "UI"),
+    ],
+  })
+
+  it("reads both read-time forms on the same answer, school by school", () => {
+    const rows = schoolRows(RETRY_ESTATE, undefined, NOW)
+    const down = Object.fromEntries(rows.map((row) => [row.slug, row.down]))
+
+    // ABU was read 25 minutes ago, OAU three hours ago: the two forms, on
+    // two schools, in one render.
+    expect(down.abu).toBe("Didn't respond · Read 14 Oct, 14:05")
+    expect(down.oau).toBe("Didn't respond · Read 3 h ago")
+  })
+
+  it("says Retrying… on the rows the retry is about, and only those", () => {
+    const rows = schoolRows(
+      RETRY_ESTATE,
+      { slugs: ["abu", "oau"], inFlight: true },
+      NOW
+    )
+    const down = Object.fromEntries(rows.map((row) => [row.slug, row.down]))
+
+    expect(down.abu).toBe("Retrying…")
+    expect(down.oau).toBe("Retrying…")
+    // A school that can't be calculated is never in a retry, so its sentence
+    // is untouched by one.
+    expect(down.ui).toBe(
+      "Can't be calculated · a payment's gateway fee payer isn't recorded"
+    )
+    expect(down.unilag).toBe("")
+  })
+
+  it("words a school that failed again by the moment it was last tried", () => {
+    const rows = schoolRows(
+      RETRY_ESTATE,
+      { slugs: ["abu", "oau"], inFlight: false },
+      NOW
+    )
+    const down = Object.fromEntries(rows.map((row) => [row.slug, row.down]))
+
+    expect(down.abu).toBe("Didn't respond · last tried 14:05")
+    expect(down.oau).toBe("Didn't respond · last tried 11:30")
+  })
+
+  it("leaves a school nobody retried on its plain read time", () => {
+    const rows = schoolRows(
+      RETRY_ESTATE,
+      { slugs: ["abu"], inFlight: false },
+      NOW
+    )
+    const down = Object.fromEntries(rows.map((row) => [row.slug, row.down]))
+
+    expect(down.abu).toBe("Didn't respond · last tried 14:05")
+    expect(down.oau).toBe("Didn't respond · Read 3 h ago")
+  })
+
+  it("falls back to §A2's half-sentence when the moment is unreadable", () => {
+    const rows = schoolRows(
+      revenue({ schools: [ok("unilag", "UNILAG"), down("abu", "ABU", "")] }),
+      undefined,
+      NOW
+    )
+
+    expect(rows[0].down).toBe("Didn't respond")
   })
 })

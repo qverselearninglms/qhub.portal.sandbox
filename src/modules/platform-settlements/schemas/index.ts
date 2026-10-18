@@ -255,11 +255,24 @@ export const REVENUE_SCHOOL_STATUSES = [
   "incomplete",
 ] as const
 
-/** Identity — present whatever became of the read. */
+/**
+ * Identity — present whatever became of the read.
+ *
+ * `readAt` is on EVERY row, including the two kinds that carry no figures:
+ * it is stamped per school immediately before that school is read, so a
+ * school that did not respond still carries the moment it was tried. That is
+ * what makes B102 §4's retry a merge rather than a replacement — "results
+ * merge into the current read, KEEPING EACH SCHOOL'S OWN READ TIME" — and it
+ * is the only field §C4's "Read 14 Oct, 14:22" and "last tried {HH:mm}" can
+ * be read from.
+ *
+ * An ISO 8601 moment, not a day: both halves of that sentence are drawn.
+ */
 const revenueSchoolIdentity = z.object({
   slug: z.string(),
   name: z.string(),
   shortName: z.string(),
+  readAt: z.string(),
 })
 
 /**
