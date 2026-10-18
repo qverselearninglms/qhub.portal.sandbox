@@ -1,18 +1,27 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
-import { todayWat } from "@/lib/datetime"
+import {
+  MONTHS_SHORT,
+  addDays,
+  fmtDayYear,
+  isoDay,
+  todayWat,
+} from "@/lib/datetime"
 import { useEstateRevenue } from "@/modules/platform-settlements/hooks/use-platform-settlements"
 import {
   incompleteSchools,
   outstandingTally,
+  schoolAnswered,
   unreachableSchools,
 } from "@/modules/platform-settlements/revenue"
 import type {
   EstateOutstanding,
+  EstateRevenue,
   EstateRevenueBySource,
+  EstateRevenueMonth,
   EstateRevenueTotals,
   IncompleteRevenueSchool,
   UnreachableRevenueSchool,
@@ -23,13 +32,21 @@ import {
 } from "@/modules/platform-shared/MissingPermissionBanner"
 
 /**
- * The drawer's Settlements tab — first slice: the Qverse revenue KPI row and
- * the two missing-school strips (Settlements.dc.html:113-141 markup,
- * :327-340 logic; RULINGS_B105 §A2, §C1, §D4).
+ * The drawer's Settlements tab.
  *
- * NOT here, and deliberately: by-source, by-school, by-month, the outstanding
- * list, the period control (§B3), the retry states (§C4) and the CSV export.
- * Each is its own slice, and the seams are marked below.
+ * First slice: the Qverse revenue KPI row and the two missing-school strips
+ * (Settlements.dc.html:113-141 markup, :327-340 logic; RULINGS_B105 §A2, §C1,
+ * §D4).
+ *
+ * Second slice: the three breakdown cards — "Qverse revenue by source"
+ * (:131-135 markup, :346-348/:352 logic), the by-school table and the
+ * by-month bars, which the canvas draws as two sections of ONE card
+ * (:136-145 markup, :350/:353-361/:372 logic). §C3 orders and bounds the
+ * first two, §C5 empties the third and §C1 signs all three.
+ *
+ * NOT here, and deliberately: the outstanding list, the period control (§B3),
+ * the retry states (§C4) and the CSV export. Each is its own slice, and the
+ * seams are marked below.
  *
  * The read is ESTATE-WIDE. `GET /platform/settlements/revenue` takes no
  * tenant — its `schools[]` is a retry parameter and not a filter
@@ -268,10 +285,323 @@ export function allMissingSentence(
   return "Revenue can't be shown — no school responded."
 }
 
+/* ------------------------------------------- 1 · Qverse revenue by source */
+
+/**
+ * The period the by-source subtitle names: "1 Sep 2026 – 31 Aug 2027".
+ *
+ * The canvas composes it as the first day of the range and the last day of
+ * it, in the product's dated form, joined by an EN DASH — `perName`,
+ * Settlements.dc.html:341, whose `fmt()` (:235) is the same "11 Sep 2025"
+ * that `fmtDayYear()` already writes here.
+ *
+ * It is exported because §B3's segmented control needs exactly this sentence
+ * above the KPI row when it is built, and two copies of it would drift.
+ *
+ * The two months arrive from the ANSWER rather than the props: `from`/`to`
+ * are what this tab asked for, `data.from`/`data.to` are what the figures are
+ * actually for.
+ */
+export function periodName(from: string, to: string): string {
+  const parts = to.split("-")
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+
+  // The month after `to`, so its day before is `to`'s last — December rolls
+  // the year rather than asking for a thirteenth month.
+  const afterTo = month === 12 ? isoDay(year + 1, 0, 1) : isoDay(year, month, 1)
+
+  return `${fmtDayYear(`${from}-01`)} – ${fmtDayYear(addDays(afterTo, -1))}`
+}
+
+/** The card's subtitle, word for word (Settlements.dc.html:133). */
+export function bySourceSubtitle(from: string, to: string): string {
+  return `All schools · ${periodName(from, to)} · collected, by payment date`
+}
+
+/** One row of the by-source card. */
+export type SourceRow = {
+  label: string
+  value: string
+  tone: string
+  /** The bar's colour: §C1's neg for a negative row, the accent otherwise. */
+  bar: string
+  /** |value| as a share of the largest |value|, as a CSS width. */
+  width: string
+  sub: string
+  /** §C3's rule above the pinned block, so the three are never read as fees. */
+  divider: boolean
+}
+
+/** The first of the three pinned rows, and the one the divider sits above. */
+const COMMISSION_LABEL = "Collection commission"
+
+/** How many schools the by-school table shows before "Show all" (§C3). */
+const SCHOOLS_SHOWN = 10
+
+/**
+ * The by-source rows, in §C3's order.
+ *
+ * Fee rows sort by |value| descending; the three named rows are PINNED last,
+ * in the canvas's own order, under a divider — "so they're never cut". The
+ * sort is on the magnitude because a large refund month is as much a part of
+ * where the money came from as a large collection.
+ *
+ * Those three are not rows on the wire. `commissionMinor`,
+ * `gatewayAbsorbedMinor` and `gatewayOnQverseOwnMinor` arrive as three plain
+ * numbers on `bySource` — the API composes no copy — so their labels and
+ * sub-lines are the canvas's (Settlements.dc.html:347). Both gateway rows
+ * render NEGATIVE against a positive magnitude: the server reports what the
+ * fee WAS, the card reports what it did to the revenue. The third is a
+ * DISCLOSURE outside the reconciliation identity, which is what "not
+ * deducted above" tells an operator — `qverseRevenueFromSource()` says why.
+ *
+ * The bar scale excludes the disclosure row (`!x.own`, Settlements.dc.html:
+ * 348): the fee Qverse pays on its own money is not drawn from the same pool
+ * as the rest, and letting it set the scale would flatten every real row. Its
+ * own bar is therefore clamped at the full width rather than overflowing.
+ *
+ * Fee labels come from the answer, with `feeLabel()` adding the canvas's
+ * split suffix — see its note on why that matters here. The
+ * canvas composes a " (Qverse share)" suffix for split payments because it
+ * holds raw invoices; this read is already grouped server-side and carries
+ * `revenueOwner` beside the name, so nothing is appended here.
+ */
+/**
+ * A fee row's label, with the canvas's own suffix for a split.
+ *
+ * The canvas appends " (Qverse share)" when it rewrites a split invoice
+ * down to Qverse's slice (`Settlements.dc.html`, the `qPaid` map). This
+ * read is grouped server-side instead, and the server deliberately does
+ * NOT compose that copy — it emits `feeName` and `revenueOwner` as two
+ * facts and leaves the sentence to the surface.
+ *
+ * Which makes the suffix load-bearing here rather than decorative: the
+ * server keys its groups on (feeName, revenueOwner), so one fee owned
+ * outright and the same fee owned jointly are two rows. Without the
+ * suffix they draw as two identically-labelled lines with different
+ * money, and the card gives a reader no way to tell which is which.
+ */
+function feeLabel(fee: { feeName: string; revenueOwner: string }): string {
+  return fee.revenueOwner === "SPLIT"
+    ? `${fee.feeName} (Qverse share)`
+    : fee.feeName
+}
+
+export function bySourceRows(bySource: EstateRevenueBySource): SourceRow[] {
+  const fees = bySource.fees.map((fee) => ({
+    label: feeLabel(fee),
+    minor: fee.minor,
+    // The canvas writes the plural unconditionally (:347), as it does for the
+    // KPI's "unpaid invoices", so one payment reads "1 payments". Copied as
+    // drawn; reported.
+    sub: `${fee.payments} payments`,
+  }))
+
+  const pinned = [
+    {
+      label: COMMISSION_LABEL,
+      minor: bySource.commissionMinor,
+      sub: "on school fees collected",
+    },
+    {
+      label: "Gateway fees absorbed",
+      minor: -bySource.gatewayAbsorbedMinor,
+      sub: "where Qverse bears the gateway fee",
+    },
+  ]
+  const disclosure = {
+    label: "Gateway fees on Qverse's own payments",
+    minor: -bySource.gatewayOnQverseOwnMinor,
+    sub: "not deducted above",
+  }
+
+  const scale = Math.max(
+    1,
+    ...[...fees, ...pinned].map((row) => Math.abs(row.minor))
+  )
+
+  const sorted = [...fees].sort((a, b) => Math.abs(b.minor) - Math.abs(a.minor))
+
+  return [...sorted, ...pinned, disclosure].map((row, index) => ({
+    label: row.label,
+    value: naira(row.minor),
+    tone: moneyTone(row.minor),
+    bar: row.minor < 0 ? "var(--neg)" : "var(--accent)",
+    width: `${Math.min(100, Math.round((Math.abs(row.minor) / scale) * 100))}%`,
+    sub: row.sub,
+    // The canvas spots the top of the pinned block by its label (:352); the
+    // index says the same thing and cannot be confused by a fee that happens
+    // to be called "Collection commission".
+    divider: index === sorted.length && index > 0,
+  }))
+}
+
+/* --------------------------------------------------- 2 · the by-school table */
+
+/** One row of the by-school table. A school that did not answer has `down`. */
+export type SchoolRow = {
+  slug: string
+  name: string
+  revenue: string
+  revenueTone: string
+  owed: string
+  remitted: string
+  /** §A2's two kinds of missing, as a sub-line. Empty when it answered. */
+  down: string
+}
+
+/** What a figure nobody could compute reads (Settlements.dc.html:353). */
+const NO_FIGURE = "—"
+
+/**
+ * The by-school rows: the schools that did not answer first, then the ones
+ * that did, by Qverse revenue descending (§C3).
+ *
+ * The two kinds of missing are taken from `unreachableSchools()` and
+ * `incompleteSchools()` rather than re-derived off `status` here, for the
+ * same reason the strips take them: one of them is retryable and the other
+ * never will be, and a filter written twice is a filter that can drift.
+ *
+ * The sort reads `qverseRevenueMinor` — the number. The canvas sorts by
+ * parsing the figure it has already formatted (:358), which cannot see its
+ * own U+2212 and ranks every negative school as positive.
+ */
+export function schoolRows(revenue: EstateRevenue): SchoolRow[] {
+  const missing: SchoolRow[] = [
+    ...unreachableSchools(revenue).map((school) => ({
+      school,
+      // §C4 owns the rest of this sentence — the canvas writes "Didn't
+      // respond · read {date}, {HH:mm}" (:353) and §C4 re-rules that read
+      // time as "Read 14 Oct, 14:22". Neither the format nor a read
+      // timestamp is settled for this slice, so the row says the half that
+      // is: that the school did not respond. Reported.
+      down: "Didn't respond",
+    })),
+    ...incompleteSchools(revenue).map((school) => ({
+      school,
+      down: "Can't be calculated · a payment's gateway fee payer isn't recorded",
+    })),
+  ].map(({ school, down }) => ({
+    slug: school.slug,
+    name: school.name,
+    revenue: NO_FIGURE,
+    revenueTone: "var(--txt)",
+    owed: NO_FIGURE,
+    remitted: NO_FIGURE,
+    down,
+  }))
+
+  const answered = revenue.schools
+    .filter(schoolAnswered)
+    .sort((a, b) => b.qverseRevenueMinor - a.qverseRevenueMinor)
+    .map((school) => ({
+      slug: school.slug,
+      name: school.name,
+      revenue: naira(school.qverseRevenueMinor),
+      revenueTone: moneyTone(school.qverseRevenueMinor),
+      owed: naira(school.owedToSchoolMinor),
+      remitted: naira(school.remittedMinor),
+      down: "",
+    }))
+
+  return [...missing, ...answered]
+}
+
+/**
+ * What the table actually draws: the search applied, then §C3's cut at ten.
+ *
+ * The search matches the school's name, the column it is drawn beside
+ * (Settlements.dc.html:358), and it filters the missing schools too — a
+ * search that silently kept three rows an operator did not ask for would be
+ * reporting on a different estate than the one they typed.
+ */
+export function shownSchoolRows(
+  rows: SchoolRow[],
+  query: string,
+  showAll: boolean
+): SchoolRow[] {
+  const needle = query.toLowerCase()
+  const matching =
+    needle === ""
+      ? rows
+      : rows.filter((row) => row.name.toLowerCase().includes(needle))
+
+  return showAll ? matching : matching.slice(0, SCHOOLS_SHOWN)
+}
+
+/**
+ * Whether the table is bounded at all.
+ *
+ * §C3 puts the search and the "Show all" on the same condition — more than
+ * ten schools — and it counts the ESTATE, not the rows currently matching: a
+ * search that narrowed the list to three must not take its own box away.
+ */
+export function schoolTableBounded(revenue: EstateRevenue): boolean {
+  return revenue.schools.length > SCHOOLS_SHOWN
+}
+
+/** §C3's affordance under the table (Settlements.dc.html:360). */
+export function showAllLabel(total: number, showAll: boolean): string {
+  return showAll ? `Show top ${SCHOOLS_SHOWN}` : `Show all ${total} schools`
+}
+
+/* ---------------------------------------------------- 3 · the by-month bars */
+
+/** One month's bar. */
+export type MonthBar = {
+  period: string
+  label: string
+  value: string
+  tone: string
+  bar: string
+  width: string
+  /** §C1: a negative month's bar grows LEFT, so it is anchored right. */
+  negative: boolean
+}
+
+/** "Oct 2026" — the canvas's `ymL(k).slice(0, 3) + " " + k.slice(0, 4)` (:372). */
+export function monthLabel(period: string): string {
+  const parts = period.split("-")
+  const month = MONTHS_SHORT[Number(parts[1]) - 1]
+
+  return month === undefined ? "" : `${month} ${parts[0]}`
+}
+
+/**
+ * The by-month bars, newest first — the order the server already put them in
+ * (`months`, schemas/index.ts), so nothing is re-sorted here.
+ *
+ * The scale is the largest |value|, not the largest value: the canvas's `mm`
+ * (:350) takes the plain maximum, which on an all-negative series is the
+ * guard 1 and sends every bar off the end. §C1 says these bars carry
+ * negatives, so the scale is the by-source card's own abs-aware one (:348).
+ */
+export function monthBars(months: EstateRevenueMonth[]): MonthBar[] {
+  const scale = Math.max(
+    1,
+    ...months.map((month) => Math.abs(month.collectedMinor))
+  )
+
+  return months.map((month) => ({
+    period: month.period,
+    label: monthLabel(month.period),
+    value: naira(month.collectedMinor),
+    tone: moneyTone(month.collectedMinor),
+    bar: month.collectedMinor < 0 ? "var(--neg)" : "var(--accent)",
+    width: `${Math.min(100, Math.round((Math.abs(month.collectedMinor) / scale) * 100))}%`,
+    negative: month.collectedMinor < 0,
+  }))
+}
+
 export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
   const session = sessionPeriod()
   const { can } = usePlatformPermissions()
   const [dismissed, setDismissed] = useState(false)
+  // §C3's two controls over the by-school table. Both are view state and
+  // neither reaches the read: the whole estate is already in hand.
+  const [schoolQuery, setSchoolQuery] = useState("")
+  const [showAllSchools, setShowAllSchools] = useState(false)
 
   const allowed = can(READ_PERMISSION)
 
@@ -299,12 +629,22 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
 
   const unreachable = unreachableSchools(data)
   const incomplete = incompleteSchools(data)
-  const { totals, bySource, outstanding } = data
+  const { totals, bySource, months, outstanding } = data
 
   // Null exactly when no school answered (estateRevenueSchema) — never zero.
   // Narrowed here rather than defaulted, which is also what admits the
   // all-missing state: `noneOn: upAll.length === 0` (:357).
-  if (totals === null || bySource === null || outstanding === null) {
+  //
+  // `months` is in the guard for the same reason the other three are, and it
+  // is NOT defaulted to []: an empty `months` is a range nobody collected in,
+  // which §C5 has words for, and a null `months` is a range nobody could be
+  // asked about, which it does not.
+  if (
+    totals === null ||
+    bySource === null ||
+    months === null ||
+    outstanding === null
+  ) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div
@@ -330,6 +670,15 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
     outstanding,
     unreachable.length + incomplete.length
   )
+  const sourceRows = bySourceRows(bySource)
+  const allSchoolRows = schoolRows(data)
+  const bounded = schoolTableBounded(data)
+  const shownSchools = shownSchoolRows(
+    allSchoolRows,
+    bounded ? schoolQuery : "",
+    showAllSchools
+  )
+  const bars = monthBars(months)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -456,8 +805,295 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
         ))}
       </div>
 
-      {/* SEAM: the by-source and by-school/by-month cards (:128-139), then
-          the outstanding card with its CSV export (:140-141). */}
+      {/* Two cards side by side, wrapping at a drawer's width (:130). The
+          canvas draws by-school and by-month as two sections of the SECOND
+          card, not as a third card of their own. */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 16,
+          alignItems: "flex-start",
+        }}
+      >
+        <div
+          style={{
+            flex: "1 1 380px",
+            minWidth: 0,
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            padding: "16px 18px",
+          }}
+        >
+          <div style={{ fontSize: 14, fontWeight: 600 }}>
+            Qverse revenue by source
+          </div>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+            {bySourceSubtitle(data.from, data.to)}
+          </div>
+
+          {sourceRows.map((row, index) => (
+            <Fragment key={`${row.label}-${index}`}>
+              {row.divider && (
+                <div
+                  style={{
+                    height: 1,
+                    background: "var(--line-strong)",
+                    margin: "8px 0 2px",
+                  }}
+                />
+              )}
+              <div
+                style={{
+                  padding: "10px 0",
+                  borderBottom: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ display: "flex", gap: 10, fontSize: 12.5 }}>
+                  <span style={{ flex: 1 }}>{row.label}</span>
+                  <span
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontWeight: 600,
+                      color: row.tone,
+                    }}
+                  >
+                    {row.value}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 99,
+                    background: "var(--panel)",
+                    marginTop: 6,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: row.width,
+                      height: "100%",
+                      background: row.bar,
+                    }}
+                  />
+                </div>
+                <div
+                  style={{ fontSize: 11, color: "var(--txt4)", marginTop: 4 }}
+                >
+                  {row.sub}
+                </div>
+              </div>
+            </Fragment>
+          ))}
+        </div>
+
+        <div
+          style={{
+            flex: "1 1 380px",
+            minWidth: 0,
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            padding: "16px 18px",
+          }}
+        >
+          <div style={{ fontSize: 14, fontWeight: 600 }}>By school</div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0,1fr) 100px 100px 100px",
+              columnGap: 10,
+              padding: "12px 0 7px",
+              borderBottom: "1px solid var(--line-strong)",
+              fontSize: 10,
+              letterSpacing: ".09em",
+              color: "var(--txt4)",
+              fontWeight: 600,
+            }}
+          >
+            <div>SCHOOL</div>
+            <div style={{ textAlign: "right" }}>QVERSE</div>
+            <div style={{ textAlign: "right" }}>OWED</div>
+            <div style={{ textAlign: "right" }}>REMITTED</div>
+          </div>
+
+          {/* §C3: the search appears once there are more than ten schools —
+              under ten rows there is nothing to find. No `outline` on it:
+              the console's focus ring is a sheet declaration and an inline
+              one would defeat it (drawer/focus-ring.test.ts). */}
+          {bounded && (
+            <input
+              value={schoolQuery}
+              onChange={(event) => setSchoolQuery(event.target.value)}
+              placeholder="Search schools"
+              style={{
+                width: "100%",
+                marginTop: 10,
+                background: "var(--panel)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 10,
+                padding: "8px 10px",
+                fontSize: 12.5,
+                color: "var(--txt)",
+              }}
+            />
+          )}
+
+          {shownSchools.map((row) => (
+            <div
+              key={row.slug}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0,1fr) 100px 100px 100px",
+                columnGap: 10,
+                padding: "9px 0",
+                borderBottom: "1px solid var(--line)",
+                fontSize: 12.5,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {row.name}
+                </div>
+                {row.down !== "" && (
+                  <div style={{ fontSize: 11, color: "var(--warn)" }}>
+                    {row.down}
+                  </div>
+                )}
+              </div>
+              <div
+                style={{
+                  textAlign: "right",
+                  fontFamily: "'Geist Mono', monospace",
+                  color: row.revenueTone,
+                }}
+              >
+                {row.revenue}
+              </div>
+              <div
+                style={{
+                  textAlign: "right",
+                  fontFamily: "'Geist Mono', monospace",
+                  color: "var(--warn)",
+                }}
+              >
+                {row.owed}
+              </div>
+              <div
+                style={{
+                  textAlign: "right",
+                  fontFamily: "'Geist Mono', monospace",
+                  color: "var(--txt3)",
+                }}
+              >
+                {row.remitted}
+              </div>
+            </div>
+          ))}
+
+          {/* A real button, not the canvas's clickable div: "buttons are real
+              buttons to a keyboard" (bundle 65 #8). The UA's own chrome is
+              reset so the drawing is still the canvas's (:141). */}
+          {bounded && (
+            <button
+              type="button"
+              onClick={() => setShowAllSchools(!showAllSchools)}
+              style={{
+                fontSize: 12.5,
+                color: "var(--accent)",
+                padding: "10px 0 0",
+                cursor: "pointer",
+                background: "transparent",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              {showAllLabel(allSchoolRows.length, showAllSchools)}
+            </button>
+          )}
+
+          <div style={{ fontSize: 14, fontWeight: 600, marginTop: 20 }}>
+            By month
+          </div>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+            Money collected by month — before commission and gateway fees
+          </div>
+
+          {/* §C5. The card keeps its title and says what the empty range
+              means, rather than standing over blank space. */}
+          {bars.length === 0 && (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "10px 0",
+              }}
+            >
+              No money collected in this period.
+            </div>
+          )}
+
+          {bars.map((bar) => (
+            <div
+              key={bar.period}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "7px 0",
+                fontSize: 12.5,
+              }}
+            >
+              <span style={{ width: 76, color: "var(--txt3)" }}>
+                {bar.label}
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  height: 8,
+                  borderRadius: 99,
+                  background: "var(--panel)",
+                  overflow: "hidden",
+                }}
+              >
+                {/* §C1: "the bar grows left from a zero line". The direction
+                    is the ruling's; WHERE the zero line sits on a track that
+                    carries both signs is drawn nowhere, so the negative bar
+                    is anchored to the track's far end and the mixed-sign
+                    geometry is reported as a gap rather than guessed. */}
+                <div
+                  style={{
+                    width: bar.width,
+                    height: "100%",
+                    background: bar.bar,
+                    marginLeft: bar.negative ? "auto" : 0,
+                  }}
+                />
+              </div>
+              <span
+                style={{
+                  fontFamily: "'Geist Mono', monospace",
+                  width: 96,
+                  textAlign: "right",
+                  color: bar.tone,
+                }}
+              >
+                {bar.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* SEAM: the outstanding card with its CSV export (:147-154). */}
     </div>
   )
 }

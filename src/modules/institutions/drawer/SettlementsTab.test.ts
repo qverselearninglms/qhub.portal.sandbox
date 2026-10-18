@@ -48,17 +48,28 @@ import { DrawerMenu } from "@/modules/institutions/drawer/DrawerMenu"
 import {
   SettlementsTab,
   allMissingSentence,
+  bySourceRows,
+  bySourceSubtitle,
   excludesPrefix,
   incompleteLink,
   incompleteSentence,
   moneyTone,
+  monthBars,
+  monthLabel,
   naira,
+  periodName,
   retryLabel,
+  schoolRows,
+  schoolTableBounded,
   sessionPeriod,
+  showAllLabel,
+  shownSchoolRows,
   unreachableSentence,
 } from "@/modules/institutions/drawer/SettlementsTab"
 import type {
   EstateRevenue,
+  EstateRevenueBySource,
+  EstateRevenueFeeSource,
   EstateRevenueSchool,
   IncompleteRevenueSchool,
   UnreachableRevenueSchool,
@@ -112,6 +123,41 @@ function unpriced(slug: string, shortName: string): IncompleteRevenueSchool {
     owedToSchoolMinor: null,
     remittedMinor: null,
   }
+}
+
+function fee(
+  feeName: string,
+  minor: number,
+  payments = 4
+): EstateRevenueFeeSource {
+  return { feeName, revenueOwner: "qverse", minor, payments }
+}
+
+/** A by-source answer whose three named facts are given explicitly. */
+function sources(
+  fees: EstateRevenueFeeSource[],
+  commissionMinor: number,
+  gatewayAbsorbedMinor: number,
+  gatewayOnQverseOwnMinor: number
+): EstateRevenueBySource {
+  return {
+    fees,
+    commissionMinor,
+    gatewayAbsorbedMinor,
+    gatewayOnQverseOwnMinor,
+  }
+}
+
+/**
+ * `count` schools that answered, S0 the richest — and handed over POOREST
+ * FIRST, so the answer's own order is the opposite of the drawn one. A table
+ * that took the first ten rows as they arrived would show S11 down to S2 and
+ * fail every assertion about which ten were kept.
+ */
+function schoolsWorth(count: number): EstateRevenueSchool[] {
+  return Array.from({ length: count }, (_, i) =>
+    ok(`school-${count - 1 - i}`, `S${count - 1 - i}`, (i + 1) * 1_000_00)
+  )
 }
 
 function revenue(over: Partial<EstateRevenue> = {}): EstateRevenue {
@@ -293,11 +339,20 @@ describe("§C1 \u00b7 a negative figure", () => {
     expect(moneyTone(0)).toBe("var(--txt)")
   })
 
+  /**
+   * Read over the KPI row alone, and not over the whole tab, since the
+   * second slice: the by-source card's two gateway rows are negative by
+   * construction — the server reports a fee's magnitude and the card reports
+   * what it took off the revenue — so a tab-wide `not.toContain` would be
+   * asserting that those rows are wrong. The by-source card's own positive
+   * rows are held below.
+   */
   it("leaves a positive figure in the body colour", () => {
     const html = render(revenue())
+    const kpiRow = html.slice(0, html.indexOf("Qverse revenue by source"))
 
-    expect(html).not.toContain("var(--neg)")
-    expect(html).toContain("color:var(--txt)")
+    expect(kpiRow).not.toContain("var(--neg)")
+    expect(kpiRow).toContain("color:var(--txt)")
   })
 })
 
@@ -444,6 +499,396 @@ describe("§A2 \u00b7 nothing answered", () => {
   })
 })
 
+/* ======================================================= the second slice */
+
+/** How many school rows a render drew: one ellipsis clamp per school name. */
+function schoolRowCount(html: string): number {
+  return html.split("text-overflow:ellipsis").length - 1
+}
+
+/** The style attribute the figure `value` sits in, read backwards from it. */
+function styleAround(html: string, value: string): string {
+  const at = html.indexOf(value)
+
+  if (at === -1) return ""
+
+  return html.slice(html.lastIndexOf('<div style="', at), at)
+}
+
+describe("§C3 · Qverse revenue by source", () => {
+  const MIXED = sources(
+    [
+      fee("Tuition", 500_000_00),
+      fee("Hostel", 100_000_00),
+      fee("Late", -900_000_00),
+    ],
+    300_000_00,
+    40_000_00,
+    61_500_00
+  )
+
+  it("sorts the fee rows by |value|, descending", () => {
+    // Late is the largest row and it is NEGATIVE: a card sorted on the signed
+    // value would bury the biggest thing that happened to the money.
+    expect(
+      bySourceRows(MIXED)
+        .map((row) => row.label)
+        .slice(0, 3)
+    ).toEqual(["Late", "Tuition", "Hostel"])
+  })
+
+  it("pins the three named rows last, in the canvas's order", () => {
+    expect(
+      bySourceRows(MIXED)
+        .map((row) => row.label)
+        .slice(3)
+    ).toEqual([
+      "Collection commission",
+      "Gateway fees absorbed",
+      "Gateway fees on Qverse's own payments",
+    ])
+  })
+
+  /**
+   * §C3: pinned "so they're never cut". A fee big enough to outrank them all
+   * still cannot push one of the three out of the bottom of the card.
+   */
+  it("pins them even behind a fee that dwarfs every one of them", () => {
+    // The three are deliberately UNEQUAL and out of magnitude order, so a
+    // card that sorted them with the fees would visibly reorder them: the
+    // disclosure is the largest of the three and would stop being last.
+    const rows = bySourceRows(
+      sources([fee("Tuition", 9_000_000_00)], 1_00, 2_00, 500_000_00)
+    )
+
+    expect(rows[0].label).toBe("Tuition")
+    expect(rows.map((row) => row.label).slice(1)).toEqual([
+      "Collection commission",
+      "Gateway fees absorbed",
+      "Gateway fees on Qverse's own payments",
+    ])
+  })
+
+  it("rules off above the pinned block, and only there", () => {
+    const rows = bySourceRows(MIXED)
+
+    expect(rows.filter((row) => row.divider).map((row) => row.label)).toEqual([
+      "Collection commission",
+    ])
+  })
+
+  it("draws no rule when there is no fee row above it", () => {
+    // The canvas's `i > 0` (:352): a divider at the very top of the card
+    // would be ruling off nothing.
+    expect(
+      bySourceRows(sources([], 300_000_00, 40_000_00, 61_500_00)).some(
+        (row) => row.divider
+      )
+    ).toBe(false)
+  })
+
+  it("takes the three labels and sub-lines from the canvas, not the API", () => {
+    const subs = new Map(bySourceRows(MIXED).map((row) => [row.label, row.sub]))
+
+    expect(subs.get("Collection commission")).toBe("on school fees collected")
+    expect(subs.get("Gateway fees absorbed")).toBe(
+      "where Qverse bears the gateway fee"
+    )
+    expect(subs.get("Gateway fees on Qverse's own payments")).toBe(
+      "not deducted above"
+    )
+    expect(subs.get("Tuition")).toBe("4 payments")
+  })
+
+  /**
+   * §C1 on this card. The server reports both gateway figures as POSITIVE
+   * magnitudes; the card reports what they did to the revenue, so both rows
+   * are negative and carry U+2212 and the neg colour.
+   */
+  it("renders both gateway rows negative against positive magnitudes", () => {
+    const rows = new Map(bySourceRows(MIXED).map((row) => [row.label, row]))
+
+    expect(rows.get("Gateway fees absorbed")!.value).toBe("−₦40,000")
+    expect(rows.get("Gateway fees absorbed")!.tone).toBe("var(--neg)")
+    expect(rows.get("Gateway fees absorbed")!.bar).toBe("var(--neg)")
+    expect(rows.get("Gateway fees on Qverse's own payments")!.value).toBe(
+      "−₦61,500"
+    )
+    expect(rows.get("Collection commission")!.value).toBe("₦300,000")
+    expect(rows.get("Collection commission")!.tone).toBe("var(--txt)")
+    expect(rows.get("Collection commission")!.bar).toBe("var(--accent)")
+  })
+
+  it("scales every bar by the largest |value|", () => {
+    const widths = new Map(
+      bySourceRows(MIXED).map((row) => [row.label, row.width])
+    )
+
+    // Late is 900,000 and the largest, so it is the 100%.
+    expect(widths.get("Late")).toBe("100%")
+    expect(widths.get("Tuition")).toBe("56%")
+    expect(widths.get("Hostel")).toBe("11%")
+    expect(widths.get("Collection commission")).toBe("33%")
+  })
+
+  /**
+   * The disclosure is outside the scale (`!x.own`, :348): it is the fee
+   * Qverse pays on its own money, not a share of the same pool, and letting
+   * it set the scale would flatten every real row. Its own bar clamps.
+   */
+  it("leaves the disclosure out of the scale, and clamps its own bar", () => {
+    const rows = new Map(
+      bySourceRows(sources([fee("Tuition", 10_000_00)], 0, 0, 50_000_00)).map(
+        (row) => [row.label, row.width]
+      )
+    )
+
+    expect(rows.get("Tuition")).toBe("100%")
+    expect(rows.get("Gateway fees on Qverse's own payments")).toBe("100%")
+  })
+
+  it("names the period in the subtitle, as the canvas composes it", () => {
+    expect(periodName("2026-09", "2027-08")).toBe("1 Sep 2026 – 31 Aug 2027")
+    // December rolls the year rather than asking for a thirteenth month.
+    expect(periodName("2026-12", "2026-12")).toBe("1 Dec 2026 – 31 Dec 2026")
+    expect(bySourceSubtitle("2026-09", "2027-08")).toBe(
+      "All schools · 1 Sep 2026 – 31 Aug 2027 · collected, by payment date"
+    )
+  })
+
+  it("draws the card from the answer", () => {
+    const html = render(revenue({ bySource: MIXED }))
+
+    expect(html).toContain(">Qverse revenue by source</div>")
+    expect(html).toContain(
+      esc("All schools · 1 Sep 2026 – 31 Aug 2027 · collected, by payment date")
+    )
+    expect(html.indexOf(">Late</span>")).toBeLessThan(
+      html.indexOf(">Tuition</span>")
+    )
+    expect(html.indexOf(">Tuition</span>")).toBeLessThan(
+      html.indexOf(">Collection commission</span>")
+    )
+    expect(
+      html.indexOf(esc("Gateway fees on Qverse's own payments"))
+    ).toBeGreaterThan(html.indexOf(">Collection commission</span>"))
+
+    // The negative figure: neg colour, U+2212, and no background fill on it.
+    const negative = styleAround(html, "−₦900,000")
+
+    expect(negative).toContain("color:var(--neg)")
+    expect(negative).not.toContain("background")
+    expect(html).toContain("background:var(--line-strong)")
+  })
+})
+
+describe("§C3 · the by-school table", () => {
+  it("sorts the schools that answered by Qverse revenue, descending", () => {
+    const rows = schoolRows(
+      revenue({
+        schools: [
+          ok("small", "SMALL", 1_00),
+          ok("big", "BIG", 900_00),
+          ok("mid", "MID", 400_00),
+        ],
+      })
+    )
+
+    expect(rows.map((row) => row.name)).toEqual([
+      "University of BIG",
+      "University of MID",
+      "University of SMALL",
+    ])
+  })
+
+  /**
+   * §A2's two kinds, as two different sub-lines, unreachable first — the
+   * same order the strips take, and taken from the same two narrowings
+   * rather than re-derived off `status` here.
+   */
+  it("puts the schools that did not answer first, each with its sub-line", () => {
+    const rows = schoolRows(
+      revenue({
+        schools: [
+          ok("unilag", "UNILAG"),
+          unpriced("ui", "UI"),
+          down("abu", "ABU"),
+        ],
+      })
+    )
+
+    expect(rows.map((row) => row.slug)).toEqual(["abu", "ui", "unilag"])
+    expect(rows[0].down).toBe("Didn't respond")
+    expect(rows[1].down).toBe(
+      "Can't be calculated · a payment's gateway fee payer isn't recorded"
+    )
+    expect(rows[2].down).toBe("")
+    // No figure is invented for a school that has none.
+    expect([rows[0].revenue, rows[0].owed, rows[0].remitted]).toEqual([
+      "—",
+      "—",
+      "—",
+    ])
+  })
+
+  it("renders a negative school in the neg colour, with U+2212", () => {
+    const html = render(
+      revenue({ schools: [ok("unilag", "UNILAG", -150_000_00)] })
+    )
+    const cell = styleAround(html, "−₦150,000")
+
+    expect(cell).toContain("color:var(--neg)")
+    expect(cell).not.toContain("background")
+    expect(
+      schoolRows(revenue({ schools: [ok("u", "U", -1)] }))[0].revenueTone
+    ).toBe("var(--neg)")
+  })
+
+  it("shows the top ten and no more", () => {
+    const html = render(revenue({ schools: schoolsWorth(12) }))
+
+    expect(schoolRowCount(html)).toBe(10)
+    expect(html).toContain("University of S0")
+    expect(html).toContain("University of S9")
+    expect(html).not.toContain("University of S10")
+  })
+
+  it("offers Show all only once there are more than ten schools", () => {
+    expect(render(revenue({ schools: schoolsWorth(10) }))).not.toContain(
+      "Show all"
+    )
+
+    const html = render(revenue({ schools: schoolsWorth(11) }))
+
+    expect(html).toContain(">Show all 11 schools</button>")
+    expect(schoolTableBounded(revenue({ schools: schoolsWorth(10) }))).toBe(
+      false
+    )
+    expect(schoolTableBounded(revenue({ schools: schoolsWorth(11) }))).toBe(
+      true
+    )
+    expect(showAllLabel(11, false)).toBe("Show all 11 schools")
+    expect(showAllLabel(11, true)).toBe("Show top 10")
+  })
+
+  it("offers the search only once there are more than ten schools", () => {
+    expect(render(revenue({ schools: schoolsWorth(10) }))).not.toContain(
+      'placeholder="Search schools"'
+    )
+    expect(render(revenue({ schools: schoolsWorth(11) }))).toContain(
+      'placeholder="Search schools"'
+    )
+  })
+
+  it("lifts the cut when Show all is on, and searches by name", () => {
+    const rows = schoolRows(revenue({ schools: schoolsWorth(12) }))
+
+    expect(shownSchoolRows(rows, "", false)).toHaveLength(10)
+    expect(shownSchoolRows(rows, "", true)).toHaveLength(12)
+    expect(shownSchoolRows(rows, "s11", false).map((row) => row.name)).toEqual([
+      "University of S11",
+    ])
+    // Case folds, and a search that matches nothing shows nothing.
+    expect(shownSchoolRows(rows, "UNIVERSITY", false)).toHaveLength(10)
+    expect(shownSchoolRows(rows, "nowhere", true)).toHaveLength(0)
+  })
+})
+
+describe("§C5 · the by-month bars", () => {
+  const MONTHS = [
+    { period: "2026-10", collectedMinor: 5_600_000_00 },
+    { period: "2026-09", collectedMinor: 1_400_000_00 },
+  ]
+
+  it("reads the ruled sentence on an empty series, under the title", () => {
+    const html = render(revenue({ months: [] }))
+
+    expect(html).toContain(">By month</div>")
+    expect(html).toContain(">No money collected in this period.</div>")
+  })
+
+  it("says nothing of the kind once a month has figures", () => {
+    const html = render(revenue({ months: MONTHS }))
+
+    expect(html).not.toContain("No money collected in this period.")
+    expect(html).toContain(">Oct 2026</span>")
+    expect(html).toContain(">Sep 2026</span>")
+  })
+
+  it("keeps the server's order, newest first", () => {
+    expect(monthBars(MONTHS).map((bar) => bar.label)).toEqual([
+      "Oct 2026",
+      "Sep 2026",
+    ])
+
+    const html = render(revenue({ months: MONTHS }))
+
+    expect(html.indexOf(">Oct 2026</span>")).toBeLessThan(
+      html.indexOf(">Sep 2026</span>")
+    )
+  })
+
+  it("labels a month the way the canvas does, all twelve of them", () => {
+    expect(monthLabel("2026-01")).toBe("Jan 2026")
+    expect(monthLabel("2026-09")).toBe("Sep 2026")
+    expect(monthLabel("2026-12")).toBe("Dec 2026")
+    expect(monthLabel("2026-13")).toBe("")
+  })
+
+  it("scales each bar by the largest |value|", () => {
+    expect(monthBars(MONTHS).map((bar) => bar.width)).toEqual(["100%", "25%"])
+  })
+
+  /**
+   * §C1: a negative month takes the neg colour and U+2212, and its bar
+   * "grows left from a zero line" — anchored to the far end of the track
+   * rather than from the left edge like a positive one.
+   */
+  it("signs a negative month and grows its bar the other way", () => {
+    const bars = monthBars([
+      { period: "2026-10", collectedMinor: -150_000_00 },
+      { period: "2026-09", collectedMinor: 300_000_00 },
+    ])
+
+    expect(bars[0].value).toBe("−₦150,000")
+    expect(bars[0].tone).toBe("var(--neg)")
+    expect(bars[0].bar).toBe("var(--neg)")
+    expect(bars[0].negative).toBe(true)
+    expect(bars[0].width).toBe("50%")
+    expect(bars[1].negative).toBe(false)
+
+    const html = render(
+      revenue({
+        months: [
+          { period: "2026-10", collectedMinor: -150_000_00 },
+          { period: "2026-09", collectedMinor: 300_000_00 },
+        ],
+      })
+    )
+
+    expect(html).toContain(
+      'style="width:50%;height:100%;background:var(--neg);margin-left:auto"'
+    )
+    expect(html).toContain(
+      'style="width:100%;height:100%;background:var(--accent);margin-left:0"'
+    )
+  })
+
+  /**
+   * The canvas's own scale is the plain maximum (`mm`, :350), which on an
+   * all-negative series is the guard 1 and sends every bar a million times
+   * off the end of its track.
+   */
+  it("scales an all-negative series off the magnitudes", () => {
+    expect(
+      monthBars([
+        { period: "2026-10", collectedMinor: -400_000_00 },
+        { period: "2026-09", collectedMinor: -100_000_00 },
+      ]).map((bar) => bar.width)
+    ).toEqual(["100%", "25%"])
+  })
+})
+
 describe("the read", () => {
   it("asks for this session by default, September to August", () => {
     render(revenue())
@@ -525,5 +970,43 @@ describe("the drawer menu", () => {
       html.indexOf("Settlements")
     )
     expect(html.indexOf("Settlements")).toBeLessThan(html.indexOf("Media"))
+  })
+})
+
+describe("§C3 · a split fee is told from the same fee owned outright", () => {
+  /**
+   * The server groups on (feeName, revenueOwner), so one fee owned both
+   * ways is two rows. The canvas's own " (Qverse share)" suffix is what
+   * keeps them apart — without it the card draws two identical labels
+   * against different money and a reader cannot tell which is which.
+   */
+  it("appends the canvas's suffix to the split row only", () => {
+    const rows = bySourceRows({
+      fees: [
+        {
+          feeName: "Access Fee",
+          revenueOwner: "QVERSE",
+          minor: 900_00,
+          payments: 3,
+        },
+        {
+          feeName: "Access Fee",
+          revenueOwner: "SPLIT",
+          minor: 400_00,
+          payments: 2,
+        },
+      ],
+      commissionMinor: 0,
+      gatewayAbsorbedMinor: 0,
+      gatewayOnQverseOwnMinor: 0,
+    })
+
+    const labels = rows.map((r) => r.label)
+
+    expect(labels).toContain("Access Fee")
+    expect(labels).toContain("Access Fee (Qverse share)")
+
+    // Two rows, two labels — not one label twice.
+    expect(new Set(labels).size).toBe(labels.length)
   })
 })
