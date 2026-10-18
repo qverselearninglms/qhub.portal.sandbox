@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   NAV,
   accountSubLine,
+  consoleNavGroups,
   consoleNavItems,
   consoleScreenLabel,
   consoleSearchHref,
@@ -248,7 +249,7 @@ describe("the shell's wiring of the search box", () => {
 })
 
 describe("the console sidebar", () => {
-  it("carries the drawn labels, in the drawn order, and stops at Audit log", () => {
+  it("carries the drawn labels, in the drawn order, through the FINANCE group", () => {
     expect(NAV.map((item) => item.label)).toEqual([
       "Systems Overview",
       "Institutions",
@@ -259,7 +260,10 @@ describe("the console sidebar", () => {
       "Reports",
       "Roles & Permissions",
       "Media library",
+      // The ungrouped head still stops here (MI:247). What follows is under a
+      // caption and a rule, which is a different thing from a longer nav.
       "Audit log",
+      "Settlements & revenue",
     ])
   })
 
@@ -288,6 +292,148 @@ describe("the console sidebar", () => {
     expect(labels).toContain("Media library")
     expect(labels).toContain("Audit log")
     expect(consoleNavItems).toHaveLength(1)
+  })
+})
+
+/**
+ * S7.1 — the captioned groups at the foot of the nav (MI:270-288).
+ *
+ * `shell` below is the component's own source. Two of these assertions are on
+ * it rather than on a render, because what they pin is a drawn CONSTANT — the
+ * canvas's caption type scale and the rule's colour — and a mounted test
+ * would read back the computed style rather than the figure that was lifted.
+ */
+describe("the console sidebar's captioned groups", () => {
+  const shell = readFileSync(
+    path.join(
+      process.cwd(),
+      "src/modules/institutions/components/PlatformShell.tsx"
+    ),
+    "utf8"
+  )
+
+  it("opens with an ungrouped head and closes with FINANCE", () => {
+    expect(consoleNavGroups(ALL).map((group) => group.caption)).toEqual([
+      null,
+      "FINANCE",
+    ])
+  })
+
+  it("keeps the whole drawn head in the ungrouped run", () => {
+    const [head] = consoleNavGroups(ALL)
+
+    expect(head.caption).toBeNull()
+    expect(head.items.map((item) => item.label)).toEqual([
+      "Systems Overview",
+      "Institutions",
+      "Tickets",
+      "Announcements",
+      "Billing",
+      "My Tasks",
+      "Reports",
+      "Roles & Permissions",
+      "Media library",
+      "Audit log",
+    ])
+  })
+
+  it("puts Settlements & revenue under FINANCE and nowhere else", () => {
+    const finance = consoleNavGroups(ALL).find(
+      (group) => group.caption === "FINANCE"
+    )
+
+    expect(finance?.items.map((item) => item.label)).toEqual([
+      "Settlements & revenue",
+    ])
+
+    // And it is not ALSO in the head, which a bucketing implementation that
+    // forgot to exclude grouped items would do.
+    const head = consoleNavGroups(ALL)[0]
+    expect(head.items.map((item) => item.label)).not.toContain(
+      "Settlements & revenue"
+    )
+  })
+
+  /**
+   * RULINGS_B105 §B1 — "Hide. A nav group the role can't read is hidden."
+   *
+   * The account below holds `audit.read` and nothing else, so FINANCE loses
+   * its only item. The group must not survive as an empty caption over a
+   * rule: the caption and the rule are drawn FROM the group, so a group that
+   * is never built draws neither.
+   */
+  it("never builds a group whose every item was filtered out", () => {
+    const groups = consoleNavGroups((permission) => permission === "audit.read")
+
+    expect(groups.map((group) => group.caption)).toEqual([null])
+    expect(groups.every((group) => group.items.length > 0)).toBe(true)
+  })
+
+  it("keeps FINANCE when its grant is the only one held", () => {
+    const groups = consoleNavGroups(
+      (permission) => permission === "settlements.read"
+    )
+
+    // Institutions is ungated, so the head survives on its own account.
+    expect(groups.map((group) => group.caption)).toEqual([null, "FINANCE"])
+    expect(groups[1].items.map((item) => item.label)).toEqual([
+      "Settlements & revenue",
+    ])
+  })
+
+  /**
+   * The contiguity `NavItem.group` documents. `consoleNavGroups` builds RUNS,
+   * so a grouped item separated from its fellows by an ungrouped one would
+   * draw the same caption twice — and nothing in the type system stops a
+   * later hand from inserting one in the wrong place.
+   */
+  it("draws each caption once, because grouped items are contiguous", () => {
+    const captions = consoleNavGroups(ALL)
+      .map((group) => group.caption)
+      .filter((caption) => caption !== null)
+
+    expect(new Set(captions).size).toBe(captions.length)
+  })
+
+  it("gates Settlements on the grant the seeder actually mints", () => {
+    const item = NAV.find((entry) => entry.label === "Settlements & revenue")
+
+    // PlatformRbacSeeder.php:101-103 mints settlements.read|issue|remit. The
+    // canvas gates the view on `settlements.read` (MI:8325) and that one
+    // string happens to agree — the other three canvas grants do not, which
+    // is why the other three items are not here yet. `can` is a literal
+    // `includes`, so a string the seeder does not mint hides the item from
+    // every account, owner included.
+    expect(item?.permission).toBe("settlements.read")
+    expect(item?.href).toBe("/platform/settlements")
+  })
+
+  it("writes the console prefix on every href", () => {
+    // The lift bug that has bitten twice: an app mounted at root gets written
+    // a conceptual `/<key>` that production does not serve. Institutions is
+    // the console root itself and so is `/platform` exactly; everything else
+    // is a section under it.
+    for (const item of NAV) {
+      expect(
+        item.href === "/platform" || item.href.startsWith("/platform/")
+      ).toBe(true)
+    }
+
+    expect(
+      NAV.find((item) => item.label === "Settlements & revenue")?.href
+    ).toBe("/platform/settlements")
+  })
+
+  it("draws the caption at the canvas's own type scale", () => {
+    // MI:271 — 10.5px, .09em tracking, --txt4, 600.
+    expect(shell).toMatch(/fontSize: 10\.5,/)
+    expect(shell).toMatch(/letterSpacing: "\.09em",/)
+    expect(shell).toMatch(/color: "var\(--txt4\)",/)
+  })
+
+  it("rules the group off with the canvas's hairline", () => {
+    // MI:270 — 1px of --line, inset 14px.
+    expect(shell).toMatch(/height: 1,\s*\n\s*background: "var\(--line\)",/)
   })
 })
 

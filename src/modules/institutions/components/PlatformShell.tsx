@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
+  Fragment,
   Suspense,
   useEffect,
   useRef,
@@ -16,6 +17,7 @@ import { useTheme } from "next-themes"
 import {
   Activity,
   Building2,
+  CreditCard,
   FileBarChart,
   ListChecks,
   Megaphone,
@@ -75,12 +77,33 @@ const UNAUTHENTICATED_PATHS = [SIGNIN_PATH, "/platform/set-password"]
 const CONSOLE_VERSION =
   process.env.NEXT_PUBLIC_CONSOLE_VERSION || "estate console"
 
+/**
+ * The captions the canvas draws over the foot of the nav (MI:271, :276).
+ *
+ * ACADEMICS is not here yet: its one item, "Programmes & lecturers", is gated
+ * on a grant (`prog.read`) that `PlatformRbacSeeder` does not mint, and an
+ * item whose permission string matches no row is hidden from every account
+ * including the owner — `can` is a literal `includes` with no wildcard
+ * (src/lib/auth/platform-permissions.ts:17-22). Minting it is a decision
+ * about which role holds it, which is S7.2's.
+ */
+type NavGroupKey = "FINANCE"
+
 type NavItem = {
   href: string
   label: string
   Icon: typeof Building2
   /** Null means every signed-in staff member sees it. */
   permission: string | null
+  /**
+   * The captioned group this item sits under, if any. Items with no group
+   * are the ungrouped head of the nav, which is every item through Audit log.
+   *
+   * Grouped items must be CONTIGUOUS in `NAV` — `consoleNavGroups` builds
+   * runs rather than buckets, so a group interrupted by an ungrouped item
+   * would draw its caption twice. There is a test on that.
+   */
+  group?: NavGroupKey
   exact?: boolean
   /** Which nav count feeds this item's badge, if any. */
   badge?: keyof NavCounts
@@ -189,6 +212,24 @@ export const NAV: NavItem[] = [
     permission: "audit.read",
     liveDot: true,
   },
+
+  // --- FINANCE (MI:276-288) ------------------------------------------------
+  // The canvas draws three items here. One ships.
+  //
+  // "Registration forms" is gated on `regforms.view` (MI:8325) and "Fees &
+  // contracts" on `contracts.view`. Neither string exists: the seeder mints
+  // `contracts.read|manage|publish` and nothing at all under `regforms`, and
+  // it records the `.view` → `.read` normalisation twice in its own comments
+  // (PlatformRbacSeeder.php:48, :85). So Fees & contracts is a mapping away
+  // and waits only on a pane to open (S7.9); Registration forms waits on a
+  // grant that has to be minted and assigned to a role first (S7.2).
+  {
+    href: "/platform/settlements",
+    label: "Settlements & revenue",
+    Icon: CreditCard,
+    permission: "settlements.read",
+    group: "FINANCE",
+  },
 ]
 
 /**
@@ -207,6 +248,51 @@ export function consoleNavItems(
   can: (permission: string) => boolean
 ): NavItem[] {
   return NAV.filter((item) => item.permission === null || can(item.permission))
+}
+
+/** A run of nav items under one caption. `caption` is null for the head. */
+export type ConsoleNavGroup = {
+  caption: NavGroupKey | null
+  items: NavItem[]
+}
+
+/**
+ * The nav this account sees, as the canvas draws it: an ungrouped head, then
+ * captioned groups (MI:270-288).
+ *
+ * ONE GATE, NOT TWO. This groups what `consoleNavItems` already filtered,
+ * rather than filtering again — two filters over one list is how the sidebar
+ * and the banner drift apart.
+ *
+ * A GROUP WHOSE ITEMS ARE ALL FILTERED OUT NEVER EXISTS. It is not hidden; it
+ * is never built, because a run with no members is a run that was never
+ * started. That is RULINGS_B105 §B1 ("Hide. A nav group the role can't read
+ * is hidden") and it is the canvas's own `show_finGrp: has(fin) ||
+ * has(regf) || has(feec)` (MI:8336) read the other way round — the caption
+ * shows iff ANY item under it survives, which is exactly "the run is
+ * non-empty".
+ *
+ * The same construction is `filterNavGroupsByFeatureFlags`
+ * (src/lib/feature-flags/featureAccess.ts:157-167) for the tenant portal,
+ * which drops a group whose items all went. The console's groups are runs
+ * over a flat array rather than a nested shape, so the drop is implicit
+ * rather than a `.filter` — but it is the same rule, and the tenant portal
+ * is the precedent for it being the right one.
+ */
+export function consoleNavGroups(
+  can: (permission: string) => boolean
+): ConsoleNavGroup[] {
+  const groups: ConsoleNavGroup[] = []
+
+  for (const item of consoleNavItems(can)) {
+    const caption = item.group ?? null
+    const open = groups[groups.length - 1]
+
+    if (open && open.caption === caption) open.items.push(item)
+    else groups.push({ caption, items: [item] })
+  }
+
+  return groups
 }
 
 /**
@@ -584,7 +670,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     )
   }
 
-  const items = consoleNavItems(can)
+  const navGroups = consoleNavGroups(can)
 
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href)
@@ -658,36 +744,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             />
           </Link>
 
-          <nav
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 3,
-              whiteSpace: "nowrap",
-              overflowY: "auto",
-              // `overflow-y: auto` with a visible `overflow-x` computes BOTH
-              // axes to `auto`, so this nav is a scroll container and clips at
-              // its padding box. The ruled ring is painted 2px OUTSIDE each
-              // link's border box and is 2px wide, so it needs 4px of room on
-              // every side or it arrives as two bars with its side strokes cut
-              // off — and a NavLink has no other focus paint to fall back on.
-              // The padding buys that room and the equal negative margin gives
-              // it straight back, so nothing drawn moves: the 4px inline
-              // cancels the aside's own `padding: "6px 4px"` exactly.
-              padding: 4,
-              margin: -4,
-            }}
-            aria-label="Console sections"
-          >
-            {items.map((item) => (
-              <NavLink
-                key={item.href}
-                item={item}
-                active={isActive(item)}
-                count={item.badge ? counts?.[item.badge] : undefined}
-              />
-            ))}
-          </nav>
+          <ConsoleNav groups={navGroups} isActive={isActive} counts={counts} />
 
           <div
             style={{
@@ -909,6 +966,102 @@ function AuditLiveDot() {
   const color = useAuditLiveDotColor()
 
   return <span aria-hidden="true" style={auditLiveDotStyle(color)} />
+}
+
+/**
+ * The console sidebar's nav, grouped as the canvas draws it (MI:188-293).
+ *
+ * ITS OWN COMPONENT SO THE GROUP CHROME CAN BE MOUNTED. The rule and the
+ * caption are drawn FROM a group rather than beside one, which is the whole
+ * of RULINGS_B105 §B1 — and the way that rule fails is a hairline left
+ * ruling off a group that was hidden. Neither a pure test over
+ * `consoleNavGroups` nor a source-string assertion can see a stray rule; a
+ * mount can. Everything this takes is a prop, so mounting it costs no
+ * session, router or query.
+ */
+export function ConsoleNav({
+  groups,
+  isActive,
+  counts,
+}: {
+  groups: ConsoleNavGroup[]
+  isActive: (item: NavItem) => boolean
+  counts?: NavCounts
+}) {
+  return (
+    <nav
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+        whiteSpace: "nowrap",
+        overflowY: "auto",
+        // `overflow-y: auto` with a visible `overflow-x` computes BOTH
+        // axes to `auto`, so this nav is a scroll container and clips at
+        // its padding box. The ruled ring is painted 2px OUTSIDE each
+        // link's border box and is 2px wide, so it needs 4px of room on
+        // every side or it arrives as two bars with its side strokes cut
+        // off — and a NavLink has no other focus paint to fall back on.
+        // The padding buys that room and the equal negative margin gives
+        // it straight back, so nothing drawn moves: the 4px inline
+        // cancels the aside's own `padding: "6px 4px"` exactly.
+        padding: 4,
+        margin: -4,
+      }}
+      aria-label="Console sections"
+    >
+      {groups.map((group) => (
+        <Fragment key={group.caption ?? "head"}>
+          {group.caption !== null && (
+            <>
+              {/*
+                  The rule above the caption. The canvas draws it
+                  unconditionally (MI:270) because its demo always has the
+                  group; here it belongs TO the group, so a role with no
+                  finance grant is not left with a stroke under Audit log
+                  ruling off nothing. One divergence from the drawn markup,
+                  and the reason it is the right one is RULINGS_B105 §B1:
+                  what is hidden is the group, and the rule is part of it.
+                */}
+              <div
+                style={{
+                  height: 1,
+                  background: "var(--line)",
+                  margin: "8px 14px",
+                }}
+              />
+              {/*
+                  MI:271 verbatim. The canvas gives FINANCE a 10px top
+                  (MI:276) and ACADEMICS 4px (MI:271) — the difference is
+                  that ACADEMICS follows a rule and FINANCE follows an
+                  item. Every group here follows its own rule, so every
+                  caption takes the after-a-rule figure.
+                */}
+              <div
+                style={{
+                  fontSize: 10.5,
+                  letterSpacing: ".09em",
+                  color: "var(--txt4)",
+                  fontWeight: 600,
+                  padding: "4px 14px 2px",
+                }}
+              >
+                {group.caption}
+              </div>
+            </>
+          )}
+          {group.items.map((item) => (
+            <NavLink
+              key={item.href}
+              item={item}
+              active={isActive(item)}
+              count={item.badge ? counts?.[item.badge] : undefined}
+            />
+          ))}
+        </Fragment>
+      ))}
+    </nav>
+  )
 }
 
 function NavLink({
