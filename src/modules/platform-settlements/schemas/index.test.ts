@@ -10,6 +10,7 @@ import {
   settlementStatementSchema,
   settlementStatementSummarySchema,
 } from "@/modules/platform-settlements/schemas"
+import { isSettlementRefusalCode } from "@/modules/platform-settlements/refusal"
 
 /** A draft that nets backwards: no reference yet, and a negative month. */
 const DRAFT = {
@@ -530,5 +531,97 @@ describe("the revenue query", () => {
 
     expect(csv).toEqual({ from: "2026-06", to: "2026-07" })
     expect(csv).not.toHaveProperty("schools")
+  })
+})
+
+/**
+ * The three bursary codes, against the strings the server actually emits.
+ *
+ * All three shipped WRONG and nothing failed: `settlementRefusal()` narrows
+ * to KNOWN and answers null for anything else, so a real refusal fell
+ * through to the generic line and the operator never saw the sentence the
+ * server wrote for them. A code the client misspells is a no-op, not an
+ * error — which is why this is asserted against the server's own constants
+ * rather than against the canvas's or the ruling's wording.
+ *
+ * Server side, `rg -o 'BURSARY_[A-Z_]*' app/`:
+ *   BURSARY_CONTACT_REQUIRED · BURSARY_CONTACT_NAME_REQUIRED ·
+ *   BURSARY_CONTACT_EMAIL_INVALID
+ */
+describe("the bursary refusal codes", () => {
+  const SERVER_CODES = [
+    "BURSARY_CONTACT_REQUIRED",
+    "BURSARY_CONTACT_NAME_REQUIRED",
+    "BURSARY_CONTACT_EMAIL_INVALID",
+  ] as const
+
+  it("knows every bursary code the server can send", () => {
+    for (const code of SERVER_CODES) {
+      expect(isSettlementRefusalCode(code)).toBe(true)
+    }
+  })
+
+  it("no longer carries the three spellings that matched nothing", () => {
+    // The discriminating half: "knows the right ones" would also pass for a
+    // set that kept the wrong ones alongside them, and a dead code in the
+    // union is a branch a later surface writes and never reaches.
+    for (const stale of [
+      "BURSARY_NO_CONTACT",
+      "BURSARY_NAME_REQUIRED",
+      "BURSARY_EMAIL_INVALID",
+    ]) {
+      expect(isSettlementRefusalCode(stale)).toBe(false)
+    }
+  })
+})
+
+/**
+ * The two line fields the server can answer null for.
+ *
+ * A fee deleted after its payment was taken leaves the join with nothing to
+ * say, and the statement still renders the line.
+ */
+describe("a statement line whose fee has gone", () => {
+  it("parses with no fee name and no category", () => {
+    const line = {
+      paymentId: 11,
+      paymentReference: "PAY-9001",
+      invoiceNumber: "INV-2201",
+      payerName: "A. Bello",
+      matricNumber: "U/2026/001",
+      feeName: null,
+      settlementCategory: null,
+      eventAt: "2026-10-04 09:12:00",
+      late: null,
+      invoiceAmountMinor: 120_000_00,
+      paidMinor: 120_000_00,
+      schoolShareMinor: 120_000_00,
+      gatewayFeeMinor: 1_800_00,
+      commissionBps: 250,
+      commissionMinor: 3_000_00,
+      netMinor: 115_200_00,
+    }
+
+    const parsed = settlementLineSchema.parse(line)
+
+    expect(parsed.feeName).toBeNull()
+    expect(parsed.settlementCategory).toBeNull()
+  })
+
+  it("still refuses a line whose figures are missing", () => {
+    // The nullability is two named fields, not a loosening of the shape.
+    expect(() =>
+      settlementLineSchema.parse({
+        paymentId: 11,
+        paymentReference: "PAY-9001",
+        invoiceNumber: "INV-2201",
+        payerName: null,
+        matricNumber: null,
+        feeName: null,
+        settlementCategory: null,
+        eventAt: "2026-10-04 09:12:00",
+        late: null,
+      })
+    ).toThrow()
   })
 })

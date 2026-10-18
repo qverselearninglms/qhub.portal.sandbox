@@ -55,8 +55,21 @@ export const settlementLineSchema = z
     invoiceNumber: z.string(),
     payerName: z.string().nullable(),
     matricNumber: z.string().nullable(),
-    feeName: z.string(),
-    settlementCategory: z.string(),
+    /*
+     * BOTH NULLABLE, because the server emits null for both —
+     * `$row->fee_name === null ? null : …` on all three line reads
+     * (RemittanceStatementLines.php:491-492, :826, :829). A fee deleted
+     * after a payment was taken leaves the join with nothing to say, and the
+     * statement still has to render the line.
+     *
+     * Declared non-null until now, and it never threw: responses in this
+     * module are not parsed, so the schema is read by `z.infer` and nothing
+     * else. That made it a lie in the TYPES rather than a crash — a surface
+     * written against it would do `feeName.toUpperCase()` and fail at
+     * runtime on a school with a deleted fee.
+     */
+    feeName: z.string().nullable(),
+    settlementCategory: z.string().nullable(),
     eventAt: z.string(),
     late: z.string().nullable(),
     refund: z.boolean().optional(),
@@ -174,14 +187,14 @@ export const SETTLEMENT_REFUSAL_CODES = [
   "STATEMENT_NOTHING_TO_REMIT",
   "STATEMENT_NO_REMIT_ACCOUNT",
   "STATEMENT_CHARGE_PAYER_UNKNOWN",
-  "BURSARY_NO_CONTACT",
+  "BURSARY_CONTACT_REQUIRED",
   // 422
   "STATEMENT_REFERENCE_REQUIRED",
   "STATEMENT_REFERENCE_TOO_LONG",
   "STATEMENT_VOID_REASON_REQUIRED",
   "STATEMENT_PIN_NOT_ALLOWED",
-  "BURSARY_NAME_REQUIRED",
-  "BURSARY_EMAIL_INVALID",
+  "BURSARY_CONTACT_NAME_REQUIRED",
+  "BURSARY_CONTACT_EMAIL_INVALID",
   // The estate revenue routes, appended rather than filed under the status
   // groups above because they are the only two codes that are not a
   // statement's.

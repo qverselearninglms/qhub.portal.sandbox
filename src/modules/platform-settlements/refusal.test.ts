@@ -107,8 +107,13 @@ describe("narrowing a settlement refusal", () => {
   })
 
   it("guards a bare string against the code list", () => {
-    expect(isSettlementRefusalCode("BURSARY_NO_CONTACT")).toBe(true)
-    expect(isSettlementRefusalCode("BURSARY_NO_CONTACTS")).toBe(false)
+    // Was `BURSARY_NO_CONTACT`, which the server has never sent. This test
+    // was written from the same wrong source as the union it guards, so it
+    // pinned the defect rather than catching it — the reason the new
+    // assertions in schemas/index.test.ts are written against the strings
+    // `rg -o 'BURSARY_[A-Z_]*' app/` returns and not against a ruling.
+    expect(isSettlementRefusalCode("BURSARY_CONTACT_REQUIRED")).toBe(true)
+    expect(isSettlementRefusalCode("BURSARY_NO_CONTACT")).toBe(false)
     expect(isSettlementRefusalCode("REVENUE_RANGE_TOO_LONG")).toBe(true)
     expect(isSettlementRefusalCode("REVENUE_RANGE_TOO_SHORT")).toBe(false)
     expect(isSettlementRefusalCode(null)).toBe(false)
