@@ -108,6 +108,9 @@ import {
   moneyTone,
   monthBars,
   monthLabel,
+  periodLabel,
+  periodNet,
+  statusTone,
   monthSpan,
   naira,
   outstandingRows,
@@ -1708,5 +1711,99 @@ describe("§C4 · the retry states", () => {
     )
 
     expect(rows[0].down).toBe("Didn't respond")
+  })
+})
+
+/**
+ * S7.8a-1 — the statements half's month list (Settlements.dc.html:54-59,
+ * :266, :275).
+ *
+ * The pure half: the row's two strings and the pill's colour. What a PRESS
+ * does, and that the list is a list at all, is the mounted companion's.
+ */
+describe("§ the monthly statements list", () => {
+  it("spells the month out, as the list does and the bars do not", () => {
+    // The canvas has ONE month formatter, `ymL`, and slices it to three
+    // letters for the by-month bars (:372). The list takes it whole (:275),
+    // so these two helpers are a pair and must not be collapsed.
+    expect(periodLabel("2026-10")).toBe("October 2026")
+    expect(periodLabel("2026-01")).toBe("January 2026")
+    expect(monthLabel("2026-10")).toBe("Oct 2026")
+  })
+
+  it("answers nothing for a period that is not one", () => {
+    // `periods()` only ever emits YYYY-MM, so this is a guard rather than a
+    // case — but an empty string is a blank row, and "NaN 2026" is a bug
+    // somebody has to trace.
+    expect(periodLabel("")).toBe("")
+    expect(periodLabel("2026-13")).toBe("")
+    expect(periodLabel("2026-00")).toBe("")
+  })
+
+  it("names the school the money is going to, in its short form", () => {
+    expect(periodNet(124_000_000, "KASU")).toBe("₦1,240,000 to KASU")
+  })
+
+  it("carries a negative month's sign into the row", () => {
+    // A month whose refunds exceeded its collections is drawn as what it is.
+    // `naira` owns the sign; this only has to not strip it.
+    expect(periodNet(-45_000_00, "KASU")).toBe("−₦45,000 to KASU")
+    expect(periodNet(0, "KASU")).toBe("₦0 to KASU")
+  })
+
+  /**
+   * THE SERVER COMPOSES THE WORDS AND THIS OWNS THE COLOUR.
+   *
+   * `statusLabel` is a reading of the net for three of the six states and
+   * `RemittanceStatement::displayStatus` is its one definition, so nothing
+   * here re-derives it. The canvas's `stStat` (:266) is only consulted for
+   * which of three tones each state wears.
+   */
+  it("wears the canvas's tone for every state the server can compose", () => {
+    const quiet = { color: "var(--txt3)", background: "var(--panel)" }
+    const waiting = { color: "var(--warn)", background: "var(--warn-bg)" }
+    const done = { color: "var(--accent)", background: "var(--accent-soft)" }
+
+    expect(statusTone("DRAFT")).toEqual(quiet)
+    expect(statusTone("CLOSED · NETS TO ZERO")).toEqual(quiet)
+    expect(statusTone("CLOSED · NOTHING TO REMIT")).toEqual(quiet)
+    expect(statusTone("BALANCE CARRIED FORWARD")).toEqual(waiting)
+    expect(statusTone("ISSUED · TO PAY")).toEqual(waiting)
+    expect(statusTone("REMITTED")).toEqual(done)
+  })
+
+  it("separates the two states that are waiting from the four that are not", () => {
+    // The discriminating assertion: a map that returned one tone for
+    // everything would satisfy every `toEqual` above if they all expected
+    // the same object, so the three tones are asserted to be three.
+    const tones = [
+      "DRAFT",
+      "CLOSED · NETS TO ZERO",
+      "CLOSED · NOTHING TO REMIT",
+      "BALANCE CARRIED FORWARD",
+      "ISSUED · TO PAY",
+      "REMITTED",
+    ].map((label) => statusTone(label).color)
+
+    expect(new Set(tones).size).toBe(3)
+  })
+
+  it("keeps VOID quiet rather than dressing it as something else", () => {
+    // §5b lists VOID and the canvas has no branch for it — it deletes a
+    // withdrawn statement from its own map. The server CAN compose it, and
+    // the model argues a month's label is read from its standing statement
+    // so it should never reach a row here. Mapped anyway, so the day it does
+    // it is not coloured by a fallback that means something different.
+    expect(statusTone("VOID")).toEqual({
+      color: "var(--txt3)",
+      background: "var(--panel)",
+    })
+  })
+
+  it("does not turn the list amber for a state it has never seen", () => {
+    expect(statusTone("SOMETHING THE SERVER ADDED LATER")).toEqual({
+      color: "var(--txt3)",
+      background: "var(--panel)",
+    })
   })
 })

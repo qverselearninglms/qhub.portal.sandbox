@@ -69,6 +69,15 @@ export const institutionSchema = z.object({
   uuid: z.string(),
   name: z.string(),
   slug: z.string(),
+  /**
+   * The readable short name — "KASU", not "Kaduna State University".
+   *
+   * Never null: the server resolves `tenants.short_name`, else the capitals
+   * of the name, else the name itself cut to twenty
+   * (RegistrationFormDefaults::shortNameFor). A nullable field here would
+   * make every consumer carry a fallback the resolver already is.
+   */
+  shortName: z.string(),
   status: institutionStatusSchema,
   plan: z.string().nullable(),
   // Null unless downtime is announced for this institution.

@@ -1,8 +1,10 @@
 "use client"
 
-import { Fragment, useState } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 
+import { errorMessage } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import {
   MONTHS_SHORT,
   addDays,
@@ -12,7 +14,11 @@ import {
   isoDay,
   todayWat,
 } from "@/lib/datetime"
-import { useEstateRevenue } from "@/modules/platform-settlements/hooks/use-platform-settlements"
+import {
+  useEstateRevenue,
+  useTenantStatements,
+} from "@/modules/platform-settlements/hooks/use-platform-settlements"
+import { settlementRefusal } from "@/modules/platform-settlements/refusal"
 import {
   incompleteSchools,
   mergeRetriedSchools,
@@ -1007,7 +1013,104 @@ const MONTH_PICKER = {
   color: "var(--txt)",
 } as const
 
-export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
+/**
+ * Every month label the canvas writes in full — `ymL` (Settlements.dc.html),
+ * which spells the month out where the by-month bars slice it to three.
+ */
+const MONTHS_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const
+
+/** "October 2026" — `ymL(p)`, the month list's own label (:275). */
+export function periodLabel(period: string): string {
+  const parts = period.split("-")
+  const month = MONTHS_LONG[Number(parts[1]) - 1]
+
+  return month === undefined ? "" : `${month} ${parts[0]}`
+}
+
+/**
+ * A month row's figure: "₦1,240,000 to KASU" (:275).
+ *
+ * The short name is the school's, resolved once on the console payload
+ * (`shortName`, TenantController::present) rather than derived here — the
+ * by-school revenue table in this same drawer quotes the same name, and two
+ * derivations would let one drawer disagree with itself.
+ */
+export function periodNet(netMinor: number, shortName: string): string {
+  return `${naira(netMinor)} to ${shortName}`
+}
+
+/** The pill's two colours, keyed by the label the server composed. */
+export type StatusTone = { color: string; background: string }
+
+const QUIET: StatusTone = { color: "var(--txt3)", background: "var(--panel)" }
+const WAITING: StatusTone = {
+  color: "var(--warn)",
+  background: "var(--warn-bg)",
+}
+const DONE: StatusTone = {
+  color: "var(--accent)",
+  background: "var(--accent-soft)",
+}
+
+/**
+ * The canvas's `stStat` chain (:266), keyed rather than nested.
+ *
+ * THE SERVER COMPOSES THE WORDS, not this surface. `statusLabel` arrives
+ * already decided — it is a reading of the net for three of the six states,
+ * and `RemittanceStatement::displayStatus` exists precisely so the list, the
+ * card, the CSV and the PDF cannot each derive it differently. All this map
+ * owns is the colour.
+ *
+ * VOID IS HERE AND THE CANVAS HAS NO BRANCH FOR IT. The server can compose
+ * it (`displayStatus` returns VOID for a withdrawn row) and the canvas
+ * cannot, because it deletes a withdrawn statement from its own map — the
+ * gap §5b leaves, which the model's docblock records as being with Design.
+ * The model also argues a month's label is read from its STANDING statement,
+ * so VOID should never reach a row here; it is mapped to the quiet tone
+ * rather than left to the fallback so that the day it does appear it is not
+ * silently dressed as something else.
+ *
+ * AN UNKNOWN LABEL TAKES THE QUIET TONE rather than throwing or defaulting
+ * to a loud one. A server that adds a state should not turn a list amber.
+ */
+const STATUS_TONES: ReadonlyArray<readonly [string, StatusTone]> = [
+  ["DRAFT", QUIET],
+  ["CLOSED · NETS TO ZERO", QUIET],
+  ["CLOSED · NOTHING TO REMIT", QUIET],
+  ["BALANCE CARRIED FORWARD", WAITING],
+  ["ISSUED · TO PAY", WAITING],
+  ["REMITTED", DONE],
+  ["VOID", QUIET],
+]
+
+export function statusTone(statusLabel: string): StatusTone {
+  return STATUS_TONES.find(([label]) => label === statusLabel)?.[1] ?? QUIET
+}
+
+/**
+ * The estate revenue half of the tab — everything slices 1-4 shipped,
+ * unchanged and now behind a tab.
+ *
+ * Internal: `SettlementsTab` below is what the drawer and the console route
+ * mount, and it decides which half is on screen. Kept as its own component
+ * rather than inlined into a branch because its hooks are revenue's — a
+ * conditional around them would run the estate read while an operator was
+ * reading one school's statements.
+ */
+function RevenueView({ from, to }: { from?: string; to?: string }) {
   const { can } = usePlatformPermissions()
   const [dismissed, setDismissed] = useState(false)
   // §C3's two controls over the by-school table. Both are view state and
@@ -1780,6 +1883,260 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The month list — "Monthly statements" (Settlements.dc.html:54-59).
+ *
+ * Every month this school has, newest first, in the order the server put
+ * them in: the read is a UNION of the months money was collected in, the
+ * months that already have a row, and this one
+ * (RemittanceStatementMonths::periods, rsorted). Nothing is re-sorted here,
+ * for the same reason the by-month bars are not.
+ */
+function StatementsView({
+  tenantId,
+  shortName,
+}: {
+  tenantId: number
+  shortName: string
+}) {
+  const [period, setPeriod] = useState<string | null>(null)
+  const { data, isPending, error } = useTenantStatements(tenantId)
+
+  if (isPending) {
+    return <StatementsNote>Loading…</StatementsNote>
+  }
+
+  if (error) {
+    /*
+     * THE SERVER'S OWN SENTENCE, VERBATIM — the rule every refusal in this
+     * module follows, and the reason no copy for this state is written here.
+     *
+     * `settlementRefusal` narrows to the module's TYPED codes and answers
+     * null for everything else — a 500, a dropped connection, a refusal from
+     * elsewhere in the API — so `errorMessage` reads the sentence off any of
+     * them, and RECOVERY_LINES.FAILED is the ruled line for the one case
+     * that has no sentence at all (the same fallback OverviewTab:555 uses,
+     * rather than a second wording for one idea). The typed path is still
+     * worth taking: it is what a later slice switches on to say something
+     * different per code.
+     */
+    return (
+      <StatementsNote>
+        {settlementRefusal(error)?.message ??
+          errorMessage(error, RECOVERY_LINES.FAILED)}
+      </StatementsNote>
+    )
+  }
+
+  const months = data ?? []
+
+  if (months.length === 0) {
+    // Not drawn, and unreachable by construction: `periods()` always
+    // includes the current month, so the shortest possible list is one row.
+    // Said rather than rendered as an empty card, because a card with a
+    // heading and nothing under it reads as a failed load.
+    return <StatementsNote>No months to show yet.</StatementsNote>
+  }
+
+  const selected = period ?? months[0]!.period
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 16,
+        alignItems: "flex-start",
+      }}
+    >
+      <div
+        style={{
+          flex: "1 1 250px",
+          minWidth: 230,
+          maxWidth: 320,
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: 14,
+        }}
+      >
+        <div style={{ fontSize: 14, fontWeight: 600, padding: "2px 4px 10px" }}>
+          Monthly statements
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {months.map((month) => {
+            const on = month.period === selected
+            const tone = statusTone(month.statusLabel)
+
+            return (
+              <button
+                key={month.period}
+                type="button"
+                onClick={() => setPeriod(month.period)}
+                aria-current={on ? "true" : undefined}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  width: "100%",
+                  textAlign: "left",
+                  background: on ? "var(--accent-soft)" : "var(--panel)",
+                  border: `1px solid ${on ? "var(--accent-brd)" : "transparent"}`,
+                  borderRadius: 11,
+                  padding: "9px 11px",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  color: "var(--txt)",
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {periodLabel(month.period)}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontSize: 11,
+                      color: "var(--txt3)",
+                    }}
+                  >
+                    {periodNet(month.netMinor, shortName)}
+                  </div>
+                </div>
+
+                <span
+                  style={{
+                    fontFamily: "'Geist Mono', monospace",
+                    fontSize: 9,
+                    letterSpacing: ".06em",
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    color: tone.color,
+                    background: tone.background,
+                  }}
+                >
+                  {month.statusLabel}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The card-shaped line this half says things in before it has a pane. */
+function StatementsNote({ children }: { children: ReactNode }) {
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        borderRadius: 18,
+        boxShadow: "var(--shadow-card)",
+        padding: 28,
+        textAlign: "center",
+        fontSize: 13.5,
+        color: "var(--txt2)",
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** The two halves this tab can show. Adjustments is the canvas's third. */
+const TABS = [
+  ["statements", "Remittance statements"],
+  ["revenue", "Qverse revenue"],
+] as const
+
+export type SettlementsPane = (typeof TABS)[number][0]
+
+/**
+ * The drawer's Settlements tab.
+ *
+ * TWO HALVES BEHIND ONE STRIP (:46-48, :271). The canvas draws three —
+ * "Waivers, codes & late fees" is the third and is S7.8c — and the strip
+ * itself is the §B3 period control's treatment, which is the canvas's one
+ * selected-tile idiom and already shipped here.
+ *
+ * WITHOUT A TENANT THERE IS NO STRIP, and the estate revenue view is the
+ * whole surface. That is not a degraded state: the console route at
+ * /platform/settlements is the WHOLE-ESTATE view, and the estate read takes
+ * no tenant in its path. A school's statements are a school's, so the strip
+ * appears exactly where a school is in hand — which today is the drawer, and
+ * will be the console route too once S7.3's picker gives it one.
+ */
+export function SettlementsTab({
+  tenantId,
+  shortName,
+  from,
+  to,
+}: {
+  /** Omitted on the console's estate view; the drawer passes the school's. */
+  tenantId?: number
+  /** The school's readable short name, for the month rows' "₦x to KASU". */
+  shortName?: string
+  from?: string
+  to?: string
+}) {
+  const [pane, setPane] = useState<SettlementsPane>("statements")
+
+  if (tenantId === undefined) {
+    return <RevenueView from={from} to={to} />
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div
+        style={{
+          display: "flex",
+          gap: 2,
+          background: "var(--panel)",
+          borderRadius: 12,
+          padding: 3,
+          overflowX: "auto",
+        }}
+      >
+        {TABS.map(([key, label]) => {
+          const on = key === pane
+
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setPane(key)}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 9,
+                fontSize: 13,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                background: on ? "var(--card)" : "transparent",
+                boxShadow: on ? "var(--shadow-nav)" : "none",
+                color: on ? "var(--txt)" : "var(--txt3)",
+                fontWeight: on ? 600 : 500,
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+
+      {pane === "statements" ? (
+        <StatementsView tenantId={tenantId} shortName={shortName ?? ""} />
+      ) : (
+        <RevenueView from={from} to={to} />
+      )}
     </div>
   )
 }

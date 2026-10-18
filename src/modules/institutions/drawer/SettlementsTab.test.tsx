@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
  * apart by their query: the estate read carries no `schools`, and B102 §4's
  * narrowed retry carries the slugs that did not respond.
  */
-const mocks = vi.hoisted(() => ({ read: vi.fn() }))
+const mocks = vi.hoisted(() => ({ read: vi.fn(), statements: vi.fn() }))
 
 vi.mock("@/lib/auth/platform-permissions", () => ({
   usePlatformPermissions: () => ({
@@ -30,6 +30,7 @@ vi.mock(
   () => ({
     useEstateRevenue: (query: unknown, enabled: boolean) =>
       mocks.read(query, enabled),
+    useTenantStatements: (tenantId: number) => mocks.statements(tenantId),
   })
 )
 
@@ -484,5 +485,182 @@ describe("§C4 · retrying the schools that did not respond", () => {
     // one period's silent schools must not narrow another period's read.
     expect(calls.at(-1)?.query.schools).toEqual([])
     expect(calls.at(-1)?.enabled).toBe(false)
+  })
+})
+
+/**
+ * S7.8a-1 MOUNTED — the tab strip and the month list.
+ *
+ * Three things a static render cannot reach: that the strip is there at all
+ * when a school is in hand and absent when one is not, that pressing a tab
+ * swaps the half on screen, and that pressing a month selects it.
+ *
+ * SettlementsTab.test.ts holds the pure half — the two row strings and the
+ * pill's tone.
+ */
+describe("§ the settlements tab strip and month list", () => {
+  type Summary = {
+    period: string
+    status: string
+    statusLabel: string
+    carriedForward: boolean
+    netMinor: number
+    reference: string | null
+    issuedAt: string | null
+  }
+
+  function month(
+    period: string,
+    statusLabel: string,
+    netMinor: number
+  ): Summary {
+    return {
+      period,
+      status: statusLabel === "REMITTED" ? "REMITTED" : "DRAFT",
+      statusLabel,
+      carriedForward: false,
+      netMinor,
+      reference: null,
+      issuedAt: null,
+    }
+  }
+
+  /*
+   * THE THREE ROWS DIFFER IN EVERY DIMENSION THE CODE READS — period, label
+   * and net — because a fixture of three identical months cannot tell a
+   * selector that picks the first from one that picks the right one.
+   */
+  const MONTHS: Summary[] = [
+    month("2026-10", "DRAFT", 124_000_00),
+    month("2026-09", "ISSUED · TO PAY", 98_500_00),
+    month("2026-08", "REMITTED", 77_250_00),
+  ]
+
+  function statementsAnswer(
+    over: Partial<{
+      data: Summary[] | undefined
+      isPending: boolean
+      error: unknown
+    }> = {}
+  ) {
+    return {
+      data: MONTHS,
+      isPending: false,
+      error: null,
+      ...over,
+    }
+  }
+
+  beforeEach(() => {
+    mocks.statements.mockReturnValue(statementsAnswer())
+  })
+
+  function text(): string {
+    return host.textContent ?? ""
+  }
+
+  function tabButtons(): HTMLButtonElement[] {
+    return Array.from(host.querySelectorAll("button")).filter((b) =>
+      ["Remittance statements", "Qverse revenue"].includes(
+        b.textContent?.trim() ?? ""
+      )
+    )
+  }
+
+  it("shows no strip, and the estate view, when no school is in hand", async () => {
+    // The console route at /platform/settlements renders exactly this. It is
+    // not a degraded drawer: the estate read takes no tenant in its path.
+    mocks.read.mockReturnValue({ data: undefined, isPending: true })
+
+    await mount(<SettlementsTab />)
+
+    expect(tabButtons()).toHaveLength(0)
+    expect(mocks.statements).not.toHaveBeenCalled()
+  })
+
+  it("opens on the statements half when a school is in hand", async () => {
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    expect(tabButtons().map((b) => b.textContent)).toEqual([
+      "Remittance statements",
+      "Qverse revenue",
+    ])
+    expect(text()).toContain("Monthly statements")
+    expect(mocks.statements).toHaveBeenCalledWith(7)
+  })
+
+  it("lists every month in the order the server sent them", async () => {
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    const rows = Array.from(host.querySelectorAll("button")).filter((b) =>
+      (b.textContent ?? "").includes(" to KASU")
+    )
+
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "October 2026₦124,000 to KASUDRAFT",
+      "September 2026₦98,500 to KASUISSUED · TO PAY",
+      "August 2026₦77,250 to KASUREMITTED",
+    ])
+  })
+
+  it("selects the newest month until one is picked, then the picked one", async () => {
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    const rows = Array.from(host.querySelectorAll("button")).filter((b) =>
+      (b.textContent ?? "").includes(" to KASU")
+    )
+
+    expect(rows[0]!.getAttribute("aria-current")).toBe("true")
+    expect(rows[1]!.getAttribute("aria-current")).toBeNull()
+
+    await act(async () => {
+      rows[1]!.click()
+    })
+
+    const after = Array.from(host.querySelectorAll("button")).filter((b) =>
+      (b.textContent ?? "").includes(" to KASU")
+    )
+
+    expect(after[0]!.getAttribute("aria-current")).toBeNull()
+    expect(after[1]!.getAttribute("aria-current")).toBe("true")
+  })
+
+  it("swaps to the estate view when Qverse revenue is pressed", async () => {
+    mocks.read.mockReturnValue({ data: undefined, isPending: true })
+
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    expect(text()).toContain("Monthly statements")
+
+    await act(async () => {
+      tabButtons()[1]!.click()
+    })
+
+    expect(text()).not.toContain("Monthly statements")
+    // The estate read only runs once the half that needs it is on screen.
+    expect(mocks.read).toHaveBeenCalled()
+  })
+
+  it("does not run the estate read while the statements half is on screen", async () => {
+    // The reason RevenueView is its own component rather than a branch: its
+    // hooks are revenue's, and a conditional around the JSX alone would read
+    // the whole estate to render one school's month list.
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    expect(mocks.read).not.toHaveBeenCalled()
+  })
+
+  it("says the server's words when the months cannot be read", async () => {
+    mocks.statements.mockReturnValue(
+      statementsAnswer({
+        data: undefined,
+        error: { response: { status: 500, data: {} } },
+      })
+    )
+
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    expect(text()).not.toContain("Monthly statements")
+    expect(text()).toContain("Something went wrong on our side")
   })
 })

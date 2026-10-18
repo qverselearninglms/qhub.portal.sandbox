@@ -439,10 +439,18 @@ export function InstitutionDrawer({
               />
             )}
 
-            {/* No tenant is passed, and none is missing: the estate revenue
-                read crosses every school and takes no tenant in its path.
-                See the note at the top of SettlementsTab. */}
-            {tab === "settlements" && <SettlementsTab />}
+            {/* The school AND its readable short name: the month rows read
+                "₦x to KASU" and the by-school revenue table beside them
+                quotes the same name, so both take it from the one place the
+                console payload resolves it (TenantController::present). The
+                estate revenue half still crosses every school and still
+                takes no tenant — see the note at the top of SettlementsTab. */}
+            {tab === "settlements" && (
+              <SettlementsTab
+                tenantId={institution.id}
+                shortName={institution.shortName}
+              />
+            )}
 
             {tab === "media" && <MediaTab tenantId={institution.id} />}
             {tab === "audit" && <AuditTab tenantId={institution.id} />}

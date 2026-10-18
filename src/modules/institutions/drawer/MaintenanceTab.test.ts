@@ -43,6 +43,7 @@ function institution(maintenance: MaintenanceWindow | null): Institution {
     uuid: "2f6f0f4e-2a1a-4c5b-9a1e-6c3d0b7f4a11",
     name: "University of Lagos",
     slug: "unilag",
+    shortName: "UNILAG",
     status: "ACTIVE",
     plan: "SCALE",
     maintenance,
