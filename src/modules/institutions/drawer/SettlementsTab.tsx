@@ -24,6 +24,8 @@ import type {
   EstateRevenueMonth,
   EstateRevenueTotals,
   IncompleteRevenueSchool,
+  OutstandingInvoiceRow,
+  OutstandingInvoiceStatus,
   UnreachableRevenueSchool,
 } from "@/modules/platform-settlements/types"
 import {
@@ -44,9 +46,14 @@ import {
  * (:136-145 markup, :350/:353-361/:372 logic). §C3 orders and bounds the
  * first two, §C5 empties the third and §C1 signs all three.
  *
- * NOT here, and deliberately: the outstanding list, the period control (§B3),
- * the retry states (§C4) and the CSV export. Each is its own slice, and the
- * seams are marked below.
+ * Third slice: "Outstanding to Qverse" (:147-152 markup, :373-376 logic) —
+ * §B4's seven columns over two lines with its three status chips, §D2's
+ * composed payer (B105.1 §4), §C2's truncation footer and the canvas's own
+ * empty line.
+ *
+ * NOT here, and deliberately: the period control (§B3), the retry states
+ * (§C4) and the CSV export. Each is its own slice, and the seams are marked
+ * below.
  *
  * The read is ESTATE-WIDE. `GET /platform/settlements/revenue` takes no
  * tenant — its `schools[]` is a retry parameter and not a filter
@@ -594,6 +601,175 @@ export function monthBars(months: EstateRevenueMonth[]): MonthBar[] {
   }))
 }
 
+/* ------------------------------------------ 4 · outstanding to Qverse */
+
+/**
+ * One row of the outstanding card: §B4's seven columns, drawn over TWO
+ * LINES. Line 1 is the student, the fee and the balance; line 2 is the
+ * school, the reference, the status chip and the due date.
+ */
+export type OutstandingRow = {
+  /** The invoice number — line 2's reference, and the row's identity. */
+  ref: string
+  /** §D2's composed payer, line 1's single student slot. */
+  student: string
+  fee: string
+  amount: string
+  /** §C1's colour on the balance. `naira()` already carries its U+2212. */
+  amountTone: string
+  /** The SHORT name, which is what the canvas puts on line 2 (`school:
+   * s.draft.short`, Settlements.dc.html:334). */
+  school: string
+  /** The chip's LABEL — the ruling's word, not the wire's status. */
+  status: string
+  statusTone: string
+  statusBackground: string
+  /** "due 31 May 2026". Empty when the invoice carries no readable day. */
+  due: string
+}
+
+/**
+ * §B4's three chips, keyed by the status the API actually sends.
+ *
+ * "PART-PAID" is drawn copy and not a spelling of the enum: the wire's three
+ * statuses are PENDING, PARTIALLY_PAID and OVERDUE
+ * (OUTSTANDING_INVOICE_STATUSES, schemas/index.ts), and the ruling relabels
+ * the middle one. The two colours are §B4's — neg for OVERDUE, warn for
+ * PART-PAID, neutral for PENDING — and the backgrounds behind them are the
+ * canvas's `stBg` (:375), which the ruling does not name.
+ *
+ * Written as a record over the wire's own union rather than a chain with a
+ * fallback, so no fourth label is ever invented here: a status added to the
+ * schema fails THIS typecheck, where the undesigned chip is visible, instead
+ * of silently taking a default nobody drew.
+ */
+const STATUS_CHIPS: Record<
+  OutstandingInvoiceStatus,
+  { label: string; tone: string; background: string }
+> = {
+  OVERDUE: {
+    label: "OVERDUE",
+    tone: "var(--neg)",
+    background: "var(--neg-bg)",
+  },
+  PARTIALLY_PAID: {
+    label: "PART-PAID",
+    tone: "var(--warn)",
+    background: "var(--warn-bg)",
+  },
+  PENDING: {
+    label: "PENDING",
+    tone: "var(--txt3)",
+    background: "var(--panel)",
+  },
+}
+
+/**
+ * §D2 in its COMPOSED form: "Name not recorded · {matric}", and with no
+ * matric either, "Name not recorded · {invoice ref}".
+ *
+ * B105.1 §4 splits the ruling by the artefact's shape, and this card is a
+ * one-column artefact: line 1 carries the student in a single slot, so the
+ * matric has nowhere else to go. The statement CSV and the export's
+ * outstanding block read bare "Name not recorded" instead, because each of
+ * those has a Matric column of its own.
+ *
+ * Nothing in the codebase writes this sentence yet — neither the statement
+ * document nor either CSV is built — so it is written here and exported,
+ * rather than copied again by whichever of those lands next.
+ */
+export function payerName(row: {
+  studentName: string | null
+  matricNumber: string | null
+  invoiceNumber: string
+}): string {
+  if (row.studentName !== null && row.studentName !== "") {
+    return row.studentName
+  }
+
+  // The canvas reads both slots for truth, not for null (`i.matric || i.ref`,
+  // :375): a name or a matric recorded as "" is as unrecorded as one that
+  // arrived null, and would otherwise draw a sentence ending in a space.
+  const matric =
+    row.matricNumber === null || row.matricNumber === ""
+      ? row.invoiceNumber
+      : row.matricNumber
+
+  return `Name not recorded · ${matric}`
+}
+
+/**
+ * Line 2's due date: the canvas's "due " and the product's dated form
+ * (`"due " + fmt(dueT(i))`, :375, whose `fmt()` is `fmtDayYear()` here).
+ *
+ * `dueDate` is nullable on the wire and the canvas's own fallback chain
+ * (`i.dueAt || Date.parse(i.due) || i.createdAt || now0`) ends at TODAY,
+ * which would print a due date the invoice does not have. An invoice with no
+ * readable day therefore draws no due text at all, and the missing state is
+ * reported as a gap rather than filled with the current date.
+ */
+export function dueLabel(dueDate: string | null): string {
+  const day = dueDate === null ? "" : fmtDayYear(dueDate)
+
+  return day === "" ? "" : `due ${day}`
+}
+
+/**
+ * The rows the card draws, in the order the answer gives them.
+ *
+ * §C2's sort — most overdue first, then by due date — is the rule for WHICH
+ * invoices the capped read carries, and that selection is the server's: the
+ * payload is already cut to 100 before it reaches here, so re-sorting it
+ * client-side could only reshuffle the hundred the server picked and could
+ * never recover one it left out. Same reading as the by-month bars, which
+ * keep the server's order too. The data layer documents no ordering
+ * guarantee for `rows`; that is reported.
+ */
+export function outstandingRows(
+  outstanding: EstateOutstanding
+): OutstandingRow[] {
+  return outstanding.rows.map((row: OutstandingInvoiceRow) => {
+    const chip = STATUS_CHIPS[row.status]
+
+    return {
+      ref: row.invoiceNumber,
+      student: payerName(row),
+      fee: row.feeName,
+      amount: naira(row.outstandingMinor),
+      amountTone: moneyTone(row.outstandingMinor),
+      school: row.schoolShortName,
+      status: chip.label,
+      statusTone: chip.tone,
+      statusBackground: chip.background,
+      due: dueLabel(row.dueDate),
+    }
+  })
+}
+
+/**
+ * §C2's footer, and empty when the list is not capped.
+ *
+ * Both numbers and the condition come from `outstandingTally()`: `rowsShown`
+ * is what this card drew, `openInvoices` is `count`, every open invoice in
+ * the estate, and `capped` already knows that the CSV's `everyRow` read is
+ * not capped however many rows it carries. The canvas writes its own
+ * constant 100 into the sentence (:376); a read that answered with fewer
+ * would make that a false claim about this card.
+ *
+ * The canvas's two flags are mutually exclusive — `outEmpty` is
+ * `!qOut.length` and `capOn` is `srt.length > CAP` (:376) — so a card drawing
+ * the empty line draws no footer under it. `capped` is still the tally's and
+ * is not recomputed here; this only declines to say "showing the 0 most
+ * overdue" over a list that has already said there is nothing to show.
+ */
+export function truncationFooter(outstanding: EstateOutstanding): string {
+  const { rowsShown, openInvoices, capped } = outstandingTally(outstanding)
+
+  if (!capped || rowsShown === 0) return ""
+
+  return `Showing the ${rowsShown} most overdue of ${openInvoices} open invoices · the CSV has all of them.`
+}
+
 export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
   const session = sessionPeriod()
   const { can } = usePlatformPermissions()
@@ -679,6 +855,8 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
     showAllSchools
   )
   const bars = monthBars(months)
+  const owing = outstandingRows(outstanding)
+  const footer = truncationFooter(outstanding)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1093,7 +1271,106 @@ export function SettlementsTab({ from, to }: { from?: string; to?: string }) {
         </div>
       </div>
 
-      {/* SEAM: the outstanding card with its CSV export (:147-154). */}
+      {/* A card of its own, full width under the two (:147) — not a third
+          column of the flex row above it. */}
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "16px 18px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>
+            Outstanding to Qverse
+          </div>
+          <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+            Unpaid balance on open Qverse-owned invoices
+          </span>
+
+          {/* SEAM: "Export revenue CSV" sits here, `margin-left:auto` (:148).
+              §D3's block structure and B105.1 §3's uncapped, streamed export
+              are its slice, not this one. */}
+        </div>
+
+        {/* The canvas's own empty line (:149). The card keeps its title and
+            says what it found, rather than standing over blank space. */}
+        {owing.length === 0 && (
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt4)",
+              padding: "12px 0",
+            }}
+          >
+            Nothing outstanding.
+          </div>
+        )}
+
+        {owing.map((row) => (
+          <div
+            key={row.ref}
+            style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}
+          >
+            <div style={{ display: "flex", gap: 10, fontSize: 12.5 }}>
+              <span
+                style={{ flex: 1, minWidth: 0 }}
+              >{`${row.student} · ${row.fee}`}</span>
+              <span
+                style={{
+                  fontFamily: "'Geist Mono', monospace",
+                  fontWeight: 600,
+                  color: row.amountTone,
+                }}
+              >
+                {row.amount}
+              </span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                alignItems: "center",
+                marginTop: 3,
+                fontSize: 11,
+                color: "var(--txt4)",
+              }}
+            >
+              <span>{row.school}</span>
+              <span style={{ fontFamily: "'Geist Mono', monospace" }}>
+                {row.ref}
+              </span>
+              <span
+                style={{
+                  fontFamily: "'Geist Mono', monospace",
+                  fontSize: 9.5,
+                  letterSpacing: ".06em",
+                  padding: "2px 7px",
+                  borderRadius: 999,
+                  color: row.statusTone,
+                  background: row.statusBackground,
+                }}
+              >
+                {row.status}
+              </span>
+              <span style={{ marginLeft: "auto" }}>{row.due}</span>
+            </div>
+          </div>
+        ))}
+
+        {footer !== "" && (
+          <div
+            style={{
+              fontSize: 11.5,
+              color: "var(--txt3)",
+              paddingTop: 10,
+            }}
+          >
+            {footer}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

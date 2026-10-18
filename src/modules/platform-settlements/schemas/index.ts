@@ -376,6 +376,17 @@ export const outstandingInvoiceRowSchema = z.object({
  * the CSV's uncapped read. A caller needs both numbers to say "showing N of
  * M", and `outstandingTally()` in the module root is the way to get them
  * under names that cannot be mistaken for each other.
+ *
+ * `rows` ARRIVES MOST-OVERDUE-FIRST, and that is a server guarantee rather
+ * than an accident of insertion: B105 §C2 ruled the order, and the API
+ * applies it twice — once in each tenant's own query, so the per-school cut
+ * keeps the right invoices, and again when the estate's rows are merged.
+ *
+ * Worth stating here because the card's footer CLAIMS it ("Showing the N
+ * most overdue of M"), and a client cannot verify it: the payload is
+ * already cut, so re-sorting would only reshuffle the hundred the server
+ * chose and could never recover one it left out. Do not add a client-side
+ * comparator — if the order is ever wrong, it is wrong upstream.
  */
 export const estateOutstandingSchema = z.object({
   totalMinor: minorAmount,

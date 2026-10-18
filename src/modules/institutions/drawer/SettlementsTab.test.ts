@@ -2,6 +2,8 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
+import { fmtDayYear, todayWat } from "@/lib/datetime"
+
 /**
  * The drawer's Settlements tab, first slice: §D4's five KPIs, §C1's negative
  * treatment and §A2's two missing-school strips.
@@ -50,6 +52,7 @@ import {
   allMissingSentence,
   bySourceRows,
   bySourceSubtitle,
+  dueLabel,
   excludesPrefix,
   incompleteLink,
   incompleteSentence,
@@ -57,6 +60,8 @@ import {
   monthBars,
   monthLabel,
   naira,
+  outstandingRows,
+  payerName,
   periodName,
   retryLabel,
   schoolRows,
@@ -64,14 +69,17 @@ import {
   sessionPeriod,
   showAllLabel,
   shownSchoolRows,
+  truncationFooter,
   unreachableSentence,
 } from "@/modules/institutions/drawer/SettlementsTab"
 import type {
+  EstateOutstanding,
   EstateRevenue,
   EstateRevenueBySource,
   EstateRevenueFeeSource,
   EstateRevenueSchool,
   IncompleteRevenueSchool,
+  OutstandingInvoiceRow,
   UnreachableRevenueSchool,
 } from "@/modules/platform-settlements/types"
 
@@ -181,10 +189,20 @@ function revenue(over: Partial<EstateRevenue> = {}): EstateRevenue {
       gatewayOnQverseOwnMinor: 61_500_00,
     },
     months: [],
+    /*
+     * COUNT AND ROWS AGREE HERE. An answer carrying `count: 37` over an
+     * empty `rows` is a shape the server cannot produce — both are built
+     * from the same filtered set, and the JSON read only cuts rows above
+     * a hundred. A shared fixture that is impossible made every render
+     * test draw the EMPTY card rather than the real one, so the card was
+     * exercised only by its own suite.
+     *
+     * Three rows, count three: realistic, uncapped, so no footer.
+     */
     outstanding: {
-      totalMinor: 820_000_00,
-      count: 37,
-      rows: [],
+      totalMinor: 185_000_00,
+      count: 3,
+      rows: THREE,
       everyRow: false,
     },
     unreachable: schools
@@ -236,7 +254,7 @@ describe("the KPI row", () => {
 
     expect(html).toContain(">\u20a64,200,000</div>")
     expect(html).toContain(">\u20a61,150,000</div>")
-    expect(html).toContain(">\u20a6820,000</div>")
+    expect(html).toContain(">\u20a6185,000</div>")
     expect(html).toContain(">\u20a6900,000</div>")
     expect(html).toContain(">\u20a675,000</div>")
   })
@@ -247,7 +265,7 @@ describe("the KPI row", () => {
     for (const sub of [
       "Before \u20a661,500 gateway fees on Qverse's own and split-share payments",
       "not yet remitted",
-      "37 unpaid invoices",
+      "3 unpaid invoices",
       "statements for months in the period, marked remitted",
       "applied in the period",
     ]) {
@@ -1008,5 +1026,359 @@ describe("§C3 · a split fee is told from the same fee owned outright", () => {
 
     // Two rows, two labels — not one label twice.
     expect(new Set(labels).size).toBe(labels.length)
+  })
+})
+
+/* ======================================================== the third slice */
+
+/**
+ * The outstanding card: §B4's two-line row and its three chips, §C2's
+ * truncation footer, §D2's composed payer and the canvas's empty line.
+ *
+ * The fixture below is deliberately THREE rows that differ in every
+ * dimension the card reads — status, school, reference, fee, payer, due date
+ * and amount. Three OVERDUE rows would let one chip colour stand for all
+ * three, and one school would let the full name pass for the short one.
+ */
+const OWED: OutstandingInvoiceRow = {
+  invoiceNumber: "INV-2026-0441",
+  studentName: "Adaeze Okafor",
+  matricNumber: "190403021",
+  feeName: "Tuition",
+  status: "OVERDUE",
+  dueDate: "2026-05-31",
+  outstandingMinor: 120_000_00,
+  slug: "unilag",
+  schoolName: "University of Lagos",
+  schoolShortName: "UNILAG",
+}
+
+function owed(
+  over: Partial<OutstandingInvoiceRow> = {}
+): OutstandingInvoiceRow {
+  return { ...OWED, ...over }
+}
+
+/** One row per status, no two alike anywhere else either. */
+const THREE: OutstandingInvoiceRow[] = [
+  owed(),
+  owed({
+    invoiceNumber: "INV-2026-0442",
+    studentName: "Bola Adeyemi",
+    matricNumber: "190403022",
+    feeName: "Hostel",
+    status: "PARTIALLY_PAID",
+    dueDate: "2026-06-30",
+    outstandingMinor: 45_000_00,
+    slug: "abu",
+    schoolName: "Ahmadu Bello University",
+    schoolShortName: "ABU",
+  }),
+  owed({
+    invoiceNumber: "INV-2026-0443",
+    studentName: "Chidi Nwosu",
+    matricNumber: "190403023",
+    feeName: "Acceptance",
+    status: "PENDING",
+    dueDate: "2026-07-15",
+    outstandingMinor: 20_000_00,
+    slug: "ui",
+    schoolName: "University of Ibadan",
+    schoolShortName: "UI",
+  }),
+]
+
+function outstanding(
+  rows: OutstandingInvoiceRow[],
+  over: Partial<EstateOutstanding> = {}
+): EstateOutstanding {
+  return {
+    totalMinor: rows.reduce((total, row) => total + row.outstandingMinor, 0),
+    count: rows.length,
+    rows,
+    everyRow: false,
+    ...over,
+  }
+}
+
+/** The style attribute the `<span>` carrying `value` opens with. */
+function spanAround(html: string, value: string): string {
+  const at = html.indexOf(`>${value}</span>`)
+
+  if (at === -1) return ""
+
+  return html.slice(html.lastIndexOf('<span style="', at), at)
+}
+
+describe("§B4 · the outstanding card", () => {
+  it("draws the card under the other two, titled and subtitled as drawn", () => {
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+
+    // Twice: the KPI tile keeps its label and the card gains its title.
+    expect(html.split(">Outstanding to Qverse</div>").length - 1).toBe(2)
+
+    const title = html.lastIndexOf(">Outstanding to Qverse</div>")
+    const subtitle = html.indexOf(
+      ">Unpaid balance on open Qverse-owned invoices</span>"
+    )
+
+    // After the by-month section, which is the foot of the second card.
+    expect(title).toBeGreaterThan(html.indexOf(">By month</div>"))
+    expect(subtitle).toBeGreaterThan(title)
+  })
+
+  it("puts the student, the fee and the balance on line 1", () => {
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+
+    expect(html).toContain(
+      '<span style="flex:1;min-width:0">Adaeze Okafor · Tuition</span>'
+    )
+    expect(html).toContain(
+      '<span style="flex:1;min-width:0">Bola Adeyemi · Hostel</span>'
+    )
+    // The balance is the second slot of the same line, in the mono face.
+    expect(html).toContain(';font-weight:600;color:var(--txt)">₦120,000</span>')
+    expect(html).toContain(';font-weight:600;color:var(--txt)">₦45,000</span>')
+  })
+
+  it("puts the school, the ref, the chip and the due date on line 2", () => {
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+
+    for (const fact of [
+      ">UNILAG</span>",
+      ">INV-2026-0441</span>",
+      ">OVERDUE</span>",
+      ">due 31 May 2026</span>",
+    ]) {
+      expect(html, fact).toContain(fact)
+    }
+
+    // The canvas's line 2 carries the SHORT name (`school: s.draft.short`,
+    // :334), and the answer carries both.
+    expect(html).not.toContain("University of Lagos")
+    expect(html).not.toContain("Ahmadu Bello University")
+  })
+
+  /**
+   * Two lines, not seven columns: line 1 is the flex row the amount sits in
+   * and line 2 is the one below it, which is what `margin-top:3px` marks.
+   * One row of the fixture is read whole.
+   */
+  it("gives every invoice exactly two lines", () => {
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+    const start = html.indexOf(">Adaeze Okafor · Tuition</span>")
+    const end = html.indexOf(">Bola Adeyemi · Hostel</span>")
+    const row = html.slice(start, end)
+
+    expect(row.split("margin-top:3px").length - 1).toBe(1)
+    expect(html.split("margin-top:3px").length - 1).toBe(THREE.length)
+    // Line 2's last slot is pushed to the far end, as drawn (:150).
+    expect(row).toContain("margin-left:auto")
+  })
+})
+
+describe("§B4 · the three status chips", () => {
+  it("relabels PARTIALLY_PAID as the ruling's PART-PAID", () => {
+    const rows = outstandingRows(outstanding(THREE))
+
+    expect(rows.map((row) => row.status)).toEqual([
+      "OVERDUE",
+      "PART-PAID",
+      "PENDING",
+    ])
+
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+
+    expect(html).toContain(">PART-PAID</span>")
+    expect(html).not.toContain("PARTIALLY_PAID")
+  })
+
+  it("colours each chip as ruled, and no two the same", () => {
+    const rows = outstandingRows(outstanding(THREE))
+    const tones = rows.map((row) => row.statusTone)
+    const grounds = rows.map((row) => row.statusBackground)
+
+    expect(tones).toEqual(["var(--neg)", "var(--warn)", "var(--txt3)"])
+    expect(grounds).toEqual(["var(--neg-bg)", "var(--warn-bg)", "var(--panel)"])
+    expect(new Set(tones).size).toBe(3)
+    expect(new Set(grounds).size).toBe(3)
+  })
+
+  it("renders those colours on the chips themselves", () => {
+    const html = render(revenue({ outstanding: outstanding(THREE) }))
+
+    expect(spanAround(html, "OVERDUE")).toContain("color:var(--neg)")
+    expect(spanAround(html, "OVERDUE")).toContain("background:var(--neg-bg)")
+    expect(spanAround(html, "PART-PAID")).toContain("color:var(--warn)")
+    expect(spanAround(html, "PART-PAID")).toContain("background:var(--warn-bg)")
+    expect(spanAround(html, "PENDING")).toContain("color:var(--txt3)")
+    expect(spanAround(html, "PENDING")).toContain("background:var(--panel)")
+  })
+})
+
+describe("§C2 · the truncation footer", () => {
+  it("names both numbers when the read was capped", () => {
+    const html = render(
+      revenue({ outstanding: outstanding(THREE, { count: 412 }) })
+    )
+
+    expect(html).toContain(
+      esc(
+        "Showing the 3 most overdue of 412 open invoices · the CSV has all of them."
+      )
+    )
+    expect(truncationFooter(outstanding(THREE, { count: 412 }))).toBe(
+      "Showing the 3 most overdue of 412 open invoices · the CSV has all of them."
+    )
+  })
+
+  it("says nothing when every open invoice is on the card", () => {
+    expect(truncationFooter(outstanding(THREE))).toBe("")
+    expect(render(revenue({ outstanding: outstanding(THREE) }))).not.toContain(
+      "most overdue of"
+    )
+  })
+
+  /**
+   * `capped` is the tally's, and the tally knows the CSV's uncapped read is
+   * not capped however far `count` runs ahead of the rows it was asked for.
+   */
+  it("says nothing on the uncapped read, however big the count", () => {
+    expect(
+      truncationFooter(outstanding(THREE, { count: 412, everyRow: true }))
+    ).toBe("")
+  })
+
+  it("says nothing over an empty card", () => {
+    const html = render(
+      revenue({ outstanding: outstanding([], { count: 412 }) })
+    )
+
+    expect(truncationFooter(outstanding([], { count: 412 }))).toBe("")
+    expect(html).not.toContain("most overdue of")
+    expect(html).toContain(">Nothing outstanding.</div>")
+  })
+})
+
+describe("§D2 · a payer with no name", () => {
+  it("composes the sentence, because line 1 has one slot", () => {
+    expect(
+      payerName({
+        studentName: null,
+        matricNumber: "190403021",
+        invoiceNumber: "INV-2026-0441",
+      })
+    ).toBe("Name not recorded · 190403021")
+  })
+
+  it("falls back to the invoice reference with no matric either", () => {
+    expect(
+      payerName({
+        studentName: null,
+        matricNumber: null,
+        invoiceNumber: "INV-2026-0441",
+      })
+    ).toBe("Name not recorded · INV-2026-0441")
+    // An empty string is as unrecorded as a null, in both slots.
+    expect(
+      payerName({
+        studentName: "",
+        matricNumber: "",
+        invoiceNumber: "INV-2026-0441",
+      })
+    ).toBe("Name not recorded · INV-2026-0441")
+  })
+
+  it("leaves a payer who has a name alone", () => {
+    expect(
+      payerName({
+        studentName: "Adaeze Okafor",
+        matricNumber: "190403021",
+        invoiceNumber: "INV-2026-0441",
+      })
+    ).toBe("Adaeze Okafor")
+  })
+
+  it("draws the composed form on the card, never the bare one", () => {
+    const html = render(
+      revenue({
+        outstanding: outstanding([
+          owed({ studentName: null }),
+          owed({
+            invoiceNumber: "INV-2026-0444",
+            studentName: null,
+            matricNumber: null,
+            feeName: "Hostel",
+          }),
+        ]),
+      })
+    )
+
+    expect(html).toContain(">Name not recorded · 190403021 · Tuition</span>")
+    expect(html).toContain(">Name not recorded · INV-2026-0444 · Hostel</span>")
+    expect(html).not.toContain(">Name not recorded ·  ·")
+  })
+})
+
+describe("the outstanding card's own states", () => {
+  it("reads the canvas's empty line when nothing is owed", () => {
+    const html = render(revenue({ outstanding: outstanding([]) }))
+
+    expect(html).toContain(">Outstanding to Qverse</div>")
+    expect(html).toContain(">Nothing outstanding.</div>")
+  })
+
+  it("says nothing of the kind once an invoice is owed", () => {
+    expect(render(revenue({ outstanding: outstanding(THREE) }))).not.toContain(
+      "Nothing outstanding."
+    )
+  })
+
+  /** §C1 on the balance: U+2212, the neg colour, and no background fill. */
+  it("signs a negative balance", () => {
+    const rows = outstandingRows(
+      outstanding([owed({ outstandingMinor: -120_000_00 })])
+    )
+
+    expect(rows[0].amount).toBe("−₦120,000")
+    expect(rows[0].amountTone).toBe("var(--neg)")
+    expect(outstandingRows(outstanding(THREE))[0].amountTone).toBe("var(--txt)")
+
+    const html = render(
+      revenue({
+        outstanding: outstanding([owed({ outstandingMinor: -120_000_00 })]),
+      })
+    )
+    const cell = spanAround(html, "−₦120,000")
+
+    expect(cell).toContain("color:var(--neg)")
+    expect(cell).not.toContain("background")
+  })
+
+  /**
+   * The canvas's due-date fallback chain ends at TODAY, which would print a
+   * date the invoice does not have. An unreadable day draws no due text.
+   */
+  it("draws no due date when the invoice has none", () => {
+    expect(dueLabel("2026-05-31")).toBe("due 31 May 2026")
+    expect(dueLabel(null)).toBe("")
+    expect(dueLabel("2026-02-30")).toBe("")
+
+    const html = render(
+      revenue({ outstanding: outstanding([owed({ dueDate: null })]) })
+    )
+
+    expect(html).toContain('<span style="margin-left:auto"></span>')
+    expect(html).not.toContain("due 31 May 2026")
+    // Not today's date either, which is where the canvas's chain ends.
+    expect(html).not.toContain(`due ${fmtDayYear(todayWat())}`)
+  })
+
+  it("keeps the order the answer arrived in", () => {
+    expect(outstandingRows(outstanding(THREE)).map((row) => row.ref)).toEqual([
+      "INV-2026-0441",
+      "INV-2026-0442",
+      "INV-2026-0443",
+    ])
   })
 })
