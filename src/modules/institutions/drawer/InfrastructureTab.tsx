@@ -23,6 +23,7 @@ import type {
 } from "@/modules/platform-infrastructure/types"
 import { CustomDomainCard } from "@/modules/institutions/drawer/CustomDomainCard"
 import { FileStorageCard } from "@/modules/institutions/drawer/FileStorageCard"
+import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
 import { SecretsCard } from "@/modules/institutions/drawer/SecretsCard"
 
 type Op = {
@@ -713,6 +714,13 @@ export function InfrastructureTab({
             tenantId={tenantId}
             host={data?.customDomain?.host ?? null}
           />
+
+          {/* S7.10's held-payment queue, beside the gateway keys it belongs
+              with. The dedicated Payments tab is not built — DrawerMenu has
+              no `payments` key — and the build order calls that slice
+              "largely relocation-plus-extension"; this card relocates with
+              its siblings when it lands. */}
+          <HeldPaymentsCard tenantId={tenantId} />
 
           <div
             style={{
