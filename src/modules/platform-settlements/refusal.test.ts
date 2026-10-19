@@ -118,4 +118,44 @@ describe("narrowing a settlement refusal", () => {
     expect(isSettlementRefusalCode("REVENUE_RANGE_TOO_SHORT")).toBe(false)
     expect(isSettlementRefusalCode(null)).toBe(false)
   })
+
+  /**
+   * THE FOUR REFUND REFUSALS ARE RECOGNISED — asserted HERE and not at the
+   * panel, because at the panel it is not a discriminating check.
+   *
+   * The surface renders `settlementRefusal(error)?.message ?? errorMessage(…)`,
+   * and for a refusal that carries words BOTH arms produce the same
+   * sentence — so a mounted assertion that the sentence appears passes
+   * whether or not the code is in the registry. (It did: dropping all four
+   * reddened nothing.) What a missing code actually costs is the TYPED
+   * narrowing — `settlementRefusal` answers null, and any caller that
+   * switches on the code to branch rather than just print is handed
+   * nothing. That is what these assert.
+   */
+  it.each([
+    "SETTLEMENT_REFUND_NOT_SETTLED",
+    "SETTLEMENT_REFUND_ALREADY_RECORDED",
+    "SETTLEMENT_REFUND_AMOUNT_INVALID",
+    "SETTLEMENT_REFUND_EXCEEDS_PAYMENT",
+  ])("recognises the refund refusal %s", (code) => {
+    expect(isSettlementRefusalCode(code)).toBe(true)
+
+    expect(settlementRefusal(refused(409, code, "Nope"))).toEqual({
+      code,
+      message: "Nope",
+    })
+  })
+
+  /**
+   * AND THE FOUR-EYES ONE, which is the odd name in the family: the server
+   * spells it `STATEMENT_`, not `SETTLEMENT_`, and it arrives as a 403
+   * where the other four are 409. A registry entry copying its siblings'
+   * prefix would match nothing, silently.
+   */
+  it("recognises the four-eyes refusal under its STATEMENT_ prefix", () => {
+    expect(isSettlementRefusalCode("STATEMENT_ISSUER_CANNOT_REFUND")).toBe(true)
+    expect(isSettlementRefusalCode("SETTLEMENT_ISSUER_CANNOT_REFUND")).toBe(
+      false
+    )
+  })
 })

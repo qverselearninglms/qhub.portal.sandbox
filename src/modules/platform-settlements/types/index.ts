@@ -19,7 +19,9 @@ import type {
   incompleteRevenueSchoolSchema,
   issueStatementSchema,
   outstandingInvoiceRowSchema,
+  recordedRefundSchema,
   recordRemittanceSchema,
+  recordStatementRefundSchema,
   settlementFiguresSchema,
   settlementLineSchema,
   settlementRefusalEnvelopeSchema,
@@ -49,6 +51,10 @@ export type SettlementStatementList = z.infer<
 
 export type IssueStatementPayload = z.infer<typeof issueStatementSchema>
 export type RecordRemittancePayload = z.infer<typeof recordRemittanceSchema>
+export type RecordStatementRefundPayload = z.infer<
+  typeof recordStatementRefundSchema
+>
+export type RecordedRefund = z.infer<typeof recordedRefundSchema>
 export type WithdrawStatementPayload = z.infer<typeof withdrawStatementSchema>
 
 export type SettlementRefusalEnvelope = z.infer<

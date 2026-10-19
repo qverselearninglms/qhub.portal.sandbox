@@ -9,7 +9,9 @@ import {
 import type {
   EstateRevenueCsvQuery,
   EstateRevenueQuery,
+  RecordedRefund,
   RecordRemittancePayload,
+  RecordStatementRefundPayload,
   SettlementStatement,
   WithdrawStatementPayload,
 } from "@/modules/platform-settlements/types"
@@ -27,6 +29,13 @@ import type {
 type StatementAct = { tenantId: number; period: string }
 type RemittanceAct = StatementAct & { payload: RecordRemittancePayload }
 type WithdrawalAct = StatementAct & { payload: WithdrawStatementPayload }
+
+/** Keyed by PAYMENT, not by period — the only act here that is. */
+type RefundAct = {
+  tenantId: number
+  paymentId: number
+  payload: RecordStatementRefundPayload
+}
 
 export function useTenantStatements(tenantId: number, enabled = true) {
   return useQuery({
@@ -84,6 +93,34 @@ export function useRecordRemittance() {
   return useActOnStatement(({ tenantId, period, payload }: RemittanceAct) =>
     platformSettlementsService.recordRemittance(tenantId, period, payload)
   )
+}
+
+/**
+ * Recording a refund — the one act here that CANNOT use
+ * `useActOnStatement`.
+ *
+ * That helper writes the answer into the month's own cache entry keyed by
+ * `statement.period`, and this endpoint answers `{paymentId, refundedMinor,
+ * status, recordedAt}` — there is no period on it, and `setQueryData` would
+ * put a refund record where a statement belongs and blank the month.
+ *
+ * SO IT INVALIDATES INSTEAD. The refund becomes a negative line on whatever
+ * month it is priced onto, which is read-time work the client cannot
+ * predict — the index key is the parent of every month's, so refetching it
+ * refetches the month too, and the server decides which one changed.
+ */
+export function useRecordStatementRefund() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ tenantId, paymentId, payload }: RefundAct) =>
+      platformSettlementsService.recordRefund(tenantId, paymentId, payload),
+    onSuccess: (_recorded: RecordedRefund, { tenantId }: RefundAct) => {
+      void queryClient.invalidateQueries({
+        queryKey: platformSettlementKeys.statements(tenantId),
+      })
+    },
+  })
 }
 
 export function useWithdrawStatement() {

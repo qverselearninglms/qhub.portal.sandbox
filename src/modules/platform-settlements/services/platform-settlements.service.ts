@@ -4,13 +4,16 @@ import {
   estateRevenueQuerySchema,
   issueStatementSchema,
   recordRemittanceSchema,
+  recordStatementRefundSchema,
   withdrawStatementSchema,
 } from "@/modules/platform-settlements/schemas"
 import type {
   EstateRevenue,
   EstateRevenueCsvQuery,
   EstateRevenueQuery,
+  RecordedRefund,
   RecordRemittancePayload,
+  RecordStatementRefundPayload,
   SettlementStatement,
   SettlementStatementSummary,
   WithdrawStatementPayload,
@@ -24,6 +27,14 @@ const statementsPath = (tenantId: number) =>
 
 const periodPath = (tenantId: number, period: string) =>
   `${statementsPath(tenantId)}/${period}`
+
+/**
+ * NOT UNDER `statementsPath`. The refund is recorded against a PAYMENT, so
+ * the route is `…/tenants/{t}/payments/{p}/refund` — reusing the statements
+ * path here would 404 at runtime and nothing earlier would catch it.
+ */
+const refundPath = (tenantId: number, paymentId: number) =>
+  `/platform/tenants/${tenantId}/payments/${paymentId}/refund`
 
 /** The estate read — no tenant in the path; it crosses all of them. */
 const REVENUE_PATH = "/platform/settlements/revenue"
@@ -98,6 +109,24 @@ export const platformSettlementsService = {
     apiClient.post<SettlementStatement, RecordRemittancePayload>(
       `${periodPath(tenantId, period)}/remittance`,
       recordRemittanceSchema.parse(payload),
+      AUTH
+    ),
+
+  /**
+   * Record that a payment was refunded. Needs `settlements.remit`.
+   *
+   * A RECORD, NOT A MOVEMENT — the money goes back outside Qverse. The
+   * answer is the writer's own shape rather than a month, because the
+   * statement's figures do not move until the refund is priced onto one.
+   */
+  recordRefund: (
+    tenantId: number,
+    paymentId: number,
+    payload: RecordStatementRefundPayload
+  ): Promise<RecordedRefund> =>
+    apiClient.post<RecordedRefund, RecordStatementRefundPayload>(
+      refundPath(tenantId, paymentId),
+      recordStatementRefundSchema.parse(payload),
       AUTH
     ),
 

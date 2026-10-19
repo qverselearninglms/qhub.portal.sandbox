@@ -90,6 +90,12 @@ vi.mock("@/modules/tickets/hooks/use-tickets", () => ({
 
 import { DrawerMenu } from "@/modules/institutions/drawer/DrawerMenu"
 import {
+  canRecordRefund,
+  koboFromNaira,
+  refundDigits,
+  refundGuard,
+  refundPrefill,
+  refundSubject,
   DEFAULT_PERIOD,
   REVENUE_PERIODS,
   SettlementsTab,
@@ -2438,6 +2444,125 @@ describe("§ withdrawing a statement", () => {
 
     it("cannot by somebody who may only look", () => {
       expect(canWithdraw(ISSUED, false)).toBe(false)
+    })
+  })
+})
+
+describe("§ recording a refund · B100.3 §1", () => {
+  const LINE = {
+    payerName: "Ada Okafor",
+    feeName: "Tuition",
+    paymentReference: "PAY-77120",
+    paidMinor: 120_000_00,
+  }
+
+  describe("the 100x boundary", () => {
+    /**
+     * THE WHOLE SLICE TURNS ON THIS. The drawn box is naira, the field is
+     * `amountMinor` in kobo, and the server validates only
+     * `integer|min:1` — so an unconverted figure is ACCEPTED and refunds a
+     * hundredth of what was typed.
+     */
+    it("multiplies the typed naira into kobo", () => {
+      expect(koboFromNaira("5000")).toBe(500_000)
+      expect(koboFromNaira("1")).toBe(100)
+      expect(koboFromNaira("120000")).toBe(12_000_000)
+    })
+
+    it("answers zero for nothing typed, which the guard then refuses", () => {
+      expect(koboFromNaira("")).toBe(0)
+      expect(koboFromNaira("abc")).toBe(0)
+    })
+
+    /** The box strips everything but digits, so "₦1,250.50" is 125050. */
+    it("converts only what the box would have kept", () => {
+      expect(refundDigits("₦1,250.50")).toBe("125050")
+      expect(koboFromNaira("₦1,250.50")).toBe(12_505_000)
+    })
+
+    /**
+     * AND IT IS THE EXACT INVERSE OF `naira()`. Asserted as a round trip
+     * rather than against the literal 100, so that a currency whose minor
+     * unit is not a hundredth cannot make the two disagree silently.
+     */
+    it("round-trips against the formatter it is the inverse of", () => {
+      expect(naira(koboFromNaira("84000"))).toBe("₦84,000")
+      expect(koboFromNaira(refundPrefill(84_000_00))).toBe(84_000_00)
+    })
+  })
+
+  describe("what the box opens holding", () => {
+    /**
+     * THE SCHOOL'S SHARE, NOT THE PAYMENT — two DIFFERENT figures, which
+     * is the only reason this assertion means anything. On an unsplit
+     * line they are equal and reading either field would pass.
+     */
+    it("prefills the school's share and not what was received", () => {
+      expect(refundPrefill(84_000_00)).toBe("84000")
+      expect(refundPrefill(84_000_00)).not.toBe(refundPrefill(120_000_00))
+    })
+
+    it("names the payment, the fee and what was received", () => {
+      expect(refundSubject(LINE, "KASU")).toBe(
+        "Ada Okafor · Tuition · PAY-77120 · KASU received ₦120,000"
+      )
+    })
+
+    /** A deleted fee and an unnamed payer both still render a line. */
+    it("still composes a subject with the two nullable halves missing", () => {
+      expect(
+        refundSubject({ ...LINE, payerName: null, feeName: null }, "KASU")
+      ).toBe(
+        "Unknown payer · Fee no longer on the schedule · PAY-77120 · KASU received ₦120,000"
+      )
+    })
+  })
+
+  describe("the two refusals the client can know", () => {
+    it("asks for an amount before it asks the server", () => {
+      expect(refundGuard("", 120_000_00)).toBe("Enter the amount refunded.")
+      expect(refundGuard("0", 120_000_00)).toBe("Enter the amount refunded.")
+    })
+
+    it("refuses more than was received, in the drawn sentence", () => {
+      expect(refundGuard("130000", 120_000_00)).toBe(
+        "A refund can't be more than was received for this payment (₦120,000)."
+      )
+    })
+
+    /**
+     * THE CEILING IS THE PAYMENT, NOT THE SHARE — so the band between
+     * them passes. A client capped at ₦84,000 would stop ₦100,000, which
+     * the server accepts; the statement then prices it down to the
+     * pinned share, which is the server's own documented behaviour and
+     * not this surface's to pre-empt.
+     */
+    it("lets the band between the share and the payment through", () => {
+      expect(refundGuard("100000", 120_000_00)).toBe("")
+      expect(refundGuard("120000", 120_000_00)).toBe("")
+    })
+  })
+
+  describe("who is offered the control", () => {
+    const remit = (p: string) => p === "settlements.remit"
+    const issue = (p: string) => p === "settlements.issue"
+
+    it("offers it to a remit holder on a payment line", () => {
+      expect(canRecordRefund({}, remit)).toBe(true)
+    })
+
+    /**
+     * NOT TO AN ISSUE-ONLY OPERATOR, though `viewOnly()` would let them
+     * through — B101 §F1 gates this button on `.remit` alone, and the
+     * route 403s anyone else.
+     */
+    it("withholds it from an issue-only operator, unlike viewOnly", () => {
+      expect(canRecordRefund({}, issue)).toBe(false)
+      expect(viewOnly(issue)).toBe(false)
+    })
+
+    it("never offers it on the refund line itself", () => {
+      expect(canRecordRefund({ refund: true }, remit)).toBe(false)
     })
   })
 })

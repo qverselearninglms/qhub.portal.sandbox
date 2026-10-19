@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   csv: vi.fn(),
   withdraw: vi.fn(),
   document: vi.fn(),
+  refund: vi.fn(),
   /**
    * What this operator holds. `settlements.read` alone by default, which is
    * the reader the view-only banner is for and what every test written
@@ -60,6 +61,7 @@ vi.mock(
     useStatementCsv: () => mocks.csv(),
     useWithdrawStatement: () => mocks.withdraw(),
     useStatementDocument: () => mocks.document(),
+    useRecordStatementRefund: () => mocks.refund(),
   })
 )
 
@@ -1222,11 +1224,44 @@ describe("§ issuing, remitting and downloading", () => {
     }
   }
 
+  /**
+   * A SPLIT-REVENUE LINE, deliberately, because the whole refund panel
+   * turns on the two money figures DISAGREEING.
+   *
+   * `paidMinor` ₦120,000 is what the student paid and what the server caps
+   * a refund at; `schoolShareMinor` ₦84,000 is the school's 70% and what
+   * the drawn box opens holding. On an unsplit line those are the same
+   * number and every assertion below would pass whichever field the code
+   * read — which is exactly the fixture that proves nothing.
+   */
+  const SPLIT_LINE = {
+    paymentId: 9001,
+    paymentReference: "PAY-77120",
+    invoiceNumber: "INV-77120",
+    payerName: "Ada Okafor",
+    matricNumber: "KASU/2026/00001",
+    feeName: "Tuition",
+    settlementCategory: "TUITION",
+    eventAt: "2026-10-11T09:12:00+01:00",
+    late: null,
+    invoiceAmountMinor: 120_000_00,
+    paidMinor: 120_000_00,
+    schoolShareMinor: 84_000_00,
+    gatewayFeeMinor: 1_800_00,
+    revenueOwner: "SPLIT",
+    qverseSplitPct: 30,
+    commissionBps: 250,
+    commissionMinor: 2_100_00,
+    netMinor: 80_100_00,
+    payerBoreCharge: false,
+  }
+
   let issued: ReturnType<typeof vi.fn>
   let remitted: ReturnType<typeof vi.fn>
   let exported: ReturnType<typeof vi.fn>
   let withdrawn: ReturnType<typeof vi.fn>
   let opened: ReturnType<typeof vi.fn>
+  let refunded: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     issued = vi.fn()
@@ -1234,7 +1269,9 @@ describe("§ issuing, remitting and downloading", () => {
     exported = vi.fn()
     withdrawn = vi.fn()
     opened = vi.fn()
+    refunded = vi.fn()
 
+    mocks.refund.mockReturnValue(actMock(refunded))
     mocks.issue.mockReturnValue(actMock(issued))
     mocks.remit.mockReturnValue(actMock(remitted))
     mocks.csv.mockReturnValue(actMock(exported))
@@ -1487,17 +1524,22 @@ describe("§ issuing, remitting and downloading", () => {
   })
 
   /**
-   * TWO OF THE THREE HELD CONTROLS NOW SHIP, and this case records which.
+   * ALL THREE HELD CONTROLS NOW SHIP, and this case records it.
    *
-   * "Open statement" had a renderer and no route, and "Void statement" had
-   * an endpoint and no way to show what had been voided; both endpoints
-   * landed with B106 §B3 and §B4. "Record refund" is still held — there is
-   * no web data layer for it, and no field on a line says whether a
-   * payment has already been refunded.
+   * "Open statement" had a renderer and no route and "Void statement" had
+   * an endpoint and no way to show what had been voided — both landed with
+   * B106 §B3 and §B4. "Record refund" had no web data layer; B100.3 §1's
+   * route, gate and money writer were already live and only the lift was
+   * missing.
    */
-  it("still does not draw the one control whose backing is missing", async () => {
+  it("draws all three acts once the operator can perform them", async () => {
+    mocks.grants.current = ["settlements.read", "settlements.remit"]
     mocks.statement.mockReturnValue({
-      data: month({ pinned: true, reference: "RS-KASU-202610" }),
+      data: month({
+        pinned: true,
+        reference: "RS-KASU-202610",
+        lines: [SPLIT_LINE],
+      }),
       isPending: false,
       error: null,
     })
@@ -1508,7 +1550,282 @@ describe("§ issuing, remitting and downloading", () => {
 
     expect(text).toContain("Open statement")
     expect(text).toContain("Void statement")
-    expect(text).not.toContain("Record refund")
+    expect(text).toContain("Record refund")
+  })
+
+  describe("recording a refund · B100.3 §1", () => {
+    function withLines(lines: unknown[] = [SPLIT_LINE]) {
+      mocks.statement.mockReturnValue({
+        data: month({ lines }),
+        isPending: false,
+        error: null,
+      })
+    }
+
+    /**
+     * BY ACCESSIBLE NAME, not by text. The per-line trigger and the
+     * panel's submit both READ "Record refund" — the trigger carries an
+     * aria-label naming its payment, and matching on text alone finds the
+     * trigger first and re-opens the panel instead of submitting it.
+     */
+    function named(label: string) {
+      return Array.from(host.querySelectorAll("button")).find(
+        (b) =>
+          (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === label
+      )
+    }
+
+    function trigger() {
+      return named("Record refund · PAY-77120")
+    }
+
+    function amountBox() {
+      return host.querySelector<HTMLInputElement>(
+        'input[aria-label="Amount refunded in naira"]'
+      )
+    }
+
+    /** React tracks an input's value; assigning `.value` does not move it. */
+    async function type(into: HTMLInputElement, text: string) {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set
+
+      await act(async () => {
+        setter?.call(into, text)
+        into.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    }
+
+    async function openPanel() {
+      await act(async () => {
+        trigger()?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      })
+    }
+
+    async function press(label: string) {
+      const button = named(label)
+
+      expect(button, `no "${label}" button`).toBeDefined()
+
+      await act(async () => {
+        button?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      })
+    }
+
+    beforeEach(() => {
+      mocks.grants.current = ["settlements.read", "settlements.remit"]
+      withLines()
+    })
+
+    /**
+     * THE GATE IS `settlements.remit`, NOT "can act".
+     *
+     * B101 §F1 gates this button on `.remit` per-button. The shipped
+     * `viewOnly()` helper is "neither issue nor remit", so an issue-only
+     * operator passes it — and the route would answer 403 to a control
+     * they were offered. The canvas's own `!viewOnly` has this looseness;
+     * the ruling is what the lift follows.
+     */
+    it("offers the control only to an operator who holds remit", async () => {
+      mocks.grants.current = ["settlements.read", "settlements.issue"]
+
+      await open()
+
+      expect(trigger()).toBeUndefined()
+
+      // Still an operator who can act — the draft's own act is there.
+      expect(host.textContent).toContain("Issue statement")
+    })
+
+    it("offers it to a remit holder", async () => {
+      await open()
+
+      expect(trigger()).toBeDefined()
+    })
+
+    /** A refund line is the reversal, not the payment — it offers nothing. */
+    it("offers nothing on the refund line itself", async () => {
+      withLines([{ ...SPLIT_LINE, refund: true, paymentId: 9001 }])
+
+      await open()
+
+      expect(trigger()).toBeUndefined()
+    })
+
+    /**
+     * THE BOX OPENS ON THE SCHOOL'S SHARE AND THE SENTENCE SAYS THE
+     * PAYMENT — two different figures on one panel, which is what the
+     * split fixture exists to tell apart.
+     */
+    it("opens holding the school's share, beside what was received", async () => {
+      await open()
+      await openPanel()
+
+      expect(amountBox()?.value).toBe("84000")
+      expect(host.textContent).toContain(
+        "Ada Okafor · Tuition · PAY-77120 · KASU received ₦120,000"
+      )
+    })
+
+    it("carries the ruled explainer whole", async () => {
+      await open()
+      await openPanel()
+
+      expect(host.textContent).toContain(
+        "This is a record only — pay the student back outside Qverse. It goes on the next open statement as a negative line, netting this payment's fixed figures in proportion to the amount."
+      )
+    })
+
+    /**
+     * THE ×100, END TO END. The operator types naira; the request carries
+     * kobo. Sending the typed figure raw is accepted by the server
+     * (`integer|min:1`) and refunds a hundredth of it, so this assertion
+     * is the only thing standing between a typo and quiet money loss.
+     */
+    it("sends kobo for the naira that was typed", async () => {
+      await open()
+      await openPanel()
+
+      const box = amountBox()
+      expect(box).not.toBeNull()
+      if (box !== null) await type(box, "5000")
+
+      await press("Record refund")
+
+      expect(refunded).toHaveBeenCalledWith(
+        {
+          tenantId: 7,
+          paymentId: 9001,
+          payload: { amountMinor: 500_000 },
+        },
+        expect.anything()
+      )
+    })
+
+    it("refuses an empty amount in the drawn words, without asking", async () => {
+      await open()
+      await openPanel()
+
+      const box = amountBox()
+      if (box !== null) await type(box, "")
+
+      await press("Record refund")
+
+      expect(host.textContent).toContain("Enter the amount refunded.")
+      expect(refunded).not.toHaveBeenCalled()
+    })
+
+    /**
+     * THE CEILING IS WHAT WAS RECEIVED, not the school's share — so a
+     * figure BETWEEN the two must be let through. A client capped at the
+     * share would stop ₦100,000 here, which the server accepts.
+     */
+    it("stops above what was received and lets the band below it through", async () => {
+      await open()
+      await openPanel()
+
+      const box = amountBox()
+      if (box !== null) await type(box, "130000")
+
+      await press("Record refund")
+
+      expect(host.textContent).toContain(
+        "A refund can't be more than was received for this payment (₦120,000)."
+      )
+      expect(refunded).not.toHaveBeenCalled()
+
+      if (box !== null) await type(box, "100000")
+      await press("Record refund")
+
+      expect(refunded).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: { amountMinor: 10_000_000 } }),
+        expect.anything()
+      )
+    })
+
+    /** The box takes digits and nothing else (:318). */
+    it("keeps only digits in the box", async () => {
+      await open()
+      await openPanel()
+
+      const box = amountBox()
+      if (box !== null) await type(box, "₦84,000.50")
+
+      expect(amountBox()?.value).toBe("8400050")
+    })
+
+    /**
+     * THE SERVER'S SENTENCE, VERBATIM — and it must reach the panel from
+     * EITHER status. The four-eyes bar is 403 and the writer's four are
+     * 409, so a client branching on the status rather than the code would
+     * show one of them and swallow the other.
+     */
+    it.each([
+      [
+        403,
+        "STATEMENT_ISSUER_CANNOT_REFUND",
+        "A. Rivera issued the statement this payment is on — a different person must record the refund.",
+      ],
+      [
+        409,
+        "SETTLEMENT_REFUND_ALREADY_RECORDED",
+        "This payment has already been refunded (₦84,000 on 2026-10-18).",
+      ],
+      [
+        409,
+        "SETTLEMENT_REFUND_EXCEEDS_PAYMENT",
+        "A refund cannot be more than the payment.",
+      ],
+    ])("renders the %i refusal %s verbatim", async (status, code, message) => {
+      refunded.mockImplementation(
+        (_vars: unknown, handlers: { onError: (error: unknown) => void }) => {
+          /* (message, code, status, data) — the status goes THIRD. A
+             three-arg call puts it in the `code` slot, and because the
+             panel falls back to `errorMessage()` the sentence still
+             renders, so the mistake is invisible from the assertion. */
+          handlers.onError(
+            new ApiClientError(message, undefined, status, {
+              message,
+              error: { code },
+            })
+          )
+        }
+      )
+
+      await open()
+      await openPanel()
+      await press("Record refund")
+
+      expect(host.textContent).toContain(message)
+    })
+
+    it("closes the panel once the refund is recorded", async () => {
+      refunded.mockImplementation(
+        (_vars: unknown, handlers: { onSuccess: () => void }) => {
+          handlers.onSuccess()
+        }
+      )
+
+      await open()
+      await openPanel()
+
+      expect(amountBox()).not.toBeNull()
+
+      await press("Record refund")
+
+      expect(amountBox()).toBeNull()
+    })
+
+    it("keeps the panel and says nothing more after Cancel", async () => {
+      await open()
+      await openPanel()
+      await press("Cancel")
+
+      expect(amountBox()).toBeNull()
+      expect(refunded).not.toHaveBeenCalled()
+    })
   })
 
   it("offers no document on a month that has not been issued", async () => {

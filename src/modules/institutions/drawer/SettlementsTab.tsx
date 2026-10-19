@@ -19,6 +19,7 @@ import {
   useEstateRevenue,
   useIssueStatement,
   useRecordRemittance,
+  useRecordStatementRefund,
   useStatementCsv,
   useStatementDocument,
   useWithdrawStatement,
@@ -285,6 +286,114 @@ export function naira(minor: number): string {
   }).format(Math.abs(minor) / 10 ** fractionDigits())
 
   return minor < 0 ? `−${figure}` : figure
+}
+
+/**
+ * THE 100x BOUNDARY, in one function — B100.3 §1.
+ *
+ * The drawn box is WHOLE NAIRA (`value.replace(/[^0-9]/g, "")`,
+ * Settlements.dc.html:318 — no decimal point is even reachable) and the API
+ * field is `amountMinor` IN KOBO, which its own FormRequest spells out:
+ * "`amountMinor` AND NOT `amount` … The drawn control shows naira; the
+ * client converts."
+ *
+ * THE FAILURE IS SILENT, which is why this is a named function with its own
+ * tests rather than a `* 100` at the call site: the server validates only
+ * `integer|min:1`, so ₦5,000 sent unconverted is accepted as ₦50.00 and the
+ * operator is told it worked.
+ *
+ * The scale is `fractionDigits()` — the same source `naira()` divides by —
+ * so the two directions cannot drift apart.
+ */
+export function koboFromNaira(typed: string): number {
+  const digits = refundDigits(typed)
+
+  return digits === "" ? 0 : Number(digits) * 10 ** fractionDigits()
+}
+
+/** What the drawn box accepts: digits, and nothing else (:318). */
+export function refundDigits(typed: string): string {
+  return typed.replace(/[^0-9]/g, "")
+}
+
+/**
+ * What the box opens holding — THE SCHOOL'S SHARE (`String(l.amt)`, :316).
+ *
+ * NOT the payment received, which the line beside it shows instead
+ * (`received {N(cap)}`, :317). On a split-revenue payment those are two
+ * different figures, and the canvas deliberately uses one for each: the
+ * school's share is what a school is being refunded out of, and the
+ * received amount is the ceiling the server enforces.
+ */
+export function refundPrefill(schoolShareMinor: number): string {
+  return String(Math.round(schoolShareMinor / 10 ** fractionDigits()))
+}
+
+/**
+ * The panel's subject line (:100, :317) — "{payer} · {fee} · {ref} · {SHORT}
+ * received {₦paid}".
+ *
+ * `received` IS `paidMinor`, the full payment, because that is the figure
+ * the server caps against.
+ */
+export function refundSubject(
+  line: {
+    payerName: string | null
+    feeName: string | null
+    paymentReference: string
+    paidMinor: number
+  },
+  shortName: string
+): string {
+  return [
+    line.payerName ?? "Unknown payer",
+    feeCell({ feeName: line.feeName }),
+    line.paymentReference,
+    `${shortName} received ${naira(line.paidMinor)}`,
+  ].join(" · ")
+}
+
+/**
+ * The two refusals the CLIENT can know, in the canvas's own order and words
+ * (:320). Empty string when there is nothing to say.
+ *
+ * ONLY TWO OF THE CANVAS'S FOUR. The other two — already refunded, and the
+ * issuer's four-eyes bar — are facts this surface does not hold: a refund
+ * recorded onto a LATER month never appears among the lines being read, and
+ * the read carries `issuedByName` but no actor id, so comparing them here
+ * would be wrong on a name collision. Both arrive from the server with a
+ * sentence composed for the operator, and the module's rule is to render
+ * those verbatim rather than guess at them early.
+ */
+export function refundGuard(typed: string, capMinor: number): string {
+  const kobo = koboFromNaira(typed)
+
+  if (kobo <= 0) return "Enter the amount refunded."
+
+  if (kobo > capMinor) {
+    return `A refund can't be more than was received for this payment (${naira(capMinor)}).`
+  }
+
+  return ""
+}
+
+/**
+ * Whether this line offers "Record refund" (:316).
+ *
+ * TWO CONDITIONS, AND THE SECOND IS THE RULING'S, NOT THE CANVAS'S. The
+ * canvas writes `!l.refund && !viewOnly`, but `viewOnly()` here is
+ * "neither issue nor remit" — so an operator holding `settlements.issue`
+ * alone would be offered a control the route answers 403 to. B101 §F1 gates
+ * Record refund on `settlements.remit` per-button, and that is what this
+ * follows.
+ *
+ * A REFUND LINE NEVER OFFERS IT: it is the reversal, not the payment.
+ */
+export function canRecordRefund(
+  line: { refund?: boolean },
+  can: (permission: string) => boolean
+): boolean {
+  return line.refund !== true && can("settlements.remit")
 }
 
 /** §C1's colour: neg for a negative figure, the body colour otherwise. */
@@ -2382,7 +2491,11 @@ function StatementPane({
         ))}
       </div>
 
-      <StatementLines lines={data.lines} shortName={shortName} />
+      <StatementLines
+        tenantId={tenantId}
+        lines={data.lines}
+        shortName={shortName}
+      />
 
       <StatementActions
         tenantId={tenantId}
@@ -2553,12 +2666,78 @@ export function feeCell(line: {
  * them.
  */
 function StatementLines({
+  tenantId,
   lines,
   shortName,
 }: {
+  tenantId: number
   lines: SettlementLine[]
   shortName: string
 }) {
+  const { can } = usePlatformPermissions()
+  const refund = useRecordStatementRefund()
+
+  /*
+   * `rfFor` / `rfAmt` / `rfErr` — the canvas's own three (:316-322).
+   * Keyed by PAYMENT ID and not by invoice number: one invoice paid in
+   * instalments is several payments and several lines, and the canvas's
+   * `l.i.ref` key would open the panel on all of them at once.
+   */
+  const [rfFor, setRfFor] = useState<number | null>(null)
+  const [rfAmt, setRfAmt] = useState("")
+  const [rfErr, setRfErr] = useState("")
+
+  const subject =
+    rfFor === null
+      ? null
+      : (lines.find(
+          (line) => line.paymentId === rfFor && line.refund !== true
+        ) ?? null)
+
+  function open(line: SettlementLine) {
+    setRfFor(line.paymentId)
+    setRfAmt(refundPrefill(line.schoolShareMinor))
+    setRfErr("")
+  }
+
+  function record() {
+    if (subject === null) return
+
+    const said = refundGuard(rfAmt, subject.paidMinor)
+
+    if (said !== "") {
+      setRfErr(said)
+      return
+    }
+
+    refund.mutate(
+      {
+        tenantId,
+        paymentId: subject.paymentId,
+        payload: { amountMinor: koboFromNaira(rfAmt) },
+      },
+      {
+        onSuccess: () => {
+          setRfFor(null)
+          setRfAmt("")
+        },
+        /*
+         * THE SERVER'S SENTENCE, VERBATIM. Four of the five refusals here
+         * are composed for the operator server-side — the two the client
+         * cannot know among them — and this module renders those rather
+         * than wording its own. They arrive on two different statuses (403
+         * for the four-eyes bar, 409 for the writer's four), which is why
+         * this branches on the code and not on the status.
+         */
+        onError: (error: unknown) =>
+          setRfErr(
+            settlementRefusal(error)?.message ??
+              errorMessage(error, RECOVERY_LINES.FAILED)
+          ),
+      }
+    )
+  }
+
   return (
     <>
       <div style={{ fontSize: 13, fontWeight: 600, marginTop: 18 }}>
@@ -2666,6 +2845,31 @@ function StatementLines({
                       {note}
                     </div>
                   )}
+
+                  {/* :99 — inside the fee cell, `--neg`, 10.5px. */}
+                  {canRecordRefund(line, can) && (
+                    <button
+                      type="button"
+                      onClick={() => open(line)}
+                      /* ONE OF THESE PER LINE, all reading "Record
+                         refund" — so the accessible name names the
+                         payment. Without it a screen reader hears the
+                         same button N times with nothing to tell them
+                         apart, and the panel's own submit makes N+1. */
+                      aria-label={`Record refund · ${line.paymentReference}`}
+                      style={{
+                        fontSize: 10.5,
+                        color: "var(--neg)",
+                        cursor: "pointer",
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      Record refund
+                    </button>
+                  )}
                 </div>
 
                 <div
@@ -2717,6 +2921,115 @@ function StatementLines({
           })}
         </div>
       </div>
+
+      {/* :100 — the refund panel, which sits between the lines and the
+          explainer exactly as drawn, and is `--panel` rather than the void
+          dialog's `--neg-bg`: this records something that already happened
+          outside Qverse, where voiding undoes something Qverse did. */}
+      {subject !== null && (
+        <div
+          style={{
+            background: "var(--panel)",
+            borderRadius: 12,
+            padding: "12px 14px",
+            marginTop: 12,
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 600 }}>Record refund</div>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+            {refundSubject(subject, shortName)}
+          </div>
+
+          {/* The ruled explainer, verbatim — it is the only statement of
+              what this act does and does not do. */}
+          <div
+            style={{
+              fontSize: 11.5,
+              color: "var(--txt3)",
+              marginTop: 6,
+              lineHeight: 1.5,
+            }}
+          >
+            This is a record only — pay the student back outside Qverse. It goes
+            on the next open statement as a negative line, netting this
+            payment&apos;s fixed figures in proportion to the amount.
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              marginTop: 10,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+              Amount refunded ₦
+            </span>
+            <input
+              value={rfAmt}
+              onChange={(event) => {
+                setRfAmt(refundDigits(event.target.value))
+                setRfErr("")
+              }}
+              aria-label="Amount refunded in naira"
+              style={{
+                width: 130,
+                background: "var(--card)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 9,
+                padding: "7px 9px",
+                fontFamily: "'Geist Mono', monospace",
+                fontSize: 12.5,
+                color: "var(--txt)",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setRfFor(null)
+                setRfErr("")
+              }}
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt2)",
+                padding: "7px 10px",
+                cursor: "pointer",
+                background: "transparent",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={record}
+              disabled={refund.isPending}
+              style={{
+                background: "var(--neg)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "8px 14px",
+                borderRadius: 9,
+                cursor: refund.isPending ? "default" : "pointer",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Record refund
+            </button>
+          </div>
+
+          {rfErr !== "" && (
+            <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
+              {rfErr}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* :97 verbatim. It is the only place the whole arrangement is
           explained to the person reading the statement, and every clause in

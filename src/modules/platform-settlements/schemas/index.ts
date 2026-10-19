@@ -199,6 +199,50 @@ export const withdrawStatementSchema = z.object({
 })
 
 /**
+ * POST …/payments/{payment}/refund — B100.3 §1.
+ *
+ * `amountMinor` IS KOBO AND THE DRAWN BOX IS NAIRA. The server's own
+ * FormRequest says so in as many words — "`amountMinor` AND NOT `amount` …
+ * The drawn control shows naira; the client converts" — and the canvas's
+ * handler strips everything but digits (Settlements.dc.html:318), so a
+ * figure that reaches here un-multiplied refunds a hundredth of what the
+ * operator typed AND IS ACCEPTED SILENTLY. `koboFromNaira()` on the surface
+ * is the one conversion; this schema is the floor under it.
+ *
+ * `min(1)` matches `required|integer|min:1`: there is no zero refund, and
+ * the server answers SETTLEMENT_REFUND_AMOUNT_INVALID for one.
+ */
+export const recordStatementRefundSchema = z.object({
+  amountMinor: z.number().int().min(1),
+  reason: z.string().max(500).optional(),
+})
+
+/**
+ * What the refund answers with — the WRITER'S shape, not a statement.
+ *
+ * The three other acts move a month and answer with the month; this records
+ * a fact about one payment, and the statement's own figures do not move
+ * until the refund is priced onto a month at read time.
+ *
+ * `status` IS ECHOED AS "COMPLETED" ON PURPOSE. The payment deliberately
+ * does not move — PaymentService calls it "the one thing about this act
+ * somebody will come looking for" — so a client reading this as "REFUNDED"
+ * would be wrong.
+ *
+ * `recordedAt` IS NOT ISO-8601. It is `(string) $recorded->processed_at` off
+ * a `datetime` cast, so it arrives as "2026-10-18 14:03:12"; a
+ * `z.string().datetime()` here would reject every real answer.
+ */
+export const recordedRefundSchema = z
+  .object({
+    paymentId: z.number(),
+    refundedMinor: minorAmount,
+    status: z.string(),
+    recordedAt: z.string(),
+  })
+  .passthrough()
+
+/**
  * Every refusal this module can be handed, by the status it arrives as.
  *
  * A caller switches on the CODE and never on the message: the message is
@@ -220,6 +264,16 @@ export const SETTLEMENT_REFUSAL_CODES = [
   "STATEMENT_PREVIOUS_MONTH_NOT_ISSUED",
   "STATEMENT_LATER_MONTH_ISSUED",
   "STATEMENT_NOTHING_TO_REMIT",
+  // 409 — the four the refund writer throws. They come from PaymentService
+  //     as a raw HttpResponseException rather than through the controller's
+  //     status map, which is why they are all one status and the four-eyes
+  //     refusal above is 403. A code missing from this list makes
+  //     `settlementRefusal()` answer null and drops the server's sentence
+  //     for the generic fallback.
+  "SETTLEMENT_REFUND_NOT_SETTLED",
+  "SETTLEMENT_REFUND_ALREADY_RECORDED",
+  "SETTLEMENT_REFUND_AMOUNT_INVALID",
+  "SETTLEMENT_REFUND_EXCEEDS_PAYMENT",
   "STATEMENT_NO_REMIT_ACCOUNT",
   "STATEMENT_CHARGE_PAYER_UNKNOWN",
   "BURSARY_CONTACT_REQUIRED",

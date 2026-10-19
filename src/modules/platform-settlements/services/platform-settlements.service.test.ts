@@ -14,9 +14,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  * throw out of a queryFn and surfaces it as the query's error, so a surface
  * sees it exactly as it sees a refusal from the API.
  */
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
-vi.mock("@/lib/clients/apiClient", () => ({ default: { get } }))
+vi.mock("@/lib/clients/apiClient", () => ({ default: { get, post } }))
 
 import { platformSettlementsService } from "@/modules/platform-settlements/services/platform-settlements.service"
 
@@ -91,5 +91,78 @@ describe("platformSettlementsService.estateRevenueCsv", () => {
       params: { from: "2026-06", to: "2026-07" },
       responseType: "blob",
     })
+  })
+})
+
+const AUTH = { access_token: true }
+
+describe("recording a refund", () => {
+  beforeEach(() => {
+    post.mockReset()
+  })
+
+  /**
+   * THE PATH IS NOT UNDER `/statements`. Every other act in this module
+   * is `…/statements/{period}/…`; this one is keyed by PAYMENT. A lift
+   * that reached for the module's own `periodPath` would 404, and
+   * nothing before runtime would say so.
+   */
+  it("posts to the payment's own route, not the statements path", async () => {
+    post.mockResolvedValue({
+      paymentId: 9001,
+      refundedMinor: 500_000,
+      status: "COMPLETED",
+      recordedAt: "2026-10-18 14:03:12",
+    })
+
+    await platformSettlementsService.recordRefund(7, 9001, {
+      amountMinor: 500_000,
+    })
+
+    expect(post).toHaveBeenCalledWith(
+      "/platform/tenants/7/payments/9001/refund",
+      { amountMinor: 500_000 },
+      AUTH
+    )
+    expect(post.mock.calls[0]?.[0]).not.toContain("/statements")
+  })
+
+  /**
+   * THE PAYLOAD IS PARSED ON THE WAY OUT, which is what stops a figure
+   * that is not whole kobo reaching a column that cannot hold it — and
+   * what stops a zero reaching an endpoint that would answer 409.
+   */
+  it("refuses a zero and a fractional kobo before the request", () => {
+    // SYNCHRONOUS, not a rejection — the payload is parsed before the
+    // request is built, which is this service's standing shape.
+    expect(() =>
+      platformSettlementsService.recordRefund(7, 9001, { amountMinor: 0 })
+    ).toThrow()
+
+    expect(() =>
+      platformSettlementsService.recordRefund(7, 9001, {
+        amountMinor: 500_000.5,
+      })
+    ).toThrow()
+
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  /** The answer is BARE — no `{ data }` to unwrap, like its siblings. */
+  it("returns the writer's own shape, unwrapped", async () => {
+    const answer = {
+      paymentId: 9001,
+      refundedMinor: 500_000,
+      status: "COMPLETED",
+      recordedAt: "2026-10-18 14:03:12",
+    }
+
+    post.mockResolvedValue(answer)
+
+    await expect(
+      platformSettlementsService.recordRefund(7, 9001, {
+        amountMinor: 500_000,
+      })
+    ).resolves.toEqual(answer)
   })
 })
