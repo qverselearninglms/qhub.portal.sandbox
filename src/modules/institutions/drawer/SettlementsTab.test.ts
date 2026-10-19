@@ -110,15 +110,18 @@ import {
   monthLabel,
   periodLabel,
   periodNet,
+  ACT_LABELS,
   commissionCell,
   commissionRate,
   feeCell,
   gatewayCell,
   payerLine,
   paymentTrail,
+  primaryAct,
   previousPeriod,
   shareNote,
   statementSubtitle,
+  statementCsvName,
   statusTone,
   summaryTiles,
   viewOnly,
@@ -2233,6 +2236,82 @@ describe("§ a statement line", () => {
           "KASU"
         )
       ).toContain("share")
+    })
+  })
+})
+
+/**
+ * S7.8a-4 — the acts a month is waiting for (Settlements.dc.html:101-108,
+ * :317).
+ */
+describe("§ the statement's acts", () => {
+  const DRAFT = {
+    pinned: false,
+    remittedAt: null,
+    figures: { netMinor: 1_190_400_00 },
+  }
+
+  describe("which act the month is waiting for", () => {
+    it("is the issue while nothing is pinned", () => {
+      expect(primaryAct(DRAFT, true)).toBe("issue")
+      expect(ACT_LABELS.issue).toBe("Issue statement")
+    })
+
+    it("is the transfer once it is issued and owing", () => {
+      expect(primaryAct({ ...DRAFT, pinned: true }, true)).toBe("remit")
+      expect(ACT_LABELS.remit).toBe("Mark remitted")
+    })
+
+    it("is nothing once the transfer is recorded", () => {
+      expect(
+        primaryAct(
+          { ...DRAFT, pinned: true, remittedAt: "2026-11-04 10:00:00" },
+          true
+        )
+      ).toBeNull()
+    })
+
+    /**
+     * A ₦0 or negative month closes on issue — `markRemitted` refuses it in
+     * terms — so a "Mark remitted" button on it is a dead end. The canvas
+     * reaches the same place through `rec.net <= 0`.
+     */
+    it("is nothing on an issued month that owes nothing", () => {
+      expect(
+        primaryAct({ ...DRAFT, pinned: true, figures: { netMinor: 0 } }, true)
+      ).toBeNull()
+
+      expect(
+        primaryAct(
+          { ...DRAFT, pinned: true, figures: { netMinor: -5_000_00 } },
+          true
+        )
+      ).toBeNull()
+    })
+
+    it("is still the issue on a DRAFT that nets to nothing", () => {
+      // Nothing is pinned yet, so there is no closed reading to make — the
+      // figure moves until the month is issued.
+      expect(primaryAct({ ...DRAFT, figures: { netMinor: 0 } }, true)).toBe(
+        "issue"
+      )
+    })
+
+    it("is nothing at all for somebody who may only look", () => {
+      expect(primaryAct(DRAFT, false)).toBeNull()
+      expect(primaryAct({ ...DRAFT, pinned: true }, false)).toBeNull()
+    })
+  })
+
+  describe("the CSV's name", () => {
+    it("is the reference, as the server names it", () => {
+      expect(statementCsvName("RS-KASU-202610")).toBe("RS-KASU-202610.csv")
+    })
+
+    it("falls back the way the server falls back", () => {
+      // `StatementCsv::filenameFor(null)` is "statement.csv" — a draft has
+      // no reference and the file still needs a name.
+      expect(statementCsvName(null)).toBe("statement.csv")
     })
   })
 })

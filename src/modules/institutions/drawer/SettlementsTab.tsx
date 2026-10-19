@@ -17,6 +17,9 @@ import {
 } from "@/lib/datetime"
 import {
   useEstateRevenue,
+  useIssueStatement,
+  useRecordRemittance,
+  useStatementCsv,
   useTenantStatement,
   useTenantStatements,
 } from "@/modules/platform-settlements/hooks/use-platform-settlements"
@@ -36,6 +39,7 @@ import type {
   EstateRevenueTotals,
   IncompleteRevenueSchool,
   SettlementLine,
+  SettlementStatement,
   OutstandingInvoiceRow,
   OutstandingInvoiceStatus,
   UnreachableRevenueSchool,
@@ -2348,6 +2352,12 @@ function StatementPane({
       </div>
 
       <StatementLines lines={data.lines} shortName={shortName} />
+
+      <StatementActions
+        tenantId={tenantId}
+        statement={data}
+        shortName={shortName}
+      />
     </div>
   )
 }
@@ -2690,6 +2700,267 @@ function StatementLines({
       >
         {`Each line is one payment, on the statement for the month it was accepted, so an invoice paid in instalments appears once per instalment. A payment that lands after its month was issued goes on the next open statement, marked "Late". A fee owned by the school but collected by Qverse is remitted less the gateway fee (when ${shortName} bears it) and that fee's commission. For a split fee, the line is ${shortName}'s share, and the gateway fee and commission come off that share; the rest is Qverse's and appears in Qverse revenue. Waivers and discount codes reduce what the student paid, so the school bears its own waivers. Qverse-owned fees, like the access fee, never appear on a school's statement.`}
       </div>
+    </>
+  )
+}
+
+/**
+ * What the month's CSV is called — `StatementCsv::filenameFor`, which is one
+ * line: the reference, or "statement" when there is not one yet.
+ *
+ * Mirrored rather than read off the response. The server sets it on
+ * `Content-Disposition`, but the client asks for a Blob and never sees the
+ * headers — and a bearer token is why a plain `<a href>` cannot be used in
+ * the first place. One line of rule, with a test, is the cheaper of the two
+ * wrongs.
+ */
+export function statementCsvName(reference: string | null): string {
+  return `${reference ?? "statement"}.csv`
+}
+
+/**
+ * The primary act a month is waiting for, or null when it waits for none.
+ *
+ * The canvas's `actLabel`/`actOn` (:317), less the branch it cannot reach
+ * here. Three states need nothing:
+ *  - a month already remitted,
+ *  - a month that closed with nothing to remit (`net <= 0` at issue, which
+ *    the server reads as CLOSED and `markRemitted` refuses outright),
+ *  - a reader, who may not act at all.
+ *
+ * "RE-ISSUE AS {ref}" IS NOT DRAWN HERE and the act is the same POST. After
+ * a withdrawal the month reads DRAFT with a null reference and the server
+ * exposes no next one, so the drawn label cannot be composed without
+ * duplicating `RemittanceStatement::referenceFor` — the same reason the
+ * pane's eyebrow says only "Remittance statement" on a draft. The button
+ * still issues; only its wording is poorer, and the fix is one field on the
+ * read.
+ */
+export function primaryAct(
+  statement: {
+    pinned: boolean
+    remittedAt: string | null
+    figures: { netMinor: number }
+  },
+  canAct: boolean
+): "issue" | "remit" | null {
+  if (!canAct) return null
+
+  if (!statement.pinned) return "issue"
+
+  if (statement.remittedAt !== null) return null
+
+  // A month that owes nothing has no transfer to record, and the server
+  // refuses `markRemitted` on it — so the button would be a dead end.
+  return statement.figures.netMinor > 0 ? "remit" : null
+}
+
+export const ACT_LABELS = {
+  issue: "Issue statement",
+  remit: "Mark remitted",
+} as const
+
+/**
+ * The pane's foot — the bank-transfer reference, the refusal line, and the
+ * action bar (:98, :101-108).
+ *
+ * THREE OF THE SIX DRAWN CONTROLS ARE NOT HERE, each for a reason that is
+ * not a choice:
+ *  - "Open statement" (:103) points at a renderer with no route. The
+ *    document exists server-side, 1,207 lines and fully tested, and nothing
+ *    serves it.
+ *  - "Void statement" (:107) has its endpoint and its hook, and its drawn
+ *    HISTORY line (:100) cannot be rendered: both server reads scope to the
+ *    standing statement, so no withdrawn row's reference, reason or author
+ *    ever reaches the client. Shipping the act without the history would
+ *    leave an operator unable to see what they had done.
+ *  - "Record refund" (:92) has no web data layer and no field saying
+ *    whether a payment has already been refunded.
+ *
+ * NO CONFIRM BEAT, and that is the ruling rather than an omission. The
+ * consequential-action list (README:70-74) enumerates suspend, resume,
+ * archive, offboard, delete role and delete report, each with its own ruled
+ * wording; statements are not among them and the canvas draws no dialog.
+ * Inventing one would put words on screen that nobody wrote. Flagged to
+ * Design rather than improvised.
+ */
+function StatementActions({
+  tenantId,
+  statement,
+  shortName,
+}: {
+  tenantId: number
+  statement: SettlementStatement
+  shortName: string
+}) {
+  const { can } = usePlatformPermissions()
+  const [reference, setReference] = useState("")
+  const [refusal, setRefusal] = useState<string | null>(null)
+
+  const issue = useIssueStatement()
+  const remit = useRecordRemittance()
+  const csv = useStatementCsv()
+
+  const act = primaryAct(statement, !viewOnly(can))
+  const working = issue.isPending || remit.isPending
+
+  const say = (error: unknown) =>
+    setRefusal(
+      settlementRefusal(error)?.message ??
+        errorMessage(error, RECOVERY_LINES.FAILED)
+    )
+
+  function run() {
+    setRefusal(null)
+
+    if (act === "issue") {
+      issue.mutate({ tenantId, period: statement.period }, { onError: say })
+      return
+    }
+
+    remit.mutate(
+      {
+        tenantId,
+        period: statement.period,
+        payload: { reference: reference.trim() },
+      },
+      { onError: say }
+    )
+  }
+
+  function download() {
+    setRefusal(null)
+
+    csv.mutate(
+      { tenantId, period: statement.period },
+      {
+        onSuccess: (blob) => {
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement("a")
+
+          link.href = url
+          link.download = statementCsvName(statement.reference)
+          link.click()
+
+          URL.revokeObjectURL(url)
+        },
+        onError: say,
+      }
+    )
+  }
+
+  return (
+    <>
+      {act === "remit" && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+            Bank transfer reference
+          </span>
+          <input
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+            placeholder="e.g. ZEN-TRF-88213"
+            aria-label="Bank transfer reference"
+            style={{
+              width: 200,
+              background: "var(--panel)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "8px 10px",
+              fontFamily: "'Geist Mono', monospace",
+              fontSize: 12.5,
+              color: "var(--txt)",
+            }}
+          />
+        </div>
+      )}
+
+      {refusal !== null && (
+        <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
+          {refusal}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          marginTop: 16,
+          paddingTop: 14,
+          borderTop: "1px solid var(--line)",
+          flexWrap: "wrap",
+          alignItems: "center",
+        }}
+      >
+        <button
+          type="button"
+          onClick={download}
+          disabled={csv.isPending}
+          style={{
+            fontSize: 12.5,
+            color: "var(--txt2)",
+            background: "transparent",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 10,
+            padding: "9px 13px",
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+          }}
+        >
+          {csv.isPending ? "Downloading…" : "Download CSV"}
+        </button>
+
+        {/* The server composes the whole history sentence and it is
+            rendered verbatim — issued / remitted / closed, with who and
+            when. `StatementAuditSentence` exists so the card, the list and
+            the document cannot each word it differently. */}
+        {statement.auditSentence !== null && (
+          <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+            {statement.auditSentence}
+          </span>
+        )}
+
+        {act !== null && (
+          <button
+            type="button"
+            onClick={run}
+            disabled={working}
+            style={{
+              marginLeft: "auto",
+              background: "var(--accent)",
+              color: "#fff",
+              fontSize: 13,
+              fontWeight: 500,
+              padding: "10px 16px",
+              borderRadius: 10,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              border: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            {working ? "Working…" : ACT_LABELS[act]}
+          </button>
+        )}
+      </div>
+
+      {/* A month issued and owing nothing has no transfer to record, so the
+          bar carries no act at all. The status pill above already says
+          CLOSED; this is why the button is absent rather than disabled. */}
+      {act === null && statement.pinned && statement.remittedAt === null && (
+        <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 8 }}>
+          {`Nothing to remit to ${shortName} for this month.`}
+        </div>
+      )}
     </>
   )
 }

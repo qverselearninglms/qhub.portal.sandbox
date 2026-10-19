@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, type ReactElement } from "react"
 import { createRoot } from "react-dom/client"
+import { ApiClientError } from "@/lib/clients/apiClient"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
@@ -20,12 +21,27 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   statements: vi.fn(),
   statement: vi.fn(),
+  issue: vi.fn(),
+  remit: vi.fn(),
+  csv: vi.fn(),
+  /**
+   * What this operator holds. `settlements.read` alone by default, which is
+   * the reader the view-only banner is for and what every test written
+   * before the act bar existed assumes. A test that needs an operator who
+   * can ACT widens it and puts it back.
+   */
+  grants: { current: ["settlements.read"] as string[] },
 }))
+
+/** A mutation as the act bar uses it: `.mutate(vars, { onSuccess, onError })`. */
+function actMock(fn: ReturnType<typeof vi.fn>, isPending = false) {
+  return { mutate: fn, isPending }
+}
 
 vi.mock("@/lib/auth/platform-permissions", () => ({
   usePlatformPermissions: () => ({
-    permissions: ["settlements.read"],
-    can: (permission: string) => permission === "settlements.read",
+    permissions: mocks.grants.current,
+    can: (permission: string) => mocks.grants.current.includes(permission),
   }),
 }))
 
@@ -37,6 +53,9 @@ vi.mock(
     useTenantStatements: (tenantId: number) => mocks.statements(tenantId),
     useTenantStatement: (tenantId: number, period: string) =>
       mocks.statement(tenantId, period),
+    useIssueStatement: () => mocks.issue(),
+    useRecordRemittance: () => mocks.remit(),
+    useStatementCsv: () => mocks.csv(),
   })
 )
 
@@ -564,6 +583,9 @@ describe("§ the settlements tab strip and month list", () => {
       isPending: true,
       error: null,
     })
+    mocks.issue.mockReturnValue(actMock(vi.fn()))
+    mocks.remit.mockReturnValue(actMock(vi.fn()))
+    mocks.csv.mockReturnValue(actMock(vi.fn()))
   })
 
   function text(): string {
@@ -665,7 +687,7 @@ describe("§ the settlements tab strip and month list", () => {
     mocks.statements.mockReturnValue(
       statementsAnswer({
         data: undefined,
-        error: { response: { status: 500, data: {} } },
+        error: new ApiClientError("Server error (500)", undefined, 500, {}),
       })
     )
 
@@ -739,6 +761,9 @@ describe("§ the statement pane", () => {
       isPending: false,
       error: null,
     })
+    mocks.issue.mockReturnValue(actMock(vi.fn()))
+    mocks.remit.mockReturnValue(actMock(vi.fn()))
+    mocks.csv.mockReturnValue(actMock(vi.fn()))
   })
 
   async function open() {
@@ -835,7 +860,7 @@ describe("§ the statement pane", () => {
     mocks.statement.mockReturnValue({
       data: undefined,
       isPending: false,
-      error: { response: { status: 500, data: {} } },
+      error: new ApiClientError("Server error (500)", undefined, 500, {}),
     })
 
     await open()
@@ -1121,5 +1146,325 @@ describe("§ the statement's lines", () => {
     expect(host.textContent).toContain(
       "Qverse-owned fees, like the access fee, never appear on a school's statement."
     )
+  })
+})
+
+/**
+ * S7.8a-4 MOUNTED — issue, remit and the CSV (:98, :101-108).
+ *
+ * The pure half is in SettlementsTab.test.ts: which act a month is waiting
+ * for, and what the file is called. This presses the buttons.
+ */
+describe("§ issuing, remitting and downloading", () => {
+  const FIGURES = {
+    grossMinor: 1_240_000_00,
+    gatewayFeeMinor: 18_600_00,
+    commissionMinor: 31_000_00,
+    netMinor: 1_190_400_00,
+    carriedMinor: 0,
+  }
+
+  function month(over: Record<string, unknown> = {}) {
+    return {
+      period: "2026-10",
+      status: "DRAFT",
+      statusLabel: "DRAFT",
+      reference: null,
+      carriedForward: false,
+      closedWithNothingToRemit: false,
+      closedNettingToZero: false,
+      pinned: false,
+      auditSentence: null,
+      gatewayFeeBearer: "school",
+      remitTo: "Zenith · 1023456789",
+      payableTo: null,
+      shortName: "KASU",
+      figures: FIGURES,
+      lines: [],
+      directPaid: [],
+      issuedAt: null,
+      issuedByName: null,
+      remittedAt: null,
+      remittedReference: null,
+      ...over,
+    }
+  }
+
+  let issued: ReturnType<typeof vi.fn>
+  let remitted: ReturnType<typeof vi.fn>
+  let exported: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    issued = vi.fn()
+    remitted = vi.fn()
+    exported = vi.fn()
+
+    mocks.issue.mockReturnValue(actMock(issued))
+    mocks.remit.mockReturnValue(actMock(remitted))
+    mocks.csv.mockReturnValue(actMock(exported))
+
+    mocks.statements.mockReturnValue({
+      data: [
+        {
+          period: "2026-10",
+          status: "DRAFT",
+          statusLabel: "DRAFT",
+          carriedForward: false,
+          netMinor: 1_190_400_00,
+          reference: null,
+          issuedAt: null,
+        },
+      ],
+      isPending: false,
+      error: null,
+    })
+    mocks.statement.mockReturnValue({
+      data: month(),
+      isPending: false,
+      error: null,
+    })
+
+    mocks.grants.current = [
+      "settlements.read",
+      "settlements.issue",
+      "settlements.remit",
+    ]
+  })
+
+  afterEach(() => {
+    mocks.grants.current = ["settlements.read"]
+  })
+
+  async function open() {
+    await mount(
+      <SettlementsTab
+        tenantId={7}
+        shortName="KASU"
+        schoolName="Kaduna State University"
+      />
+    )
+  }
+
+  function button(label: string): HTMLButtonElement | undefined {
+    return Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === label
+    )
+  }
+
+  it("offers the issue on an unissued month", async () => {
+    await open()
+
+    expect(button("Issue statement")).toBeDefined()
+    expect(button("Mark remitted")).toBeUndefined()
+  })
+
+  it("issues the month it is showing", async () => {
+    await open()
+
+    await act(async () => {
+      button("Issue statement")!.click()
+    })
+
+    expect(issued).toHaveBeenCalledTimes(1)
+    expect(issued.mock.calls[0]![0]).toEqual({ tenantId: 7, period: "2026-10" })
+  })
+
+  it("offers the transfer, and its reference box, once issued", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({
+        pinned: true,
+        status: "ISSUED",
+        statusLabel: "ISSUED · TO PAY",
+        reference: "RS-KASU-202610",
+        issuedAt: "2026-11-01 09:00:00",
+      }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    expect(button("Mark remitted")).toBeDefined()
+    expect(button("Issue statement")).toBeUndefined()
+    expect(
+      host.querySelector('input[aria-label="Bank transfer reference"]')
+    ).not.toBeNull()
+  })
+
+  it("sends the reference that was typed, trimmed", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({ pinned: true, reference: "RS-KASU-202610" }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    const field = host.querySelector(
+      'input[aria-label="Bank transfer reference"]'
+    ) as HTMLInputElement
+
+    await act(async () => {
+      // React keeps its own value tracker on the node, so assigning `.value`
+      // directly makes it treat the input event as a no-change. The native
+      // setter is what the tracker watches.
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )!.set!
+
+      setter.call(field, "  ZEN-TRF-88213  ")
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    await act(async () => {
+      button("Mark remitted")!.click()
+    })
+
+    expect(remitted.mock.calls[0]![0]).toEqual({
+      tenantId: 7,
+      period: "2026-10",
+      payload: { reference: "ZEN-TRF-88213" },
+    })
+  })
+
+  it("offers no act at all on a month that owes nothing", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({
+        pinned: true,
+        statusLabel: "CLOSED · NOTHING TO REMIT",
+        reference: "RS-KASU-202610",
+        figures: { ...FIGURES, netMinor: 0 },
+      }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    expect(button("Mark remitted")).toBeUndefined()
+    expect(button("Issue statement")).toBeUndefined()
+    expect(host.textContent).toContain("Nothing to remit to KASU")
+  })
+
+  it("offers no act to a reader, but still the file", async () => {
+    mocks.grants.current = ["settlements.read"]
+
+    await open()
+
+    expect(button("Issue statement")).toBeUndefined()
+    expect(button("Download CSV")).toBeDefined()
+  })
+
+  it("names the downloaded file as the server names it", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({ pinned: true, reference: "RS-KASU-202610" }),
+      isPending: false,
+      error: null,
+    })
+
+    const click = vi.fn()
+    const created = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x")
+    const revoked = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    const made = vi.spyOn(document, "createElement")
+
+    try {
+      await open()
+
+      await act(async () => {
+        button("Download CSV")!.click()
+      })
+
+      const anchor = { href: "", download: "", click } as unknown as HTMLElement
+      made.mockReturnValue(anchor)
+
+      const onSuccess = exported.mock.calls[0]![1].onSuccess as (
+        blob: Blob
+      ) => void
+
+      await act(async () => {
+        onSuccess(new Blob(["a,b"]))
+      })
+
+      expect((anchor as unknown as HTMLAnchorElement).download).toBe(
+        "RS-KASU-202610.csv"
+      )
+      expect(click).toHaveBeenCalled()
+      expect(created).toHaveBeenCalled()
+      expect(revoked).toHaveBeenCalledWith("blob:x")
+    } finally {
+      made.mockRestore()
+      created.mockRestore()
+      revoked.mockRestore()
+    }
+  })
+
+  it("says the server's refusal when an act is refused", async () => {
+    await open()
+
+    await act(async () => {
+      button("Issue statement")!.click()
+    })
+
+    const onError = issued.mock.calls[0]![1].onError as (e: unknown) => void
+
+    await act(async () => {
+      onError(
+        new ApiClientError(
+          "Choose a verified account to remit to before issuing.",
+          undefined,
+          409,
+          {
+            message: "Choose a verified account to remit to before issuing.",
+            error: { code: "STATEMENT_NO_REMIT_ACCOUNT" },
+          }
+        )
+      )
+    })
+
+    expect(host.textContent).toContain(
+      "Choose a verified account to remit to before issuing."
+    )
+  })
+
+  it("renders the server's history sentence and never its own", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({
+        pinned: true,
+        reference: "RS-KASU-202610",
+        auditSentence:
+          "Issued 1 Nov 2026 by A. Rivera · email held until the PDF is available",
+      }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    expect(host.textContent).toContain(
+      "Issued 1 Nov 2026 by A. Rivera · email held until the PDF is available"
+    )
+  })
+
+  it("does not draw the three controls whose backing does not exist", async () => {
+    mocks.statement.mockReturnValue({
+      data: month({ pinned: true, reference: "RS-KASU-202610" }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    const text = host.textContent ?? ""
+
+    // "Open statement" has a renderer and no route; "Void statement" has an
+    // endpoint and no way to show what was voided; "Record refund" has no
+    // web data layer. Each is held deliberately, so each is asserted absent
+    // rather than left to be noticed missing.
+    expect(text).not.toContain("Open statement")
+    expect(text).not.toContain("Void statement")
+    expect(text).not.toContain("Record refund")
   })
 })

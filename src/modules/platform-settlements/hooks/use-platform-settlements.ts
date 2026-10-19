@@ -119,6 +119,20 @@ export function useEstateRevenue(query: EstateRevenueQuery, enabled = true) {
 }
 
 /**
+ * Ask for one month's CSV.
+ *
+ * A mutation for the same reason the estate export is one: it is an act with
+ * a moment, it is not cached, and it resolves with the file rather than
+ * doing anything with it. Saving it is the surface's business.
+ */
+export function useStatementCsv() {
+  return useMutation({
+    mutationFn: ({ tenantId, period }: StatementAct) =>
+      platformSettlementsService.statementCsv(tenantId, period),
+  })
+}
+
+/**
  * Ask for the CSV.
  *
  * A mutation rather than a query because an export is an act with a moment:
