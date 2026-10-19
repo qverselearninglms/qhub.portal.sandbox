@@ -1,38 +1,137 @@
 "use client"
 
+import { useState } from "react"
+
 import { errorMessage } from "@/lib/api-error"
 import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import { dayYearWat, fmtDayYear } from "@/lib/datetime"
 import {
   useDeleteDiscountCode,
+  useGrantWaiver,
+  useIssueDiscountCode,
   useRemoveWaiver,
   useSwitchDiscountCode,
+  useTenantAdmissionStudents,
   useTenantDiscountCodes,
+  useTenantFeeTypes,
   useTenantWaivers,
 } from "@/modules/platform-adjustments/hooks/use-platform-adjustments"
-import type { DiscountCode, Waiver } from "@/modules/platform-adjustments/types"
+import {
+  DISCOUNT_MODES,
+  WAIVER_KINDS,
+  WAIVER_PERCENTS,
+} from "@/modules/platform-adjustments/schemas"
+import type {
+  AdmissionStudent,
+  DiscountCode,
+  FeeOption,
+  Waiver,
+} from "@/modules/platform-adjustments/types"
 
 /**
  * The Settlements tab's third half — "Waivers, codes & late fees"
  * (Settlements.dc.html:158-204).
  *
- * THREE OF THE FOUR DRAWN CARDS, and the two composers are not here. The
- * canvas's fee selects are built from `feeOpts` — every fee a school has,
- * each labelled with whether it can be waived — and NO console endpoint
- * lists a school's fee types. The waiver and code services can resolve one
- * fee's NAME by id (TenantWaiverService:264) and nothing enumerates them.
- * Offering the control with only "All fees" in it would be offering a
- * different decision from the drawn one, since which fee a waiver covers is
- * the substance of the waiver.
+ * THREE OF THE FOUR DRAWN CARDS, now with both composers: the fee-types
+ * read they select from did not exist when the lists shipped and does now.
  *
- * So this is the half that reads and withdraws: the lists, the toggle, the
- * removals. Granting arrives with the fee-types read.
- *
- * THE FOURTH CARD, "Adjustment log", is not here either. Its seven
- * sentences are composed INLINE BY THE CANVAS (:388-409) while the server
- * has an `AdjustmentLogSentences` that nothing emits — two sources for one
- * sentence set, neither wired — and no endpoint serves log entries at all.
+ * THE FOURTH CARD, "Adjustment log", is still not here. Its endpoint
+ * landed too, so what remains is the lift itself — the next slice.
  */
+
+/** "KASU/2026/00001 · Ada Okafor" — the student select's option (:389). */
+export function studentOption(student: {
+  matricNumber: string
+  firstName: string | null
+  surname: string | null
+}): string {
+  const name = [student.firstName, student.surname]
+    .map((part) => (part ?? "").trim())
+    .filter((part) => part !== "")
+    .join(" ")
+
+  return name === ""
+    ? student.matricNumber
+    : `${student.matricNumber} · ${name}`
+}
+
+/**
+ * The waiver composer's fee options (:384).
+ *
+ * "All fees" leads, then every fee, with the ones a waiver may not touch
+ * SAID SO rather than hidden: an officer looking for Tuition and not
+ * finding it learns nothing, where "· can't be waived" tells them where to
+ * go and change it.
+ */
+export function waiverFeeOptions(
+  fees: FeeOption[]
+): Array<{ value: string; label: string }> {
+  return [{ value: "all", label: "All fees" }].concat(
+    fees.map((fee) => ({
+      value: String(fee.id),
+      label: fee.allowsWaivers ? fee.name : `${fee.name} · can't be waived`,
+    }))
+  )
+}
+
+/**
+ * The code composer's fee options — and the one place these two lists part.
+ *
+ * A FEE THAT CANNOT TAKE A CODE IS LEFT OUT, where the waiver list keeps
+ * its refused fees and labels them. The asymmetry is not a preference: the
+ * waiver label is DRAWN ("· can't be waived", :384) and the code one is
+ * not. `FeeDiscountCodeRefusal` says so itself — "NO DRAWN SENTENCE
+ * EXISTS, and none is invented … Added to
+ * qhub_handoff/DESIGN_QUERY_discount_codes.md" — so offering such a fee
+ * here would offer a refusal whose only words would be ones I made up.
+ *
+ * `allows_codes` DEFAULTS FALSE, so this list is usually the short one.
+ * "All fees" still leads and is still right: an all-fees code is granted
+ * and simply skips the fees that opted out, which is the shape the same
+ * refusal class settles — "refusing it would stop an officer issuing an
+ * estate-wide code because one incidental fee opted out".
+ */
+export function codeFeeOptions(
+  fees: FeeOption[]
+): Array<{ value: string; label: string }> {
+  return [{ value: "all", label: "All fees" }].concat(
+    fees
+      .filter((fee) => fee.allowsCodes)
+      .map((fee) => ({ value: String(fee.id), label: fee.name }))
+  )
+}
+
+/**
+ * The note under an all-fees waiver, when some fees will be skipped (:394).
+ *
+ * "All fees skips Access fee — it doesn't allow waivers." — the canvas's
+ * own sentence, including its singular and plural.
+ */
+export function allFeesNote(fees: FeeOption[]): string {
+  const skipped = fees.filter((fee) => !fee.allowsWaivers)
+
+  if (skipped.length === 0) return ""
+
+  const names = skipped.map((fee) => fee.name).join(", ")
+  const verb = skipped.length === 1 ? "it doesn't" : "they don't"
+
+  return `All fees skips ${names} — ${verb} allow waivers.`
+}
+
+/** The code box takes letters and numbers, upper-cased (:403). */
+export function sanitiseCode(typed: string): string {
+  return typed.toUpperCase().replace(/[^A-Z0-9]/g, "")
+}
+
+/** The amount box takes digits and a point (:405). */
+export function sanitiseAmount(typed: string): string {
+  return typed.replace(/[^0-9.]/g, "")
+}
+
+/** Max uses takes digits alone (:405). */
+export function sanitiseWholeNumber(typed: string): string {
+  return typed.replace(/[^0-9]/g, "")
+}
 
 /** A card, in the shape all three share (:160, :166, :183). */
 function Card({ children }: { children: React.ReactNode }) {
@@ -167,9 +266,365 @@ const NOTE: React.CSSProperties = {
   marginTop: 3,
 }
 
+/** The panel both composers sit in (:170, :187). */
+const PANEL: React.CSSProperties = {
+  background: "var(--panel)",
+  borderRadius: 12,
+  padding: 12,
+  marginTop: 12,
+  display: "flex",
+  flexDirection: "column",
+  gap: 8,
+}
+
+const FIELD: React.CSSProperties = {
+  background: "var(--card)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 9,
+  padding: "7px 9px",
+  fontSize: 12.5,
+  color: "var(--txt)",
+}
+
+const PRIMARY: React.CSSProperties = {
+  alignSelf: "flex-start",
+  background: "var(--accent)",
+  color: "#fff",
+  fontSize: 12.5,
+  fontWeight: 500,
+  padding: "8px 14px",
+  borderRadius: 9,
+  cursor: "pointer",
+  border: "none",
+  fontFamily: "inherit",
+}
+
+const ERROR: React.CSSProperties = { fontSize: 12, color: "var(--neg)" }
+
+/** A chip, in the treatment both rows of them share (:175, :191). */
+function Chip({
+  label,
+  on,
+  onClick,
+}: {
+  label: string
+  on: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      style={{
+        fontSize: 12,
+        fontWeight: on ? 600 : 400,
+        color: on ? "var(--accent)" : "var(--txt2)",
+        background: on ? "var(--accent-soft)" : "var(--card)",
+        border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+        padding: "5px 10px",
+        borderRadius: 8,
+        cursor: "pointer",
+        fontFamily: "inherit",
+      }}
+    >
+      {label}
+    </button>
+  )
+}
+
+/**
+ * Granting a waiver (:170-179).
+ *
+ * EVERY REFUSAL IS THE SERVER'S. `FeeWaiverRefusal` carries all four drawn
+ * sentences — no student picked, no reason, a fee that can't be waived, a
+ * waiver already standing — so nothing is validated here that the server
+ * would word better. In particular the REASON is sent empty rather than
+ * blocked: the controller takes it as a length rule precisely so emptiness
+ * comes back as its drawn sentence, and a `required` here would replace
+ * that with silence.
+ */
+function WaiverComposer({
+  tenantId,
+  fees,
+  students,
+}: {
+  tenantId: number
+  fees: FeeOption[]
+  students: AdmissionStudent[]
+}) {
+  const [matric, setMatric] = useState("")
+  const [fee, setFee] = useState("all")
+  const [kind, setKind] = useState<string>(WAIVER_KINDS[0])
+  const [percent, setPercent] = useState<number>(100)
+  const [reason, setReason] = useState("")
+  const [refusal, setRefusal] = useState<string | null>(null)
+
+  const grant = useGrantWaiver()
+  const note = fee === "all" ? allFeesNote(fees) : ""
+
+  function add() {
+    setRefusal(null)
+
+    grant.mutate(
+      {
+        tenantId,
+        payload: {
+          matricNumber: matric,
+          feeTypeId: fee === "all" ? null : Number(fee),
+          percent,
+          kind,
+          reason,
+        },
+      },
+      {
+        onSuccess: () => {
+          setMatric("")
+          setReason("")
+        },
+        onError: (error) =>
+          setRefusal(errorMessage(error, RECOVERY_LINES.FAILED)),
+      }
+    )
+  }
+
+  return (
+    <div style={PANEL}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <select
+          value={matric}
+          onChange={(event) => setMatric(event.target.value)}
+          aria-label="Student"
+          style={{ ...FIELD, flex: 1, minWidth: 180 }}
+        >
+          <option value="">Student on the admission list…</option>
+          {students.map((student) => (
+            <option key={student.matricNumber} value={student.matricNumber}>
+              {studentOption(student)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={fee}
+          onChange={(event) => setFee(event.target.value)}
+          aria-label="Fee"
+          style={FIELD}
+        >
+          {waiverFeeOptions(fees).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: 6,
+          flexWrap: "wrap",
+          alignItems: "center",
+        }}
+      >
+        {WAIVER_KINDS.map((option) => (
+          <Chip
+            key={option}
+            label={option}
+            on={option === kind}
+            onClick={() => setKind(option)}
+          />
+        ))}
+
+        <span style={{ width: 8 }} />
+
+        {WAIVER_PERCENTS.map((option) => (
+          <Chip
+            key={option}
+            label={`${option}%`}
+            on={option === percent}
+            onClick={() => setPercent(option)}
+          />
+        ))}
+      </div>
+
+      <input
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Reason, e.g. State scholarship board"
+        aria-label="Reason"
+        style={FIELD}
+      />
+
+      {note !== "" && (
+        <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>{note}</div>
+      )}
+
+      {refusal !== null && <div style={ERROR}>{refusal}</div>}
+
+      <button
+        type="button"
+        onClick={add}
+        disabled={grant.isPending}
+        style={{ ...PRIMARY, cursor: grant.isPending ? "default" : "pointer" }}
+      >
+        Add waiver
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Issuing a discount code (:187-194).
+ *
+ * The four refusals are `FeeDiscountCodeRefusal`'s and come back worded —
+ * too short, already taken, no discount, over a hundred per cent — so
+ * nothing is pre-checked here either.
+ *
+ * `maxUses` IS OMITTED RATHER THAN SENT AS ZERO when the box is empty. The
+ * server defaults it, and an explicit 0 and an absent key mean the same
+ * thing to it — but sending one makes this surface the author of a value
+ * nobody typed.
+ */
+function CodeComposer({
+  tenantId,
+  fees,
+}: {
+  tenantId: number
+  fees: FeeOption[]
+}) {
+  const [code, setCode] = useState("")
+  const [fee, setFee] = useState("all")
+  const [mode, setMode] = useState<string>(DISCOUNT_MODES[0])
+  const [value, setValue] = useState("")
+  const [maxUses, setMaxUses] = useState("")
+  const [expiresOn, setExpiresOn] = useState("")
+  const [refusal, setRefusal] = useState<string | null>(null)
+
+  const issue = useIssueDiscountCode()
+
+  function create() {
+    setRefusal(null)
+
+    issue.mutate(
+      {
+        tenantId,
+        payload: {
+          code,
+          feeTypeId: fee === "all" ? null : Number(fee),
+          mode,
+          value: Number(value),
+          ...(maxUses === "" ? {} : { maxUses: Number(maxUses) }),
+          ...(expiresOn === "" ? {} : { expiresOn }),
+        },
+      },
+      {
+        onSuccess: () => {
+          setCode("")
+          setValue("")
+        },
+        onError: (error) =>
+          setRefusal(errorMessage(error, RECOVERY_LINES.FAILED)),
+      }
+    )
+  }
+
+  return (
+    <div style={PANEL}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input
+          value={code}
+          onChange={(event) => setCode(sanitiseCode(event.target.value))}
+          placeholder="CODE"
+          aria-label="Code"
+          style={{
+            ...FIELD,
+            width: 140,
+            fontFamily: "'Geist Mono', monospace",
+          }}
+        />
+
+        <select
+          value={fee}
+          onChange={(event) => setFee(event.target.value)}
+          aria-label="Fee for the code"
+          style={FIELD}
+        >
+          {codeFeeOptions(fees).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: 6,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <Chip
+          label="Percent"
+          on={mode === "pct"}
+          onClick={() => setMode("pct")}
+        />
+        <Chip
+          label="Flat ₦"
+          on={mode === "flat"}
+          onClick={() => setMode("flat")}
+        />
+
+        <input
+          value={value}
+          onChange={(event) => setValue(sanitiseAmount(event.target.value))}
+          placeholder="value"
+          aria-label="Discount"
+          style={{ ...FIELD, width: 90 }}
+        />
+
+        <span style={{ fontSize: 12, color: "var(--txt3)" }}>max uses</span>
+        <input
+          value={maxUses}
+          onChange={(event) =>
+            setMaxUses(sanitiseWholeNumber(event.target.value))
+          }
+          placeholder="∞"
+          aria-label="Maximum uses"
+          style={{ ...FIELD, width: 70 }}
+        />
+
+        <span style={{ fontSize: 12, color: "var(--txt3)" }}>expires</span>
+        <input
+          type="date"
+          value={expiresOn}
+          onChange={(event) => setExpiresOn(event.target.value)}
+          aria-label="Expires on"
+          style={FIELD}
+        />
+      </div>
+
+      {refusal !== null && <div style={ERROR}>{refusal}</div>}
+
+      <button
+        type="button"
+        onClick={create}
+        disabled={issue.isPending}
+        style={{ ...PRIMARY, cursor: issue.isPending ? "default" : "pointer" }}
+      >
+        Create code
+      </button>
+    </div>
+  )
+}
+
 export function SettlementsAdjustments({ tenantId }: { tenantId: number }) {
   const waivers = useTenantWaivers(tenantId)
   const codes = useTenantDiscountCodes(tenantId)
+  const fees = useTenantFeeTypes(tenantId)
+  const students = useTenantAdmissionStudents(tenantId)
 
   const removeWaiver = useRemoveWaiver()
   const switchCode = useSwitchDiscountCode()
@@ -275,6 +730,16 @@ export function SettlementsAdjustments({ tenantId }: { tenantId: number }) {
             {said(removeWaiver.error)}
           </div>
         )}
+
+        {/* The composer waits for the two lists it selects from rather
+            than rendering empty selects somebody can submit. */}
+        {!fees.isPending && !students.isPending && (
+          <WaiverComposer
+            tenantId={tenantId}
+            fees={fees.data ?? []}
+            students={students.data ?? []}
+          />
+        )}
       </Card>
 
       <Card>
@@ -368,6 +833,10 @@ export function SettlementsAdjustments({ tenantId }: { tenantId: number }) {
           <div style={{ ...SUB, color: "var(--neg)" }}>
             {said(switchCode.error ?? deleteCode.error)}
           </div>
+        )}
+
+        {!fees.isPending && (
+          <CodeComposer tenantId={tenantId} fees={fees.data ?? []} />
         )}
       </Card>
     </div>

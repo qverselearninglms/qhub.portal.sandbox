@@ -10,6 +10,30 @@ import type {
   SwitchDiscountCodePayload,
 } from "@/modules/platform-adjustments/types"
 
+/**
+ * The fees both composers select from.
+ *
+ * ONE READ FOR BOTH, because it is one list: the two differ only in which
+ * flag they read off each row, and asking twice would be two answers to
+ * one question arriving a moment apart.
+ */
+export function useTenantFeeTypes(tenantId: number, enabled = true) {
+  return useQuery({
+    queryKey: platformAdjustmentKeys.feeTypes(tenantId),
+    queryFn: () => platformAdjustmentsService.listFeeTypes(tenantId),
+    enabled: enabled && Number.isFinite(tenantId),
+  })
+}
+
+/** The admission list, for the waiver composer's student select. */
+export function useTenantAdmissionStudents(tenantId: number, enabled = true) {
+  return useQuery({
+    queryKey: platformAdjustmentKeys.admissionStudents(tenantId),
+    queryFn: () => platformAdjustmentsService.listAdmissionStudents(tenantId),
+    enabled: enabled && Number.isFinite(tenantId),
+  })
+}
+
 export function useTenantWaivers(tenantId: number, enabled = true) {
   return useQuery({
     queryKey: platformAdjustmentKeys.waivers(tenantId),

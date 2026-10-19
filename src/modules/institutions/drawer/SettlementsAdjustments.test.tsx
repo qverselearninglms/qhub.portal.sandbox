@@ -3,12 +3,18 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ApiClientError } from "@/lib/clients/apiClient"
+
 const mocks = vi.hoisted(() => ({
   waivers: vi.fn(),
   codes: vi.fn(),
+  fees: vi.fn(),
+  students: vi.fn(),
   removeWaiver: vi.fn(),
   switchCode: vi.fn(),
   deleteCode: vi.fn(),
+  grantWaiver: vi.fn(),
+  issueCode: vi.fn(),
 }))
 
 vi.mock(
@@ -16,9 +22,13 @@ vi.mock(
   () => ({
     useTenantWaivers: (tenantId: number) => mocks.waivers(tenantId),
     useTenantDiscountCodes: (tenantId: number) => mocks.codes(tenantId),
+    useTenantFeeTypes: (tenantId: number) => mocks.fees(tenantId),
+    useTenantAdmissionStudents: (tenantId: number) => mocks.students(tenantId),
     useRemoveWaiver: () => mocks.removeWaiver(),
     useSwitchDiscountCode: () => mocks.switchCode(),
     useDeleteDiscountCode: () => mocks.deleteCode(),
+    useGrantWaiver: () => mocks.grantWaiver(),
+    useIssueDiscountCode: () => mocks.issueCode(),
   })
 )
 
@@ -74,6 +84,24 @@ let root: ReturnType<typeof createRoot>
 let removed: ReturnType<typeof vi.fn>
 let switched: ReturnType<typeof vi.fn>
 let deleted: ReturnType<typeof vi.fn>
+let granted: ReturnType<typeof vi.fn>
+let issued: ReturnType<typeof vi.fn>
+
+const FEE = {
+  id: 3,
+  name: "Tuition",
+  category: "TUITION",
+  isActive: true,
+  allowsWaivers: true,
+  allowsCodes: true,
+}
+
+const STUDENT = {
+  matricNumber: "KASU/2026/00001",
+  surname: "Okafor",
+  firstName: "Ada",
+  registered: false,
+}
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -83,12 +111,18 @@ beforeEach(() => {
   removed = vi.fn()
   switched = vi.fn()
   deleted = vi.fn()
+  granted = vi.fn()
+  issued = vi.fn()
 
   mocks.waivers.mockReturnValue(answer([WAIVER]))
   mocks.codes.mockReturnValue(answer([CODE]))
   mocks.removeWaiver.mockReturnValue(actMock(removed))
   mocks.switchCode.mockReturnValue(actMock(switched))
   mocks.deleteCode.mockReturnValue(actMock(deleted))
+  mocks.grantWaiver.mockReturnValue(actMock(granted))
+  mocks.issueCode.mockReturnValue(actMock(issued))
+  mocks.fees.mockReturnValue(answer([FEE]))
+  mocks.students.mockReturnValue(answer([STUDENT]))
 })
 
 afterEach(() => {
@@ -255,19 +289,211 @@ describe("§ the adjustments half", () => {
   })
 
   /**
-   * THE TWO COMPOSERS AND THE LOG ARE NOT DRAWN, each for a reason that is
-   * not a choice, so each is asserted absent rather than left to be noticed
-   * missing. The fee selects need a list of a school's fee types and no
-   * console endpoint serves one; the log has no endpoint at all.
+   * BOTH COMPOSERS NOW DRAW — the fee-types read they select from did not
+   * exist when the lists shipped. The LOG is the one card still missing,
+   * and its endpoint has landed too, so what remains is the lift.
    */
-  it("draws neither composer, nor the adjustment log", async () => {
+  it("draws both composers, and still not the log", async () => {
     await open()
 
     const text = host.textContent ?? ""
 
-    expect(button("Add waiver")).toBeUndefined()
-    expect(button("Create code")).toBeUndefined()
+    expect(button("Add waiver")).toBeDefined()
+    expect(button("Create code")).toBeDefined()
     expect(text).not.toContain("Adjustment log")
     expect(text).not.toContain("No changes yet.")
+  })
+
+  it("holds the composers back until their lists are in", async () => {
+    // Empty selects somebody can submit are worse than no selects: the
+    // request would carry a fee nobody chose.
+    mocks.fees.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      error: null,
+    })
+
+    await open()
+
+    expect(button("Add waiver")).toBeUndefined()
+    expect(button("Create code")).toBeUndefined()
+  })
+
+  describe("granting a waiver", () => {
+    it("offers every student on the list, by matric and name", async () => {
+      await open()
+
+      const options = Array.from(
+        host.querySelectorAll('select[aria-label="Student"] option')
+      ).map((o) => o.textContent)
+
+      expect(options[0]).toBe("Student on the admission list…")
+      expect(options).toContain("KASU/2026/00001 · Ada Okafor")
+    })
+
+    it("sends what was chosen, with no fee meaning every fee", async () => {
+      await open()
+
+      await act(async () => {
+        button("Add waiver")!.click()
+      })
+
+      // The defaults the canvas opens on: Scholarship, 100%, All fees.
+      expect(granted.mock.calls[0]![0]).toEqual({
+        tenantId: 7,
+        payload: {
+          matricNumber: "",
+          feeTypeId: null,
+          percent: 100,
+          kind: "Scholarship",
+          reason: "",
+        },
+      })
+    })
+
+    /**
+     * THE EMPTY REASON IS SENT, not blocked. The controller takes `reason`
+     * as a length rule precisely so emptiness comes back as its own drawn
+     * sentence; a `required` here would replace that with silence.
+     */
+    it("lets an empty reason reach its designed refusal", async () => {
+      await open()
+      await act(async () => {
+        button("Add waiver")!.click()
+      })
+
+      expect(granted).toHaveBeenCalled()
+      expect(granted.mock.calls[0]![0].payload.reason).toBe("")
+
+      const onError = granted.mock.calls[0]![1].onError as (e: unknown) => void
+
+      await act(async () => {
+        onError(
+          new ApiClientError(
+            "Give a reason — it's printed on the student's invoice and the school's statement.",
+            undefined,
+            422,
+            {
+              message:
+                "Give a reason — it's printed on the student's invoice and the school's statement.",
+              error: { code: "WAIVER_REASON_REQUIRED" },
+            }
+          )
+        )
+      })
+
+      expect(host.textContent).toContain("Give a reason —")
+    })
+
+    it("says which fees an all-fees waiver will skip", async () => {
+      mocks.fees.mockReturnValue(
+        answer([
+          FEE,
+          { ...FEE, id: 9, name: "Access fee", allowsWaivers: false },
+        ])
+      )
+
+      await open()
+
+      expect(host.textContent).toContain(
+        "All fees skips Access fee — it doesn't allow waivers."
+      )
+    })
+
+    it("keeps a fee that cannot be waived on the list, and says so", async () => {
+      mocks.fees.mockReturnValue(
+        answer([
+          FEE,
+          { ...FEE, id: 9, name: "Access fee", allowsWaivers: false },
+        ])
+      )
+
+      await open()
+
+      const options = Array.from(
+        host.querySelectorAll('select[aria-label="Fee"] option')
+      ).map((o) => o.textContent)
+
+      expect(options).toContain("Access fee · can't be waived")
+      expect(options).toContain("Tuition")
+    })
+  })
+
+  describe("issuing a code", () => {
+    /**
+     * THE ONE PLACE THE TWO SELECTS PART. A fee that cannot take a code is
+     * LEFT OUT here, where the waiver list keeps it and labels it — because
+     * the waiver label is drawn and the code one is not
+     * (`FeeDiscountCodeRefusal`: "NO DRAWN SENTENCE EXISTS, and none is
+     * invented"). Offering it would offer a refusal with no words.
+     */
+    it("leaves out a fee that cannot take a code", async () => {
+      mocks.fees.mockReturnValue(
+        answer([FEE, { ...FEE, id: 9, name: "Access fee", allowsCodes: false }])
+      )
+
+      await open()
+
+      const options = Array.from(
+        host.querySelectorAll('select[aria-label="Fee for the code"] option')
+      ).map((o) => o.textContent)
+
+      expect(options).toEqual(["All fees", "Tuition"])
+    })
+
+    it("upper-cases the code and drops what cannot be in one", async () => {
+      await open()
+
+      const field = host.querySelector(
+        'input[aria-label="Code"]'
+      ) as HTMLInputElement
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )!.set!
+
+        setter.call(field, "early bird-26!")
+        field.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+
+      expect(field.value).toBe("EARLYBIRD26")
+    })
+
+    it("omits max uses rather than sending a zero nobody typed", async () => {
+      await open()
+
+      await act(async () => {
+        button("Create code")!.click()
+      })
+
+      const payload = issued.mock.calls[0]![0].payload
+
+      expect(payload).not.toHaveProperty("maxUses")
+      expect(payload).not.toHaveProperty("expiresOn")
+      expect(payload.mode).toBe("pct")
+      expect(payload.feeTypeId).toBeNull()
+    })
+
+    it("says the server's refusal when a code is refused", async () => {
+      await open()
+      await act(async () => {
+        button("Create code")!.click()
+      })
+
+      const onError = issued.mock.calls[0]![1].onError as (e: unknown) => void
+
+      await act(async () => {
+        onError(
+          new ApiClientError("That code already exists.", undefined, 409, {
+            message: "That code already exists.",
+            error: { code: "DISCOUNT_CODE_ALREADY_EXISTS" },
+          })
+        )
+      })
+
+      expect(host.textContent).toContain("That code already exists.")
+    })
   })
 })

@@ -5,8 +5,10 @@ import {
   switchDiscountCodeSchema,
 } from "@/modules/platform-adjustments/schemas"
 import type {
+  AdmissionStudent,
   DeleteDiscountCodeResult,
   DiscountCode,
+  FeeOption,
   GrantWaiverPayload,
   IssueDiscountCodePayload,
   SwitchDiscountCodePayload,
@@ -31,7 +33,37 @@ const codesPath = (tenantId: number) =>
  */
 type Wrapped<T> = { data: T[]; meta: Record<string, unknown> }
 
+const feeTypesPath = (tenantId: number) =>
+  `/platform/tenants/${tenantId}/fee-types`
+
+const admissionListPath = (tenantId: number) =>
+  `/platform/tenants/${tenantId}/admission-list`
+
 export const platformAdjustmentsService = {
+  /** Every fee, for the two composers' selects. Needs `contracts.read`. */
+  listFeeTypes: (tenantId: number): Promise<FeeOption[]> =>
+    apiClient
+      .get<Wrapped<FeeOption>>(feeTypesPath(tenantId), AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * The admission list, for the waiver composer's student select.
+   *
+   * ONE PAGE, AND A BIG ONE. The endpoint pages and this select does not:
+   * a waiver is granted against a matric somebody has in front of them, and
+   * a dropdown that silently held the first twenty-five of nine hundred
+   * students would be a list that looks complete and is not. `perPage` is
+   * asked for explicitly so the number is visible here rather than
+   * inherited from a default that can move.
+   */
+  listAdmissionStudents: (tenantId: number): Promise<AdmissionStudent[]> =>
+    apiClient
+      .get<Wrapped<AdmissionStudent>>(admissionListPath(tenantId), {
+        ...AUTH,
+        params: { perPage: 500 },
+      })
+      .then((answer) => answer.data),
+
   /** Every waiver this school has. Needs `contracts.read`. */
   listWaivers: (tenantId: number): Promise<Waiver[]> =>
     apiClient
@@ -114,6 +146,10 @@ export const platformAdjustmentsService = {
 
 export const platformAdjustmentKeys = {
   all: ["platform-adjustments"] as const,
+  feeTypes: (tenantId: number) =>
+    [...platformAdjustmentKeys.all, "fee-types", tenantId] as const,
+  admissionStudents: (tenantId: number) =>
+    [...platformAdjustmentKeys.all, "admission-students", tenantId] as const,
   waivers: (tenantId: number) =>
     [...platformAdjustmentKeys.all, "waivers", tenantId] as const,
   discountCodes: (tenantId: number) =>

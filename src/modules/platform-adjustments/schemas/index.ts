@@ -17,6 +17,51 @@ import { z } from "zod"
  */
 
 /**
+ * One fee, as the two composers' selects offer it.
+ *
+ * TWO FLAGS AND NOT ONE, because they default OPPOSITE WAYS and answer
+ * different questions: `allows_waivers` is TRUE unless a school says
+ * otherwise, `allows_codes` is FALSE unless it does. A select built from
+ * one of them is wrong for the other composer.
+ */
+export const feeOptionSchema = z
+  .object({
+    id: z.number(),
+    name: z.string(),
+    category: z.string().nullable(),
+    isActive: z.boolean(),
+    allowsWaivers: z.boolean(),
+    allowsCodes: z.boolean(),
+  })
+  .passthrough()
+
+export const feeOptionListSchema = z.object({
+  data: z.array(feeOptionSchema),
+  meta: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * One student on the admission list.
+ *
+ * `registered` decides whether a waiver written now can still reach an
+ * invoice — an already-raised one is never rewritten — which is the same
+ * fact the waiver list shows after the event.
+ */
+export const admissionStudentSchema = z
+  .object({
+    matricNumber: z.string(),
+    surname: z.string().nullable(),
+    firstName: z.string().nullable(),
+    registered: z.boolean(),
+  })
+  .passthrough()
+
+export const admissionStudentListSchema = z.object({
+  data: z.array(admissionStudentSchema),
+  meta: z.record(z.string(), z.unknown()),
+})
+
+/**
  * `FeeWaiver::KINDS` — the two things a reduction can be called.
  *
  * CAPITALISED ON THE WIRE, and that is not a display choice: the constants

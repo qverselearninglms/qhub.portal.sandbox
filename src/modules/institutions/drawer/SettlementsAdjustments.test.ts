@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  allFeesNote,
+  codeFeeOptions,
   codeLine,
+  sanitiseAmount,
+  sanitiseCode,
+  sanitiseWholeNumber,
+  studentOption,
+  waiverFeeOptions,
   codeSubLine,
   coveredFee,
   waiverLine,
@@ -184,5 +191,117 @@ describe("§ a discount-code row", () => {
         isActive: false,
       })
     ).toBe("14 of 50 used · expires 31 Dec 2026 · switched off")
+  })
+})
+
+/**
+ * S7.8c — the two composers' pure parts (Settlements.dc.html:170-194,
+ * :384, :389, :394, :403-405).
+ */
+describe("§ the composers", () => {
+  const FEE = {
+    id: 3,
+    name: "Tuition",
+    category: "TUITION",
+    isActive: true,
+    allowsWaivers: true,
+    allowsCodes: true,
+  }
+
+  const ACCESS = {
+    ...FEE,
+    id: 9,
+    name: "Access fee",
+    allowsWaivers: false,
+    allowsCodes: false,
+  }
+
+  it("names a student by matric and name", () => {
+    expect(
+      studentOption({
+        matricNumber: "KASU/2026/00001",
+        firstName: "Ada",
+        surname: "Okafor",
+      })
+    ).toBe("KASU/2026/00001 · Ada Okafor")
+  })
+
+  it("falls back to the matric alone when there is no name", () => {
+    expect(
+      studentOption({ matricNumber: "KASU/1", firstName: null, surname: null })
+    ).toBe("KASU/1")
+
+    // And no dangling separator on a half-named student.
+    expect(
+      studentOption({ matricNumber: "KASU/1", firstName: "Ada", surname: null })
+    ).toBe("KASU/1 · Ada")
+  })
+
+  describe("the two fee selects, which are not the same list", () => {
+    it("keeps an unwaivable fee on the waiver select and says so", () => {
+      expect(waiverFeeOptions([FEE, ACCESS])).toEqual([
+        { value: "all", label: "All fees" },
+        { value: "3", label: "Tuition" },
+        { value: "9", label: "Access fee · can't be waived" },
+      ])
+    })
+
+    /**
+     * THE ASYMMETRY IS NOT A PREFERENCE. The waiver label is DRAWN
+     * ("· can't be waived"); the code one is not, and
+     * `FeeDiscountCodeRefusal` says so in its own words — "NO DRAWN
+     * SENTENCE EXISTS, and none is invented". Offering a fee that cannot
+     * take a code would offer a refusal whose only words would be
+     * invented ones.
+     */
+    it("leaves an unusable fee off the code select entirely", () => {
+      expect(codeFeeOptions([FEE, ACCESS])).toEqual([
+        { value: "all", label: "All fees" },
+        { value: "3", label: "Tuition" },
+      ])
+    })
+
+    it("keeps All fees on both, even when every fee opted out", () => {
+      // An all-fees code is granted and skips the fees that opted out —
+      // "refusing it would stop an officer issuing an estate-wide code
+      // because one incidental fee opted out."
+      expect(codeFeeOptions([ACCESS])).toEqual([
+        { value: "all", label: "All fees" },
+      ])
+    })
+  })
+
+  describe("the all-fees note", () => {
+    it("says nothing when every fee allows waivers", () => {
+      expect(allFeesNote([FEE])).toBe("")
+    })
+
+    it("names the one fee that will be skipped, in the singular", () => {
+      expect(allFeesNote([FEE, ACCESS])).toBe(
+        "All fees skips Access fee — it doesn't allow waivers."
+      )
+    })
+
+    it("turns plural on two", () => {
+      expect(
+        allFeesNote([FEE, ACCESS, { ...ACCESS, id: 10, name: "Levy" }])
+      ).toBe("All fees skips Access fee, Levy — they don't allow waivers.")
+    })
+  })
+
+  describe("what the boxes accept", () => {
+    it("upper-cases a code and drops everything else", () => {
+      expect(sanitiseCode("early bird-26!")).toBe("EARLYBIRD26")
+      expect(sanitiseCode("")).toBe("")
+    })
+
+    it("keeps a decimal point in an amount and nothing else", () => {
+      expect(sanitiseAmount("₦1,250.50x")).toBe("1250.50")
+    })
+
+    it("keeps whole numbers whole", () => {
+      expect(sanitiseWholeNumber("12.5")).toBe("125")
+      expect(sanitiseWholeNumber("∞")).toBe("")
+    })
   })
 })
