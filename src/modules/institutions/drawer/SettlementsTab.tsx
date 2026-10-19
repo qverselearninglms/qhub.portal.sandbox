@@ -16,6 +16,7 @@ import {
 } from "@/lib/datetime"
 import {
   useEstateRevenue,
+  useTenantStatement,
   useTenantStatements,
 } from "@/modules/platform-settlements/hooks/use-platform-settlements"
 import { settlementRefusal } from "@/modules/platform-settlements/refusal"
@@ -1100,6 +1101,139 @@ export function statusTone(statusLabel: string): StatusTone {
   return STATUS_TONES.find(([label]) => label === statusLabel)?.[1] ?? QUIET
 }
 
+/** The month before `period`, as `StatementMonth::previous` computes it. */
+export function previousPeriod(period: string): string {
+  const [year, month] = period.split("-").map(Number)
+
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return ""
+
+  return month === 1
+    ? `${year! - 1}-12`
+    : `${year}-${String(month! - 1).padStart(2, "0")}`
+}
+
+/**
+ * The pane's sub-line (:293).
+ *
+ * `Remit to {account} · Gateway fee borne by {X} · commission set per fee`,
+ * with " · terms fixed at issue" once the month is pinned.
+ *
+ * THE BEARER IS COMPARED IN LOWERCASE and that is not an oversight. R3 says
+ * the server serves enums UPPERCASE, which is true of `revenueOwner`
+ * (FeeOwnership::OWNER_SPLIT = 'SPLIT') and FALSE of this one:
+ * `FeeGatewayFee::BEARER_SCHOOL = 'school'`. One response carries both
+ * casings, so a blanket uppercase sweep over this file would break exactly
+ * this line.
+ */
+export function statementSubtitle(
+  statement: {
+    remitTo: string | null
+    gatewayFeeBearer: string
+    pinned: boolean
+  },
+  shortName: string
+): string {
+  const account =
+    statement.remitTo === null || statement.remitTo === ""
+      ? "Remit to — not chosen"
+      : `Remit to ${statement.remitTo}`
+
+  const bearer = statement.gatewayFeeBearer === "school" ? shortName : "Qverse"
+
+  return (
+    `${account} · Gateway fee borne by ${bearer} · commission set per fee` +
+    (statement.pinned ? " · terms fixed at issue" : "")
+  )
+}
+
+export type SummaryTile = { label: string; value: string; tone: string }
+
+/**
+ * The pane's summary tiles — four, or five when something was carried in
+ * (:294). Order is the canvas's and is not a reading of the figures.
+ *
+ * THE TWO DEDUCTION TILES ARE NEGATED, NOT PREFIXED. The canvas writes
+ * `"−" + N(F.gw)`, which works only while the figure is positive: `naira()`
+ * here signs its own output, so a prefix would print `−−₦5,000` on a month
+ * whose refunds exceeded its collections — and the schema says in terms that
+ * `commissionMinor` "follows gross: negative when the month ran backwards".
+ *
+ * Negating instead is the same string on every ordinary month AND the truth
+ * on a backwards one, where the gateway fee and the commission come BACK to
+ * the school and a tile reading "−₦5,000" would be money going the wrong
+ * way. One divergence from a drawn expression that cannot say the case.
+ *
+ * "Carried from {month}" NAMES THE CALENDAR PREDECESSOR, which is safe
+ * rather than assumed: `carried_minor` is written once from the previous
+ * month's pinned net, and `assertPreviousMonthIssued` refuses to issue a
+ * month until `StatementMonth::previous` of it is issued — so the carry can
+ * only ever have come from the month immediately before.
+ */
+export function summaryTiles(
+  figures: {
+    grossMinor: number
+    gatewayFeeMinor: number
+    commissionMinor: number
+    netMinor: number
+    carriedMinor: number
+  },
+  period: string,
+  shortName: string
+): SummaryTile[] {
+  const carried: SummaryTile[] =
+    figures.carriedMinor === 0
+      ? []
+      : [
+          {
+            label: `Carried from ${periodLabel(previousPeriod(period))}`,
+            value: naira(figures.carriedMinor),
+            tone: "var(--warn)",
+          },
+        ]
+
+  return carried.concat([
+    {
+      label: `Collected for ${shortName}`,
+      value: naira(figures.grossMinor),
+      tone: "var(--txt)",
+    },
+    {
+      label: "Gateway fees",
+      value: naira(-figures.gatewayFeeMinor),
+      tone: "var(--txt3)",
+    },
+    {
+      label: "Qverse commission",
+      value: naira(-figures.commissionMinor),
+      tone: "var(--txt3)",
+    },
+    {
+      label:
+        figures.netMinor < 0 ? "Carried forward" : `Payable to ${shortName}`,
+      value: naira(figures.netMinor),
+      tone: figures.netMinor < 0 ? "var(--warn)" : "var(--accent)",
+    },
+  ])
+}
+
+/**
+ * Whether this operator can only look.
+ *
+ * The canvas drives it from a demo actor switcher ("M. Ade · Support (view
+ * only)", :232) which has no production counterpart; here it is what the
+ * grants say. `settlements.read` alone is a reader — the two acts are
+ * `settlements.issue` and `settlements.remit`, minted separately by B100 §3d
+ * precisely so the two halves of a month end can be two people.
+ *
+ * NOT A FOUR-EYES CHECK. Whether THIS person may act on THIS statement is
+ * the row's to answer and the server's to refuse — the read carries
+ * `issuedByName` and never an actor id, so a client comparing them would be
+ * wrong on a name collision, which is the case the rule exists for.
+ */
+export function viewOnly(can: (permission: string) => boolean): boolean {
+  return !can("settlements.issue") && !can("settlements.remit")
+}
+
 /**
  * The estate revenue half of the tab — everything slices 1-4 shipped,
  * unchanged and now behind a tab.
@@ -1898,9 +2032,11 @@ function RevenueView({ from, to }: { from?: string; to?: string }) {
  */
 function StatementsView({
   tenantId,
+  schoolName,
   shortName,
 }: {
   tenantId: number
+  schoolName: string
   shortName: string
 }) {
   const [period, setPeriod] = useState<string | null>(null)
@@ -2027,6 +2163,13 @@ function StatementsView({
           })}
         </div>
       </div>
+
+      <StatementPane
+        tenantId={tenantId}
+        period={selected}
+        schoolName={schoolName}
+        shortName={shortName}
+      />
     </div>
   )
 }
@@ -2046,6 +2189,161 @@ function StatementsNote({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+    </div>
+  )
+}
+
+/**
+ * The statement itself — its head (:79-86). The line table, the acts and the
+ * terms card are the sub-slices after this one.
+ *
+ * NO REFERENCE ON A DRAFT, and none is composed here. The canvas builds one
+ * client-side (`"RS-" + short + "-" + per.replace("-","")`, :291) out of the
+ * NORMALISED short name, which is a different string from the readable one
+ * this surface holds, and `RemittanceStatement::referenceFor` is the one
+ * definition of it. A second composition would disagree with the server the
+ * first time a school's short name had a space in it. So an unissued month
+ * says what it is and no more; exposing the next reference is the server's
+ * to do, and is raised.
+ */
+function StatementPane({
+  tenantId,
+  period,
+  schoolName,
+  shortName,
+}: {
+  tenantId: number
+  period: string
+  schoolName: string
+  shortName: string
+}) {
+  const { can } = usePlatformPermissions()
+  const { data, isPending, error } = useTenantStatement(tenantId, period)
+
+  if (isPending) return <StatementsNote>Loading…</StatementsNote>
+
+  if (error) {
+    return (
+      <StatementsNote>
+        {settlementRefusal(error)?.message ??
+          errorMessage(error, RECOVERY_LINES.FAILED)}
+      </StatementsNote>
+    )
+  }
+
+  if (!data) return <StatementsNote>Loading…</StatementsNote>
+
+  const tone = statusTone(data.statusLabel)
+  const tiles = summaryTiles(data.figures, data.period, shortName)
+
+  return (
+    <div
+      style={{
+        flex: "999 1 520px",
+        minWidth: 0,
+        background: "var(--card)",
+        borderRadius: 18,
+        boxShadow: "var(--shadow-card)",
+        padding: "20px 22px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+            {data.reference === null
+              ? "Remittance statement"
+              : `Remittance statement · ${data.reference}`}
+          </div>
+          <div
+            style={{
+              fontSize: 20,
+              fontWeight: 600,
+              letterSpacing: "-0.015em",
+              marginTop: 3,
+            }}
+          >
+            {`${periodLabel(data.period)} · ${schoolName}`}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 3 }}>
+            {statementSubtitle(data, shortName)}
+          </div>
+        </div>
+
+        <span
+          style={{
+            marginLeft: "auto",
+            fontFamily: "'Geist Mono', monospace",
+            fontSize: 9.5,
+            letterSpacing: ".07em",
+            padding: "4px 10px",
+            borderRadius: 999,
+            color: tone.color,
+            background: tone.background,
+          }}
+        >
+          {data.statusLabel}
+        </span>
+      </div>
+
+      {viewOnly(can) && (
+        <div
+          style={{
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: "8px 12px",
+            marginTop: 12,
+            fontSize: 12,
+            color: "var(--txt2)",
+          }}
+        >
+          {/* :83's banner. The canvas also has a TOAST of the same sentence
+              WITH a full stop (:221); one wording ships, and this is the one
+              drawn where it is being drawn. */}
+          View only — your role can&apos;t make changes here
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+          gap: 8,
+          marginTop: 16,
+        }}
+      >
+        {tiles.map((tile) => (
+          <div
+            key={tile.label}
+            style={{
+              background: "var(--panel)",
+              borderRadius: 12,
+              padding: "11px 13px",
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+              {tile.label}
+            </div>
+            <div
+              style={{
+                fontFamily: "'Geist Mono', monospace",
+                fontSize: 16,
+                fontWeight: 600,
+                marginTop: 4,
+                color: tile.tone,
+              }}
+            >
+              {tile.value}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -2076,6 +2374,7 @@ export type SettlementsPane = (typeof TABS)[number][0]
 export function SettlementsTab({
   tenantId,
   shortName,
+  schoolName,
   from,
   to,
 }: {
@@ -2083,6 +2382,8 @@ export function SettlementsTab({
   tenantId?: number
   /** The school's readable short name, for the month rows' "₦x to KASU". */
   shortName?: string
+  /** Its full name, which the pane's title carries rather than the short. */
+  schoolName?: string
   from?: string
   to?: string
 }) {
@@ -2133,7 +2434,11 @@ export function SettlementsTab({
       </div>
 
       {pane === "statements" ? (
-        <StatementsView tenantId={tenantId} shortName={shortName ?? ""} />
+        <StatementsView
+          tenantId={tenantId}
+          schoolName={schoolName ?? ""}
+          shortName={shortName ?? ""}
+        />
       ) : (
         <RevenueView from={from} to={to} />
       )}

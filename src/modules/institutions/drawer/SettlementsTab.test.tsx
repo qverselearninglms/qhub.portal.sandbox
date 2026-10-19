@@ -16,7 +16,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
  * apart by their query: the estate read carries no `schools`, and B102 §4's
  * narrowed retry carries the slugs that did not respond.
  */
-const mocks = vi.hoisted(() => ({ read: vi.fn(), statements: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  statements: vi.fn(),
+  statement: vi.fn(),
+}))
 
 vi.mock("@/lib/auth/platform-permissions", () => ({
   usePlatformPermissions: () => ({
@@ -31,6 +35,8 @@ vi.mock(
     useEstateRevenue: (query: unknown, enabled: boolean) =>
       mocks.read(query, enabled),
     useTenantStatements: (tenantId: number) => mocks.statements(tenantId),
+    useTenantStatement: (tenantId: number, period: string) =>
+      mocks.statement(tenantId, period),
   })
 )
 
@@ -553,6 +559,11 @@ describe("§ the settlements tab strip and month list", () => {
 
   beforeEach(() => {
     mocks.statements.mockReturnValue(statementsAnswer())
+    mocks.statement.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      error: null,
+    })
   })
 
   function text(): string {
@@ -662,5 +673,219 @@ describe("§ the settlements tab strip and month list", () => {
 
     expect(text()).not.toContain("Monthly statements")
     expect(text()).toContain("Something went wrong on our side")
+  })
+})
+
+/**
+ * S7.8a-2 MOUNTED — the statement pane's head (:79-86).
+ *
+ * SettlementsTab.test.ts holds the pure half: the sub-line, the tiles and
+ * who may act. This presses nothing; it checks what is on screen for a month
+ * that is issued, a month that is not, and an operator who may only look.
+ */
+describe("§ the statement pane", () => {
+  const FIGURES = {
+    grossMinor: 1_240_000_00,
+    gatewayFeeMinor: 18_600_00,
+    commissionMinor: 31_000_00,
+    netMinor: 1_190_400_00,
+    carriedMinor: 0,
+  }
+
+  function statement(over: Record<string, unknown> = {}) {
+    return {
+      period: "2026-10",
+      status: "ISSUED",
+      statusLabel: "ISSUED · TO PAY",
+      reference: "RS-KASU-202610",
+      carriedForward: false,
+      closedWithNothingToRemit: false,
+      closedNettingToZero: false,
+      pinned: true,
+      auditSentence: null,
+      gatewayFeeBearer: "school",
+      remitTo: "Zenith · 1023456789",
+      payableTo: null,
+      shortName: "KASU",
+      figures: FIGURES,
+      lines: [],
+      directPaid: [],
+      issuedAt: "2026-11-01 09:00:00",
+      issuedByName: "A. Rivera",
+      remittedAt: null,
+      remittedReference: null,
+      ...over,
+    }
+  }
+
+  beforeEach(() => {
+    mocks.statements.mockReturnValue({
+      data: [
+        {
+          period: "2026-10",
+          status: "ISSUED",
+          statusLabel: "ISSUED · TO PAY",
+          carriedForward: false,
+          netMinor: 1_190_400_00,
+          reference: "RS-KASU-202610",
+          issuedAt: "2026-11-01 09:00:00",
+        },
+      ],
+      isPending: false,
+      error: null,
+    })
+    mocks.statement.mockReturnValue({
+      data: statement(),
+      isPending: false,
+      error: null,
+    })
+  })
+
+  async function open() {
+    await mount(
+      <SettlementsTab
+        tenantId={7}
+        shortName="KASU"
+        schoolName="Kaduna State University"
+      />
+    )
+  }
+
+  it("reads the month it was asked for, not the first it could find", async () => {
+    await open()
+
+    expect(mocks.statement).toHaveBeenCalledWith(7, "2026-10")
+  })
+
+  it("carries the reference, the month and the school's full name", async () => {
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("Remittance statement · RS-KASU-202610")
+    // The TITLE takes the full name; the month rows take the short one.
+    expect(text).toContain("October 2026 · Kaduna State University")
+    expect(text).toContain("ISSUED · TO PAY")
+  })
+
+  /**
+   * A DRAFT HAS NO REFERENCE AND NONE IS INVENTED. The canvas composes one
+   * client-side out of the normalised short name; `referenceFor` on the
+   * server is the one definition, and a second would disagree the first time
+   * a short name had a space in it.
+   */
+  it("says only what it is when the month has no reference yet", async () => {
+    mocks.statement.mockReturnValue({
+      data: statement({
+        reference: null,
+        status: "DRAFT",
+        statusLabel: "DRAFT",
+        pinned: false,
+      }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("Remittance statement")
+    expect(text).not.toContain("Remittance statement · ")
+    expect(text).not.toContain("RS-KASU")
+  })
+
+  it("stands the four tiles with their figures", async () => {
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("Collected for KASU")
+    expect(text).toContain("₦1,240,000")
+    expect(text).toContain("Gateway fees")
+    expect(text).toContain("−₦18,600")
+    expect(text).toContain("Qverse commission")
+    expect(text).toContain("−₦31,000")
+    expect(text).toContain("Payable to KASU")
+  })
+
+  it("adds the carry tile, named by its month, when there is one", async () => {
+    mocks.statement.mockReturnValue({
+      data: statement({ figures: { ...FIGURES, carriedMinor: -40_000_00 } }),
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    expect(host.textContent).toContain("Carried from September 2026")
+  })
+
+  it("shows the view-only banner to a reader and to nobody else", async () => {
+    // The module-level mock grants `settlements.read` alone, which is
+    // exactly the reader the banner is for.
+    await open()
+
+    expect(host.textContent).toContain(
+      "View only — your role can't make changes here"
+    )
+  })
+
+  it("says the server's words when the month cannot be read", async () => {
+    mocks.statement.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      error: { response: { status: 500, data: {} } },
+    })
+
+    await open()
+
+    const text = host.textContent ?? ""
+
+    // The list is still there; it is the pane that could not answer.
+    expect(text).toContain("Monthly statements")
+    expect(text).toContain("Something went wrong on our side")
+    expect(text).not.toContain("Collected for KASU")
+  })
+
+  it("follows the month that was picked", async () => {
+    mocks.statements.mockReturnValue({
+      data: [
+        {
+          period: "2026-10",
+          status: "DRAFT",
+          statusLabel: "DRAFT",
+          carriedForward: false,
+          netMinor: 1_190_400_00,
+          reference: null,
+          issuedAt: null,
+        },
+        {
+          period: "2026-09",
+          status: "REMITTED",
+          statusLabel: "REMITTED",
+          carriedForward: false,
+          netMinor: 880_000_00,
+          reference: "RS-KASU-202609",
+          issuedAt: "2026-10-01 09:00:00",
+        },
+      ],
+      isPending: false,
+      error: null,
+    })
+
+    await open()
+
+    expect(mocks.statement).toHaveBeenLastCalledWith(7, "2026-10")
+
+    const rows = Array.from(host.querySelectorAll("button")).filter((b) =>
+      (b.textContent ?? "").includes(" to KASU")
+    )
+
+    await act(async () => {
+      rows[1]!.click()
+    })
+
+    expect(mocks.statement).toHaveBeenLastCalledWith(7, "2026-09")
   })
 })

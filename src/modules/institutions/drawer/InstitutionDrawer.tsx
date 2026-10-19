@@ -449,6 +449,7 @@ export function InstitutionDrawer({
               <SettlementsTab
                 tenantId={institution.id}
                 shortName={institution.shortName}
+                schoolName={institution.name}
               />
             )}
 

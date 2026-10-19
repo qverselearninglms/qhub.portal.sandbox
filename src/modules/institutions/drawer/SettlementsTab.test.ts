@@ -110,7 +110,11 @@ import {
   monthLabel,
   periodLabel,
   periodNet,
+  previousPeriod,
+  statementSubtitle,
   statusTone,
+  summaryTiles,
+  viewOnly,
   monthSpan,
   naira,
   outstandingRows,
@@ -1804,6 +1808,222 @@ describe("§ the monthly statements list", () => {
     expect(statusTone("SOMETHING THE SERVER ADDED LATER")).toEqual({
       color: "var(--txt3)",
       background: "var(--panel)",
+    })
+  })
+})
+
+/**
+ * S7.8a-2 — the statement pane's head (Settlements.dc.html:79-86, :293-294).
+ *
+ * The pure half: the sub-line, the summary tiles and who may act. What the
+ * pane RENDERS is the mounted companion's.
+ */
+describe("§ the statement pane's head", () => {
+  const FIGURES = {
+    grossMinor: 1_240_000_00,
+    gatewayFeeMinor: 18_600_00,
+    commissionMinor: 31_000_00,
+    netMinor: 1_190_400_00,
+    carriedMinor: 0,
+  }
+
+  describe("the month the carry came from", () => {
+    it("names the calendar predecessor, across a year boundary", () => {
+      expect(previousPeriod("2026-10")).toBe("2026-09")
+      expect(previousPeriod("2026-01")).toBe("2025-12")
+      expect(previousPeriod("2026-11")).toBe("2026-10")
+    })
+
+    it("answers nothing for a period that is not one", () => {
+      expect(previousPeriod("")).toBe("")
+      expect(previousPeriod("not-a-month")).toBe("")
+    })
+  })
+
+  describe("the sub-line", () => {
+    it("reads the account, the bearer and the commission", () => {
+      expect(
+        statementSubtitle(
+          {
+            remitTo: "Zenith · 1023456789",
+            gatewayFeeBearer: "school",
+            pinned: false,
+          },
+          "KASU"
+        )
+      ).toBe(
+        "Remit to Zenith · 1023456789 · Gateway fee borne by KASU · commission set per fee"
+      )
+    })
+
+    it("says the account is not chosen rather than leaving a gap", () => {
+      expect(
+        statementSubtitle(
+          { remitTo: null, gatewayFeeBearer: "qverse", pinned: false },
+          "KASU"
+        )
+      ).toBe(
+        "Remit to — not chosen · Gateway fee borne by Qverse · commission set per fee"
+      )
+
+      // An empty string is the same absence as a null and must read the same.
+      expect(
+        statementSubtitle(
+          { remitTo: "", gatewayFeeBearer: "qverse", pinned: false },
+          "KASU"
+        )
+      ).toContain("Remit to — not chosen")
+    })
+
+    /**
+     * R3, on the one field it does NOT apply to.
+     *
+     * `FeeGatewayFee::BEARER_SCHOOL` is the lowercase 'school'; `FeeOwnership`
+     * is uppercase. One response carries both, so this assertion exists to
+     * fail a blanket uppercase sweep over this file.
+     */
+    it("compares the bearer in the lowercase the server sends", () => {
+      const asSchool = statementSubtitle(
+        { remitTo: null, gatewayFeeBearer: "school", pinned: false },
+        "KASU"
+      )
+      const asUpper = statementSubtitle(
+        { remitTo: null, gatewayFeeBearer: "SCHOOL", pinned: false },
+        "KASU"
+      )
+
+      expect(asSchool).toContain("borne by KASU")
+      // Uppercase is not what the server sends, so it is not the school.
+      expect(asUpper).toContain("borne by Qverse")
+    })
+
+    it("says the terms are fixed once the month is pinned", () => {
+      expect(
+        statementSubtitle(
+          { remitTo: null, gatewayFeeBearer: "school", pinned: true },
+          "KASU"
+        )
+      ).toMatch(/ · terms fixed at issue$/)
+
+      expect(
+        statementSubtitle(
+          { remitTo: null, gatewayFeeBearer: "school", pinned: false },
+          "KASU"
+        )
+      ).not.toContain("terms fixed at issue")
+    })
+  })
+
+  describe("the summary tiles", () => {
+    it("draws four when nothing was carried in", () => {
+      const tiles = summaryTiles(FIGURES, "2026-10", "KASU")
+
+      expect(tiles.map((t) => t.label)).toEqual([
+        "Collected for KASU",
+        "Gateway fees",
+        "Qverse commission",
+        "Payable to KASU",
+      ])
+    })
+
+    it("puts the carry first, named by the month it came from", () => {
+      const tiles = summaryTiles(
+        { ...FIGURES, carriedMinor: -40_000_00 },
+        "2026-10",
+        "KASU"
+      )
+
+      expect(tiles[0]).toEqual({
+        label: "Carried from September 2026",
+        value: "−₦40,000",
+        tone: "var(--warn)",
+      })
+      expect(tiles).toHaveLength(5)
+    })
+
+    it("reads the deductions as money leaving", () => {
+      const tiles = summaryTiles(FIGURES, "2026-10", "KASU")
+
+      expect(tiles[1]!.value).toBe("−₦18,600")
+      expect(tiles[2]!.value).toBe("−₦31,000")
+    })
+
+    /**
+     * THE MONTH THAT RAN BACKWARDS, which the drawn expression cannot say.
+     *
+     * The canvas writes `"−" + N(F.gw)`. `naira()` signs its own output, so
+     * a prefix would print `−−₦18,600` — and the schema says `commissionMinor`
+     * "follows gross: negative when the month ran backwards". On such a month
+     * the gateway fee and the commission come BACK, and a tile reading
+     * "−₦18,600" would be money going the wrong way.
+     */
+    it("turns the deductions round on a month whose refunds won", () => {
+      const tiles = summaryTiles(
+        {
+          grossMinor: -90_000_00,
+          gatewayFeeMinor: -1_350_00,
+          commissionMinor: -2_250_00,
+          netMinor: -86_400_00,
+          carriedMinor: 0,
+        },
+        "2026-10",
+        "KASU"
+      )
+
+      expect(tiles[0]!.value).toBe("−₦90,000")
+      expect(tiles[1]!.value).toBe("₦1,350")
+      expect(tiles[2]!.value).toBe("₦2,250")
+
+      // And no double sign anywhere on the card.
+      for (const tile of tiles) expect(tile.value).not.toContain("−−")
+    })
+
+    it("names the last tile for where the money is going", () => {
+      const payable = summaryTiles(FIGURES, "2026-10", "KASU")
+      expect(payable[3]).toEqual({
+        label: "Payable to KASU",
+        value: "₦1,190,400",
+        tone: "var(--accent)",
+      })
+
+      const carried = summaryTiles(
+        { ...FIGURES, netMinor: -12_000_00 },
+        "2026-10",
+        "KASU"
+      )
+      expect(carried[3]).toEqual({
+        label: "Carried forward",
+        value: "−₦12,000",
+        tone: "var(--warn)",
+      })
+    })
+
+    /**
+     * A ₦0 month is CLOSED, not carried forward. The canvas branches on
+     * `net <= 0` and production on `< 0` (RemittanceStatement:64-78); under
+     * the canvas's reading a ₦0 month would say "Carried forward" and its
+     * action button would be hidden for ever.
+     */
+    it("does not carry a month that nets to nothing", () => {
+      const tiles = summaryTiles({ ...FIGURES, netMinor: 0 }, "2026-10", "KASU")
+
+      expect(tiles[3]!.label).toBe("Payable to KASU")
+      expect(tiles[3]!.tone).toBe("var(--accent)")
+    })
+  })
+
+  describe("who may only look", () => {
+    it("is a reader with neither act", () => {
+      expect(viewOnly((p) => p === "settlements.read")).toBe(true)
+    })
+
+    it("is not somebody who may issue, or may remit", () => {
+      expect(viewOnly((p) => p === "settlements.issue")).toBe(false)
+      expect(viewOnly((p) => p === "settlements.remit")).toBe(false)
+    })
+
+    it("is not the owner", () => {
+      expect(viewOnly(() => true)).toBe(false)
     })
   })
 })
