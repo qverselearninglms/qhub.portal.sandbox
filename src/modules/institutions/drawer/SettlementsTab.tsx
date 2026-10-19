@@ -10,6 +10,7 @@ import {
   addDays,
   clockWat,
   dayWat,
+  dayYearWat,
   fmtDayYear,
   isoDay,
   todayWat,
@@ -34,6 +35,7 @@ import type {
   EstateRevenueMonth,
   EstateRevenueTotals,
   IncompleteRevenueSchool,
+  SettlementLine,
   OutstandingInvoiceRow,
   OutstandingInvoiceStatus,
   UnreachableRevenueSchool,
@@ -2344,7 +2346,351 @@ function StatementPane({
           </div>
         ))}
       </div>
+
+      <StatementLines lines={data.lines} shortName={shortName} />
     </div>
+  )
+}
+
+/** The seven columns, in the drawn order and widths (:89). */
+export const LINE_COLUMNS: ReadonlyArray<readonly [string, string, boolean]> = [
+  ["STUDENT · PAYMENT", "minmax(0,1.3fr)", false],
+  ["FEE · CATEGORY", "minmax(0,1.1fr)", false],
+  ["PAYMENT", "92px", true],
+  ["GATEWAY", "74px", true],
+  ["RATE", "54px", true],
+  ["COMM.", "78px", true],
+  ["TO SCHOOL", "96px", true],
+]
+
+const LINE_GRID = LINE_COLUMNS.map(([, width]) => width).join(" ")
+
+/**
+ * Who paid — "A. Bello · U/2026/001" (:298).
+ *
+ * BOTH HALVES ARE NULLABLE and the sentence for a missing name is already
+ * the estate's: `PayerLabel::UNNAMED` is "Name not recorded", used wherever
+ * a payment has no person behind it. Composing a second wording here would
+ * put two answers to one question on two surfaces reading one row.
+ */
+export function payerLine(
+  payerName: string | null,
+  matricNumber: string | null
+): string {
+  const name = (payerName ?? "").trim()
+  const matric = (matricNumber ?? "").trim()
+
+  if (name === "") {
+    return matric === "" ? "Name not recorded" : `Name not recorded · ${matric}`
+  }
+
+  return matric === "" ? name : `${name} · ${matric}`
+}
+
+/** "PAY-9001 → INV-2201" (:298). */
+export function paymentTrail(
+  paymentReference: string,
+  invoiceNumber: string
+): string {
+  return `${paymentReference} → ${invoiceNumber}`
+}
+
+/**
+ * The commission rate — "2.5%", "2.55%", "10%" (:296).
+ *
+ * THE SERVER'S FORM, NOT THE CANVAS'S. The canvas writes
+ * `toFixed(bps % 100 ? 2 : 0)`, which renders 250 as "2.50%";
+ * `FeeCommission::asPercentage` renders it "2.5%" and says why in its own
+ * tests — it "trims to the shortest exact form … which is why basis points
+ * and not a decimal percentage are what is stored". That formatter is what
+ * the Fees & contract surface shows an operator when they SET the rate, so
+ * a statement line spelling the same rate differently would read as a
+ * different rate.
+ *
+ * A hundredth of a per cent is one basis point, so nothing is lost: 255
+ * still needs its two decimals and keeps them.
+ */
+export function commissionRate(bps: number): string {
+  return `${Number((bps / 100).toFixed(2))}%`
+}
+
+/**
+ * The gateway cell — "on payer", a deduction, or nothing (:298).
+ *
+ * `payerBoreCharge` wins over the figure: on Global Pay a payer can carry
+ * the fee for one payment whatever the school's terms say, and such a line
+ * has nothing deducted.
+ */
+export function gatewayCell(line: {
+  payerBoreCharge?: boolean
+  gatewayFeeMinor: number
+}): string {
+  if (line.payerBoreCharge === true) return "on payer"
+
+  return line.gatewayFeeMinor === 0 ? "—" : naira(-line.gatewayFeeMinor)
+}
+
+/** The commission cell — a deduction, or an em dash when there is none (:296). */
+export function commissionCell(commissionMinor: number): string {
+  return commissionMinor === 0 ? "—" : naira(-commissionMinor)
+}
+
+/**
+ * The sub-line under the fee (:297), or null when the line needs none.
+ *
+ * TWO CASES, in the canvas's own order:
+ *  - a SPLIT fee says whose share the figure is;
+ *  - a part payment says what invoice it is part of.
+ *
+ * `revenueOwner` IS UPPERCASE. R3 names this exact comparison: the canvas
+ * writes `l.i.owner === "split"` and the server serves 'SPLIT'
+ * (FeeOwnership.php:77). A carried-across lowercase literal matches nothing
+ * and the sub-line simply never appears — nothing throws, nothing logs, and
+ * a school reading its statement cannot tell why its share is unexplained.
+ *
+ * AND THE PERCENTAGE IS THE OTHER SIDE OF THE SERVER'S. The canvas prints
+ * `l.i.schoolShare`, the SCHOOL's cut; the server emits `qverseSplitPct`,
+ * QVERSE's (RemittanceStatementLines.php:508). Printing the server's number
+ * under the canvas's label would tell a school it keeps 30% of a fee it
+ * keeps 70% of. The canvas's own fallback of 70 is the school's, so it
+ * stands as written when the server says nothing.
+ */
+export function shareNote(
+  line: {
+    revenueOwner: string
+    qverseSplitPct: number | null
+    invoiceAmountMinor: number
+    paidMinor: number
+  },
+  shortName: string
+): string | null {
+  if (line.revenueOwner === "SPLIT") {
+    const schoolPct =
+      line.qverseSplitPct === null ? 70 : 100 - line.qverseSplitPct
+
+    return `${shortName}'s ${schoolPct}% share of a ${naira(line.paidMinor)} payment`
+  }
+
+  if (
+    line.invoiceAmountMinor !== 0 &&
+    line.invoiceAmountMinor !== line.paidMinor
+  ) {
+    return `of a ${naira(line.invoiceAmountMinor)} invoice`
+  }
+
+  return null
+}
+
+/**
+ * The fee cell's own name (:298) — "Refund · Tuition" on a reversal.
+ *
+ * `feeName` is NULLABLE: a fee deleted after its payment was taken leaves
+ * the join with nothing to say, and the line still renders.
+ */
+export function feeCell(line: {
+  feeName: string | null
+  refund?: boolean
+}): string {
+  const name = line.feeName ?? "Fee no longer on the schedule"
+
+  return line.refund === true ? `Refund · ${name}` : name
+}
+
+/**
+ * The month's lines — "Collected by Qverse for {short}" (:88-92).
+ *
+ * ONE LINE IS ONE PAYMENT, which is why an invoice paid in instalments
+ * appears once per instalment. The figures are the server's — pinned at
+ * issue on an issued month, computed live on a draft — and nothing here
+ * re-derives any of them. The canvas's own pricing pass (`lineOf`,
+ * `shareOf`, `bpsOf`, round-half-even) exists because a canvas has no
+ * backend; lifting it would be a second implementation of money arithmetic.
+ *
+ * HORIZONTAL SCROLL IS THE DRAWN BEHAVIOUR, not a fallback: seven columns
+ * at a 720px floor inside `overflow-x: auto` (:89). The drawer is narrow,
+ * and the alternative is a table that lies about its figures by truncating
+ * them.
+ */
+function StatementLines({
+  lines,
+  shortName,
+}: {
+  lines: SettlementLine[]
+  shortName: string
+}) {
+  return (
+    <>
+      <div style={{ fontSize: 13, fontWeight: 600, marginTop: 18 }}>
+        {`Collected by Qverse for ${shortName}`}
+      </div>
+
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ minWidth: 720 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: LINE_GRID,
+              columnGap: 10,
+              padding: "10px 2px 7px",
+              borderBottom: "1px solid var(--line-strong)",
+              fontSize: 10,
+              letterSpacing: ".09em",
+              color: "var(--txt4)",
+              fontWeight: 600,
+            }}
+          >
+            {LINE_COLUMNS.map(([label, , right]) => (
+              <div
+                key={label}
+                style={right ? { textAlign: "right" } : undefined}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          {lines.length === 0 && (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "14px 2px",
+              }}
+            >
+              No school fees were collected in this month.
+            </div>
+          )}
+
+          {lines.map((line) => {
+            const note = shareNote(line, shortName)
+
+            return (
+              <div
+                key={`${line.paymentId}-${line.refund === true ? "r" : "p"}`}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: LINE_GRID,
+                  columnGap: 10,
+                  alignItems: "center",
+                  padding: "8px 2px",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12.5,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {payerLine(line.payerName, line.matricNumber)}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontSize: 10.5,
+                      color: "var(--txt4)",
+                    }}
+                  >
+                    {`${paymentTrail(line.paymentReference, line.invoiceNumber)} · ${dayYearWat(line.eventAt)}`}
+                  </div>
+
+                  {/* The server composes this whole sentence and it is
+                      rendered verbatim — "Late · paid …, after … was
+                      issued", or one of the two re-pricing notes. Three
+                      readings of one field, none of them this surface's to
+                      word. */}
+                  {line.late !== null && (
+                    <div style={{ fontSize: 10.5, color: "var(--warn)" }}>
+                      {line.late}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ minWidth: 0 }}>
+                  <div>{feeCell(line)}</div>
+                  <div
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontSize: 10,
+                      color: "var(--txt4)",
+                    }}
+                  >
+                    {line.settlementCategory ?? "—"}
+                  </div>
+                  {note !== null && (
+                    <div style={{ fontSize: 10.5, color: "var(--txt3)" }}>
+                      {note}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    textAlign: "right",
+                    fontFamily: "'Geist Mono', monospace",
+                  }}
+                >
+                  {naira(line.schoolShareMinor)}
+                </div>
+                <div
+                  style={{
+                    textAlign: "right",
+                    fontFamily: "'Geist Mono', monospace",
+                    color: "var(--txt3)",
+                  }}
+                >
+                  {gatewayCell(line)}
+                </div>
+                <div
+                  style={{
+                    textAlign: "right",
+                    fontFamily: "'Geist Mono', monospace",
+                    color: "var(--txt3)",
+                  }}
+                >
+                  {commissionRate(line.commissionBps)}
+                </div>
+                <div
+                  style={{
+                    textAlign: "right",
+                    fontFamily: "'Geist Mono', monospace",
+                    color: "var(--txt3)",
+                  }}
+                >
+                  {commissionCell(line.commissionMinor)}
+                </div>
+                <div
+                  style={{
+                    textAlign: "right",
+                    fontFamily: "'Geist Mono', monospace",
+                    fontWeight: 600,
+                  }}
+                >
+                  {naira(line.netMinor)}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* :97 verbatim. It is the only place the whole arrangement is
+          explained to the person reading the statement, and every clause in
+          it is a rule shipped elsewhere in this module. */}
+      <div
+        style={{
+          fontSize: 11.5,
+          color: "var(--txt4)",
+          marginTop: 14,
+          lineHeight: 1.55,
+        }}
+      >
+        {`Each line is one payment, on the statement for the month it was accepted, so an invoice paid in instalments appears once per instalment. A payment that lands after its month was issued goes on the next open statement, marked "Late". A fee owned by the school but collected by Qverse is remitted less the gateway fee (when ${shortName} bears it) and that fee's commission. For a split fee, the line is ${shortName}'s share, and the gateway fee and commission come off that share; the rest is Qverse's and appears in Qverse revenue. Waivers and discount codes reduce what the student paid, so the school bears its own waivers. Qverse-owned fees, like the access fee, never appear on a school's statement.`}
+      </div>
+    </>
   )
 }
 

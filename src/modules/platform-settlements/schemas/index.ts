@@ -77,6 +77,18 @@ export const settlementLineSchema = z
     paidMinor: minorAmount,
     schoolShareMinor: minorAmount,
     gatewayFeeMinor: minorAmount,
+    /**
+     * UPPERCASE — 'SCHOOL' | 'QVERSE' | 'SPLIT' (FeeOwnership.php:71-80).
+     * R3's hazard lives here: every canvas comparison is lowercase, and a
+     * carried-across `=== "split"` matches nothing SILENTLY.
+     */
+    revenueOwner: z.string(),
+    /**
+     * QVERSE'S percentage of a split fee, not the school's — the canvas's
+     * `schoolShare` is the other side of the same number
+     * (RemittanceStatementLines.php:508). Null on every non-split line.
+     */
+    qverseSplitPct: z.number().int().nullable(),
     commissionBps: z.number().int(),
     commissionMinor: minorAmount,
     netMinor: minorAmount,

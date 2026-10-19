@@ -889,3 +889,237 @@ describe("§ the statement pane", () => {
     expect(mocks.statement).toHaveBeenLastCalledWith(7, "2026-09")
   })
 })
+
+/**
+ * S7.8a-3 MOUNTED — the line table (:88-92).
+ *
+ * The pure half is in SettlementsTab.test.ts. This checks the table is a
+ * table: seven headers in the drawn order, one row per payment, the
+ * sub-lines where they belong, and the empty state.
+ */
+describe("§ the statement's lines", () => {
+  function line(over: Record<string, unknown> = {}) {
+    return {
+      paymentId: 11,
+      paymentReference: "PAY-9001",
+      invoiceNumber: "INV-2201",
+      payerName: "A. Bello",
+      matricNumber: "U/2026/001",
+      feeName: "Tuition",
+      settlementCategory: "TUITION",
+      eventAt: "2026-10-04 09:12:00",
+      late: null,
+      revenueOwner: "SCHOOL",
+      qverseSplitPct: null,
+      invoiceAmountMinor: 120_000_00,
+      paidMinor: 120_000_00,
+      schoolShareMinor: 120_000_00,
+      gatewayFeeMinor: 1_800_00,
+      commissionBps: 250,
+      commissionMinor: 3_000_00,
+      netMinor: 115_200_00,
+      ...over,
+    }
+  }
+
+  function withLines(lines: Record<string, unknown>[]) {
+    mocks.statements.mockReturnValue({
+      data: [
+        {
+          period: "2026-10",
+          status: "ISSUED",
+          statusLabel: "ISSUED · TO PAY",
+          carriedForward: false,
+          netMinor: 115_200_00,
+          reference: "RS-KASU-202610",
+          issuedAt: "2026-11-01 09:00:00",
+        },
+      ],
+      isPending: false,
+      error: null,
+    })
+    mocks.statement.mockReturnValue({
+      data: {
+        period: "2026-10",
+        status: "ISSUED",
+        statusLabel: "ISSUED · TO PAY",
+        reference: "RS-KASU-202610",
+        carriedForward: false,
+        closedWithNothingToRemit: false,
+        closedNettingToZero: false,
+        pinned: true,
+        auditSentence: null,
+        gatewayFeeBearer: "school",
+        remitTo: "Zenith · 1023456789",
+        payableTo: null,
+        shortName: "KASU",
+        figures: {
+          grossMinor: 120_000_00,
+          gatewayFeeMinor: 1_800_00,
+          commissionMinor: 3_000_00,
+          netMinor: 115_200_00,
+          carriedMinor: 0,
+        },
+        lines,
+        directPaid: [],
+        issuedAt: "2026-11-01 09:00:00",
+        issuedByName: "A. Rivera",
+        remittedAt: null,
+        remittedReference: null,
+      },
+      isPending: false,
+      error: null,
+    })
+  }
+
+  async function open() {
+    await mount(
+      <SettlementsTab
+        tenantId={7}
+        shortName="KASU"
+        schoolName="Kaduna State University"
+      />
+    )
+  }
+
+  it("stands the seven drawn headers, in the drawn order", async () => {
+    withLines([line()])
+    await open()
+
+    const text = host.textContent ?? ""
+    const headers = [
+      "STUDENT · PAYMENT",
+      "FEE · CATEGORY",
+      "PAYMENT",
+      "GATEWAY",
+      "RATE",
+      "COMM.",
+      "TO SCHOOL",
+    ]
+
+    let at = -1
+    for (const header of headers) {
+      const next = text.indexOf(header, at + 1)
+      expect(next, `${header} is missing or out of order`).toBeGreaterThan(at)
+      at = next
+    }
+  })
+
+  it("draws one row per payment, with its figures", async () => {
+    withLines([line()])
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("A. Bello · U/2026/001")
+    expect(text).toContain("PAY-9001 → INV-2201")
+    expect(text).toContain("Tuition")
+    expect(text).toContain("TUITION")
+    expect(text).toContain("−₦1,800")
+    expect(text).toContain("2.5%")
+    expect(text).toContain("−₦3,000")
+    expect(text).toContain("₦115,200")
+  })
+
+  /**
+   * THE PAYMENT COLUMN IS THE SCHOOL'S SHARE, NOT THE WHOLE PAYMENT.
+   *
+   * On a split fee the two are different numbers, and on every other line
+   * they are the same — which is why a fixture where they agree cannot tell
+   * the right column from the wrong one. A mutation swapping them survived
+   * until this case existed.
+   */
+  it("shows what the school got, not what the student paid", async () => {
+    withLines([
+      line({
+        revenueOwner: "SPLIT",
+        qverseSplitPct: 30,
+        paidMinor: 120_000_00,
+        schoolShareMinor: 84_000_00,
+        netMinor: 79_200_00,
+      }),
+    ])
+    await open()
+
+    const text = host.textContent ?? ""
+
+    // The school's 70%, in the PAYMENT column.
+    expect(text).toContain("₦84,000")
+    // And the whole payment only where the sub-line explains the share.
+    expect(text).toContain("KASU's 70% share of a ₦120,000 payment")
+  })
+
+  it("says the month collected nothing rather than drawing an empty table", async () => {
+    withLines([])
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("No school fees were collected in this month.")
+    // The headers stay: the table is empty, not absent.
+    expect(text).toContain("STUDENT · PAYMENT")
+  })
+
+  it("renders the server's late sentence verbatim", async () => {
+    // Three readings share this field and the server composes all three.
+    // Re-wording any of them here would be a second author on one sentence.
+    withLines([
+      line({
+        late: "Late · paid 4 Nov 2026, after October 2026 was issued",
+      }),
+    ])
+    await open()
+
+    expect(host.textContent).toContain(
+      "Late · paid 4 Nov 2026, after October 2026 was issued"
+    )
+  })
+
+  it("explains a split line's share under its fee", async () => {
+    withLines([line({ revenueOwner: "SPLIT", qverseSplitPct: 30 })])
+    await open()
+
+    expect(host.textContent).toContain("KASU's 70% share of a ₦120,000 payment")
+  })
+
+  it("names the invoice behind a part payment", async () => {
+    withLines([line({ paidMinor: 40_000_00, schoolShareMinor: 40_000_00 })])
+    await open()
+
+    expect(host.textContent).toContain("of a ₦120,000 invoice")
+  })
+
+  it("keeps a refund and its payment apart", async () => {
+    /*
+     * A refund is the reversal OF a payment and carries the same
+     * `paymentId`, so the row key is composite. That key is NOT covered by
+     * this test and nothing else covers it either: React renders both rows
+     * under a duplicate key and, in this setup, does not even warn — so
+     * every assertion available here passes with the key right and with it
+     * wrong. A mutation collapsing it to `key={line.paymentId}` survives,
+     * knowingly, rather than being dressed in a check that proves nothing.
+     *
+     * What IS asserted is that both rows reach the screen and that the
+     * reversal is marked as one.
+     */
+    withLines([line(), line({ refund: true, netMinor: -115_200_00 })])
+    await open()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("Refund · Tuition")
+    expect(text).toContain("−₦115,200")
+  })
+
+  it("carries the whole explanation of the arrangement", async () => {
+    withLines([line()])
+    await open()
+
+    expect(host.textContent).toContain(
+      "Each line is one payment, on the statement for the month it was accepted"
+    )
+    expect(host.textContent).toContain(
+      "Qverse-owned fees, like the access fee, never appear on a school's statement."
+    )
+  })
+})

@@ -110,7 +110,14 @@ import {
   monthLabel,
   periodLabel,
   periodNet,
+  commissionCell,
+  commissionRate,
+  feeCell,
+  gatewayCell,
+  payerLine,
+  paymentTrail,
   previousPeriod,
+  shareNote,
   statementSubtitle,
   statusTone,
   summaryTiles,
@@ -2024,6 +2031,208 @@ describe("§ the statement pane's head", () => {
 
     it("is not the owner", () => {
       expect(viewOnly(() => true)).toBe(false)
+    })
+  })
+})
+
+/**
+ * S7.8a-3 — the line table's cells (Settlements.dc.html:89-92, :296-298).
+ *
+ * Every figure on a line is the server's, pinned at issue. What is tested
+ * here is only how the row SAYS them.
+ */
+describe("§ a statement line", () => {
+  const LINE = {
+    paymentId: 11,
+    paymentReference: "PAY-9001",
+    invoiceNumber: "INV-2201",
+    payerName: "A. Bello",
+    matricNumber: "U/2026/001",
+    feeName: "Tuition",
+    settlementCategory: "TUITION",
+    eventAt: "2026-10-04 09:12:00",
+    late: null,
+    revenueOwner: "SCHOOL",
+    qverseSplitPct: null,
+    invoiceAmountMinor: 120_000_00,
+    paidMinor: 120_000_00,
+    schoolShareMinor: 120_000_00,
+    gatewayFeeMinor: 1_800_00,
+    commissionBps: 250,
+    commissionMinor: 3_000_00,
+    netMinor: 115_200_00,
+  }
+
+  describe("who paid", () => {
+    it("joins the name and the matric as the canvas does", () => {
+      expect(payerLine("A. Bello", "U/2026/001")).toBe("A. Bello · U/2026/001")
+    })
+
+    it("borrows the estate's own sentence for a payment with no name", () => {
+      // `PayerLabel::UNNAMED` is "Name not recorded" and is what the CSV
+      // already writes. A second wording here would answer one question two
+      // ways on two surfaces reading one row.
+      expect(payerLine(null, "U/2026/001")).toBe(
+        "Name not recorded · U/2026/001"
+      )
+      expect(payerLine("   ", "U/2026/001")).toBe(
+        "Name not recorded · U/2026/001"
+      )
+    })
+
+    it("still says something when there is neither", () => {
+      expect(payerLine(null, null)).toBe("Name not recorded")
+    })
+
+    it("drops the separator rather than trailing it", () => {
+      expect(payerLine("A. Bello", null)).toBe("A. Bello")
+      expect(payerLine("A. Bello", "")).toBe("A. Bello")
+    })
+  })
+
+  it("points the payment at the invoice it settled", () => {
+    expect(paymentTrail("PAY-9001", "INV-2201")).toBe("PAY-9001 → INV-2201")
+  })
+
+  describe("the commission rate", () => {
+    it("trims to the shortest exact form, as the server's own formatter does", () => {
+      // `FeeCommission::asPercentage(250)` is "2.5%". The canvas's
+      // `toFixed(2)` would say "2.50%", and the Fees & contract surface
+      // shows the operator the server's spelling when they set the rate.
+      expect(commissionRate(250)).toBe("2.5%")
+      expect(commissionRate(255)).toBe("2.55%")
+      expect(commissionRate(1000)).toBe("10%")
+      expect(commissionRate(0)).toBe("0%")
+    })
+  })
+
+  describe("the gateway cell", () => {
+    it("reads the deduction", () => {
+      expect(gatewayCell({ gatewayFeeMinor: 1_800_00 })).toBe("−₦1,800")
+    })
+
+    it("says so when the payer bore it, whatever the figure", () => {
+      // Global Pay lets a payer carry the fee for ONE payment whatever the
+      // school's terms say, so the flag wins over the number.
+      expect(gatewayCell({ payerBoreCharge: true, gatewayFeeMinor: 0 })).toBe(
+        "on payer"
+      )
+      expect(
+        gatewayCell({ payerBoreCharge: true, gatewayFeeMinor: 1_800_00 })
+      ).toBe("on payer")
+    })
+
+    it("draws a dash rather than ₦0", () => {
+      expect(gatewayCell({ gatewayFeeMinor: 0 })).toBe("—")
+      expect(gatewayCell({ payerBoreCharge: false, gatewayFeeMinor: 0 })).toBe(
+        "—"
+      )
+    })
+  })
+
+  it("draws a dash for a line with no commission", () => {
+    expect(commissionCell(0)).toBe("—")
+    expect(commissionCell(3_000_00)).toBe("−₦3,000")
+  })
+
+  describe("the fee cell", () => {
+    it("marks a reversal", () => {
+      expect(feeCell({ feeName: "Tuition", refund: true })).toBe(
+        "Refund · Tuition"
+      )
+      expect(feeCell({ feeName: "Tuition" })).toBe("Tuition")
+    })
+
+    it("says something when the fee has been deleted", () => {
+      // `feeName` is nullable on the wire: a fee removed after its payment
+      // was taken leaves the join with nothing to say, and the line still
+      // has to render.
+      expect(feeCell({ feeName: null })).toBe("Fee no longer on the schedule")
+      expect(feeCell({ feeName: null, refund: true })).toBe(
+        "Refund · Fee no longer on the schedule"
+      )
+    })
+  })
+
+  describe("the sub-line under the fee", () => {
+    /**
+     * R3, on the comparison it names.
+     *
+     * The canvas writes `l.i.owner === "split"`; the server serves 'SPLIT'.
+     * A carried-across lowercase literal matches nothing and the sub-line
+     * never appears — nothing throws and nothing logs, which is why this is
+     * asserted in both casings.
+     */
+    it("explains a split share, and only for the server's own casing", () => {
+      const split = { ...LINE, revenueOwner: "SPLIT", qverseSplitPct: 30 }
+
+      expect(shareNote(split, "KASU")).toBe(
+        "KASU's 70% share of a ₦120,000 payment"
+      )
+
+      // The canvas's literal, which the server never sends. The sub-line
+      // does not appear at all — it does not appear WRONG, which is what
+      // makes the mismatch invisible.
+      expect(shareNote({ ...split, revenueOwner: "split" }, "KASU")).toBeNull()
+    })
+
+    /**
+     * THE PERCENTAGE IS THE OTHER SIDE OF THE SERVER'S NUMBER.
+     *
+     * The canvas prints `schoolShare`, the SCHOOL's cut; the server emits
+     * `qverseSplitPct`, QVERSE's. Printing the server's figure under the
+     * canvas's label tells a school it keeps 30% of a fee it keeps 70% of.
+     */
+    it("turns Qverse's percentage into the school's", () => {
+      expect(
+        shareNote(
+          { ...LINE, revenueOwner: "SPLIT", qverseSplitPct: 30 },
+          "KASU"
+        )
+      ).toContain("70% share")
+
+      expect(
+        shareNote(
+          { ...LINE, revenueOwner: "SPLIT", qverseSplitPct: 45 },
+          "KASU"
+        )
+      ).toContain("55% share")
+    })
+
+    it("keeps the canvas's fallback when the server says no percentage", () => {
+      expect(
+        shareNote(
+          { ...LINE, revenueOwner: "SPLIT", qverseSplitPct: null },
+          "KASU"
+        )
+      ).toContain("70% share")
+    })
+
+    it("names the invoice a part payment belongs to", () => {
+      expect(shareNote({ ...LINE, paidMinor: 40_000_00 }, "KASU")).toBe(
+        "of a ₦120,000 invoice"
+      )
+    })
+
+    it("says nothing for a whole payment of a whole fee", () => {
+      expect(shareNote(LINE, "KASU")).toBeNull()
+    })
+
+    it("prefers the split explanation over the part one", () => {
+      // A split fee paid in instalments satisfies both conditions; the
+      // canvas tests the owner first because the share is the thing the
+      // figure needs explaining by.
+      expect(
+        shareNote(
+          {
+            ...LINE,
+            revenueOwner: "SPLIT",
+            qverseSplitPct: 30,
+            paidMinor: 40_000_00,
+          },
+          "KASU"
+        )
+      ).toContain("share")
     })
   })
 })
