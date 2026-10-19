@@ -57,7 +57,7 @@ describe("the adjustments transport", () => {
       matricNumber: "U/2026/001",
       feeTypeId: null,
       percent: 50,
-      kind: "scholarship",
+      kind: "Scholarship",
       reason: "State scholarship board",
     })
 
@@ -66,7 +66,7 @@ describe("the adjustments transport", () => {
       matricNumber: "U/2026/001",
       feeTypeId: null,
       percent: 50,
-      kind: "scholarship",
+      kind: "Scholarship",
       reason: "State scholarship board",
     })
   })
@@ -86,7 +86,7 @@ describe("the adjustments transport", () => {
       matricNumber: "U/2026/001",
       feeTypeId: null,
       percent: 50,
-      kind: "waiver",
+      kind: "Waiver",
       reason: "",
     })
 

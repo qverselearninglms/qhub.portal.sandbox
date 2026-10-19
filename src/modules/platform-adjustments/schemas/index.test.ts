@@ -21,7 +21,7 @@ const WAIVER = {
   feeName: "Tuition",
   coversEveryFee: false,
   percent: 50,
-  kind: "scholarship",
+  kind: "Scholarship",
   reason: "State scholarship board",
   grantedByName: "A. Rivera",
   grantedAt: "2026-10-04T09:12:00+01:00",
@@ -216,12 +216,31 @@ describe("the vocabularies the server will accept", () => {
     expect([...WAIVER_PERCENTS]).toEqual([25, 50, 75, 100])
   })
 
-  it("names the two kinds and the two modes, lowercase", () => {
-    expect([...WAIVER_KINDS]).toEqual(["scholarship", "waiver"])
+  /**
+   * TWO ENUMS IN ONE MODULE WITH OPPOSITE CASING, which is why this asserts
+   * the literals rather than a rule about them.
+   *
+   * `FeeWaiver::KIND_SCHOLARSHIP` IS "Scholarship" — the constant is the
+   * capitalised word, the controller validates `Rule::in` against it, and
+   * the row comes back carrying the string the card prints. The modes beside
+   * it really are lowercase. This file had the kinds lowercase first, by
+   * analogy with the modes, which would have sent a value the server 422s —
+   * and the test written alongside it asserted the wrong thing in a loop,
+   * the same shape as the three bursary codes.
+   */
+  it("names the two kinds capitalised and the two modes lowercase", () => {
+    expect([...WAIVER_KINDS]).toEqual(["Scholarship", "Waiver"])
     expect([...DISCOUNT_MODES]).toEqual(["pct", "flat"])
 
-    for (const word of [...WAIVER_KINDS, ...DISCOUNT_MODES]) {
-      expect(word).toBe(word.toLowerCase())
+    // Said as literals AND as the property, so a sweep that "normalised"
+    // one of them has to fail twice.
+    for (const kind of WAIVER_KINDS) {
+      expect(kind).toBe(kind[0]!.toUpperCase() + kind.slice(1))
+      expect(kind).not.toBe(kind.toLowerCase())
+    }
+
+    for (const mode of DISCOUNT_MODES) {
+      expect(mode).toBe(mode.toLowerCase())
     }
   })
 })
@@ -235,7 +254,7 @@ describe("the outbound payloads", () => {
         matricNumber: "U/2026/001",
         feeTypeId: null,
         percent: 50,
-        kind: "waiver",
+        kind: "Waiver",
         reason: "",
       })
     ).not.toThrow()
@@ -247,7 +266,7 @@ describe("the outbound payloads", () => {
         matricNumber: "",
         feeTypeId: null,
         percent: 50,
-        kind: "waiver",
+        kind: "Waiver",
         reason: "x",
       })
     ).toThrow()

@@ -16,8 +16,19 @@ import { z } from "zod"
  * the emitting line rather than against a sample response.
  */
 
-/** `FeeWaiver::KINDS` — the two things a reduction can be called. */
-export const WAIVER_KINDS = ["scholarship", "waiver"] as const
+/**
+ * `FeeWaiver::KINDS` — the two things a reduction can be called.
+ *
+ * CAPITALISED ON THE WIRE, and that is not a display choice: the constants
+ * ARE "Scholarship" and "Waiver" (FeeWaiver:25-31), the controller validates
+ * `Rule::in(FeeWaiver::KINDS)`, and the row comes back carrying the same
+ * string the card prints. Sending the lowercase form is a 422.
+ *
+ * This file had them lowercase first, by analogy with `DISCOUNT_MODES` just
+ * below — which really is lowercase. Two enums in one module with opposite
+ * casing, which is why neither is assumed and both are pinned.
+ */
+export const WAIVER_KINDS = ["Scholarship", "Waiver"] as const
 
 /**
  * `FeeWaiver::PERCENTS` — the four the server will accept, and no others.
@@ -28,7 +39,10 @@ export const WAIVER_KINDS = ["scholarship", "waiver"] as const
  */
 export const WAIVER_PERCENTS = [25, 50, 75, 100] as const
 
-/** `FeeDiscountCode::MODES` — lowercase on the wire (`FeeAdjustments:79-81`). */
+/**
+ * `FeeDiscountCode::MODES` — LOWERCASE on the wire (`FeeAdjustments:79-81`),
+ * unlike `WAIVER_KINDS` directly above. Checked, not inferred.
+ */
 export const DISCOUNT_MODES = ["pct", "flat"] as const
 
 /**
