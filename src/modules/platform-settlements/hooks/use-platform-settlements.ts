@@ -119,6 +119,20 @@ export function useEstateRevenue(query: EstateRevenueQuery, enabled = true) {
 }
 
 /**
+ * Ask for the month's statement as a page.
+ *
+ * A mutation for the same reason the exports are: it is an act with a
+ * moment, it is not cached, and it resolves with the document rather than
+ * doing anything with it. Opening it is the surface's business.
+ */
+export function useStatementDocument() {
+  return useMutation({
+    mutationFn: ({ tenantId, period }: StatementAct) =>
+      platformSettlementsService.statementDocument(tenantId, period),
+  })
+}
+
+/**
  * Ask for one month's CSV.
  *
  * A mutation for the same reason the estate export is one: it is an act with

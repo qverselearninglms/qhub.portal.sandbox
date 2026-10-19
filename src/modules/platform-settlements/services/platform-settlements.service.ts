@@ -63,6 +63,21 @@ export const platformSettlementsService = {
       responseType: "blob",
     }),
 
+  /**
+   * The month's statement as its own HTML page. Needs `settlements.read`.
+   *
+   * TEXT AND NOT A BLOB, unlike the CSV beside it. The CSV is a file to
+   * save, so a Blob is what a download wants; this is a page to READ, and
+   * the surface opens it in a tab. It still has to come through the client
+   * rather than a plain `<a href>` for the reason the CSV does — the API
+   * needs the bearer and a link carries no headers.
+   */
+  statementDocument: (tenantId: number, period: string): Promise<string> =>
+    apiClient.get<string>(`${periodPath(tenantId, period)}/document`, {
+      ...AUTH,
+      responseType: "text",
+    }),
+
   /** Issue the month — pins the figures. Needs `settlements.issue`. */
   issueStatement: (
     tenantId: number,

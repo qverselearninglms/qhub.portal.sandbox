@@ -20,6 +20,8 @@ import {
   useIssueStatement,
   useRecordRemittance,
   useStatementCsv,
+  useStatementDocument,
+  useWithdrawStatement,
   useTenantStatement,
   useTenantStatements,
 } from "@/modules/platform-settlements/hooks/use-platform-settlements"
@@ -2825,13 +2827,18 @@ function StatementActions({
   const { can } = usePlatformPermissions()
   const [reference, setReference] = useState("")
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [voiding, setVoiding] = useState(false)
+  const [voidReason, setVoidReason] = useState("")
 
   const issue = useIssueStatement()
   const remit = useRecordRemittance()
   const csv = useStatementCsv()
+  const withdraw = useWithdrawStatement()
+  const document_ = useStatementDocument()
 
   const act = primaryAct(statement, !viewOnly(can))
   const working = issue.isPending || remit.isPending
+  const withdrawable = canWithdraw(statement, !viewOnly(can))
 
   const say = (error: unknown) =>
     setRefusal(
@@ -2854,6 +2861,57 @@ function StatementActions({
         payload: { reference: reference.trim() },
       },
       { onError: say }
+    )
+  }
+
+  function voidIt() {
+    setRefusal(null)
+
+    withdraw.mutate(
+      {
+        tenantId,
+        period: statement.period,
+        payload: { reason: voidReason.trim() },
+      },
+      {
+        onSuccess: () => {
+          setVoiding(false)
+          setVoidReason("")
+        },
+        onError: say,
+      }
+    )
+  }
+
+  /**
+   * Open the statement in a new tab (B106 §B4).
+   *
+   * A BLOB URL AND NOT A LINK, because the API needs the bearer and an
+   * `<a href>` carries no headers — the same reason the CSV comes through
+   * the client. The tab is opened BEFORE the request so the browser sees it
+   * as a direct result of the press; opening one after an await is what
+   * pop-up blockers stop.
+   */
+  function openDocument() {
+    setRefusal(null)
+
+    const tab = window.open("", "_blank")
+
+    document_.mutate(
+      { tenantId, period: statement.period },
+      {
+        onSuccess: (html) => {
+          if (tab === null) return
+
+          tab.document.open()
+          tab.document.write(html)
+          tab.document.close()
+        },
+        onError: (error) => {
+          tab?.close()
+          say(error)
+        },
+      }
     )
   }
 
@@ -2912,6 +2970,127 @@ function StatementActions({
         </div>
       )}
 
+      {/*
+          :99's panel. The drawn sentence runs "The statement is kept,
+          marked VOID, and {short}'s bursary is emailed that it's
+          withdrawn. The month goes back to draft and can be re-issued as
+          {reRef}. Nothing has been paid out, so no money moves."
+
+          THE `{reRef}` CLAUSE IS NOT HERE and the sentence stops at "can be
+          re-issued". B106 §B2 puts the next reference on an issue preview
+          that does not exist, and composing one client-side would duplicate
+          `referenceFor` out of the normalised short name — the same reason
+          the draft header says "· draft" rather than a number. Everything
+          else in the sentence is true and shipped: the row is kept, the
+          mail is queued, and the month returns to draft by absence.
+      */}
+      {voiding && (
+        <div
+          style={{
+            background: "var(--neg-bg)",
+            borderRadius: 12,
+            padding: "12px 14px",
+            marginTop: 14,
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--neg)" }}>
+            {statement.reference === null
+              ? "Void this statement?"
+              : `Void ${statement.reference}?`}
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt2)",
+              marginTop: 3,
+              lineHeight: 1.5,
+            }}
+          >
+            {`The statement is kept, marked VOID, and ${shortName}'s bursary is emailed that it's withdrawn. The month goes back to draft and can be re-issued. Nothing has been paid out, so no money moves.`}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              marginTop: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <input
+              value={voidReason}
+              onChange={(event) => setVoidReason(event.target.value)}
+              placeholder="Reason — e.g. wrong account selected"
+              aria-label="Reason for voiding"
+              style={{
+                flex: 1,
+                minWidth: 200,
+                background: "var(--card)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 9,
+                padding: "8px 10px",
+                fontSize: 12.5,
+                color: "var(--txt)",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setVoiding(false)
+                setRefusal(null)
+              }}
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt2)",
+                padding: "8px 10px",
+                cursor: "pointer",
+                background: "transparent",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              onClick={voidIt}
+              disabled={withdraw.isPending}
+              style={{
+                background: "var(--neg)",
+                color: "#fff",
+                fontSize: 12.5,
+                fontWeight: 500,
+                padding: "8px 14px",
+                borderRadius: 9,
+                cursor: withdraw.isPending ? "default" : "pointer",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Void statement
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/*
+          :100 — the months this one has already had and lost. The only
+          place the word VOID appears at all (B106 §A2): a month row shows
+          its STANDING statement, or DRAFT.
+      */}
+      {statement.withdrawn.length > 0 && (
+        <div
+          style={{
+            fontSize: 11.5,
+            color: "var(--txt4)",
+            marginTop: 10,
+            lineHeight: 1.5,
+          }}
+        >
+          {statement.withdrawn.map(withdrawalLine).join("  ·  ")}
+        </div>
+      )}
+
       {refusal !== null && (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
           {refusal}
@@ -2929,6 +3108,29 @@ function StatementActions({
           alignItems: "center",
         }}
       >
+        {/* :103. Opens the document route in a tab — print and save-as-PDF
+            are the browser's own, from the toolbar the document carries. */}
+        {statement.pinned && (
+          <button
+            type="button"
+            onClick={openDocument}
+            disabled={document_.isPending}
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt2)",
+              background: "transparent",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "9px 13px",
+              cursor: document_.isPending ? "default" : "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            {document_.isPending ? "Opening…" : "Open statement"}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={download}
@@ -2958,7 +3160,31 @@ function StatementActions({
           </span>
         )}
 
-        {act !== null && (
+        {withdrawable && !voiding && (
+          <button
+            type="button"
+            onClick={() => {
+              setVoiding(true)
+              setRefusal(null)
+            }}
+            style={{
+              marginLeft: "auto",
+              fontSize: 12.5,
+              color: "var(--neg)",
+              background: "transparent",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "9px 13px",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            Void statement
+          </button>
+        )}
+
+        {act !== null && !voiding && (
           <button
             type="button"
             onClick={run}
@@ -2992,6 +3218,68 @@ function StatementActions({
       )}
     </>
   )
+}
+
+/**
+ * One line of a month's withdrawal history (:100).
+ *
+ * "RS-KASU-202610 VOID · 4 Nov 2026 by K. Okafor — wrong account selected ·
+ * withdrawal emailed to bursary@kasu.edu.ng"
+ *
+ * EVERY SEGMENT IS DROPPED RATHER THAN LEFT EMPTY, as the waiver sub-line
+ * is: these rows are old by definition and the columns behind them were
+ * added at different times, so a row from before one of them should read
+ * short rather than read broken.
+ *
+ * The VOID chip is the only place that word appears — B106 §A2: "VOID shows
+ * only inside the history line, never on a month row." A month shows its
+ * STANDING statement, or DRAFT.
+ */
+export function withdrawalLine(entry: {
+  ref: string | null
+  reason: string | null
+  by: string | null
+  at: string | null
+  to: string | null
+}): string {
+  const head = [entry.ref, "VOID"].filter(Boolean).join(" ")
+
+  const when = entry.at === null ? "" : dayYearWat(entry.at)
+  const parts = [
+    when === "" ? "" : when,
+    entry.by === null ? "" : `by ${entry.by}`,
+  ]
+    .filter((part) => part !== "")
+    .join(" ")
+
+  let line = parts === "" ? head : `${head} · ${parts}`
+
+  if ((entry.reason ?? "").trim() !== "") line += ` — ${entry.reason}`
+  if ((entry.to ?? "").trim() !== "") {
+    line += ` · withdrawal emailed to ${entry.to}`
+  }
+
+  return line
+}
+
+/**
+ * Whether this month can be withdrawn, and by this operator.
+ *
+ * ISSUED, NOT REMITTED, AND NOT A READER. Once the transfer is recorded the
+ * money has gone and there is nothing to withdraw; B100 §5e allows it on
+ * ISSUED alone.
+ *
+ * NOT A FOUR-EYES CHECK, and it must not become one. §5d says a different
+ * person must void than issued, and the read carries `issuedByName` and
+ * never an actor id — a client comparing names would be wrong on a name
+ * collision, which is the case the rule exists for. The server refuses it
+ * and says so; this only decides whether the button is drawn at all.
+ */
+export function canWithdraw(
+  statement: { pinned: boolean; remittedAt: string | null },
+  canAct: boolean
+): boolean {
+  return canAct && statement.pinned && statement.remittedAt === null
 }
 
 /** The three halves this tab shows, in the canvas's own order (:271). */

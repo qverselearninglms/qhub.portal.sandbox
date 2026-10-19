@@ -117,6 +117,29 @@ export const settlementStatementSchema = z.object({
   figures: settlementFiguresSchema,
   lines: z.array(settlementLineSchema),
   directPaid: z.array(z.record(z.string(), z.unknown())),
+  /**
+   * Every statement this month has had and WITHDRAWN, newest first.
+   *
+   * A SECOND LIST BESIDE THE MONTH. The month itself is read
+   * `stillStands()` — a withdrawn row is not its statement and must never
+   * answer for its status or its figures — so the history travels
+   * separately rather than widening the same scope.
+   *
+   * `to` is who the withdrawal was emailed to; withdrawing queues the mail
+   * and stamps the addresses, which is what lets the history line say that
+   * somebody outside this console was told.
+   */
+  withdrawn: z.array(
+    z
+      .object({
+        ref: z.string().nullable(),
+        reason: z.string().nullable(),
+        by: z.string().nullable(),
+        at: z.string().nullable(),
+        to: z.string().nullable(),
+      })
+      .passthrough()
+  ),
   issuedAt: z.string().nullable(),
   issuedByName: z.string().nullable(),
   remittedAt: z.string().nullable(),

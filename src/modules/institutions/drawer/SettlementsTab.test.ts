@@ -111,6 +111,7 @@ import {
   periodLabel,
   periodNet,
   ACT_LABELS,
+  canWithdraw,
   commissionCell,
   commissionRate,
   feeCell,
@@ -123,6 +124,7 @@ import {
   statementSubtitle,
   statementCsvName,
   statusTone,
+  withdrawalLine,
   summaryTiles,
   viewOnly,
   monthSpan,
@@ -2342,6 +2344,100 @@ describe("§ the statement's acts", () => {
       // `StatementCsv::filenameFor(null)` is "statement.csv" — a draft has
       // no reference and the file still needs a name.
       expect(statementCsvName(null)).toBe("statement.csv")
+    })
+  })
+})
+
+/**
+ * S7.8a-4b — withdrawing a statement, and the history it leaves
+ * (Settlements.dc.html:99-100, :107).
+ */
+describe("§ withdrawing a statement", () => {
+  const ENTRY = {
+    ref: "RS-KASU-202610",
+    reason: "wrong account selected",
+    by: "K. Okafor",
+    at: "2026-11-04 10:00:00",
+    to: "bursary@kasu.edu.ng",
+  }
+
+  describe("the history line", () => {
+    it("reads the whole sentence when every part is there", () => {
+      expect(withdrawalLine(ENTRY)).toBe(
+        "RS-KASU-202610 VOID · 4 Nov 2026 by K. Okafor — wrong account selected · withdrawal emailed to bursary@kasu.edu.ng"
+      )
+    })
+
+    /**
+     * These rows are old by definition and the columns behind them were
+     * added at different times, so a row from before one of them should
+     * read SHORT rather than read broken.
+     */
+    it("drops a part it does not have rather than leaving a gap", () => {
+      expect(withdrawalLine({ ...ENTRY, to: null })).toBe(
+        "RS-KASU-202610 VOID · 4 Nov 2026 by K. Okafor — wrong account selected"
+      )
+
+      expect(withdrawalLine({ ...ENTRY, reason: null, to: null })).toBe(
+        "RS-KASU-202610 VOID · 4 Nov 2026 by K. Okafor"
+      )
+
+      expect(
+        withdrawalLine({ ...ENTRY, by: null, reason: null, to: null })
+      ).toBe("RS-KASU-202610 VOID · 4 Nov 2026")
+
+      expect(
+        withdrawalLine({
+          ref: null,
+          reason: null,
+          by: null,
+          at: null,
+          to: null,
+        })
+      ).toBe("VOID")
+    })
+
+    it("leaves no dangling separator whatever is missing", () => {
+      for (const entry of [
+        { ...ENTRY, to: null },
+        { ...ENTRY, by: null },
+        { ...ENTRY, at: null },
+        { ...ENTRY, reason: "   " },
+      ]) {
+        const line = withdrawalLine(entry)
+
+        expect(line).not.toContain(" ·  · ")
+        expect(line.trim().endsWith("·")).toBe(false)
+        expect(line.trim().endsWith("—")).toBe(false)
+      }
+    })
+
+    /** B106 §A2 — this is the ONLY place the word appears. */
+    it("is where VOID lives", () => {
+      expect(withdrawalLine(ENTRY)).toContain("VOID")
+    })
+  })
+
+  describe("whether the month can be withdrawn at all", () => {
+    const ISSUED = { pinned: true, remittedAt: null }
+
+    it("can, once it is issued and not yet remitted", () => {
+      expect(canWithdraw(ISSUED, true)).toBe(true)
+    })
+
+    it("cannot once the transfer is recorded", () => {
+      // The money has gone. B100 §5e allows it on ISSUED alone.
+      expect(
+        canWithdraw({ ...ISSUED, remittedAt: "2026-11-04 10:00:00" }, true)
+      ).toBe(false)
+    })
+
+    it("cannot before it is issued", () => {
+      expect(canWithdraw({ pinned: false, remittedAt: null }, true)).toBe(false)
+    })
+
+    it("cannot by somebody who may only look", () => {
+      expect(canWithdraw(ISSUED, false)).toBe(false)
     })
   })
 })

@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   issue: vi.fn(),
   remit: vi.fn(),
   csv: vi.fn(),
+  withdraw: vi.fn(),
+  document: vi.fn(),
   /**
    * What this operator holds. `settlements.read` alone by default, which is
    * the reader the view-only banner is for and what every test written
@@ -56,6 +58,8 @@ vi.mock(
     useIssueStatement: () => mocks.issue(),
     useRecordRemittance: () => mocks.remit(),
     useStatementCsv: () => mocks.csv(),
+    useWithdrawStatement: () => mocks.withdraw(),
+    useStatementDocument: () => mocks.document(),
   })
 )
 
@@ -598,6 +602,8 @@ describe("§ the settlements tab strip and month list", () => {
     mocks.issue.mockReturnValue(actMock(vi.fn()))
     mocks.remit.mockReturnValue(actMock(vi.fn()))
     mocks.csv.mockReturnValue(actMock(vi.fn()))
+    mocks.withdraw.mockReturnValue(actMock(vi.fn()))
+    mocks.document.mockReturnValue(actMock(vi.fn()))
   })
 
   function text(): string {
@@ -751,6 +757,7 @@ describe("§ the statement pane", () => {
       issuedByName: "A. Rivera",
       remittedAt: null,
       remittedReference: null,
+      withdrawn: [],
       ...over,
     }
   }
@@ -779,6 +786,8 @@ describe("§ the statement pane", () => {
     mocks.issue.mockReturnValue(actMock(vi.fn()))
     mocks.remit.mockReturnValue(actMock(vi.fn()))
     mocks.csv.mockReturnValue(actMock(vi.fn()))
+    mocks.withdraw.mockReturnValue(actMock(vi.fn()))
+    mocks.document.mockReturnValue(actMock(vi.fn()))
   })
 
   async function open() {
@@ -1012,6 +1021,7 @@ describe("§ the statement's lines", () => {
         issuedByName: "A. Rivera",
         remittedAt: null,
         remittedReference: null,
+        withdrawn: [],
       },
       isPending: false,
       error: null,
@@ -1207,6 +1217,7 @@ describe("§ issuing, remitting and downloading", () => {
       issuedByName: null,
       remittedAt: null,
       remittedReference: null,
+      withdrawn: [],
       ...over,
     }
   }
@@ -1214,15 +1225,21 @@ describe("§ issuing, remitting and downloading", () => {
   let issued: ReturnType<typeof vi.fn>
   let remitted: ReturnType<typeof vi.fn>
   let exported: ReturnType<typeof vi.fn>
+  let withdrawn: ReturnType<typeof vi.fn>
+  let opened: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     issued = vi.fn()
     remitted = vi.fn()
     exported = vi.fn()
+    withdrawn = vi.fn()
+    opened = vi.fn()
 
     mocks.issue.mockReturnValue(actMock(issued))
     mocks.remit.mockReturnValue(actMock(remitted))
     mocks.csv.mockReturnValue(actMock(exported))
+    mocks.withdraw.mockReturnValue(actMock(withdrawn))
+    mocks.document.mockReturnValue(actMock(opened))
 
     mocks.statements.mockReturnValue({
       data: [
@@ -1469,7 +1486,16 @@ describe("§ issuing, remitting and downloading", () => {
     )
   })
 
-  it("does not draw the three controls whose backing does not exist", async () => {
+  /**
+   * TWO OF THE THREE HELD CONTROLS NOW SHIP, and this case records which.
+   *
+   * "Open statement" had a renderer and no route, and "Void statement" had
+   * an endpoint and no way to show what had been voided; both endpoints
+   * landed with B106 §B3 and §B4. "Record refund" is still held — there is
+   * no web data layer for it, and no field on a line says whether a
+   * payment has already been refunded.
+   */
+  it("still does not draw the one control whose backing is missing", async () => {
     mocks.statement.mockReturnValue({
       data: month({ pinned: true, reference: "RS-KASU-202610" }),
       isPending: false,
@@ -1480,12 +1506,319 @@ describe("§ issuing, remitting and downloading", () => {
 
     const text = host.textContent ?? ""
 
-    // "Open statement" has a renderer and no route; "Void statement" has an
-    // endpoint and no way to show what was voided; "Record refund" has no
-    // web data layer. Each is held deliberately, so each is asserted absent
-    // rather than left to be noticed missing.
-    expect(text).not.toContain("Open statement")
-    expect(text).not.toContain("Void statement")
+    expect(text).toContain("Open statement")
+    expect(text).toContain("Void statement")
     expect(text).not.toContain("Record refund")
+  })
+
+  it("offers no document on a month that has not been issued", async () => {
+    // There is a reading, but nothing to open: the document route renders
+    // the standing statement and a draft is not one anybody has been sent.
+    await open()
+
+    expect(button("Open statement")).toBeUndefined()
+  })
+
+  it("opens the document in a tab, written from the server's own HTML", async () => {
+    const tab = {
+      document: { open: vi.fn(), write: vi.fn(), close: vi.fn() },
+      close: vi.fn(),
+    }
+    const opener = vi
+      .spyOn(window, "open")
+      .mockReturnValue(tab as unknown as Window)
+
+    try {
+      mocks.statement.mockReturnValue({
+        data: month({ pinned: true, reference: "RS-KASU-202610" }),
+        isPending: false,
+        error: null,
+      })
+
+      await open()
+
+      await act(async () => {
+        button("Open statement")!.click()
+      })
+
+      // The tab is opened BEFORE the request, synchronously with the press
+      // — one opened after an await is what a pop-up blocker stops.
+      expect(opener).toHaveBeenCalled()
+      expect(opened.mock.calls[0]![0]).toEqual({
+        tenantId: 7,
+        period: "2026-10",
+      })
+
+      const onSuccess = opened.mock.calls[0]![1].onSuccess as (
+        html: string
+      ) => void
+
+      await act(async () => {
+        onSuccess("<html><body>RS-KASU-202610</body></html>")
+      })
+
+      expect(tab.document.write).toHaveBeenCalledWith(
+        "<html><body>RS-KASU-202610</body></html>"
+      )
+      expect(tab.document.close).toHaveBeenCalled()
+    } finally {
+      opener.mockRestore()
+    }
+  })
+
+  it("closes the tab it opened when the document is refused", async () => {
+    const tab = {
+      document: { open: vi.fn(), write: vi.fn(), close: vi.fn() },
+      close: vi.fn(),
+    }
+    const opener = vi
+      .spyOn(window, "open")
+      .mockReturnValue(tab as unknown as Window)
+
+    try {
+      mocks.statement.mockReturnValue({
+        data: month({ pinned: true, reference: "RS-KASU-202610" }),
+        isPending: false,
+        error: null,
+      })
+
+      await open()
+      await act(async () => {
+        button("Open statement")!.click()
+      })
+
+      const onError = opened.mock.calls[0]![1].onError as (e: unknown) => void
+
+      await act(async () => {
+        onError(new ApiClientError("Server error (500)", undefined, 500, {}))
+      })
+
+      // A blank tab left standing is worse than no tab: it looks like the
+      // document failed to render rather than like the request failed.
+      expect(tab.close).toHaveBeenCalled()
+      expect(host.textContent).toContain("Something went wrong on our side")
+    } finally {
+      opener.mockRestore()
+    }
+  })
+
+  describe("voiding", () => {
+    function issued(over: Record<string, unknown> = {}) {
+      mocks.statement.mockReturnValue({
+        data: month({
+          pinned: true,
+          status: "ISSUED",
+          statusLabel: "ISSUED · TO PAY",
+          reference: "RS-KASU-202610",
+          issuedAt: "2026-11-01 09:00:00",
+          issuedByName: "A. Rivera",
+          ...over,
+        }),
+        isPending: false,
+        error: null,
+      })
+    }
+
+    it("offers the void on an issued month that has not been remitted", async () => {
+      issued()
+      await open()
+
+      expect(button("Void statement")).toBeDefined()
+    })
+
+    it("offers none once the transfer is recorded", async () => {
+      // The money has gone; B100 §5e allows a withdrawal on ISSUED alone.
+      issued({
+        remittedAt: "2026-11-04 10:00:00",
+        remittedReference: "ZEN-TRF-1",
+        statusLabel: "REMITTED",
+      })
+      await open()
+
+      expect(button("Void statement")).toBeUndefined()
+    })
+
+    it("offers none to a reader", async () => {
+      mocks.grants.current = ["settlements.read"]
+      issued()
+      await open()
+
+      expect(button("Void statement")).toBeUndefined()
+    })
+
+    it("asks for a reason before it will do anything", async () => {
+      issued()
+      await open()
+
+      await act(async () => {
+        button("Void statement")!.click()
+      })
+
+      const text = host.textContent ?? ""
+
+      expect(text).toContain("Void RS-KASU-202610?")
+      expect(text).toContain("so no money moves")
+      expect(
+        host.querySelector('input[aria-label="Reason for voiding"]')
+      ).not.toBeNull()
+
+      // Nothing has been sent by opening the panel.
+      expect(withdrawn).not.toHaveBeenCalled()
+    })
+
+    /**
+     * The drawn sentence ends "can be re-issued as {reRef}". The next
+     * reference comes from an issue preview that does not exist (B106 §B2),
+     * and composing one here would duplicate `referenceFor`. The clause
+     * stops short rather than inventing a number.
+     */
+    it("does not promise a reference it cannot know", async () => {
+      issued()
+      await open()
+      await act(async () => {
+        button("Void statement")!.click()
+      })
+
+      const text = host.textContent ?? ""
+
+      expect(text).toContain("can be re-issued.")
+      expect(text).not.toMatch(/re-issued as RS/)
+    })
+
+    it("sends the reason, trimmed, and keeps the panel out of the way", async () => {
+      issued()
+      await open()
+      await act(async () => {
+        button("Void statement")!.click()
+      })
+
+      const field = host.querySelector(
+        'input[aria-label="Reason for voiding"]'
+      ) as HTMLInputElement
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )!.set!
+
+        setter.call(field, "  wrong account selected  ")
+        field.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+
+      await act(async () => {
+        host.querySelectorAll("button").forEach((b) => {
+          if (
+            b.textContent?.trim() === "Void statement" &&
+            b.style.background === "var(--neg)"
+          ) {
+            b.click()
+          }
+        })
+      })
+
+      expect(withdrawn.mock.calls[0]![0]).toEqual({
+        tenantId: 7,
+        period: "2026-10",
+        payload: { reason: "wrong account selected" },
+      })
+    })
+
+    it("puts the panel away on Keep it, having sent nothing", async () => {
+      issued()
+      await open()
+      await act(async () => {
+        button("Void statement")!.click()
+      })
+
+      await act(async () => {
+        button("Keep it")!.click()
+      })
+
+      expect(
+        host.querySelector('input[aria-label="Reason for voiding"]')
+      ).toBeNull()
+      expect(withdrawn).not.toHaveBeenCalled()
+    })
+
+    /**
+     * B106 §A2 — VOID shows ONLY inside the history line. A month shows its
+     * standing statement, or DRAFT.
+     */
+    it("reads the history of what this month has already lost", async () => {
+      mocks.statement.mockReturnValue({
+        data: month({
+          status: "DRAFT",
+          statusLabel: "DRAFT",
+          reference: null,
+          pinned: false,
+          withdrawn: [
+            {
+              ref: "RS-KASU-202610",
+              reason: "wrong account selected",
+              by: "K. Okafor",
+              at: "2026-11-04 10:00:00",
+              to: "bursary@kasu.edu.ng",
+            },
+          ],
+        }),
+        isPending: false,
+        error: null,
+      })
+
+      await open()
+
+      const text = host.textContent ?? ""
+
+      expect(text).toContain(
+        "RS-KASU-202610 VOID · 4 Nov 2026 by K. Okafor — wrong account selected · withdrawal emailed to bursary@kasu.edu.ng"
+      )
+
+      // The month itself is a draft and says so; VOID is in the history
+      // line and nowhere else.
+      expect(text).toContain("Remittance statement · draft")
+    })
+
+    it("says the server's refusal when a void is refused", async () => {
+      issued()
+      await open()
+      await act(async () => {
+        button("Void statement")!.click()
+      })
+
+      await act(async () => {
+        host.querySelectorAll("button").forEach((b) => {
+          if (
+            b.textContent?.trim() === "Void statement" &&
+            b.style.background === "var(--neg)"
+          ) {
+            b.click()
+          }
+        })
+      })
+
+      const onError = withdrawn.mock.calls[0]![1].onError as (
+        e: unknown
+      ) => void
+
+      await act(async () => {
+        onError(
+          new ApiClientError(
+            "A. Rivera issued this statement — a different person must void it.",
+            undefined,
+            403,
+            {
+              message:
+                "A. Rivera issued this statement — a different person must void it.",
+              error: { code: "STATEMENT_ISSUER_CANNOT_VOID" },
+            }
+          )
+        )
+      })
+
+      // The four-eyes rule is the SERVER's — the read carries a name and
+      // never an actor id, so nothing here pre-computes it.
+      expect(host.textContent).toContain("a different person must void it")
+    })
   })
 })

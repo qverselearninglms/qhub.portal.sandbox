@@ -62,6 +62,7 @@ const DRAFT = {
   issuedByName: null,
   remittedAt: null,
   remittedReference: null,
+  withdrawn: [],
 }
 
 describe("parsing a month", () => {
