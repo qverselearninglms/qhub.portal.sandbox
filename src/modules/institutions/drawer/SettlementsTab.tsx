@@ -44,6 +44,7 @@ import type {
   OutstandingInvoiceStatus,
   UnreachableRevenueSchool,
 } from "@/modules/platform-settlements/types"
+import { SettlementsAdjustments } from "@/modules/institutions/drawer/SettlementsAdjustments"
 import {
   MissingPermissionBanner,
   missingPermission,
@@ -2965,10 +2966,11 @@ function StatementActions({
   )
 }
 
-/** The two halves this tab can show. Adjustments is the canvas's third. */
+/** The three halves this tab shows, in the canvas's own order (:271). */
 const TABS = [
   ["statements", "Remittance statements"],
   ["revenue", "Qverse revenue"],
+  ["adjustments", "Waivers, codes & late fees"],
 ] as const
 
 export type SettlementsPane = (typeof TABS)[number][0]
@@ -2976,10 +2978,9 @@ export type SettlementsPane = (typeof TABS)[number][0]
 /**
  * The drawer's Settlements tab.
  *
- * TWO HALVES BEHIND ONE STRIP (:46-48, :271). The canvas draws three —
- * "Waivers, codes & late fees" is the third and is S7.8c — and the strip
- * itself is the §B3 period control's treatment, which is the canvas's one
- * selected-tile idiom and already shipped here.
+ * THREE HALVES BEHIND ONE STRIP (:46-48, :271), which is the canvas's own
+ * count and order. The strip itself is the §B3 period control's treatment,
+ * which is this console's one selected-tile idiom.
  *
  * WITHOUT A TENANT THERE IS NO STRIP, and the estate revenue view is the
  * whole surface. That is not a degraded state: the console route at
@@ -3050,15 +3051,17 @@ export function SettlementsTab({
         })}
       </div>
 
-      {pane === "statements" ? (
+      {pane === "statements" && (
         <StatementsView
           tenantId={tenantId}
           schoolName={schoolName ?? ""}
           shortName={shortName ?? ""}
         />
-      ) : (
-        <RevenueView from={from} to={to} />
       )}
+
+      {pane === "revenue" && <RevenueView from={from} to={to} />}
+
+      {pane === "adjustments" && <SettlementsAdjustments tenantId={tenantId} />}
     </div>
   )
 }

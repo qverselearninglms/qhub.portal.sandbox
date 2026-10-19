@@ -594,9 +594,11 @@ describe("§ the settlements tab strip and month list", () => {
 
   function tabButtons(): HTMLButtonElement[] {
     return Array.from(host.querySelectorAll("button")).filter((b) =>
-      ["Remittance statements", "Qverse revenue"].includes(
-        b.textContent?.trim() ?? ""
-      )
+      [
+        "Remittance statements",
+        "Qverse revenue",
+        "Waivers, codes & late fees",
+      ].includes(b.textContent?.trim() ?? "")
     )
   }
 
@@ -617,6 +619,7 @@ describe("§ the settlements tab strip and month list", () => {
     expect(tabButtons().map((b) => b.textContent)).toEqual([
       "Remittance statements",
       "Qverse revenue",
+      "Waivers, codes & late fees",
     ])
     expect(text()).toContain("Monthly statements")
     expect(mocks.statements).toHaveBeenCalledWith(7)
