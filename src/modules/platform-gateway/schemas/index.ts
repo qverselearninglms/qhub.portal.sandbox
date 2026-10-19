@@ -1,0 +1,164 @@
+import { z } from "zod"
+
+/**
+ * The console's gateway card — `GET /platform/tenants/{tenant}/gateway-config`,
+ * served by `TenantGatewayConfigService::describe()`.
+ *
+ * A BARE BODY, no `{ data }` envelope: the controller answers
+ * `response()->json($this->config->describe($tenant))` and nothing in the
+ * `api` group wraps it — the same shape the settlements routes use.
+ *
+ * NOTHING HERE IS PARSED AT RUNTIME. This module follows platform-settlements:
+ * the schemas are the one written record of the wire, read through `z.infer`.
+ * That makes a field declared wrongly a lie in the types rather than a throw,
+ * which is why every nullable below is checked against the emitting line
+ * rather than against what a sample response happened to contain.
+ */
+
+/**
+ * Whether the gateway can take money, and in which mode
+ * (`GatewayReadiness::compose`, :533-542).
+ *
+ * Three values and no more: any blocking clause makes it `not_ready`,
+ * otherwise it is the selected mode. LOWERCASE on the wire, unlike
+ * `FeeOwnership` — this estate serves both casings and which is which is a
+ * per-enum fact, not a rule.
+ */
+export const GATEWAY_STATUSES = [
+  "not_ready",
+  "ready_test",
+  "ready_live",
+] as const
+
+/** What an unmet clause stops (`BLOCKS_*`, :109-115). */
+export const CLAUSE_BLOCKS = [
+  "checkout",
+  "verify",
+  "webhook",
+  "go_live",
+] as const
+
+/**
+ * A clause's state (`STATE_*`, :206-212).
+ *
+ * FOUR, NOT TWO. The canvas's checklist draws a tick or a cross and has no
+ * third mark; `not_applicable` (a clause this provider does not have) and
+ * `pending_slice` (one whose backing is not built) are both real and both
+ * undrawn, which is why no checklist is rendered from this yet.
+ */
+export const CLAUSE_STATES = [
+  "met",
+  "unmet",
+  "not_applicable",
+  "pending_slice",
+] as const
+
+/** Who a clause sends an operator to — the WRITER of the row it resolved. */
+export const CLAUSE_OWNERS = ["platform", "institution", "ops"] as const
+
+/**
+ * One clause of the readiness register.
+ *
+ * `sentenceKey` IS AN ADDRESS AND NEVER THE COPY, which GatewayReadiness
+ * states in as many words (:288-296): "two fields that must agree are two
+ * chances to disagree". There is no copy behind those addresses anywhere in
+ * either repo — no lang file, no map — so a surface cannot render this
+ * register today. Typed now because the field exists and a later slice will
+ * need it the moment the sentences are written.
+ *
+ * `owner` is the writer of the row the clause ACTUALLY RESOLVED TO, not the
+ * register's declared one. For `globalpay_public_key` those differ: Design
+ * owns the value to the institution and the platform writes the row.
+ */
+export const readinessClauseSchema = z
+  .object({
+    code: z.string(),
+    sentence_key: z.string(),
+    owner: z.string(),
+    blocks: z.string(),
+    state: z.string(),
+    /** The settings row behind the clause, when one backs it. */
+    key: z.string().nullable(),
+  })
+  .passthrough()
+
+/**
+ * One configurable row.
+ *
+ * `owner` IS NOT WRITABILITY and a surface must not read it as such. It is
+ * Design's declaration of whose VALUE this is; who may put bytes in the row
+ * is a second question, answered by `GatewayKeys::writerOf()` and not
+ * currently on this payload. The two differ for exactly one row today —
+ * `globalpay_public_key`, owner `institution`, written by the platform
+ * because it is the AES key a Global Pay delivery is decrypted with.
+ *
+ * `value` is null for a secret: those are stored encrypted and never read
+ * back. `set` is how a surface knows the difference between "no value" and
+ * "a value it may not see".
+ */
+export const gatewayRowSchema = z
+  .object({
+    key: z.string(),
+    label: z.string(),
+    kind: z.string(),
+    owner: z.string(),
+    requiredFor: z.string(),
+    set: z.boolean(),
+    value: z.string().nullable(),
+  })
+  .passthrough()
+
+/** One provider the estate knows about. */
+export const gatewayProviderSchema = z
+  .object({
+    provider: z.string(),
+    hasAdapter: z.boolean(),
+  })
+  .passthrough()
+
+/**
+ * The whole card.
+ *
+ * `mode` and `modeLabel` are null when the selected provider has no adapter:
+ * `describe()` only asks the registry for a mode behind `hasAdapter`
+ * (TenantGatewayConfigService:670), which is the guard a latent 500 sits
+ * behind.
+ *
+ * `webhookUrl` is null when the school has no custom domain. It is NOT
+ * composed client-side: the shipped SecretsCard builds a Credo-shaped bare
+ * path (SecretsCard.tsx:229-238) while `Tenant::webhookUrl` appends the
+ * provider segment for Global Pay (Tenant.php:475-479), so the two disagree
+ * and only this one is authoritative.
+ */
+export const gatewayConfigSchema = z
+  .object({
+    provider: z.string(),
+    hasAdapter: z.boolean(),
+    providers: z.array(gatewayProviderSchema),
+    mode: z.string().nullable(),
+    modeLabel: z.string().nullable(),
+    status: z.string(),
+    webhookUrl: z.string().nullable(),
+    readiness: z.array(readinessClauseSchema),
+    data: z.array(gatewayRowSchema),
+  })
+  .passthrough()
+
+/** `PUT …/gateway-config/{key}` — the value, and nothing else. */
+export const setGatewayRowSchema = z.object({
+  value: z.string().min(1),
+})
+
+/**
+ * The refusals this pair answers with, by status.
+ *
+ * `INSTITUTION_OWNED_KEY` is the one worth naming: it means the row is the
+ * SCHOOL's to write in its own settings, and after the write-authority fix
+ * it no longer catches `globalpay_public_key`.
+ */
+export const GATEWAY_REFUSAL_CODES = [
+  // 404
+  "UNKNOWN_GATEWAY_KEY",
+  // 422
+  "INSTITUTION_OWNED_KEY",
+] as const
