@@ -26,6 +26,7 @@ import {
   useUpdateCourseCurriculumSemester,
 } from "../../../hooks/useCurriculumPlanner"
 import { EmptyState } from "./EmptyState"
+import { courseRouteId } from "@/services/curriculumApi"
 import type { CurriculumCourse } from "@/services/curriculumApi"
 
 const TERM_OPTIONS: { value: string; label: string }[] = [
@@ -192,7 +193,7 @@ export function CurriculumPlanner({
                                         : "unassigned"
                                     }
                                     onValueChange={(v) =>
-                                      handleTermChange(course.id, v)
+                                      handleTermChange(courseRouteId(course), v)
                                     }
                                     disabled={updateSemester.isPending}
                                   >

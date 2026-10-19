@@ -5,12 +5,19 @@ import {
 } from "@/lib/clients/apiClient"
 
 // Real backend contract per bruno/academic and bruno/course (the sole source
-// of truth for this feature — see CONVENTIONS.md §13). `curriculumSemester` does
-// NOT exist on the real Course model yet — see
-// sandbox/course/missing_curriculum_apis.readme.md for the exact schema/DTO
-// addition this feature is waiting on. Every course will read back
-// `curriculumSemester: null` (shown as "Unassigned") until the backend ships
-// it; that's an honest "not wired yet" state, not fabricated data.
+// of truth for this feature — see CONVENTIONS.md §13).
+//
+// `curriculumSemester` NOW EXISTS. `courses.curriculum_semester` shipped with
+// the tenant migration `2026_11_28_000001`, `UpdateCourseRequest` takes it as
+// `sometimes|nullable|integer|in:1,2`, and both `GET /courses/programs/{id}`
+// and the PATCH response carry it. Until then this file's header said the
+// field did not exist on the model — which was true, and the planner was
+// PATCHing it anyway and reporting success.
+//
+// TWO IDS COME BACK AND THEY ARE NOT THE SAME NUMBER. `id` is the
+// `program_courses` MAPPING's and `courseId` is the course's. The planner
+// was sending `id` to `PATCH /courses/{id}`, so a term set on one course was
+// written to whichever course happened to carry that mapping id, or 404'd.
 
 export interface CurriculumProgram {
   id: number
@@ -20,12 +27,33 @@ export interface CurriculumProgram {
 }
 
 export interface CurriculumCourse {
+  /** The `program_courses` mapping's id. NOT the course's — see above. */
   id: number
+  /** The course's own id, which is what every /courses/{id} route takes. */
+  courseId: number
   code: string
   title: string
   creditUnits: number
   levelId: number
   curriculumSemester: number | null
+}
+
+/**
+ * The id a `/courses/{id}` route takes — the COURSE's, never the mapping's.
+ *
+ * THE PARAMETER TYPE IS THE POINT. `Pick<…, "courseId">` means the mapping
+ * id is not reachable through it, so the confusion that produced the bug
+ * cannot be expressed: passing a whole row works, and a caller that tries
+ * to hand over `row.id` instead has nothing to pass it to.
+ *
+ * Both ids are numbers on the same row and neither name says which route
+ * takes it, which is why this is a named function rather than a field read
+ * at the call site.
+ */
+export function courseRouteId(
+  course: Pick<CurriculumCourse, "courseId">
+): number {
+  return course.courseId
 }
 
 const AUTH = { access_token: true } as const
