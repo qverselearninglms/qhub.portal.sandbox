@@ -5,6 +5,7 @@ import {
   switchDiscountCodeSchema,
 } from "@/modules/platform-adjustments/schemas"
 import type {
+  DeleteDiscountCodeResult,
   DiscountCode,
   GrantWaiverPayload,
   IssueDiscountCodePayload,
@@ -92,9 +93,23 @@ export const platformAdjustmentsService = {
       AUTH
     ),
 
-  /** Delete one outright. Needs `contracts.manage`. */
-  deleteDiscountCode: (tenantId: number, codeId: number): Promise<unknown> =>
-    apiClient.delete<unknown>(`${codesPath(tenantId)}/${codeId}`, AUTH),
+  /**
+   * Ask for one to go. Needs `contracts.manage`.
+   *
+   * NOT NECESSARILY A DELETE, which is why the answer is typed. A code that
+   * has been USED is switched off and kept — the record of who got a
+   * discount has to survive — and only an unused one is removed. The server
+   * decides and reports which in `outcome`, with the use count read before
+   * anything changed.
+   */
+  deleteDiscountCode: (
+    tenantId: number,
+    codeId: number
+  ): Promise<DeleteDiscountCodeResult> =>
+    apiClient.delete<DeleteDiscountCodeResult>(
+      `${codesPath(tenantId)}/${codeId}`,
+      AUTH
+    ),
 }
 
 export const platformAdjustmentKeys = {

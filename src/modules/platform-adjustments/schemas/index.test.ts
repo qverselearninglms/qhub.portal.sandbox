@@ -4,6 +4,8 @@ import {
   DISCOUNT_MODES,
   WAIVER_KINDS,
   WAIVER_PERCENTS,
+  DELETE_OUTCOMES,
+  deleteDiscountCodeResultSchema,
   discountCodeSchema,
   grantWaiverSchema,
   issueDiscountCodeSchema,
@@ -23,6 +25,7 @@ const WAIVER = {
   reason: "State scholarship board",
   grantedByName: "A. Rivera",
   grantedAt: "2026-10-04T09:12:00+01:00",
+  alreadyRegistered: false,
 }
 
 const CODE = {
@@ -60,6 +63,28 @@ describe("a waiver as the console reads it", () => {
 
     expect(parsed.feeTypeId).toBeNull()
     expect(parsed.coversEveryFee).toBe(true)
+  })
+
+  /**
+   * THE FIELD THE INDEX ADDS AND `row()` DOES NOT.
+   *
+   * `TenantWaiverService:158-160` folds it onto every row from one read of
+   * the registered matrics, because asking per row would be a query per
+   * waiver. Reading only `row()` misses it — which is exactly what happened
+   * when this schema was first written.
+   */
+  it("says whether the student has already registered", () => {
+    expect(
+      waiverSchema.parse({ ...WAIVER, alreadyRegistered: true })
+        .alreadyRegistered
+    ).toBe(true)
+  })
+
+  it("refuses a row that cannot say whether the waiver can still reach an invoice", () => {
+    const { alreadyRegistered, ...rest } = WAIVER
+
+    expect(alreadyRegistered).toBe(false)
+    expect(() => waiverSchema.parse(rest)).toThrow()
   })
 
   it("parses one whose granter has no name on the row", () => {
@@ -134,6 +159,55 @@ describe("a discount code as the console reads it", () => {
     // A bare Y-m-d: attaching a time would expire the code at a different
     // moment in every zone the console is read from.
     expect(discountCodeSchema.parse(CODE).expiresOn).toBe("2026-12-31")
+  })
+})
+
+/**
+ * ASKING FOR A CODE TO GO IS NOT ASKING FOR A DELETE.
+ *
+ * A USED code is switched off and kept — the record of who got a discount
+ * has to survive — and only an unused one is removed. A surface that
+ * assumed the word on the button would tell an operator a code is gone
+ * while it sits switched off in the list below it.
+ */
+describe("what asking for a code to go actually did", () => {
+  it("reports the code was switched off, with the count that saved it", () => {
+    const parsed = deleteDiscountCodeResultSchema.parse({
+      outcome: "switched_off",
+      timesUsed: 14,
+      code: { ...CODE, isActive: false },
+    })
+
+    expect(parsed.outcome).toBe("switched_off")
+    expect(parsed.timesUsed).toBe(14)
+  })
+
+  it("reports a real delete, which leaves no code behind", () => {
+    const parsed = deleteDiscountCodeResultSchema.parse({
+      outcome: "deleted",
+      timesUsed: 0,
+      code: null,
+    })
+
+    expect(parsed.outcome).toBe("deleted")
+    expect(parsed.code).toBeNull()
+  })
+
+  it("names the two outcomes the server can answer with", () => {
+    expect([...DELETE_OUTCOMES]).toEqual(["deleted", "switched_off"])
+  })
+
+  /**
+   * The schema is `.passthrough()`, so reading `outcome` back off a parsed
+   * result proves nothing — an unnamed field survives the parse and reads
+   * fine. What has to be asserted is the REQUIRED-ness: a body with no
+   * outcome is a body a surface cannot act on, and it should throw rather
+   * than hand back an object whose `outcome` is undefined.
+   */
+  it("refuses a result that does not say which path it took", () => {
+    expect(() =>
+      deleteDiscountCodeResultSchema.parse({ timesUsed: 0, code: null })
+    ).toThrow()
   })
 })
 

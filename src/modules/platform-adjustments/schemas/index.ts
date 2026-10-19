@@ -55,6 +55,20 @@ export const waiverSchema = z
     grantedByName: z.string().nullable(),
     /** ISO 8601. */
     grantedAt: z.string().nullable(),
+    /**
+     * WHETHER THIS MATRIC HAS ALREADY REGISTERED, and so whether the waiver
+     * can still reach an invoice.
+     *
+     * Added by the INDEX and not by `row()` (TenantWaiverService:158-160):
+     * the index reads the registered matrics once and folds the flag onto
+     * every row, because asking per row would be a query per waiver. Reading
+     * only `row()` misses it — which is how it was missed here first time.
+     *
+     * The card turns it into "· already registered — applies to future
+     * invoices only", which is the whole reason a waiver that changes
+     * nothing today is still worth granting.
+     */
+    alreadyRegistered: z.boolean(),
   })
   .passthrough()
 
@@ -137,3 +151,25 @@ export const issueDiscountCodeSchema = z.object({
 export const switchDiscountCodeSchema = z.object({
   isActive: z.boolean(),
 })
+
+/**
+ * What a DELETE actually did (`TenantDiscountCodeService:229-234`).
+ *
+ * THE DELETE IS TWO-PATHED and the caller cannot know which path it took
+ * before asking: a code that has been USED is switched off and kept, so the
+ * record of who got a discount survives; an unused one is deleted outright.
+ * The server decides and says which, and `timesUsed` is read BEFORE anything
+ * changed so the sentence can name the count.
+ *
+ * A surface that assumed "delete" and said so would tell an operator a code
+ * is gone while it is sitting switched off in the list below.
+ */
+export const DELETE_OUTCOMES = ["deleted", "switched_off"] as const
+
+export const deleteDiscountCodeResultSchema = z
+  .object({
+    outcome: z.string(),
+    timesUsed: z.number().int(),
+    code: discountCodeSchema.nullable(),
+  })
+  .passthrough()
