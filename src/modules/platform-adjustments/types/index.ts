@@ -7,6 +7,7 @@ import type {
   DELETE_OUTCOMES,
   deleteDiscountCodeResultSchema,
   admissionStudentSchema,
+  adjustmentLogEntrySchema,
   discountCodeSchema,
   feeOptionSchema,
   grantWaiverSchema,
@@ -17,6 +18,7 @@ import type {
 
 export type Waiver = z.infer<typeof waiverSchema>
 export type FeeOption = z.infer<typeof feeOptionSchema>
+export type AdjustmentLogEntry = z.infer<typeof adjustmentLogEntrySchema>
 export type AdmissionStudent = z.infer<typeof admissionStudentSchema>
 export type DiscountCode = z.infer<typeof discountCodeSchema>
 export type DeleteDiscountCodeResult = z.infer<

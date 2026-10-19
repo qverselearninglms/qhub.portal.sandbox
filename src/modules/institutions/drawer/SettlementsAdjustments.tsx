@@ -11,6 +11,7 @@ import {
   useIssueDiscountCode,
   useRemoveWaiver,
   useSwitchDiscountCode,
+  useTenantAdjustmentLog,
   useTenantAdmissionStudents,
   useTenantDiscountCodes,
   useTenantFeeTypes,
@@ -22,6 +23,7 @@ import {
   WAIVER_PERCENTS,
 } from "@/modules/platform-adjustments/schemas"
 import type {
+  AdjustmentLogEntry,
   AdmissionStudent,
   DiscountCode,
   FeeOption,
@@ -32,11 +34,7 @@ import type {
  * The Settlements tab's third half — "Waivers, codes & late fees"
  * (Settlements.dc.html:158-204).
  *
- * THREE OF THE FOUR DRAWN CARDS, now with both composers: the fee-types
- * read they select from did not exist when the lists shipped and does now.
- *
- * THE FOURTH CARD, "Adjustment log", is still not here. Its endpoint
- * landed too, so what remains is the lift itself — the next slice.
+ * ALL FOUR DRAWN CARDS, with both composers and the log.
  */
 
 /** "KASU/2026/00001 · Ada Okafor" — the student select's option (:389). */
@@ -248,6 +246,40 @@ const SUB: React.CSSProperties = {
   fontSize: 11,
   color: "var(--txt4)",
   marginTop: 1,
+}
+
+/**
+ * The log's row (:209), which is NOT `ROW`.
+ *
+ * Two stacked lines rather than a flex row with controls in it — there is
+ * nothing to press on a log entry — and `8px` of padding rather than `9px`.
+ * Both differences are the canvas's.
+ */
+const LOG_ROW: React.CSSProperties = {
+  padding: "8px 0",
+  borderBottom: "1px solid var(--line)",
+  fontSize: 12.5,
+}
+
+/**
+ * A log entry's second line — `x.by + " · " + fmt(x.at)` (:428).
+ *
+ * EACH SEGMENT IS DROPPED RATHER THAN LEFT EMPTY, which the canvas does not
+ * do because its fixture has neither missing. Both can be: `by` is null for
+ * an act whose operator has since been deleted — the service says so and
+ * declares the field nullable for it — and `at` is null for a row with no
+ * `created_at`. Concatenating either verbatim prints a dangling separator
+ * (" · 11 Sep 2025", or "Ada Okafor · ") that reads as a rendering fault
+ * rather than as a missing name.
+ */
+export function logSubLine(entry: {
+  by: string | null
+  at: string | null
+}): string {
+  const by = (entry.by ?? "").trim()
+  const at = entry.at === null ? "" : dayYearWat(entry.at)
+
+  return [by, at].filter((part) => part !== "").join(" · ")
 }
 
 const LINK: React.CSSProperties = {
@@ -625,6 +657,7 @@ export function SettlementsAdjustments({ tenantId }: { tenantId: number }) {
   const codes = useTenantDiscountCodes(tenantId)
   const fees = useTenantFeeTypes(tenantId)
   const students = useTenantAdmissionStudents(tenantId)
+  const log = useTenantAdjustmentLog(tenantId)
 
   const removeWaiver = useRemoveWaiver()
   const switchCode = useSwitchDiscountCode()
@@ -839,6 +872,58 @@ export function SettlementsAdjustments({ tenantId }: { tenantId: number }) {
           <CodeComposer tenantId={tenantId} fees={fees.data ?? []} />
         )}
       </Card>
+
+      {/* :198-202 — the fourth card, and the only one here that is a pure
+          read: every row on it was written by a press on one of the two
+          beside it. */}
+      <div
+        style={{
+          flex: "1 1 340px",
+          minWidth: 0,
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "18px 20px",
+        }}
+      >
+        <Heading>Adjustment log</Heading>
+
+        {log.isPending && <div style={SUB}>Loading…</div>}
+        {log.error !== null && (
+          <div style={{ ...SUB, color: "var(--neg)" }}>{said(log.error)}</div>
+        )}
+
+        {/* "No changes yet." IS NOT THE LOADING STATE and is not the error
+            state either (:200). A card that said a school had never
+            adjusted anything while its own read was still in flight, or had
+            just failed, would be stating something it does not know. */}
+        {!log.isPending &&
+          log.error === null &&
+          (log.data ?? []).length === 0 && (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "10px 0",
+              }}
+            >
+              No changes yet.
+            </div>
+          )}
+
+        {(log.data ?? []).map((entry: AdjustmentLogEntry) => (
+          <div key={entry.id} style={LOG_ROW}>
+            {/* THE SERVER'S SENTENCE, RENDERED AS IT ARRIVES.
+                `AdjustmentLogSentences` is the one definition of how a
+                grant is worded, and it composes from slots SNAPSHOTTED at
+                the act — so a fee renamed afterwards never rewrites what
+                the log says happened. Re-wording any of it here would
+                undo both. */}
+            <div>{entry.sentence}</div>
+            <div style={SUB}>{logSubLine(entry)}</div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

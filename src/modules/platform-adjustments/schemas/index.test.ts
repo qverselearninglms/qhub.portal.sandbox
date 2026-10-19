@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  adjustmentLogEntrySchema,
   DISCOUNT_MODES,
   WAIVER_KINDS,
   WAIVER_PERCENTS,
@@ -288,5 +289,51 @@ describe("the outbound payloads", () => {
       isActive: false,
     })
     expect(() => switchDiscountCodeSchema.parse({})).toThrow()
+  })
+
+  describe("an adjustment log entry", () => {
+    const ENTRY = {
+      id: 91,
+      sentence: "Scholarship added · U/2026/001 · 50% Tuition · Board",
+      action: "WAIVER_GRANTED",
+      by: "A. Rivera",
+      at: "2026-10-11T09:12:00+01:00",
+    }
+
+    it("takes a row whole", () => {
+      expect(adjustmentLogEntrySchema.parse(ENTRY)).toMatchObject(ENTRY)
+    })
+
+    /**
+     * BOTH NULLS ARE REAL. `by` is null for an act whose operator has since
+     * been deleted and `at` for a row with no `created_at` — the service
+     * declares them nullable for exactly those, so a schema that refused
+     * either would blank the whole card over one old row.
+     */
+    it("takes a row whose operator is gone and whose moment is missing", () => {
+      expect(
+        adjustmentLogEntrySchema.parse({ ...ENTRY, by: null, at: null })
+      ).toMatchObject({ by: null, at: null })
+    })
+
+    /**
+     * AND THE SENTENCE IS NOT NULLABLE, asserted as the REFUSAL rather than
+     * as a read: the schema passes unknown keys through, so parsing a row
+     * that HAS a sentence proves nothing about a row that does not.
+     *
+     * The server composes it from a registry that answers null only for an
+     * action it does not know, and the query asks for none of those — so a
+     * null here is a contract break, and a card printing one blank row
+     * silently is how it would otherwise arrive.
+     */
+    it("refuses a row with no sentence", () => {
+      expect(
+        adjustmentLogEntrySchema.safeParse({ ...ENTRY, sentence: null }).success
+      ).toBe(false)
+
+      const { sentence: _dropped, ...without } = ENTRY
+
+      expect(adjustmentLogEntrySchema.safeParse(without).success).toBe(false)
+    })
   })
 })

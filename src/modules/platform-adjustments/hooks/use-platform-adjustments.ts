@@ -50,14 +50,30 @@ export function useTenantDiscountCodes(tenantId: number, enabled = true) {
   })
 }
 
+/** The twenty most recent waiver and code acts, newest first. */
+export function useTenantAdjustmentLog(tenantId: number, enabled = true) {
+  return useQuery({
+    queryKey: platformAdjustmentKeys.log(tenantId),
+    queryFn: () => platformAdjustmentsService.listAdjustmentLog(tenantId),
+    enabled: enabled && Number.isFinite(tenantId),
+  })
+}
+
 /**
- * Every write here invalidates its own list and nothing else.
+ * Every write here invalidates its own list AND the log — those two, and
+ * nothing else.
  *
  * NOT THE WHOLE MODULE. A waiver and a code are separate lists on separate
- * endpoints, and invalidating `all` would refetch both on every keystroke's
- * worth of work — which on a school with hundreds of codes is a read nobody
- * asked for. They meet again only in the adjustment log, which has no
- * endpoint yet.
+ * endpoints, and invalidating `all` would refetch both on every act — which
+ * on a school with hundreds of codes is a read nobody asked for. It would
+ * also refetch the fee types and the admission list, neither of which any
+ * act here can change.
+ *
+ * THE LOG IS THE ONE PLACE THEY MEET, and it is not optional: all five of
+ * these writes land a row under one of the six actions
+ * `AdjustmentLogSentences::ACTIONS` names, so a surface showing a list and
+ * the log beside it would otherwise refresh the list and leave the log
+ * one act behind — stale in a way that reads as "the act was not recorded".
  */
 function useAdjustment<TVars extends { tenantId: number }>(
   run: (vars: TVars) => Promise<unknown>,
@@ -69,6 +85,9 @@ function useAdjustment<TVars extends { tenantId: number }>(
     mutationFn: run,
     onSuccess: (_answer, { tenantId }) => {
       void client.invalidateQueries({ queryKey: keyOf(tenantId) })
+      void client.invalidateQueries({
+        queryKey: platformAdjustmentKeys.log(tenantId),
+      })
     },
   })
 }

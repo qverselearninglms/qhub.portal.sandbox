@@ -5,6 +5,7 @@ import {
   switchDiscountCodeSchema,
 } from "@/modules/platform-adjustments/schemas"
 import type {
+  AdjustmentLogEntry,
   AdmissionStudent,
   DeleteDiscountCodeResult,
   DiscountCode,
@@ -62,6 +63,19 @@ export const platformAdjustmentsService = {
         ...AUTH,
         params: { perPage: 500 },
       })
+      .then((answer) => answer.data),
+
+  /**
+   * The school's adjustment log — twenty, newest first.
+   *
+   * The CAP IS THE SERVER'S and the drawn card's: `meta.total` carries the
+   * real count beside it, so nothing here pages or asks for more.
+   */
+  listAdjustmentLog: (tenantId: number): Promise<AdjustmentLogEntry[]> =>
+    apiClient
+      .get<
+        Wrapped<AdjustmentLogEntry>
+      >(`/platform/tenants/${tenantId}/adjustment-log`, AUTH)
       .then((answer) => answer.data),
 
   /** Every waiver this school has. Needs `contracts.read`. */
@@ -146,6 +160,8 @@ export const platformAdjustmentsService = {
 
 export const platformAdjustmentKeys = {
   all: ["platform-adjustments"] as const,
+  log: (tenantId: number) =>
+    [...platformAdjustmentKeys.all, "log", tenantId] as const,
   feeTypes: (tenantId: number) =>
     [...platformAdjustmentKeys.all, "fee-types", tenantId] as const,
   admissionStudents: (tenantId: number) =>

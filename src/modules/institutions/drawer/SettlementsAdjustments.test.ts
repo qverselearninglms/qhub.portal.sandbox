@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  logSubLine,
   allFeesNote,
   codeFeeOptions,
   codeLine,
@@ -286,6 +287,45 @@ describe("§ the composers", () => {
       expect(
         allFeesNote([FEE, ACCESS, { ...ACCESS, id: 10, name: "Levy" }])
       ).toBe("All fees skips Access fee, Levy — they don't allow waivers.")
+    })
+  })
+
+  describe("a log entry's sub-line", () => {
+    it("joins who and when with the drawn separator", () => {
+      expect(
+        logSubLine({ by: "A. Rivera", at: "2026-10-11T09:12:00+01:00" })
+      ).toBe("A. Rivera · 11 Oct 2026")
+    })
+
+    /**
+     * EACH SEGMENT GOES WITH ITS SEPARATOR. Both halves can be absent —
+     * `by` for an operator deleted since the act, `at` for a row with no
+     * stamp — and the canvas's own concatenation would print " · 11 Oct
+     * 2026" or "A. Rivera · " for them, which reads as a broken renderer
+     * rather than as a missing name.
+     */
+    it("drops the operator, keeping no separator", () => {
+      expect(logSubLine({ by: null, at: "2026-10-11T09:12:00+01:00" })).toBe(
+        "11 Oct 2026"
+      )
+      expect(logSubLine({ by: "   ", at: "2026-10-11T09:12:00+01:00" })).toBe(
+        "11 Oct 2026"
+      )
+    })
+
+    it("drops the moment, keeping no separator", () => {
+      expect(logSubLine({ by: "A. Rivera", at: null })).toBe("A. Rivera")
+    })
+
+    /** An unreadable stamp is a missing one, not the string "Invalid Date". */
+    it("drops a moment it cannot read", () => {
+      expect(logSubLine({ by: "A. Rivera", at: "not a date" })).toBe(
+        "A. Rivera"
+      )
+    })
+
+    it("says nothing at all when it has neither", () => {
+      expect(logSubLine({ by: null, at: null })).toBe("")
     })
   })
 

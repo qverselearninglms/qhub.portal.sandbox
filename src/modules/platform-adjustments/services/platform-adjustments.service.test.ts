@@ -30,6 +30,19 @@ describe("the adjustments transport", () => {
    * the whole surface would read `undefined` for the rows and draw an empty
    * card with no error at all.
    */
+  it("unwraps the adjustment log, which is wrapped the same way", async () => {
+    get.mockResolvedValue({
+      data: [{ id: 91, sentence: "Code X deleted" }],
+      meta: { total: 48, limit: 20 },
+    })
+
+    await expect(
+      platformAdjustmentsService.listAdjustmentLog(7)
+    ).resolves.toEqual([{ id: 91, sentence: "Code X deleted" }])
+
+    expect(get).toHaveBeenCalledWith("/platform/tenants/7/adjustment-log", AUTH)
+  })
+
   it("unwraps the waiver list, which is wrapped", async () => {
     get.mockResolvedValue({ data: [{ id: 1 }], meta: { total: 1 } })
 

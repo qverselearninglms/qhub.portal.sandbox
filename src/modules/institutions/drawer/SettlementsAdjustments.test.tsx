@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   codes: vi.fn(),
   fees: vi.fn(),
   students: vi.fn(),
+  log: vi.fn(),
   removeWaiver: vi.fn(),
   switchCode: vi.fn(),
   deleteCode: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock(
     useTenantDiscountCodes: (tenantId: number) => mocks.codes(tenantId),
     useTenantFeeTypes: (tenantId: number) => mocks.fees(tenantId),
     useTenantAdmissionStudents: (tenantId: number) => mocks.students(tenantId),
+    useTenantAdjustmentLog: (tenantId: number) => mocks.log(tenantId),
     useRemoveWaiver: () => mocks.removeWaiver(),
     useSwitchDiscountCode: () => mocks.switchCode(),
     useDeleteDiscountCode: () => mocks.deleteCode(),
@@ -37,9 +39,8 @@ import { SettlementsAdjustments } from "@/modules/institutions/drawer/Settlement
 /**
  * The adjustments half MOUNTED (:158-204).
  *
- * SettlementsAdjustments.test.ts holds the sentences. This checks the three
- * cards are there, the two that are NOT are not, and that the controls
- * reach the right row.
+ * SettlementsAdjustments.test.ts holds the sentences. This checks the four
+ * cards are there and that the controls reach the right row.
  */
 const WAIVER = {
   id: 11,
@@ -96,6 +97,14 @@ const FEE = {
   allowsCodes: true,
 }
 
+const ENTRY = {
+  id: 91,
+  sentence: "Scholarship added · U/2026/001 · 50% Tuition · State board",
+  action: "WAIVER_GRANTED",
+  by: "A. Rivera",
+  at: "2026-10-11T09:12:00+01:00",
+}
+
 const STUDENT = {
   matricNumber: "KASU/2026/00001",
   surname: "Okafor",
@@ -123,6 +132,7 @@ beforeEach(() => {
   mocks.issueCode.mockReturnValue(actMock(issued))
   mocks.fees.mockReturnValue(answer([FEE]))
   mocks.students.mockReturnValue(answer([STUDENT]))
+  mocks.log.mockReturnValue(answer([ENTRY]))
 })
 
 afterEach(() => {
@@ -136,6 +146,23 @@ async function open() {
   })
 }
 
+/**
+ * The sub-line UNDER one log sentence.
+ *
+ * Scoped to the row rather than read off the page: the waiver card above
+ * prints "· A. Rivera · 11 Oct 2026" of its own, so a page-wide search for
+ * a dangling separator finds one whether or not the log left it there.
+ */
+function logSub(sentence: string) {
+  const line = Array.from(host.querySelectorAll("div")).find(
+    (d) => d.textContent?.trim() === sentence
+  )
+
+  expect(line, `no log row said "${sentence}"`).toBeDefined()
+
+  return line?.nextElementSibling?.textContent ?? null
+}
+
 function button(label: string) {
   return Array.from(host.querySelectorAll("button")).find(
     (b) => b.textContent?.trim() === label
@@ -143,11 +170,16 @@ function button(label: string) {
 }
 
 describe("§ the adjustments half", () => {
-  it("stands the three cards it can, in the drawn order", async () => {
+  it("stands all four cards, in the drawn order", async () => {
     await open()
 
     const text = host.textContent ?? ""
-    const order = ["Late fees", "Waivers & scholarships", "Discount codes"]
+    const order = [
+      "Late fees",
+      "Waivers & scholarships",
+      "Discount codes",
+      "Adjustment log",
+    ]
 
     let at = -1
     for (const heading of order) {
@@ -293,15 +325,11 @@ describe("§ the adjustments half", () => {
    * exist when the lists shipped. The LOG is the one card still missing,
    * and its endpoint has landed too, so what remains is the lift.
    */
-  it("draws both composers, and still not the log", async () => {
+  it("draws both composers", async () => {
     await open()
-
-    const text = host.textContent ?? ""
 
     expect(button("Add waiver")).toBeDefined()
     expect(button("Create code")).toBeDefined()
-    expect(text).not.toContain("Adjustment log")
-    expect(text).not.toContain("No changes yet.")
   })
 
   it("holds the composers back until their lists are in", async () => {
@@ -494,6 +522,139 @@ describe("§ the adjustments half", () => {
       })
 
       expect(host.textContent).toContain("That code already exists.")
+    })
+  })
+
+  describe("the adjustment log", () => {
+    it("reads it for the school it was given", async () => {
+      await open()
+
+      expect(mocks.log).toHaveBeenCalledWith(7)
+    })
+
+    /**
+     * THE SENTENCE IS PRINTED AS IT ARRIVES — asserted whole, separators
+     * and all. It is composed by one registry on the server from slots
+     * snapshotted at the act, so any re-wording here would both split that
+     * definition in two and un-freeze a line that is meant to survive a
+     * fee being renamed afterwards.
+     */
+    it("prints the server's sentence whole, over who and when", async () => {
+      await open()
+
+      const text = host.textContent ?? ""
+
+      expect(text).toContain(
+        "Scholarship added · U/2026/001 · 50% Tuition · State board"
+      )
+      expect(
+        logSub("Scholarship added · U/2026/001 · 50% Tuition · State board")
+      ).toBe("A. Rivera · 11 Oct 2026")
+    })
+
+    /**
+     * THE SERVER'S ORDER IS KEPT, which this fixture can tell apart from
+     * both of the orders a client might impose: the rows arrive 90 then 91,
+     * so sorting by id either way would move them, and 90 carries the LATER
+     * moment, so sorting by date would too.
+     *
+     * The server orders by id DESC — "two acts in the same second are
+     * ordinary … and a timestamp tie puts them in whatever order the engine
+     * chooses" — and a card that re-sorted by the stamp would undo exactly
+     * the tie-break that was chosen for it.
+     */
+    it("keeps the order the server sent, not one of its own", async () => {
+      mocks.log.mockReturnValue(
+        answer([
+          {
+            ...ENTRY,
+            id: 90,
+            sentence: "Code EARLY deleted",
+            at: "2026-10-12T08:00:00+01:00",
+          },
+          {
+            ...ENTRY,
+            id: 91,
+            sentence: "Code LATE deleted",
+            at: "2026-10-11T08:00:00+01:00",
+          },
+        ])
+      )
+
+      await open()
+
+      const text = host.textContent ?? ""
+
+      expect(text.indexOf("Code EARLY deleted")).toBeGreaterThan(-1)
+      expect(text.indexOf("Code EARLY deleted")).toBeLessThan(
+        text.indexOf("Code LATE deleted")
+      )
+    })
+
+    /**
+     * A MISSING NAME DROPS ITS SEGMENT rather than printing a dangling
+     * separator. The operator of an old act can have been deleted since,
+     * and " · 11 Oct 2026" reads as a rendering fault rather than as a
+     * missing name.
+     */
+    it("drops the operator segment when the operator is gone", async () => {
+      mocks.log.mockReturnValue(answer([{ ...ENTRY, by: null }]))
+
+      await open()
+
+      expect(logSub(ENTRY.sentence)).toBe("11 Oct 2026")
+    })
+
+    /** And the other way: a moment missing leaves no trailing separator. */
+    it("drops the moment when the row has none", async () => {
+      mocks.log.mockReturnValue(answer([{ ...ENTRY, at: null }]))
+
+      await open()
+
+      expect(logSub(ENTRY.sentence)).toBe("A. Rivera")
+    })
+
+    it("says No changes yet. for a school that has never adjusted one", async () => {
+      mocks.log.mockReturnValue(answer([]))
+
+      await open()
+
+      expect(host.textContent ?? "").toContain("No changes yet.")
+    })
+
+    /**
+     * AND NOT WHILE IT IS STILL READING, nor after the read failed. Either
+     * would state something the card does not know — "this school has never
+     * adjusted anything" — at the one moment it cannot tell.
+     */
+    it("holds that sentence back while the read is in flight", async () => {
+      mocks.log.mockReturnValue({
+        data: undefined,
+        isPending: true,
+        error: null,
+      })
+
+      await open()
+
+      const text = host.textContent ?? ""
+
+      expect(text).toContain("Adjustment log")
+      expect(text).not.toContain("No changes yet.")
+    })
+
+    it("shows the refusal instead of that sentence when the read fails", async () => {
+      mocks.log.mockReturnValue({
+        data: undefined,
+        isPending: false,
+        error: new ApiClientError("Nope", 500, {}),
+      })
+
+      await open()
+
+      const text = host.textContent ?? ""
+
+      expect(text).not.toContain("No changes yet.")
+      expect(text).toContain("Nope")
     })
   })
 })

@@ -17,6 +17,33 @@ import { z } from "zod"
  */
 
 /**
+ * One entry in the adjustment log.
+ *
+ * `sentence` IS COMPOSED SERVER-SIDE by `AdjustmentLogSentences` and
+ * rendered verbatim — the card, a later export and anything else must not
+ * word one grant three ways. It is never null: the read filters to the six
+ * actions the registry knows, so there is no entry it cannot speak for.
+ *
+ * `at` is an ISO instant and NOT a formatted date, because this console
+ * renders every date in Lagos and has a sweep that fails a surface which
+ * formats one any other way.
+ */
+export const adjustmentLogEntrySchema = z
+  .object({
+    id: z.number(),
+    sentence: z.string(),
+    action: z.string(),
+    by: z.string().nullable(),
+    at: z.string().nullable(),
+  })
+  .passthrough()
+
+export const adjustmentLogSchema = z.object({
+  data: z.array(adjustmentLogEntrySchema),
+  meta: z.record(z.string(), z.unknown()),
+})
+
+/**
  * One fee, as the two composers' selects offer it.
  *
  * TWO FLAGS AND NOT ONE, because they default OPPOSITE WAYS and answer
