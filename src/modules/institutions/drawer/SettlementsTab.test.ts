@@ -847,7 +847,7 @@ describe("§C3 · the by-school table", () => {
     // now lifted, so the assertion is the WHOLE sentence rather than a
     // weaker match: the clock is the suite's fixed NOW and the read is
     // eight minutes old, so this is §C4's dated form.
-    expect(rows[0].down).toBe("Didn't respond · Read 14 Oct, 14:22")
+    expect(rows[0].down).toBe("Didn't respond · read 8 min ago")
     expect(rows[1].down).toBe(
       "Can't be calculated · a payment's gateway fee payer isn't recorded"
     )
@@ -1633,18 +1633,48 @@ describe("§C4 · the retry states", () => {
     expect(retryLabel(1, true)).toBe("Retrying 1…")
   })
 
-  /** §C4: "always date and time", then "{n} h ago" past the hour. */
-  it("reads a fresh read as a date and a time", () => {
-    expect(readTime("2026-10-14T13:22:00Z", NOW)).toBe("Read 14 Oct, 14:22")
+  /**
+   * B106 §D1 — and this suite pinned the OPPOSITE until it landed.
+   *
+   * B105 §C4 ruled "always date and time … anything older than an hour
+   * reads 'Read {n} h ago'", which puts the clock on a fresh read and a
+   * span on an old one. Lifted literally, with the oddity reported; §D1
+   * answers "your reading is right; the ruling was backwards".
+   */
+  it("reads a fresh read as how long ago it was", () => {
+    expect(readTime("2026-10-14T13:22:00Z", NOW)).toBe("read 8 min ago")
   })
 
-  it("turns to hours ago at the hour, and not a minute before", () => {
-    // 59 minutes old, then 61, either side of the one boundary §C4 draws.
-    expect(readTime("2026-10-14T12:31:00Z", NOW)).toBe("Read 14 Oct, 13:31")
-    expect(readTime("2026-10-14T12:29:00Z", NOW)).toBe("Read 1 h ago")
-    expect(readTime("2026-10-14T10:30:00Z", NOW)).toBe("Read 3 h ago")
+  it("turns to a date and a time at the hour, and not a minute before", () => {
+    // 59 minutes old, then 61, either side of the one boundary §D1 draws.
+    expect(readTime("2026-10-14T12:31:00Z", NOW)).toBe("read 59 min ago")
+    expect(readTime("2026-10-14T12:29:00Z", NOW)).toBe("read 14 Oct · 13:29")
+    expect(readTime("2026-10-14T10:30:00Z", NOW)).toBe("read 14 Oct · 11:30")
     // Exactly an hour counts as the hour.
-    expect(readTime("2026-10-14T12:30:00Z", NOW)).toBe("Read 1 h ago")
+    expect(readTime("2026-10-14T12:30:00Z", NOW)).toBe("read 14 Oct · 13:30")
+  })
+
+  /**
+   * §D1 gives "read 12 min ago" and says nothing about the first sixty
+   * seconds. Rounding up invents no word that is not already in the
+   * ruling, where "0 min ago" is not a thing anybody writes.
+   */
+  it("never says nothing happened zero minutes ago", () => {
+    expect(readTime("2026-10-14T13:29:40Z", NOW)).toBe("read 1 min ago")
+    expect(readTime("2026-10-14T13:30:00Z", NOW)).toBe("read 1 min ago")
+  })
+
+  /**
+   * §D2 — " · " throughout and a lowercase "read". The comma and the
+   * capital were §C4's, both flagged at the lift, and both are gone.
+   */
+  it("uses the house separator and no capital", () => {
+    const absolute = readTime("2026-10-14T10:30:00Z", NOW)
+
+    expect(absolute).toContain(" · ")
+    expect(absolute).not.toContain(",")
+    expect(absolute.startsWith("read ")).toBe(true)
+    expect(readTime("2026-10-14T13:22:00Z", NOW).startsWith("read ")).toBe(true)
   })
 
   it("says nothing at all about a moment it cannot read", () => {
@@ -1671,8 +1701,8 @@ describe("§C4 · the retry states", () => {
 
     // ABU was read 25 minutes ago, OAU three hours ago: the two forms, on
     // two schools, in one render.
-    expect(down.abu).toBe("Didn't respond · Read 14 Oct, 14:05")
-    expect(down.oau).toBe("Didn't respond · Read 3 h ago")
+    expect(down.abu).toBe("Didn't respond · read 25 min ago")
+    expect(down.oau).toBe("Didn't respond · read 14 Oct · 11:30")
   })
 
   it("says Retrying… on the rows the retry is about, and only those", () => {
@@ -1714,7 +1744,7 @@ describe("§C4 · the retry states", () => {
     const down = Object.fromEntries(rows.map((row) => [row.slug, row.down]))
 
     expect(down.abu).toBe("Didn't respond · last tried 14:05")
-    expect(down.oau).toBe("Didn't respond · Read 3 h ago")
+    expect(down.oau).toBe("Didn't respond · read 14 Oct · 11:30")
   })
 
   it("falls back to §A2's half-sentence when the moment is unreadable", () => {

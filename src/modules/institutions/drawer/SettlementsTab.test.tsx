@@ -422,6 +422,18 @@ describe("§C4 · retrying the schools that did not respond", () => {
     expect(button("Retry 2")).toBeNull()
     expect(schoolRow("University of ABU")).toContain("Retrying…")
     expect(schoolRow("University of OAU")).toContain("Retrying…")
+
+    /*
+     * B106 §D3 — cursor default while it is out.
+     *
+     * The canvas changes only the TONE (`retryTone`, :370) and leaves the
+     * pointer, which reads as a control that will answer a press it is
+     * going to swallow. This was flagged at the lift and untested, so a
+     * mutation putting the pointer back SURVIVED — the gap the ruling has
+     * now closed and this assertion keeps closed.
+     */
+    expect(retrying?.style.cursor).toBe("default")
+    expect(retrying?.style.color).toBe("var(--txt4)")
   })
 
   it("merges the answer in: one school back, one still silent", async () => {
@@ -797,12 +809,17 @@ describe("§ the statement pane", () => {
   })
 
   /**
-   * A DRAFT HAS NO REFERENCE AND NONE IS INVENTED. The canvas composes one
-   * client-side out of the normalised short name; `referenceFor` on the
-   * server is the one definition, and a second would disagree the first time
-   * a short name had a space in it.
+   * A DRAFT HAS NO REFERENCE AND NONE IS INVENTED, and B106 §B2 adds what
+   * it should say instead.
+   *
+   * The canvas composes one client-side out of the NORMALISED short name;
+   * `referenceFor` on the server is the one definition and a second would
+   * disagree the first time a short name had a space in it. §B2 keeps that
+   * — the next reference comes from the issue preview and belongs in the
+   * confirmation — and rules the header "Remittance statement · draft",
+   * because the bare words read as a reference that had failed to load.
    */
-  it("says only what it is when the month has no reference yet", async () => {
+  it("says the month is a draft when it has no reference yet", async () => {
     mocks.statement.mockReturnValue({
       data: statement({
         reference: null,
@@ -818,9 +835,10 @@ describe("§ the statement pane", () => {
 
     const text = host.textContent ?? ""
 
-    expect(text).toContain("Remittance statement")
-    expect(text).not.toContain("Remittance statement · ")
+    expect(text).toContain("Remittance statement · draft")
+    // Still no invented reference — the suffix is a word, not a number.
     expect(text).not.toContain("RS-KASU")
+    expect(text).not.toMatch(/Remittance statement · RS/)
   })
 
   it("stands the four tiles with their figures", async () => {

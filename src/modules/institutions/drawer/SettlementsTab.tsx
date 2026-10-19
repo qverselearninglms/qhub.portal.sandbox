@@ -404,13 +404,28 @@ export function retryLabel(unreachable: number, inFlight = false): string {
 }
 
 /**
- * §C4's read time: "always date and time, 'Read 14 Oct, 14:22'. Anything
- * older than an hour reads 'Read {n} h ago'."
+ * The read time — B106 §D1 and §D2.
  *
- * Both forms are on the Lagos clock, through `dayWat()` and `clockWat()`,
- * like every other date the console shows. The separator is the ruling's own
- * COMMA and not the product's " · ": §C4 spells the sentence out, and this
- * is the one place the house separator is not what was ruled. Reported.
+ * THIS SHIPPED THE OTHER WAY ROUND. B105 §C4 ruled "always date and time …
+ * anything older than an hour reads 'Read {n} h ago'", which puts the clock
+ * on a FRESH read and a relative span on an OLD one — the opposite of the
+ * usual convention, and lifted literally with that noted. B106 §D1 answers:
+ * "Your reading is right; the ruling was backwards." Under an hour is
+ * relative, an hour or more is absolute.
+ *
+ * Which is also the useful way round. A read taken minutes ago is being
+ * judged for freshness, where "12 min ago" answers directly; one taken
+ * yesterday is being placed in time, where a date does and "19 h ago" makes
+ * a person do arithmetic.
+ *
+ * " · " THROUGHOUT and a lowercase "read" (§D2). The comma was §C4's and
+ * the capital was too; both were flagged at the lift and both are now the
+ * house forms. The only caller puts this after "Didn't respond · ", so the
+ * lowercase reads as one sentence rather than two.
+ *
+ * MINUTES ARE FLOORED AT ONE. §D1 gives "read 12 min ago" and says nothing
+ * about the first sixty seconds; "0 min ago" is not a thing anybody writes,
+ * and rounding up invents no word that is not already in the ruling.
  *
  * An hour is counted from the moment, not from the clock face, so 13:59 read
  * at 15:00 is "1 h ago" and not two. A `readAt` that cannot be read produces
@@ -421,13 +436,13 @@ export function readTime(readAt: string, now: Date = new Date()): string {
 
   if (Number.isNaN(at)) return ""
 
-  const hours = Math.floor((now.getTime() - at) / 3_600_000)
+  const minutes = Math.floor((now.getTime() - at) / 60_000)
 
-  if (hours >= 1) return `Read ${hours} h ago`
+  if (minutes < 60) return `read ${Math.max(1, minutes)} min ago`
 
   const day = dayWat(readAt)
 
-  return day === "" ? "" : `Read ${day}, ${clockWat(readAt)}`
+  return day === "" ? "" : `read ${day} · ${clockWat(readAt)}`
 }
 
 /**
@@ -1549,7 +1564,13 @@ function RevenueView({ from, to }: { from?: string; to?: string }) {
               color: retryView.inFlight ? "var(--txt4)" : "var(--accent)",
               fontWeight: 500,
               whiteSpace: "nowrap",
-              cursor: "pointer",
+              /*
+               * B106 §D3. The canvas changes only the tone while the retry
+               * is out (`retryTone`, :370) and leaves the pointer, which
+               * reads as a control that will answer a press it is going to
+               * swallow. The default cursor is the honest one.
+               */
+              cursor: retryView.inFlight ? "default" : "pointer",
               background: "transparent",
               border: "none",
               padding: 0,
@@ -2264,8 +2285,15 @@ function StatementPane({
       >
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+            {/*
+                B106 §B2. A draft has no reference and does not invent one —
+                the next one comes from the issue preview and is shown in
+                the confirmation, not here. What it does say is WHAT IT IS:
+                "Remittance statement" alone read as a statement whose
+                reference had failed to load.
+              */}
             {data.reference === null
-              ? "Remittance statement"
+              ? "Remittance statement · draft"
               : `Remittance statement · ${data.reference}`}
           </div>
           <div
