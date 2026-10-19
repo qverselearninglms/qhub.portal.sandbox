@@ -1,0 +1,139 @@
+import { z } from "zod"
+
+/**
+ * Waivers and discount codes — the two writable halves of the Settlements
+ * tab's third card group (Settlements.dc.html:158-204).
+ *
+ * BOTH INDEXES ARE WRAPPED, `{ data, meta }`, and that is the one thing most
+ * likely to be got wrong here: the settlements routes beside them answer a
+ * BARE body, so a client that assumes one envelope for the whole surface
+ * reads `undefined` for the rows and renders an empty card with no error.
+ * `TenantWaiverService:137` and `TenantDiscountCodeService:127` both declare
+ * the wrapper in their own `@return`.
+ *
+ * Nothing here is parsed at runtime — these schemas are the written record
+ * of the wire, read through `z.infer`, so every nullable is checked against
+ * the emitting line rather than against a sample response.
+ */
+
+/** `FeeWaiver::KINDS` — the two things a reduction can be called. */
+export const WAIVER_KINDS = ["scholarship", "waiver"] as const
+
+/**
+ * `FeeWaiver::PERCENTS` — the four the server will accept, and no others.
+ *
+ * A closed set rather than a number, because `Rule::in(FeeWaiver::PERCENTS)`
+ * refuses anything else: offering a free-text percentage would be offering
+ * a 422.
+ */
+export const WAIVER_PERCENTS = [25, 50, 75, 100] as const
+
+/** `FeeDiscountCode::MODES` — lowercase on the wire (`FeeAdjustments:79-81`). */
+export const DISCOUNT_MODES = ["pct", "flat"] as const
+
+/**
+ * One waiver (`TenantWaiverService::row`, :228-241).
+ *
+ * `feeTypeId` null means EVERY fee, which `coversEveryFee` says in a boolean
+ * so no surface has to infer it from the null. `feeName` is null for the
+ * same reason and also when the fee has since been deleted.
+ *
+ * `grantedByName` is the actor's name as the row KEPT it — a copy taken at
+ * grant time, not a join, so it survives the account being removed. Null
+ * only on a row written before the column existed.
+ */
+export const waiverSchema = z
+  .object({
+    id: z.number(),
+    matricNumber: z.string(),
+    feeTypeId: z.number().nullable(),
+    feeName: z.string().nullable(),
+    coversEveryFee: z.boolean(),
+    percent: z.number().int(),
+    kind: z.string(),
+    reason: z.string(),
+    grantedByName: z.string().nullable(),
+    /** ISO 8601. */
+    grantedAt: z.string().nullable(),
+  })
+  .passthrough()
+
+export const waiverListSchema = z.object({
+  data: z.array(waiverSchema),
+  meta: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * One discount code (`TenantDiscountCodeService::row`, :271-286).
+ *
+ * `value` IS A DISPLAY STRING and not a number — `displayValue()` composes
+ * it, so a percentage and a flat amount arrive already spelled the way they
+ * should be read. A surface doing arithmetic on it is reading the wrong
+ * field.
+ *
+ * `maxUses` is 0 for unlimited, which is why it is not nullable.
+ * `expiresOn` is a bare date (`Y-m-d`), not an instant: a code expires on a
+ * day, and attaching a time would make it expire at a different moment in
+ * every timezone the console is read from.
+ */
+export const discountCodeSchema = z
+  .object({
+    id: z.number(),
+    code: z.string(),
+    feeTypeId: z.number().nullable(),
+    feeName: z.string().nullable(),
+    coversEveryFee: z.boolean(),
+    mode: z.string(),
+    value: z.string(),
+    /** 0 means unlimited. */
+    maxUses: z.number().int(),
+    timesUsed: z.number().int(),
+    /** `Y-m-d`, or null for a code that does not expire. */
+    expiresOn: z.string().nullable(),
+    isActive: z.boolean(),
+    createdByName: z.string().nullable(),
+    createdAt: z.string().nullable(),
+  })
+  .passthrough()
+
+export const discountCodeListSchema = z.object({
+  data: z.array(discountCodeSchema),
+  meta: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * Granting a waiver (`PlatformTenantWaiverController::store`, :46-57).
+ *
+ * `reason` IS NOT `required` ON THE SERVER AND IS NOT OPTIONAL HERE. The
+ * controller takes it as a length rule only and refuses emptiness with a
+ * TYPED code carrying the drawn sentence — "Give a reason — it's printed on
+ * the student's invoice and the school's statement." — because Laravel's own
+ * `required` trims, and would answer that same mistake with a different
+ * envelope and no drawn copy. Sending a blank one is therefore a legitimate
+ * request that gets a designed refusal, so the client must be able to make
+ * it; what it must not do is send the key absent.
+ */
+export const grantWaiverSchema = z.object({
+  matricNumber: z.string().min(1).max(30),
+  /** Null covers every fee. */
+  feeTypeId: z.number().int().min(1).nullable(),
+  percent: z.number().int(),
+  kind: z.string(),
+  reason: z.string(),
+})
+
+/** Issuing a code (`PlatformTenantDiscountCodeController::store`, :47-52). */
+export const issueDiscountCodeSchema = z.object({
+  code: z.string().min(1).max(32),
+  feeTypeId: z.number().int().min(1).nullable(),
+  mode: z.string(),
+  value: z.number(),
+  /** 0 is unlimited; the server defaults it when the key is absent. */
+  maxUses: z.number().int().min(0).optional(),
+  expiresOn: z.string().nullable().optional(),
+})
+
+/** `PATCH …/discount-codes/{code}` — the switch, and nothing else. */
+export const switchDiscountCodeSchema = z.object({
+  isActive: z.boolean(),
+})
