@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  canDeleteProgramme,
+  programmeActions,
+  programmeBlockToast,
+  programmeIssueLine,
+  programmeIssueLines,
+  programmeStatusNote,
+} from "@/modules/platform-programmes/components/programme-detail"
+import type { Programme } from "@/modules/platform-programmes/types"
+import { PROGRAMME_STATUSES } from "@/modules/platform-programmes/types"
+
+const aProgramme = (over: Partial<Programme> = {}): Programme =>
+  ({
+    id: 1,
+    name: "B.Sc. Microbiology",
+    code: "MCB",
+    status: "DRAFT",
+    departmentName: "Microbiology",
+    facultyName: "Science",
+    programCategory: "DEGREE",
+    durationYears: 4,
+    ...over,
+  }) as Programme
+
+describe("the record's status note", () => {
+  it("explains a draft", () => {
+    expect(programmeStatusNote(aProgramme({ status: "DRAFT" }))).toBe(
+      "Draft — only Qverse staff see it."
+    )
+  })
+
+  it("explains an approved programme", () => {
+    expect(programmeStatusNote(aProgramme({ status: "APPROVED" }))).toBe(
+      "Approved — not yet on the registration form."
+    )
+  })
+
+  it("names the audience once open", () => {
+    expect(programmeStatusNote(aProgramme({ status: "OPEN" }))).toBe(
+      "Open — shown on the registration form for Science · Degree students, and priceable in Fees & contract."
+    )
+  })
+
+  it("explains a closed programme", () => {
+    expect(programmeStatusNote(aProgramme({ status: "CLOSED" }))).toBe(
+      "Closed — existing students continue; new registrations can't choose it."
+    )
+  })
+
+  /**
+   * THE COMMON PRODUCTION CASE, again: no faculty. A blind join reads
+   * "for  · Degree students" with a doubled separator inside a sentence.
+   */
+  it("drops a null faculty from the audience", () => {
+    const note = programmeStatusNote(
+      aProgramme({ status: "OPEN", facultyName: null })
+    )
+
+    expect(note).toBe(
+      "Open — shown on the registration form for Degree students, and priceable in Fees & contract."
+    )
+    expect(note).not.toContain(" ·  ")
+  })
+
+  /** The note uses the type's LABEL, never the shouted key. */
+  it("labels the type rather than printing the key", () => {
+    const note = programmeStatusNote(
+      aProgramme({ status: "OPEN", programCategory: "SECONDARY_SCHOOL" })
+    )
+
+    expect(note).toContain("Secondary school students")
+    expect(note).not.toContain("SECONDARY_SCHOOL")
+  })
+
+  /** Every status answers a sentence — none falls through to an empty line. */
+  it("says something for every status", () => {
+    for (const status of PROGRAMME_STATUSES) {
+      expect(programmeStatusNote(aProgramme({ status }))).not.toBe("")
+    }
+  })
+})
+
+describe("the delete affordance", () => {
+  it("is offered on a draft only", () => {
+    expect(canDeleteProgramme("DRAFT")).toBe(true)
+    expect(canDeleteProgramme("APPROVED")).toBe(false)
+    expect(canDeleteProgramme("OPEN")).toBe(false)
+    expect(canDeleteProgramme("CLOSED")).toBe(false)
+  })
+})
+
+describe("the lifecycle actions", () => {
+  it("offers Approve on a draft", () => {
+    expect(programmeActions("DRAFT").map((a) => a.label)).toEqual(["Approve"])
+  })
+
+  it("offers both ways out of approved, in the drawn order", () => {
+    expect(programmeActions("APPROVED").map((a) => a.label)).toEqual([
+      "Back to draft",
+      "Open for enrolment",
+    ])
+  })
+
+  it("offers Close on an open programme", () => {
+    expect(programmeActions("OPEN").map((a) => a.label)).toEqual([
+      "Close enrolment",
+    ])
+  })
+
+  it("offers Reopen on a closed one", () => {
+    expect(programmeActions("CLOSED").map((a) => a.label)).toEqual([
+      "Reopen enrolment",
+    ])
+  })
+
+  /**
+   * THE ONE THAT MATTERS, and the one the server got wrong first.
+   *
+   * Both of these move a programme to OPEN. "Open for enrolment" is gated on
+   * the checklist; "Reopen enrolment" is not. A surface that derived `gated`
+   * from the destination would grey out a reopen the API accepts — which is
+   * exactly the bug GATED_EDGES was re-keyed to fix.
+   */
+  it("gates the open but not the reopen, though both target OPEN", () => {
+    const open = programmeActions("APPROVED").find((a) => a.to === "OPEN")
+    const reopen = programmeActions("CLOSED").find((a) => a.to === "OPEN")
+
+    expect(open?.to).toBe(reopen?.to)
+    expect(open?.gated).toBe(true)
+    expect(reopen?.gated).toBe(false)
+  })
+
+  /** Approve is the other gated edge; back-to-draft and close are free. */
+  it("gates exactly the two edges the server gates", () => {
+    const gated = PROGRAMME_STATUSES.flatMap((status) =>
+      programmeActions(status)
+        .filter((a) => a.gated)
+        .map((a) => `${status}->${a.to}`)
+    )
+
+    expect(gated).toEqual(["DRAFT->APPROVED", "APPROVED->OPEN"])
+  })
+
+  /**
+   * NEVER MORE THAN ONE PRIMARY, and on an OPEN programme, none.
+   *
+   * "Close enrolment" is the only lifecycle button the canvas draws WITHOUT
+   * the primary flag (`:194`) — closing a programme that is taking students is
+   * deliberately un-emphasised, where approving, opening and reopening are all
+   * drawn as the obvious next step. Asserting "exactly one everywhere" is what
+   * this test said first, and it was wrong about the screen.
+   */
+  it("emphasises at most one action, and emphasises none on an open one", () => {
+    for (const status of PROGRAMME_STATUSES) {
+      expect(
+        programmeActions(status).filter((a) => a.primary).length
+      ).toBeLessThanOrEqual(1)
+    }
+
+    expect(programmeActions("OPEN").every((a) => !a.primary)).toBe(true)
+    expect(programmeActions("DRAFT").filter((a) => a.primary)).toHaveLength(1)
+    expect(programmeActions("APPROVED").filter((a) => a.primary)).toHaveLength(
+      1
+    )
+    expect(programmeActions("CLOSED").filter((a) => a.primary)).toHaveLength(1)
+  })
+
+  /** And the emphasised one out of APPROVED is the open, not the retreat. */
+  it("emphasises opening rather than going back to draft", () => {
+    expect(programmeActions("APPROVED").find((a) => a.primary)?.label).toBe(
+      "Open for enrolment"
+    )
+  })
+})
+
+describe("the checklist's sentences", () => {
+  it("words each of the five codes", () => {
+    expect(programmeIssueLine({ code: "NO_DEPARTMENT" })).toBe(
+      "Add a department."
+    )
+    expect(programmeIssueLine({ code: "NO_COORDINATOR" })).toBe(
+      "Assign a programme coordinator."
+    )
+    expect(programmeIssueLine({ code: "NO_FIRST_LEVEL_COURSE" })).toBe(
+      "Add at least one 100 Level course."
+    )
+    expect(programmeIssueLine({ code: "DUPLICATE_NAME" })).toBe(
+      "Another programme has this name."
+    )
+  })
+
+  /** The lecturer line agrees with its own count, both ways. */
+  it("says one course has, and two courses have", () => {
+    expect(
+      programmeIssueLine({ code: "COURSES_WITHOUT_LECTURER", count: 1 })
+    ).toBe("1 course has no lecturer.")
+    expect(
+      programmeIssueLine({ code: "COURSES_WITHOUT_LECTURER", count: 4 })
+    ).toBe("4 courses have no lecturer.")
+  })
+
+  /** An unrecognised code prints itself, never "undefined". */
+  it("falls back to the code", () => {
+    expect(programmeIssueLine({ code: "SOMETHING_NEW" })).toBe("SOMETHING_NEW")
+  })
+
+  it("lists blocks before warnings", () => {
+    expect(
+      programmeIssueLines({
+        canApprove: false,
+        blocks: [{ code: "NO_COORDINATOR" }],
+        warns: [{ code: "COURSES_WITHOUT_LECTURER", count: 2 }],
+      })
+    ).toEqual([
+      "Assign a programme coordinator.",
+      "2 courses have no lecturer.",
+    ])
+  })
+
+  /** No detail read yet means no panel, not an empty bullet. */
+  it("lists nothing without an approval", () => {
+    expect(programmeIssueLines(undefined)).toEqual([])
+  })
+})
+
+describe("the refused-press toast", () => {
+  it("names the first block", () => {
+    expect(
+      programmeBlockToast({
+        canApprove: false,
+        blocks: [{ code: "NO_DEPARTMENT" }, { code: "NO_COORDINATOR" }],
+        warns: [],
+      })
+    ).toBe("Fix: Add a department.")
+  })
+
+  /**
+   * AND NEVER THE WARNING. A toast built from the rendered lines would tell an
+   * operator to fix the one issue that is not stopping them — while the real
+   * block sat unmentioned. Reading `blocks` makes that impossible.
+   */
+  it("ignores a warning when nothing blocks", () => {
+    expect(
+      programmeBlockToast({
+        canApprove: true,
+        blocks: [],
+        warns: [{ code: "COURSES_WITHOUT_LECTURER", count: 3 }],
+      })
+    ).toBeNull()
+  })
+
+  it("says nothing without an approval", () => {
+    expect(programmeBlockToast(undefined)).toBeNull()
+  })
+})
