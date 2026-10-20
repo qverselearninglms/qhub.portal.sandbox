@@ -1,8 +1,12 @@
 import type {
   Programme,
+  ProgrammeCategory,
   ProgrammeStatus,
 } from "@/modules/platform-programmes/types"
-import { PROGRAMME_STATUSES } from "@/modules/platform-programmes/types"
+import {
+  PROGRAMME_CATEGORIES,
+  PROGRAMME_STATUSES,
+} from "@/modules/platform-programmes/types"
 
 /**
  * The list rail's derivations, as `Programmes.dc.html` draws them — kept out
@@ -52,6 +56,23 @@ export const PROGRAMME_CATEGORY_LABELS: Record<string, string> = {
 /** The label, or the key itself when it is not one of the four. */
 export function programmeCategoryLabel(category: string): string {
   return PROGRAMME_CATEGORY_LABELS[category] ?? category
+}
+
+/**
+ * The Type select's options, in the drawn order (`:56`, over `typeOpts`).
+ *
+ * BUILT FROM THE ORDERED LIST, not from the label map's keys — so order comes
+ * from one place and a label added without a key, or the reverse, is a type
+ * error rather than a missing option.
+ */
+export function programmeCategoryOptions(): {
+  value: ProgrammeCategory
+  label: string
+}[] {
+  return PROGRAMME_CATEGORIES.map((value) => ({
+    value,
+    label: programmeCategoryLabel(value),
+  }))
 }
 
 /**

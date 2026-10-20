@@ -1,0 +1,768 @@
+"use client"
+
+import { useState } from "react"
+import { toast } from "sonner"
+
+import { envelopeMessage } from "@/lib/api-error"
+import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
+import {
+  canDeleteProgramme,
+  programmeActions,
+  programmeBlockToast,
+  programmeIssueLines,
+  programmeStatusNote,
+} from "@/modules/platform-programmes/components/programme-detail"
+import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
+import {
+  PROGRAMME_STATUS_TONE,
+  type ProgrammeStatusFilter,
+  filterProgrammes,
+  programmeCategoryOptions,
+  programmeStatusChips,
+  programmeSubLine,
+} from "@/modules/platform-programmes/components/programme-list"
+import {
+  useDeleteProgramme,
+  useMoveProgrammeStatus,
+  usePlatformProgramme,
+  usePlatformProgrammes,
+  useProgrammeHistory,
+  useUpdateProgramme,
+} from "@/modules/platform-programmes/hooks/use-platform-programmes"
+import type {
+  Programme,
+  ProgrammeStatus,
+} from "@/modules/platform-programmes/types"
+
+/**
+ * A SCHOOL'S PROGRAMMES — the Programmes tab of `Programmes.dc.html`
+ * (markup `:36-124`, view model `:160-224`).
+ *
+ * Mounted in two places: the console's own ACADEMICS view and the institution
+ * drawer. Nothing here is drawer- or page-specific; the header, the breadcrumb
+ * and the tab row belong to whichever mounts it.
+ *
+ * ===================================================================
+ * WHAT IS DRAWN AND NOT LIFTED, AND WHY — read before "finishing" it
+ * ===================================================================
+ * The canvas's record card draws eight controls. Five are here. The three that
+ * are not are each blocked on something outside this file, and adding them
+ * would ship a control that cannot work:
+ *
+ *   Faculty       ruling Q4 keeps `facultyName` a read-only derived hop
+ *                 through `department->faculty`. The drawn select is
+ *                 explicitly NOT lifted.
+ *   Department    drawn as free text (`:58`), which `departmentId` cannot
+ *                 take — it is an FK validated `exists:departments,id`. No
+ *                 department PICKER is drawn anywhere; requested of Design in
+ *                 `DESIGN_QUERY_programmes.md` Part 4.
+ *   Coordinator   the write accepts `coordinatorUserId`, but the drawn select
+ *                 needs a list of the school's lecturers and the console has
+ *                 no endpoint that answers one. The gap is the picker's
+ *                 OPTIONS, not the write.
+ *
+ * `+ New programme` (`:45`) is held for the same reason the department picker
+ * is: `NO_DEPARTMENT` blocks an approve and an open unless a department or an
+ * academic unit is set, and neither control exists here — so everything the
+ * console created would be stuck in DRAFT for ever. It is not drawn as a
+ * disabled button either; an improvised state is still improvised.
+ *
+ * SO WHAT THIS SURFACE IS: read, search and filter a school's programmes, edit
+ * the record's own fields, run the full lifecycle, and read the trail. A
+ * programme the institution's own wizard configured can be approved, opened,
+ * closed, reopened and audited here today.
+ */
+
+/** `:38` — the rail. `:49` — the pane. The grow factors are not interchangeable. */
+const RAIL = {
+  flex: "1 1 260px",
+  minWidth: 240,
+  maxWidth: 340,
+  background: "var(--card)",
+  borderRadius: 18,
+  boxShadow: "var(--shadow-card)",
+  padding: 14,
+} as const
+
+const PANE = {
+  flex: "999 1 560px",
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: 14,
+} as const
+
+const CARD = {
+  background: "var(--card)",
+  borderRadius: 18,
+  boxShadow: "var(--shadow-card)",
+  padding: "18px 20px",
+} as const
+
+/**
+ * EVERY CONTROL CARRIES `fontFamily: "inherit"`.
+ *
+ * The canvas's own `<style>` block ends with
+ * `input, select { font-family: Geist, sans-serif; }` (`:22`) — a per-page rule
+ * with no equivalent in `platform-tokens.css`, which sets the family on
+ * `.qhub-console` only. Form controls do NOT inherit font-family from an
+ * ancestor, so without this every input and select on this surface renders in
+ * the UA's control font.
+ *
+ * AND NONE CARRIES `outline: "none"`, though all nine canvas selects do.
+ * `platform-tokens.css:199-202` rules that an inline `outline: none` beats the
+ * `:focus-visible` rule outright and that such values are deleted rather than
+ * fought with specificity. Lifting them would silently remove the ruled 2px
+ * accent focus ring from the whole screen.
+ */
+const FIELD = {
+  width: "100%",
+  background: "var(--panel)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 9,
+  padding: "8px 9px",
+  fontSize: 13,
+  fontFamily: "inherit",
+  color: "var(--txt)",
+} as const
+
+const LABEL = { fontSize: 12, color: "var(--txt3)", marginBottom: 5 } as const
+
+/** `:53` — the detail's status pill. `:42` — the rail row's, two sizes smaller. */
+function StatusPill({
+  status,
+  small,
+}: {
+  status: ProgrammeStatus
+  small?: boolean
+}) {
+  const tone = PROGRAMME_STATUS_TONE[status]
+
+  return (
+    <span
+      style={{
+        fontFamily: "var(--font-geist-mono), monospace",
+        fontSize: small ? 9 : 9.5,
+        letterSpacing: small ? "0.06em" : "0.07em",
+        padding: small ? "2px 7px" : "4px 10px",
+        borderRadius: 999,
+        color: tone.color,
+        background: tone.background,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {status}
+    </span>
+  )
+}
+
+/**
+ * TAKES ONLY THE SCHOOL'S ID. The drawn header — the breadcrumb, the title and
+ * the `headLine` that interpolates the school's SHORT name and three counts —
+ * belongs to whatever mounts this, because the console view and the drawer tab
+ * draw different chrome around the same body.
+ */
+export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
+  const { can } = usePlatformPermissions()
+  const confirm = useConfirm()
+
+  const [query, setQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<ProgrammeStatusFilter>("ALL")
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [draft, setDraft] = useState<{ id: number; name: string } | null>(null)
+
+  const school = tenantId ?? null
+  const listing = usePlatformProgrammes(school)
+  const rows = listing.data?.programmes ?? []
+
+  /**
+   * `const sel = st.progs.find(p => p.id === S.sel) || st.progs[0]` (`:184`).
+   *
+   * TWO THINGS HERE ARE THE CANVAS AND NOT AN ACCIDENT.
+   *
+   * It FALLS BACK TO THE FIRST ROW, so the pane is populated on arrival with
+   * no click — initial `sel` is null (`:154`) and the first render already
+   * shows `progs[0]`. Gating the pane on "nothing selected yet" would render
+   * a blank right-hand column, which is the opposite of what is drawn.
+   *
+   * And it reads the UNFILTERED list while the rail renders the filtered one,
+   * so a chip or a query that excludes the selected programme leaves the pane
+   * showing a record with no row beside it. Deriving the selection from the
+   * filtered list would "fix" a behaviour the canvas chose.
+   */
+  const selected = rows.find((row) => row.id === selectedId) ?? rows[0]
+
+  const detail = usePlatformProgramme(school, selected?.id ?? null)
+  const history = useProgrammeHistory(school, selected?.id ?? null)
+
+  /**
+   * The row first, the detail when it lands. The row carries everything the
+   * card draws except the approval checklist, so the card paints immediately
+   * and the issues panel appears a moment later rather than the whole pane
+   * waiting on a second request.
+   */
+  const programme: Programme | undefined = detail.data ?? selected
+
+  const update = useUpdateProgramme()
+  const move = useMoveProgrammeStatus()
+  const remove = useDeleteProgramme()
+
+  const mayWrite = can("programmes.manage")
+  const chips = programmeStatusChips(
+    listing.data?.byStatus ?? { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+    listing.data?.total ?? 0,
+    statusFilter
+  )
+  const visible = filterProgrammes(rows, query, statusFilter)
+  const issues = programmeIssueLines(programme?.approval)
+
+  /**
+   * `edit()` (`:170`) writes on every keystroke, because the canvas writes to
+   * localStorage. A PATCH per keystroke is not that, so the text fields hold
+   * a draft and commit on blur; a select commits on change, since choosing an
+   * option is already a discrete act. No control is added or removed by this —
+   * it is the same five fields, saved at the moment a real API can be asked.
+   */
+  const save = (
+    id: number,
+    patch: Parameters<typeof update.mutate>[0]["payload"],
+    said: string
+  ) => {
+    if (school === null) {
+      return
+    }
+
+    update.mutate(
+      { tenantId: school, programmeId: id, payload: patch },
+      {
+        onSuccess: () => toast.success(said),
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          toast.error("That change did not save.", {
+            description: envelopeMessage(error, "Nothing was changed."),
+          })
+        },
+      }
+    )
+  }
+
+  /**
+   * `acts` press (`:192-195`). A gated edge checks the checklist FIRST and
+   * says "Fix: {first block}" rather than asking — which is the canvas's
+   * choice and also saves a round trip the server would refuse anyway.
+   *
+   * `gated` IS READ OFF THE ACTION, never derived from its destination: two
+   * drawn buttons move a programme to OPEN and only one of them is gated. The
+   * server keys its own matrix by edge for exactly this reason.
+   */
+  const lifecycle = (id: number, to: ProgrammeStatus, gated: boolean) => {
+    if (school === null) {
+      return
+    }
+
+    if (gated) {
+      const blocked = programmeBlockToast(programme?.approval)
+
+      if (blocked !== null) {
+        toast.error(blocked)
+        return
+      }
+    }
+
+    move.mutate(
+      { tenantId: school, programmeId: id, status: to },
+      {
+        onSuccess: () =>
+          toast.success(
+            `${programme?.name ?? "Programme"} → ${to.toLowerCase()}`
+          ),
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          toast.error("That move did not run.", {
+            description: envelopeMessage(error, "The programme is unchanged."),
+          })
+        },
+      }
+    )
+  }
+
+  /**
+   * `del` (`:204`) sets `sel: null` — which, through the fallback above,
+   * re-resolves to the NEW first programme rather than clearing the pane.
+   * Setting it here means the same thing and must not be read as "show
+   * nothing".
+   *
+   * Behind a confirm, which the canvas does not draw: the estate rules every
+   * destructive act through one dialog so the wording cannot drift, and a
+   * delete that cannot be undone is exactly what that is for.
+   */
+  const destroy = async (programmeToDelete: Programme) => {
+    if (school === null) {
+      return
+    }
+
+    const ok = await confirm({
+      title: "Delete this draft?",
+      body: `${programmeToDelete.name} will be removed from this institution. A draft nothing references can be deleted; this cannot be undone.`,
+      label: "Delete draft",
+      danger: true,
+    })
+
+    if (!ok) {
+      return
+    }
+
+    remove.mutate(
+      { tenantId: school, programmeId: programmeToDelete.id },
+      {
+        onSuccess: () => {
+          setSelectedId(null)
+          toast.success(`${programmeToDelete.name} deleted`)
+        },
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          toast.error("That delete did not run.", {
+            description: envelopeMessage(error, "The programme is unchanged."),
+          })
+        },
+      }
+    )
+  }
+
+  if (school === null) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--txt3)", padding: "28px 2px" }}>
+        Choose an institution to see its programmes.
+      </div>
+    )
+  }
+
+  /** `:27` — the canvas's own loading state, verbatim. */
+  if (listing.isPending) {
+    return (
+      <div
+        style={{
+          padding: 60,
+          textAlign: "center",
+          fontSize: 13,
+          color: "var(--txt3)",
+        }}
+      >
+        Loading…
+      </div>
+    )
+  }
+
+  if (listing.isError) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--neg)", padding: "28px 2px" }}>
+        {envelopeMessage(
+          listing.error,
+          "This institution's programmes could not be read."
+        )}
+      </div>
+    )
+  }
+
+  return (
+    /* `:37` — and the grow factors below are what make it 340 + the rest. */
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 16,
+        marginTop: 16,
+        alignItems: "flex-start",
+      }}
+    >
+      <div style={RAIL}>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search programmes"
+          aria-label="Search programmes"
+          style={{ ...FIELD, padding: "8px 11px", fontSize: 12.5 }}
+        />
+
+        {/* `:40` — the chips. All five always, zeroes included. */}
+        <div
+          style={{
+            display: "flex",
+            gap: 5,
+            flexWrap: "wrap",
+            marginTop: 8,
+          }}
+        >
+          {chips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => setStatusFilter(chip.key)}
+              aria-pressed={chip.active}
+              style={{
+                fontSize: 11.5,
+                fontWeight: chip.active ? 600 : 500,
+                fontFamily: "inherit",
+                color: chip.active ? "var(--txt)" : "var(--txt2)",
+                background: chip.active ? "var(--accent-soft)" : "var(--panel)",
+                border: `1px solid ${chip.active ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                padding: "4px 9px",
+                borderRadius: 8,
+                cursor: "pointer",
+              }}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            marginTop: 10,
+          }}
+        >
+          {visible.map((row) => {
+            const active = row.id === selected?.id
+
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => setSelectedId(row.id)}
+                aria-current={active}
+                style={{
+                  background: active ? "var(--accent-soft)" : "transparent",
+                  border: `1px solid ${active ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                  borderRadius: 11,
+                  padding: "9px 11px",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  fontFamily: "inherit",
+                  color: "var(--txt)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {row.name}
+                  </div>
+                  <StatusPill status={row.status} small />
+                </div>
+                <div
+                  style={{ fontSize: 11, color: "var(--txt4)", marginTop: 2 }}
+                >
+                  {programmeSubLine(row)}
+                </div>
+              </button>
+            )
+          })}
+
+          {/* `:46` — the RAIL's filter-empty state, in the quietest token. */}
+          {visible.length === 0 ? (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "10px 4px",
+              }}
+            >
+              No programmes match.
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {programme === undefined ? null : (
+        <div style={PANE}>
+          <div style={CARD}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <input
+                value={draft?.id === programme.id ? draft.name : programme.name}
+                onChange={(event) =>
+                  setDraft({ id: programme.id, name: event.target.value })
+                }
+                onBlur={() => {
+                  const next = draft?.name.trim()
+
+                  if (
+                    draft?.id === programme.id &&
+                    next &&
+                    next !== programme.name
+                  ) {
+                    save(programme.id, { name: next }, "Name saved")
+                  }
+
+                  setDraft(null)
+                }}
+                disabled={!mayWrite}
+                aria-label="Programme name"
+                style={{
+                  flex: 1,
+                  minWidth: 200,
+                  fontSize: 19,
+                  fontWeight: 600,
+                  color: "var(--txt)",
+                  background: "transparent",
+                  border: "1px solid transparent",
+                  borderRadius: 9,
+                  padding: "4px 6px",
+                  marginLeft: -7,
+                  fontFamily: "inherit",
+                }}
+              />
+              <StatusPill status={programme.status} />
+            </div>
+
+            {/* `:55` — auto-fit, so the two held controls simply leave four cells. */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                gap: 10,
+                marginTop: 12,
+              }}
+            >
+              <div>
+                <div style={LABEL}>Type</div>
+                <select
+                  value={programme.programCategory}
+                  onChange={(event) =>
+                    save(
+                      programme.id,
+                      { programCategory: event.target.value },
+                      "Type saved"
+                    )
+                  }
+                  disabled={!mayWrite}
+                  aria-label="Programme type"
+                  style={FIELD}
+                >
+                  {programmeCategoryOptions().map((category) => (
+                    <option key={category.value} value={category.value}>
+                      {category.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div style={LABEL}>Duration</div>
+                <select
+                  value={String(programme.durationYears)}
+                  onChange={(event) =>
+                    save(
+                      programme.id,
+                      { durationYears: Number(event.target.value) },
+                      "Duration saved"
+                    )
+                  }
+                  disabled={!mayWrite}
+                  aria-label="Duration in years"
+                  style={FIELD}
+                >
+                  {[1, 2, 3, 4, 5, 6].map((years) => (
+                    <option key={years} value={years}>
+                      {years} {years === 1 ? "year" : "years"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div style={LABEL}>Mode</div>
+                <select
+                  value={programme.studyMode}
+                  onChange={(event) =>
+                    save(
+                      programme.id,
+                      { studyMode: event.target.value },
+                      "Mode saved"
+                    )
+                  }
+                  disabled={!mayWrite}
+                  aria-label="Study mode"
+                  style={FIELD}
+                >
+                  <option value="FULL_TIME">Full-time</option>
+                  <option value="PART_TIME">Part-time</option>
+                </select>
+              </div>
+
+              <div>
+                <div style={LABEL}>Intake capacity</div>
+                <input
+                  value={
+                    programme.intakeCapacity === null
+                      ? ""
+                      : String(programme.intakeCapacity)
+                  }
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/[^0-9]/g, "")
+
+                    save(
+                      programme.id,
+                      {
+                        /*
+                         * EMPTY IS NULL AND NULL IS "NO CEILING"; 0 is
+                         * "admitting nobody". Clearing the box must not be
+                         * read as admitting nobody, and `:61` strips to
+                         * digits exactly like this.
+                         */
+                        intakeCapacity: digits === "" ? null : Number(digits),
+                      },
+                      "Capacity saved"
+                    )
+                  }}
+                  disabled={!mayWrite}
+                  aria-label="Intake capacity"
+                  style={{
+                    ...FIELD,
+                    fontFamily: "var(--font-geist-mono), monospace",
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* `:67` — ground colour only, no border, a literal bullet. */}
+            {issues.length > 0 ? (
+              <div
+                style={{
+                  background: "var(--warn-bg)",
+                  borderRadius: 10,
+                  padding: "9px 12px",
+                  marginTop: 14,
+                }}
+              >
+                {issues.map((issue) => (
+                  <div
+                    key={issue}
+                    style={{
+                      fontSize: 12,
+                      color: "var(--warn)",
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    • {issue}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {/* `:68-71` — the note, the delete, then the actions. */}
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                marginTop: 16,
+                paddingTop: 14,
+                borderTop: "1px solid var(--line)",
+                flexWrap: "wrap",
+                alignItems: "center",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11.5,
+                  color: "var(--txt4)",
+                  flex: 1,
+                  minWidth: 200,
+                }}
+              >
+                {programmeStatusNote(programme)}
+              </span>
+
+              {mayWrite && canDeleteProgramme(programme.status) ? (
+                <button
+                  type="button"
+                  onClick={() => void destroy(programme)}
+                  style={{
+                    fontSize: 12.5,
+                    color: "var(--neg)",
+                    padding: "9px 6px",
+                    cursor: "pointer",
+                    background: "none",
+                    border: "none",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  Delete draft
+                </button>
+              ) : null}
+
+              {mayWrite
+                ? programmeActions(programme.status).map((action) => (
+                    <button
+                      key={action.label}
+                      type="button"
+                      onClick={() =>
+                        lifecycle(programme.id, action.to, action.gated)
+                      }
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 500,
+                        padding: "9px 15px",
+                        borderRadius: 10,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                        fontFamily: "inherit",
+                        background: action.primary
+                          ? "var(--accent)"
+                          : "transparent",
+                        color: action.primary ? "#fff" : "var(--txt2)",
+                        border: `1px solid ${action.primary ? "var(--accent)" : "var(--line-strong)"}`,
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))
+                : null}
+            </div>
+          </div>
+
+          {/* `:117-120` — History. Its own card, 16px/18px padding not 18/20. */}
+          <div style={{ ...CARD, padding: "16px 18px" }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>History</div>
+
+            {programmeLogLines(history.data ?? []).map((line) => (
+              <div
+                key={line.id}
+                style={{
+                  padding: "7px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12.5,
+                }}
+              >
+                <span>{line.sentence}</span>
+                <span style={{ fontSize: 11, color: "var(--txt4)" }}>
+                  {" "}
+                  · {line.meta}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

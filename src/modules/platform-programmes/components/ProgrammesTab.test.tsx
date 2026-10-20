@@ -1,0 +1,679 @@
+// @vitest-environment happy-dom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+/**
+ * The Programmes tab MOUNTED — the gate, the selection fallback, the chips,
+ * and the three refusals that stand between a press and a write.
+ *
+ * The sentences themselves are asserted without a DOM in programme-list.test.ts,
+ * programme-detail.test.ts and programme-history.test.ts. What only a mount can
+ * show is which of them reaches the screen, and when.
+ */
+const mocks = vi.hoisted(() => ({
+  listing: vi.fn(),
+  detail: vi.fn(),
+  history: vi.fn(),
+  update: vi.fn(),
+  move: vi.fn(),
+  remove: vi.fn(),
+  confirm: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  grants: { current: ["programmes.read", "programmes.manage"] as string[] },
+}))
+
+vi.mock("@/lib/auth/platform-permissions", () => ({
+  usePlatformPermissions: () => ({
+    permissions: mocks.grants.current,
+    can: (permission: string) => mocks.grants.current.includes(permission),
+  }),
+}))
+
+vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
+  useConfirm: () => mocks.confirm,
+}))
+
+vi.mock("@/modules/platform-shared/MissingPermissionBanner", () => ({
+  reportRefusal: vi.fn(),
+}))
+
+vi.mock("sonner", () => ({
+  toast: { error: mocks.toastError, success: mocks.toastSuccess },
+}))
+
+vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
+  usePlatformProgrammes: () => mocks.listing(),
+  usePlatformProgramme: () => mocks.detail(),
+  useProgrammeHistory: () => mocks.history(),
+  useUpdateProgramme: () => mocks.update(),
+  useMoveProgrammeStatus: () => mocks.move(),
+  useDeleteProgramme: () => mocks.remove(),
+}))
+
+import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
+import type { Programme } from "@/modules/platform-programmes/types"
+
+const aProgramme = (over: Partial<Programme> = {}): Programme =>
+  ({
+    id: 1,
+    name: "B.Sc. Microbiology",
+    code: "MCB",
+    status: "DRAFT",
+    programCategory: "DEGREE",
+    durationYears: 4,
+    studyMode: "FULL_TIME",
+    intakeCapacity: 120,
+    facultyName: "Science",
+    departmentName: "Microbiology",
+    ...over,
+  }) as Programme
+
+let host: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+let saved: ReturnType<typeof vi.fn>
+let moved: ReturnType<typeof vi.fn>
+let deleted: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  host = document.createElement("div")
+  document.body.appendChild(host)
+  root = createRoot(host)
+
+  saved = vi.fn()
+  moved = vi.fn()
+  deleted = vi.fn()
+
+  mocks.grants.current = ["programmes.read", "programmes.manage"]
+  mocks.confirm.mockResolvedValue(true)
+  mocks.toastError.mockReset()
+  mocks.toastSuccess.mockReset()
+  mocks.update.mockReturnValue({ mutate: saved })
+  mocks.move.mockReturnValue({ mutate: moved })
+  mocks.remove.mockReturnValue({ mutate: deleted })
+  mocks.history.mockReturnValue({ data: [] })
+  mocks.detail.mockReturnValue({ data: undefined })
+  mocks.listing.mockReturnValue({
+    data: {
+      programmes: [aProgramme()],
+      total: 1,
+      byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+    },
+    isPending: false,
+    isError: false,
+    error: null,
+  })
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+async function open() {
+  await act(async () => {
+    root.render(<ProgrammesTab tenantId={7} />)
+  })
+}
+
+/**
+ * A SEPARATE FUNCTION, not `open(undefined)`.
+ *
+ * A default parameter cannot express "explicitly none": JS applies the default
+ * precisely when the argument is `undefined`, so `open(undefined)` rendered
+ * with tenantId 7 and the no-school assertion read the populated rail. The
+ * test failed for a reason that had nothing to do with the component.
+ */
+async function openWithNoSchool() {
+  await act(async () => {
+    root.render(<ProgrammesTab />)
+  })
+}
+
+/**
+ * React tracks an input's value itself, so assigning `.value` directly is
+ * invisible to it and no onChange fires. The prototype's own setter is what
+ * the repo's other mounted tests use (SettlementsAdjustments.test.tsx:480-486).
+ */
+async function type(field: HTMLInputElement, value: string) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )!.set!
+
+    setter.call(field, value)
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+const buttons = () => Array.from(host.querySelectorAll("button"))
+const labelled = (label: string) =>
+  buttons().find((b) => b.textContent?.trim() === label)
+
+async function press(label: string) {
+  await act(async () => {
+    labelled(label)?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+}
+
+describe("before a school is chosen", () => {
+  it("asks for one instead of reading nothing", async () => {
+    await openWithNoSchool()
+
+    expect(host.textContent).toContain("Choose an institution")
+    expect(host.querySelectorAll("input")).toHaveLength(0)
+  })
+})
+
+describe("the two read states", () => {
+  it("draws the canvas's own loading line", async () => {
+    mocks.listing.mockReturnValue({ isPending: true, isError: false })
+    await open()
+
+    expect(host.textContent).toContain("Loading…")
+  })
+
+  it("says so when the read fails rather than drawing an empty rail", async () => {
+    mocks.listing.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error("nope"),
+    })
+    await open()
+
+    expect(host.textContent).toContain("could not be read")
+    expect(host.querySelectorAll("input")).toHaveLength(0)
+  })
+})
+
+describe("the rail", () => {
+  it("draws all five chips including the zeroes", async () => {
+    await open()
+
+    /*
+     * BY `aria-pressed`, NOT BY LOOKING FOR A "·". The row buttons carry a
+     * sub-line that is itself ·-joined ("Degree · Science · 4 yrs"), so a
+     * textual filter picks the rows up too — which is how this first failed.
+     */
+    const chips = buttons()
+      .filter((b) => b.getAttribute("aria-pressed") !== null)
+      .map((b) => b.textContent?.trim())
+
+    expect(chips).toEqual([
+      "All · 1",
+      "Draft · 1",
+      "Approved · 0",
+      "Open · 0",
+      "Closed · 0",
+    ])
+  })
+
+  it("draws a row with its sub-line", async () => {
+    await open()
+
+    expect(host.textContent).toContain("B.Sc. Microbiology")
+    expect(host.textContent).toContain("Degree · Science · 4 yrs")
+  })
+
+  it("says nothing matches when the filter empties it", async () => {
+    await open()
+    await press("Open · 0")
+
+    expect(host.textContent).toContain("No programmes match.")
+  })
+})
+
+describe("the selection", () => {
+  /**
+   * THE PANE IS POPULATED ON ARRIVAL, with no click.
+   *
+   * `const sel = st.progs.find(...) || st.progs[0]` (`:184`) falls back to the
+   * first row, and initial `sel` is null — so the canvas's very first render
+   * already shows a record. A lift that gated the pane on "nothing selected
+   * yet" would draw a blank right-hand column instead, which is what this
+   * catches.
+   */
+  it("shows the first programme without being asked", async () => {
+    await open()
+
+    expect(host.textContent).toContain("Draft — only Qverse staff see it.")
+  })
+
+  /**
+   * AND IT SURVIVES A FILTER THAT EXCLUDES IT, because `sel` reads the
+   * unfiltered list while the rail renders the filtered one. The rail empties
+   * and the record stays — deliberately, per the canvas.
+   */
+  it("keeps the record when the chip excludes it from the rail", async () => {
+    await open()
+    await press("Open · 0")
+
+    expect(host.textContent).toContain("No programmes match.")
+    expect(host.textContent).toContain("Draft — only Qverse staff see it.")
+  })
+})
+
+describe("the lifecycle", () => {
+  it("offers only Approve on a draft", async () => {
+    await open()
+
+    expect(labelled("Approve")).toBeTruthy()
+    expect(labelled("Open for enrolment")).toBeUndefined()
+    expect(labelled("Close enrolment")).toBeUndefined()
+  })
+
+  /**
+   * A GATED PRESS NAMES THE FIRST BLOCK AND SENDS NOTHING.
+   *
+   * The server would refuse it anyway; the point is that the operator is told
+   * which thing to fix instead of watching a request fail.
+   */
+  it("refuses a blocked approval without calling the API", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        approval: {
+          canApprove: false,
+          blocks: [{ code: "NO_COORDINATOR" }],
+          warns: [],
+        },
+      }),
+    })
+    await open()
+    await press("Approve")
+
+    expect(moved).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Fix: Assign a programme coordinator."
+    )
+  })
+
+  /** And lets it through when nothing blocks. */
+  it("moves the status when the checklist is clear", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        approval: { canApprove: true, blocks: [], warns: [] },
+      }),
+    })
+    await open()
+    await press("Approve")
+
+    expect(moved).toHaveBeenCalledWith(
+      expect.objectContaining({ programmeId: 1, status: "APPROVED" }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE LECTURER WARNING DOES NOT STOP AN APPROVAL. It is drawn in the same
+   * panel as the blocks, so a surface reading the rendered lines rather than
+   * `blocks` would refuse a press nothing is blocking.
+   */
+  it("approves with a warning showing", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        approval: {
+          canApprove: true,
+          blocks: [],
+          warns: [{ code: "COURSES_WITHOUT_LECTURER", count: 2 }],
+        },
+      }),
+    })
+    await open()
+
+    expect(host.textContent).toContain("2 courses have no lecturer.")
+
+    await press("Approve")
+
+    expect(moved).toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  /**
+   * AN UNGATED PRESS GOES THROUGH EVEN WHEN THE CHECKLIST IS BLOCKING, and
+   * this is the test that makes the gating real rather than incidental.
+   *
+   * A CLOSED programme that has since started blocking — a coordinator whose
+   * account was removed, a course that lost its level — must still reopen:
+   * CLOSED → OPEN is not a gated edge. Every other test here either presses a
+   * gated action or presses with nothing blocking, so a surface that gated
+   * EVERY press passed all of them. One mutation (`if (gated)` → `if (true)`)
+   * survived on exactly that, which is how this test came to exist.
+   *
+   * This is the surface half of the bug the server already fixed by keying its
+   * matrix on the edge instead of the destination: keying on the target
+   * refused every reopen of a programme that had started blocking.
+   */
+  it("reopens a blocking closed programme, because that edge is not gated", async () => {
+    mocks.listing.mockReturnValue({
+      data: {
+        programmes: [aProgramme({ status: "CLOSED" })],
+        total: 1,
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 1 },
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+    })
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        status: "CLOSED",
+        approval: {
+          canApprove: false,
+          blocks: [{ code: "NO_COORDINATOR" }],
+          warns: [],
+        },
+      }),
+    })
+    await open()
+
+    /* The block is on screen — it is a real one, not an empty checklist. */
+    expect(host.textContent).toContain("Assign a programme coordinator.")
+
+    await press("Reopen enrolment")
+
+    expect(moved).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "OPEN" }),
+      expect.anything()
+    )
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  /** And a close is ungated too, for the same reason. */
+  it("closes a blocking open programme", async () => {
+    mocks.listing.mockReturnValue({
+      data: {
+        programmes: [aProgramme({ status: "OPEN" })],
+        total: 1,
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0 },
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+    })
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        status: "OPEN",
+        approval: {
+          canApprove: false,
+          blocks: [{ code: "NO_FIRST_LEVEL_COURSE" }],
+          warns: [],
+        },
+      }),
+    })
+    await open()
+    await press("Close enrolment")
+
+    expect(moved).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "CLOSED" }),
+      expect.anything()
+    )
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it("offers the delete on a draft and behind a confirm", async () => {
+    await open()
+    await press("Delete draft")
+
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ danger: true, label: "Delete draft" })
+    )
+    expect(deleted).toHaveBeenCalled()
+  })
+
+  it("does not delete when the confirm is declined", async () => {
+    mocks.confirm.mockResolvedValue(false)
+    await open()
+    await press("Delete draft")
+
+    expect(deleted).not.toHaveBeenCalled()
+  })
+
+  it("offers no delete past draft", async () => {
+    mocks.listing.mockReturnValue({
+      data: {
+        programmes: [aProgramme({ status: "OPEN" })],
+        total: 1,
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0 },
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+    })
+    await open()
+
+    expect(labelled("Delete draft")).toBeUndefined()
+    expect(labelled("Close enrolment")).toBeTruthy()
+  })
+})
+
+describe("the write gate", () => {
+  /**
+   * THE DISCRIMINATING CASE is a signed-in console account holding
+   * `programmes.read` and not `programmes.manage` — Support and Read-only both
+   * do. An absent session is the route's business, not this component's.
+   */
+  it("shows a reader the record and none of the controls", async () => {
+    mocks.grants.current = ["programmes.read"]
+    await open()
+
+    expect(host.textContent).toContain("B.Sc. Microbiology")
+    expect(labelled("Approve")).toBeUndefined()
+    expect(labelled("Delete draft")).toBeUndefined()
+  })
+
+  it("disables the record's own fields for a reader", async () => {
+    mocks.grants.current = ["programmes.read"]
+    await open()
+
+    for (const field of Array.from(
+      host.querySelectorAll("select, input[aria-label='Programme name']")
+    )) {
+      expect((field as HTMLInputElement).disabled).toBe(true)
+    }
+  })
+
+  /** The search box is NOT a write and stays usable. */
+  it("leaves the search usable for a reader", async () => {
+    mocks.grants.current = ["programmes.read"]
+    await open()
+
+    const search = host.querySelector(
+      "input[aria-label='Search programmes']"
+    ) as HTMLInputElement | null
+
+    expect(search?.disabled).toBe(false)
+  })
+})
+
+describe("the held controls", () => {
+  /**
+   * ASSERTED SO THEY ARE NOT QUIETLY ADDED. Faculty is ruled not-lifted;
+   * Department has no drawn picker an FK can use; the coordinator select has
+   * no endpoint to fill it. Each is recorded in DESIGN_QUERY_programmes.md,
+   * and a lift that "completed" the card would ship a control that cannot
+   * work — a free-text department 422s, and an empty coordinator select
+   * offers nothing.
+   */
+  it("draws no faculty, department or coordinator control", async () => {
+    await open()
+
+    const labels = Array.from(host.querySelectorAll("select, input")).map((f) =>
+      f.getAttribute("aria-label")
+    )
+
+    expect(labels).not.toContain("Faculty")
+    expect(labels).not.toContain("Department")
+    expect(labels).not.toContain("Coordinator")
+    expect(host.textContent).not.toContain("Programme coordinator")
+  })
+
+  /** And no create affordance, for the reason the backlog records. */
+  it("offers no new-programme control", async () => {
+    await open()
+
+    expect(host.textContent).not.toContain("New programme")
+  })
+
+  /** The four that ARE lifted are all present. */
+  it("draws the four record fields it can honour", async () => {
+    await open()
+
+    const labels = Array.from(host.querySelectorAll("select, input")).map((f) =>
+      f.getAttribute("aria-label")
+    )
+
+    expect(labels).toContain("Programme type")
+    expect(labels).toContain("Duration in years")
+    expect(labels).toContain("Study mode")
+    expect(labels).toContain("Intake capacity")
+  })
+})
+
+describe("the record's own edits", () => {
+  it("saves a type change as soon as it is chosen", async () => {
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Programme type']"
+    ) as HTMLSelectElement
+
+    await act(async () => {
+      select.value = "CERTIFICATE"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        programmeId: 1,
+        payload: { programCategory: "CERTIFICATE" },
+      }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * CLEARING THE CAPACITY SENDS NULL, NOT ZERO. Null is "no ceiling" and 0 is
+   * "admitting nobody" — emptying the box must not be read as the second.
+   */
+  it("sends null when the capacity is cleared", async () => {
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Intake capacity']"
+    ) as HTMLInputElement
+
+    await type(field, "")
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { intakeCapacity: null } }),
+      expect.anything()
+    )
+  })
+
+  it("sends a zero capacity as zero", async () => {
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Intake capacity']"
+    ) as HTMLInputElement
+
+    await type(field, "0")
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { intakeCapacity: 0 } }),
+      expect.anything()
+    )
+  })
+
+  /** A name edit commits on blur, and an unchanged name sends nothing. */
+  it("does not save a name that was not changed", async () => {
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Programme name']"
+    ) as HTMLInputElement
+
+    await act(async () => {
+      field.dispatchEvent(new Event("focus", { bubbles: true }))
+      field.dispatchEvent(new Event("blur", { bubbles: true }))
+    })
+
+    expect(saved).not.toHaveBeenCalled()
+  })
+})
+
+describe("the form controls", () => {
+  /**
+   * TWO RULES THE CANVAS CANNOT CARRY ACROSS VERBATIM.
+   *
+   * Its `<style>` block ends `input, select { font-family: Geist }` — a
+   * per-page rule with no production equivalent, and form controls do not
+   * inherit font-family. Without an explicit value every field renders in the
+   * UA's control font.
+   *
+   * And all nine canvas selects carry `outline: none`, which
+   * platform-tokens.css:199-202 rules must be deleted rather than lifted: an
+   * inline none beats the :focus-visible rule outright and would strip the
+   * ruled focus ring from the whole screen.
+   */
+  it("gives every control an inherited font and no inline outline", async () => {
+    await open()
+
+    const fields = Array.from(host.querySelectorAll("input, select, button"))
+
+    expect(fields.length).toBeGreaterThan(0)
+
+    for (const field of fields) {
+      const style = (field as HTMLElement).style
+
+      expect(style.fontFamily).not.toBe("")
+      expect(style.outline).toBe("")
+    }
+  })
+})
+
+describe("the history card", () => {
+  it("draws a sentence with who and when", async () => {
+    mocks.history.mockReturnValue({
+      data: [
+        {
+          id: 3,
+          action: "PROGRAMME_CREATED",
+          byName: "A. Rivera",
+          at: "2026-10-20T09:00:00.000Z",
+          oldValues: null,
+          newValues: null,
+          labels: null,
+        },
+      ],
+    })
+    await open()
+
+    expect(host.textContent).toContain("History")
+    expect(host.textContent).toContain("Created")
+    expect(host.textContent).toContain("A. Rivera · 20 Oct 2026")
+  })
+
+  /** A row with no template is not drawn as a blank line. */
+  it("draws nothing for an untemplated action", async () => {
+    mocks.history.mockReturnValue({
+      data: [
+        {
+          id: 4,
+          action: "PROGRAMME_FIELD_CHANGED",
+          byName: "A. Rivera",
+          at: "2026-10-20T09:00:00.000Z",
+          oldValues: null,
+          newValues: null,
+          labels: null,
+        },
+      ],
+    })
+    await open()
+
+    expect(host.textContent).toContain("History")
+    expect(host.textContent).not.toContain("A. Rivera")
+  })
+})

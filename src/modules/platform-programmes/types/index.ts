@@ -8,6 +8,24 @@
  * the two payloads field by field. These types describe that one shape.
  */
 
+/**
+ * The four programme types, in the order the drawn select offers them
+ * (`programmes.js:6` — `TYPES`).
+ *
+ * THE ORDER IS PART OF THE SPEC, so it lives here as a list rather than being
+ * read off the label map's key order — an object's key order is an
+ * implementation detail of however it was last edited, and a select whose
+ * options reshuffle is a different screen.
+ */
+export const PROGRAMME_CATEGORIES = [
+  "DEGREE",
+  "POSTGRADUATE",
+  "CERTIFICATE",
+  "SECONDARY_SCHOOL",
+] as const
+
+export type ProgrammeCategory = (typeof PROGRAMME_CATEGORIES)[number]
+
 /** The four lifecycle states, in the order the chips are drawn. */
 export const PROGRAMME_STATUSES = [
   "DRAFT",

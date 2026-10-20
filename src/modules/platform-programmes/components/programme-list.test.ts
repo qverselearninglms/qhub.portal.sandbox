@@ -5,6 +5,7 @@ import {
   PROGRAMME_STATUS_TONE,
   filterProgrammes,
   programmeCategoryLabel,
+  programmeCategoryOptions,
   programmeStatusChips,
   programmeSubLine,
 } from "@/modules/platform-programmes/components/programme-list"
@@ -68,6 +69,29 @@ describe("the programme type labels", () => {
     expect(programmeCategoryLabel("SECONDARY_SCHOOL")).not.toBe(
       "Secondary School"
     )
+  })
+
+  /**
+   * THE ORDERED LIST AND THE LABEL MAP MUST AGREE, in both directions.
+   *
+   * The select's order comes from PROGRAMME_CATEGORIES and its words from
+   * PROGRAMME_CATEGORY_LABELS. A key in one and not the other gives either an
+   * option labelled with a shouted constant or a label nobody can choose, and
+   * neither shows up as a type error.
+   */
+  it("offers every category exactly once, in the drawn order", () => {
+    expect(programmeCategoryOptions()).toEqual([
+      { value: "DEGREE", label: "Degree" },
+      { value: "POSTGRADUATE", label: "Postgraduate" },
+      { value: "CERTIFICATE", label: "Certificate" },
+      { value: "SECONDARY_SCHOOL", label: "Secondary school" },
+    ])
+  })
+
+  it("labels every ordered key without falling back", () => {
+    for (const option of programmeCategoryOptions()) {
+      expect(option.label).not.toBe(option.value)
+    }
   })
 
   /** A retired or unknown key prints itself rather than "undefined". */
