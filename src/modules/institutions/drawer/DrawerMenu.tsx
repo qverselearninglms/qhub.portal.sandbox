@@ -12,6 +12,7 @@ export type DrawerTab =
   | "maint"
   | "import"
   | "infra"
+  | "programmes"
   | "settlements"
   | "media"
   | "audit"
@@ -68,6 +69,20 @@ const ITEMS: Array<{
     key: "infra",
     label: "Infrastructure",
     d: "M4 5h16v5H4zM4 14h16v5H4zM7 7.5h.01M7 16.5h.01",
+  },
+  {
+    // MI menuDefs:5516 — `{ key: "progs", label: "Programmes", d: "M3 8l9-4 9
+    // 4-9 4zM7 10v5c3 2 7 2 10 0v-5", n: "" }`. The key is spelled out here
+    // where the canvas abbreviates it, the same way `settle` became
+    // `settlements` below, so it reads as the `programmes.*` grants and the
+    // `platform-programmes` module do.
+    //
+    // In the canvas this sits between `stream` and `calendar`; neither ships,
+    // so its nearest drawn neighbours are Infrastructure above and
+    // Settlements below, which is where it goes.
+    key: "programmes",
+    label: "Programmes",
+    d: "M3 8l9-4 9 4-9 4zM7 10v5c3 2 7 2 10 0v-5",
   },
   {
     // Drawn in the same menuDefs list as every item above it, between

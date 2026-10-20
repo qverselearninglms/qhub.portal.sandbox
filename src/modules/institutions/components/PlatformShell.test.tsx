@@ -72,11 +72,21 @@ function captions(nav: HTMLElement): HTMLElement[] {
 }
 
 describe("the console nav's group chrome", () => {
-  it("rules off FINANCE and captions it, once each", () => {
+  it("rules off each group and captions it, once each", () => {
     const nav = mount(ALL)
 
-    expect(rules(nav)).toHaveLength(1)
-    expect(captions(nav).map((node) => node.textContent)).toEqual(["FINANCE"])
+    /*
+     * ONE RULE AND ONE CAPTION PER GROUP, in the drawn order. This read
+     * "FINANCE alone" until ACADEMICS shipped; the figure is now two, and the
+     * assertion stays an exact list rather than a count so a third group
+     * cannot arrive unnoticed and so neither can a duplicate caption — which
+     * is the failure the contiguity rule in NavItem's docblock guards.
+     */
+    expect(rules(nav)).toHaveLength(2)
+    expect(captions(nav).map((node) => node.textContent)).toEqual([
+      "ACADEMICS",
+      "FINANCE",
+    ])
   })
 
   it("draws the caption at the after-a-rule figure, not the canvas's inline one", () => {

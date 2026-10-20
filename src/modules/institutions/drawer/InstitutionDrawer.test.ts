@@ -452,3 +452,28 @@ describe("the footer's lifecycle controls", () => {
     )
   })
 })
+
+describe("the drawer's Programmes tab", () => {
+  /**
+   * THE DRAWER MOUNTS IT WITH THE SCHOOL'S ID.
+   *
+   * Read off the source rather than rendered, because this file mocks
+   * DrawerMenu away and mounting the whole drawer pulls in every tab. The id
+   * is the point: three shipped tabs take a prop literally named
+   * `institution` that holds the school's NAME string, so passing the wrong
+   * one of the two is a mistake this file invites. The menu entry itself —
+   * key, label, icon, position — is asserted in
+   * src/modules/platform-programmes/components/drawer-entry.test.ts, where
+   * the real DrawerMenu can render.
+   */
+  it("mounts the tab with the institution's id", () => {
+    /*
+     * Matched in two pieces rather than as one literal: prettier breaks the
+     * branch across three lines, so a single-line expectation passes only
+     * until the file is next formatted. The two halves are what matter — the
+     * key the dispatch compares, and the id it hands over.
+     */
+    expect(source).toContain('{tab === "programmes" && (')
+    expect(source).toContain("<ProgrammesTab tenantId={institution.id} />")
+  })
+})

@@ -19,6 +19,7 @@ import {
   Building2,
   CreditCard,
   FileBarChart,
+  GraduationCap,
   ListChecks,
   Megaphone,
   Moon,
@@ -80,14 +81,29 @@ const CONSOLE_VERSION =
 /**
  * The captions the canvas draws over the foot of the nav (MI:271, :276).
  *
- * ACADEMICS is not here yet: its one item, "Programmes & lecturers", is gated
- * on a grant (`prog.read`) that `PlatformRbacSeeder` does not mint, and an
- * item whose permission string matches no row is hidden from every account
- * including the owner — `can` is a literal `includes` with no wildcard
- * (src/lib/auth/platform-permissions.ts:17-22). Minting it is a decision
- * about which role holds it, which is S7.2's.
+ * ACADEMICS ships one item, "Programmes & lecturers".
+ *
+ * IT IS GATED ON `programmes.read`, NOT ON THE CANVAS'S `prog.read`. An
+ * earlier note here said this group could not ship because `prog.read` is
+ * minted by nothing — which is still true of that spelling, and was the right
+ * conclusion while the real grant did not exist either. It does now:
+ * `PlatformRbacSeeder` mints `programmes.read` and `programmes.manage` under
+ * the `academics` module, held by ONBOARDING (both), SUPPORT and READ_ONLY
+ * (read only).
+ *
+ * So this is the same `.view` → `.read` normalisation the FINANCE block below
+ * records twice for `contracts` and `regforms` — the canvas draws a grant
+ * string the seeder spells differently, and the mapping happens at the lift.
+ * The seeder's own comments name that convention
+ * (PlatformRbacSeeder.php:48, :85).
+ *
+ * The reason it matters is unchanged: an item whose permission string matches
+ * no row is hidden from every account including the owner, because `can` is a
+ * literal `includes` with no wildcard
+ * (src/lib/auth/platform-permissions.ts:17-22). Lifting `prog.read` verbatim
+ * would have drawn a nav item nobody could ever see.
  */
-type NavGroupKey = "FINANCE"
+type NavGroupKey = "ACADEMICS" | "FINANCE"
 
 type NavItem = {
   href: string
@@ -211,6 +227,25 @@ export const NAV: NavItem[] = [
     Icon: ScrollText,
     permission: "audit.read",
     liveDot: true,
+  },
+
+  /*
+   * --- ACADEMICS (MI:271-275) ---------------------------------------------
+   *
+   * ONE ITEM, AND IT MUST STAY CONTIGUOUS. `consoleNavGroups` builds runs
+   * rather than buckets, so an ungrouped item slipped in below this one would
+   * draw the ACADEMICS caption twice.
+   *
+   * NO `badge`. `NavCounts` has no programmes key and `badge` is typed
+   * `keyof NavCounts`, so there is nothing to point it at — and the canvas
+   * gives the item `n: ""` anyway.
+   */
+  {
+    href: "/platform/programmes",
+    label: "Programmes & lecturers",
+    Icon: GraduationCap,
+    permission: "programmes.read",
+    group: "ACADEMICS",
   },
 
   // --- FINANCE (MI:276-288) ------------------------------------------------

@@ -249,7 +249,7 @@ describe("the shell's wiring of the search box", () => {
 })
 
 describe("the console sidebar", () => {
-  it("carries the drawn labels, in the drawn order, through the FINANCE group", () => {
+  it("carries the drawn labels, in the drawn order, through every group", () => {
     expect(NAV.map((item) => item.label)).toEqual([
       "Systems Overview",
       "Institutions",
@@ -263,6 +263,8 @@ describe("the console sidebar", () => {
       // The ungrouped head still stops here (MI:247). What follows is under a
       // caption and a rule, which is a different thing from a longer nav.
       "Audit log",
+      // ACADEMICS (MI:271-275), then FINANCE (MI:276-288) — the drawn order.
+      "Programmes & lecturers",
       "Settlements & revenue",
     ])
   })
@@ -312,11 +314,27 @@ describe("the console sidebar's captioned groups", () => {
     "utf8"
   )
 
-  it("opens with an ungrouped head and closes with FINANCE", () => {
+  it("opens with an ungrouped head, then ACADEMICS, then FINANCE", () => {
     expect(consoleNavGroups(ALL).map((group) => group.caption)).toEqual([
       null,
+      "ACADEMICS",
       "FINANCE",
     ])
+  })
+
+  /**
+   * EACH CAPTION APPEARS EXACTLY ONCE, which is the thing the contiguity rule
+   * exists for. `consoleNavGroups` builds runs rather than buckets, so an
+   * ungrouped item slipped between two ACADEMICS items — or between ACADEMICS
+   * and FINANCE in a way that splits one of them — would draw a caption
+   * twice. With two groups rather than one that is now a real possibility.
+   */
+  it("draws no caption twice", () => {
+    const captions = consoleNavGroups(ALL)
+      .map((group) => group.caption)
+      .filter((caption) => caption !== null)
+
+    expect(captions).toEqual([...new Set(captions)])
   })
 
   it("keeps the whole drawn head in the ungrouped run", () => {
@@ -393,6 +411,49 @@ describe("the console sidebar's captioned groups", () => {
       .filter((caption) => caption !== null)
 
     expect(new Set(captions).size).toBe(captions.length)
+  })
+
+  /**
+   * THE GRANT STRING IS THE WHOLE ITEM.
+   *
+   * `can` is a literal `includes` with no wildcard, so a permission the seeder
+   * does not mint hides the item from every account, owner included — the item
+   * would simply never appear and nothing would say why. The canvas draws
+   * `prog.read` (MI:8347), which is minted by nothing; the seeder mints
+   * `programmes.read`. Both halves are asserted because both mutations
+   * otherwise pass: a fictional grant and an over-strict one are invisible to
+   * every other test here.
+   */
+  it("gates Programmes on the grant the seeder actually mints", () => {
+    const item = NAV.find((entry) => entry.label === "Programmes & lecturers")
+
+    expect(item?.permission).toBe("programmes.read")
+    expect(item?.href).toBe("/platform/programmes")
+    expect(item?.group).toBe("ACADEMICS")
+  })
+
+  /**
+   * AND IT IS `read`, NOT `manage`. Support and Read-only hold the read and
+   * not the write (PlatformRbacSeeder.php:249, :287); gating the nav on
+   * `programmes.manage` would hide a school's programmes from the two roles
+   * whose job is looking at them. The surface itself gates its controls.
+   */
+  it("shows Programmes to a reader who cannot write", () => {
+    const groups = consoleNavGroups(
+      (permission) => permission === "programmes.read"
+    )
+
+    expect(groups.map((group) => group.caption)).toEqual([null, "ACADEMICS"])
+    expect(groups[1].items.map((item) => item.label)).toEqual([
+      "Programmes & lecturers",
+    ])
+  })
+
+  /** And hides it from an account holding neither. */
+  it("hides Programmes from an account without the grant", () => {
+    const groups = consoleNavGroups((permission) => permission === "audit.read")
+
+    expect(groups.map((group) => group.caption)).toEqual([null])
   })
 
   it("gates Settlements on the grant the seeder actually mints", () => {

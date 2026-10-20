@@ -38,6 +38,7 @@ import { MaintenanceTab } from "@/modules/institutions/drawer/MaintenanceTab"
 import { AuditTab } from "@/modules/institutions/drawer/AuditTab"
 import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
+import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
@@ -445,6 +446,15 @@ export function InstitutionDrawer({
                 console payload resolves it (TenantController::present). The
                 estate revenue half still crosses every school and still
                 takes no tenant — see the note at the top of SettlementsTab. */}
+            {/* The same component the console's own ACADEMICS view mounts
+                (src/app/(platform)/platform/programmes/page.tsx). It takes
+                only the school's id — the header and the picker are the
+                mounting surface's, and in here the drawer already supplies
+                both. */}
+            {tab === "programmes" && (
+              <ProgrammesTab tenantId={institution.id} />
+            )}
+
             {tab === "settlements" && (
               <SettlementsTab
                 tenantId={institution.id}
