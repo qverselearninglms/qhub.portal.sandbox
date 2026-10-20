@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  PROGRAMME_CATEGORY_LABELS,
+  PROGRAMME_STATUS_TONE,
+  filterProgrammes,
+  programmeCategoryLabel,
+  programmeStatusChips,
+  programmeSubLine,
+} from "@/modules/platform-programmes/components/programme-list"
+import type { Programme } from "@/modules/platform-programmes/types"
+import { PROGRAMME_STATUSES } from "@/modules/platform-programmes/types"
+
+const aProgramme = (over: Partial<Programme> = {}): Programme =>
+  ({
+    id: 1,
+    name: "B.Sc. Microbiology",
+    code: "MCB",
+    status: "OPEN",
+    departmentId: 4,
+    departmentName: "Microbiology",
+    facultyName: "Science",
+    academicUnitId: null,
+    degreeType: "BSC",
+    programCategory: "DEGREE",
+    durationYears: 4,
+    isCohortBased: false,
+    studyMode: "FULL_TIME",
+    deliveryMode: "REGULAR",
+    accreditationStatus: "ACCREDITED",
+    intakeCapacity: 120,
+    intakeSessionName: "2026/2027",
+    levels: [],
+    coordinatorUserId: 9,
+    coordinatorName: "Prof. Ibrahim Garba",
+    minCreditUnits: 120,
+    description: null,
+    admissionRequirements: null,
+    isActive: true,
+    canOpenAdmission: true,
+    admissionBlockReason: null,
+    gradingSchemeId: null,
+    certificateTemplateId: null,
+    createdAt: null,
+    updatedAt: null,
+    ...over,
+  }) as Programme
+
+describe("the programme type labels", () => {
+  /**
+   * ALL FOUR, because the server publishes the key and never the label, so an
+   * unmapped category prints a SHOUTED CONSTANT into a sentence-case line.
+   */
+  it("labels every category the server can send", () => {
+    expect(programmeCategoryLabel("DEGREE")).toBe("Degree")
+    expect(programmeCategoryLabel("POSTGRADUATE")).toBe("Postgraduate")
+    expect(programmeCategoryLabel("CERTIFICATE")).toBe("Certificate")
+    expect(programmeCategoryLabel("SECONDARY_SCHOOL")).toBe("Secondary school")
+    expect(Object.keys(PROGRAMME_CATEGORY_LABELS)).toHaveLength(4)
+  })
+
+  /**
+   * AND NOT program-setup's, which disagrees on two of the four. If someone
+   * later "unifies" the two maps, this fails and names which copy is which.
+   */
+  it("uses the canvas's labels, not the wizard's", () => {
+    expect(programmeCategoryLabel("DEGREE")).not.toBe("Degree (Undergraduate)")
+    expect(programmeCategoryLabel("SECONDARY_SCHOOL")).not.toBe(
+      "Secondary School"
+    )
+  })
+
+  /** A retired or unknown key prints itself rather than "undefined". */
+  it("falls back to the key it was handed", () => {
+    expect(programmeCategoryLabel("DIPLOMA")).toBe("DIPLOMA")
+  })
+})
+
+describe("the row's sub-line", () => {
+  it("reads type · faculty · duration", () => {
+    expect(programmeSubLine(aProgramme())).toBe("Degree · Science · 4 yrs")
+  })
+
+  /**
+   * THE ONE THAT MATTERS. Every programme the institution's own wizard created
+   * has a null faculty, because the wizard renders no department control — so
+   * this is the COMMON case in production, not an edge. Joining blindly would
+   * print "Degree ·  · 4 yrs".
+   */
+  it("drops a null faculty instead of printing a doubled separator", () => {
+    const line = programmeSubLine(aProgramme({ facultyName: null }))
+
+    expect(line).toBe("Degree · 4 yrs")
+    expect(line).not.toContain(" ·  · ")
+  })
+
+  /** A whitespace-only faculty is the same case; the API has no trim on it. */
+  it("drops a blank faculty too", () => {
+    expect(programmeSubLine(aProgramme({ facultyName: "   " }))).toBe(
+      "Degree · 4 yrs"
+    )
+  })
+
+  /** One year is singular — the canvas pluralises, and a 1-year programme is real. */
+  it("says 1 yr, not 1 yrs", () => {
+    expect(programmeSubLine(aProgramme({ durationYears: 1 }))).toBe(
+      "Degree · Science · 1 yr"
+    )
+  })
+
+  it("pluralises from two years up", () => {
+    expect(programmeSubLine(aProgramme({ durationYears: 2 }))).toContain(
+      "2 yrs"
+    )
+    expect(programmeSubLine(aProgramme({ durationYears: 6 }))).toContain(
+      "6 yrs"
+    )
+  })
+})
+
+describe("the status chips", () => {
+  const counts = { DRAFT: 3, APPROVED: 1, OPEN: 2, CLOSED: 0 }
+
+  it("draws All first, then one per status in the drawn order", () => {
+    const chips = programmeStatusChips(counts, 6, "ALL")
+
+    expect(chips.map((c) => c.label)).toEqual([
+      "All · 6",
+      "Draft · 3",
+      "Approved · 1",
+      "Open · 2",
+      "Closed · 0",
+    ])
+  })
+
+  /**
+   * A ZERO IS STILL A CHIP. Hiding it would move every other chip the moment a
+   * programme changed status, and the server sends the zero deliberately.
+   */
+  it("keeps a status whose count is zero", () => {
+    const chips = programmeStatusChips(counts, 6, "ALL")
+
+    expect(chips.find((c) => c.key === "CLOSED")?.label).toBe("Closed · 0")
+    expect(chips).toHaveLength(PROGRAMME_STATUSES.length + 1)
+  })
+
+  /** Exactly one chip is active, and it is the one asked for. */
+  it("marks only the active chip", () => {
+    const chips = programmeStatusChips(counts, 6, "OPEN")
+
+    expect(chips.filter((c) => c.active).map((c) => c.key)).toEqual(["OPEN"])
+  })
+
+  /** The total is the caller's, not a sum of the counts — the server sends both. */
+  it("prints the total it was given", () => {
+    expect(programmeStatusChips(counts, 99, "ALL")[0]?.label).toBe("All · 99")
+  })
+})
+
+describe("the search and chip filter, together", () => {
+  const rows = [
+    aProgramme({ id: 1, name: "B.Sc. Microbiology", status: "OPEN" }),
+    aProgramme({
+      id: 2,
+      name: "B.Eng. Civil Engineering",
+      status: "APPROVED",
+      departmentName: "Civil Engineering",
+      facultyName: "Engineering",
+    }),
+    aProgramme({
+      id: 3,
+      name: "Certificate in Education",
+      status: "DRAFT",
+      departmentName: "Educational Foundations",
+      facultyName: "Education",
+    }),
+  ]
+
+  it("passes everything through with no query and ALL", () => {
+    expect(filterProgrammes(rows, "", "ALL")).toHaveLength(3)
+  })
+
+  it("narrows to one status", () => {
+    expect(filterProgrammes(rows, "", "DRAFT").map((p) => p.id)).toEqual([3])
+  })
+
+  it("matches on the name, case-insensitively", () => {
+    expect(filterProgrammes(rows, "microbio", "ALL").map((p) => p.id)).toEqual([
+      1,
+    ])
+  })
+
+  /** The haystack is name + department + faculty (`:172`), not name alone. */
+  it("matches on the department", () => {
+    expect(
+      filterProgrammes(rows, "foundations", "ALL").map((p) => p.id)
+    ).toEqual([3])
+  })
+
+  it("matches on the faculty", () => {
+    expect(
+      filterProgrammes(rows, "engineering", "ALL").map((p) => p.id)
+    ).toEqual([2])
+  })
+
+  /**
+   * BOTH NARROW AT ONCE, which is the case a single-filter implementation
+   * passes by accident: "engineering" alone finds row 2, and DRAFT alone finds
+   * row 3, so a filter that honoured only one would answer a non-empty list.
+   */
+  it("applies the chip and the query together", () => {
+    expect(filterProgrammes(rows, "engineering", "DRAFT")).toEqual([])
+    expect(
+      filterProgrammes(rows, "engineering", "APPROVED").map((p) => p.id)
+    ).toEqual([2])
+  })
+
+  /** A null department or faculty must not throw, and must not match "null". */
+  it("survives a null department and faculty", () => {
+    const bare = [
+      aProgramme({ id: 7, departmentName: null, facultyName: null }),
+    ]
+
+    expect(filterProgrammes(bare, "", "ALL")).toHaveLength(1)
+    expect(filterProgrammes(bare, "null", "ALL")).toEqual([])
+  })
+
+  /** A query of only spaces is not a query. */
+  it("treats a whitespace query as empty", () => {
+    expect(filterProgrammes(rows, "   ", "ALL")).toHaveLength(3)
+  })
+})
+
+describe("the status tones", () => {
+  it("tones every status the server can send", () => {
+    for (const status of PROGRAMME_STATUSES) {
+      expect(PROGRAMME_STATUS_TONE[status]).toBeDefined()
+    }
+  })
+
+  /** APPROVED and OPEN are the pair that must read apart (`:166`). */
+  it("keeps approved and open visually distinct", () => {
+    expect(PROGRAMME_STATUS_TONE.APPROVED).not.toEqual(
+      PROGRAMME_STATUS_TONE.OPEN
+    )
+  })
+})
