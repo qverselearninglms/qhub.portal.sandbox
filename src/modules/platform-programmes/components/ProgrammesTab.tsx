@@ -16,6 +16,13 @@ import {
 } from "@/modules/platform-programmes/components/programme-detail"
 import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
 import {
+  courseLecturerLabel,
+  courseSemesterLabel,
+  programmeCourseSummary,
+  programmeCoursesAt,
+  programmeLevelChips,
+} from "@/modules/platform-programmes/components/programme-courses"
+import {
   PROGRAMME_STATUS_TONE,
   type ProgrammeStatusFilter,
   filterProgrammes,
@@ -28,6 +35,7 @@ import {
   useMoveProgrammeStatus,
   usePlatformProgramme,
   usePlatformProgrammes,
+  useProgrammeCourseLadder,
   useProgrammeHistory,
   useUpdateProgramme,
 } from "@/modules/platform-programmes/hooks/use-platform-programmes"
@@ -130,6 +138,43 @@ const FIELD = {
 
 const LABEL = { fontSize: 12, color: "var(--txt3)", marginBottom: 5 } as const
 
+/**
+ * `:77` and `:81` — ONE TEMPLATE FOR THE HEADER AND THE ROWS, which is what
+ * keeps them aligned. The sixth column is the 26px gutter the remove ✕ sits
+ * in; it is kept empty rather than dropped so the columns match the drawn
+ * header and so the write half is a pure addition.
+ */
+const COURSE_GRID = {
+  display: "grid",
+  gridTemplateColumns: "90px minmax(0,1.3fr) 54px 54px minmax(0,1.6fr) 26px",
+  columnGap: 10,
+} as const
+
+const COURSE_HEAD = {
+  padding: "12px 2px 7px",
+  borderBottom: "1px solid var(--line-strong)",
+  fontSize: 10,
+  letterSpacing: ".09em",
+  color: "var(--txt4)",
+  fontWeight: 600,
+} as const
+
+const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
+
+/**
+ * The canvas draws the code, title and units as borderless transparent inputs
+ * (`:82-84`), which read as text until focused. Read-only here, so they ARE
+ * text — at the same size and padding, so the row is the drawn row minus the
+ * caret.
+ */
+const CELL = {
+  minWidth: 0,
+  padding: "4px 5px",
+  color: "var(--txt)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+} as const
+
 /** `:53` — the detail's status pill. `:42` — the rail row's, two sizes smaller. */
 function StatusPill({
   status,
@@ -171,6 +216,7 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<ProgrammeStatusFilter>("ALL")
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [levelId, setLevelId] = useState<number | null>(null)
   const [draft, setDraft] = useState<{ id: number; name: string } | null>(null)
 
   const school = tenantId ?? null
@@ -196,6 +242,7 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
 
   const detail = usePlatformProgramme(school, selected?.id ?? null)
   const history = useProgrammeHistory(school, selected?.id ?? null)
+  const ladderRead = useProgrammeCourseLadder(school, selected?.id ?? null)
 
   /**
    * The row first, the detail when it lands. The row carries everything the
@@ -739,6 +786,161 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
                 : null}
             </div>
           </div>
+
+          {/*
+            `:75-116` — Courses & lecturers, READ-ONLY.
+            ===================================================================
+            WHAT IS DRAWN HERE AND WHAT IS NOT
+            ===================================================================
+            The canvas's rows are editable: the code, the title and the units
+            are inputs, the semester is a click-to-toggle, each lecturer chip
+            carries an unassign ✕, there is an "+ Assign" select, and each row
+            has a remove ✕. None of it has a console endpoint — every course
+            and lecturer write in the estate is a TENANT route, and the
+            platform routes carry only the CSV importer. Filed in
+            DEFERRED_BACKLOG as S8.15's write gap.
+
+            So the figures, the rungs and the rows are drawn and the controls
+            are not. THE SIX-COLUMN GRID IS KEPT, including the 26px gutter the
+            remove ✕ sits in, so the write half is a pure addition later rather
+            than a re-template — and the columns line up with the header the
+            canvas draws above them.
+          */}
+          {ladderRead.data === undefined ? null : (
+            <div style={CARD}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ fontSize: 14, fontWeight: 600 }}>
+                  Courses &amp; lecturers
+                </div>
+                <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+                  {programmeCourseSummary(ladderRead.data)}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: 5,
+                  flexWrap: "wrap",
+                  marginTop: 12,
+                }}
+              >
+                {programmeLevelChips(ladderRead.data, levelId).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setLevelId(chip.id)}
+                    aria-pressed={chip.active}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: chip.active ? 600 : 500,
+                      fontFamily: "inherit",
+                      color: chip.active ? "var(--txt)" : "var(--txt2)",
+                      background: chip.active
+                        ? "var(--accent-soft)"
+                        : "var(--panel)",
+                      border: `1px solid ${chip.active ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                      padding: "6px 11px",
+                      borderRadius: 9,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ ...COURSE_GRID, ...COURSE_HEAD }}>
+                <div>CODE</div>
+                <div>TITLE</div>
+                <div>UNITS</div>
+                <div>SEM.</div>
+                <div>LECTURERS</div>
+                <div />
+              </div>
+
+              {programmeCoursesAt(ladderRead.data, levelId).map((course) => (
+                <div
+                  key={course.id}
+                  style={{
+                    ...COURSE_GRID,
+                    alignItems: "center",
+                    padding: "8px 2px",
+                    borderBottom: "1px solid var(--line)",
+                  }}
+                >
+                  <div style={{ ...CELL, ...MONO, fontSize: 12 }}>
+                    {course.code}
+                  </div>
+                  <div style={{ ...CELL, fontSize: 12.5 }}>{course.title}</div>
+                  <div style={{ ...CELL, ...MONO, fontSize: 12 }}>
+                    {course.creditUnits}
+                  </div>
+                  <div
+                    style={{
+                      ...MONO,
+                      fontSize: 11.5,
+                      color: "var(--txt2)",
+                    }}
+                  >
+                    {courseSemesterLabel(course.curriculumSemester)}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 5,
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      minWidth: 0,
+                    }}
+                  >
+                    {course.lecturers.map((lecturer) => (
+                      <span
+                        key={lecturer.lecturerId}
+                        style={{
+                          fontSize: 11.5,
+                          background: "var(--accent-soft)",
+                          color: "var(--txt)",
+                          borderRadius: 7,
+                          padding: "3px 8px",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {courseLecturerLabel(lecturer)}
+                      </span>
+                    ))}
+
+                    {course.hasNoLecturer ? (
+                      <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
+                        No lecturer
+                      </span>
+                    ) : null}
+                  </div>
+                  <div />
+                </div>
+              ))}
+
+              {/* `:79` — the empty state for a rung that holds nothing. */}
+              {programmeCoursesAt(ladderRead.data, levelId).length === 0 ? (
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    color: "var(--txt4)",
+                    padding: "14px 2px",
+                  }}
+                >
+                  No courses at this level yet.
+                </div>
+              ) : null}
+            </div>
+          )}
 
           {/* `:117-120` — History. Its own card, 16px/18px padding not 18/20. */}
           <div style={{ ...CARD, padding: "16px 18px" }}>

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   listing: vi.fn(),
   detail: vi.fn(),
   history: vi.fn(),
+  ladder: vi.fn(),
   update: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   usePlatformProgrammes: () => mocks.listing(),
   usePlatformProgramme: () => mocks.detail(),
   useProgrammeHistory: () => mocks.history(),
+  useProgrammeCourseLadder: () => mocks.ladder(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
@@ -93,6 +95,8 @@ beforeEach(() => {
   mocks.move.mockReturnValue({ mutate: moved })
   mocks.remove.mockReturnValue({ mutate: deleted })
   mocks.history.mockReturnValue({ data: [] })
+  /* No ladder by default — the card is absent unless a test asks for one. */
+  mocks.ladder.mockReturnValue({ data: undefined })
   mocks.detail.mockReturnValue({ data: undefined })
   mocks.listing.mockReturnValue({
     data: {
@@ -631,6 +635,192 @@ describe("the form controls", () => {
       expect(style.fontFamily).not.toBe("")
       expect(style.outline).toBe("")
     }
+  })
+})
+
+describe("the courses card", () => {
+  const LADDER = {
+    usesLevels: true,
+    courseCount: 2,
+    unitTotal: 6,
+    withoutLecturerCount: 1,
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 2,
+        courses: [
+          {
+            id: 1,
+            courseId: 11,
+            code: "MCB 101",
+            title: "Introductory Microbiology",
+            creditUnits: 3,
+            curriculumSemester: 1,
+            isRequired: true,
+            levelId: 100,
+            levelName: "100 Level",
+            otherProgrammeCount: 0,
+            offeringId: 55,
+            lecturers: [
+              {
+                lecturerId: 9,
+                name: "Dr. Amina Yusuf",
+                designation: "Senior Lecturer",
+                role: "PRIMARY",
+                facultyName: "Science",
+                isCrossFaculty: false,
+              },
+            ],
+            hasNoLecturer: false,
+          },
+          {
+            id: 2,
+            courseId: 12,
+            code: "CHM 101",
+            title: "General Chemistry I",
+            creditUnits: 3,
+            curriculumSemester: 2,
+            isRequired: true,
+            levelId: 100,
+            levelName: "100 Level",
+            otherProgrammeCount: 0,
+            offeringId: null,
+            lecturers: [],
+            hasNoLecturer: true,
+          },
+        ],
+      },
+      {
+        id: 200,
+        name: "200 Level",
+        numericValue: 200,
+        courseCount: 0,
+        courses: [],
+      },
+    ],
+    coursesOutsideTheLadder: [],
+  }
+
+  /** No ladder read yet means no card, not an empty one. */
+  it("draws no card before the ladder lands", async () => {
+    await open()
+
+    expect(host.textContent).not.toContain("Courses & lecturers")
+  })
+
+  it("draws the summary, the rungs and the rows", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+
+    expect(host.textContent).toContain("Courses & lecturers")
+    expect(host.textContent).toContain(
+      "2 courses · 6 units · 1 without a lecturer"
+    )
+    expect(host.textContent).toContain("100 Level · 2")
+    expect(host.textContent).toContain("200 Level · 0")
+    expect(host.textContent).toContain("MCB 101")
+    expect(host.textContent).toContain("Introductory Microbiology")
+    expect(host.textContent).toContain("Dr. Amina Yusuf")
+    expect(host.textContent).toContain("No lecturer")
+  })
+
+  /** The first rung is shown without a click, matching the chips' default. */
+  it("shows the first rung's courses on arrival", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+
+    expect(host.textContent).toContain("MCB 101")
+    expect(host.textContent).not.toContain("No courses at this level yet.")
+  })
+
+  it("switches rung and says when one holds nothing", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+    await press("200 Level · 0")
+
+    expect(host.textContent).toContain("No courses at this level yet.")
+    expect(host.textContent).not.toContain("MCB 101")
+  })
+
+  /**
+   * THE SUMMARY DOES NOT CHANGE WITH THE RUNG. It is counted over the whole
+   * programme (`:206` reduces every level's courses concatenated), so an
+   * operator clicking between chips sees one set of figures — and a summary
+   * recomputed per level would silently disagree with the card's own title.
+   */
+  it("keeps the summary when the rung changes", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+    await press("200 Level · 0")
+
+    expect(host.textContent).toContain(
+      "2 courses · 6 units · 1 without a lecturer"
+    )
+  })
+
+  /** A null semester is not drawn as a confident "2nd". */
+  it("does not invent a semester", async () => {
+    mocks.ladder.mockReturnValue({
+      data: {
+        ...LADDER,
+        levels: [
+          {
+            ...LADDER.levels[0],
+            courses: [
+              { ...LADDER.levels[0].courses[0], curriculumSemester: null },
+            ],
+          },
+        ],
+      },
+    })
+    await open()
+
+    expect(host.textContent).toContain("—")
+  })
+
+  /**
+   * NONE OF THE CANVAS'S EDITING CONTROLS IS DRAWN, and this is asserted
+   * rather than left to be noticed.
+   *
+   * Every course and lecturer write in the estate is a TENANT route; the
+   * platform routes carry only the CSV importer. So an inline code edit, an
+   * "+ Assign" select, an unassign ✕ or a remove ✕ would be a control with
+   * nothing to call — a press that does nothing and explains nothing.
+   */
+  it("draws no editing controls", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+
+    const card = Array.from(host.querySelectorAll("div")).find((node) =>
+      node.textContent?.startsWith("Courses & lecturers")
+    )
+
+    expect(card).toBeTruthy()
+    expect(card?.querySelectorAll("input")).toHaveLength(0)
+    expect(card?.querySelectorAll("select")).toHaveLength(0)
+    expect(host.textContent).not.toContain("+ Assign")
+    expect(host.textContent).not.toContain("✕")
+  })
+
+  /**
+   * THE DRAWN SIX-COLUMN TEMPLATE IS KEPT, gutter included, so the header and
+   * the rows stay aligned and the write half is a pure addition rather than a
+   * re-template.
+   */
+  it("keeps the drawn column template on the header and the rows", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+
+    const grids = Array.from(host.querySelectorAll("div")).filter(
+      (node) =>
+        (node as HTMLElement).style.gridTemplateColumns ===
+        "90px minmax(0,1.3fr) 54px 54px minmax(0,1.6fr) 26px"
+    )
+
+    /* One header plus two rows. */
+    expect(grids).toHaveLength(3)
   })
 })
 
