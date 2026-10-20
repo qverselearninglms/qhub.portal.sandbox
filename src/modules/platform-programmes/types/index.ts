@@ -50,6 +50,18 @@ export type Programme = {
   /** Null for the same reason, one hop further out. */
   facultyName: string | null
 
+  /**
+   * THE OTHER LOCATOR, AND THE ONE THE CONSOLE CAN ACTUALLY SET.
+   *
+   * NO_DEPARTMENT blocks an approval only when BOTH this and `departmentId`
+   * are null — the check is widened, deliberately. Since there is no drawn
+   * department picker anywhere (the record card has free text, which an FK
+   * cannot take), this is the field that clears the block, and leaving it out
+   * of the write payload would let the console create programmes it could
+   * never approve.
+   */
+  academicUnitId: number | null
+
   degreeType: string
   programCategory: string
   durationYears: number
@@ -81,6 +93,10 @@ export type Programme = {
   canOpenAdmission: boolean
   admissionBlockReason: string | null
 
+  /** Set elsewhere — the console reads them so a round-trip does not drop them. */
+  gradingSchemeId: number | null
+  certificateTemplateId: number | null
+
   /** Only on a detail read: the list omits it, at four queries a row. */
   approval?: ProgrammeApproval
 
@@ -103,6 +119,7 @@ export type CreateProgrammePayload = {
   durationYears: number
   minCreditUnits: number
   departmentId?: number | null
+  academicUnitId?: number | null
   programCategory?: string
   studyMode?: string
   deliveryMode?: string

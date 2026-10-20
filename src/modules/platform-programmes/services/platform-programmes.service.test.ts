@@ -159,6 +159,49 @@ describe("the console's programme transport", () => {
   })
 
   /**
+   * THE ACADEMIC UNIT REACHES THE SERVER, which is what makes a console-created
+   * programme approvable at all.
+   *
+   * NO_DEPARTMENT blocks an approve and an open unless `department_id` OR
+   * `academic_unit_id` is set. There is no drawn department picker anywhere —
+   * the record card has free text, which an FK cannot take — so this is the
+   * only locator the console can supply. A schema that dropped it would let
+   * the console create programmes that can never leave DRAFT, and nothing
+   * about that failure would point back here.
+   */
+  it("sends the academic unit, the only locator the console can set", async () => {
+    post.mockResolvedValue({ data: aProgramme() })
+
+    await platformProgrammesService.create(7, {
+      name: "B.Sc. Computer Science",
+      code: "CSC",
+      degreeType: "BSC",
+      durationYears: 4,
+      minCreditUnits: 120,
+      academicUnitId: 12,
+    })
+
+    expect(post).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes",
+      expect.objectContaining({ academicUnitId: 12 }),
+      AUTH
+    )
+  })
+
+  /** And it clears on an explicit null, like the other nullable locator. */
+  it("clears the academic unit on an explicit null", async () => {
+    patch.mockResolvedValue({ data: aProgramme() })
+
+    await platformProgrammesService.update(7, 41, { academicUnitId: null })
+
+    expect(patch).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41",
+      { academicUnitId: null },
+      AUTH
+    )
+  })
+
+  /**
    * A PATCH SENDS ONLY WHAT WAS EDITED.
    *
    * This is the one that matters. The server's update rules are `sometimes`,

@@ -62,6 +62,7 @@ export const createProgrammeSchema = z.object({
   durationYears,
   minCreditUnits: z.number().int().min(0),
   departmentId: z.number().int().nullable().optional(),
+  academicUnitId: z.number().int().nullable().optional(),
   programCategory: z.string().optional(),
   studyMode: z.string().optional(),
   deliveryMode: z.string().optional(),
