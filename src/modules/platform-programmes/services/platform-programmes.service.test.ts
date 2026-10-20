@@ -305,6 +305,91 @@ describe("the console's programme transport", () => {
   })
 })
 
+describe("the two card reads", () => {
+  it("reads a history from the programme's own path", async () => {
+    get.mockResolvedValue({ data: [{ id: 5, action: "PROGRAMME_CREATED" }] })
+
+    await expect(platformProgrammesService.changeLog(7, 41)).resolves.toEqual([
+      { id: 5, action: "PROGRAMME_CREATED" },
+    ])
+
+    expect(get).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/change-log",
+      AUTH
+    )
+  })
+
+  /**
+   * NO `?limit=` WHEN NONE WAS ASKED FOR, which is not cosmetic. Laravel's
+   * `Request::integer` applies its default only when the key is ABSENT — a
+   * present `?limit=` or `?limit=undefined` casts to 0 and the server's clamp
+   * lifts it to ONE row. So a client that always appended the parameter would
+   * silently turn the drawn eight into one.
+   */
+  it("omits the limit entirely when it has none", async () => {
+    get.mockResolvedValue({ data: [] })
+
+    await platformProgrammesService.changeLog(7, 41)
+
+    expect(get).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/change-log",
+      AUTH
+    )
+    expect(String(get.mock.calls[0]?.[0])).not.toContain("limit")
+  })
+
+  it("passes a limit through when it has one", async () => {
+    get.mockResolvedValue({ data: [] })
+
+    await platformProgrammesService.changeLog(7, 41, 25)
+
+    expect(get).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/change-log?limit=25",
+      AUTH
+    )
+  })
+
+  /** Zero is a real ask and must not be mistaken for "no limit". */
+  it("sends a zero limit rather than dropping it", async () => {
+    get.mockResolvedValue({ data: [] })
+
+    await platformProgrammesService.changeLog(7, 41, 0)
+
+    expect(get).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/change-log?limit=0",
+      AUTH
+    )
+  })
+
+  it("reads a course ladder from the programme's own path", async () => {
+    get.mockResolvedValue({
+      data: { usesLevels: true, courseCount: 2, levels: [] },
+    })
+
+    await expect(
+      platformProgrammesService.courseLadder(7, 41)
+    ).resolves.toEqual({ usesLevels: true, courseCount: 2, levels: [] })
+
+    expect(get).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/course-ladder",
+      AUTH
+    )
+  })
+
+  /** Both are {data}-wrapped, like the detail and unlike the index. */
+  it("unwraps both reads", async () => {
+    get.mockResolvedValue({ data: [] })
+    await expect(platformProgrammesService.changeLog(7, 41)).resolves.toEqual(
+      []
+    )
+
+    get.mockResolvedValue({ data: { usesLevels: false } })
+    await expect(
+      platformProgrammesService.courseLadder(7, 41)
+    ).resolves.toEqual({ usesLevels: false })
+  })
+})
+
 describe("the cache keys", () => {
   /**
    * TWO SCHOOLS ARE TWO CACHES. The tenant id is in the key because the
@@ -317,6 +402,65 @@ describe("the cache keys", () => {
       platformProgrammeKeys.list(8)
     )
   })
+
+  /**
+   * THE THREE PER-PROGRAMME READS ARE THREE KEYS, not one.
+   *
+   * A status move changes the history and leaves the ladder alone; adding a
+   * course does the reverse. Sharing a key would make each write refetch both
+   * cards, and nesting them under `detail` would make the detail's own
+   * refetch drag two more requests with it.
+   */
+  it("keeps the record, the history and the ladder apart", () => {
+    const record = platformProgrammeKeys.detail(7, 41)
+    const history = platformProgrammeKeys.history(7, 41)
+    const ladder = platformProgrammeKeys.ladder(7, 41)
+
+    expect(
+      new Set([record, history, ladder].map((k) => k.join("/"))).size
+    ).toBe(3)
+  })
+
+  /** But all three sit under the family prefix, so one invalidation reaches all. */
+  it("keeps all three under the family prefix", () => {
+    for (const key of [
+      platformProgrammeKeys.detail(7, 41),
+      platformProgrammeKeys.history(7, 41),
+      platformProgrammeKeys.ladder(7, 41),
+    ]) {
+      expect(key.slice(0, 1)).toEqual([...platformProgrammeKeys.all])
+    }
+  })
+
+  /**
+   * EACH CARD READ SEPARATES ON BOTH AXES, and both are asserted for both
+   * keys rather than one each.
+   *
+   * Testing history across schools and ladder across programmes is what this
+   * said first, and two mutations survived it: dropping the programme from the
+   * history key and dropping the school from the ladder key each left the
+   * one axis that was being checked intact. A key missing either id serves one
+   * programme's card from another's cache.
+   */
+  it.each([
+    ["history", platformProgrammeKeys.history],
+    ["ladder", platformProgrammeKeys.ladder],
+  ])("separates %s by school AND by programme", (_name, key) => {
+    expect(key(7, 41)).not.toEqual(key(8, 41))
+    expect(key(7, 41)).not.toEqual(key(7, 42))
+  })
+
+  /*
+   * THERE IS DELIBERATELY NO ASSERTION THAT THE TWO IDS ARE IN A PARTICULAR
+   * ORDER. `key(7, 41) !== key(41, 7)` holds whether or not the builder swaps
+   * them internally — a consistent swap is still a bijection, so it changes
+   * nothing observable and the assertion cannot fail. A mutation proved that
+   * by surviving it.
+   *
+   * The key's only contract is one cache entry per (school, programme), which
+   * the two axes above pin. An assertion that cannot fail is worse than none:
+   * it reads as coverage.
+   */
 
   /** And the detail is nested under the list's prefix, so a write invalidates both. */
   it("nests the detail under the family prefix", () => {

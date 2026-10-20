@@ -129,3 +129,101 @@ export type CreateProgrammePayload = {
 }
 
 export type UpdateProgrammePayload = Partial<CreateProgrammePayload>
+
+/**
+ * A lecturer on one course, as the ladder reports them — S8.12.
+ *
+ * `lecturerId` AND NOT `id`, which is the server's own naming: the row is an
+ * assignment, and the id that matters to a surface is the person's.
+ */
+export type ProgrammeCourseLecturer = {
+  lecturerId: number
+  name: string
+  designation: string | null
+  role: string | null
+  facultyName: string | null
+  /** Teaching into a programme outside their own faculty. */
+  isCrossFaculty: boolean
+}
+
+/**
+ * One course on a programme.
+ *
+ * `id` IS THE PIVOT ROW, `courseId` IS THE COURSE. Both travel because the
+ * two are different handles — one addresses the programme's link to the
+ * course, the other the course itself, and a surface that conflated them
+ * would delete the wrong thing. (The same confusion shipped once already:
+ * "send the course's id, not the mapping's", a4f1aac.)
+ */
+export type ProgrammeCourse = {
+  id: number
+  courseId: number
+  code: string
+  title: string
+  creditUnits: number
+  curriculumSemester: number | null
+  isRequired: boolean
+  levelId: number
+  levelName: string | null
+  /** How many OTHER programmes also carry this course — S8.11c's refusal. */
+  otherProgrammeCount: number
+  /** Null when the course is not offered this semester. */
+  offeringId: number | null
+  lecturers: ProgrammeCourseLecturer[]
+  hasNoLecturer: boolean
+}
+
+/** A rung with what it holds. `courseCount` travels even at zero. */
+export type ProgrammeLadderLevel = {
+  id: number
+  name: string
+  numericValue: number
+  courseCount: number
+  courses: ProgrammeCourse[]
+}
+
+/**
+ * The drawn "Courses & lecturers" card's read — S8.11a, reachable from the
+ * console since S8.15.
+ *
+ * ONE ENTRY PER LEVEL INCLUDING THE EMPTY ONES, which is the whole reason
+ * this exists rather than the flat course read: a level holding nothing
+ * appears in no row of `GET /courses/programs/{programId}`, and the drawn chip
+ * row is one chip per level the programme runs through.
+ *
+ * `levels` IS EMPTY FOR A COHORT PROGRAMME by construction, and that case has
+ * no drawn state — recorded as a Design gap in `DESIGN_QUERY_programmes.md`
+ * Part 3 rather than invented here.
+ *
+ * THE THREE FIGURES ARE COUNTED OVER THE WHOLE PROGRAMME, not the selected
+ * level, and they include courses off the ladder — so the summary does not
+ * change as an operator clicks between level chips.
+ */
+export type ProgrammeCourseLadder = {
+  usesLevels: boolean
+  courseCount: number
+  unitTotal: number
+  withoutLecturerCount: number
+  levels: ProgrammeLadderLevel[]
+  /** Courses whose level is not a rung this programme runs through. */
+  coursesOutsideTheLadder: ProgrammeCourse[]
+}
+
+/**
+ * One row of a programme's change log, as the API answers it — S8.10.
+ *
+ * DECLARED HERE RATHER THAN BESIDE ITS SENTENCES, because the service has to
+ * name it too and a service importing a type out of a component folder is the
+ * layering backwards. `programme-history.ts` re-exports it.
+ */
+export type ProgrammeLogRow = {
+  id: number
+  action: string
+  /** Null when the actor's account is gone — the row outlives the person. */
+  byName: string | null
+  at: string | null
+  oldValues: Record<string, unknown> | null
+  newValues: Record<string, unknown> | null
+  /** Null for rows written before the slice that added it. */
+  labels: Record<string, unknown> | null
+}

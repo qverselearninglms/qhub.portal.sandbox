@@ -1,5 +1,6 @@
 import { dayYearWat } from "@/lib/datetime"
 import { programmeCategoryLabel } from "@/modules/platform-programmes/components/programme-list"
+import type { ProgrammeLogRow } from "@/modules/platform-programmes/types"
 
 /**
  * The History card's sentences — `Programmes.dc.html:119` for the markup,
@@ -22,22 +23,18 @@ import { programmeCategoryLabel } from "@/modules/platform-programmes/components
  * is one view of it.
  */
 
-export type ProgrammeLogRow = {
-  id: number
-  action: string
-  /** Null when the actor's account is gone — the row outlives the person. */
-  byName: string | null
-  at: string | null
-  oldValues: Record<string, unknown> | null
-  newValues: Record<string, unknown> | null
-  /**
-   * The snapshot the sentence is drawn FROM, taken AFTER the save
-   * (`ProgramController:182-189`), so these are the NEW values. Null for every
-   * row written before the slice that added it, and for any row the audit
-   * service's retry had to strip — hence a fallback on every slot that uses it.
-   */
-  labels: Record<string, unknown> | null
-}
+/**
+ * Re-exported so this file stays the one place a reader looks for the History
+ * card. The declaration moved to `types/` when the service needed to name it
+ * too — a service importing a type out of a component folder is the layering
+ * backwards.
+ *
+ * `labels` is the snapshot the sentence is drawn FROM, taken AFTER the save
+ * (`ProgramController:182-189`), so those are the NEW values. It is null for
+ * every row written before the slice that added it, and for any row the audit
+ * service's retry had to strip — hence a fallback on every slot that uses it.
+ */
+export type { ProgrammeLogRow } from "@/modules/platform-programmes/types"
 
 export type ProgrammeLogLine = {
   id: number

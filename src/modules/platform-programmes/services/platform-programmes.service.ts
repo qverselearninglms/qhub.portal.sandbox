@@ -7,7 +7,9 @@ import {
 import type {
   CreateProgrammePayload,
   Programme,
+  ProgrammeCourseLadder,
   ProgrammeListing,
+  ProgrammeLogRow,
   ProgrammeStatus,
   UpdateProgrammePayload,
 } from "@/modules/platform-programmes/types"
@@ -80,6 +82,52 @@ export const platformProgrammesService = {
       .then(unwrap),
 
   /**
+   * One programme's history — S8.15. Needs `programmes.read`.
+   *
+   * THE INSTITUTION'S TRAIL, NOT THE CONSOLE'S. `audit_logs.user_id` is NOT
+   * NULL and a platform operator has no tenant identity, so the API writes
+   * nothing to this log when the actor is a console account — the operator's
+   * act goes to `platform_audit_logs` instead. The drawn card is a history of
+   * what the SCHOOL did and must not be read as a record of console activity.
+   *
+   * THE LIMIT IS THE SERVER'S TO CLAMP, to [1, 100]. It is passed through
+   * rather than bounded here, because a bound on this side that the API did
+   * not share would refuse a request the API accepts. Note an unparseable
+   * limit reads as ONE row, not the default eight: Laravel's
+   * `Request::integer` applies its default only when the key is ABSENT.
+   */
+  changeLog: (
+    tenantId: number,
+    programmeId: number,
+    limit?: number
+  ): Promise<ProgrammeLogRow[]> =>
+    apiClient
+      .get<{
+        data: ProgrammeLogRow[]
+      }>(
+        `${one(tenantId, programmeId)}/change-log${limit === undefined ? "" : `?limit=${limit}`}`,
+        AUTH
+      )
+      .then((answer) => answer.data),
+
+  /**
+   * One programme's courses by level — S8.15. Needs `programmes.read`.
+   *
+   * ONE ENTRY PER LEVEL INCLUDING THE EMPTY ONES, which the flat course read
+   * cannot produce, and which is exactly the drawn chip row. Empty `levels`
+   * for a cohort programme by construction.
+   */
+  courseLadder: (
+    tenantId: number,
+    programmeId: number
+  ): Promise<ProgrammeCourseLadder> =>
+    apiClient
+      .get<{
+        data: ProgrammeCourseLadder
+      }>(`${one(tenantId, programmeId)}/course-ladder`, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * Create a programme in this school. Needs `programmes.manage`, which only
    * ONBOARDING holds — Support and Read-only can see a school's programmes
    * but do not set a school up.
@@ -145,4 +193,17 @@ export const platformProgrammeKeys = {
     [...platformProgrammeKeys.all, "list", tenantId] as const,
   detail: (tenantId: number, programmeId: number) =>
     [...platformProgrammeKeys.all, "detail", tenantId, programmeId] as const,
+  /**
+   * The two card reads get their OWN keys rather than riding the detail's.
+   *
+   * A status move changes the history and leaves the ladder alone; adding a
+   * course changes the ladder and leaves the record alone. Keying them
+   * together would make every write refetch both, and keying them under
+   * `detail` would make the detail's own refetch drag two more requests with
+   * it. They still sit under `all`, so a blanket invalidation reaches them.
+   */
+  history: (tenantId: number, programmeId: number) =>
+    [...platformProgrammeKeys.all, "history", tenantId, programmeId] as const,
+  ladder: (tenantId: number, programmeId: number) =>
+    [...platformProgrammeKeys.all, "ladder", tenantId, programmeId] as const,
 }

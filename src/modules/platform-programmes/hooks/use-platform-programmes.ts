@@ -12,6 +12,13 @@ import type {
   UpdateProgrammePayload,
 } from "@/modules/platform-programmes/types"
 
+/** Both card reads are enabled only once a school AND a programme are chosen. */
+const picked = (tenantId: number | null, programmeId: number | null): boolean =>
+  tenantId !== null &&
+  programmeId !== null &&
+  Number.isFinite(tenantId) &&
+  Number.isFinite(programmeId)
+
 /**
  * A school's programmes. Disabled until a school is chosen, because the
  * console's view starts with nothing picked — there is no estate-wide
@@ -46,6 +53,47 @@ export function usePlatformProgramme(
       programmeId !== null &&
       Number.isFinite(tenantId) &&
       Number.isFinite(programmeId),
+  })
+}
+
+/**
+ * One programme's history — the drawn History card.
+ *
+ * ITS OWN QUERY, NOT PART OF THE DETAIL. A status move changes the history and
+ * leaves the course ladder alone; adding a course does the reverse. Folding
+ * either into the detail read would make one card's refetch drag the other's
+ * request along with it.
+ */
+export function useProgrammeHistory(
+  tenantId: number | null,
+  programmeId: number | null,
+  limit?: number
+) {
+  return useQuery({
+    queryKey: platformProgrammeKeys.history(tenantId ?? 0, programmeId ?? 0),
+    queryFn: () =>
+      platformProgrammesService.changeLog(
+        tenantId as number,
+        programmeId as number,
+        limit
+      ),
+    enabled: picked(tenantId, programmeId),
+  })
+}
+
+/** One programme's courses by level — the drawn Courses & lecturers card. */
+export function useProgrammeCourseLadder(
+  tenantId: number | null,
+  programmeId: number | null
+) {
+  return useQuery({
+    queryKey: platformProgrammeKeys.ladder(tenantId ?? 0, programmeId ?? 0),
+    queryFn: () =>
+      platformProgrammesService.courseLadder(
+        tenantId as number,
+        programmeId as number
+      ),
+    enabled: picked(tenantId, programmeId),
   })
 }
 
