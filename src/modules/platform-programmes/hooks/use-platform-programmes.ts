@@ -1,0 +1,124 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import {
+  platformProgrammeKeys,
+  platformProgrammesService,
+} from "@/modules/platform-programmes/services/platform-programmes.service"
+import type {
+  CreateProgrammePayload,
+  ProgrammeStatus,
+  UpdateProgrammePayload,
+} from "@/modules/platform-programmes/types"
+
+/**
+ * A school's programmes. Disabled until a school is chosen, because the
+ * console's view starts with nothing picked — there is no estate-wide
+ * programme read, and an id of NaN would fetch a path with "NaN" in it.
+ */
+export function usePlatformProgrammes(tenantId: number | null) {
+  return useQuery({
+    queryKey: platformProgrammeKeys.list(tenantId ?? 0),
+    queryFn: () => platformProgrammesService.list(tenantId as number),
+    enabled: tenantId !== null && Number.isFinite(tenantId),
+  })
+}
+
+/**
+ * One programme, with its approval checklist.
+ *
+ * SEPARATE FROM THE LIST ON PURPOSE. The server omits the checklist from the
+ * index because it costs four queries per programme — a school with fifty
+ * would pay two hundred to draw a list that shows none of it — so the detail
+ * is its own read, taken when a programme is opened.
+ */
+export function usePlatformProgramme(
+  tenantId: number | null,
+  programmeId: number | null
+) {
+  return useQuery({
+    queryKey: platformProgrammeKeys.detail(tenantId ?? 0, programmeId ?? 0),
+    queryFn: () =>
+      platformProgrammesService.show(tenantId as number, programmeId as number),
+    enabled:
+      tenantId !== null &&
+      programmeId !== null &&
+      Number.isFinite(tenantId) &&
+      Number.isFinite(programmeId),
+  })
+}
+
+/**
+ * EVERY WRITE INVALIDATES BOTH READS, and the list is not optional.
+ *
+ * A create adds a row and moves a status count. An edit can change the name,
+ * the faculty and the derived level ladder, all of which the list draws. A
+ * status move changes which chip the row sits under. And a delete removes it.
+ * Patching one row in place would leave the counts stale, which is the half
+ * an operator reads first.
+ */
+function useProgrammeWrite<TArgs extends { tenantId: number }, TResult>(
+  act: (args: TArgs) => Promise<TResult>
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: act,
+    onSuccess: (_answer, { tenantId }: TArgs) => {
+      void queryClient.invalidateQueries({
+        queryKey: platformProgrammeKeys.list(tenantId),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: platformProgrammeKeys.all,
+      })
+    },
+  })
+}
+
+export function useCreateProgramme() {
+  return useProgrammeWrite(
+    ({
+      tenantId,
+      payload,
+    }: {
+      tenantId: number
+      payload: CreateProgrammePayload
+    }) => platformProgrammesService.create(tenantId, payload)
+  )
+}
+
+export function useUpdateProgramme() {
+  return useProgrammeWrite(
+    ({
+      tenantId,
+      programmeId,
+      payload,
+    }: {
+      tenantId: number
+      programmeId: number
+      payload: UpdateProgrammePayload
+    }) => platformProgrammesService.update(tenantId, programmeId, payload)
+  )
+}
+
+export function useMoveProgrammeStatus() {
+  return useProgrammeWrite(
+    ({
+      tenantId,
+      programmeId,
+      status,
+    }: {
+      tenantId: number
+      programmeId: number
+      status: ProgrammeStatus
+    }) => platformProgrammesService.moveStatus(tenantId, programmeId, status)
+  )
+}
+
+export function useDeleteProgramme() {
+  return useProgrammeWrite(
+    ({ tenantId, programmeId }: { tenantId: number; programmeId: number }) =>
+      platformProgrammesService.remove(tenantId, programmeId)
+  )
+}

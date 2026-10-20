@@ -1,0 +1,114 @@
+/**
+ * A school's programmes, as the console reads and writes them — S8.15's
+ * transport for the API that shipped at S8.14b/c.
+ *
+ * ONE SHAPE WITH THE PORTAL. The server serialises a programme through a
+ * single `ProgrammeSerializer`, deliberately, so that the console and the
+ * institution's own portal cannot drift — there is a backend test comparing
+ * the two payloads field by field. These types describe that one shape.
+ */
+
+/** The four lifecycle states, in the order the chips are drawn. */
+export const PROGRAMME_STATUSES = [
+  "DRAFT",
+  "APPROVED",
+  "OPEN",
+  "CLOSED",
+] as const
+
+export type ProgrammeStatus = (typeof PROGRAMME_STATUSES)[number]
+
+/** A rung of the ladder a programme runs through, derived from its duration. */
+export type ProgrammeLevel = {
+  id: number
+  name: string
+  numericValue: number
+}
+
+/**
+ * What blocks a programme's approval, and what merely warns.
+ *
+ * CODES, NOT SENTENCES — the server's own choice, and the reason the drawn
+ * issue lines live in the surface: a backend composing them would be a second
+ * place the wording lives.
+ */
+export type ProgrammeApproval = {
+  canApprove: boolean
+  blocks: { code: string }[]
+  warns: { code: string; count?: number }[]
+}
+
+export type Programme = {
+  id: number
+  name: string
+  code: string
+  status: ProgrammeStatus
+
+  departmentId: number | null
+  /** Null for a programme located by academic unit rather than department. */
+  departmentName: string | null
+  /** Null for the same reason, one hop further out. */
+  facultyName: string | null
+
+  degreeType: string
+  programCategory: string
+  durationYears: number
+  isCohortBased: boolean
+
+  /** The drawn "Mode": how intensely the programme is studied. */
+  studyMode: string
+  /** A different axis — the calendar, which gates sandwich accreditation. */
+  deliveryMode: string
+  accreditationStatus: string
+
+  /** Null is "no ceiling"; 0 is "admitting nobody". They are not the same. */
+  intakeCapacity: number | null
+  /** The school's active session, derived rather than stored. */
+  intakeSessionName: string | null
+
+  /** Empty for a cohort programme, which has no ladder by design. */
+  levels: ProgrammeLevel[]
+
+  coordinatorUserId: number | null
+  /** Null both for "not assigned" and for an id whose account is gone. */
+  coordinatorName: string | null
+
+  minCreditUnits: number
+  description: string | null
+  admissionRequirements: string | null
+  isActive: boolean
+
+  canOpenAdmission: boolean
+  admissionBlockReason: string | null
+
+  /** Only on a detail read: the list omits it, at four queries a row. */
+  approval?: ProgrammeApproval
+
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+/** The index's envelope, counts and all. */
+export type ProgrammeListing = {
+  programmes: Programme[]
+  total: number
+  /** Every status present, including the ones at zero. */
+  byStatus: Record<ProgrammeStatus, number>
+}
+
+export type CreateProgrammePayload = {
+  name: string
+  code: string
+  degreeType: string
+  durationYears: number
+  minCreditUnits: number
+  departmentId?: number | null
+  programCategory?: string
+  studyMode?: string
+  deliveryMode?: string
+  intakeCapacity?: number | null
+  coordinatorUserId?: number | null
+  isCohortBased?: boolean
+}
+
+export type UpdateProgrammePayload = Partial<CreateProgrammePayload>
