@@ -53,6 +53,31 @@ export type DirectoryPerson = {
   faculty: string | null
   teachingCount: number | null
   teachingCodes: string[] | null
+
+  /**
+   * The sum of credit units across the DISTINCT courses they teach — S8.12,
+   * served since then and typed here at S8.15 when a surface finally read it.
+   *
+   * Not `teachingCount`, which counts ASSIGNMENTS: a lecturer on two offerings
+   * of the same course teaches its units once, not twice. This is the figure
+   * the drawn load row turns amber above 18.
+   */
+  teachingUnits: number | null
+
+  /**
+   * The programmes they coordinate, by name — also served since S8.12 and
+   * typed here now.
+   *
+   * SPLIT ON A UNIT SEPARATOR SERVER-SIDE, not on a comma, because a
+   * programme name can contain one: "Civil Engineering, Structural" is an
+   * ordinary thing for a school to call one, and splitting on commas would
+   * name programmes that do not exist.
+   */
+  coordinating: string[] | null
+
+  /** The lecturer's rank — S8.15. Null on students, who have none. */
+  designation: string | null
+
   studentLoad: number | null
   /** Library items crediting this instructor. */
   mediaCount: number | null

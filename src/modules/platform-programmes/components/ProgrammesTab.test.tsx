@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   detail: vi.fn(),
   history: vi.fn(),
   ladder: vi.fn(),
+  directory: vi.fn(),
   update: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
@@ -44,6 +45,10 @@ vi.mock("sonner", () => ({
   toast: { error: mocks.toastError, success: mocks.toastSuccess },
 }))
 
+vi.mock("@/modules/platform-operations/hooks/use-operations", () => ({
+  useTenantDirectory: () => mocks.directory(),
+}))
+
 vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   usePlatformProgrammes: () => mocks.listing(),
   usePlatformProgramme: () => mocks.detail(),
@@ -69,6 +74,10 @@ const aProgramme = (over: Partial<Programme> = {}): Programme =>
     intakeCapacity: 120,
     facultyName: "Science",
     departmentName: "Microbiology",
+    /* The serializer always sends both; a fixture that omits them is not a
+       payload the API produces. */
+    coordinatorUserId: null,
+    coordinatorName: null,
     ...over,
   }) as Programme
 
@@ -97,6 +106,15 @@ beforeEach(() => {
   mocks.history.mockReturnValue({ data: [] })
   /* No ladder by default — the card is absent unless a test asks for one. */
   mocks.ladder.mockReturnValue({ data: undefined })
+  mocks.directory.mockReturnValue({
+    data: {
+      data: [
+        { id: 9, name: "Dr. Amina Yusuf", affiliation: "Microbiology" },
+        { id: 10, name: "Prof. Ibrahim Garba", affiliation: "Microbiology" },
+      ],
+      total: 2,
+    },
+  })
   mocks.detail.mockReturnValue({ data: undefined })
   mocks.listing.mockReturnValue({
     data: {
@@ -493,14 +511,17 @@ describe("the write gate", () => {
 
 describe("the held controls", () => {
   /**
-   * ASSERTED SO THEY ARE NOT QUIETLY ADDED. Faculty is ruled not-lifted;
-   * Department has no drawn picker an FK can use; the coordinator select has
-   * no endpoint to fill it. Each is recorded in DESIGN_QUERY_programmes.md,
-   * and a lift that "completed" the card would ship a control that cannot
-   * work — a free-text department 422s, and an empty coordinator select
-   * offers nothing.
+   * ASSERTED SO THEY ARE NOT QUIETLY ADDED. Faculty is ruled not-lifted (Q4
+   * keeps it a derived read); Department is drawn as free text an FK cannot
+   * take, with no picker anywhere. Both are recorded in
+   * DESIGN_QUERY_programmes.md, and a lift that "completed" the card would
+   * ship a control that cannot work — a free-text department 422s.
+   *
+   * THE COORDINATOR IS NO LONGER HERE. It was held on an endpoint I had
+   * recorded as missing and which ships; see the coordinator describe block
+   * below.
    */
-  it("draws no faculty, department or coordinator control", async () => {
+  it("draws no faculty or department control", async () => {
     await open()
 
     const labels = Array.from(host.querySelectorAll("select, input")).map((f) =>
@@ -509,8 +530,7 @@ describe("the held controls", () => {
 
     expect(labels).not.toContain("Faculty")
     expect(labels).not.toContain("Department")
-    expect(labels).not.toContain("Coordinator")
-    expect(host.textContent).not.toContain("Programme coordinator")
+    expect(host.textContent).not.toContain("Faculty")
   })
 
   /** And no create affordance, for the reason the backlog records. */
@@ -532,6 +552,7 @@ describe("the held controls", () => {
     expect(labels).toContain("Duration in years")
     expect(labels).toContain("Study mode")
     expect(labels).toContain("Intake capacity")
+    expect(labels).toContain("Programme coordinator")
   })
 })
 
@@ -635,6 +656,170 @@ describe("the form controls", () => {
       expect(style.fontFamily).not.toBe("")
       expect(style.outline).toBe("")
     }
+  })
+})
+
+describe("the coordinator select", () => {
+  const coordinator = () =>
+    host.querySelector(
+      "select[aria-label='Programme coordinator']"
+    ) as HTMLSelectElement | null
+
+  it("offers Not assigned and every lecturer the directory answers", async () => {
+    await open()
+
+    const options = Array.from(coordinator()?.options ?? []).map(
+      (option) => option.textContent
+    )
+
+    expect(options).toEqual([
+      "Not assigned",
+      "Dr. Amina Yusuf · Microbiology",
+      "Prof. Ibrahim Garba · Microbiology",
+    ])
+  })
+
+  it("saves the chosen lecturer's id", async () => {
+    await open()
+
+    const select = coordinator() as HTMLSelectElement
+
+    await act(async () => {
+      select.value = "10"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { coordinatorUserId: 10 } }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * CLEARING IT SENDS NULL, which is a real edit: NO_COORDINATOR starts
+   * blocking again, and that is the truth about a programme nobody is running.
+   * Sending 0, or omitting the key, would both read as "no change".
+   */
+  it("clears the coordinator with an explicit null", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        coordinatorUserId: 9,
+        coordinatorName: "Dr. Amina Yusuf",
+      }),
+    })
+    await open()
+
+    const select = coordinator() as HTMLSelectElement
+
+    await act(async () => {
+      select.value = ""
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { coordinatorUserId: null } }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE CURRENT COORDINATOR IS ALWAYS AN OPTION, even when the directory page
+   * does not contain them.
+   *
+   * The directory is paged at 50 and this select is not a search, so a school
+   * with more lecturers than that can have a coordinator who is simply not on
+   * the page. Without the extra option the control would show "Not assigned"
+   * for a programme that HAS one — and saving any other choice would read as a
+   * change from nothing rather than a replacement.
+   */
+  it("keeps a coordinator who is off the directory page", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        coordinatorUserId: 404,
+        coordinatorName: "Dr. Hadiza Bello",
+      }),
+    })
+    await open()
+
+    const select = coordinator() as HTMLSelectElement
+
+    expect(select.value).toBe("404")
+    expect(
+      Array.from(select.options).map((option) => option.textContent)
+    ).toContain("Dr. Hadiza Bello")
+  })
+
+  /** And is not duplicated when they ARE on the page. */
+  it("does not double an on-page coordinator", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        coordinatorUserId: 9,
+        coordinatorName: "Dr. Amina Yusuf",
+      }),
+    })
+    await open()
+
+    const names = Array.from(coordinator()?.options ?? []).map(
+      (option) => option.textContent
+    )
+
+    expect(names.filter((n) => n?.startsWith("Dr. Amina Yusuf"))).toHaveLength(
+      1
+    )
+  })
+
+  /**
+   * A PAYLOAD MISSING THE KEY DRAWS NO PHANTOM OPTION.
+   *
+   * The type says `number | null` and the serializer always sends the key, so
+   * this is defence rather than a case the API produces. It is tested because
+   * the guard is `typeof === "number"` and not `!== null`, and the looser form
+   * passes every other test here — `undefined !== null` is true, so it renders
+   * an <option value="undefined"> that selects nothing and saves NaN.
+   *
+   * I hit exactly that while writing these tests, from a fixture that omitted
+   * the field. The fixture is fixed; this keeps the guard honest.
+   */
+  it("draws no option for a payload with no coordinator key", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        coordinatorUserId: undefined as unknown as null,
+        coordinatorName: undefined as unknown as null,
+      }),
+    })
+    await open()
+
+    const options = Array.from(coordinator()?.options ?? []).map(
+      (option) => option.value
+    )
+
+    expect(options).not.toContain("undefined")
+    expect(options).toEqual(["", "9", "10"])
+  })
+
+  /** A reader sees it and cannot change it. */
+  it("is disabled for a reader", async () => {
+    mocks.grants.current = ["programmes.read"]
+    await open()
+
+    expect(coordinator()?.disabled).toBe(true)
+  })
+
+  /**
+   * AND SURVIVES THE DIRECTORY BEING REFUSED. The directory is gated on
+   * `tenant_data.read`, which READ_ONLY does not hold while it does hold
+   * `programmes.read` — so this read can legitimately answer nothing for an
+   * account that can see the card. The select must still draw.
+   */
+  it("still draws when the directory answers nothing", async () => {
+    mocks.directory.mockReturnValue({ data: undefined })
+    await open()
+
+    const options = Array.from(coordinator()?.options ?? []).map(
+      (option) => option.textContent
+    )
+
+    expect(options).toEqual(["Not assigned"])
   })
 })
 

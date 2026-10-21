@@ -9,12 +9,14 @@ import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   canDeleteProgramme,
+  coordinatorOptionLabel,
   programmeActions,
   programmeBlockToast,
   programmeIssueLines,
   programmeStatusNote,
 } from "@/modules/platform-programmes/components/programme-detail"
 import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
+import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
   courseLecturerLabel,
   courseSemesterLabel,
@@ -243,6 +245,27 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
   const detail = usePlatformProgramme(school, selected?.id ?? null)
   const history = useProgrammeHistory(school, selected?.id ?? null)
   const ladderRead = useProgrammeCourseLadder(school, selected?.id ?? null)
+
+  /**
+   * THE COORDINATOR SELECT'S OPTIONS — and this is a shipped endpoint I
+   * recorded as missing.
+   *
+   * I grepped `routes/api/platform.php` for "lecturer", found nothing, and
+   * filed the coordinator control as blocked on an endpoint nobody had built.
+   * The endpoint is `GET /platform/tenants/{tenant}/directory?kind=lecturers`
+   * — `lecturers` is a query parameter and the path segment is `directory`, so
+   * the grep could not have found it. Read the route table, not a word you
+   * expect to be in it.
+   *
+   * GATED ON `tenant_data.read`, which is NOT `programmes.read`: reaching
+   * inside a school's records is deliberately a different grant from managing
+   * the school. ONBOARDING and SUPPORT hold both; READ_ONLY holds only the
+   * programme read. So a READ_ONLY account sees this card and gets no options
+   * — and cannot write anyway, so it would never open the select. The gates
+   * disagree without conflicting, and the select is disabled for them by
+   * `mayWrite` regardless.
+   */
+  const lecturers = useTenantDirectory(school ?? 0, { kind: "lecturers" })
 
   /**
    * The row first, the detail when it lands. The row carries everything the
@@ -689,6 +712,91 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
                   }}
                 />
               </div>
+            </div>
+
+            {/* `:63-66` — the coordinator row, verbatim: a 12.5px label, a
+                10px gap and a select whose empty option reads "Not assigned". */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 14,
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+                Programme coordinator
+              </span>
+              <select
+                value={
+                  programme.coordinatorUserId === null
+                    ? ""
+                    : String(programme.coordinatorUserId)
+                }
+                onChange={(event) =>
+                  save(
+                    programme.id,
+                    {
+                      /*
+                       * EMPTY CLEARS IT. "Not assigned" is a real edit — the
+                       * server takes an explicit null and `NO_COORDINATOR`
+                       * starts blocking again, which is the truth about a
+                       * programme nobody is running.
+                       */
+                      coordinatorUserId:
+                        event.target.value === ""
+                          ? null
+                          : Number(event.target.value),
+                    },
+                    "Coordinator saved"
+                  )
+                }
+                disabled={!mayWrite}
+                aria-label="Programme coordinator"
+                style={{
+                  background: "var(--panel)",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 9,
+                  padding: "7px 9px",
+                  fontSize: 12.5,
+                  fontFamily: "inherit",
+                  color: "var(--txt)",
+                }}
+              >
+                <option value="">Not assigned</option>
+
+                {/*
+                  THE PROGRAMME'S OWN COORDINATOR IS ALWAYS AN OPTION, even
+                  when the directory page does not contain them. The directory
+                  is paged at 50 and the select is not a search; without this
+                  the control would silently show "Not assigned" for a
+                  programme that HAS a coordinator, and saving any other
+                  choice would read as a change from nothing.
+                */}
+                {/*
+                  `typeof === "number"` rather than `!== null`. The serializer
+                  always sends the key, so null is the only absent form the API
+                  produces — but `!== null` also admits `undefined`, and that
+                  renders an <option value="undefined"> which selects nothing
+                  and saves NaN. A test fixture omitting the field found it;
+                  a malformed payload would have found it in production.
+                */}
+                {typeof programme.coordinatorUserId === "number" &&
+                !(lecturers.data?.data ?? []).some(
+                  (row) => row.id === programme.coordinatorUserId
+                ) ? (
+                  <option value={String(programme.coordinatorUserId)}>
+                    {programme.coordinatorName ?? "Current coordinator"}
+                  </option>
+                ) : null}
+
+                {(lecturers.data?.data ?? []).map((row) => (
+                  <option key={row.id} value={String(row.id)}>
+                    {coordinatorOptionLabel(row)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* `:67` — ground colour only, no border, a literal bullet. */}

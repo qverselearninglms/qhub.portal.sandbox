@@ -88,6 +88,15 @@ function person(over: Partial<DirectoryPerson> = {}): DirectoryPerson {
     lastActive: null,
     faculty: "Faculty of Physical Sciences",
     teachingCount: 3,
+
+    /*
+     * Served since S8.12 and typed at S8.15, when the console's lecturer load
+     * row became the first surface to read them. This fixture names them so
+     * the shape is complete; PeopleTab draws none of the three.
+     */
+    teachingUnits: 9,
+    coordinating: null,
+    designation: null,
     teachingCodes: ["CSC 201"],
     studentLoad: 420,
     mediaCount: 2,

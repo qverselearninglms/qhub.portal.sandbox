@@ -167,3 +167,31 @@ export function programmeBlockToast(
 
   return first === undefined ? null : `Fix: ${programmeIssueLine(first)}`
 }
+
+/**
+ * `lecOpts` (`:182`) — "Dr. Amina Yusuf · Microbiology".
+ *
+ * NAME AND DEPARTMENT, which is what the drawn coordinator select offers. The
+ * directory's `affiliation` IS the department for a lecturer
+ * (`PlatformTenantActionService:223` — `departments.name as affiliation`), so
+ * this is the drawn label and not a reinterpretation of it.
+ *
+ * THE DEPARTMENT DROPS WHEN ABSENT, as every other ·-joined line on this
+ * surface does: a lecturer whose department row is missing would otherwise
+ * read "Dr. Amina Yusuf · " with a trailing separator.
+ *
+ * THE RANK IS NOT IN IT, though the directory now serves it. The drawn label
+ * is name and department; the rank belongs to the load row's sub-line
+ * (`:234`), where it is drawn. Putting it here too would be a third reading of
+ * a control the canvas already specifies.
+ */
+export function coordinatorOptionLabel(lecturer: {
+  name: string
+  affiliation: string | null
+}): string {
+  const name = lecturer.name.trim() === "" ? "Unnamed lecturer" : lecturer.name
+
+  return [name, (lecturer.affiliation ?? "").trim()]
+    .filter((part) => part !== "")
+    .join(" · ")
+}

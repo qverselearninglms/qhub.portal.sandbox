@@ -6,6 +6,7 @@ import {
   programmeBlockToast,
   programmeIssueLine,
   programmeIssueLines,
+  coordinatorOptionLabel,
   programmeStatusNote,
 } from "@/modules/platform-programmes/components/programme-detail"
 import type { Programme } from "@/modules/platform-programmes/types"
@@ -253,5 +254,40 @@ describe("the refused-press toast", () => {
 
   it("says nothing without an approval", () => {
     expect(programmeBlockToast(undefined)).toBeNull()
+  })
+})
+
+describe("the coordinator select's options", () => {
+  it("reads name · department", () => {
+    expect(
+      coordinatorOptionLabel({
+        name: "Dr. Amina Yusuf",
+        affiliation: "Microbiology",
+      })
+    ).toBe("Dr. Amina Yusuf · Microbiology")
+  })
+
+  /** A lecturer with no department row reads as the name, not "name · ". */
+  it("drops an absent department", () => {
+    const label = coordinatorOptionLabel({
+      name: "Dr. Amina Yusuf",
+      affiliation: null,
+    })
+
+    expect(label).toBe("Dr. Amina Yusuf")
+    expect(label.endsWith("·")).toBe(false)
+  })
+
+  it("drops a blank department too", () => {
+    expect(
+      coordinatorOptionLabel({ name: "Dr. Amina Yusuf", affiliation: "  " })
+    ).toBe("Dr. Amina Yusuf")
+  })
+
+  /** `name` is a server-side trim of two columns, so it can arrive empty. */
+  it("says something when the name is empty", () => {
+    expect(coordinatorOptionLabel({ name: "", affiliation: "Law" })).toBe(
+      "Unnamed lecturer · Law"
+    )
   })
 })
