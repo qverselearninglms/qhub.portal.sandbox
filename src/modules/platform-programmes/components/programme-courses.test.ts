@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   COHORT_NOTE,
+  LEVEL_SET_ON_THE_COURSE,
   OFF_LADDER_NOTE,
   SEMESTER_NOT_SET,
   assignableLecturers,
@@ -9,6 +10,7 @@ import {
   coursesEmptyLine,
   lecturerFacultyTail,
   nextSemester,
+  offLadderCourseLine,
   offLadderHeading,
   courseAcceptsLecturers,
   courseLecturerLabel,
@@ -500,9 +502,20 @@ describe("courses outside the ladder", () => {
     expect(offLadderHeading(3)).toBe("Not on any level · 3")
   })
 
-  it("explains why they matter", () => {
+  /** B108 ruling 4 — both sentences, the second saying why there is no control. */
+  it("explains why they matter and why nothing can be done here", () => {
     expect(OFF_LADDER_NOTE).toBe(
-      "Linked to this programme but placed at no level, so no student is registered for them."
+      "Linked to this programme but placed at no level, so no student is registered for them. A course's level is set on the course itself, which other programmes share, so it can't be changed here."
     )
+  })
+
+  it("says the level is set on the course, not which level it is", () => {
+    expect(LEVEL_SET_ON_THE_COURSE).toBe("Level set on the course")
+  })
+
+  it("reads the row as title · units", () => {
+    expect(
+      offLadderCourseLine({ title: "Advanced Virology", creditUnits: 4 })
+    ).toBe("Advanced Virology · 4 units")
   })
 })

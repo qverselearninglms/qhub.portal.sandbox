@@ -1736,7 +1736,7 @@ describe("changing the duration", () => {
 
 /** Ruling 9's drawn copy, and ruling 4's cohort card. */
 describe("the capacity field's own words", () => {
-  it("suffixes the figure with students and says blank is no limit", async () => {
+  it("suffixes the figure with students and offers No limit as the placeholder", async () => {
     await open()
 
     const field = host.querySelector(
@@ -1745,7 +1745,26 @@ describe("the capacity field's own words", () => {
 
     expect(field.placeholder).toBe("No limit")
     expect(host.textContent).toContain("students")
+  })
+
+  /**
+   * B108: the note shows "(when blank)", which is the canvas's own
+   * `capNote: p.capacity == null ? … : ""`. THE PAIR IS WHAT DISCRIMINATES —
+   * the default fixture has a capacity of 120, so a note drawn
+   * unconditionally passes the first of these and fails the second.
+   */
+  it("says blank is no limit only while the field is blank", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ intakeCapacity: null }) })
+    await open()
+
     expect(host.textContent).toContain("Blank means no limit.")
+  })
+
+  it("drops the note once a capacity is set", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ intakeCapacity: 120 }) })
+    await open()
+
+    expect(host.textContent).not.toContain("Blank means no limit.")
   })
 
   /**
@@ -2103,10 +2122,46 @@ describe("the course row's own cells", () => {
 
       expect(host.textContent).toContain("Not on any level · 1")
       expect(host.textContent).toContain(
-        "Linked to this programme but placed at no level, so no student is registered for them."
+        "Linked to this programme but placed at no level, so no student is registered for them. A course's level is set on the course itself, which other programmes share, so it can't be changed here."
       )
       expect(host.textContent).toContain("MCB 999")
-      expect(host.textContent).toContain("700 Level")
+      expect(host.textContent).toContain("Level set on the course")
+    })
+
+    /**
+     * B108 replaces the level NAME in the last cell with the literal "Level
+     * set on the course". The first lift drew "700 Level" there, which reads
+     * as something an operator could change from this screen.
+     */
+    it("does not name the course's own level, which is not actionable here", async () => {
+      mocks.ladder.mockReturnValue({
+        data: ladderOf(
+          [course()],
+          [course({ id: 2, code: "MCB 999", levelName: "700 Level" })]
+        ),
+      })
+      await open()
+
+      expect(host.textContent).not.toContain("700 Level")
+    })
+
+    it("reads each row as code, title · units", async () => {
+      mocks.ladder.mockReturnValue({
+        data: ladderOf(
+          [course()],
+          [
+            course({
+              id: 2,
+              code: "MCB 999",
+              title: "Advanced Virology",
+              creditUnits: 4,
+            }),
+          ]
+        ),
+      })
+      await open()
+
+      expect(host.textContent).toContain("Advanced Virology · 4 units")
     })
 
     /**

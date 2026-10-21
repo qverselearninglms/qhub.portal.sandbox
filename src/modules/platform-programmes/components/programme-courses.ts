@@ -210,8 +210,41 @@ export function offLadderHeading(count: number): string {
   return `Not on any level · ${count}`
 }
 
+/**
+ * B108 ruling 4 — BOTH sentences, in one paragraph, as the canvas draws them.
+ *
+ * The second sentence is what makes the box's silence deliberate rather than
+ * unfinished: it says why there is no control, which is the same reason the
+ * "Place at a level…" select was ruled out. Without it an operator reads a
+ * warn box that names a problem and offers nothing.
+ */
 export const OFF_LADDER_NOTE =
-  "Linked to this programme but placed at no level, so no student is registered for them."
+  "Linked to this programme but placed at no level, so no student is registered for them. A course's level is set on the course itself, which other programmes share, so it can't be changed here."
+
+/**
+ * What the row's last cell says — B108 ruling 4, where the ruled-out
+ * placement select used to sit.
+ *
+ * NOT THE COURSE'S LEVEL NAME. The course has a level (`courses.level_id` is
+ * NOT NULL); the point of the cell is that the level lives somewhere this
+ * screen cannot reach, so naming the level would invite an edit that is not
+ * on offer.
+ */
+export const LEVEL_SET_ON_THE_COURSE = "Level set on the course"
+
+/**
+ * The row's middle cell — "{title} · {units} units", per the canvas.
+ *
+ * THE UNITS ARE HERE AND NOT IN A COLUMN OF THEIR OWN, because this box is a
+ * flex row and not the course grid: the grid has a UNITS column, the box does
+ * not, and the figure still matters for judging what the programme is missing.
+ */
+export function offLadderCourseLine(course: {
+  title: string
+  creditUnits: number
+}): string {
+  return `${course.title} · ${course.creditUnits} units`
+}
 
 /**
  * `c.avail` (`:88`) — the lecturers a course can still be given.

@@ -38,6 +38,7 @@ import { programmeLogLines } from "@/modules/platform-programmes/components/prog
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
   COHORT_NOTE,
+  LEVEL_SET_ON_THE_COURSE,
   OFF_LADDER_NOTE,
   SEMESTER_NOT_SET,
   assignableLecturers,
@@ -47,6 +48,7 @@ import {
   courseSemesterTone,
   lecturerFacultyTail,
   nextSemester,
+  offLadderCourseLine,
   offLadderHeading,
   programmeCourseSummary,
   programmeCoursesAt,
@@ -1136,19 +1138,31 @@ export function ProgrammesTab({
                 </div>
 
                 {/*
-                  Ruling 9's note. The ruling also calls for an
-                  "Advisory — {n} admitted so far." line beneath this, turning
-                  amber over capacity — NOT DRAWN, because nothing serves an
-                  admitted count: the serializer has no such field and no
-                  endpoint answers one per programme. Filed rather than
-                  invented; a number we computed from something else would be
-                  a different claim wearing the ruling's words.
+                  ONLY WHILE THE FIELD IS BLANK, which is the canvas's own
+                  condition: `capNote: p.capacity == null ? "Blank means no
+                  limit." : ""`. B108 restates it as "(when blank)". A note
+                  that stays under a filled field is explaining a state the
+                  field is no longer in.
+
+                  B107 ruling 9 also called for an "Advisory — {n} admitted so
+                  far." line here. B108 DROPPED it, for the reason I filed:
+                  there is no per-programme admitted count, and a number with
+                  nothing behind it shouldn't ship. `admittedCount` on the
+                  serializer brings it back in a later slice, with the copy
+                  "{n} admitted so far." The assertion that it is absent
+                  stands, and is deliberate.
                 */}
-                <div
-                  style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 4 }}
-                >
-                  Blank means no limit.
-                </div>
+                {programme.intakeCapacity === null ? (
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt4)",
+                      marginTop: 4,
+                    }}
+                  >
+                    Blank means no limit.
+                  </div>
+                ) : null}
               </div>
             </div>
 
@@ -1686,14 +1700,14 @@ export function ProgrammesTab({
                 <div
                   style={{
                     background: "var(--warn-bg)",
-                    borderRadius: 10,
+                    borderRadius: 12,
                     padding: "10px 12px",
                     marginTop: 12,
                   }}
                 >
                   <div
                     style={{
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: 600,
                       color: "var(--warn)",
                     }}
@@ -1702,11 +1716,14 @@ export function ProgrammesTab({
                       (ladderRead.data?.coursesOutsideTheLadder ?? []).length
                     )}
                   </div>
+                  {/* ONE PARAGRAPH, both sentences — the canvas puts them in
+                      a single div, and the second explains why the box has no
+                      control. */}
                   <div
                     style={{
                       fontSize: 11.5,
-                      color: "var(--txt3)",
-                      marginTop: 3,
+                      color: "var(--txt2)",
+                      marginTop: 2,
                       lineHeight: 1.45,
                     }}
                   >
@@ -1727,19 +1744,25 @@ export function ProgrammesTab({
                           marginTop: 7,
                         }}
                       >
-                        <span style={MONO}>{course.code}</span>
-                        <span style={{ minWidth: 0 }}>{course.title}</span>
+                        <span style={{ ...MONO, fontSize: 12 }}>
+                          {course.code}
+                        </span>
+                        <span
+                          style={{ fontSize: 12.5, flex: 1, minWidth: 120 }}
+                        >
+                          {offLadderCourseLine(course)}
+                        </span>
 
                         {/*
-                          THE COURSE'S OWN LEVEL, named. It HAS one —
-                          `courses.level_id` is NOT NULL — it is simply not a
-                          rung this programme runs through, which is a
-                          different thing from "no level" and the reason the
-                          box's own heading says "Not on any level" of THIS
-                          ladder.
+                          NOT THE COURSE'S LEVEL NAME, which the first lift
+                          drew here. B108 puts the literal "Level set on the
+                          course" in this cell — it is where the ruled-out
+                          "Place at a level…" select used to sit, so the cell
+                          says why there is no control rather than repeating a
+                          level the operator cannot act on.
                         */}
-                        <span style={{ color: "var(--txt4)" }}>
-                          {course.levelName ?? "Level unknown"}
+                        <span style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+                          {LEVEL_SET_ON_THE_COURSE}
                         </span>
                       </div>
                     )
