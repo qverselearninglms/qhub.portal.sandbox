@@ -2399,3 +2399,132 @@ describe("every toast ends in a full stop", () => {
     }
   })
 })
+
+/**
+ * B108 §3 — the archive and the restore, mounted.
+ *
+ * The sentences are asserted without a DOM in programme-detail.test.ts and
+ * programme-history.test.ts. What only a mount shows is that the right button
+ * appears on the right status, that the press sends the right edge, and that
+ * the toast the button carries is the one that reaches the screen rather than
+ * the generic "{name} → {status}.".
+ */
+describe("archiving and restoring", () => {
+  const press = async (label: string) => {
+    const button = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === label
+    ) as HTMLButtonElement | undefined
+
+    expect(button, `no button labelled "${label}"`).toBeTruthy()
+
+    await act(async () => button?.click())
+  }
+
+  const settle = async () => {
+    const options = moved.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
+
+    await act(async () => options.onSuccess())
+  }
+
+  it("offers Archive on a closed programme and moves it to ARCHIVED", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "CLOSED" }) })
+    await open()
+
+    await press("Archive")
+
+    expect(moved).toHaveBeenCalledWith(
+      { tenantId: 7, programmeId: 1, status: "ARCHIVED" },
+      expect.anything()
+    )
+  })
+
+  it("says the programme was archived, not that it moved to archived", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "CLOSED" }) })
+    await open()
+
+    await press("Archive")
+    await settle()
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "B.Sc. Microbiology archived."
+    )
+  })
+
+  it("offers Restore to closed on an archived one", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "ARCHIVED" }) })
+    await open()
+
+    await press("Restore to closed")
+
+    expect(moved).toHaveBeenCalledWith(
+      { tenantId: 7, programmeId: 1, status: "CLOSED" },
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE PAIR THAT MAKES THE ACTION-CARRIED TOAST NECESSARY. Both land on
+   * CLOSED; a sentence derived from the target could not tell a restore from
+   * a close, and the programme's own status is live query data the move
+   * invalidates.
+   */
+  it("says restored to closed, where an ordinary close says otherwise", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "ARCHIVED" }) })
+    await open()
+
+    await press("Restore to closed")
+    await settle()
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "B.Sc. Microbiology restored to closed."
+    )
+
+    mocks.toastSuccess.mockReset()
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "OPEN" }) })
+    await open()
+
+    await press("Close enrolment")
+    await settle()
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "B.Sc. Microbiology → closed."
+    )
+  })
+
+  it("words the archived note on the card", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "ARCHIVED" }) })
+    await open()
+
+    expect(host.textContent).toContain(
+      "Archived — hidden from the registration form and fee rules, and read-only. Restore it to make changes."
+    )
+  })
+
+  /** An archived programme is read-only, so it keeps no other verb. */
+  it("offers an archived programme no other move", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "ARCHIVED" }) })
+    await open()
+
+    const labels = Array.from(host.querySelectorAll("button")).map((b) =>
+      b.textContent?.trim()
+    )
+
+    expect(labels).toContain("Restore to closed")
+    expect(labels).not.toContain("Reopen enrolment")
+    expect(labels).not.toContain("Approve")
+    expect(labels).not.toContain("Delete draft")
+  })
+
+  it("shows a reader neither verb", async () => {
+    mocks.grants.current = ["programmes.read"]
+    mocks.detail.mockReturnValue({ data: aProgramme({ status: "CLOSED" }) })
+    await open()
+
+    const labels = Array.from(host.querySelectorAll("button")).map((b) =>
+      b.textContent?.trim()
+    )
+
+    expect(labels).not.toContain("Archive")
+    expect(labels).not.toContain("Reopen enrolment")
+  })
+})

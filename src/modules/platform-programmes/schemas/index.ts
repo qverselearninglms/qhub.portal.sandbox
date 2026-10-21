@@ -100,6 +100,13 @@ export const PROGRAMME_REFUSAL_CODES = [
   "PROGRAMME_LEVELS_IN_USE",
   /* B107 ruling 4 — `ProgrammeCohortGuard`'s own value, read from the source. */
   "PROGRAMME_COURSES_OFF_FIRST_LEVEL",
+  /*
+   * `ProgrammeLifecycleService::REFUSED_ARCHIVED`. The guard has shipped since
+   * B107 and this list did not know about it — a refusal whose code the
+   * surface does not recognise still shows the server's words, so nothing was
+   * visibly broken, which is exactly why it was easy to miss.
+   */
+  "PROGRAMME_ARCHIVED",
 ] as const
 
 export type ProgrammeRefusalCode = (typeof PROGRAMME_REFUSAL_CODES)[number]

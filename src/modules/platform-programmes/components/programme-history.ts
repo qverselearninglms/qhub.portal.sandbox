@@ -98,33 +98,30 @@ function statusSentence(row: ProgrammeLogRow): string | null {
 
   /*
    * ===================================================================
-   * THE TWO ARCHIVE EDGES HAVE NO DRAWN SENTENCE, AND SAY SO EXPLICITLY
+   * THE TWO ARCHIVE EDGES, NOW WORDED
    * ===================================================================
-   * B107 ruling 11 adds ARCHIVED and the Restore verb, and gives the History
-   * card no wording for either — the change log's vocabulary is the fourteen
-   * sentences B106 drew, and neither event is among them.
+   * These arms returned NULL and said so at length: B107 ruling 11 added
+   * ARCHIVED and the Restore verb and gave the History card no wording for
+   * either, so an archive and a restore were absent from the card rather than
+   * mislabelled on it.
    *
-   * These arms exist anyway, because the alternative is an ACCIDENTAL
-   * fall-through that looks identical to a bug: before them, `to ===
-   * "ARCHIVED"` matched nothing and dropped off the end, so an archive event
-   * silently vanished from the trail with nothing recording that the silence
-   * was a decision. A reader could not tell a missing arm from a deliberate
-   * one.
+   * B108's canvas draws both — `setStatus("ARCHIVED", "Archived")` and
+   * `setStatus("CLOSED", "Restored from archive")` — so the vocabulary now
+   * exists and the silence is over. The sentences come from the canvas's own
+   * log calls, not from the ruling's prose, which is silent on the History
+   * card.
    *
-   * Requested of Design alongside the ARCHIVED note sentence. Until both land,
-   * an archive and a restore are absent from the card rather than mislabelled
-   * on it — and `programmeLogLines` already drops a null-sentence row, so the
-   * absence is a path the card handles.
-   *
-   * NOT BEHAVIOURALLY LOAD-BEARING TODAY, and said plainly: deleting this arm
-   * leaves the fall-through below, which returns the same null, and a mutation
-   * doing exactly that survives every test. The guarantee is real but latent —
-   * it is what stops the archive edges matching the NEXT arm somebody adds
-   * above the fallback, which is how `to === "CLOSED"` came to swallow the
-   * restore in the first place.
+   * THE RESTORE ARM STILL HAS TO READ `from`, and must stay BELOW the
+   * ordinary-close arm above: ARCHIVED → CLOSED and OPEN → CLOSED share a
+   * target, and keying on `to` alone is what once printed "Enrolment closed"
+   * over a restore.
    */
-  if (to === "ARCHIVED" || (to === "CLOSED" && from === "ARCHIVED")) {
-    return null
+  if (to === "ARCHIVED") {
+    return "Archived"
+  }
+
+  if (to === "CLOSED" && from === "ARCHIVED") {
+    return "Restored from archive"
   }
 
   return null

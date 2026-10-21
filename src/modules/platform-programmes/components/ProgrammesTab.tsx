@@ -500,7 +500,21 @@ export function ProgrammesTab({
    * drawn buttons move a programme to OPEN and only one of them is gated. The
    * server keys its own matrix by edge for exactly this reason.
    */
-  const lifecycle = (id: number, to: ProgrammeStatus, gated: boolean) => {
+  const lifecycle = (
+    id: number,
+    to: ProgrammeStatus,
+    gated: boolean,
+    /**
+     * What this button reports on success, when the generic
+     * "{name} → {status}." will not do — B108 §3's archive and restore.
+     *
+     * Carried from the action for the reason `gated` is: ARCHIVED → CLOSED and
+     * OPEN → CLOSED share a target, so the sentence cannot be derived from
+     * `to`, and `programme.status` is live query data this very move
+     * invalidates.
+     */
+    said?: string
+  ) => {
     if (school === null) {
       return
     }
@@ -517,10 +531,15 @@ export function ProgrammesTab({
     move.mutate(
       { tenantId: school, programmeId: id, status: to },
       {
-        onSuccess: () =>
+        onSuccess: () => {
+          const name = programme?.name ?? "Programme"
+
           toast.success(
-            `${programme?.name ?? "Programme"} → ${to.toLowerCase()}.`
-          ),
+            said === undefined
+              ? `${name} → ${to.toLowerCase()}.`
+              : `${name} ${said}.`
+          )
+        },
         onError: (error: unknown) => {
           reportRefusal(error)
           toast.error("That move did not run.", {
@@ -1323,7 +1342,12 @@ export function ProgrammesTab({
                       key={action.label}
                       type="button"
                       onClick={() =>
-                        lifecycle(programme.id, action.to, action.gated)
+                        lifecycle(
+                          programme.id,
+                          action.to,
+                          action.gated,
+                          action.said
+                        )
                       }
                       style={{
                         fontSize: 13,

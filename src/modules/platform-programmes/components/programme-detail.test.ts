@@ -92,10 +92,18 @@ describe("the record's status note", () => {
     }
   })
 
-  it("says nothing for an archived programme, and not the draft sentence", () => {
+  /**
+   * WAS "says nothing for an archived programme" — B108 §3 supplies the
+   * sentence that was deliberately missing. The half that still has to hold is
+   * that it is NOT the draft fallback, which is what the old four-arm
+   * ternary's default would have made it.
+   */
+  it("words an archived programme, and not with the draft sentence", () => {
     const note = programmeStatusNote(aProgramme({ status: "ARCHIVED" }))
 
-    expect(note).toBe("")
+    expect(note).toBe(
+      "Archived — hidden from the registration form and fee rules, and read-only. Restore it to make changes."
+    )
     expect(note).not.toContain("Draft")
   })
 })
@@ -127,10 +135,28 @@ describe("the lifecycle actions", () => {
     ])
   })
 
-  it("offers Reopen on a closed one", () => {
+  /**
+   * B108 §3 — Archive joins Reopen on a closed programme, in the canvas's
+   * order, with Reopen still the emphasised one.
+   */
+  it("offers Archive and Reopen on a closed one, Reopen emphasised", () => {
     expect(programmeActions("CLOSED").map((a) => a.label)).toEqual([
+      "Archive",
       "Reopen enrolment",
     ])
+    expect(programmeActions("CLOSED").find((a) => a.primary)?.label).toBe(
+      "Reopen enrolment"
+    )
+  })
+
+  /**
+   * NEITHER IS GATED. The checklist guards an approval and an opening; an
+   * archive and a reopen both act on a record that has already been approved
+   * once, and gating them would trap a programme that had since started
+   * blocking.
+   */
+  it("gates neither of the closed programme's moves", () => {
+    expect(programmeActions("CLOSED").every((a) => !a.gated)).toBe(true)
   })
 
   /**
@@ -194,8 +220,49 @@ describe("the lifecycle actions", () => {
    * press. B107 gives ARCHIVED a Restore verb; it arrives with the API that can
    * perform it.
    */
-  it("offers nothing on an archived programme", () => {
-    expect(programmeActions("ARCHIVED")).toEqual([])
+  /**
+   * WAS "offers nothing on an archived programme" — that arm was empty on
+   * purpose until the API could perform the move, and
+   * `Program::stateTransitions()` now carries `ARCHIVED => [CLOSED]`.
+   */
+  it("offers the one way back from an archived programme", () => {
+    expect(programmeActions("ARCHIVED").map((a) => a.label)).toEqual([
+      "Restore to closed",
+    ])
+    expect(programmeActions("ARCHIVED")[0]?.to).toBe("CLOSED")
+    expect(programmeActions("ARCHIVED")[0]?.gated).toBe(false)
+  })
+
+  /**
+   * THE TWO EDGES THAT SHARE A TARGET, which is why the toast rides on the
+   * action. ARCHIVED → CLOSED is a restore and OPEN → CLOSED is a close; a
+   * sentence derived from `to` could not tell them apart.
+   */
+  it("carries its own sentence only where the target is ambiguous", () => {
+    expect(programmeActions("ARCHIVED")[0]?.said).toBe("restored to closed")
+    expect(
+      programmeActions("CLOSED").find((a) => a.label === "Archive")?.said
+    ).toBe("archived")
+
+    /* The unambiguous ones say nothing and fall back to "{name} → {status}." */
+    expect(programmeActions("OPEN")[0]?.said).toBeUndefined()
+    expect(
+      programmeActions("CLOSED").find((a) => a.label === "Reopen enrolment")
+        ?.said
+    ).toBeUndefined()
+    expect(programmeActions("DRAFT")[0]?.said).toBeUndefined()
+  })
+
+  /**
+   * THE CLOSE AND THE RESTORE BOTH LAND ON CLOSED. If `said` were ever
+   * derived from the target, this is the pair that would collapse.
+   */
+  it("keeps the close and the restore distinguishable", () => {
+    const close = programmeActions("OPEN").find((a) => a.to === "CLOSED")
+    const restore = programmeActions("ARCHIVED").find((a) => a.to === "CLOSED")
+
+    expect(close?.to).toBe(restore?.to)
+    expect(close?.said).not.toBe(restore?.said)
   })
 
   /** And the emphasised one out of APPROVED is the open, not the retreat. */

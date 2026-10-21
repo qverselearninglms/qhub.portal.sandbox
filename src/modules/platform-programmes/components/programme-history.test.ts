@@ -99,16 +99,23 @@ describe("the five status sentences", () => {
   })
 
   /**
-   * AND THE TWO ARCHIVE EDGES DRAW NOTHING FOR A DIFFERENT REASON — they are
-   * known and deliberately unworded, pending Design.
+   * WAS "draws nothing yet for an archive or a restore". Its own docblock said
+   * that if Design supplied the sentences THIS test would go red and name what
+   * to change — B108's canvas supplies both, so it did, and this is the
+   * change. The unknown-status guard above stays true, which is why the two
+   * were asserted separately.
    *
-   * Asserted separately from the unknown-status case above so the two cannot
-   * be confused again: if Design supplies the sentences, THIS test goes red and
-   * names what to change, while the guard above stays true.
+   * The words are the canvas's own log calls, not the ruling's prose: RULINGS
+   * B108 §3 words the note, the edit error and the toasts, and is silent on
+   * the History card.
    */
-  it("draws nothing yet for an archive or a restore", () => {
-    expect(programmeLogSentence(statusRow("CLOSED", "ARCHIVED"))).toBeNull()
-    expect(programmeLogSentence(statusRow("ARCHIVED", "CLOSED"))).toBeNull()
+  it("words an archive and a restore", () => {
+    expect(programmeLogSentence(statusRow("CLOSED", "ARCHIVED"))).toBe(
+      "Archived"
+    )
+    expect(programmeLogSentence(statusRow("ARCHIVED", "CLOSED"))).toBe(
+      "Restored from archive"
+    )
   })
 
   /**

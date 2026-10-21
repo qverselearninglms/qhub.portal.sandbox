@@ -49,22 +49,16 @@ export function programmeStatusNote(programme: Programme): string {
   }
 
   /**
-   * ARCHIVED HAS NO DRAWN SENTENCE, and an empty note is the only honest
-   * answer to that.
+   * ARCHIVED'S SENTENCE, ruled by B108 §3.
    *
-   * B107 ruling 11 makes archived programmes read-only and hidden from the
-   * registration form and fee rules, but the canvas's note is a four-arm
-   * ternary ending in the DRAFT sentence — there is no fifth arm anywhere, and
-   * "read-only" exists only in the ruling's prose. Writing a sentence here
-   * would be improvising copy.
-   *
-   * So the note is absent, which the surface already draws correctly (the span
-   * renders empty), and it is NOT the DRAFT sentence — which is exactly what
-   * the fallback below would have made it. Requested of Design; until then an
-   * archived programme says nothing rather than something untrue.
+   * It was deliberately EMPTY before: B107 ruling 11 described an archived
+   * programme in prose but the canvas's note was a four-arm ternary with no
+   * fifth arm, so writing one would have been improvising copy. B108 supplies
+   * it, and it is the only arm here whose words came from a ruling rather than
+   * from the canvas's own markup.
    */
   if (programme.status === "ARCHIVED") {
-    return ""
+    return "Archived — hidden from the registration form and fee rules, and read-only. Restore it to make changes."
   }
 
   return "Draft — only Qverse staff see it."
@@ -81,6 +75,19 @@ export type ProgrammeAction = {
   primary: boolean
   /** Whether the checklist stands between the press and the move. */
   gated: boolean
+  /**
+   * The success toast this particular button reports, when the generic
+   * "{name} → {status}." will not do — B108 §3.
+   *
+   * ON THE ACTION AND NOT DERIVED FROM `to`, because two edges share a
+   * target: ARCHIVED → CLOSED and OPEN → CLOSED both land on CLOSED, and only
+   * one of them is a restore. The handler receives the target, and the
+   * programme's own status is live query data the move itself invalidates —
+   * so reading it after the fact is a race. Carrying the sentence on the
+   * button is the same shape `gated` already uses, and for the same reason:
+   * it is a property of the ACTION, not of its destination.
+   */
+  said?: string
 }
 
 /**
@@ -121,25 +128,44 @@ export function programmeActions(status: ProgrammeStatus): ProgrammeAction[] {
   }
 
   if (status === "CLOSED") {
+    /* Canvas order: Archive first, "Reopen enrolment" primary. */
     return [
+      {
+        label: "Archive",
+        to: "ARCHIVED",
+        primary: false,
+        gated: false,
+        said: "archived",
+      },
       { label: "Reopen enrolment", to: "OPEN", primary: true, gated: false },
     ]
   }
 
   /**
-   * AN ARCHIVED PROGRAMME OFFERS NOTHING YET, and this arm is the whole point
-   * of widening the union before the API does.
+   * ARCHIVED OFFERS THE ONE WAY BACK — B107 ruling 11, drawn now that the API
+   * can perform it.
    *
-   * The fallback this replaces returned the CLOSED actions — so the moment the
-   * API began answering ARCHIVED, the card would have drawn "Reopen enrolment"
-   * on an archived programme and the API would have refused the press with a
-   * 409. A button that cannot work is worse than no button.
+   * This arm was empty on purpose and said so: the two verbs were to "arrive
+   * with the API that can perform them", and `Program::stateTransitions()`
+   * now carries `CLOSED => [OPEN, ARCHIVED]` and `ARCHIVED => [CLOSED]`, so
+   * the condition that comment named is met. The fallback it replaced
+   * returned the CLOSED actions, which would have drawn "Reopen enrolment" on
+   * an archived programme for the API to refuse with a 409.
    *
-   * B107 ruling 11 gives ARCHIVED two verbs — Archive offered on CLOSED, and
-   * "Restore to closed" returning from ARCHIVED — and both arrive with the API
-   * that can perform them. Until then this is empty on purpose.
+   * NOT GATED. The checklist guards an approval and an opening; a restore
+   * returns a record to the state it was archived from, and gating it would
+   * trap a programme that had since started blocking — the same trap the
+   * server's by-edge keying avoids for a reopen.
    */
-  return []
+  return [
+    {
+      label: "Restore to closed",
+      to: "CLOSED",
+      primary: false,
+      gated: false,
+      said: "restored to closed",
+    },
+  ]
 }
 
 /**
