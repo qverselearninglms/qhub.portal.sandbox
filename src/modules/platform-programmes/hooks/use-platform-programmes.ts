@@ -196,6 +196,22 @@ export function useUpdateProgrammeCourse() {
   )
 }
 
+/** Unassign a course from this programme — B107 ruling 7. */
+export function useRemoveProgrammeCourse() {
+  return useLecturerWrite(
+    ({
+      tenantId,
+      programmeId,
+      courseId,
+    }: {
+      tenantId: number
+      programmeId: number
+      courseId: number
+    }) =>
+      platformProgrammesService.removeCourse(tenantId, programmeId, courseId)
+  )
+}
+
 export function useAssignLecturer() {
   return useLecturerWrite(
     ({

@@ -192,11 +192,11 @@ describe("the shrink toast — ruling 5", () => {
 
   /** Growing removes nothing, so there is nothing to name. */
   it("stays plain when the duration grows", () => {
-    expect(durationToast(6, ladder, 4)).toBe("Duration → 6 years")
+    expect(durationToast(6, ladder, 4)).toBe("Duration → 6 years.")
   })
 
   it("stays plain when the duration does not change", () => {
-    expect(durationToast(4, ladder, 4)).toBe("Duration → 4 years")
+    expect(durationToast(4, ladder, 4)).toBe("Duration → 4 years.")
   })
 
   /**
@@ -205,12 +205,12 @@ describe("the shrink toast — ruling 5", () => {
    * removal it cannot name.
    */
   it("stays plain before the ladder has loaded", () => {
-    expect(durationToast(2, undefined, 6)).toBe("Duration → 2 years")
+    expect(durationToast(2, undefined, 6)).toBe("Duration → 2 years.")
   })
 
   it("stays plain for a cohort programme, which has no rungs", () => {
     expect(durationToast(2, { usesLevels: false, levels: [] }, 6)).toBe(
-      "Duration → 2 years"
+      "Duration → 2 years."
     )
   })
 
@@ -225,7 +225,7 @@ describe("the shrink toast — ruling 5", () => {
         { usesLevels: true, levels: ladder.levels.slice(0, 3) },
         6
       )
-    ).toBe("Duration → 4 years")
+    ).toBe("Duration → 4 years.")
   })
 
   it("says year, singular, for one", () => {
@@ -283,8 +283,8 @@ describe("the structure field — ruling 4", () => {
   })
 
   it("says which way the structure went", () => {
-    expect(structureToast(true)).toBe("Structure → cohort")
-    expect(structureToast(false)).toBe("Structure → by level")
+    expect(structureToast(true)).toBe("Structure → cohort.")
+    expect(structureToast(false)).toBe("Structure → by level.")
   })
 
   it("allows a switch when every course is on the first rung", () => {

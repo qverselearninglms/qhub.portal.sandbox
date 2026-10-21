@@ -181,19 +181,24 @@ export function durationToast(
   ladder: { usesLevels: boolean; levels: ProgrammeLadderLevel[] } | undefined,
   previousYears: number
 ): string {
-  const plain = `Duration → ${years} year${years === 1 ? "" : "s"}`
+  /*
+   * THE STOP IS ADDED ONCE, AT EACH RETURN. Ruling 10 wants every toast to
+   * end in a full stop, and ruling 5's sentence already has one of its own —
+   * holding the stop inside `head` would produce "2 years.. 300 Level …".
+   */
+  const head = `Duration → ${years} year${years === 1 ? "" : "s"}`
 
   if (ladder === undefined || !ladder.usesLevels || years >= previousYears) {
-    return plain
+    return `${head}.`
   }
 
   const removed = ladder.levels.slice(years)
 
   if (removed.length === 0) {
-    return plain
+    return `${head}.`
   }
 
-  return `${plain}. ${joinWithAnd(removed.map((level) => level.name))} ${
+  return `${head}. ${joinWithAnd(removed.map((level) => level.name))} ${
     removed.length === 1 ? "was" : "were"
   } empty and ${removed.length === 1 ? "has" : "have"} been removed.`
 }
@@ -245,7 +250,7 @@ export const STRUCTURE_COHORT = "Cohort · no levels"
 
 /** The toast a structure change produces, keyed off what it became. */
 export function structureToast(toCohort: boolean): string {
-  return toCohort ? "Structure → cohort" : "Structure → by level"
+  return toCohort ? "Structure → cohort." : "Structure → by level."
 }
 
 /**

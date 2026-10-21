@@ -70,6 +70,7 @@ import {
   usePlatformProgrammes,
   useProgrammeCourseLadder,
   useProgrammeHistory,
+  useRemoveProgrammeCourse,
   useTenantDepartments,
   useUpdateProgrammeCourse,
   useUnassignLecturer,
@@ -333,6 +334,7 @@ export function ProgrammesTab({
   const programme: Programme | undefined = detail.data ?? selected
 
   const courseEdit = useUpdateProgrammeCourse()
+  const courseRemove = useRemoveProgrammeCourse()
   const assign = useAssignLecturer()
   const unassign = useUnassignLecturer()
   const update = useUpdateProgramme()
@@ -420,10 +422,37 @@ export function ProgrammesTab({
       },
       {
         onSuccess: () =>
-          toast.success(`Semester → ${to === 1 ? "1st" : "2nd"}`),
+          toast.success(`Semester → ${to === 1 ? "1st" : "2nd"}.`),
         onError: (error: unknown) => {
           reportRefusal(error)
           toast.error("That change did not save.", {
+            description: envelopeMessage(error, "Nothing was changed."),
+          })
+        },
+      }
+    )
+  }
+
+  /**
+   * Ruling 7 — the row's ✕ unassigns the COURSE from this programme.
+   *
+   * NO CONFIRM, which is the canvas's own choice (`:86`, a bare `rm`): the
+   * pivot row is the only thing deleted, the course survives, and re-adding
+   * it is one press. The word is "unassign" throughout for that reason.
+   */
+  const unassignCourse = (courseId: number, code: string) => {
+    if (school === null || selected === null) {
+      return
+    }
+
+    courseRemove.mutate(
+      { tenantId: school, programmeId: selected.id, courseId },
+      {
+        onSuccess: () =>
+          toast.success(`${code} unassigned from this programme.`),
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          toast.error("That course was not unassigned.", {
             description: envelopeMessage(error, "Nothing was changed."),
           })
         },
@@ -488,7 +517,7 @@ export function ProgrammesTab({
       {
         onSuccess: () =>
           toast.success(
-            `${programme?.name ?? "Programme"} → ${to.toLowerCase()}`
+            `${programme?.name ?? "Programme"} → ${to.toLowerCase()}.`
           ),
         onError: (error: unknown) => {
           reportRefusal(error)
@@ -576,7 +605,7 @@ export function ProgrammesTab({
       {
         onSuccess: () => {
           setSelectedId(null)
-          toast.success(`${programmeToDelete.name} deleted`)
+          toast.success(`${programmeToDelete.name} deleted.`)
         },
         onError: (error: unknown) => {
           reportRefusal(error)
@@ -767,7 +796,7 @@ export function ProgrammesTab({
                     next &&
                     next !== programme.name
                   ) {
-                    save(programme.id, { name: next }, "Name saved")
+                    save(programme.id, { name: next }, "Name saved.")
                   }
 
                   setDraft(null)
@@ -808,7 +837,7 @@ export function ProgrammesTab({
                     save(
                       programme.id,
                       { programCategory: event.target.value },
-                      "Type saved"
+                      "Type saved."
                     )
                   }
                   disabled={!mayWrite}
@@ -855,7 +884,7 @@ export function ProgrammesTab({
                       save(
                         programme.id,
                         { departmentId: Number(event.target.value) },
-                        "Department saved"
+                        "Department saved."
                       )
                     }
                     disabled={!mayWrite}
@@ -1002,7 +1031,7 @@ export function ProgrammesTab({
                     save(
                       programme.id,
                       { studyMode: event.target.value },
-                      "Mode saved"
+                      "Mode saved."
                     )
                   }
                   disabled={!mayWrite}
@@ -1074,7 +1103,7 @@ export function ProgrammesTab({
                            */
                           intakeCapacity: digits === "" ? null : Number(digits),
                         },
-                        "Capacity saved"
+                        "Capacity saved."
                       )
                     }}
                     disabled={!mayWrite}
@@ -1158,7 +1187,7 @@ export function ProgrammesTab({
                           ? null
                           : Number(event.target.value),
                     },
-                    "Coordinator saved"
+                    "Coordinator saved."
                   )
                 }
                 disabled={!mayWrite}
@@ -1512,7 +1541,7 @@ export function ProgrammesTab({
                               lecturer(
                                 course.offeringId as number,
                                 row.lecturerId,
-                                `${row.name} unassigned from ${course.code}`,
+                                `${row.name} unassigned from ${course.code}.`,
                                 true
                               )
                             }
@@ -1563,7 +1592,7 @@ export function ProgrammesTab({
                           lecturer(
                             course.offeringId as number,
                             picked,
-                            `${name} assigned to ${course.code}`,
+                            `${name} assigned to ${course.code}.`,
                             false
                           )
                         }}
@@ -1595,7 +1624,34 @@ export function ProgrammesTab({
                       </select>
                     ) : null}
                   </div>
-                  <div />
+
+                  {/* `:86` — the 26px gutter the remove ✕ sits in. Ruling 7:
+                      it unassigns the course FROM THIS PROGRAMME, which is
+                      the pivot row and not the course. */}
+                  <div>
+                    {mayWrite ? (
+                      <button
+                        type="button"
+                        title="Unassign from this programme"
+                        aria-label={`Unassign ${course.code} from this programme`}
+                        onClick={() =>
+                          unassignCourse(course.courseId, course.code)
+                        }
+                        style={{
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          fontSize: 12,
+                          lineHeight: 1,
+                          color: "var(--txt4)",
+                          cursor: "pointer",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        ✕
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ))}
 

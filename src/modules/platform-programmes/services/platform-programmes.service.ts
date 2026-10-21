@@ -120,6 +120,26 @@ export const platformProgrammesService = {
       AUTH
     ),
 
+  /**
+   * Unassign a course FROM this programme — B107 ruling 7. Needs
+   * `programmes.manage`.
+   *
+   * IT CLEARS THE LINK AND NOT THE COURSE. The route deletes the
+   * `program_courses` row; the course itself survives, may be taught by other
+   * programmes, and may be wanted here again. That is why ruling 7 insists the
+   * word is "unassign" and never "remove" — a course's own deactivation is a
+   * Courses-console act and is not offered from this screen.
+   */
+  removeCourse: (
+    tenantId: number,
+    programmeId: number,
+    courseId: number
+  ): Promise<unknown> =>
+    apiClient.delete(
+      `/platform/tenants/${tenantId}/programmes/${programmeId}/courses/${courseId}`,
+      AUTH
+    ),
+
   /** One programme, with its approval checklist. Needs `programmes.read`. */
   show: (tenantId: number, programmeId: number): Promise<Programme> =>
     apiClient

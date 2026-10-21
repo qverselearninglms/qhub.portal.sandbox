@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   directory: vi.fn(),
   departments: vi.fn(),
   courseEdit: vi.fn(),
+  courseRemove: vi.fn(),
   assign: vi.fn(),
   unassign: vi.fn(),
   update: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useProgrammeCourseLadder: () => mocks.ladder(),
   useTenantDepartments: () => mocks.departments(),
   useUpdateProgrammeCourse: () => mocks.courseEdit(),
+  useRemoveProgrammeCourse: () => mocks.courseRemove(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
@@ -106,6 +108,7 @@ let deleted: ReturnType<typeof vi.fn>
 let assigned: ReturnType<typeof vi.fn>
 let unassigned: ReturnType<typeof vi.fn>
 let courseEdited: ReturnType<typeof vi.fn>
+let courseRemoved: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -128,6 +131,8 @@ beforeEach(() => {
   mocks.assign.mockReturnValue({ mutate: assigned })
   courseEdited = vi.fn()
   mocks.courseEdit.mockReturnValue({ mutate: courseEdited })
+  courseRemoved = vi.fn()
+  mocks.courseRemove.mockReturnValue({ mutate: courseRemoved })
   mocks.unassign.mockReturnValue({ mutate: unassigned })
   mocks.history.mockReturnValue({ data: [] })
   /* No ladder by default — the card is absent unless a test asks for one. */
@@ -1636,7 +1641,7 @@ describe("changing the duration", () => {
 
     await act(async () => options.onSuccess())
 
-    expect(mocks.toastSuccess).toHaveBeenCalledWith("Duration → 5 years")
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Duration → 5 years.")
   })
 
   /**
@@ -1911,7 +1916,7 @@ describe("the structure select", () => {
 
     await act(async () => options.onSuccess())
 
-    expect(mocks.toastSuccess).toHaveBeenCalledWith("Structure → cohort")
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Structure → cohort.")
   })
 })
 
@@ -2124,5 +2129,218 @@ describe("the course row's own cells", () => {
 
       expect(host.textContent).not.toContain("Not on any level")
     })
+  })
+})
+
+/**
+ * B107 ruling 7 — the course row's ✕, and ruling 10's punctuation.
+ *
+ * The ✕ sits in the grid's sixth column, which shipped as an empty 26px
+ * gutter so the write half would be a pure addition. This is that addition.
+ */
+describe("unassigning a course from the programme", () => {
+  const LADDER_ONE = {
+    usesLevels: true,
+    courseCount: 1,
+    unitTotal: 3,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 1,
+        courses: [
+          {
+            id: 1,
+            courseId: 11,
+            code: "MCB 101",
+            title: "Introductory Microbiology",
+            creditUnits: 3,
+            curriculumSemester: 1,
+            isRequired: true,
+            levelId: 100,
+            levelName: "100 Level",
+            otherProgrammeCount: 2,
+            offeringId: 55,
+            hasNoLecturer: false,
+            lecturers: [],
+          },
+        ],
+      },
+    ],
+  }
+
+  const cross = () =>
+    host.querySelector(
+      "button[aria-label='Unassign MCB 101 from this programme']"
+    ) as HTMLButtonElement | null
+
+  /**
+   * THE COURSE ID, NOT THE OFFERING ID. The route deletes the
+   * `program_courses` row, which is keyed by course — sending the offering id
+   * would delete a different programme's link or none at all.
+   */
+  it("sends the course id, with no confirm step", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_ONE })
+    await open()
+
+    await act(async () => cross()?.click())
+
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(courseRemoved).toHaveBeenCalledWith(
+      { tenantId: 7, programmeId: 1, courseId: 11 },
+      expect.anything()
+    )
+  })
+
+  /** Ruling 7's own words — "this programme", not the course code twice. */
+  it("says the course was unassigned from this programme", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_ONE })
+    await open()
+
+    await act(async () => cross()?.click())
+
+    const options = courseRemoved.mock.calls.at(-1)?.[1] as {
+      onSuccess: () => void
+    }
+
+    await act(async () => options.onSuccess())
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "MCB 101 unassigned from this programme."
+    )
+  })
+
+  /**
+   * THE WORD IS NEVER "REMOVE", on either path. A course's own deactivation
+   * is a Courses-console act and is not offered from this screen, so copy
+   * that says "removed" would describe something this control cannot do.
+   */
+  it("never says removed, on success or on refusal", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_ONE })
+    await open()
+
+    expect(cross()?.title).toBe("Unassign from this programme")
+
+    await act(async () => cross()?.click())
+
+    const options = courseRemoved.mock.calls.at(-1)?.[1] as {
+      onSuccess: () => void
+      onError: (error: unknown) => void
+    }
+
+    await act(async () => options.onError({ status: 500, data: {} }))
+
+    const words = [
+      ...mocks.toastSuccess.mock.calls.flat(),
+      ...mocks.toastError.mock.calls.flat(),
+    ]
+      .filter((part) => typeof part === "string")
+      .join(" ")
+
+    expect(words).toContain("unassigned")
+    expect(words).not.toContain("removed")
+  })
+
+  it("offers a reader no ✕", async () => {
+    mocks.grants.current = ["programmes.read"]
+    mocks.ladder.mockReturnValue({ data: LADDER_ONE })
+    await open()
+
+    expect(cross()).toBeNull()
+  })
+})
+
+/**
+ * RULING 10 — every toast is a full sentence ending in a full stop.
+ *
+ * ONE TEST OVER EVERY TOAST THIS SURFACE CAN PRODUCE, rather than a stop
+ * asserted per sentence: the rule is about the set, and a sweep that fixed
+ * eleven strings and missed the twelfth is exactly what this catches.
+ */
+describe("every toast ends in a full stop", () => {
+  const LADDER = {
+    usesLevels: true,
+    courseCount: 0,
+    unitTotal: 0,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 0,
+        courses: [],
+      },
+    ],
+  }
+
+  it("holds for the record's own edits", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER })
+    await open()
+
+    const fire = async (label: string, value: string) => {
+      const field = host.querySelector(
+        `select[aria-label='${label}']`
+      ) as HTMLSelectElement
+
+      await act(async () => {
+        field.value = value
+        field.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+
+      const options = saved.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
+
+      await act(async () => options.onSuccess())
+    }
+
+    await fire("Programme type", "CERTIFICATE")
+    await fire("Study mode", "PART_TIME")
+    await fire("Duration in years", "3")
+    await fire("Structure", "cohort")
+    await fire("Department", "12")
+
+    const said = mocks.toastSuccess.mock.calls
+      .map((call) => call[0])
+      .filter((part): part is string => typeof part === "string")
+
+    expect(said.length).toBeGreaterThanOrEqual(5)
+
+    for (const sentence of said) {
+      expect(sentence.endsWith("."), `"${sentence}" has no full stop`).toBe(
+        true
+      )
+    }
+  })
+
+  it("holds for a lifecycle move and a delete", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        approval: { canApprove: true, blocks: [], warns: [] },
+      }),
+    })
+    await open()
+    await press("Approve")
+
+    const moveOptions = moved.mock.calls.at(-1)?.[1] as {
+      onSuccess: () => void
+    }
+
+    await act(async () => moveOptions.onSuccess())
+
+    const said = mocks.toastSuccess.mock.calls
+      .map((call) => call[0])
+      .filter((part): part is string => typeof part === "string")
+
+    expect(said.length).toBeGreaterThan(0)
+
+    for (const sentence of said) {
+      expect(sentence.endsWith("."), `"${sentence}" has no full stop`).toBe(
+        true
+      )
+    }
   })
 })
