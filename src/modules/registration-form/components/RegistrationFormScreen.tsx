@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { FieldInspector } from "@/modules/registration-form/components/FieldInspector"
 import { StepEditor } from "@/modules/registration-form/components/StepEditor"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
@@ -335,6 +336,26 @@ export function RegistrationFormScreen({
               </div>
             ) : null}
           </div>
+
+          {/* The third column: the inspector for whichever field is chosen. */}
+          {stepId === "review" ? null : (
+            <div
+              style={{
+                flex: "1 1 300px",
+                minWidth: 280,
+                background: "var(--card)",
+                borderRadius: 18,
+                boxShadow: "var(--shadow-card)",
+                padding: "16px 18px",
+              }}
+            >
+              <FieldInspector
+                field={(selected?.fields ?? []).find((f) => f.id === fieldId)}
+                palette={draft.data?.palette ?? []}
+                mayWrite={mayWrite}
+              />
+            </div>
+          )}
         </div>
       ) : (
         /*

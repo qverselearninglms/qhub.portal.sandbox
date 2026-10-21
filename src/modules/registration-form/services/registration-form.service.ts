@@ -169,6 +169,25 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Edit one field — the inspector's write.
+   *
+   * ONLY THE KEYS THE TYPE TAKES, and never one it refuses: `options` and
+   * `placeholder` answer `ATTRIBUTE_NOT_ON_THIS_TYPE` on a type that does not
+   * accept them, while the other gated groups are silently absorbed. The
+   * caller gates every key on the served palette flags.
+   */
+  updateField: (
+    fieldId: number,
+    patch: Record<string, unknown>
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .patch<
+        { data: RegistrationFormWriteRead },
+        Record<string, unknown>
+      >(`${BASE}/draft/fields/${fieldId}`, patch, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * The live version number and the public address, for the header.
    *
    * A SECOND CALL, because the draft read carries neither. The endpoint also

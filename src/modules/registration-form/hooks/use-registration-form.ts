@@ -154,3 +154,11 @@ export function useReorderFields() {
       registrationFormService.reorderFields(stepId, fieldIds)
   )
 }
+
+/** Edit one field — the inspector's write. */
+export function useUpdateField() {
+  return useBuilderWrite(
+    ({ fieldId, patch }: { fieldId: number; patch: Record<string, unknown> }) =>
+      registrationFormService.updateField(fieldId, patch)
+  )
+}

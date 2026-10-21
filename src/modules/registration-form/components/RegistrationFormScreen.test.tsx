@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   removeStep: vi.fn(),
   addField: vi.fn(),
   reorderFields: vi.fn(),
+  updateField: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -33,6 +34,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useRemoveStep: () => mocks.removeStep(),
   useAddField: () => mocks.addField(),
   useReorderFields: () => mocks.reorderFields(),
+  useUpdateField: () => mocks.updateField(),
 }))
 
 vi.mock("sonner", () => ({
@@ -49,6 +51,7 @@ let reordered: ReturnType<typeof vi.fn>
 let removed: ReturnType<typeof vi.fn>
 let fieldAdded: ReturnType<typeof vi.fn>
 let fieldsReordered: ReturnType<typeof vi.fn>
+let fieldUpdated: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -150,6 +153,8 @@ beforeEach(() => {
   mocks.addField.mockReturnValue({ mutate: fieldAdded })
   fieldsReordered = vi.fn()
   mocks.reorderFields.mockReturnValue({ mutate: fieldsReordered })
+  fieldUpdated = vi.fn()
+  mocks.updateField.mockReturnValue({ mutate: fieldUpdated })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -861,5 +866,572 @@ describe("the removal toast carries no action", () => {
     expect(toast.success).toHaveBeenCalledWith("“About you” removed.")
     /* One argument: no `{ action: … }` rode along with it. */
     expect(toast.success.mock.calls[0]).toHaveLength(1)
+  })
+})
+
+/**
+ * THE INSPECTOR, mounted — S9A.2c.
+ *
+ * The derivations are asserted without a DOM in field-inspector.test.ts and
+ * field-attributes.test.ts. What only a mount shows is which controls are
+ * drawn for which field, and that each write sends the key it claims to.
+ */
+describe("the field inspector", () => {
+  const field = (over: Record<string, unknown> = {}) => ({
+    id: 11,
+    position: 1,
+    type: "text",
+    label: "Full name",
+    help: null,
+    required: true,
+    locked: null,
+    lockedBadge: null,
+    lockedReason: null,
+    optionsPinned: false,
+    condition: null,
+    placeholder: null,
+    minLength: null,
+    maxLength: null,
+    ...over,
+  })
+
+  const paletteRow = (over: Record<string, unknown> = {}) => ({
+    type: "text",
+    addable: true,
+    takesOptions: false,
+    takesPlaceholder: true,
+    takesLengthBounds: true,
+    takesNumberBounds: false,
+    takesFileRules: false,
+    takesRequired: true,
+    takesCondition: true,
+    canBeConditionSource: false,
+    ...over,
+  })
+
+  const withField = (f: Record<string, unknown>, rows = [paletteRow()]) => {
+    mocks.draft.mockReturnValue({
+      data: {
+        draft: {
+          slug: "kasu",
+          steps: [
+            {
+              id: 1,
+              position: 1,
+              title: "About you",
+              description: null,
+              editable: true,
+              fields: [f],
+            },
+            {
+              id: "review",
+              position: 2,
+              title: "Review & submit",
+              description: null,
+              editable: false,
+              fields: [],
+            },
+          ],
+        },
+        palette: rows,
+        lockedFields: [],
+        checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+      },
+      isPending: false,
+      isError: false,
+    })
+  }
+
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  /**
+   * THE INSPECTOR PANEL ONLY. "LOCKED" also appears on the field ROW's tag, so
+   * a page-wide `toContain("LOCKED")` held whether the badge was drawn or not
+   * — a mutation deleting the badge survived it. The panel is the column that
+   * holds the Question box.
+   */
+  const panel = () =>
+    (byLabel("Question") ?? byLabel("Heading"))?.closest("div")?.parentElement
+      ?.textContent ?? ""
+
+  const pickField = async () => {
+    const row = Array.from(host.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Full name")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+  }
+
+  const type = async (el: HTMLElement, value: string) => {
+    await act(async () => {
+      const proto =
+        el.tagName === "TEXTAREA"
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
+
+      setter?.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+
+  const blur = async (el: HTMLElement) => {
+    await act(async () =>
+      el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    )
+  }
+
+  it("says what to do before a field is chosen", async () => {
+    withField(field())
+    await open()
+
+    expect(host.textContent).toContain("Click a field to edit it.")
+  })
+
+  it("opens on the chosen field, headed by its type", async () => {
+    withField(field())
+    await open()
+    await pickField()
+
+    expect(host.textContent).toContain("Short answer")
+    expect((byLabel("Question") as HTMLTextAreaElement).value).toBe("Full name")
+  })
+
+  it("saves a renamed question on blur", async () => {
+    withField(field())
+    await open()
+    await pickField()
+
+    const box = byLabel("Question") as HTMLElement
+
+    await type(box, "Your full name")
+    expect(fieldUpdated).not.toHaveBeenCalled()
+
+    await blur(box)
+
+    expect(fieldUpdated).toHaveBeenCalledWith(
+      { fieldId: 11, patch: { label: "Your full name" } },
+      expect.anything()
+    )
+  })
+
+  /** A cleared help box clears the column rather than storing "". */
+  it("clears help with an explicit null", async () => {
+    withField(field({ help: "Some help" }))
+    await open()
+    await pickField()
+
+    const box = byLabel("Help text") as HTMLElement
+
+    await type(box, "  ")
+    await blur(box)
+
+    expect(fieldUpdated).toHaveBeenCalledWith(
+      { fieldId: 11, patch: { help: null } },
+      expect.anything()
+    )
+  })
+
+  /**
+   * A CLEARED BOUND SENDS NULL. Sending 0 would make the field refuse every
+   * non-empty answer and block every registration.
+   */
+  it("sends null for a cleared length bound, never zero", async () => {
+    withField(field({ minLength: 2, maxLength: 120 }))
+    await open()
+    await pickField()
+
+    const max = byLabel("Maximum") as HTMLElement
+
+    await type(max, "")
+    await blur(max)
+
+    expect(fieldUpdated).toHaveBeenCalledWith(
+      { fieldId: 11, patch: { maxLength: null } },
+      expect.anything()
+    )
+  })
+
+  /** BOTH boxes, since each commits its own key. */
+  it("sends null for a cleared minimum too", async () => {
+    withField(field({ minLength: 2, maxLength: 120 }))
+    await open()
+    await pickField()
+
+    const min = byLabel("Minimum") as HTMLElement
+
+    await type(min, "")
+    await blur(min)
+
+    expect(fieldUpdated).toHaveBeenCalledWith(
+      { fieldId: 11, patch: { minLength: null } },
+      expect.anything()
+    )
+  })
+
+  it("sends a typed bound as a number", async () => {
+    withField(field())
+    await open()
+    await pickField()
+
+    const min = byLabel("Minimum") as HTMLElement
+
+    await type(min, "3")
+    await blur(min)
+
+    expect(fieldUpdated).toHaveBeenCalledWith(
+      { fieldId: 11, patch: { minLength: 3 } },
+      expect.anything()
+    )
+  })
+
+  /**
+   * EVERY SECTION IS GATED ON ITS OWN SERVED FLAG, and a date field takes
+   * none of the three — so this is the one test that can tell a gate from a
+   * constant `true`. Three mutations forcing the gates open survived
+   * everything else in this file.
+   */
+  it("draws no bounds row and no file rules where the type takes none", async () => {
+    withField(field({ type: "date" }), [
+      paletteRow({
+        type: "date",
+        takesPlaceholder: false,
+        takesLengthBounds: false,
+        takesNumberBounds: false,
+        takesFileRules: false,
+      }),
+    ])
+    await open()
+    await pickField()
+
+    expect(byLabel("Minimum")).toBeNull()
+    expect(byLabel("Maximum")).toBeNull()
+    expect(panel()).not.toContain("Length")
+    expect(panel()).not.toContain("Accepted files")
+    expect(panel()).not.toContain("Largest file")
+  })
+
+  /**
+   * A MISSING PALETTE ROW GRANTS NOTHING. The server's answer is unknown
+   * rather than permissive, so every section stays shut — `?? true` is the
+   * easy mistake, and a mutation making it survived until this existed.
+   */
+  it("draws no capability section when the palette has no row for the type", async () => {
+    withField(field({ type: "signature" }), [paletteRow({ type: "text" })])
+    await open()
+    await pickField()
+
+    expect(byLabel("Minimum")).toBeNull()
+    expect(byLabel("Placeholder")).toBeNull()
+    expect(byLabel("Required")).toBeNull()
+    expect(panel()).not.toContain("Length")
+    expect(panel()).not.toContain("Accepted files")
+    /* The field is still named, by its raw type — a panel must say something. */
+    expect(panel()).toContain("Full name")
+  })
+
+  /** And a short answer takes the length pair but not the other two. */
+  it("draws the length row alone for a short answer", async () => {
+    withField(field())
+    await open()
+    await pickField()
+
+    expect(byLabel("Minimum")).toBeTruthy()
+    expect(panel()).toContain("Length")
+    expect(panel()).not.toContain("Accepted files")
+  })
+
+  it("draws no placeholder box where the type takes none", async () => {
+    withField(field({ type: "date" }), [
+      paletteRow({
+        type: "date",
+        takesPlaceholder: false,
+        takesLengthBounds: false,
+      }),
+    ])
+    await open()
+    await pickField()
+
+    expect(byLabel("Placeholder")).toBeNull()
+  })
+
+  /** A locked field's Required toggle is drawn, on and frozen. */
+  it("freezes the required toggle on a locked field", async () => {
+    withField(
+      field({
+        locked: "surname",
+        lockedBadge: "LOCKED",
+        lockedReason: "Printed on invoices and receipts.",
+      })
+    )
+    await open()
+    await pickField()
+
+    const toggle = byLabel("Required") as HTMLButtonElement
+
+    expect(toggle).toBeTruthy()
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    expect(toggle.disabled).toBe(true)
+    /* Scoped: the field ROW carries a LOCKED tag too. */
+    expect(panel()).toContain("LOCKED")
+    expect(host.textContent).toContain(
+      "Printed on invoices and receipts. It can be renamed and moved, not removed or made optional."
+    )
+  })
+
+  /**
+   * THE PANEL IS KEYED BY FIELD ID, so choosing another field resets its draft
+   * boxes. Nothing else in the component does that, and syncing them in an
+   * effect is what eslint refuses.
+   */
+  it("resets its boxes when another field is chosen", async () => {
+    mocks.draft.mockReturnValue({
+      data: {
+        draft: {
+          slug: "kasu",
+          steps: [
+            {
+              id: 1,
+              position: 1,
+              title: "About you",
+              description: null,
+              editable: true,
+              fields: [field(), field({ id: 12, label: "Email address" })],
+            },
+            {
+              id: "review",
+              position: 2,
+              title: "Review & submit",
+              description: null,
+              editable: false,
+              fields: [],
+            },
+          ],
+        },
+        palette: [paletteRow()],
+        lockedFields: [],
+        checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+      },
+      isPending: false,
+      isError: false,
+    })
+
+    await open()
+    await pickField()
+
+    const box = () => byLabel("Question") as HTMLTextAreaElement
+
+    await type(box(), "Half-typed")
+    expect(box().value).toBe("Half-typed")
+
+    const other = Array.from(host.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Email address")
+    ) as HTMLButtonElement
+
+    await act(async () => other.click())
+
+    expect(box().value).toBe("Email address")
+  })
+
+  it("sends nothing when the question was not changed", async () => {
+    withField(field())
+    await open()
+    await pickField()
+
+    await blur(byLabel("Question") as HTMLElement)
+
+    expect(fieldUpdated).not.toHaveBeenCalled()
+  })
+
+  describe("the options list", () => {
+    const choice = (over: Record<string, unknown> = {}) =>
+      field({ type: "select", options: ["Science", "Arts"], ...over })
+
+    const rows = [
+      paletteRow({
+        type: "select",
+        takesOptions: true,
+        takesLengthBounds: false,
+      }),
+    ]
+
+    it("draws one editable row per option, and the add control", async () => {
+      withField(choice(), rows)
+      await open()
+      await pickField()
+
+      expect((byLabel("Option 1") as HTMLInputElement).value).toBe("Science")
+      expect((byLabel("Option 2") as HTMLInputElement).value).toBe("Arts")
+      expect(host.textContent).toContain("+ Add option")
+    })
+
+    /**
+     * THE LIST CARRIES A BLANK, which is what makes these discriminate: with
+     * no blank in it, sending the filtered list and sending the raw one are
+     * the same call, and a mutation dropping the filter survived.
+     */
+    it("appends a numbered option, dropping a blank left behind", async () => {
+      withField(choice({ options: ["Science", "", "Arts"] }), rows)
+      await open()
+      await pickField()
+
+      const add = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "+ Add option"
+      ) as HTMLButtonElement
+
+      await act(async () => add.click())
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { options: ["Science", "Arts", "Option 4"] } },
+        expect.anything()
+      )
+    })
+
+    it("removes one by its ✕, dropping a blank with it", async () => {
+      withField(choice({ options: ["Science", "", "Arts"] }), rows)
+      await open()
+      await pickField()
+
+      await act(async () => (byLabel("Remove option 1") as HTMLElement).click())
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { options: ["Arts"] } },
+        expect.anything()
+      )
+    })
+
+    /** Blanks are dropped, because a blank cannot round-trip. */
+    it("drops a cleared option rather than sending a blank", async () => {
+      withField(choice(), rows)
+      await open()
+      await pickField()
+
+      const box = byLabel("Option 1") as HTMLElement
+
+      await type(box, "")
+      await blur(box)
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { options: ["Arts"] } },
+        expect.anything()
+      )
+    })
+
+    /**
+     * PINNED OPTIONS ARE READ-ONLY, from the served flag — three locked keys
+     * have them, and the fix is in Fees & contract.
+     */
+    it("draws pinned options as chips with no edit control", async () => {
+      withField(
+        choice({
+          locked: "faculty",
+          lockedBadge: "LOCKED · USED FOR FEES",
+          optionsPinned: true,
+        }),
+        rows
+      )
+      await open()
+      await pickField()
+
+      expect(byLabel("Option 1")).toBeNull()
+      expect(host.textContent).not.toContain("+ Add option")
+      expect(host.textContent).toContain(
+        "These match the fee contract's rules so every student can be priced — change them in Fees & contract."
+      )
+    })
+  })
+
+  describe("the file rules", () => {
+    const upload = field({
+      type: "file",
+      accept: ["PDF", "JPG", "PNG"],
+      maxMB: 2,
+    })
+
+    const rows = [
+      paletteRow({
+        type: "file",
+        takesFileRules: true,
+        takesPlaceholder: false,
+        takesLengthBounds: false,
+      }),
+    ]
+
+    it("lights the accepted types and the size cap", async () => {
+      withField(upload, rows)
+      await open()
+      await pickField()
+
+      const chips = Array.from(host.querySelectorAll("button")).filter((b) =>
+        ["PDF", "JPG", "PNG", "DOCX", "1 MB", "2 MB", "5 MB", "10 MB"].includes(
+          b.textContent?.trim() ?? ""
+        )
+      )
+
+      const on = chips
+        .filter((b) => b.getAttribute("aria-pressed") === "true")
+        .map((b) => b.textContent?.trim())
+
+      expect(on).toEqual(["PDF", "JPG", "PNG", "2 MB"])
+    })
+
+    it("adds a type a chip press turns on", async () => {
+      withField(upload, rows)
+      await open()
+      await pickField()
+
+      const docx = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "DOCX"
+      ) as HTMLButtonElement
+
+      await act(async () => docx.click())
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { accept: ["PDF", "JPG", "PNG", "DOCX"] } },
+        expect.anything()
+      )
+    })
+
+    /**
+     * THE LAST TYPE CANNOT BE REMOVED, and the canvas's own refusal says so
+     * rather than a write going out to be 422'd.
+     */
+    it("refuses to empty the accept list and sends nothing", async () => {
+      withField(field({ type: "file", accept: ["PDF"], maxMB: 2 }), rows)
+      await open()
+      await pickField()
+
+      const pdf = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "PDF"
+      ) as HTMLButtonElement
+
+      await act(async () => pdf.click())
+
+      expect(fieldUpdated).not.toHaveBeenCalled()
+    })
+  })
+
+  it("gives a reader every box disabled and no add control", async () => {
+    withField(field({ type: "select", options: ["Science"] }), [
+      paletteRow({
+        type: "select",
+        takesOptions: true,
+        takesLengthBounds: false,
+      }),
+    ])
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const row = Array.from(host.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Full name")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    expect((byLabel("Question") as HTMLTextAreaElement).disabled).toBe(true)
+    expect(host.textContent).not.toContain("+ Add option")
+    expect(byLabel("Remove option 1")).toBeNull()
   })
 })
