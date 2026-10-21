@@ -18,6 +18,8 @@ import {
 import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
+  assignableLecturers,
+  courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
   programmeCourseSummary,
@@ -33,12 +35,14 @@ import {
   programmeSubLine,
 } from "@/modules/platform-programmes/components/programme-list"
 import {
+  useAssignLecturer,
   useDeleteProgramme,
   useMoveProgrammeStatus,
   usePlatformProgramme,
   usePlatformProgrammes,
   useProgrammeCourseLadder,
   useProgrammeHistory,
+  useUnassignLecturer,
   useUpdateProgramme,
 } from "@/modules/platform-programmes/hooks/use-platform-programmes"
 import type {
@@ -275,6 +279,8 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
    */
   const programme: Programme | undefined = detail.data ?? selected
 
+  const assign = useAssignLecturer()
+  const unassign = useUnassignLecturer()
   const update = useUpdateProgramme()
   const move = useMoveProgrammeStatus()
   const remove = useDeleteProgramme()
@@ -356,6 +362,51 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
         },
       }
     )
+  }
+
+  /**
+   * `addLec` (`:89`) and `l.rm` (`:87`) — S8.15 card 4.
+   *
+   * BOTH SAY THE SAME SENTENCE THE AUDIT TRAIL DOES: the canvas's own
+   * "{lecturer} assigned to {code}" and "{lecturer} unassigned from {code}"
+   * are the change log's wording for these two acts, so the toast and the
+   * History row agree about what happened.
+   */
+  const lecturer = (
+    offeringId: number,
+    lecturerId: number,
+    said: string,
+    take: boolean
+  ) => {
+    if (school === null || programme === undefined) {
+      return
+    }
+
+    const args = {
+      tenantId: school,
+      programmeId: programme.id,
+      offeringId,
+      lecturerId,
+    }
+
+    const settle = {
+      onSuccess: () => toast.success(said),
+      onError: (error: unknown) => {
+        reportRefusal(error)
+        toast.error(
+          take
+            ? "That lecturer was not removed."
+            : "That lecturer was not assigned.",
+          { description: envelopeMessage(error, "Nothing was changed.") }
+        )
+      },
+    }
+
+    if (take) {
+      unassign.mutate(args, settle)
+    } else {
+      assign.mutate(args, settle)
+    }
   }
 
   /**
@@ -1009,19 +1060,50 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
                       minWidth: 0,
                     }}
                   >
-                    {course.lecturers.map((lecturer) => (
+                    {course.lecturers.map((row) => (
                       <span
-                        key={lecturer.lecturerId}
+                        key={row.lecturerId}
                         style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
                           fontSize: 11.5,
                           background: "var(--accent-soft)",
                           color: "var(--txt)",
                           borderRadius: 7,
-                          padding: "3px 8px",
+                          padding: mayWrite ? "3px 4px 3px 8px" : "3px 8px",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {courseLecturerLabel(lecturer)}
+                        {courseLecturerLabel(row)}
+
+                        {/* `:87` — the unassign ✕, inside the chip. */}
+                        {mayWrite && course.offeringId !== null ? (
+                          <button
+                            type="button"
+                            title="Unassign"
+                            aria-label={`Unassign ${row.name} from ${course.code}`}
+                            onClick={() =>
+                              lecturer(
+                                course.offeringId as number,
+                                row.lecturerId,
+                                `${row.name} unassigned from ${course.code}`,
+                                true
+                              )
+                            }
+                            style={{
+                              color: "var(--txt3)",
+                              cursor: "pointer",
+                              padding: "0 4px",
+                              background: "none",
+                              border: "none",
+                              fontFamily: "inherit",
+                              fontSize: 11.5,
+                            }}
+                          >
+                            ✕
+                          </button>
+                        ) : null}
                       </span>
                     ))}
 
@@ -1029,6 +1111,63 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
                       <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
                         No lecturer
                       </span>
+                    ) : null}
+
+                    {/*
+                      `:89` — "+ Assign". ABSENT FOR A COURSE THAT IS NOT
+                      OFFERED THIS SEMESTER: an assignment is to an offering,
+                      so there is nothing to attach one to, and a select that
+                      refused on every press would be worse than none.
+                    */}
+                    {mayWrite && courseAcceptsLecturers(course) ? (
+                      <select
+                        value=""
+                        aria-label={`Assign a lecturer to ${course.code}`}
+                        onChange={(event) => {
+                          const picked = Number(event.target.value)
+
+                          if (!Number.isFinite(picked) || picked === 0) {
+                            return
+                          }
+
+                          const name =
+                            (lecturers.data?.data ?? []).find(
+                              (row) => row.id === picked
+                            )?.name ?? "Lecturer"
+
+                          lecturer(
+                            course.offeringId as number,
+                            picked,
+                            `${name} assigned to ${course.code}`,
+                            false
+                          )
+                        }}
+                        style={{
+                          background: "var(--panel)",
+                          border: "1px solid var(--line-strong)",
+                          borderRadius: 7,
+                          padding: "3px 6px",
+                          fontSize: 11.5,
+                          fontFamily: "inherit",
+                          color: "var(--txt2)",
+                          maxWidth: 140,
+                        }}
+                      >
+                        <option value="">+ Assign</option>
+                        {assignableLecturers(
+                          course,
+                          (lecturers.data?.data ?? []).map((row) => ({
+                            id: row.id,
+                            name: row.name,
+                            faculty: row.faculty,
+                          })),
+                          programme.facultyName
+                        ).map((option) => (
+                          <option key={option.id} value={String(option.id)}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
                     ) : null}
                   </div>
                   <div />

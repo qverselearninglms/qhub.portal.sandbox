@@ -134,3 +134,64 @@ export function courseSemesterLabel(semester: number | null): string {
 export function courseLecturerLabel(lecturer: { name: string }): string {
   return lecturer.name.trim() === "" ? "Unnamed lecturer" : lecturer.name
 }
+
+/**
+ * `c.avail` (`:88`) — the lecturers a course can still be given.
+ *
+ * EVERYONE NOT ALREADY ON IT, labelled with the faculty only when they teach
+ * in from outside the programme's own:
+ * `l.name + (l.faculty === p.faculty ? "" : " · " + l.faculty)`.
+ *
+ * BOTH FACULTIES MUST BE KNOWN FOR THAT TO MEAN ANYTHING, which is the
+ * server's own rule for the assigned chips (`ProgrammeCourseLadder:272-274` —
+ * `$faculty !== null && $programmeFaculty !== null && $faculty !== $programmeFaculty`).
+ * The canvas's bare `!==` would suffix EVERY lecturer on a programme with no
+ * faculty, and that is the common case in production: `programs.department_id`
+ * is nullable and the shipped setup wizard renders no department picker, so
+ * most programmes have none. "From another faculty" is not a claim that can be
+ * made when there is no faculty to be outside of.
+ */
+export function assignableLecturers(
+  course: ProgrammeCourse,
+  lecturers: { id: number; name: string; faculty: string | null }[],
+  programmeFaculty: string | null
+): { id: number; label: string }[] {
+  const already = new Set(course.lecturers.map((row) => row.lecturerId))
+
+  return lecturers
+    .filter((row) => !already.has(row.id))
+    .map((row) => {
+      /*
+       * BOTH SIDES MUST BE A NON-EMPTY STRING, not merely "not null".
+       *
+       * `!== null` also admits `undefined`, and a row missing the key then
+       * reads as cross-faculty and labels itself "Name · undefined" — which a
+       * fixture omitting `faculty` printed on screen. The type says
+       * `string | null`, so this is defence; it costs one `typeof` and makes
+       * the bad output unreachable rather than merely unlikely.
+       */
+      const crossFaculty =
+        typeof row.faculty === "string" &&
+        row.faculty.trim() !== "" &&
+        typeof programmeFaculty === "string" &&
+        programmeFaculty.trim() !== "" &&
+        row.faculty !== programmeFaculty
+
+      return {
+        id: row.id,
+        label: crossFaculty ? `${row.name} · ${row.faculty}` : row.name,
+      }
+    })
+}
+
+/**
+ * Whether a course can be assigned to at all.
+ *
+ * `offeringId` IS NULL FOR A COURSE NOBODY IS TEACHING THIS SEMESTER, and an
+ * assignment is to an offering — so there is nothing to attach a lecturer to.
+ * The backlog already records that this state has no drawn treatment; until it
+ * does, the control is simply absent rather than present and failing.
+ */
+export function courseAcceptsLecturers(course: ProgrammeCourse): boolean {
+  return course.offeringId !== null
+}

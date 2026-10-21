@@ -177,6 +177,48 @@ export const platformProgrammesService = {
       .then(unwrap),
 
   /**
+   * Put a lecturer on a course — S8.15 card 4. Needs `programmes.manage`.
+   *
+   * KEYED BY THE OFFERING, not the course. An assignment is to a course AS
+   * TAUGHT THIS SEMESTER — `course_offering_lecturers.offering_id` is the FK,
+   * and the same course next semester is a different offering with its own
+   * staff. The ladder hands each course its `offeringId`, and that is NULL for
+   * a course nobody is teaching this semester, which the surface has to refuse
+   * before calling this because there is nothing to assign to.
+   *
+   * THE PROGRAMME IS IN THE PATH AND IS NOT AN ARGUMENT THE SERVER READS. It
+   * is the screen the control was pressed on, and the console's audit row
+   * carries it so the trail says which programme the operator was editing.
+   *
+   * NO `role` IS SENT: the drawn control offers none, so the server's
+   * 'primary' default stands.
+   */
+  assignLecturer: (
+    tenantId: number,
+    programmeId: number,
+    offeringId: number,
+    lecturerId: number
+  ): Promise<{ id: number; offeringId: number; lecturerId: number }> =>
+    apiClient
+      .post<
+        { data: { id: number; offeringId: number; lecturerId: number } },
+        { lecturerId: number }
+      >(`${one(tenantId, programmeId)}/offerings/${offeringId}/lecturers`, { lecturerId }, AUTH)
+      .then((answer) => answer.data),
+
+  /** Take a lecturer off a course. Answers 204. Needs `programmes.manage`. */
+  unassignLecturer: (
+    tenantId: number,
+    programmeId: number,
+    offeringId: number,
+    lecturerId: number
+  ): Promise<void> =>
+    apiClient.delete<void>(
+      `${one(tenantId, programmeId)}/offerings/${offeringId}/lecturers/${lecturerId}`,
+      AUTH
+    ),
+
+  /**
    * Delete a DRAFT programme nothing points at. Needs `programmes.manage`.
    *
    * ANSWERS 204 AND NOTHING ELSE, so there is no body to unwrap — the server

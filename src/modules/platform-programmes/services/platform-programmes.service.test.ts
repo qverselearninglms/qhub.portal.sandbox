@@ -390,6 +390,65 @@ describe("the two card reads", () => {
   })
 })
 
+describe("the lecturer verbs", () => {
+  /**
+   * KEYED BY THE OFFERING, and the whole path is asserted. An assignment is to
+   * a course AS TAUGHT THIS SEMESTER — `course_offering_lecturers.offering_id`
+   * is the FK — so sending the course id instead would address a row that is
+   * not the one on screen, and two mutations dropping path segments survived
+   * the component tests because those mock the hooks.
+   */
+  it("posts an assignment to the offering's own path", async () => {
+    post.mockResolvedValue({ data: { id: 1, offeringId: 55, lecturerId: 9 } })
+
+    await expect(
+      platformProgrammesService.assignLecturer(7, 41, 55, 9)
+    ).resolves.toEqual({ id: 1, offeringId: 55, lecturerId: 9 })
+
+    expect(post).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/offerings/55/lecturers",
+      { lecturerId: 9 },
+      AUTH
+    )
+  })
+
+  /** No role travels: the drawn control offers none, so the server's default stands. */
+  it("sends the lecturer id alone", async () => {
+    post.mockResolvedValue({ data: {} })
+
+    await platformProgrammesService.assignLecturer(7, 41, 55, 9)
+
+    expect(post.mock.calls[0]?.[1]).toEqual({ lecturerId: 9 })
+  })
+
+  it("deletes an assignment by offering AND lecturer", async () => {
+    del.mockResolvedValue(undefined)
+
+    await expect(
+      platformProgrammesService.unassignLecturer(7, 41, 55, 9)
+    ).resolves.toBeUndefined()
+
+    expect(del).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/offerings/55/lecturers/9",
+      AUTH
+    )
+  })
+
+  /**
+   * THE LECTURER SEGMENT IS NOT OPTIONAL. Without it the DELETE addresses the
+   * collection, which on this API is not a route at all — but a client that
+   * dropped it would fail at runtime rather than in a type, so the path is
+   * asserted whole.
+   */
+  it("keeps the lecturer in the delete path", async () => {
+    del.mockResolvedValue(undefined)
+
+    await platformProgrammesService.unassignLecturer(7, 41, 55, 9)
+
+    expect(String(del.mock.calls[0]?.[0])).toMatch(/\/lecturers\/9$/)
+  })
+})
+
 describe("the cache keys", () => {
   /**
    * TWO SCHOOLS ARE TWO CACHES. The tenant id is in the key because the

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  assignableLecturers,
+  courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
   programmeCourseSummary,
@@ -219,5 +221,122 @@ describe("the lecturer chip", () => {
    */
   it("says something when the name is empty", () => {
     expect(courseLecturerLabel({ name: "   " })).toBe("Unnamed lecturer")
+  })
+})
+
+describe("the assignable lecturers", () => {
+  const roster = [
+    { id: 9, name: "Dr. Amina Yusuf", faculty: "Science" },
+    { id: 10, name: "Dr. Tunde Ojo", faculty: "Engineering" },
+    { id: 11, name: "Mrs. Ladi Audu", faculty: null },
+  ]
+
+  it("offers everyone not already on the course", () => {
+    const course = aCourse({
+      lecturers: [
+        {
+          lecturerId: 9,
+          name: "Dr. Amina Yusuf",
+          designation: null,
+          role: "PRIMARY",
+          facultyName: "Science",
+          isCrossFaculty: false,
+        },
+      ],
+      hasNoLecturer: false,
+    })
+
+    expect(
+      assignableLecturers(course, roster, "Science").map((o) => o.id)
+    ).toEqual([10, 11])
+  })
+
+  it("suffixes the faculty only for somebody teaching in from outside", () => {
+    const offered = assignableLecturers(aCourse(), roster, "Science")
+
+    expect(offered.map((o) => o.label)).toEqual([
+      "Dr. Amina Yusuf",
+      "Dr. Tunde Ojo · Engineering",
+      "Mrs. Ladi Audu",
+    ])
+  })
+
+  /**
+   * THE COMMON PRODUCTION CASE: the programme has no faculty, because
+   * `programs.department_id` is nullable and the shipped wizard sets none. The
+   * canvas's bare `l.faculty === p.faculty` would suffix EVERY lecturer; "from
+   * another faculty" is not a claim that can be made when there is no faculty
+   * to be outside of, which is the rule the server itself applies.
+   */
+  it("suffixes nobody when the programme has no faculty", () => {
+    const offered = assignableLecturers(aCourse(), roster, null)
+
+    expect(offered.map((o) => o.label)).toEqual([
+      "Dr. Amina Yusuf",
+      "Dr. Tunde Ojo",
+      "Mrs. Ladi Audu",
+    ])
+    expect(offered.some((o) => o.label.includes("·"))).toBe(false)
+  })
+
+  /**
+   * A ROW MISSING `faculty` NEVER LABELS ITSELF "· undefined".
+   *
+   * The type says `string | null` so this is defence — but `!== null` admits
+   * `undefined`, and a fixture omitting the key printed exactly that into an
+   * option label on screen before the check was tightened.
+   */
+  it("never prints undefined as a faculty", () => {
+    const offered = assignableLecturers(
+      aCourse(),
+      [{ id: 12, name: "Dr. Rukayya Bawa" } as never],
+      "Science"
+    )
+
+    expect(offered.map((o) => o.label)).toEqual(["Dr. Rukayya Bawa"])
+    expect(offered[0]?.label).not.toContain("undefined")
+  })
+
+  /** An empty-string faculty is not a faculty either. */
+  it("treats a blank faculty as none", () => {
+    expect(
+      assignableLecturers(
+        aCourse(),
+        [{ id: 12, name: "Dr. Rukayya Bawa", faculty: "  " }],
+        "Science"
+      ).map((o) => o.label)
+    ).toEqual(["Dr. Rukayya Bawa"])
+  })
+
+  it("offers nobody when everyone is already on it", () => {
+    const course = aCourse({
+      lecturers: roster.map((row) => ({
+        lecturerId: row.id,
+        name: row.name,
+        designation: null,
+        role: "PRIMARY",
+        facultyName: row.faculty,
+        isCrossFaculty: false,
+      })),
+      hasNoLecturer: false,
+    })
+
+    expect(assignableLecturers(course, roster, "Science")).toEqual([])
+  })
+})
+
+describe("whether a course can take a lecturer at all", () => {
+  it("can when it is offered this semester", () => {
+    expect(courseAcceptsLecturers(aCourse({ offeringId: 55 }))).toBe(true)
+  })
+
+  /**
+   * AN ASSIGNMENT IS TO AN OFFERING, so a course nobody is teaching this
+   * semester has nothing to attach one to. The control is absent rather than
+   * present and failing — the state has no drawn treatment, which the backlog
+   * records.
+   */
+  it("cannot when it is not offered", () => {
+    expect(courseAcceptsLecturers(aCourse({ offeringId: null }))).toBe(false)
   })
 })

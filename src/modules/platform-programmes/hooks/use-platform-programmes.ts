@@ -124,6 +124,78 @@ function useProgrammeWrite<TArgs extends { tenantId: number }, TResult>(
   })
 }
 
+/**
+ * ASSIGNING A LECTURER INVALIDATES THE LADDER, NOT THE LIST.
+ *
+ * It changes who teaches a course, which is the ladder's business and the
+ * approval checklist's — `COURSES_WITHOUT_LECTURER` is a warning the detail
+ * read carries. The list's rows and status counts are untouched, so the
+ * generic write hook below would refetch two reads that cannot have changed.
+ */
+function useLecturerWrite<
+  TArgs extends { tenantId: number; programmeId: number },
+>(act: (args: TArgs) => Promise<unknown>) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: act,
+    onSuccess: (_answer, { tenantId, programmeId }: TArgs) => {
+      void queryClient.invalidateQueries({
+        queryKey: platformProgrammeKeys.ladder(tenantId, programmeId),
+      })
+
+      /* The checklist's lecturer warning lives on the detail read. */
+      void queryClient.invalidateQueries({
+        queryKey: platformProgrammeKeys.detail(tenantId, programmeId),
+      })
+    },
+  })
+}
+
+export function useAssignLecturer() {
+  return useLecturerWrite(
+    ({
+      tenantId,
+      programmeId,
+      offeringId,
+      lecturerId,
+    }: {
+      tenantId: number
+      programmeId: number
+      offeringId: number
+      lecturerId: number
+    }) =>
+      platformProgrammesService.assignLecturer(
+        tenantId,
+        programmeId,
+        offeringId,
+        lecturerId
+      )
+  )
+}
+
+export function useUnassignLecturer() {
+  return useLecturerWrite(
+    ({
+      tenantId,
+      programmeId,
+      offeringId,
+      lecturerId,
+    }: {
+      tenantId: number
+      programmeId: number
+      offeringId: number
+      lecturerId: number
+    }) =>
+      platformProgrammesService.unassignLecturer(
+        tenantId,
+        programmeId,
+        offeringId,
+        lecturerId
+      )
+  )
+}
+
 export function useCreateProgramme() {
   return useProgrammeWrite(
     ({

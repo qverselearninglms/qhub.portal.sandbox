@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
   ladder: vi.fn(),
   directory: vi.fn(),
+  assign: vi.fn(),
+  unassign: vi.fn(),
   update: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
@@ -57,6 +59,8 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
+  useAssignLecturer: () => mocks.assign(),
+  useUnassignLecturer: () => mocks.unassign(),
 }))
 
 import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
@@ -86,6 +90,8 @@ let root: ReturnType<typeof createRoot>
 let saved: ReturnType<typeof vi.fn>
 let moved: ReturnType<typeof vi.fn>
 let deleted: ReturnType<typeof vi.fn>
+let assigned: ReturnType<typeof vi.fn>
+let unassigned: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -103,14 +109,31 @@ beforeEach(() => {
   mocks.update.mockReturnValue({ mutate: saved })
   mocks.move.mockReturnValue({ mutate: moved })
   mocks.remove.mockReturnValue({ mutate: deleted })
+  assigned = vi.fn()
+  unassigned = vi.fn()
+  mocks.assign.mockReturnValue({ mutate: assigned })
+  mocks.unassign.mockReturnValue({ mutate: unassigned })
   mocks.history.mockReturnValue({ data: [] })
   /* No ladder by default — the card is absent unless a test asks for one. */
   mocks.ladder.mockReturnValue({ data: undefined })
   mocks.directory.mockReturnValue({
     data: {
       data: [
-        { id: 9, name: "Dr. Amina Yusuf", affiliation: "Microbiology" },
-        { id: 10, name: "Prof. Ibrahim Garba", affiliation: "Microbiology" },
+        /* The directory always sends `faculty`; a fixture omitting it is not a
+           payload the API produces, and omitting it here printed
+           "Name · undefined" into an option label. */
+        {
+          id: 9,
+          name: "Dr. Amina Yusuf",
+          affiliation: "Microbiology",
+          faculty: "Science",
+        },
+        {
+          id: 10,
+          name: "Prof. Ibrahim Garba",
+          affiliation: "Microbiology",
+          faculty: "Science",
+        },
       ],
       total: 2,
     },
@@ -966,15 +989,12 @@ describe("the courses card", () => {
   })
 
   /**
-   * NONE OF THE CANVAS'S EDITING CONTROLS IS DRAWN, and this is asserted
-   * rather than left to be noticed.
-   *
-   * Every course and lecturer write in the estate is a TENANT route; the
-   * platform routes carry only the CSV importer. So an inline code edit, an
-   * "+ Assign" select, an unassign ✕ or a remove ✕ would be a control with
-   * nothing to call — a press that does nothing and explains nothing.
+   * THE COURSE FIELDS THEMSELVES ARE STILL READ-ONLY. Card 4 shipped the
+   * LECTURER controls — those have console routes now — and the inline code,
+   * title, units and semester edits do not: every course write in the estate
+   * is still a tenant route. So no input and no remove-the-course ✕.
    */
-  it("draws no editing controls", async () => {
+  it("draws no inline course edits", async () => {
     mocks.ladder.mockReturnValue({ data: LADDER })
     await open()
 
@@ -984,9 +1004,15 @@ describe("the courses card", () => {
 
     expect(card).toBeTruthy()
     expect(card?.querySelectorAll("input")).toHaveLength(0)
-    expect(card?.querySelectorAll("select")).toHaveLength(0)
-    expect(host.textContent).not.toContain("+ Assign")
-    expect(host.textContent).not.toContain("✕")
+
+    /* The only select in the card is the lecturer assign. */
+    const selects = Array.from(card?.querySelectorAll("select") ?? [])
+
+    expect(
+      selects.every((node) =>
+        node.getAttribute("aria-label")?.startsWith("Assign a lecturer")
+      )
+    ).toBe(true)
   })
 
   /**
@@ -1006,6 +1032,199 @@ describe("the courses card", () => {
 
     /* One header plus two rows. */
     expect(grids).toHaveLength(3)
+  })
+})
+
+describe("the lecturer controls on a course", () => {
+  const LADDER_WITH = {
+    usesLevels: true,
+    courseCount: 1,
+    unitTotal: 3,
+    withoutLecturerCount: 0,
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 1,
+        courses: [
+          {
+            id: 1,
+            courseId: 11,
+            code: "MCB 101",
+            title: "Introductory Microbiology",
+            creditUnits: 3,
+            curriculumSemester: 1,
+            isRequired: true,
+            levelId: 100,
+            levelName: "100 Level",
+            otherProgrammeCount: 0,
+            offeringId: 55,
+            lecturers: [
+              {
+                lecturerId: 9,
+                name: "Dr. Amina Yusuf",
+                designation: "Senior Lecturer",
+                role: "PRIMARY",
+                facultyName: "Science",
+                isCrossFaculty: false,
+              },
+            ],
+            hasNoLecturer: false,
+          },
+        ],
+      },
+    ],
+    coursesOutsideTheLadder: [],
+  }
+
+  const assignSelect = () =>
+    host.querySelector(
+      "select[aria-label='Assign a lecturer to MCB 101']"
+    ) as HTMLSelectElement | null
+
+  const unassignButton = () =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("aria-label") === "Unassign Dr. Amina Yusuf from MCB 101"
+    )
+
+  it("offers + Assign and the lecturers not already on the course", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    expect(
+      Array.from(assignSelect()?.options ?? []).map((o) => o.textContent)
+    ).toEqual(["+ Assign", "Prof. Ibrahim Garba"])
+  })
+
+  it("assigns the chosen lecturer to the course's offering", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    const select = assignSelect() as HTMLSelectElement
+
+    await act(async () => {
+      select.value = "10"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(assigned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        programmeId: 1,
+        offeringId: 55,
+        lecturerId: 10,
+      }),
+      expect.anything()
+    )
+  })
+
+  /** Choosing the placeholder is not a choice. */
+  it("does nothing when + Assign itself is chosen", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    const select = assignSelect() as HTMLSelectElement
+
+    await act(async () => {
+      select.value = ""
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(assigned).not.toHaveBeenCalled()
+  })
+
+  it("takes a lecturer off from the chip's own control", async () => {
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    await act(async () => {
+      unassignButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      )
+    })
+
+    expect(unassigned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        programmeId: 1,
+        offeringId: 55,
+        lecturerId: 9,
+      }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * NEITHER CONTROL IS DRAWN FOR A COURSE THAT IS NOT OFFERED THIS SEMESTER.
+   *
+   * An assignment is to an offering — `course_offering_lecturers.offering_id`
+   * — so a course nobody is teaching has nothing to attach one to. The ladder
+   * answers `offeringId: null` for it. A select that refused on every press
+   * would be worse than none, and the state has no drawn treatment at all.
+   */
+  it("draws neither control for a course with no offering", async () => {
+    mocks.ladder.mockReturnValue({
+      data: {
+        ...LADDER_WITH,
+        levels: [
+          {
+            ...LADDER_WITH.levels[0],
+            courses: [
+              { ...LADDER_WITH.levels[0].courses[0], offeringId: null },
+            ],
+          },
+        ],
+      },
+    })
+    await open()
+
+    expect(assignSelect()).toBeNull()
+    expect(unassignButton()).toBeUndefined()
+
+    /* The row itself still draws — the course is real, just not offered. */
+    expect(host.textContent).toContain("MCB 101")
+    expect(host.textContent).toContain("Dr. Amina Yusuf")
+  })
+
+  /** A reader sees the lecturers and neither control. */
+  it("draws neither control for a reader", async () => {
+    mocks.grants.current = ["programmes.read"]
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    expect(host.textContent).toContain("Dr. Amina Yusuf")
+    expect(assignSelect()).toBeNull()
+    expect(unassignButton()).toBeUndefined()
+  })
+
+  /**
+   * THE FACULTY SUFFIX IS THE SERVER'S RULE, NOT THE CANVAS'S BARE `!==`.
+   * With no programme faculty — the common production case — nobody is
+   * "from another faculty", because there is no faculty to be outside of.
+   */
+  it("suffixes nobody when the programme has no faculty", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({ facultyName: null }),
+    })
+    mocks.directory.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 10,
+            name: "Dr. Tunde Ojo",
+            affiliation: "Civil",
+            faculty: "Engineering",
+          },
+        ],
+        total: 1,
+      },
+    })
+    mocks.ladder.mockReturnValue({ data: LADDER_WITH })
+    await open()
+
+    expect(
+      Array.from(assignSelect()?.options ?? []).map((o) => o.textContent)
+    ).toEqual(["+ Assign", "Dr. Tunde Ojo"])
   })
 })
 
