@@ -39,8 +39,12 @@ export type RegistrationFieldRules = {
   /**
    * STRINGS, NOT NUMBERS. The columns are `string('min_value', 40)` and
    * `string('max_value', 40)`, and the snapshot's own docblock says these are
-   * "the strings the registrar typed, not floats" — a date bound and a
-   * numeric bound share the pair.
+   * "the strings the registrar typed, not floats".
+   *
+   * NUMBER FIELDS ONLY. An earlier version of this comment said a date bound
+   * shared the pair — that is WRONG: `FieldPalette::takesNumberBounds()` is
+   * `$type === self::NUMBER`, so a date field carries neither key on the
+   * wire even though it shares the columns.
    */
   min?: string | null
   max?: string | null
