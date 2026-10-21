@@ -38,10 +38,16 @@ import { programmeLogLines } from "@/modules/platform-programmes/components/prog
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
   COHORT_NOTE,
+  OFF_LADDER_NOTE,
+  SEMESTER_NOT_SET,
   assignableLecturers,
   courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
+  courseSemesterTone,
+  lecturerFacultyTail,
+  nextSemester,
+  offLadderHeading,
   programmeCourseSummary,
   programmeCoursesAt,
   coursesEmptyLine,
@@ -65,6 +71,7 @@ import {
   useProgrammeCourseLadder,
   useProgrammeHistory,
   useTenantDepartments,
+  useUpdateProgrammeCourse,
   useUnassignLecturer,
   useUpdateProgramme,
 } from "@/modules/platform-programmes/hooks/use-platform-programmes"
@@ -325,6 +332,7 @@ export function ProgrammesTab({
    */
   const programme: Programme | undefined = detail.data ?? selected
 
+  const courseEdit = useUpdateProgrammeCourse()
   const assign = useAssignLecturer()
   const unassign = useUnassignLecturer()
   const update = useUpdateProgramme()
@@ -381,6 +389,40 @@ export function ProgrammesTab({
             return
           }
 
+          toast.error("That change did not save.", {
+            description: envelopeMessage(error, "Nothing was changed."),
+          })
+        },
+      }
+    )
+  }
+
+  /**
+   * Ruling 15's semester cycle — 1st → 2nd → 1st, never back to null.
+   *
+   * A BUTTON AND NOT A SELECT, because the ruling says "tapping it cycles":
+   * two values do not need a menu, and the cell is 54px wide in the drawn
+   * grid.
+   */
+  const cycleSemester = (courseId: number, from: number | null) => {
+    if (school === null || selected === null) {
+      return
+    }
+
+    const to = nextSemester(from)
+
+    courseEdit.mutate(
+      {
+        tenantId: school,
+        programmeId: selected.id,
+        courseId,
+        payload: { curriculumSemester: to },
+      },
+      {
+        onSuccess: () =>
+          toast.success(`Semester → ${to === 1 ? "1st" : "2nd"}`),
+        onError: (error: unknown) => {
+          reportRefusal(error)
           toast.error("That change did not save.", {
             description: envelopeMessage(error, "Nothing was changed."),
           })
@@ -1378,15 +1420,52 @@ export function ProgrammesTab({
                   <div style={{ ...CELL, ...MONO, fontSize: 12 }}>
                     {course.creditUnits}
                   </div>
-                  <div
-                    style={{
-                      ...MONO,
-                      fontSize: 11.5,
-                      color: "var(--txt2)",
-                    }}
-                  >
-                    {courseSemesterLabel(course.curriculumSemester)}
-                  </div>
+                  {/* `:84` — the semester cell. Ruling 15: "Not set" in warn
+                      colour, and a tap cycles 1st → 2nd → 1st. */}
+                  {mayWrite ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        cycleSemester(
+                          course.courseId,
+                          course.curriculumSemester
+                        )
+                      }
+                      aria-label={`Semester for ${course.code}`}
+                      style={{
+                        ...MONO,
+                        fontSize: 11.5,
+                        color: courseSemesterTone(course.curriculumSemester),
+                        /*
+                         * THE UA BUTTON CHROME IS RESET. A borderless button
+                         * in a data row still arrives with a background, a
+                         * border and centred text, which would make this one
+                         * cell look unlike the four beside it.
+                         */
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {course.curriculumSemester === null
+                        ? SEMESTER_NOT_SET
+                        : courseSemesterLabel(course.curriculumSemester)}
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        ...MONO,
+                        fontSize: 11.5,
+                        color: courseSemesterTone(course.curriculumSemester),
+                      }}
+                    >
+                      {course.curriculumSemester === null
+                        ? SEMESTER_NOT_SET
+                        : courseSemesterLabel(course.curriculumSemester)}
+                    </div>
+                  )}
                   <div
                     style={{
                       display: "flex",
@@ -1412,6 +1491,16 @@ export function ProgrammesTab({
                         }}
                       >
                         {courseLecturerLabel(row)}
+
+                        {/* `:250` — ruling 15. The faculty trails the name in
+                            muted text, and only when the server says this
+                            lecturer teaches in from outside. */}
+                        {lecturerFacultyTail(row) !== "" ? (
+                          <span style={{ color: "var(--txt4)" }}>
+                            {" · "}
+                            {lecturerFacultyTail(row)}
+                          </span>
+                        ) : null}
 
                         {/* `:87` — the unassign ✕, inside the chip. */}
                         {mayWrite && course.offeringId !== null ? (
@@ -1522,6 +1611,83 @@ export function ProgrammesTab({
                   }}
                 >
                   {coursesEmptyLine(ladderRead.data, levelId)}
+                </div>
+              ) : null}
+
+              {/*
+                Ruling 15's "Courses outside the ladder". UNDER THE LIST AND
+                NOT INSIDE IT: these courses sit on no rung this programme
+                runs through, so there is no chip that would ever show them —
+                without this box they are invisible on every level.
+
+                READ-ONLY. The ruling's "Place at a level…" select is one of
+                the four accepted cuts: placing a course writes
+                `courses.level_id`, which is shared by every programme
+                teaching it, so the control would change other programmes'
+                ladders from a screen showing only this one.
+              */}
+              {(ladderRead.data?.coursesOutsideTheLadder ?? []).length > 0 ? (
+                <div
+                  style={{
+                    background: "var(--warn-bg)",
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                    marginTop: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: "var(--warn)",
+                    }}
+                  >
+                    {offLadderHeading(
+                      (ladderRead.data?.coursesOutsideTheLadder ?? []).length
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--txt3)",
+                      marginTop: 3,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {OFF_LADDER_NOTE}
+                  </div>
+
+                  {(ladderRead.data?.coursesOutsideTheLadder ?? []).map(
+                    (course) => (
+                      <div
+                        key={course.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          fontSize: 11.5,
+                          color: "var(--txt2)",
+                          marginTop: 7,
+                        }}
+                      >
+                        <span style={MONO}>{course.code}</span>
+                        <span style={{ minWidth: 0 }}>{course.title}</span>
+
+                        {/*
+                          THE COURSE'S OWN LEVEL, named. It HAS one —
+                          `courses.level_id` is NOT NULL — it is simply not a
+                          rung this programme runs through, which is a
+                          different thing from "no level" and the reason the
+                          box's own heading says "Not on any level" of THIS
+                          ladder.
+                        */}
+                        <span style={{ color: "var(--txt4)" }}>
+                          {course.levelName ?? "Level unknown"}
+                        </span>
+                      </div>
+                    )
+                  )}
                 </div>
               ) : null}
             </div>

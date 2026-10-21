@@ -94,6 +94,32 @@ export const platformProgrammesService = {
       }>(`/platform/tenants/${tenantId}/departments`, AUTH)
       .then((answer) => answer.data),
 
+  /**
+   * Edit one course ON this programme — B107 ruling 15's semester cycle.
+   * Needs `programmes.manage`.
+   *
+   * THE PAYLOAD IS CAMELCASE AND UNVALIDATED AT THE EDGE. The controller
+   * hands `$request->all()` straight to the service, which validates with
+   * `CourseRules::forConsoleUpdate` INSIDE `runFor` — the platform route group
+   * binds no tenant connection, so an `exists:` rule cannot run at the edge.
+   * Anything this sends that the rules do not name is dropped, not 422'd.
+   *
+   * THE COURSE ID, NOT THE OFFERING ID. The lecturer writes key off
+   * `offeringId` because they touch a semester's offering; this touches the
+   * course row itself, which is why its path segment is `/courses/`.
+   */
+  updateCourse: (
+    tenantId: number,
+    programmeId: number,
+    courseId: number,
+    payload: { curriculumSemester?: number }
+  ): Promise<unknown> =>
+    apiClient.patch(
+      `/platform/tenants/${tenantId}/programmes/${programmeId}/courses/${courseId}`,
+      payload,
+      AUTH
+    ),
+
   /** One programme, with its approval checklist. Needs `programmes.read`. */
   show: (tenantId: number, programmeId: number): Promise<Programme> =>
     apiClient

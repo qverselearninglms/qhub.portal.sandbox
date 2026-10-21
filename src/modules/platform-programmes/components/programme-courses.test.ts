@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import {
   COHORT_NOTE,
+  OFF_LADDER_NOTE,
+  SEMESTER_NOT_SET,
   assignableLecturers,
+  courseSemesterTone,
   coursesEmptyLine,
+  lecturerFacultyTail,
+  nextSemester,
+  offLadderHeading,
   courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
@@ -417,6 +423,86 @@ describe("the empty state under the course table", () => {
   it("holds the ruling's cohort note", () => {
     expect(COHORT_NOTE).toBe(
       "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+    )
+  })
+})
+
+/** B107 ruling 15 — the course row's chips and cells. */
+describe("the cross-faculty chip tail", () => {
+  it("trails the faculty when the server says cross-faculty", () => {
+    expect(
+      lecturerFacultyTail({ facultyName: "Science", isCrossFaculty: true })
+    ).toBe("Science")
+  })
+
+  /**
+   * `isCrossFaculty` IS THE SERVER'S ANSWER. It is stricter than comparing the
+   * two faculties here would be — a programme with no faculty has nothing to
+   * be outside of, and most production programmes have none.
+   */
+  it("trails nothing when the lecturer is in the programme's own faculty", () => {
+    expect(
+      lecturerFacultyTail({ facultyName: "Science", isCrossFaculty: false })
+    ).toBe("")
+  })
+
+  it("trails nothing rather than a dangling separator with no faculty", () => {
+    expect(
+      lecturerFacultyTail({ facultyName: null, isCrossFaculty: true })
+    ).toBe("")
+  })
+})
+
+describe("the semester cycle", () => {
+  it("goes first to second", () => {
+    expect(nextSemester(1)).toBe(2)
+  })
+
+  it("goes second back to first", () => {
+    expect(nextSemester(2)).toBe(1)
+  })
+
+  /**
+   * NULL ENTERS THE CYCLE AND NOTHING LEAVES IT. "Not set" is a real stored
+   * state, but the cycle is the way out of it — tapping through must never
+   * return a course to unknown.
+   */
+  it("enters the cycle at first from not set", () => {
+    expect(nextSemester(null)).toBe(1)
+  })
+
+  it("never answers null", () => {
+    expect([null, 1, 2].map(nextSemester)).toEqual([1, 2, 1])
+  })
+
+  it("warns the unset cell and not a set one", () => {
+    expect(courseSemesterTone(null)).toBe("var(--warn)")
+    expect(courseSemesterTone(1)).toBe("var(--txt2)")
+    expect(courseSemesterTone(2)).toBe("var(--txt2)")
+  })
+
+  /**
+   * A VALUE THE COLUMN CANNOT HOLD is still not a semester. `in:1,2` is the
+   * rule, so 3 can only arrive from a corrupted row — and "Not set" is the
+   * honest reading of a number that names no semester.
+   */
+  it("warns a value that is not a semester at all", () => {
+    expect(courseSemesterTone(3)).toBe("var(--warn)")
+  })
+
+  it("holds the ruling's words for an unset semester", () => {
+    expect(SEMESTER_NOT_SET).toBe("Not set")
+  })
+})
+
+describe("courses outside the ladder", () => {
+  it("heads the box with the count", () => {
+    expect(offLadderHeading(3)).toBe("Not on any level · 3")
+  })
+
+  it("explains why they matter", () => {
+    expect(OFF_LADDER_NOTE).toBe(
+      "Linked to this programme but placed at no level, so no student is registered for them."
     )
   })
 })

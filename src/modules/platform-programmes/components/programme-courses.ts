@@ -136,6 +136,84 @@ export function courseLecturerLabel(lecturer: { name: string }): string {
 }
 
 /**
+ * The faculty a cross-faculty chip trails, or "" — B107 ruling 15.
+ *
+ * `{name} · {faculty}` WHENEVER THE LECTURER'S FACULTY DIFFERS FROM THE
+ * PROGRAMME'S, with the faculty in muted text so the chip still reads as a
+ * name first.
+ *
+ * `isCrossFaculty` IS THE SERVER'S ANSWER AND IS NOT RE-DERIVED. It is
+ * computed as `$faculty !== null && $programmeFaculty !== null && $faculty
+ * !== $programmeFaculty` (`ProgrammeCourseLadder:272-274`), which is stricter
+ * than the canvas's bare `!==`: a programme with no faculty has nothing to be
+ * outside OF, and `programs.department_id` is nullable with the shipped setup
+ * wizard drawing no department picker, so most production programmes have
+ * none. Re-deriving it here would need the programme's faculty threaded into
+ * a per-chip helper and would get that rule wrong the first time.
+ *
+ * THE NAME IS STILL REQUIRED when the flag is set but the name is not. The
+ * flag cannot be true without a faculty server-side, so this cannot arise —
+ * but a chip reading "Dr. Yusuf · " is worse than one reading "Dr. Yusuf".
+ */
+export function lecturerFacultyTail(lecturer: {
+  facultyName: string | null
+  isCrossFaculty: boolean
+}): string {
+  if (!lecturer.isCrossFaculty) {
+    return ""
+  }
+
+  return (lecturer.facultyName ?? "").trim()
+}
+
+/**
+ * The semester a tap moves to — B107 ruling 15's cycle, 1st → 2nd → 1st.
+ *
+ * IT NEVER WRITES A NULL BACK. The column is nullable and "Not set" is a real
+ * stored state, but the cycle is a way OUT of it: once an operator has said
+ * which semester a course is taught in, tapping through must not return it to
+ * unknown. So null enters the cycle at 1 and nothing leaves it.
+ */
+export function nextSemester(current: number | null): number {
+  return current === 1 ? 2 : 1
+}
+
+/**
+ * Ruling 15 — "Not set" is drawn in warn colour, a set semester is not.
+ *
+ * A COURSE WITH NO SEMESTER BLOCKS NOTHING, so this is not a block; it is the
+ * one cell in the row an operator can still answer, and the colour is what
+ * makes it findable among the ones already answered.
+ */
+export function courseSemesterTone(semester: number | null): string {
+  return semester === 1 || semester === 2 ? "var(--txt2)" : "var(--warn)"
+}
+
+/** Ruling 15's own words for an unset semester, replacing the em dash. */
+export const SEMESTER_NOT_SET = "Not set"
+
+/**
+ * The warn box under the course list — ruling 15's "Courses outside the
+ * ladder".
+ *
+ * "Not on any level · {n}", and underneath: "Linked to this programme but
+ * placed at no level, so no student is registered for them."
+ *
+ * THE "PLACE AT A LEVEL…" SELECT IS NOT DRAWN. It is one of the four accepted
+ * cuts, and placing a course moves `courses.level_id`, which is shared by
+ * every programme teaching that course — so the control changes other
+ * programmes' ladders from a screen that shows only this one. The box stays
+ * because naming the courses is what tells an operator the state exists at
+ * all; without it they are invisible on every rung.
+ */
+export function offLadderHeading(count: number): string {
+  return `Not on any level · ${count}`
+}
+
+export const OFF_LADDER_NOTE =
+  "Linked to this programme but placed at no level, so no student is registered for them."
+
+/**
  * `c.avail` (`:88`) — the lecturers a course can still be given.
  *
  * EVERYONE NOT ALREADY ON IT, labelled with the faculty only when they teach

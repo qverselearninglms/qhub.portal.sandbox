@@ -167,6 +167,35 @@ function useLecturerWrite<
   })
 }
 
+/**
+ * Edit a course on this programme — B107 ruling 15.
+ *
+ * REUSES `useLecturerWrite`'s invalidation: the ladder is what redraws, and
+ * the detail read carries the checklist. A semester change touches neither
+ * the listing nor the history, so neither is invalidated.
+ */
+export function useUpdateProgrammeCourse() {
+  return useLecturerWrite(
+    ({
+      tenantId,
+      programmeId,
+      courseId,
+      payload,
+    }: {
+      tenantId: number
+      programmeId: number
+      courseId: number
+      payload: { curriculumSemester?: number }
+    }) =>
+      platformProgrammesService.updateCourse(
+        tenantId,
+        programmeId,
+        courseId,
+        payload
+      )
+  )
+}
+
 export function useAssignLecturer() {
   return useLecturerWrite(
     ({

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   ladder: vi.fn(),
   directory: vi.fn(),
   departments: vi.fn(),
+  courseEdit: vi.fn(),
   assign: vi.fn(),
   unassign: vi.fn(),
   update: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useProgrammeHistory: () => mocks.history(),
   useProgrammeCourseLadder: () => mocks.ladder(),
   useTenantDepartments: () => mocks.departments(),
+  useUpdateProgrammeCourse: () => mocks.courseEdit(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
@@ -103,6 +105,7 @@ let moved: ReturnType<typeof vi.fn>
 let deleted: ReturnType<typeof vi.fn>
 let assigned: ReturnType<typeof vi.fn>
 let unassigned: ReturnType<typeof vi.fn>
+let courseEdited: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -123,6 +126,8 @@ beforeEach(() => {
   assigned = vi.fn()
   unassigned = vi.fn()
   mocks.assign.mockReturnValue({ mutate: assigned })
+  courseEdited = vi.fn()
+  mocks.courseEdit.mockReturnValue({ mutate: courseEdited })
   mocks.unassign.mockReturnValue({ mutate: unassigned })
   mocks.history.mockReturnValue({ data: [] })
   /* No ladder by default — the card is absent unless a test asks for one. */
@@ -1907,5 +1912,217 @@ describe("the structure select", () => {
     await act(async () => options.onSuccess())
 
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Structure → cohort")
+  })
+})
+
+/** B107 ruling 15, mounted: the chip tail, the semester cycle, the warn box. */
+describe("the course row's own cells", () => {
+  const course = (over: Record<string, unknown> = {}) => ({
+    id: 1,
+    courseId: 11,
+    code: "MCB 101",
+    title: "Introductory Microbiology",
+    creditUnits: 3,
+    curriculumSemester: 1,
+    isRequired: true,
+    levelId: 100,
+    levelName: "100 Level",
+    otherProgrammeCount: 0,
+    offeringId: 55,
+    hasNoLecturer: false,
+    lecturers: [
+      {
+        lecturerId: 9,
+        name: "Dr. Amina Yusuf",
+        designation: "Lecturer I",
+        role: null,
+        facultyName: "Science",
+        isCrossFaculty: false,
+      },
+    ],
+    ...over,
+  })
+
+  const ladderOf = (courses: unknown[], outside: unknown[] = []) => ({
+    usesLevels: true,
+    courseCount: courses.length,
+    unitTotal: 3,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: outside,
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: courses.length,
+        courses,
+      },
+    ],
+  })
+
+  /**
+   * THE CHIP ITSELF, not the page. "Science · " also appears in the record's
+   * own sub-line ("Degree · Science · 4 yrs"), so a page-wide `not.toContain`
+   * for it fails on text that has nothing to do with the chip — which is how
+   * the first version of the negative test below failed. The unassign
+   * button's aria-label names both the lecturer and the course, so its parent
+   * is the one chip we mean.
+   */
+  const chipFor = (lecturer: string, code: string) =>
+    host.querySelector(`button[aria-label='Unassign ${lecturer} from ${code}']`)
+      ?.parentElement ?? null
+
+  it("trails a cross-faculty lecturer's faculty on the chip", async () => {
+    mocks.ladder.mockReturnValue({
+      data: ladderOf([
+        course({
+          lecturers: [
+            {
+              lecturerId: 9,
+              name: "Dr. Amina Yusuf",
+              designation: null,
+              role: null,
+              facultyName: "Engineering",
+              isCrossFaculty: true,
+            },
+          ],
+        }),
+      ]),
+    })
+    await open()
+
+    expect(chipFor("Dr. Amina Yusuf", "MCB 101")?.textContent).toContain(
+      "Dr. Amina Yusuf · Engineering"
+    )
+  })
+
+  it("trails nothing for a lecturer in the programme's own faculty", async () => {
+    mocks.ladder.mockReturnValue({ data: ladderOf([course()]) })
+    await open()
+
+    const chip = chipFor("Dr. Amina Yusuf", "MCB 101")
+
+    expect(chip?.textContent).toContain("Dr. Amina Yusuf")
+    expect(chip?.textContent).not.toContain("·")
+  })
+
+  it("says Not set for a course with no semester", async () => {
+    mocks.ladder.mockReturnValue({
+      data: ladderOf([course({ curriculumSemester: null })]),
+    })
+    await open()
+
+    expect(host.textContent).toContain("Not set")
+  })
+
+  it("cycles an unset semester to the first", async () => {
+    mocks.ladder.mockReturnValue({
+      data: ladderOf([course({ curriculumSemester: null })]),
+    })
+    await open()
+
+    const cell = host.querySelector(
+      "button[aria-label='Semester for MCB 101']"
+    ) as HTMLButtonElement
+
+    await act(async () => cell.click())
+
+    expect(courseEdited).toHaveBeenCalledWith(
+      {
+        tenantId: 7,
+        programmeId: 1,
+        courseId: 11,
+        payload: { curriculumSemester: 1 },
+      },
+      expect.anything()
+    )
+  })
+
+  it("cycles the first semester to the second", async () => {
+    mocks.ladder.mockReturnValue({ data: ladderOf([course()]) })
+    await open()
+
+    const cell = host.querySelector(
+      "button[aria-label='Semester for MCB 101']"
+    ) as HTMLButtonElement
+
+    await act(async () => cell.click())
+
+    expect(courseEdited).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { curriculumSemester: 2 } }),
+      expect.anything()
+    )
+  })
+
+  it("cycles the second semester back to the first, never to null", async () => {
+    mocks.ladder.mockReturnValue({
+      data: ladderOf([course({ curriculumSemester: 2 })]),
+    })
+    await open()
+
+    const cell = host.querySelector(
+      "button[aria-label='Semester for MCB 101']"
+    ) as HTMLButtonElement
+
+    await act(async () => cell.click())
+
+    expect(courseEdited).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { curriculumSemester: 1 } }),
+      expect.anything()
+    )
+  })
+
+  /** A reader sees the value and no control to change it. */
+  it("gives a reader the semester as text, not a button", async () => {
+    mocks.grants.current = ["programmes.read"]
+    mocks.ladder.mockReturnValue({
+      data: ladderOf([course({ curriculumSemester: null })]),
+    })
+    await open()
+
+    expect(host.textContent).toContain("Not set")
+    expect(
+      host.querySelector("button[aria-label='Semester for MCB 101']")
+    ).toBeNull()
+  })
+
+  describe("the off-ladder box", () => {
+    it("names the count and explains the state", async () => {
+      mocks.ladder.mockReturnValue({
+        data: ladderOf(
+          [course()],
+          [course({ id: 2, code: "MCB 999", levelName: "700 Level" })]
+        ),
+      })
+      await open()
+
+      expect(host.textContent).toContain("Not on any level · 1")
+      expect(host.textContent).toContain(
+        "Linked to this programme but placed at no level, so no student is registered for them."
+      )
+      expect(host.textContent).toContain("MCB 999")
+      expect(host.textContent).toContain("700 Level")
+    })
+
+    /**
+     * THE PLACEMENT SELECT IS AN ACCEPTED CUT — placing a course writes
+     * `courses.level_id`, shared by every programme teaching it. Asserted
+     * absent so a later lift has to remove the test deliberately.
+     */
+    it("offers no placement control", async () => {
+      mocks.ladder.mockReturnValue({
+        data: ladderOf([course()], [course({ id: 2, code: "MCB 999" })]),
+      })
+      await open()
+
+      expect(host.textContent).not.toContain("Place at a level")
+    })
+
+    it("is absent when every course is on a rung", async () => {
+      mocks.ladder.mockReturnValue({ data: ladderOf([course()]) })
+      await open()
+
+      expect(host.textContent).not.toContain("Not on any level")
+    })
   })
 })
