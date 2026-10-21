@@ -10,6 +10,11 @@ import {
   newFieldPayload,
 } from "@/modules/registration-form/components/field-palette"
 import {
+  FIELDS_EMPTY,
+  fieldRows,
+  movedFieldIds,
+} from "@/modules/registration-form/components/field-rows"
+import {
   STEP_DESCRIPTION_PLACEHOLDER,
   canRemoveStep,
   lockedFieldsNote,
@@ -19,6 +24,7 @@ import {
 import {
   useAddField,
   useRemoveStep,
+  useReorderFields,
   useUpdateStep,
 } from "@/modules/registration-form/hooks/use-registration-form"
 import type {
@@ -50,6 +56,8 @@ export function StepEditor({
   step,
   steps,
   palette,
+  fieldId,
+  onPickField,
   onSelect,
   mayWrite,
 }: {
@@ -57,16 +65,27 @@ export function StepEditor({
   steps: RegistrationStep[]
   /** The served palette rows — the chip row is drawn from these. */
   palette: RegistrationPaletteRow[]
+  /** Which field the inspector is on, and how to change it. */
+  fieldId: number | null
+  onPickField: (id: number) => void
   onSelect: (id: number | "review") => void
   mayWrite: boolean
 }) {
   const update = useUpdateStep()
   const remove = useRemoveStep()
   const addField = useAddField()
+  const reorderFields = useReorderFields()
 
   const [title, setTitle] = useState(step.title)
   const [description, setDescription] = useState(step.description ?? "")
 
+  /*
+   * THE DESCRIPTION IS ALMOST ALWAYS THE FALLBACK. This module's refusals
+   * carry a code and operands and no `message`, so `envelopeMessage` finds
+   * nothing to show — see the longer note in StepStrip. It is kept because the
+   * sentences are Design's to write, and a framework 422 (a stale step id, a
+   * malformed body) DOES carry words worth showing.
+   */
   const refused = (said: string) => (error: unknown) =>
     toast.error(said, {
       description: envelopeMessage(error, "Nothing was changed."),
@@ -76,6 +95,20 @@ export function StepEditor({
     update.mutate(
       { stepId: step.id, patch },
       { onError: refused("That step was not saved.") }
+    )
+  }
+
+  const moveField = (fieldId: number, direction: "up" | "down") => {
+    const fieldIds = movedFieldIds(step.fields, fieldId, direction)
+
+    /* Null means the move is impossible, and its control is not drawn. */
+    if (fieldIds === null) {
+      return
+    }
+
+    reorderFields.mutate(
+      { stepId: step.id, fieldIds },
+      { onError: refused("Those fields were not reordered.") }
     )
   }
 
@@ -205,6 +238,153 @@ export function StepEditor({
           {note}
         </div>
       )}
+
+      {/*
+        THE FIELD LIST. Before this the card said "This step's fields are not
+        built yet." — invented copy that was FALSE in every state where the
+        step had fields, and sat next to a strip row counting them. The
+        canvas's own sentence for a genuinely empty step is the one below.
+      */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+          marginTop: 14,
+        }}
+      >
+        {step.fields.length === 0 ? (
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt4)",
+              border: "1px dashed var(--line-strong)",
+              borderRadius: 12,
+              padding: 16,
+              textAlign: "center",
+            }}
+          >
+            {FIELDS_EMPTY}
+          </div>
+        ) : null}
+
+        {fieldRows(step.fields, palette, fieldId).map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            onClick={() => onPickField(row.id)}
+            aria-pressed={row.active}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              background: row.background,
+              border: `1px solid ${row.border}`,
+              borderRadius: 12,
+              padding: "10px 12px",
+              cursor: "pointer",
+              textAlign: "left",
+              width: "100%",
+              fontFamily: "inherit",
+              color: "var(--txt)",
+            }}
+          >
+            <span
+              style={{
+                fontFamily: "var(--font-geist-mono), monospace",
+                fontSize: 10,
+                color: "var(--txt3)",
+                background: "var(--card)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 6,
+                padding: "3px 6px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {row.type}
+            </span>
+
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span
+                style={{
+                  display: "block",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {row.label}
+              </span>
+
+              <span
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  flexWrap: "wrap",
+                  marginTop: 3,
+                }}
+              >
+                {row.tags.map((tag) => (
+                  <span
+                    key={tag.text}
+                    style={{
+                      fontFamily: "var(--font-geist-mono), monospace",
+                      fontSize: 9,
+                      letterSpacing: ".06em",
+                      padding: "2px 6px",
+                      borderRadius: 999,
+                      color: tag.color,
+                      background: tag.background,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {tag.text}
+                  </span>
+                ))}
+              </span>
+            </span>
+
+            {(["up", "down"] as const).map((direction) =>
+              mayWrite && (direction === "up" ? row.upOn : row.downOn) ? (
+                <span
+                  key={direction}
+                  role="button"
+                  tabIndex={0}
+                  title={direction === "up" ? "Move up" : "Move down"}
+                  aria-label={`Move ${row.label} ${direction}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    moveField(row.id, direction)
+                  }}
+                  /*
+                   * A KEY HANDLER, which the repo's own a11y guard caught me
+                   * omitting: "controls are real buttons to a keyboard"
+                   * requires a role, a tab stop AND Enter/Space on every
+                   * `role="button"`. The step strip's own ↑/↓ had one and
+                   * these did not.
+                   */
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.stopPropagation()
+                      moveField(row.id, direction)
+                    }
+                  }}
+                  style={{
+                    fontSize: 12,
+                    color: "var(--txt3)",
+                    padding: "2px 5px",
+                    cursor: "pointer",
+                  }}
+                >
+                  {direction === "up" ? "↑" : "↓"}
+                </span>
+              ) : null
+            )}
+          </button>
+        ))}
+      </div>
 
       {/*
         THE PALETTE — one chip per ADDABLE served row, in the server's order.

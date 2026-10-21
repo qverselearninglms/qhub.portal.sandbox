@@ -62,6 +62,29 @@ export const FIELD_TYPE_LABELS: Record<string, string> = {
 
 export const PALETTE_HEADING = "Add a field to this step"
 
+/**
+ * What a new file field accepts, and its size cap — the SEED's own defaults.
+ *
+ * THESE ARE NOT OPTIONAL. Nothing server-side defaults them on the add-field
+ * path: `addField()` writes only the ids, the type, the label and `required`,
+ * and `applyAttributes()`'s file branch is `array_key_exists`-gated, so an
+ * omitted `accept` stays NULL and the snapshot serves it as `[]`.
+ *
+ * AN EMPTY ACCEPT LIST ACCEPTS NOTHING. `RegistrationFormAnswerValidator`
+ * refuses every upload with `in_array($extension, [])`, and because a new
+ * field is `required`, a student can neither fill it nor skip it — so one
+ * press of the File upload chip made the published form impossible to submit
+ * for ANY applicant, and no checklist entry blocked publishing it.
+ *
+ * The validator's own comment says an empty list "is a form the registrar
+ * emptied" — the palette was minting one. `RegistrationFormDefaults` seeds
+ * `['PDF','JPG','PNG']` and 2 MB, which is where these come from: the
+ * intended shape was already in the repo, on the other path that creates a
+ * file field.
+ */
+export const NEW_FILE_ACCEPT = ["PDF", "JPG", "PNG"]
+export const NEW_FILE_MAX_MB = 2
+
 /** The help text a text block arrives with — the canvas's own. */
 export const TEXT_BLOCK_HELP = "Text shown to the student — no answer needed."
 
@@ -139,6 +162,8 @@ export function newFieldPayload(row: RegistrationPaletteRow): {
   required?: boolean
   options?: string[]
   help?: string
+  accept?: string[]
+  maxMB?: number
 } {
   const body: {
     type: string
@@ -146,6 +171,8 @@ export function newFieldPayload(row: RegistrationPaletteRow): {
     required?: boolean
     options?: string[]
     help?: string
+    accept?: string[]
+    maxMB?: number
   } = {
     type: row.type,
     label: newFieldLabel(row.type),
@@ -163,6 +190,18 @@ export function newFieldPayload(row: RegistrationPaletteRow): {
 
   if (row.takesOptions) {
     body.options = ["Option 1", "Option 2"]
+  }
+
+  /*
+   * A FILE FIELD MUST ARRIVE WITH ITS RULES, unlike the two refusing
+   * attributes which must be left OFF. `accept` and `maxMB` neither refuse nor
+   * are defaulted server-side on this path, so omitting them is the one case
+   * where saying nothing is worse than saying something: it mints a field that
+   * accepts no file and cannot be skipped.
+   */
+  if (row.takesFileRules) {
+    body.accept = [...NEW_FILE_ACCEPT]
+    body.maxMB = NEW_FILE_MAX_MB
   }
 
   if (row.type === "note") {

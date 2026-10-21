@@ -140,7 +140,17 @@ export function useAddField() {
         required?: boolean
         options?: string[]
         help?: string
+        accept?: string[]
+        maxMB?: number
       }
     }) => registrationFormService.addField(stepId, body)
+  )
+}
+
+/** Reorder one step's fields — the whole order, which is what the server takes. */
+export function useReorderFields() {
+  return useBuilderWrite(
+    ({ stepId, fieldIds }: { stepId: number; fieldIds: number[] }) =>
+      registrationFormService.reorderFields(stepId, fieldIds)
   )
 }

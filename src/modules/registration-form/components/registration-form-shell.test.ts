@@ -139,9 +139,25 @@ describe("the status chip", () => {
    */
   it("never claims to know whether the draft differs from live", () => {
     for (const version of [0, 1, 7]) {
-      expect(registrationStatusChip(version).text).not.toContain("UNPUBLISHED ")
-      expect(registrationStatusChip(version).text).not.toContain("CHANGES")
+      const text = registrationStatusChip(version).text
+
+      /*
+       * NO TRAILING SPACE. The first version of this asserted
+       * `not.toContain("UNPUBLISHED ")`, and the string it exists to forbid —
+       * "V3 LIVE · CHANGES UNPUBLISHED" — ENDS at UNPUBLISHED, so the
+       * assertion held for the very failure it named. A mutant drawing
+       * "V3 LIVE · UNPUBLISHED" passed both halves.
+       */
+      expect(text).not.toContain("UNPUBLISHED")
+      expect(text).not.toContain("CHANGES")
     }
+
+    /* And the chip has exactly the two states the server can support. */
+    expect([0, 1, 7].map((v) => registrationStatusChip(v).text)).toEqual([
+      "DRAFT · NOT PUBLISHED",
+      "V1 LIVE",
+      "V7 LIVE",
+    ])
   })
 
   it("treats a negative version as nothing published", () => {

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   reorderSteps: vi.fn(),
   removeStep: vi.fn(),
   addField: vi.fn(),
+  reorderFields: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -31,6 +32,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useReorderSteps: () => mocks.reorderSteps(),
   useRemoveStep: () => mocks.removeStep(),
   useAddField: () => mocks.addField(),
+  useReorderFields: () => mocks.reorderFields(),
 }))
 
 vi.mock("sonner", () => ({
@@ -46,6 +48,7 @@ let updated: ReturnType<typeof vi.fn>
 let reordered: ReturnType<typeof vi.fn>
 let removed: ReturnType<typeof vi.fn>
 let fieldAdded: ReturnType<typeof vi.fn>
+let fieldsReordered: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -145,6 +148,8 @@ beforeEach(() => {
   mocks.removeStep.mockReturnValue({ mutate: removed })
   fieldAdded = vi.fn()
   mocks.addField.mockReturnValue({ mutate: fieldAdded })
+  fieldsReordered = vi.fn()
+  mocks.reorderFields.mockReturnValue({ mutate: fieldsReordered })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -632,11 +637,11 @@ describe("when a step cannot be removed", () => {
             {
               id: 11,
               position: 1,
-              type: "short_answer",
+              type: "text",
               label: "Full name",
               help: null,
               required: true,
-              locked: "full_name",
+              locked: "surname",
               lockedBadge: null,
               lockedReason: null,
               optionsPinned: false,
@@ -821,5 +826,40 @@ describe("the field palette", () => {
 
     expect(host.textContent).not.toContain("Add a field to this step")
     expect(chips()).toEqual([])
+  })
+})
+
+/**
+ * THE REMOVAL OFFERS NO UNDO — and this is the only test that can see it.
+ *
+ * The first guard asserted that `removedStepToast(...)` does not contain
+ * "Undo", which is blind to the thing it named: an Undo on a sonner toast is
+ * the `action` option passed BESIDE the text. Adding one left that assertion
+ * passing. This inspects the toast call's SECOND argument, which is where an
+ * Undo would have to live.
+ */
+describe("the removal toast carries no action", () => {
+  it("passes no second argument at all", async () => {
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { success: ReturnType<typeof vi.fn> }
+    }
+
+    toast.success.mockClear()
+    await open()
+
+    const remove = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Remove step"
+    ) as HTMLButtonElement
+
+    await act(async () => remove.click())
+
+    const options = removed.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
+
+    await act(async () => options.onSuccess())
+
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith("“About you” removed.")
+    /* One argument: no `{ action: … }` rode along with it. */
+    expect(toast.success.mock.calls[0]).toHaveLength(1)
   })
 })

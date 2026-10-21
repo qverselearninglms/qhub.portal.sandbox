@@ -27,7 +27,7 @@ const aField = (over: Partial<RegistrationField> = {}): RegistrationField =>
   ({
     id: 1,
     position: 1,
-    type: "short_answer",
+    type: "text",
     label: "Full name",
     help: null,
     required: true,
@@ -223,7 +223,7 @@ describe("moving a step", () => {
 describe("removing a step", () => {
   const locked = aStep({
     id: 1,
-    fields: [aField({ locked: "full_name" }), aField({ id: 2 })],
+    fields: [aField({ locked: "surname" }), aField({ id: 2 })],
   })
 
   it("counts only the locked fields", () => {
@@ -261,7 +261,7 @@ describe("removing a step", () => {
   it("pluralises the note", () => {
     const two = aStep({
       fields: [
-        aField({ locked: "full_name" }),
+        aField({ locked: "surname" }),
         aField({ id: 2, locked: "jamb" }),
       ],
     })
@@ -280,9 +280,14 @@ describe("removing a step", () => {
     expect(removedStepToast("Education")).toBe("“Education” removed.")
   })
 
-  it("offers no undo, which no route could honour", () => {
-    expect(removedStepToast("Education")).not.toContain("Undo")
-  })
+  /*
+   * THE UNDO GUARD MOVED TO THE MOUNT, because this could not see the thing it
+   * named: an Undo on a sonner toast is the `action` option passed BESIDE the
+   * text, not part of it. Adding
+   * `toast.success(removedStepToast(removed), { action: { label: "Undo" … } })`
+   * left this assertion passing. The real guard is in
+   * RegistrationFormScreen.test.tsx, on the toast call's second argument.
+   */
 
   it("names an untitled step rather than quoting nothing", () => {
     expect(removedStepToast("   ")).toBe("“Untitled step” removed.")

@@ -84,7 +84,7 @@ const aDraftRead = () => ({
   },
   palette: [
     {
-      type: "short_answer",
+      type: "text",
       addable: true,
       takesOptions: false,
       takesPlaceholder: true,

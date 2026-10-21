@@ -140,6 +140,8 @@ export const registrationFormService = {
       required?: boolean
       options?: string[]
       help?: string
+      accept?: string[]
+      maxMB?: number
     }
   ): Promise<RegistrationFormWriteRead> =>
     apiClient
@@ -147,6 +149,23 @@ export const registrationFormService = {
         { data: RegistrationFormWriteRead },
         typeof body
       >(`${BASE}/draft/steps/${stepId}/fields`, body, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Put one step's fields in a given order — S9A.2c.
+   *
+   * THE COMPLETE SET OF THAT STEP'S FIELD IDS AND NOTHING ELSE: a partial
+   * order is a 422, and an id belonging to another step is refused.
+   */
+  reorderFields: (
+    stepId: number,
+    fieldIds: number[]
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .put<
+        { data: RegistrationFormWriteRead },
+        { fieldIds: number[] }
+      >(`${BASE}/draft/steps/${stepId}/fields/order`, { fieldIds }, AUTH)
       .then((answer) => answer.data),
 
   /**

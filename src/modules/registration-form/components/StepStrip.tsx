@@ -72,9 +72,21 @@ export function StepStrip({
          * A REORDER CAN BE REFUSED. `CONDITION_MUST_REFERENCE_EARLIER_FIELD`
          * answers 422 when the new order would turn a backward conditional
          * reference into a forward one, and the server rolls the whole order
-         * back. The code has NO DRAWN SENTENCE — the canvas's up/down handlers
-         * are a local array swap with no failure branch — so this reports the
-         * server's own words and nothing invented. Requested of Design.
+         * back.
+         *
+         * THE DESCRIPTION IS ALWAYS THE FALLBACK, and saying otherwise was
+         * wrong. This module's refusals are `{ error: { code, …operands } }`
+         * with no `message` at any level — `RegistrationFormRefusal` states
+         * that division explicitly ("NO USER-VISIBLE SENTENCE IS COMPOSED
+         * HERE") — so `envelopeMessage` walks `data.error.message`, then
+         * `data.message`, then a string `data.error`, finds none and returns
+         * what it was given. The registrar is told the move failed and not
+         * why.
+         *
+         * IT IS KEPT ANYWAY, because the alternative is composing the sentence
+         * here, and the code's operands are the Design request that is open:
+         * none of the builder's refusals has drawn copy. The fallback is the
+         * honest placeholder until they do.
          */
         onError: refused("Those steps were not reordered."),
       }

@@ -46,7 +46,7 @@ let client: QueryClient
 
 const heldDraft = () => ({
   draft: { slug: "kasu", steps: [{ id: 1, title: "About you" }] },
-  palette: [{ type: "short_answer", addable: true }],
+  palette: [{ type: "text", addable: true }],
   lockedFields: [{ key: "jamb", badge: null }],
   checklist: { blocks: [], warns: [], informs: [], canPublish: true },
 })
@@ -139,7 +139,7 @@ describe("a builder write's cache merge", () => {
       registrationFormKeys.draft()
     ) as ReturnType<typeof heldDraft>
 
-    expect(held.palette).toEqual([{ type: "short_answer", addable: true }])
+    expect(held.palette).toEqual([{ type: "text", addable: true }])
     expect(held.lockedFields).toEqual([{ key: "jamb", badge: null }])
   })
 

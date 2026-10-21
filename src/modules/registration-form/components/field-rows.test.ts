@@ -103,7 +103,7 @@ describe("the locked badge", () => {
   it("draws the plain badge where that is what came", () => {
     expect(
       fieldTags(
-        aField({ locked: "full_name", lockedBadge: "LOCKED" }),
+        aField({ locked: "surname", lockedBadge: "LOCKED" }),
         row()
       ).map((t) => t.text)
     ).toContain("LOCKED")

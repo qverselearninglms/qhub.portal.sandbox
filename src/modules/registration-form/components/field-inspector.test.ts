@@ -87,9 +87,16 @@ describe("the locked note", () => {
   })
 
   /**
-   * THE TAIL SURVIVES A MISSING REASON, because the tail is what the badge
-   * MEANS — a LOCKED badge with no explanation beside it is a state the canvas
-   * never draws. It is trimmed so the sentence does not open with a space.
+   * THE TAIL SURVIVES A MISSING REASON — and this state is UNREACHABLE from
+   * the API, which is worth saying rather than implying otherwise.
+   * `LockedField::REASONS` has an entry for all eleven keys and `reasonFor()`
+   * reads it, so a locked field always arrives with a reason.
+   *
+   * The branch is kept because the TYPE admits null (`lockedReason: string |
+   * null`, since an unlocked field has none) and because the tail is what the
+   * badge MEANS: a LOCKED badge with no explanation beside it is a state the
+   * canvas never draws. If a twelfth key ever lands without a REASONS entry,
+   * this is what stops the note rendering as a bare leading space.
    */
   it("keeps the tail when the API sent no reason", () => {
     const note = lockedNote(aField({ locked: "jamb", lockedReason: null }))

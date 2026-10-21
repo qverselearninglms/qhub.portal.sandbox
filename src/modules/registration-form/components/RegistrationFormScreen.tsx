@@ -65,6 +65,15 @@ export function RegistrationFormScreen({
   const [tab, setTab] = useState<RegistrationTabKey>("build")
   /** Which step the Build tab is editing — a stored id, or the review step. */
   const [stepId, setStepId] = useState<number | "review" | null>(null)
+  /**
+   * Which field the inspector is on.
+   *
+   * CLEARED WHEN THE STEP CHANGES. The ids are global, so a stale one would
+   * usually just not be found — but leaving it set means the next step's list
+   * could highlight a row the registrar did not choose, if that id happened to
+   * belong to it.
+   */
+  const [fieldId, setFieldId] = useState<number | null>(null)
 
   const draft = useRegistrationFormDraft()
   const versions = useRegistrationFormVersions()
@@ -295,27 +304,36 @@ export function RegistrationFormScreen({
                 step={selected}
                 steps={steps}
                 palette={draft.data?.palette ?? []}
+                fieldId={fieldId}
+                onPickField={setFieldId}
                 onSelect={setStepId}
                 mayWrite={mayWrite}
               />
             )}
 
             {/*
-              The field list, the palette and the inspector are S9A.2b and
-              S9A.2c. Named rather than blank, because a selected step showing
-              nothing under its title reads as a broken card.
+              THE REVIEW STEP HAS NO EDITOR, because it is not a row — the
+              serializer composes it, so the note replaces the card rather
+              than sitting under it.
+
+              The sentence that used to sit here for an ordinary step — "This
+              step's fields are not built yet." — was invented copy, and it
+              went on being drawn after the field list and the palette shipped
+              into the same card: false in every state where the step had
+              fields, directly below a strip row counting them. The field
+              list's own empty state is the canvas's, and it lives in the card.
             */}
-            <div
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt4)",
-                padding: "4px 2px",
-              }}
-            >
-              {stepId === "review"
-                ? "Review & submit is composed from the steps above it."
-                : "This step's fields are not built yet."}
-            </div>
+            {stepId === "review" ? (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--txt4)",
+                  padding: "4px 2px",
+                }}
+              >
+                Review &amp; submit is composed from the steps above it.
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (

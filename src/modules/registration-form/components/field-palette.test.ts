@@ -4,6 +4,8 @@ import type { RegistrationPaletteRow } from "../types"
 
 import {
   FIELD_TYPE_LABELS,
+  NEW_FILE_ACCEPT,
+  NEW_FILE_MAX_MB,
   PALETTE_HEADING,
   TEXT_BLOCK_HELP,
   TEXT_BLOCK_LABEL,
@@ -234,5 +236,74 @@ describe("what a palette press posts", () => {
       "label",
       "type",
     ])
+  })
+
+  /**
+   * A FILE FIELD MUST ARRIVE WITH ITS RULES — the opposite of the two
+   * refusing attributes, and the defect this whole group exists to catch.
+   *
+   * WHAT OMITTING THEM COST: nothing server-side defaults `accept` or `maxMB`
+   * on the add-field path, so the column stays NULL and the snapshot serves
+   * `[]`. An empty accept list ACCEPTS NOTHING — the answer validator refuses
+   * every upload with `in_array($extension, [])` — and because a new field is
+   * `required`, the student could neither fill it nor skip it. One press of
+   * the File upload chip made the published form unsubmittable for every
+   * applicant, and no checklist entry blocked publishing it.
+   *
+   * The values are the SEED's own (`RegistrationFormDefaults` writes
+   * `['PDF','JPG','PNG']` and 2), so the two paths that create a file field
+   * now agree.
+   */
+  it("sends a file field's accepted types and size cap", () => {
+    const body = newFieldPayload(find("file"))
+
+    expect(body.accept).toEqual(["PDF", "JPG", "PNG"])
+    expect(body.maxMB).toBe(2)
+    expect(NEW_FILE_ACCEPT).toEqual(["PDF", "JPG", "PNG"])
+    expect(NEW_FILE_MAX_MB).toBe(2)
+  })
+
+  it("posts exactly these keys for a file upload", () => {
+    expect(Object.keys(newFieldPayload(find("file"))).sort()).toEqual([
+      "accept",
+      "label",
+      "maxMB",
+      "required",
+      "type",
+    ])
+  })
+
+  /** And no other type carries them. */
+  it("sends no file rules to a type that takes none", () => {
+    for (const type of ["text", "select", "note", "date"]) {
+      const body = newFieldPayload(find(type))
+
+      expect(body).not.toHaveProperty("accept")
+      expect(body).not.toHaveProperty("maxMB")
+    }
+  })
+
+  /**
+   * GATED ON THE FLAG, so a type the server later gives file rules to gets
+   * them without a change here.
+   */
+  it("follows takesFileRules rather than the type name", () => {
+    const oddball = row("date", { takesFileRules: true })
+
+    expect(newFieldPayload(oddball).accept).toEqual(["PDF", "JPG", "PNG"])
+  })
+
+  /**
+   * THE DEFAULTS MUST BE ACCEPTABLE TO THE SERVER: `accept.*` is
+   * `Rule::in(ACCEPTED_FILE_TYPES)` = PDF/JPG/PNG/DOCX, and `maxMB` is
+   * `Rule::in(MAX_MEGABYTES)` = 1/2/5/10. A default outside either set would
+   * 422 the whole write.
+   */
+  it("defaults to values the server's own rules accept", () => {
+    for (const type of NEW_FILE_ACCEPT) {
+      expect(["PDF", "JPG", "PNG", "DOCX"]).toContain(type)
+    }
+
+    expect([1, 2, 5, 10]).toContain(NEW_FILE_MAX_MB)
   })
 })
