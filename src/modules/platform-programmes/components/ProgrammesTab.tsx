@@ -27,6 +27,7 @@ import {
   programmeLevelChips,
 } from "@/modules/platform-programmes/components/programme-courses"
 import {
+  NO_PROGRAMMES_BY_STATUS,
   PROGRAMME_STATUS_TONE,
   type ProgrammeStatusFilter,
   filterProgrammes,
@@ -287,7 +288,7 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
 
   const mayWrite = can("programmes.manage")
   const chips = programmeStatusChips(
-    listing.data?.byStatus ?? { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+    listing.data?.byStatus ?? NO_PROGRAMMES_BY_STATUS,
     listing.data?.total ?? 0,
     statusFilter
   )

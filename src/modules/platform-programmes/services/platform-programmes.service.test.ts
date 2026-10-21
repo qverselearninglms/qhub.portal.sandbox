@@ -50,14 +50,14 @@ describe("the console's programme transport", () => {
       data: [aProgramme()],
       meta: {
         total: 1,
-        byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+        byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0, ARCHIVED: 0 },
       },
     })
 
     await expect(platformProgrammesService.list(7)).resolves.toEqual({
       programmes: [aProgramme()],
       total: 1,
-      byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+      byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0, ARCHIVED: 0 },
     })
 
     expect(get).toHaveBeenCalledWith("/platform/tenants/7/programmes", AUTH)
@@ -84,6 +84,8 @@ describe("the console's programme transport", () => {
       APPROVED: 0,
       OPEN: 0,
       CLOSED: 2,
+      /* B107's fifth status fills in like any other absent count. */
+      ARCHIVED: 0,
     })
   })
 
@@ -94,7 +96,7 @@ describe("the console's programme transport", () => {
     await expect(platformProgrammesService.list(7)).resolves.toEqual({
       programmes: [],
       total: 0,
-      byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+      byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 0, ARCHIVED: 0 },
     })
   })
 
@@ -281,16 +283,37 @@ describe("the console's programme transport", () => {
     )
   })
 
-  it("refuses a status that is not one of the four", async () => {
+  /**
+   * THE INVALID VALUE HAD TO CHANGE, which is worth recording.
+   *
+   * This test used "ARCHIVED" as its example of a status the schema refuses.
+   * B107 made it real, so the assertion would have passed for the opposite
+   * reason — the enum now accepts it. A status that genuinely is not one of the
+   * five is the only thing that tests the refusal.
+   */
+  it("refuses a status that is not one of the five", async () => {
     await expect(
       platformProgrammesService.moveStatus(
         7,
         41,
-        "ARCHIVED" as unknown as "OPEN"
+        "WITHDRAWN" as unknown as "OPEN"
       )
     ).rejects.toThrow()
 
     expect(post).not.toHaveBeenCalled()
+  })
+
+  /** And accepts the fifth, now that it is one. */
+  it("accepts a move to archived", async () => {
+    post.mockResolvedValue({ data: { id: 41, status: "ARCHIVED" } })
+
+    await platformProgrammesService.moveStatus(7, 41, "ARCHIVED")
+
+    expect(post).toHaveBeenCalledWith(
+      "/platform/tenants/7/programmes/41/status",
+      { status: "ARCHIVED" },
+      AUTH
+    )
   })
 
   /** The delete answers 204, so it carries no body and unwraps nothing. */

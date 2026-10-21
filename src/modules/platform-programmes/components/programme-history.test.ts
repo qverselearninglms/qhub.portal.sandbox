@@ -80,9 +80,55 @@ describe("the five status sentences", () => {
     expect(sentence).not.toMatch(/\s$/)
   })
 
-  /** An unrecognised destination draws nothing rather than a half-sentence. */
+  /**
+   * An unrecognised destination draws nothing rather than a half-sentence.
+   *
+   * THE VALUE HAD TO CHANGE, and this is the second place in the module where
+   * it did. This used "ARCHIVED" as its example of a status the chain does not
+   * know — and B107 made ARCHIVED real, so the assertion would have passed for
+   * the opposite reason: a KNOWN status that happens to have no sentence. The
+   * guard it names — "a destination nobody taught this function about" — would
+   * have had no coverage at all.
+   *
+   * The sibling trap in platform-programmes.service.test.ts was caught when
+   * the union widened; this one was not, because nothing compiles against it.
+   * One grep for ARCHIVED across the module's tests finds both.
+   */
   it("draws nothing for a status it does not know", () => {
-    expect(programmeLogSentence(statusRow("OPEN", "ARCHIVED"))).toBeNull()
+    expect(programmeLogSentence(statusRow("OPEN", "WITHDRAWN"))).toBeNull()
+  })
+
+  /**
+   * AND THE TWO ARCHIVE EDGES DRAW NOTHING FOR A DIFFERENT REASON — they are
+   * known and deliberately unworded, pending Design.
+   *
+   * Asserted separately from the unknown-status case above so the two cannot
+   * be confused again: if Design supplies the sentences, THIS test goes red and
+   * names what to change, while the guard above stays true.
+   */
+  it("draws nothing yet for an archive or a restore", () => {
+    expect(programmeLogSentence(statusRow("CLOSED", "ARCHIVED"))).toBeNull()
+    expect(programmeLogSentence(statusRow("ARCHIVED", "CLOSED"))).toBeNull()
+  })
+
+  /**
+   * AND A RESTORE IS NOT REPORTED AS A CLOSE.
+   *
+   * This is the defect the arm was added for: the CLOSED branch read only
+   * `to`, so ARCHIVED → CLOSED printed "Enrolment closed" — a restore from the
+   * archive indistinguishable from somebody closing enrolment, on the surface
+   * whose whole job is being the record of what happened. The two rows differ
+   * only in `oldValues.status`, which is what makes this discriminating.
+   */
+  it("does not report a restore as a close", () => {
+    expect(programmeLogSentence(statusRow("ARCHIVED", "CLOSED"))).not.toBe(
+      "Enrolment closed"
+    )
+
+    /* While the ordinary close still reads as one. */
+    expect(programmeLogSentence(statusRow("OPEN", "CLOSED"))).toBe(
+      "Enrolment closed"
+    )
   })
 })
 

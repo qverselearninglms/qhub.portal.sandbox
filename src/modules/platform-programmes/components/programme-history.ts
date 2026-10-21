@@ -71,7 +71,19 @@ function statusSentence(row: ProgrammeLogRow): string | null {
     return "Returned to draft"
   }
 
-  if (to === "CLOSED") {
+  /*
+   * CLOSED IS NOW A TWO-EDGE DESTINATION TOO, so this arm has to read `from`.
+   *
+   * B107 ruling 11 adds "Restore to closed" (ARCHIVED → CLOSED) beside the
+   * ordinary close (OPEN → CLOSED). Without the guard a restore printed
+   * "Enrolment closed" — a restore from the archive reported as somebody
+   * closing enrolment, indistinguishable from the real close row above it.
+   *
+   * That is exactly the mis-attribution the OPEN arm below already guards
+   * against ("Opened for enrolment" vs "Enrolment reopened"), and B107 is what
+   * made CLOSED the second case. Found by an adversarial pass, not by me.
+   */
+  if (to === "CLOSED" && from !== "ARCHIVED") {
     return "Enrolment closed"
   }
 
@@ -82,6 +94,37 @@ function statusSentence(row: ProgrammeLogRow): string | null {
 
     /* The session is the one it opened FOR; absent on a row with no labels. */
     return `Opened for enrolment ${text(row.labels, "intakeSessionName")}`.trim()
+  }
+
+  /*
+   * ===================================================================
+   * THE TWO ARCHIVE EDGES HAVE NO DRAWN SENTENCE, AND SAY SO EXPLICITLY
+   * ===================================================================
+   * B107 ruling 11 adds ARCHIVED and the Restore verb, and gives the History
+   * card no wording for either — the change log's vocabulary is the fourteen
+   * sentences B106 drew, and neither event is among them.
+   *
+   * These arms exist anyway, because the alternative is an ACCIDENTAL
+   * fall-through that looks identical to a bug: before them, `to ===
+   * "ARCHIVED"` matched nothing and dropped off the end, so an archive event
+   * silently vanished from the trail with nothing recording that the silence
+   * was a decision. A reader could not tell a missing arm from a deliberate
+   * one.
+   *
+   * Requested of Design alongside the ARCHIVED note sentence. Until both land,
+   * an archive and a restore are absent from the card rather than mislabelled
+   * on it — and `programmeLogLines` already drops a null-sentence row, so the
+   * absence is a path the card handles.
+   *
+   * NOT BEHAVIOURALLY LOAD-BEARING TODAY, and said plainly: deleting this arm
+   * leaves the fall-through below, which returns the same null, and a mutation
+   * doing exactly that survives every test. The guarantee is real but latent —
+   * it is what stops the archive edges matching the NEXT arm somebody adds
+   * above the fallback, which is how `to === "CLOSED"` came to swallow the
+   * restore in the first place.
+   */
+  if (to === "ARCHIVED" || (to === "CLOSED" && from === "ARCHIVED")) {
+    return null
   }
 
   return null

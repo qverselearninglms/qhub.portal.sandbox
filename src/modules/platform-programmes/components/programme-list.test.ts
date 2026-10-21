@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  NO_PROGRAMMES_BY_STATUS,
   PROGRAMME_CATEGORY_LABELS,
+  PROGRAMME_CHIP_STATUSES,
   PROGRAMME_STATUS_TONE,
   filterProgrammes,
   programmeCategoryLabel,
@@ -143,7 +145,7 @@ describe("the row's sub-line", () => {
 })
 
 describe("the status chips", () => {
-  const counts = { DRAFT: 3, APPROVED: 1, OPEN: 2, CLOSED: 0 }
+  const counts = { DRAFT: 3, APPROVED: 1, OPEN: 2, CLOSED: 0, ARCHIVED: 0 }
 
   it("draws All first, then one per status in the drawn order", () => {
     const chips = programmeStatusChips(counts, 6, "ALL")
@@ -165,7 +167,15 @@ describe("the status chips", () => {
     const chips = programmeStatusChips(counts, 6, "ALL")
 
     expect(chips.find((c) => c.key === "CLOSED")?.label).toBe("Closed · 0")
-    expect(chips).toHaveLength(PROGRAMME_STATUSES.length + 1)
+
+    /*
+     * ALL plus the DRAWN statuses, which since B107 is no longer every status
+     * the type knows. Ruling 11 adds ARCHIVED to the lifecycle and says nothing
+     * about the chips, so mapping the full const would have put a sixth
+     * "Archived · 0" chip on screen as a side effect of a type change.
+     */
+    expect(chips).toHaveLength(PROGRAMME_CHIP_STATUSES.length + 1)
+    expect(chips.map((c) => c.key)).not.toContain("ARCHIVED")
   })
 
   /** Exactly one chip is active, and it is the one asked for. */
@@ -266,6 +276,52 @@ describe("the status tones", () => {
   it("keeps approved and open visually distinct", () => {
     expect(PROGRAMME_STATUS_TONE.APPROVED).not.toEqual(
       PROGRAMME_STATUS_TONE.OPEN
+    )
+  })
+
+  /**
+   * AND SO ARE ARCHIVED AND CLOSED, which is the harder pair.
+   *
+   * Both are "not enrolling" and CLOSED already uses the quietest text token on
+   * `--panel`, so the obvious way to add ARCHIVED is to give it the same tone —
+   * and a mutation doing exactly that survived until this test existed. B107
+   * ruling 11 says "quiet grey on a TRANSPARENT ground": the ground is what
+   * separates them, so an archived programme reads as withdrawn from the set
+   * rather than as another state inside it.
+   */
+  it("keeps archived and closed visually distinct", () => {
+    expect(PROGRAMME_STATUS_TONE.ARCHIVED).not.toEqual(
+      PROGRAMME_STATUS_TONE.CLOSED
+    )
+    expect(PROGRAMME_STATUS_TONE.ARCHIVED.background).toBe("transparent")
+  })
+
+  /**
+   * THE ZERO-MAP CARRIES EVERY STATUS, which is the one thing the derived form
+   * buys over four spelled-out keys.
+   *
+   * A mutation replacing it with a hardcoded four survives every other test
+   * here, and honestly so: the only consumer is the chip row's fallback, the
+   * row draws four chips, and each reads `byStatus[status] ?? 0` — so a missing
+   * ARCHIVED entry is unobservable today. What it protects is the next status:
+   * the moment a chip or a count reads one, a hardcoded map answers
+   * `undefined` where this answers 0. That contract is what is asserted, rather
+   * than a behaviour nothing exercises yet.
+   */
+  it("holds a zero for every status, not just the drawn ones", () => {
+    expect(Object.keys(NO_PROGRAMMES_BY_STATUS)).toHaveLength(
+      PROGRAMME_STATUSES.length
+    )
+
+    for (const status of PROGRAMME_STATUSES) {
+      expect(NO_PROGRAMMES_BY_STATUS[status]).toBe(0)
+    }
+  })
+
+  /** Every status the type knows has a tone, including the fifth. */
+  it("tones all five", () => {
+    expect(Object.keys(PROGRAMME_STATUS_TONE)).toHaveLength(
+      PROGRAMME_STATUSES.length
     )
   })
 })

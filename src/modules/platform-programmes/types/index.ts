@@ -26,12 +26,50 @@ export const PROGRAMME_CATEGORIES = [
 
 export type ProgrammeCategory = (typeof PROGRAMME_CATEGORIES)[number]
 
-/** The four lifecycle states, in the order the chips are drawn. */
+/**
+ * The five lifecycle states, in the order the chips are drawn — B107 ruling 11.
+ *
+ * DRAFT → APPROVED → OPEN ⇄ CLOSED → ARCHIVED.
+ *
+ * ===================================================================
+ * THE WEB WIDENS BEFORE THE API DOES, AND THE ORDER IS NOT A PREFERENCE
+ * ===================================================================
+ * Reads on this surface are NOT validated: zod runs on the create, update and
+ * move-status PAYLOADS only, while the reads unwrap and cast. So an API that
+ * started answering ARCHIVED before this union knew the word would not fail a
+ * parse — it would fall through every status branch and render an archived
+ * programme as "Draft — only Qverse staff see it." with a "Reopen enrolment"
+ * button the API then refuses with a 409.
+ *
+ * Widening here first is inert: ARCHIVED simply never arrives until the API
+ * ships it. That asymmetry is why this is step 1.
+ *
+ * ARCHIVED IS NOT YET REACHABLE. No drawn control moves a programme into it —
+ * the API has four statuses today, and the Archive and "Restore to closed"
+ * buttons arrive with it.
+ *
+ * WHAT THIS BUYS, STATED ACCURATELY: every branch that KEYS ON A STATUS now
+ * has an explicit ARCHIVED arm, so none of them falls through to another
+ * status's answer. An earlier version of this comment claimed "every branch on
+ * this union already has an arm for it", which was false — there are three
+ * status-keyed chains in this module and the first pass found two. The third,
+ * `statusSentence` in programme-history.ts, both dropped the archive event
+ * from the trail AND reported a restore as a close, and was found by an
+ * adversarial pass rather than by the compiler, because an if-chain with a
+ * fallback is exhaustive as far as TypeScript is concerned.
+ *
+ * THAT IS THE STANDING HAZARD HERE: widening this union produces compile
+ * errors only where a `Record<ProgrammeStatus, …>` demands every key. Every
+ * if-chain stays green and quietly answers for the wrong status. The three are
+ * `programmeStatusNote` and `programmeActions` (programme-detail.ts) and
+ * `statusSentence` (programme-history.ts); a sixth status must visit all three.
+ */
 export const PROGRAMME_STATUSES = [
   "DRAFT",
   "APPROVED",
   "OPEN",
   "CLOSED",
+  "ARCHIVED",
 ] as const
 
 export type ProgrammeStatus = (typeof PROGRAMME_STATUSES)[number]

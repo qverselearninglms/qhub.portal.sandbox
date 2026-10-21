@@ -75,11 +75,28 @@ describe("the record's status note", () => {
     expect(note).not.toContain("SECONDARY_SCHOOL")
   })
 
-  /** Every status answers a sentence — none falls through to an empty line. */
-  it("says something for every status", () => {
-    for (const status of PROGRAMME_STATUSES) {
+  /**
+   * THE FOUR DRAWN STATUSES EACH ANSWER A SENTENCE, and ARCHIVED deliberately
+   * does not.
+   *
+   * This read "every status" until B107 added a fifth. The canvas's note is a
+   * four-arm ternary with no ARCHIVED arm anywhere, and its read-only state
+   * exists only in the ruling's prose — so a sentence here would be improvised
+   * copy. The empty string is asserted rather than tolerated, because the
+   * fallback it replaced returned the DRAFT sentence: an archived programme
+   * would have claimed only Qverse staff could see it.
+   */
+  it("says something for every drawn status", () => {
+    for (const status of ["DRAFT", "APPROVED", "OPEN", "CLOSED"] as const) {
       expect(programmeStatusNote(aProgramme({ status }))).not.toBe("")
     }
+  })
+
+  it("says nothing for an archived programme, and not the draft sentence", () => {
+    const note = programmeStatusNote(aProgramme({ status: "ARCHIVED" }))
+
+    expect(note).toBe("")
+    expect(note).not.toContain("Draft")
   })
 })
 
@@ -166,6 +183,19 @@ describe("the lifecycle actions", () => {
       1
     )
     expect(programmeActions("CLOSED").filter((a) => a.primary)).toHaveLength(1)
+  })
+
+  /**
+   * AN ARCHIVED PROGRAMME OFFERS NO LIFECYCLE BUTTON.
+   *
+   * The arm this pins replaced a fallback that returned the CLOSED actions, so
+   * the moment the API answers ARCHIVED the card would have drawn "Reopen
+   * enrolment" on an archived programme and the API would have 409'd the
+   * press. B107 gives ARCHIVED a Restore verb; it arrives with the API that can
+   * perform it.
+   */
+  it("offers nothing on an archived programme", () => {
+    expect(programmeActions("ARCHIVED")).toEqual([])
   })
 
   /** And the emphasised one out of APPROVED is the open, not the retreat. */

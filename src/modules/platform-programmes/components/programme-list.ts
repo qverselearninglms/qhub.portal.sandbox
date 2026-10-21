@@ -31,6 +31,17 @@ export const PROGRAMME_STATUS_TONE: Record<
   APPROVED: { color: "var(--warn)", background: "var(--warn-bg)" },
   OPEN: { color: "var(--accent)", background: "var(--accent-soft)" },
   CLOSED: { color: "var(--txt4)", background: "var(--panel)" },
+
+  /**
+   * ARCHIVED — B107 ruling 11: "quiet grey on a transparent ground".
+   *
+   * DISTINCT FROM CLOSED, WHICH IT WOULD OTHERWISE BE MISTAKEN FOR. Both are
+   * "not enrolling", and CLOSED already uses the quietest text token on
+   * `--panel`. The ground is what separates them: transparent means the pill
+   * carries no fill at all, so an archived programme reads as withdrawn from
+   * the set rather than as another state within it.
+   */
+  ARCHIVED: { color: "var(--txt4)", background: "transparent" },
 }
 
 /**
@@ -99,6 +110,22 @@ export function programmeSubLine(programme: Programme): string {
     .join(" · ")
 }
 
+/**
+ * Every status at zero.
+ *
+ * NAMED RATHER THAN SPELLED OUT AT EACH CALL SITE. The literal
+ * `{ DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 0 }` appeared in the component and
+ * in two tests, so adding ARCHIVED to the union broke all three in the same
+ * way — which is a type error here but would be a silent `undefined` the moment
+ * any of them were a cast. Derived from the const so the NEXT status cannot be
+ * forgotten — ARCHIVED is the fifth, not the sixth.
+ */
+export const NO_PROGRAMMES_BY_STATUS: Record<ProgrammeStatus, number> =
+  Object.fromEntries(PROGRAMME_STATUSES.map((status) => [status, 0])) as Record<
+    ProgrammeStatus,
+    number
+  >
+
 export type ProgrammeStatusFilter = ProgrammeStatus | "ALL"
 
 export type ProgrammeChip = {
@@ -108,15 +135,40 @@ export type ProgrammeChip = {
 }
 
 /**
- * `stChips` (`:177`) — "All · 7", then one per status: "Draft · 3".
+ * The statuses the CHIP ROW draws, which is not the same list as the statuses
+ * that EXIST — and the difference is deliberate.
+ *
+ * B107 ruling 11 adds ARCHIVED to the lifecycle and says nothing about the
+ * filter chips. `programmeStatusChips` maps whatever list it is given, so
+ * widening `PROGRAMME_STATUSES` alone would have put a sixth "Archived · 0"
+ * chip on screen as a side effect of a type change — a visible change to a
+ * drawn row that no ruling asked for.
+ *
+ * So the row keeps its four drawn chips and the type keeps its five statuses.
+ * When Design rules on the sixth chip this list grows; until then an archived
+ * programme is reachable through "All" and through no chip of its own, which
+ * is at least a state of affairs somebody chose.
+ */
+export const PROGRAMME_CHIP_STATUSES = [
+  "DRAFT",
+  "APPROVED",
+  "OPEN",
+  "CLOSED",
+] as const satisfies readonly ProgrammeStatus[]
+
+/**
+ * `stChips` (`:177`) — "All · 7", then one per DRAWN status: "Draft · 3".
  *
  * THE LABEL'S CASE IS THE CANVAS'S OWN RECIPE, first character upper and the
  * rest lower, which is why CLOSED reads "Closed" and not "CLOSED" beside a
  * pill that does shout. Both are drawn, in the same card, on purpose.
  *
- * ALL FIVE ARE ALWAYS DRAWN, including the zeroes — the server sends every
- * count for exactly this reason. A chip row that hid empty statuses would
- * move the other chips every time a programme changed status.
+ * EVERY DRAWN CHIP IS ALWAYS THERE, including the zeroes — the server sends
+ * every count for exactly this reason. A chip row that hid empty statuses
+ * would move the other chips every time a programme changed status.
+ *
+ * "Drawn" is now narrower than "every status": see PROGRAMME_CHIP_STATUSES
+ * above for why the fifth status has no chip, and what it costs.
  */
 export function programmeStatusChips(
   byStatus: Record<ProgrammeStatus, number>,
@@ -128,7 +180,7 @@ export function programmeStatusChips(
 
   return [
     { key: "ALL" as const, label: `All · ${total}`, active: active === "ALL" },
-    ...PROGRAMME_STATUSES.map((status) => ({
+    ...PROGRAMME_CHIP_STATUSES.map((status) => ({
       key: status,
       label: `${label(status)} · ${byStatus[status] ?? 0}`,
       active: active === status,

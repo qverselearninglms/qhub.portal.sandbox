@@ -17,7 +17,8 @@ import type {
 /**
  * `p.note` (`:205`) — the one-line explanation under the record, per status.
  *
- * ALL FOUR BRANCHES VERBATIM. The OPEN sentence names the faculty and the
+ * ALL FOUR DRAWN BRANCHES VERBATIM, plus a fifth that deliberately says
+ * nothing (see the ARCHIVED arm). The OPEN sentence names the faculty and the
  * type because it is telling the operator WHERE the programme now appears;
  * the other three name nothing because there is nowhere yet.
  *
@@ -45,6 +46,25 @@ export function programmeStatusNote(programme: Programme): string {
 
   if (programme.status === "APPROVED") {
     return "Approved — not yet on the registration form."
+  }
+
+  /**
+   * ARCHIVED HAS NO DRAWN SENTENCE, and an empty note is the only honest
+   * answer to that.
+   *
+   * B107 ruling 11 makes archived programmes read-only and hidden from the
+   * registration form and fee rules, but the canvas's note is a four-arm
+   * ternary ending in the DRAFT sentence — there is no fifth arm anywhere, and
+   * "read-only" exists only in the ruling's prose. Writing a sentence here
+   * would be improvising copy.
+   *
+   * So the note is absent, which the surface already draws correctly (the span
+   * renders empty), and it is NOT the DRAFT sentence — which is exactly what
+   * the fallback below would have made it. Requested of Design; until then an
+   * archived programme says nothing rather than something untrue.
+   */
+  if (programme.status === "ARCHIVED") {
+    return ""
   }
 
   return "Draft — only Qverse staff see it."
@@ -100,9 +120,26 @@ export function programmeActions(status: ProgrammeStatus): ProgrammeAction[] {
     ]
   }
 
-  return [
-    { label: "Reopen enrolment", to: "OPEN", primary: true, gated: false },
-  ]
+  if (status === "CLOSED") {
+    return [
+      { label: "Reopen enrolment", to: "OPEN", primary: true, gated: false },
+    ]
+  }
+
+  /**
+   * AN ARCHIVED PROGRAMME OFFERS NOTHING YET, and this arm is the whole point
+   * of widening the union before the API does.
+   *
+   * The fallback this replaces returned the CLOSED actions — so the moment the
+   * API began answering ARCHIVED, the card would have drawn "Reopen enrolment"
+   * on an archived programme and the API would have refused the press with a
+   * 409. A button that cannot work is worse than no button.
+   *
+   * B107 ruling 11 gives ARCHIVED two verbs — Archive offered on CLOSED, and
+   * "Restore to closed" returning from ARCHIVED — and both arrive with the API
+   * that can perform them. Until then this is empty on purpose.
+   */
+  return []
 }
 
 /**

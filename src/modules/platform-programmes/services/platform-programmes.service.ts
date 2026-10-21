@@ -61,7 +61,7 @@ export const platformProgrammesService = {
    * THE COUNTS ARE NORMALISED HERE rather than trusted as they arrive. The
    * server sends every status including the zeroes, deliberately; filling any
    * absent one in keeps a chip row from losing a column if that ever changes,
-   * and costs four lookups.
+   * and costs one lookup per status.
    */
   list: (tenantId: number): Promise<ProgrammeListing> =>
     apiClient.get<Wrapped>(base(tenantId), AUTH).then((answer) => ({

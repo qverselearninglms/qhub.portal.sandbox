@@ -143,7 +143,7 @@ beforeEach(() => {
     data: {
       programmes: [aProgramme()],
       total: 1,
-      byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0 },
+      byStatus: { DRAFT: 1, APPROVED: 0, OPEN: 0, CLOSED: 0, ARCHIVED: 0 },
     },
     isPending: false,
     isError: false,
@@ -395,7 +395,7 @@ describe("the lifecycle", () => {
       data: {
         programmes: [aProgramme({ status: "CLOSED" })],
         total: 1,
-        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 1 },
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 0, CLOSED: 1, ARCHIVED: 0 },
       },
       isPending: false,
       isError: false,
@@ -431,7 +431,7 @@ describe("the lifecycle", () => {
       data: {
         programmes: [aProgramme({ status: "OPEN" })],
         total: 1,
-        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0 },
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0, ARCHIVED: 0 },
       },
       isPending: false,
       isError: false,
@@ -480,7 +480,7 @@ describe("the lifecycle", () => {
       data: {
         programmes: [aProgramme({ status: "OPEN" })],
         total: 1,
-        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0 },
+        byStatus: { DRAFT: 0, APPROVED: 0, OPEN: 1, CLOSED: 0, ARCHIVED: 0 },
       },
       isPending: false,
       isError: false,
