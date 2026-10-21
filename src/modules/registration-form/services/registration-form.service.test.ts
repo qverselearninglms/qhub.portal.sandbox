@@ -1,8 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const {
+  get,
+  post,
+  patch,
+  put,
+  delete: del,
+} = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  put: vi.fn(),
+  delete: vi.fn(),
+}))
 
-vi.mock("@/lib/clients/apiClient", () => ({ default: { get } }))
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: { get, post, patch, put, delete: del },
+}))
 
 import {
   registrationFormKeys,
@@ -103,6 +117,21 @@ const aDraftRead = () => ({
 
 beforeEach(() => {
   get.mockReset()
+  post.mockReset()
+  patch.mockReset()
+  put.mockReset()
+  del.mockReset()
+})
+
+/**
+ * WHAT A WRITE ANSWERS — the narrow envelope, and nothing else.
+ *
+ * `{ draft, checklist }` with NO palette and NO locked fields: neither can
+ * change as a result of a write, so the server does not resend them.
+ */
+const aWriteRead = () => ({
+  draft: aDraftRead().draft,
+  checklist: { blocks: [], warns: [], informs: [], canPublish: true },
 })
 
 /**
@@ -354,5 +383,119 @@ describe("the cache keys", () => {
    */
   it("carries no tenant id", () => {
     expect(JSON.stringify(registrationFormKeys.draft())).not.toMatch(/\d/)
+  })
+})
+
+describe("the step verbs", () => {
+  /**
+   * A TITLE THE SERVICE COULD NOT HAVE GUESSED. "New step" is what the strip's
+   * add control sends, so asserting it here cannot tell a passed-through title
+   * from a hardcoded one — a mutation replacing `title` with the literal
+   * "New step" survived exactly that. The default belongs at the call site.
+   */
+  it("adds a step with the title the caller chose", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.addStep("Documents")
+
+    expect(post).toHaveBeenCalledWith(
+      "/registration-forms/draft/steps",
+      { title: "Documents" },
+      AUTH
+    )
+  })
+
+  /**
+   * BOTH PATCH KEYS ARE `sometimes`, so an absent key leaves the column alone
+   * while an explicit null clears it. A one-field edit must send ONE key —
+   * sending both to change a title would wipe the description.
+   */
+  it("patches only the key it was given", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateStep(4, { title: "About you" })
+
+    expect(patch).toHaveBeenCalledWith(
+      "/registration-forms/draft/steps/4",
+      { title: "About you" },
+      AUTH
+    )
+    expect(patch.mock.calls[0]?.[1]).not.toHaveProperty("description")
+  })
+
+  it("passes an explicit null through, which is how a description is cleared", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateStep(4, { description: null })
+
+    expect(patch.mock.calls[0]?.[1]).toEqual({ description: null })
+  })
+
+  /**
+   * THE WHOLE ORDER UNDER ONE KEY. `stepIds` is validated size-exact against
+   * the stored step count, so a partial list is a 422 — the server will not
+   * take "move step 4 up" and work out the rest.
+   */
+  it("sends the complete order as stepIds", async () => {
+    put.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.reorderSteps([3, 1, 2])
+
+    expect(put).toHaveBeenCalledWith(
+      "/registration-forms/draft/steps/order",
+      { stepIds: [3, 1, 2] },
+      AUTH
+    )
+  })
+
+  it("removes a step with no body at all", async () => {
+    del.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.removeStep(7)
+
+    expect(del).toHaveBeenCalledWith("/registration-forms/draft/steps/7", AUTH)
+    expect(del.mock.calls[0]).toHaveLength(2)
+  })
+
+  /**
+   * EVERY VERB UNWRAPS THE NARROW ENVELOPE and carries no palette. A caller
+   * that set its whole cache from one of these would blank the palette and
+   * the locked fields, which is why the merge keeps them.
+   */
+  it("answers the narrow envelope on every verb", async () => {
+    for (const [fn, mock] of [
+      [() => registrationFormService.addStep("x"), post],
+      [() => registrationFormService.updateStep(1, { title: "x" }), patch],
+      [() => registrationFormService.reorderSteps([1]), put],
+      [() => registrationFormService.removeStep(1), del],
+    ] as const) {
+      mock.mockResolvedValue({ data: aWriteRead() })
+
+      const answer = await fn()
+
+      expect(Object.keys(answer).sort()).toEqual(["checklist", "draft"])
+      expect(answer).not.toHaveProperty("palette")
+      expect(answer).not.toHaveProperty("lockedFields")
+    }
+  })
+
+  /** All four are tenant-host paths, with no platform prefix and no tenant. */
+  it("asks tenant-host paths throughout", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+    patch.mockResolvedValue({ data: aWriteRead() })
+    put.mockResolvedValue({ data: aWriteRead() })
+    del.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.addStep("x")
+    await registrationFormService.updateStep(1, { title: "x" })
+    await registrationFormService.reorderSteps([1])
+    await registrationFormService.removeStep(1)
+
+    for (const mock of [post, patch, put, del]) {
+      const path = mock.mock.calls[0]?.[0] as string
+
+      expect(path.startsWith("/registration-forms/draft/steps")).toBe(true)
+      expect(path).not.toContain("/platform")
+    }
   })
 })

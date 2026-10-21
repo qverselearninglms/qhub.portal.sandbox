@@ -2,6 +2,7 @@ import apiClient from "@/lib/clients/apiClient"
 
 import type {
   RegistrationFormDraftRead,
+  RegistrationFormWriteRead,
   RegistrationVersionsRead,
 } from "../types"
 
@@ -30,6 +31,95 @@ export const registrationFormService = {
   draft: (): Promise<RegistrationFormDraftRead> =>
     apiClient
       .get<{ data: RegistrationFormDraftRead }>(`${BASE}/draft`, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * THE FOUR STEP VERBS — S9A.2a.
+   *
+   * EVERY ONE ANSWERS THE NARROW ENVELOPE, `{ draft, checklist }`, and not the
+   * draft read's `{ draft, palette, lockedFields, checklist }`. Neither the
+   * palette nor the locked-field list can change as a result of a write, so
+   * the server does not resend them — and a caller that set its whole cache
+   * from one of these responses would blank both.
+   */
+
+  /**
+   * Add a step. It lands LAST among the stored steps, which is immediately
+   * before Review & submit — that one is appended by the serializer and is
+   * not a row, so nothing can be placed after it.
+   *
+   * `title` IS `present` SERVER-SIDE, not `required`: the key must be in the
+   * body, and null is accepted. The canvas sends "New step", so this takes a
+   * title rather than inventing one here.
+   */
+  addStep: (title: string): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .post<
+        { data: RegistrationFormWriteRead },
+        { title: string }
+      >(`${BASE}/draft/steps`, { title }, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Rename a step, or change its one-line description.
+   *
+   * BOTH KEYS ARE `sometimes`, so an absent key leaves the column alone while
+   * an explicit null clears it. That is why this takes a patch rather than
+   * both values: sending `description: null` to change only a title would
+   * silently wipe the description.
+   */
+  updateStep: (
+    stepId: number,
+    patch: { title?: string | null; description?: string | null }
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .patch<
+        { data: RegistrationFormWriteRead },
+        typeof patch
+      >(`${BASE}/draft/steps/${stepId}`, patch, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Reorder the steps.
+   *
+   * THE WHOLE ORDER, NOT A MOVE. `stepIds` is validated size-exact against
+   * the form's stored step count, so a partial list is a 422 — the server
+   * will not accept "move step 4 up" and work the rest out. The strip's ↑ and
+   * ↓ therefore compute the complete swapped order.
+   *
+   * IT CAN REFUSE. A reorder that would turn a backward conditional reference
+   * into a forward one answers `CONDITION_MUST_REFERENCE_EARLIER_FIELD` and
+   * rolls the whole order back.
+   */
+  reorderSteps: (stepIds: number[]): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .put<
+        { data: RegistrationFormWriteRead },
+        { stepIds: number[] }
+      >(`${BASE}/draft/steps/order`, { stepIds }, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Remove a step, and its fields with it.
+   *
+   * NO BODY — the controller does not validate one.
+   *
+   * TWO REFUSALS, both of which the strip prevents rather than surfaces:
+   * `STEP_HOLDS_LOCKED_FIELDS` and `LAST_STEP_CANNOT_BE_REMOVED`. The canvas
+   * hides the control in both cases, which is why neither has a drawn
+   * sentence; the first case draws a note instead.
+   *
+   * AND IT CANNOT BE UNDONE. The delete is a hard row delete cascading to the
+   * step's fields, and no route restores one — replaying it would mint new
+   * field ids and orphan every conditional pointing at them. So the toast
+   * reports the removal and offers nothing, which is this slice's one
+   * deliberate divergence from the canvas.
+   */
+  removeStep: (stepId: number): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .delete<{
+        data: RegistrationFormWriteRead
+      }>(`${BASE}/draft/steps/${stepId}`, AUTH)
       .then((answer) => answer.data),
 
   /**

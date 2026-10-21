@@ -1,11 +1,15 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
   registrationFormKeys,
   registrationFormService,
 } from "../services/registration-form.service"
+import type {
+  RegistrationFormDraftRead,
+  RegistrationFormWriteRead,
+} from "../types"
 
 /**
  * The draft, the palette, the locked fields and the checklist — S9A.1.
@@ -48,4 +52,76 @@ export function useAdmissionListCount() {
     queryKey: registrationFormKeys.admissionListCount(),
     queryFn: () => registrationFormService.admissionListCount(),
   })
+}
+
+/**
+ * EVERY BUILDER WRITE MERGES ITS ANSWER INTO THE DRAFT CACHE — S9A.2a.
+ *
+ * A write answers the NARROW envelope, `{ draft, checklist }`. The draft
+ * cache holds `{ draft, palette, lockedFields, checklist }`, and neither the
+ * palette nor the locked-field list can change as a result of a write — the
+ * server does not resend them for that reason. So this splices the two keys
+ * that did change and KEEPS the two that did not.
+ *
+ * `setQueryData` AND NOT `invalidateQueries`, because the server has just
+ * sent the new state: refetching would ask for what we are holding, and the
+ * strip would flicker through a pending render on every keystroke-committed
+ * rename.
+ *
+ * IT DOES NOTHING IF THE CACHE IS EMPTY. A write cannot happen before the
+ * read that drew the control, so this is defensive rather than reachable —
+ * and seeding a half-populated entry from a write would leave the palette
+ * undefined, which is the one shape the surface cannot draw.
+ */
+function useBuilderWrite<TArgs>(
+  act: (args: TArgs) => Promise<RegistrationFormWriteRead>
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: act,
+    onSuccess: (answer) => {
+      queryClient.setQueryData<RegistrationFormDraftRead>(
+        registrationFormKeys.draft(),
+        (held) =>
+          held === undefined
+            ? held
+            : { ...held, draft: answer.draft, checklist: answer.checklist }
+      )
+    },
+  })
+}
+
+/** Add a step — it lands last among the stored steps. */
+export function useAddStep() {
+  return useBuilderWrite(({ title }: { title: string }) =>
+    registrationFormService.addStep(title)
+  )
+}
+
+/** Rename a step, or change its one-line description. */
+export function useUpdateStep() {
+  return useBuilderWrite(
+    ({
+      stepId,
+      patch,
+    }: {
+      stepId: number
+      patch: { title?: string | null; description?: string | null }
+    }) => registrationFormService.updateStep(stepId, patch)
+  )
+}
+
+/** Reorder the steps — the whole order, which is what the server takes. */
+export function useReorderSteps() {
+  return useBuilderWrite(({ stepIds }: { stepIds: number[] }) =>
+    registrationFormService.reorderSteps(stepIds)
+  )
+}
+
+/** Remove a step and its fields. Not undoable; see the service. */
+export function useRemoveStep() {
+  return useBuilderWrite(({ stepId }: { stepId: number }) =>
+    registrationFormService.removeStep(stepId)
+  )
 }
