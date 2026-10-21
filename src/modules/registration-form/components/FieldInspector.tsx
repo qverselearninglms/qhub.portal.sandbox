@@ -19,6 +19,22 @@ import {
   toggledAccept,
 } from "@/modules/registration-form/components/field-attributes"
 import {
+  CONDITION_NOTE,
+  CONDITION_OPERATORS,
+  CONDITION_TOGGLE_LABEL,
+  CONDITION_VALUE_PLACEHOLDER,
+  CONDITION_VALUE_PROMPT,
+  NO_EARLIER_FIELD,
+  conditionOffPatch,
+  conditionOnPatch,
+  conditionOpPatch,
+  conditionSectionShown,
+  conditionSourcePatch,
+  conditionValueControl,
+  conditionValuePatch,
+  earlierSources,
+} from "@/modules/registration-form/components/field-condition"
+import {
   HELP_PLACEHOLDER,
   INSPECTOR_EMPTY,
   LOCKED_BADGE,
@@ -33,6 +49,7 @@ import { useUpdateField } from "@/modules/registration-form/hooks/use-registrati
 import type {
   RegistrationField,
   RegistrationPaletteRow,
+  RegistrationStep,
 } from "@/modules/registration-form/types"
 
 const LABEL = {
@@ -53,6 +70,16 @@ const BOX = {
 } as const
 
 const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
+
+/** The condition row's three controls, which the canvas draws alike. */
+const SELECT = {
+  background: "var(--panel)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: 9,
+  padding: "7px 9px",
+  fontSize: 12.5,
+  color: "var(--txt)",
+} as const
 
 const CHIP = (on: boolean) =>
   ({
@@ -78,16 +105,19 @@ const CHIP = (on: boolean) =>
  * PATCH per keystroke is not — and committing a half-cleared options box
  * would delete the row mid-edit.
  *
- * THE CONDITIONAL SECTION IS NOT HERE. It is the last part of 2c, and the one
- * refusal a registrar can reach through ordinary use rather than be prevented
- * from.
+ * THE CONDITIONAL SECTION NEEDS THE WHOLE FORM, not just the chosen field:
+ * the sources it may offer are the fields earlier than this one, which is a
+ * fact about every step up to its own. That is why `steps` is a prop here
+ * when no other control in the panel reads it.
  */
 export function FieldInspector({
   field,
+  steps,
   palette,
   mayWrite,
 }: {
   field: RegistrationField | undefined
+  steps: RegistrationStep[]
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
 }) {
@@ -118,6 +148,7 @@ export function FieldInspector({
        */
       key={field.id}
       field={field}
+      steps={steps}
       palette={palette}
       mayWrite={mayWrite}
       save={update}
@@ -127,11 +158,13 @@ export function FieldInspector({
 
 function Panel({
   field,
+  steps,
   palette,
   mayWrite,
   save,
 }: {
   field: RegistrationField
+  steps: RegistrationStep[]
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
   save: ReturnType<typeof useUpdateField>
@@ -146,6 +179,13 @@ function Panel({
   const [maxLength, setMaxLength] = useState(boundToShow(field.maxLength))
   const [min, setMin] = useState(field.min ?? "")
   const [max, setMax] = useState(field.max ?? "")
+  /*
+   * THE CONDITION'S SELECTS COMMIT ON CHANGE and hold no draft state — a
+   * choice from a closed list is complete the moment it is made. Only the
+   * free-text value is drafted and committed on blur, for the same reason the
+   * label is: a PATCH per keystroke would write every half-typed value.
+   */
+  const [value, setValue] = useState(field.condition?.value ?? "")
 
   const commit = (patch: Record<string, unknown>) =>
     save.mutate(
@@ -167,6 +207,20 @@ function Panel({
   const helpLabel = helpBoxLabel(field)
   const required = requiredToggle(field, row)
   const mode = optionsMode(field, row)
+
+  const condition = field.condition
+  const sources = earlierSources(steps, field, palette)
+  /*
+   * THE SOURCE IS LOOKED UP ACROSS EVERY STEP, not among `sources`. A
+   * condition can outlive the ordering that made it legal — a reorder may
+   * have moved the source below this field — and the editor still has to
+   * name the field the condition actually reads rather than draw an empty
+   * select over a condition that exists.
+   */
+  const source = steps
+    .flatMap((step) => step.fields)
+    .find((candidate) => candidate.id === condition?.fieldId)
+  const valueControl = conditionValueControl(source, condition?.op ?? "is")
 
   return (
     <div>
@@ -497,6 +551,202 @@ function Panel({
             ))}
           </div>
         </>
+      ) : null}
+
+      {conditionSectionShown(row) ? (
+        <div
+          style={{
+            borderTop: "1px solid var(--line)",
+            marginTop: 16,
+            paddingTop: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={condition !== null}
+              aria-label={CONDITION_TOGGLE_LABEL}
+              disabled={!mayWrite}
+              onClick={() => {
+                if (condition !== null) {
+                  commit(conditionOffPatch())
+
+                  return
+                }
+
+                const patch = conditionOnPatch(sources)
+
+                /*
+                 * NOTHING IS SENT WHEN THERE IS NOTHING TO DEPEND ON. The
+                 * toast says so and the switch stays off, which is the
+                 * canvas's `this.say(...)` — not a disabled control, because
+                 * the fact is about the form's shape and stops being true as
+                 * soon as a field is added above.
+                 */
+                if (patch === null) {
+                  toast.error(NO_EARLIER_FIELD)
+
+                  return
+                }
+
+                commit(patch)
+              }}
+              style={{
+                position: "relative",
+                width: 34,
+                height: 18,
+                flex: "0 0 34px",
+                borderRadius: 999,
+                background:
+                  condition !== null ? "var(--accent)" : "var(--line-strong)",
+                cursor: mayWrite ? "pointer" : "default",
+                border: "none",
+                padding: 0,
+              }}
+            >
+              <span
+                style={{
+                  position: "absolute",
+                  top: 2,
+                  left: condition !== null ? 18 : 2,
+                  width: 14,
+                  height: 14,
+                  borderRadius: 999,
+                  background: "#fff",
+                  boxShadow: "0 1px 3px rgba(8,12,18,.3)",
+                }}
+              />
+            </button>
+            <span style={{ fontSize: 13 }}>{CONDITION_TOGGLE_LABEL}</span>
+          </div>
+
+          {condition === null ? null : (
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  marginTop: 10,
+                }}
+              >
+                <select
+                  value={String(condition.fieldId)}
+                  onChange={(event) =>
+                    commit(
+                      conditionSourcePatch(
+                        Number(event.target.value),
+                        condition.op
+                      )
+                    )
+                  }
+                  disabled={!mayWrite}
+                  aria-label="The field this one depends on"
+                  style={SELECT}
+                >
+                  {/*
+                   * THE SOURCE IS LISTED EVEN WHEN IT IS NO LONGER OFFERABLE.
+                   * A reorder can leave a condition pointing at a field that
+                   * is now below this one; without this row the select would
+                   * show a blank and the registrar could not read what the
+                   * condition says before changing it.
+                   */}
+                  {sources.some((entry) => entry.id === condition.fieldId) ||
+                  source === undefined ? null : (
+                    <option value={String(condition.fieldId)}>
+                      {source.label}
+                    </option>
+                  )}
+                  {sources.map((entry) => (
+                    <option key={entry.id} value={String(entry.id)}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={condition.op}
+                  onChange={(event) =>
+                    commit(
+                      conditionOpPatch(
+                        condition.fieldId,
+                        event.target.value,
+                        condition.value
+                      )
+                    )
+                  }
+                  disabled={!mayWrite}
+                  aria-label="How the answer is compared"
+                  style={SELECT}
+                >
+                  {CONDITION_OPERATORS.map((operator) => (
+                    <option key={operator.value} value={operator.value}>
+                      {operator.label}
+                    </option>
+                  ))}
+                </select>
+
+                {valueControl.kind === "select" ? (
+                  <select
+                    value={condition.value ?? ""}
+                    onChange={(event) =>
+                      commit(
+                        conditionValuePatch(
+                          condition.fieldId,
+                          condition.op,
+                          event.target.value
+                        )
+                      )
+                    }
+                    disabled={!mayWrite}
+                    aria-label="The answer it depends on"
+                    style={SELECT}
+                  >
+                    <option value="">{CONDITION_VALUE_PROMPT}</option>
+                    {valueControl.options.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+
+                {valueControl.kind === "text" ? (
+                  <input
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    onBlur={() =>
+                      value !== (condition.value ?? "") &&
+                      commit(
+                        conditionValuePatch(
+                          condition.fieldId,
+                          condition.op,
+                          value
+                        )
+                      )
+                    }
+                    disabled={!mayWrite}
+                    placeholder={CONDITION_VALUE_PLACEHOLDER}
+                    aria-label="The answer it depends on"
+                    style={{ ...SELECT, fontFamily: "inherit" }}
+                  />
+                ) : null}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: "var(--txt4)",
+                  marginTop: 6,
+                  lineHeight: 1.5,
+                }}
+              >
+                {CONDITION_NOTE}
+              </div>
+            </>
+          )}
+        </div>
       ) : null}
     </div>
   )

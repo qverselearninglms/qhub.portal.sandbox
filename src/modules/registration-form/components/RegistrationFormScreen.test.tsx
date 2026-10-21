@@ -1412,6 +1412,519 @@ describe("the field inspector", () => {
     })
   })
 
+  describe("the conditional", () => {
+    /**
+     * TWO FIELDS, NOT ONE. Every other inspector test mounts a form with the
+     * single field it inspects; a conditional needs something ABOVE it, so
+     * these mount a dropdown at position 1 and the inspected field at 2.
+     *
+     * The dropdown's own type carries `canBeConditionSource: true` while the
+     * inspected text field's row carries false — the pair that makes the
+     * palette filter visible. A fixture where both could be sources would
+     * pass whether the filter ran or not.
+     */
+    const source = {
+      id: 9,
+      position: 1,
+      type: "select",
+      label: "Your faculty",
+      help: null,
+      required: true,
+      locked: null,
+      lockedBadge: null,
+      lockedReason: null,
+      optionsPinned: false,
+      condition: null,
+      options: ["Science", "Arts"],
+    }
+
+    const rows = [
+      paletteRow(),
+      paletteRow({
+        type: "select",
+        takesOptions: true,
+        takesLengthBounds: false,
+        canBeConditionSource: true,
+      }),
+    ]
+
+    const withPair = (f: Record<string, unknown>) => {
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [source, f],
+              },
+            ],
+          },
+          palette: rows,
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+    }
+
+    const toggle = () => byLabel("Only show this field when\u2026")
+
+    const choose = async (el: HTMLElement, value: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLSelectElement.prototype,
+          "value"
+        )?.set
+
+        setter?.call(el, value)
+        el.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+    }
+
+    it("draws the toggle, off, with no selects under it", async () => {
+      withPair(field({ position: 2 }))
+      await open()
+      await pickField()
+
+      expect(toggle()?.getAttribute("aria-checked")).toBe("false")
+      expect(byLabel("The field this one depends on")).toBeNull()
+      expect(panel()).not.toContain("Only earlier fields can be used.")
+    })
+
+    it("is not drawn where the served flag refuses a condition", async () => {
+      withPair(field({ position: 2 }))
+
+      const served = mocks.draft()
+
+      mocks.draft.mockReturnValue({
+        ...served,
+        data: {
+          ...served.data,
+          /* takesRequired stays true: a gate on the wrong flag still draws. */
+          palette: [paletteRow({ takesCondition: false }), rows[1]],
+        },
+      })
+      await open()
+      await pickField()
+
+      /*
+       * THE PANEL IS OPEN AND THE TOGGLE IS NOT IN IT. Asserting only the
+       * absence would hold just as well if the mount had failed outright and
+       * nothing at all were drawn.
+       */
+      expect(byLabel("Question")).not.toBeNull()
+      expect(byLabel("Required")).not.toBeNull()
+      expect(toggle()).toBeNull()
+    })
+
+    it("switches on against the field directly above it", async () => {
+      withPair(field({ position: 2 }))
+      await open()
+      await pickField()
+
+      await act(async () => toggle()?.click())
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        {
+          fieldId: 11,
+          patch: { condition: { fieldId: 9, op: "is", value: "" } },
+        },
+        expect.anything()
+      )
+    })
+
+    it("refuses when nothing sits above it, and sends nothing", async () => {
+      /* The inspected field at position 1, the dropdown below it at 2 — the
+       * same two rows, reordered, so only the ordering decides. */
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [field({ position: 1 }), { ...source, position: 2 }],
+              },
+            ],
+          },
+          palette: rows,
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+      await open()
+      await pickField()
+
+      const { toast } = (await import("sonner")) as unknown as {
+        toast: { error: ReturnType<typeof vi.fn> }
+      }
+
+      toast.error.mockClear()
+
+      await act(async () => toggle()?.click())
+
+      expect(fieldUpdated).not.toHaveBeenCalled()
+      expect(toast.error).toHaveBeenCalledWith("No earlier field to depend on")
+    })
+
+    it("switches off by clearing the condition", async () => {
+      withPair(
+        field({
+          position: 2,
+          condition: {
+            fieldId: 9,
+            fieldLabel: "Your faculty",
+            op: "is",
+            value: "Science",
+          },
+        })
+      )
+      await open()
+      await pickField()
+
+      expect(toggle()?.getAttribute("aria-checked")).toBe("true")
+
+      await act(async () => toggle()?.click())
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { condition: null } },
+        expect.anything()
+      )
+    })
+
+    it("offers the source's own answers, and the three operators", async () => {
+      withPair(
+        field({
+          position: 2,
+          condition: {
+            fieldId: 9,
+            fieldLabel: "Your faculty",
+            op: "is",
+            value: "Science",
+          },
+        })
+      )
+      await open()
+      await pickField()
+
+      const values = byLabel("The answer it depends on") as HTMLSelectElement
+
+      expect(values.tagName).toBe("SELECT")
+      expect(
+        Array.from(values.options).map((option) => option.textContent)
+      ).toEqual(["Choose\u2026", "Science", "Arts"])
+
+      const ops = byLabel("How the answer is compared") as HTMLSelectElement
+
+      expect(Array.from(ops.options).map((option) => option.value)).toEqual([
+        "is",
+        "not",
+        "filled",
+      ])
+      expect(panel()).toContain("Only earlier fields can be used.")
+    })
+
+    it("drops the value when the source changes", async () => {
+      /* A second eligible source above, so the select has somewhere to go. */
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [
+                  source,
+                  { ...source, id: 10, position: 2, label: "Your mode" },
+                  field({
+                    position: 3,
+                    condition: {
+                      fieldId: 9,
+                      fieldLabel: "Your faculty",
+                      op: "not",
+                      value: "Science",
+                    },
+                  }),
+                ],
+              },
+            ],
+          },
+          palette: rows,
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+      await open()
+      await pickField()
+
+      await choose(
+        byLabel("The field this one depends on") as HTMLElement,
+        "10"
+      )
+
+      /* The operator survives and the value does not. */
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        {
+          fieldId: 11,
+          patch: { condition: { fieldId: 10, op: "not", value: "" } },
+        },
+        expect.anything()
+      )
+    })
+
+    it("keeps the value when the operator changes", async () => {
+      withPair(
+        field({
+          position: 2,
+          condition: {
+            fieldId: 9,
+            fieldLabel: "Your faculty",
+            op: "is",
+            value: "Science",
+          },
+        })
+      )
+      await open()
+      await pickField()
+
+      await choose(byLabel("How the answer is compared") as HTMLElement, "not")
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        {
+          fieldId: 11,
+          patch: { condition: { fieldId: 9, op: "not", value: "Science" } },
+        },
+        expect.anything()
+      )
+    })
+
+    it("drops the value control for is-answered", async () => {
+      withPair(
+        field({
+          position: 2,
+          condition: {
+            fieldId: 9,
+            fieldLabel: "Your faculty",
+            op: "filled",
+            value: null,
+          },
+        })
+      )
+      await open()
+      await pickField()
+
+      /* The source still has a closed answer set — the operator is the only
+       * reason the control is gone. */
+      expect(byLabel("The answer it depends on")).toBeNull()
+      expect(byLabel("How the answer is compared")).not.toBeNull()
+    })
+
+    it("draws a text box over a source with no closed answer set", async () => {
+      const typed = {
+        ...source,
+        id: 9,
+        type: "text",
+        label: "Your matric",
+        options: undefined,
+      }
+
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [
+                  typed,
+                  field({
+                    position: 2,
+                    condition: {
+                      fieldId: 9,
+                      fieldLabel: "Your matric",
+                      op: "is",
+                      value: "KASU",
+                    },
+                  }),
+                ],
+              },
+            ],
+          },
+          /* The text row is a source here, which is what makes the control
+           * reachable; its answer set is what makes it a text box. */
+          palette: [paletteRow({ canBeConditionSource: true }), rows[1]],
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+      await open()
+      await pickField()
+
+      const box = byLabel("The answer it depends on") as HTMLInputElement
+
+      expect(box.tagName).toBe("INPUT")
+      expect(box.value).toBe("KASU")
+    })
+
+    it("commits a typed value on blur and not on each keystroke", async () => {
+      const typed = { ...source, id: 9, type: "text", options: undefined }
+
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [
+                  typed,
+                  field({
+                    position: 2,
+                    condition: {
+                      fieldId: 9,
+                      fieldLabel: "Your faculty",
+                      op: "is",
+                      value: "",
+                    },
+                  }),
+                ],
+              },
+            ],
+          },
+          palette: [paletteRow({ canBeConditionSource: true }), rows[1]],
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+      await open()
+      await pickField()
+
+      const box = byLabel("The answer it depends on") as HTMLElement
+
+      await type(box, "KASU")
+
+      expect(fieldUpdated).not.toHaveBeenCalled()
+
+      await blur(box)
+
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        {
+          fieldId: 11,
+          patch: { condition: { fieldId: 9, op: "is", value: "KASU" } },
+        },
+        expect.anything()
+      )
+    })
+
+    it("keeps naming a source a reorder left below it", async () => {
+      /* The condition points UP at nothing: field 9 now sits BELOW the
+       * inspected field, which `reassertConditions()` would refuse. The
+       * select must still read the condition rather than show a blank. */
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields: [
+                  field({
+                    position: 1,
+                    condition: {
+                      fieldId: 9,
+                      fieldLabel: "Your faculty",
+                      op: "is",
+                      value: "Science",
+                    },
+                  }),
+                  { ...source, position: 2 },
+                ],
+              },
+            ],
+          },
+          palette: rows,
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+      await open()
+      await pickField()
+
+      const sources = byLabel(
+        "The field this one depends on"
+      ) as HTMLSelectElement
+
+      expect(
+        Array.from(sources.options).map((option) => option.textContent)
+      ).toEqual(["Your faculty"])
+      expect(sources.value).toBe("9")
+    })
+
+    it("gives a reader the toggle and the selects disabled", async () => {
+      withPair(
+        field({
+          position: 2,
+          condition: {
+            fieldId: 9,
+            fieldLabel: "Your faculty",
+            op: "is",
+            value: "Science",
+          },
+        })
+      )
+      await act(async () => {
+        root.render(<RegistrationFormScreen mayWrite={false} />)
+      })
+
+      const row = Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Full name")
+      ) as HTMLButtonElement
+
+      await act(async () => row.click())
+
+      expect((toggle() as HTMLButtonElement).disabled).toBe(true)
+      expect(
+        (byLabel("The field this one depends on") as HTMLSelectElement).disabled
+      ).toBe(true)
+    })
+  })
+
   it("gives a reader every box disabled and no add control", async () => {
     withField(field({ type: "select", options: ["Science"] }), [
       paletteRow({
