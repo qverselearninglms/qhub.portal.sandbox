@@ -65,7 +65,7 @@ afterEach(() => {
 
 async function open(tenantId: number = 7) {
   await act(async () => {
-    root.render(<LecturersTab tenantId={tenantId} />)
+    root.render(<LecturersTab tenantId={tenantId} shortName="KASU" />)
   })
 }
 
@@ -110,11 +110,56 @@ describe("the table", () => {
     await open()
 
     expect(host.textContent).toContain("Dr. Amina Yusuf")
+    /* B109 §1 — the staff number joins the sub-line, between the two. */
     expect(host.textContent).toContain(
-      "Senior Lecturer · amina.yusuf@unilag.edu.ng"
+      "Senior Lecturer · UNILAG/STAFF/118 · amina.yusuf@unilag.edu.ng"
     )
     expect(host.textContent).toContain("Science · Microbiology")
     expect(host.textContent).toContain("MCB 101, MCB 102")
+  })
+
+  /**
+   * THE STAFF NUMBER IS THE ONLY MONO RUN in the sub-line, and only a mount
+   * can show that — the segments test proves the flag, this proves the flag
+   * reaches a style.
+   */
+  it("sets the staff number in mono and the rest in the body face", async () => {
+    await open()
+
+    const mono = Array.from(host.querySelectorAll("span")).filter((el) =>
+      (el as HTMLElement).style.fontFamily.includes("geist-mono")
+    )
+
+    expect(mono.map((el) => el.textContent)).toContain("UNILAG/STAFF/118")
+    expect(mono.map((el) => el.textContent)).not.toContain("Senior Lecturer")
+  })
+
+  /**
+   * B109 §1's card fills the column the held "Add a lecturer" form left
+   * empty. It is a card and not a form on purpose: creating and inviting stay
+   * on the tenant, so a submit here would have nothing to call.
+   */
+  describe("the adding-lecturers card", () => {
+    it("names the school and where it adds them", async () => {
+      await open()
+
+      expect(host.textContent).toContain("Adding lecturers")
+      expect(host.textContent).toContain(
+        "KASU adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
+      )
+      expect(host.textContent).toContain(
+        "Each needs a staff number (up to 30 characters, unique at the school)"
+      )
+    })
+
+    /** No control, which is the whole point of the ruling. */
+    it("offers no form", async () => {
+      await open()
+
+      expect(host.querySelector("input, select, textarea")).toBeNull()
+      expect(host.textContent).not.toContain("Add & invite")
+      expect(host.textContent).not.toContain("Add a lecturer")
+    })
   })
 
   it("names the programmes a coordinator runs", async () => {

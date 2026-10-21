@@ -28,8 +28,14 @@ vi.mock("@/modules/platform-programmes/components/ProgrammesTab", () => ({
 }))
 
 vi.mock("@/modules/platform-programmes/components/LecturersTab", () => ({
-  LecturersTab: ({ tenantId }: { tenantId?: number }) => {
-    mocks.lecturers(tenantId)
+  LecturersTab: ({
+    tenantId,
+    shortName,
+  }: {
+    tenantId?: number
+    shortName?: string
+  }) => {
+    mocks.lecturers(tenantId, shortName)
     return <div data-testid="lecturers-body" />
   },
 }))
@@ -136,7 +142,7 @@ describe("the tab row", () => {
 
     await press("Lecturers & teaching load")
 
-    expect(mocks.lecturers).toHaveBeenCalledWith(41)
+    expect(mocks.lecturers).toHaveBeenCalledWith(41, "Kano Poly")
   })
 
   /** The tabs are real buttons with an inherited font, like every control here. */
@@ -174,5 +180,34 @@ describe("the school's short name", () => {
     })
 
     expect(mocks.programmes).toHaveBeenCalledWith(undefined, undefined)
+  })
+})
+
+/**
+ * THE SHORT NAME'S SECOND HOP — B109 §1.
+ *
+ * The same gap as the programmes body's, found the same way: a mutation
+ * dropping `shortName` from `<LecturersTab>` SURVIVED, because this mock
+ * recorded only the id and the tab's own test supplies the prop itself. The
+ * card would have read "This institution adds lecturers…" in production while
+ * every test said "KASU".
+ */
+describe("the short name reaches the lecturers body too", () => {
+  /* The body mounts only once its tab is pressed — the screen opens on the
+     programmes one. */
+  it("hands it down with the id", async () => {
+    await open(7)
+    await press("Lecturers & teaching load")
+
+    expect(mocks.lecturers).toHaveBeenCalledWith(7, "Kano Poly")
+  })
+
+  it("is undefined when the page has no school yet", async () => {
+    await act(async () => {
+      root.render(<ProgrammesScreen />)
+    })
+    await press("Lecturers & teaching load")
+
+    expect(mocks.lecturers).toHaveBeenCalledWith(undefined, undefined)
   })
 })

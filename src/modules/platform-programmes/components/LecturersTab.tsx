@@ -5,7 +5,9 @@ import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-oper
 import {
   lecturerDepartment,
   lecturerFigure,
-  lecturerSubLine,
+  ADDING_LECTURERS_NOTE,
+  addingLecturersLine,
+  lecturerSubLineSegments,
   lecturerTeaching,
   lecturerUnitTone,
 } from "@/modules/platform-programmes/components/programme-lecturers"
@@ -15,16 +17,19 @@ import {
  * (markup `:126-131`, view model `:233-234`).
  *
  * ===================================================================
- * THE LEFT COLUMN ONLY. THE RIGHT ONE IS A WRITE AND IS HELD
+ * THE SECOND COLUMN IS A CARD, NOT A FORM — B109 §1
  * ===================================================================
- * The drawn tab is two columns: this load table, and an "Add a lecturer"
- * panel (`:133-146`) that creates a staff account with the Lecturer role and
- * sends an invitation. That panel is card 6, and it has no console endpoint —
- * `LecturerController::store` and the invitation controller are TENANT routes,
- * and the platform routes carry neither. Filed in DEFERRED_BACKLOG.
+ * The drawn tab was two columns: this load table, and an "Add a lecturer"
+ * panel that created a staff account with the Lecturer role and sent an
+ * invitation. It was held because it had no console endpoint —
+ * `LecturerController::store` and the invitation controller are TENANT routes
+ * and the platform routes carry neither.
  *
- * So the table fills the row on its own. A drawn panel whose submit has
- * nothing to call would be worse.
+ * B109 §1 settles it: creating and inviting STAY on the tenant
+ * (`lecturers.manage`), and the form is replaced by a read-only "Adding
+ * lecturers" card that says where the school does it. So the column is filled
+ * by an explanation rather than by a control whose submit has nothing to
+ * call.
  *
  * EVERY FIGURE IS THE SERVER'S. The directory answers `teachingCount`,
  * `teachingCodes`, `teachingUnits` (summed over DISTINCT courses — a lecturer
@@ -49,7 +54,14 @@ const GRID = {
 
 const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
 
-export function LecturersTab({ tenantId }: { tenantId?: number }) {
+export function LecturersTab({
+  tenantId,
+  shortName,
+}: {
+  tenantId?: number
+  /** For B109 §1's card, which names the school. */
+  shortName?: string
+}) {
   const school = tenantId ?? null
   const directory = useTenantDirectory(school ?? 0, { kind: "lecturers" })
 
@@ -156,7 +168,21 @@ export function LecturersTab({ tenantId }: { tenantId?: number }) {
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 500 }}>{person.name}</div>
               <div style={{ fontSize: 11, color: "var(--txt4)" }}>
-                {lecturerSubLine(person)}
+                {/*
+                  B109 §1 — THE STAFF NUMBER IS ITS OWN MONO SEGMENT. The
+                  separators stay outside the mono run: the canvas puts
+                  " · " inside it (`staff: " · " + …`), which sets a middle
+                  dot in a monospace face for no reason anyone can see, and
+                  keeping them out lets the segments join uniformly.
+                */}
+                {lecturerSubLineSegments(person).map((segment, index) => (
+                  <span key={segment.text}>
+                    {index === 0 ? "" : " · "}
+                    <span style={segment.mono ? MONO : undefined}>
+                      {segment.text}
+                    </span>
+                  </span>
+                ))}
               </div>
             </div>
             <div style={{ color: "var(--txt2)" }}>
@@ -200,6 +226,40 @@ export function LecturersTab({ tenantId }: { tenantId?: number }) {
         <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 10 }}>
           Units turn amber above 18 per session. Lecturers are the school&apos;s
           staff accounts with the Lecturer role.
+        </div>
+      </div>
+
+      {/* B109 §1's card, filling the column the held form left empty. */}
+      <div
+        style={{
+          flex: "1 1 300px",
+          minWidth: 0,
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "16px 18px",
+        }}
+      >
+        <div style={{ fontSize: 14, fontWeight: 600 }}>Adding lecturers</div>
+        <div
+          style={{
+            fontSize: 12.5,
+            color: "var(--txt2)",
+            marginTop: 6,
+            lineHeight: 1.55,
+          }}
+        >
+          {addingLecturersLine(shortName ?? "")}
+        </div>
+        <div
+          style={{
+            fontSize: 11.5,
+            color: "var(--txt4)",
+            marginTop: 10,
+            lineHeight: 1.5,
+          }}
+        >
+          {ADDING_LECTURERS_NOTE}
         </div>
       </div>
     </div>

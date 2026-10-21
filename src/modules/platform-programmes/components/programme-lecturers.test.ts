@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  ADDING_LECTURERS_NOTE,
   LECTURER_UNIT_CEILING,
+  addingLecturersLine,
   lecturerDepartment,
   lecturerFigure,
-  lecturerSubLine,
+  lecturerSubLineSegments,
   lecturerTeaching,
   lecturerUnitTone,
 } from "@/modules/platform-programmes/components/programme-lecturers"
@@ -34,31 +36,108 @@ const aLecturer = (over: Partial<DirectoryPerson> = {}): DirectoryPerson =>
   }) as DirectoryPerson
 
 describe("the row's sub-line", () => {
-  it("reads rank · email", () => {
-    expect(lecturerSubLine(aLecturer())).toBe(
-      "Senior Lecturer · amina.yusuf@unilag.edu.ng"
+  const text = (person: DirectoryPerson) =>
+    lecturerSubLineSegments(person)
+      .map((segment) => segment.text)
+      .join(" · ")
+
+  /**
+   * B109 §1 — the staff number joins the line, between the designation and
+   * the email, and it is the only mono segment.
+   *
+   * IT ARRIVES AS `identifier`, not `staffNumber`: the directory's lecturer
+   * branch selects `lecturers.staff_number as identifier` because the same
+   * branch serves students, whose identifier is a matric number.
+   */
+  it("reads designation · staff number · email", () => {
+    expect(text(aLecturer())).toBe(
+      "Senior Lecturer · UNILAG/STAFF/118 · amina.yusuf@unilag.edu.ng"
+    )
+  })
+
+  it("sets the staff number in mono, and nothing else", () => {
+    const segments = lecturerSubLineSegments(aLecturer())
+
+    expect(segments.filter((s) => s.mono).map((s) => s.text)).toEqual([
+      "UNILAG/STAFF/118",
+    ])
+    expect(segments.filter((s) => !s.mono).map((s) => s.text)).toEqual([
+      "Senior Lecturer",
+      "amina.yusuf@unilag.edu.ng",
+    ])
+  })
+
+  /**
+   * THE DESIGNATION WAS NOT SERVED UNTIL S8.15, so a row written against an
+   * older API has a null there. It drops rather than leading with a dot.
+   */
+  it("drops an absent designation", () => {
+    expect(text(aLecturer({ designation: null }))).toBe(
+      "UNILAG/STAFF/118 · amina.yusuf@unilag.edu.ng"
     )
   })
 
   /**
-   * THE RANK WAS NOT SERVED UNTIL THIS SESSION, so every row written against
-   * an older API has a null there. It drops rather than printing "· email".
+   * B109 §1 KEEPS THE STAFF NUMBER REQUIRED, so an empty one cannot arrive
+   * from the API — but the canvas INVENTS one when its demo row has none
+   * (`short + "/SS/" + …`) and production must not. The segment drops, like
+   * the other two.
    */
-  it("drops an absent rank", () => {
-    const line = lecturerSubLine(aLecturer({ designation: null }))
+  it("drops an absent staff number rather than inventing one", () => {
+    const segments = lecturerSubLineSegments(aLecturer({ identifier: null }))
 
-    expect(line).toBe("amina.yusuf@unilag.edu.ng")
-    expect(line.startsWith("·")).toBe(false)
+    expect(segments.map((s) => s.text)).toEqual([
+      "Senior Lecturer",
+      "amina.yusuf@unilag.edu.ng",
+    ])
+    expect(segments.some((s) => s.mono)).toBe(false)
   })
 
   it("drops an absent email", () => {
-    expect(lecturerSubLine(aLecturer({ email: null }))).toBe("Senior Lecturer")
+    expect(text(aLecturer({ email: null }))).toBe(
+      "Senior Lecturer · UNILAG/STAFF/118"
+    )
   })
 
-  it("is empty when it knows neither", () => {
-    expect(lecturerSubLine(aLecturer({ designation: null, email: null }))).toBe(
-      ""
+  it("answers nothing when it knows nothing", () => {
+    expect(
+      lecturerSubLineSegments(
+        aLecturer({ designation: null, identifier: null, email: null })
+      )
+    ).toEqual([])
+  })
+
+  it("trims each segment rather than drawing a space", () => {
+    expect(text(aLecturer({ designation: "  Reader  " }))).toBe(
+      "Reader · UNILAG/STAFF/118 · amina.yusuf@unilag.edu.ng"
     )
+  })
+})
+
+/** B109 §1's card, which replaces the held "Add a lecturer" form. */
+describe("the adding-lecturers card", () => {
+  it("names the school and where it adds them", () => {
+    expect(addingLecturersLine("KASU")).toBe(
+      "KASU adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
+    )
+  })
+
+  it("stands in for a missing short name", () => {
+    expect(addingLecturersLine("  ")).toBe(
+      "This institution adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
+    )
+  })
+
+  /** The 30 and the uniqueness are the shipped rules, per B109 §1. */
+  it("says what each lecturer needs", () => {
+    expect(ADDING_LECTURERS_NOTE).toBe(
+      'Each needs a staff number (up to 30 characters, unique at the school) and a designation such as "Senior Lecturer". New lecturers appear here, ready to assign to courses.'
+    )
+  })
+
+  /** B108's withdrawn bounds must not come back. */
+  it("does not quote B108's withdrawn maximum", () => {
+    expect(ADDING_LECTURERS_NOTE).not.toContain("20 characters")
   })
 })
 

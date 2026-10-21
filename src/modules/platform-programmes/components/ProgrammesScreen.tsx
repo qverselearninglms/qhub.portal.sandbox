@@ -89,7 +89,7 @@ export function ProgrammesScreen({
       {tab === "programmes" ? (
         <ProgrammesTab tenantId={tenantId} shortName={shortName} />
       ) : (
-        <LecturersTab tenantId={tenantId} />
+        <LecturersTab tenantId={tenantId} shortName={shortName} />
       )}
     </div>
   )

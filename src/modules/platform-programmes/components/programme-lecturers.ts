@@ -11,13 +11,58 @@ import type { DirectoryPerson } from "@/modules/platform-operations/types"
  * a figure the server already summed.
  */
 
-/** `:234` — the sub-line under the name: "Senior Lecturer · a.yusuf@unilag.edu.ng". */
-export function lecturerSubLine(person: DirectoryPerson): string {
-  return [person.designation ?? "", person.email ?? ""]
-    .map((part) => part.trim())
-    .filter((part) => part !== "")
-    .join(" · ")
+/** One run of the sub-line, and whether it is set in mono. */
+export type LecturerSubLineSegment = { text: string; mono: boolean }
+
+/**
+ * `:234` — the sub-line under the name, as SEGMENTS: "Senior Lecturer ·
+ * KASU/SS/0412 · a.yusuf@unilag.edu.ng", with the staff number in mono.
+ *
+ * SEGMENTS AND NOT ONE STRING, which is the whole reason this changed shape.
+ * B109 §1 draws the staff number "as its own mono segment", and a joined
+ * string cannot carry which run is mono — the caller would have to split it
+ * back apart on " · ", and a designation containing a middle dot would split
+ * wrong.
+ *
+ * THE STAFF NUMBER IS `identifier` ON THE WIRE, not `staffNumber`. The
+ * directory's lecturer branch selects `lecturers.staff_number as identifier`
+ * because the same branch serves students, whose identifier is a matric
+ * number. B109 names the field by what it is; the column it arrives in is
+ * what this has to read.
+ *
+ * NO FALLBACK IS INVENTED. The canvas generates a staff number when its demo
+ * row has none (`short + "/SS/" + …`); production must not, and does not need
+ * to — B109 §1 keeps the column required, so a lecturer always has one. If it
+ * ever arrives empty the segment is dropped, which is what the other two do.
+ */
+export function lecturerSubLineSegments(
+  person: DirectoryPerson
+): LecturerSubLineSegment[] {
+  return [
+    { text: (person.designation ?? "").trim(), mono: false },
+    { text: (person.identifier ?? "").trim(), mono: true },
+    { text: (person.email ?? "").trim(), mono: false },
+  ].filter((segment) => segment.text !== "")
 }
+
+/**
+ * B109 §1's "Adding lecturers" card, which replaces the drawn "Add a
+ * lecturer" form.
+ *
+ * THE FORM IS NOT BUILT AND WILL NOT BE, from here: creating and inviting a
+ * lecturer are TENANT routes on `lecturers.manage`, and B109 §1 rules that
+ * they stay there. So the card says where the school does it instead, rather
+ * than leaving the second column empty with no explanation.
+ */
+export function addingLecturersLine(shortName: string): string {
+  const short = shortName.trim() === "" ? "This institution" : shortName.trim()
+
+  return `${short} adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here.`
+}
+
+/** The card's second line, from the canvas. */
+export const ADDING_LECTURERS_NOTE =
+  'Each needs a staff number (up to 30 characters, unique at the school) and a designation such as "Senior Lecturer". New lecturers appear here, ready to assign to courses.'
 
 /**
  * `:234` — the DEPARTMENT column, which the canvas composes as
