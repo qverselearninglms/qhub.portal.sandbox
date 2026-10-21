@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  COHORT_NOTE,
   assignableLecturers,
+  coursesEmptyLine,
   courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
@@ -338,5 +340,83 @@ describe("whether a course can take a lecturer at all", () => {
    */
   it("cannot when it is not offered", () => {
     expect(courseAcceptsLecturers(aCourse({ offeringId: null }))).toBe(false)
+  })
+})
+
+/**
+ * B107 ruling 4 — the courses card's two empty states and the cohort note.
+ *
+ * The mounted assertions live in ProgrammesTab.test.tsx; these pin the
+ * sentences themselves, which is where the module keeps its copy.
+ */
+describe("the empty state under the course table", () => {
+  const byLevel = {
+    usesLevels: true,
+    courseCount: 0,
+    unitTotal: 0,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [
+      {
+        id: 1,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 0,
+        courses: [],
+      },
+      {
+        id: 2,
+        name: "200 Level",
+        numericValue: 200,
+        courseCount: 0,
+        courses: [],
+      },
+    ],
+  }
+
+  it("names the active rung", () => {
+    expect(coursesEmptyLine(byLevel, 2)).toBe("No courses at 200 Level yet.")
+  })
+
+  /** The chips default to the first rung, and so does this. */
+  it("names the first rung when none is active", () => {
+    expect(coursesEmptyLine(byLevel, null)).toBe("No courses at 100 Level yet.")
+  })
+
+  /**
+   * A cohort programme has no rungs, so the sentence cannot name one — and
+   * must not fall through to naming the first of an empty list.
+   */
+  it("names the cohort instead of a level", () => {
+    expect(
+      coursesEmptyLine({ ...byLevel, usesLevels: false, levels: [] }, null)
+    ).toBe("No courses in this cohort yet.")
+  })
+
+  /**
+   * THE FLAG DECIDES, NOT THE EMPTINESS. A ladder that said cohort while
+   * carrying rungs would still be a cohort — naming one of its rungs would
+   * contradict the note drawn above the table.
+   */
+  it("names the cohort even if rungs somehow arrived with it", () => {
+    expect(coursesEmptyLine({ ...byLevel, usesLevels: false }, 2)).toBe(
+      "No courses in this cohort yet."
+    )
+  })
+
+  it("falls back to this level when the ladder has not loaded", () => {
+    expect(coursesEmptyLine(undefined, 2)).toBe("No courses at this level yet.")
+  })
+
+  it("falls back rather than naming the wrong rung for an unknown id", () => {
+    expect(coursesEmptyLine({ ...byLevel, levels: [] }, 99)).toBe(
+      "No courses at this level yet."
+    )
+  })
+
+  it("holds the ruling's cohort note", () => {
+    expect(COHORT_NOTE).toBe(
+      "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+    )
   })
 })

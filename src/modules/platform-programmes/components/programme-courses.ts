@@ -195,3 +195,48 @@ export function assignableLecturers(
 export function courseAcceptsLecturers(course: ProgrammeCourse): boolean {
   return course.offeringId !== null
 }
+
+/**
+ * B107 ruling 4 — what the card says instead of level chips when a programme
+ * runs as a cohort.
+ *
+ * `usesLevels` IS THE FACT, not the programme's `isCohortBased` flag: the
+ * ladder is what the chips are drawn from, and `ProgrammeCourseLadder`
+ * answers `usesLevels: false` for a cohort programme by construction. Keying
+ * the copy off the same read that keys the chips means the sentence and the
+ * absence of chips can never disagree.
+ */
+export const COHORT_NOTE =
+  "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+
+/**
+ * The empty state under the course table — ruling 4 gives it two forms.
+ *
+ * NAMES THE LEVEL rather than saying "this level", which the first lift drew.
+ * The chip row and the table are far enough apart on a narrow pane that
+ * "this" has to be resolved by scrolling back up to see which chip is
+ * pressed.
+ *
+ * FALLS BACK TO "this level" when the rung cannot be named — a ladder that has
+ * not loaded, or an active id that matches no rung. A sentence naming the
+ * wrong level is worse than one naming none.
+ */
+export function coursesEmptyLine(
+  ladder: ProgrammeCourseLadder | undefined,
+  activeLevelId: number | null
+): string {
+  if (ladder === undefined) {
+    return "No courses at this level yet."
+  }
+
+  if (!ladder.usesLevels) {
+    return "No courses in this cohort yet."
+  }
+
+  const level =
+    ladder.levels.find((row) => row.id === activeLevelId) ?? ladder.levels[0]
+
+  return level === undefined
+    ? "No courses at this level yet."
+    : `No courses at ${level.name} yet.`
+}

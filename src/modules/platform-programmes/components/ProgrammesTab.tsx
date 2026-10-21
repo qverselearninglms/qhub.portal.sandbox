@@ -3,10 +3,16 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
+import { envelopeMessage, errorCode, errorEnvelope } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
+import {
+  type OccupiedLevel,
+  capacityRefusal,
+  durationToast,
+  shortenRefusal,
+} from "@/modules/platform-programmes/components/programme-duration"
 import {
   CHOOSE_DEPARTMENT,
   departmentBorderTone,
@@ -27,12 +33,14 @@ import {
 import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
+  COHORT_NOTE,
   assignableLecturers,
   courseAcceptsLecturers,
   courseLecturerLabel,
   courseSemesterLabel,
   programmeCourseSummary,
   programmeCoursesAt,
+  coursesEmptyLine,
   programmeLevelChips,
 } from "@/modules/platform-programmes/components/programme-courses"
 import {
@@ -338,7 +346,17 @@ export function ProgrammesTab({
   const save = (
     id: number,
     patch: Parameters<typeof update.mutate>[0]["payload"],
-    said: string
+    said: string,
+    /**
+     * A refusal this particular field can word better than the server can.
+     *
+     * The server's own sentence is deliberately general — "Something is still
+     * at a level this change would remove." — because it does not know which
+     * control was used. B107 ruling 6 wants the figures and the remedy, and
+     * the figures are in the envelope. Returning null falls back to the
+     * server's words, which is what every other field does.
+     */
+    worded?: (error: unknown) => string | null
   ) => {
     if (school === null) {
       return
@@ -350,12 +368,50 @@ export function ProgrammesTab({
         onSuccess: () => toast.success(said),
         onError: (error: unknown) => {
           reportRefusal(error)
+
+          const better = worded?.(error) ?? null
+
+          if (better !== null) {
+            toast.error(better)
+
+            return
+          }
+
           toast.error("That change did not save.", {
             description: envelopeMessage(error, "Nothing was changed."),
           })
         },
       }
     )
+  }
+
+  /**
+   * Ruling 6, read off the guard's envelope.
+   *
+   * THE CODE IS CHECKED, not just the presence of `levels`: another refusal
+   * carrying a field of that name would otherwise be reworded as a duration
+   * refusal. `PROGRAMME_LEVELS_IN_USE` is `ProgrammeDurationGuard`'s own
+   * constant value, read from the source rather than guessed from the class
+   * name.
+   */
+  const levelsInUseRefusal = (error: unknown): string | null => {
+    if (errorCode(error) !== "PROGRAMME_LEVELS_IN_USE") {
+      return null
+    }
+
+    const envelope = errorEnvelope<{
+      requestedDurationYears?: number
+      levels?: OccupiedLevel[]
+    }>(error)
+
+    const requested = envelope?.requestedDurationYears
+    const levels = envelope?.levels ?? []
+
+    if (typeof requested !== "number" || levels.length === 0) {
+      return null
+    }
+
+    return shortenRefusal(requested, levels)
   }
 
   /**
@@ -824,7 +880,20 @@ export function ProgrammesTab({
                     save(
                       programme.id,
                       { durationYears: Number(event.target.value) },
-                      "Duration saved"
+                      /*
+                       * Ruling 5 — the toast NAMES the rungs that went, and
+                       * there is no confirm step because nothing was lost.
+                       * The names come from the ladder because the update
+                       * answers the programme, not a list of removals; the
+                       * previous duration is `programme`'s, which still holds
+                       * the old value while this handler runs.
+                       */
+                      durationToast(
+                        Number(event.target.value),
+                        ladderRead.data,
+                        programme.durationYears
+                      ),
+                      levelsInUseRefusal
                     )
                   }
                   disabled={!mayWrite}
@@ -861,36 +930,110 @@ export function ProgrammesTab({
 
               <div>
                 <div style={LABEL}>Intake capacity</div>
-                <input
-                  value={
-                    programme.intakeCapacity === null
-                      ? ""
-                      : String(programme.intakeCapacity)
-                  }
-                  onChange={(event) => {
-                    const digits = event.target.value.replace(/[^0-9]/g, "")
 
-                    save(
-                      programme.id,
-                      {
-                        /*
-                         * EMPTY IS NULL AND NULL IS "NO CEILING"; 0 is
-                         * "admitting nobody". Clearing the box must not be
-                         * read as admitting nobody, and `:61` strips to
-                         * digits exactly like this.
-                         */
-                        intakeCapacity: digits === "" ? null : Number(digits),
-                      },
-                      "Capacity saved"
-                    )
-                  }}
-                  disabled={!mayWrite}
-                  aria-label="Intake capacity"
+                {/* `:61` — the figure and a "students" suffix share one
+                    bordered row, so the suffix reads as part of the field and
+                    not as a label beside it. */}
+                <div
                   style={{
-                    ...FIELD,
-                    fontFamily: "var(--font-geist-mono), monospace",
+                    display: "flex",
+                    alignItems: "center",
+                    background: "var(--panel)",
+                    border: `1px solid ${
+                      capacityRefusal(
+                        programme.intakeCapacity === null
+                          ? ""
+                          : String(programme.intakeCapacity)
+                      ) === null
+                        ? "var(--line-strong)"
+                        : "var(--warn)"
+                    }`,
+                    borderRadius: 9,
+                    padding: "0 9px",
                   }}
-                />
+                >
+                  <input
+                    value={
+                      programme.intakeCapacity === null
+                        ? ""
+                        : String(programme.intakeCapacity)
+                    }
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/[^0-9]/g, "")
+
+                      /*
+                       * Ruling 9 — 0 and anything over 100,000 are refused
+                       * HERE and never sent. The API takes either happily, so
+                       * a server round trip would succeed and the operator
+                       * would be told nothing; the refusal is the only thing
+                       * standing between a mistyped 0 and a programme that
+                       * reads as admitting nobody.
+                       */
+                      const refusal = capacityRefusal(digits)
+
+                      if (refusal !== null) {
+                        toast.error(refusal)
+
+                        return
+                      }
+
+                      save(
+                        programme.id,
+                        {
+                          /*
+                           * EMPTY IS NULL AND NULL IS "NO CEILING"; 0 is
+                           * "admitting nobody". Clearing the box must not be
+                           * read as admitting nobody, and `:61` strips to
+                           * digits exactly like this.
+                           */
+                          intakeCapacity: digits === "" ? null : Number(digits),
+                        },
+                        "Capacity saved"
+                      )
+                    }}
+                    disabled={!mayWrite}
+                    aria-label="Intake capacity"
+                    /* Ruling 9 — blank is no limit, and the box says so. */
+                    placeholder="No limit"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      background: "transparent",
+                      border: "none",
+                      /*
+                       * NO `outline: none`, which the canvas's inputs all
+                       * carry and this repo has never lifted — "gives every
+                       * control an inherited font and no inline outline"
+                       * fails on it. A borderless input inside a bordered row
+                       * is exactly where the focus ring matters most, since
+                       * the row's own border does not move when focus lands
+                       * on the input.
+                       */
+                      padding: "8px 0",
+                      fontSize: 13,
+                      color: "var(--txt)",
+                      fontFamily: "var(--font-geist-mono), monospace",
+                    }}
+                  />
+                  <span style={{ fontSize: 12, color: "var(--txt4)" }}>
+                    students
+                  </span>
+                </div>
+
+                {/*
+                  Ruling 9's note. The ruling also calls for an
+                  "Advisory — {n} admitted so far." line beneath this, turning
+                  amber over capacity — NOT DRAWN, because nothing serves an
+                  admitted count: the serializer has no such field and no
+                  endpoint answers one per programme. Filed rather than
+                  invented; a number we computed from something else would be
+                  a different claim wearing the ruling's words.
+                */}
+                <div
+                  style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 4 }}
+                >
+                  Blank means no limit.
+                </div>
               </div>
             </div>
 
@@ -1112,38 +1255,58 @@ export function ProgrammesTab({
                 </span>
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: 5,
-                  flexWrap: "wrap",
-                  marginTop: 12,
-                }}
-              >
-                {programmeLevelChips(ladderRead.data, levelId).map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => setLevelId(chip.id)}
-                    aria-pressed={chip.active}
-                    style={{
-                      fontSize: 12,
-                      fontWeight: chip.active ? 600 : 500,
-                      fontFamily: "inherit",
-                      color: chip.active ? "var(--txt)" : "var(--txt2)",
-                      background: chip.active
-                        ? "var(--accent-soft)"
-                        : "var(--panel)",
-                      border: `1px solid ${chip.active ? "var(--accent-brd)" : "var(--line-strong)"}`,
-                      padding: "6px 11px",
-                      borderRadius: 9,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
+              {/*
+                Ruling 4 — A COHORT PROGRAMME HAS NO CHIPS, and the card says
+                why rather than showing an empty row where they were. Keyed
+                off `usesLevels`, the same read the chips come from, so the
+                sentence cannot appear beside chips or go missing without
+                them.
+              */}
+              {ladderRead.data !== undefined && !ladderRead.data.usesLevels ? (
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    color: "var(--txt3)",
+                    marginTop: 12,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {COHORT_NOTE}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 5,
+                    flexWrap: "wrap",
+                    marginTop: 12,
+                  }}
+                >
+                  {programmeLevelChips(ladderRead.data, levelId).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setLevelId(chip.id)}
+                      aria-pressed={chip.active}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: chip.active ? 600 : 500,
+                        fontFamily: "inherit",
+                        color: chip.active ? "var(--txt)" : "var(--txt2)",
+                        background: chip.active
+                          ? "var(--accent-soft)"
+                          : "var(--panel)",
+                        border: `1px solid ${chip.active ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                        padding: "6px 11px",
+                        borderRadius: 9,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div style={{ ...COURSE_GRID, ...COURSE_HEAD }}>
                 <div>CODE</div>
@@ -1303,7 +1466,9 @@ export function ProgrammesTab({
                 </div>
               ))}
 
-              {/* `:79` — the empty state for a rung that holds nothing. */}
+              {/* `:79` — the empty state. Ruling 4 gives it two forms: it
+                  names the level for a by-level programme and says "cohort"
+                  for one that has none. */}
               {programmeCoursesAt(ladderRead.data, levelId).length === 0 ? (
                 <div
                   style={{
@@ -1312,7 +1477,7 @@ export function ProgrammesTab({
                     padding: "14px 2px",
                   }}
                 >
-                  No courses at this level yet.
+                  {coursesEmptyLine(ladderRead.data, levelId)}
                 </div>
               ) : null}
             </div>

@@ -665,7 +665,16 @@ describe("the record's own edits", () => {
     )
   })
 
-  it("sends a zero capacity as zero", async () => {
+  /**
+   * WAS "sends a zero capacity as zero" — B107 ruling 9 replaces that
+   * behaviour. 0 used to be sent as "admitting nobody"; the ruling refuses it,
+   * because a 0 in this box is almost always a cleared field typed over, and
+   * blank — not 0 — is how "no limit" is said.
+   *
+   * THE API STILL TAKES 0 HAPPILY, so the refusal has to be here: a round
+   * trip would succeed and the operator would be told nothing.
+   */
+  it("refuses a zero capacity and sends nothing", async () => {
     await open()
 
     const field = host.querySelector(
@@ -674,8 +683,40 @@ describe("the record's own edits", () => {
 
     await type(field, "0")
 
+    expect(saved).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Enter at least 1, or leave it blank for no limit."
+    )
+  })
+
+  it("refuses a capacity over the ceiling and sends nothing", async () => {
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Intake capacity']"
+    ) as HTMLInputElement
+
+    await type(field, "100001")
+
+    expect(saved).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "That's more than 100,000 — check the number."
+    )
+  })
+
+  /** Blank is no limit, and still saves as null. */
+  it("still sends a cleared capacity as null", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ intakeCapacity: 300 }) })
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Intake capacity']"
+    ) as HTMLInputElement
+
+    await type(field, "")
+
     expect(saved).toHaveBeenCalledWith(
-      expect.objectContaining({ payload: { intakeCapacity: 0 } }),
+      expect.objectContaining({ payload: { intakeCapacity: null } }),
       expect.anything()
     )
   })
@@ -985,15 +1026,20 @@ describe("the courses card", () => {
     await open()
 
     expect(host.textContent).toContain("MCB 101")
-    expect(host.textContent).not.toContain("No courses at this level yet.")
+    expect(host.textContent).not.toContain("No courses at")
   })
 
-  it("switches rung and says when one holds nothing", async () => {
+  /**
+   * The empty line NAMES THE RUNG as of B107 ruling 4 — it used to read "this
+   * level", which on a narrow pane has to be resolved by scrolling back up to
+   * see which chip is pressed.
+   */
+  it("switches rung and names the one that holds nothing", async () => {
     mocks.ladder.mockReturnValue({ data: LADDER })
     await open()
     await press("200 Level · 0")
 
-    expect(host.textContent).toContain("No courses at this level yet.")
+    expect(host.textContent).toContain("No courses at 200 Level yet.")
     expect(host.textContent).not.toContain("MCB 101")
   })
 
@@ -1499,5 +1545,233 @@ describe("the approval checklist's department line", () => {
 
     expect(host.textContent).toContain("Choose a department.")
     expect(host.textContent).not.toContain("Add a department.")
+  })
+})
+
+/**
+ * DURATION AND CAPACITY MOUNTED — B107 rulings 4, 5, 6 and 9.
+ *
+ * The sentences are asserted without a DOM in programme-duration.test.ts.
+ * What only a mount shows is that the duration select reaches the toast with
+ * the LADDER and the OLD duration (the two things it cannot get from the
+ * event), and that a refusal envelope is reworded rather than passed through.
+ */
+describe("changing the duration", () => {
+  const SIX = {
+    usesLevels: true,
+    courseCount: 0,
+    unitTotal: 0,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [100, 200, 300, 400, 500, 600].map((value) => ({
+      id: value,
+      name: `${value} Level`,
+      numericValue: value,
+      courseCount: 0,
+      courses: [],
+    })),
+  }
+
+  const duration = () =>
+    host.querySelector(
+      "select[aria-label='Duration in years']"
+    ) as HTMLSelectElement
+
+  async function choose(years: string) {
+    const select = duration()
+
+    await act(async () => {
+      select.value = years
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  /** Ruling 5 — the toast names what went, from the ladder. */
+  it("names the removed rungs in the success toast", async () => {
+    mocks.ladder.mockReturnValue({ data: SIX })
+    mocks.detail.mockReturnValue({ data: aProgramme({ durationYears: 6 }) })
+    await open()
+
+    await choose("2")
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { durationYears: 2 } }),
+      expect.anything()
+    )
+
+    /* The toast text is the third argument, which `save` passes to onSuccess. */
+    const options = saved.mock.calls.at(-1)?.[1] as {
+      onSuccess: () => void
+    }
+
+    await act(async () => options.onSuccess())
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "Duration → 2 years. 300 Level, 400 Level, 500 Level and 600 Level were empty and have been removed."
+    )
+  })
+
+  /**
+   * THE OLD DURATION COMES FROM `programme`, not the event. If the handler
+   * read the new value for both, every change would look like a shrink from
+   * itself and name nothing.
+   */
+  it("stays plain when the duration grows", async () => {
+    mocks.ladder.mockReturnValue({ data: SIX })
+    mocks.detail.mockReturnValue({ data: aProgramme({ durationYears: 2 }) })
+    await open()
+
+    await choose("5")
+
+    const options = saved.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
+
+    await act(async () => options.onSuccess())
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Duration → 5 years")
+  })
+
+  /**
+   * Ruling 6 — the guard's envelope is reworded. The server's own sentence is
+   * "Something is still at a level this change would remove.", which names no
+   * figures and no remedy.
+   */
+  it("words the levels-in-use refusal from the envelope", async () => {
+    mocks.ladder.mockReturnValue({ data: SIX })
+    mocks.detail.mockReturnValue({ data: aProgramme({ durationYears: 6 }) })
+    await open()
+
+    await choose("3")
+
+    const options = saved.mock.calls.at(-1)?.[1] as {
+      onError: (error: unknown) => void
+    }
+
+    await act(async () =>
+      options.onError({
+        status: 409,
+        data: {
+          error: {
+            code: "PROGRAMME_LEVELS_IN_USE",
+            message: "Something is still at a level this change would remove.",
+            requestedDurationYears: 3,
+            levels: [
+              {
+                id: 400,
+                name: "400 Level",
+                numericValue: 400,
+                holds: { courses: 7, students: 40 },
+              },
+            ],
+          },
+        },
+      })
+    )
+
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Can't shorten to 3 years — 400 Level still holds 7 courses and 40 students. First unassign the courses from this programme and move the students to a level that stays."
+    )
+  })
+
+  /**
+   * ANOTHER REFUSAL IS NOT REWORDED. The code is what selects the wording; a
+   * different refusal that happened to carry a `levels` field would otherwise
+   * be described as a duration problem.
+   */
+  it("leaves an unrelated refusal to the server's words", async () => {
+    mocks.ladder.mockReturnValue({ data: SIX })
+    await open()
+
+    await choose("3")
+
+    const options = saved.mock.calls.at(-1)?.[1] as {
+      onError: (error: unknown) => void
+    }
+
+    await act(async () =>
+      /*
+       * SHAPED LIKE THE DURATION REFUSAL, carrying both of the fields the
+       * wording reads, and differing ONLY in its code. Without them the test
+       * passed because the envelope was empty, not because the code was
+       * checked — deleting the code check survived the whole suite.
+       */
+      options.onError({
+        status: 409,
+        data: {
+          error: {
+            code: "PROGRAMME_IN_USE",
+            message: "Students are enrolled.",
+            requestedDurationYears: 3,
+            levels: [
+              {
+                id: 400,
+                name: "400 Level",
+                numericValue: 400,
+                holds: { courses: 7, students: 40 },
+              },
+            ],
+          },
+        },
+      })
+    )
+
+    expect(mocks.toastError).toHaveBeenCalledWith("That change did not save.", {
+      description: "Students are enrolled.",
+    })
+  })
+})
+
+/** Ruling 9's drawn copy, and ruling 4's cohort card. */
+describe("the capacity field's own words", () => {
+  it("suffixes the figure with students and says blank is no limit", async () => {
+    await open()
+
+    const field = host.querySelector(
+      "input[aria-label='Intake capacity']"
+    ) as HTMLInputElement
+
+    expect(field.placeholder).toBe("No limit")
+    expect(host.textContent).toContain("students")
+    expect(host.textContent).toContain("Blank means no limit.")
+  })
+
+  /**
+   * The ruling's "Advisory — {n} admitted so far." is NOT drawn: nothing
+   * serves an admitted count. This asserts the absence so a later lift has to
+   * delete the test deliberately rather than inventing the figure.
+   */
+  it("draws no advisory line, which has no data behind it", async () => {
+    await open()
+
+    expect(host.textContent).not.toContain("Advisory")
+    expect(host.textContent).not.toContain("admitted so far")
+  })
+})
+
+describe("a cohort programme's courses card", () => {
+  const COHORT = {
+    usesLevels: false,
+    courseCount: 0,
+    unitTotal: 0,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [],
+  }
+
+  it("says why there are no chips, and draws none", async () => {
+    mocks.ladder.mockReturnValue({ data: COHORT })
+    await open()
+
+    expect(host.textContent).toContain(
+      "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+    )
+    expect(host.textContent).not.toContain("100 Level")
+  })
+
+  it("names the cohort in its empty state, not a level", async () => {
+    mocks.ladder.mockReturnValue({ data: COHORT })
+    await open()
+
+    expect(host.textContent).toContain("No courses in this cohort yet.")
+    expect(host.textContent).not.toContain("No courses at")
   })
 })
