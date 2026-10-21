@@ -1,0 +1,89 @@
+"use client"
+
+import { useState } from "react"
+
+import { LecturersTab } from "@/modules/platform-programmes/components/LecturersTab"
+import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
+
+/**
+ * The Programmes screen's two tabs — `Programmes.dc.html:32-34`.
+ *
+ * THE ROW ARRIVES WITH THE SECOND TAB. S8.15 shipped the Programmes tab alone
+ * and drew no row, because a two-tab row with one tab that does nothing is
+ * worse than no row. Lecturers & teaching load now exists, so the row does.
+ *
+ * MOUNTED BY BOTH SURFACES. The console view and the institution drawer draw
+ * different chrome around this — a title and a picker in one, the drawer's own
+ * header in the other — but the tabs and the bodies are the same screen.
+ *
+ * THE TAB STYLES ARE THE SHIPPED PRECEDENT'S, which carries the canvas's own
+ * values: SettlementsTab renders this exact row as real <button> elements with
+ * the same gap, radius, padding and shadow. The one thing added back is the
+ * container's `margin-top: 14px` (`:32`), which the precedent omits because it
+ * sits inside a column that already spaces it.
+ */
+
+const TABS = [
+  { key: "programmes" as const, label: "Programmes" },
+  { key: "lecturers" as const, label: "Lecturers & teaching load" },
+]
+
+export function ProgrammesScreen({ tenantId }: { tenantId?: number }) {
+  const [tab, setTab] = useState<"programmes" | "lecturers">("programmes")
+
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          gap: 2,
+          background: "var(--panel)",
+          borderRadius: 12,
+          padding: 3,
+          marginTop: 14,
+          overflowX: "auto",
+        }}
+      >
+        {TABS.map((entry) => {
+          const on = entry.key === tab
+
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              onClick={() => setTab(entry.key)}
+              aria-pressed={on}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 9,
+                border: "none",
+                background: on ? "var(--card)" : "transparent",
+                boxShadow: on ? "var(--shadow-nav)" : "none",
+                color: on ? "var(--txt)" : "var(--txt2)",
+                fontSize: 13,
+                fontWeight: on ? 600 : 500,
+                fontFamily: "inherit",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {entry.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/*
+        EACH TAB IS MOUNTED ONLY WHILE IT IS THE ONE SHOWING, not hidden with
+        CSS. Both read from the API, and a hidden tab would hold a live query
+        against the same school — two requests where the operator asked for
+        one, and a stale table the moment they switch back.
+      */}
+      {tab === "programmes" ? (
+        <ProgrammesTab tenantId={tenantId} />
+      ) : (
+        <LecturersTab tenantId={tenantId} />
+      )}
+    </div>
+  )
+}

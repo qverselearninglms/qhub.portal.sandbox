@@ -28,8 +28,18 @@ vi.mock("@/modules/platform-shared/InstitutionPicker", () => ({
   },
 }))
 
-vi.mock("@/modules/platform-programmes/components/ProgrammesTab", () => ({
-  ProgrammesTab: ({ tenantId }: { tenantId?: number }) => {
+/**
+ * THE PAGE'S DIRECT CHILD, which is the screen and not the tab.
+ *
+ * This first mocked `ProgrammesTab`, and kept passing after the page moved to
+ * `ProgrammesScreen` — because `vi.mock` intercepts the module transitively,
+ * so the real screen rendered the mocked tab and the assertions still saw
+ * their id. Passing for the wrong reason: the page's own child was no longer
+ * under test, and a page that stopped rendering anything at all would have
+ * had to be caught by something else.
+ */
+vi.mock("@/modules/platform-programmes/components/ProgrammesScreen", () => ({
+  ProgrammesScreen: ({ tenantId }: { tenantId?: number }) => {
     mocks.tenantIds.push(tenantId)
     return <div data-testid="body" />
   },

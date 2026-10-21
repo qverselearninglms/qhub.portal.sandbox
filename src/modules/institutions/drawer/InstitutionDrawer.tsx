@@ -38,7 +38,7 @@ import { MaintenanceTab } from "@/modules/institutions/drawer/MaintenanceTab"
 import { AuditTab } from "@/modules/institutions/drawer/AuditTab"
 import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
-import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
+import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
@@ -452,7 +452,7 @@ export function InstitutionDrawer({
                 mounting surface's, and in here the drawer already supplies
                 both. */}
             {tab === "programmes" && (
-              <ProgrammesTab tenantId={institution.id} />
+              <ProgrammesScreen tenantId={institution.id} />
             )}
 
             {tab === "settlements" && (

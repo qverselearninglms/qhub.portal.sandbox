@@ -459,7 +459,8 @@ describe("the drawer's Programmes tab", () => {
    *
    * Read off the source rather than rendered, because this file mocks
    * DrawerMenu away and mounting the whole drawer pulls in every tab. The id
-   * is the point: three shipped tabs take a prop literally named
+   * The component is `ProgrammesScreen`, which holds the two drawn tabs; the
+   * id is the point, because three shipped tabs take a prop literally named
    * `institution` that holds the school's NAME string, so passing the wrong
    * one of the two is a mistake this file invites. The menu entry itself —
    * key, label, icon, position — is asserted in
@@ -474,6 +475,6 @@ describe("the drawer's Programmes tab", () => {
      * key the dispatch compares, and the id it hands over.
      */
     expect(source).toContain('{tab === "programmes" && (')
-    expect(source).toContain("<ProgrammesTab tenantId={institution.id} />")
+    expect(source).toContain("<ProgrammesScreen tenantId={institution.id} />")
   })
 })

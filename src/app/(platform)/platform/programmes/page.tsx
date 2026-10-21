@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 
-import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
+import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import {
   InstitutionPicker,
   type PickableSchool,
@@ -37,14 +37,11 @@ import {
  * screen" — and B106 re-confirms that closed.
  *
  * ===================================================================
- * NO TAB ROW YET
+ * THE TAB ROW LIVES IN THE SCREEN, NOT HERE
  * ===================================================================
- * The canvas draws two tabs, "Programmes" and "Lecturers & teaching load"
- * (`:175`). The second is a different family — the lecturer directory, the
- * teaching-load figures and the add-and-invite flow — and none of it is built.
- * A two-tab row with one tab that does nothing is worse than no row, so the
- * row arrives with the tab it needs. Nothing here has to change for it: the
- * body below is already the Programmes tab as its own component.
+ * Both tabs and the row that switches them are `ProgrammesScreen`, because the
+ * institution drawer draws the same two tabs under its own header. What is
+ * this page's own is the title, the subtitle and the picker.
  */
 export default function PlatformProgrammesPage() {
   const [school, setSchool] = useState<PickableSchool | null>(null)
@@ -91,7 +88,7 @@ export default function PlatformProgrammesPage() {
         </div>
       </div>
 
-      <ProgrammesTab tenantId={school?.id} />
+      <ProgrammesScreen tenantId={school?.id} />
     </div>
   )
 }
