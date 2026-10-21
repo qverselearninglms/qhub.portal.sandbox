@@ -11,6 +11,96 @@ import {
 
 const AUTH = { access_token: true }
 
+/**
+ * A DRAFT READ AS THE API ACTUALLY ANSWERS IT, not a convenient stand-in.
+ *
+ * The first version of these tests passed `{ draft: {}, palette: [], … }`
+ * with a FLAT checklist array, and the module's types agreed with it — so
+ * three type defects shipped together and tsc had nothing to object to: a
+ * flat `checklist` the API never sends, a `severity` key that does not exist,
+ * a `label` on the locked fields that is never served, and three missing
+ * palette booleans. A fixture that is not a payload the server produces
+ * cannot catch any of that.
+ */
+const aDraftRead = () => ({
+  draft: {
+    slug: "kasu",
+    school: "Kaduna State University",
+    short: "KASU",
+    brand: {
+      color: "#1D5FBF",
+      logo: null,
+      title: "KASU — 2026/2027 registration",
+      welcome: "Complete every step to register for the session.",
+      helpEmail: "registry@kasu.edu.ng",
+    },
+    settings: {
+      session: "2026/2027",
+      opensOn: "2026-10-01",
+      closesOn: null,
+      lateUntil: null,
+      matricPattern: "YYYY/NNNNN",
+      matricExample: "2026/41207",
+      admissionCheck: true,
+      oneSubmissionPerMatric: true,
+      indigeneState: "Kaduna",
+      afterSubmitMessage: "Thank you.",
+    },
+    steps: [
+      {
+        id: 1,
+        position: 1,
+        title: "About you",
+        description: null,
+        editable: true,
+        fields: [],
+      },
+      {
+        /* The appended review step: not a row, never editable. */
+        id: "review" as const,
+        position: 2,
+        title: "Review & submit",
+        description: null,
+        editable: false,
+        fields: [],
+      },
+    ],
+    consent: null,
+    footer: { notice: "Powered by Qverse Technologies" },
+  },
+  palette: [
+    {
+      type: "short_answer",
+      addable: true,
+      takesOptions: false,
+      takesPlaceholder: true,
+      takesLengthBounds: true,
+      takesNumberBounds: false,
+      takesFileRules: false,
+      takesRequired: true,
+      takesCondition: true,
+      canBeConditionSource: false,
+    },
+  ],
+  lockedFields: [
+    {
+      key: "jamb",
+      badge: null,
+      reason: null,
+      usedForFees: false,
+      optionsPinned: false,
+    },
+  ],
+  checklist: {
+    blocks: [
+      { code: "LOCKED_FIELD_MISSING", context: { lockedField: "jamb" } },
+    ],
+    warns: [],
+    informs: [],
+    canPublish: false,
+  },
+})
+
 beforeEach(() => {
   get.mockReset()
 })
@@ -26,9 +116,7 @@ beforeEach(() => {
  */
 describe("the draft read", () => {
   it("asks the tenant-host route, with the bearer", async () => {
-    get.mockResolvedValue({
-      data: { draft: {}, palette: [], lockedFields: [], checklist: [] },
-    })
+    get.mockResolvedValue({ data: aDraftRead() })
 
     await registrationFormService.draft()
 
@@ -36,9 +124,7 @@ describe("the draft read", () => {
   })
 
   it("never asks a platform path", async () => {
-    get.mockResolvedValue({
-      data: { draft: {}, palette: [], lockedFields: [], checklist: [] },
-    })
+    get.mockResolvedValue({ data: aDraftRead() })
 
     await registrationFormService.draft()
 
@@ -47,16 +133,96 @@ describe("the draft read", () => {
   })
 
   it("unwraps the envelope and keeps all four parts", async () => {
-    const payload = {
-      draft: { slug: "kasu" },
-      palette: [{ type: "SHORT_ANSWER" }],
-      lockedFields: [{ key: "full_name" }],
-      checklist: [{ code: "NO_STEPS", severity: "block" }],
-    }
+    const payload = aDraftRead()
 
     get.mockResolvedValue({ data: payload })
 
     await expect(registrationFormService.draft()).resolves.toEqual(payload)
+  })
+
+  /**
+   * THE CHECKLIST IS AN OBJECT OF THREE LISTS AND A VERDICT, not a flat
+   * array — severity is expressed by WHICH LIST an entry is in, and an entry
+   * carries `{ code, context }` with no severity key of its own.
+   */
+  it("carries the checklist as three lists and a verdict", async () => {
+    get.mockResolvedValue({ data: aDraftRead() })
+
+    const answer = await registrationFormService.draft()
+
+    expect(Object.keys(answer.checklist).sort()).toEqual([
+      "blocks",
+      "canPublish",
+      "informs",
+      "warns",
+    ])
+    expect(answer.checklist.canPublish).toBe(false)
+    expect(answer.checklist.blocks[0]).toEqual({
+      code: "LOCKED_FIELD_MISSING",
+      context: { lockedField: "jamb" },
+    })
+    expect(answer.checklist.blocks[0]).not.toHaveProperty("severity")
+  })
+
+  /**
+   * NINE CAPABILITY FLAGS. The three the first type dropped —
+   * `takesRequired`, `takesCondition`, `canBeConditionSource` — are what the
+   * inspector gates its Required switch and its conditional control on.
+   */
+  it("carries all nine palette capability flags", async () => {
+    get.mockResolvedValue({ data: aDraftRead() })
+
+    const answer = await registrationFormService.draft()
+
+    expect(Object.keys(answer.palette[0] ?? {}).sort()).toEqual([
+      "addable",
+      "canBeConditionSource",
+      "takesCondition",
+      "takesFileRules",
+      "takesLengthBounds",
+      "takesNumberBounds",
+      "takesOptions",
+      "takesPlaceholder",
+      "takesRequired",
+      "type",
+    ])
+  })
+
+  /**
+   * AND NO LABELS, by the controller's explicit decision: "the labels are
+   * drawn copy and belong in the builder". A client waiting for one would
+   * draw an empty palette.
+   */
+  it("carries no label on a palette row or a locked field", async () => {
+    get.mockResolvedValue({ data: aDraftRead() })
+
+    const answer = await registrationFormService.draft()
+
+    expect(answer.palette[0]).not.toHaveProperty("label")
+    expect(answer.lockedFields[0]).not.toHaveProperty("label")
+    expect(Object.keys(answer.lockedFields[0] ?? {}).sort()).toEqual([
+      "badge",
+      "key",
+      "optionsPinned",
+      "reason",
+      "usedForFees",
+    ])
+  })
+
+  /**
+   * THE REVIEW STEP ARRIVES WITH THE STEPS, with the literal id "review" and
+   * `editable: false`. It is appended by the serializer and is not a row, so
+   * a client that assumed numeric ids throughout would break on it.
+   */
+  it("carries the appended review step, with a non-numeric id", async () => {
+    get.mockResolvedValue({ data: aDraftRead() })
+
+    const answer = await registrationFormService.draft()
+    const last = answer.draft.steps.at(-1)
+
+    expect(last?.id).toBe("review")
+    expect(last?.editable).toBe(false)
+    expect(last?.title).toBe("Review & submit")
   })
 })
 

@@ -117,7 +117,21 @@ export type RegistrationDraft = {
   footer: { notice: string }
 }
 
-/** One palette row — what a field type may be given. */
+/**
+ * One palette row — what a field type may be given.
+ *
+ * NINE CAPABILITY FLAGS, NOT SIX. The first version of this type carried six
+ * and silently dropped `takesRequired`, `takesCondition` and
+ * `canBeConditionSource`, which the controller has always sent. The inspector
+ * cannot gate its Required switch or its conditional control without them, so
+ * the omission would have surfaced as two controls offered on field types
+ * that refuse them.
+ *
+ * THE API SERVES NO LABELS, by explicit decision: "the labels are drawn copy
+ * and belong in the builder; what the API owes it is the set of type keys and
+ * what each one accepts, so the inspector and the writes cannot disagree about
+ * whether a dropdown has a placeholder."
+ */
 export type RegistrationPaletteRow = {
   type: string
   addable: boolean
@@ -126,20 +140,61 @@ export type RegistrationPaletteRow = {
   takesLengthBounds: boolean
   takesNumberBounds: boolean
   takesFileRules: boolean
+  takesRequired: boolean
+  takesCondition: boolean
+  canBeConditionSource: boolean
 }
 
+/**
+ * One of the eleven locked fields, as the API serves it.
+ *
+ * NO `label`. The first version of this type declared one and the server has
+ * never sent it — `lockedFields()` answers `key`, `badge`, `reason`,
+ * `usedForFees` and `optionsPinned`. That matters beyond this type: B94 §3's
+ * LOCKED_FIELD_MISSING sentence interpolates `{label}`, and there is no
+ * key-to-label map anywhere in the API, so the sentence cannot be composed
+ * from what the wire carries. Escalated rather than hard-coded here.
+ */
 export type RegistrationLockedField = {
   key: string
-  label: string
   badge: string | null
   reason: string | null
+  usedForFees: boolean
+  optionsPinned: boolean
 }
 
-/** One checklist entry. The API serves codes; the surface draws the words. */
+/**
+ * One checklist entry. The API serves codes and operands; the surface draws
+ * the words.
+ *
+ * NO `severity` FIELD. The first version of this type carried one, and the
+ * API has never sent it — severity is expressed by WHICH LIST the entry is
+ * in, and `RegistrationFormChecklist` names the three lists as constants for
+ * that purpose. An entry is `{ code, context }` and nothing else.
+ */
 export type RegistrationChecklistEntry = {
   code: string
-  severity: string
   context?: Record<string, unknown>
+}
+
+/**
+ * The checklist, as every builder endpoint answers it.
+ *
+ * AN OBJECT OF THREE LISTS AND A VERDICT, not a flat array. The first version
+ * of this type declared `RegistrationChecklistEntry[]`, which is not a shape
+ * the API produces anywhere — and because S9A.1's own tests fabricated the
+ * response rather than fixturing it from a real payload, nothing caught it.
+ * All four step writes and every field write return this, so the error would
+ * have surfaced on the first write slice.
+ *
+ * `canPublish` IS THE PUBLISHER'S OWN LINE: it is `blocks === []`, and
+ * `RegistrationFormChecklist` calls it "the one line the publisher reads".
+ */
+export type RegistrationChecklist = {
+  blocks: RegistrationChecklistEntry[]
+  warns: RegistrationChecklistEntry[]
+  informs: RegistrationChecklistEntry[]
+  canPublish: boolean
 }
 
 /** `GET /registration-forms/draft`, whole. */
@@ -147,7 +202,19 @@ export type RegistrationFormDraftRead = {
   draft: RegistrationDraft
   palette: RegistrationPaletteRow[]
   lockedFields: RegistrationLockedField[]
-  checklist: RegistrationChecklistEntry[]
+  checklist: RegistrationChecklist
+}
+
+/**
+ * What a WRITE answers — narrower than the draft read.
+ *
+ * `{ draft, checklist }` ONLY: no palette and no locked fields, because
+ * neither can change as a result of a write. A client that re-set its whole
+ * cache from a write response would blank both.
+ */
+export type RegistrationFormWriteRead = {
+  draft: RegistrationDraft
+  checklist: RegistrationChecklist
 }
 
 /**
