@@ -15,34 +15,93 @@ const mocks = vi.hoisted(() => ({
   draft: vi.fn(),
   versions: vi.fn(),
   admits: vi.fn(),
+  addStep: vi.fn(),
+  updateStep: vi.fn(),
+  reorderSteps: vi.fn(),
+  removeStep: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useRegistrationFormDraft: () => mocks.draft(),
   useRegistrationFormVersions: () => mocks.versions(),
   useAdmissionListCount: () => mocks.admits(),
+  useAddStep: () => mocks.addStep(),
+  useUpdateStep: () => mocks.updateStep(),
+  useReorderSteps: () => mocks.reorderSteps(),
+  useRemoveStep: () => mocks.removeStep(),
+}))
+
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
 }))
 
 import { RegistrationFormScreen } from "@/modules/registration-form/components/RegistrationFormScreen"
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+let added: ReturnType<typeof vi.fn>
+let updated: ReturnType<typeof vi.fn>
+let reordered: ReturnType<typeof vi.fn>
+let removed: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
   document.body.appendChild(host)
   root = createRoot(host)
 
+  /*
+   * A DRAFT WITH REAL STEPS, including the appended review step — the
+   * serializer puts it in every payload, so a fixture without it would let the
+   * strip's split pass for the wrong reason. The checklist is the object the
+   * API actually sends, not the flat array the first version of these tests
+   * invented.
+   */
   mocks.draft.mockReturnValue({
     data: {
-      draft: { slug: "kasu" },
+      draft: {
+        slug: "kasu",
+        steps: [
+          {
+            id: 1,
+            position: 1,
+            title: "About you",
+            description: null,
+            editable: true,
+            fields: [],
+          },
+          {
+            id: 2,
+            position: 2,
+            title: "Education",
+            description: null,
+            editable: true,
+            fields: [],
+          },
+          {
+            id: "review",
+            position: 3,
+            title: "Review & submit",
+            description: null,
+            editable: false,
+            fields: [],
+          },
+        ],
+      },
       palette: [],
       lockedFields: [],
-      checklist: [],
+      checklist: { blocks: [], warns: [], informs: [], canPublish: true },
     },
     isPending: false,
     isError: false,
   })
+  added = vi.fn()
+  updated = vi.fn()
+  reordered = vi.fn()
+  removed = vi.fn()
+  mocks.addStep.mockReturnValue({ mutate: added })
+  mocks.updateStep.mockReturnValue({ mutate: updated })
+  mocks.reorderSteps.mockReturnValue({ mutate: reordered })
+  mocks.removeStep.mockReturnValue({ mutate: removed })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -58,9 +117,29 @@ async function open() {
   })
 }
 
+/**
+ * THE SEVEN TAB BUTTONS, and not the step rows.
+ *
+ * Both use `aria-pressed` — the strip's rows are pressable too — so this
+ * selects by the seven known labels. Matching on the attribute alone returned
+ * ten buttons once S9A.2a drew the step strip, which is how a helper that
+ * looked right stopped meaning what its name said.
+ */
+const TAB_LABELS = [
+  "Build",
+  "Branding",
+  "Settings",
+  "Preview",
+  "Admission list",
+  "Publish & share",
+  "Submissions",
+]
+
 const tabs = () =>
   Array.from(host.querySelectorAll("button")).filter(
-    (b) => b.getAttribute("aria-pressed") !== null
+    (b) =>
+      b.getAttribute("aria-pressed") !== null &&
+      TAB_LABELS.includes((b.textContent ?? "").replace(/\d+$/, "").trim())
   )
 
 async function press(label: string) {
@@ -253,13 +332,335 @@ describe("the header", () => {
 
 describe("the unbuilt tabs", () => {
   /** Named rather than blank: a pressed tab showing nothing reads as broken. */
+  /**
+   * BUILD HAS A BODY AS OF S9A.2a, so this now asserts the placeholder on a
+   * tab that genuinely has none — and that pressing Build leaves it behind.
+   */
   it("names the tab that has no body yet", async () => {
     await open()
 
-    expect(host.textContent).toContain("Build is not built yet.")
+    expect(host.textContent).not.toContain("Build is not built yet.")
 
     await press("Branding")
 
     expect(host.textContent).toContain("Branding is not built yet.")
+
+    await press("Build")
+
+    expect(host.textContent).not.toContain("is not built yet.")
+  })
+})
+
+/**
+ * THE BUILD TAB — S9A.2a's surface, mounted.
+ *
+ * The derivations are asserted without a DOM in step-strip.test.ts. What only
+ * a mount shows is that the strip is wired to the draft's steps, that the
+ * review row is pinned and unreachable by the move controls, and that each
+ * control calls the verb it claims to.
+ */
+describe("the step strip", () => {
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const stepRowButtons = () =>
+    Array.from(host.querySelectorAll("button")).filter(
+      (b) =>
+        b.getAttribute("aria-pressed") !== null &&
+        !TAB_LABELS.includes((b.textContent ?? "").replace(/\d+$/, "").trim())
+    )
+
+  it("draws a row per stored step, plus the pinned review row", async () => {
+    await open()
+
+    expect(stepRowButtons()).toHaveLength(3)
+    expect(host.textContent).toContain("About you")
+    expect(host.textContent).toContain("Education")
+    expect(host.textContent).toContain("Review & submit")
+    expect(host.textContent).toContain("Always last · answers, fees, consent")
+  })
+
+  it("heads the column and says what the steps are for", async () => {
+    await open()
+
+    expect(host.textContent).toContain("Steps")
+    expect(host.textContent).toContain("Students go through them in order.")
+    expect(host.textContent).toContain("+ Add step")
+  })
+
+  /** The first stored step is selected when nothing has been chosen. */
+  it("opens on the first step", async () => {
+    await open()
+
+    expect((byLabel("Step title") as HTMLInputElement).value).toBe("About you")
+  })
+
+  /**
+   * NOTHING MOVES PAST REVIEW & SUBMIT: the last stored step has no ↓, and the
+   * review row has neither control.
+   */
+  it("offers no move control that could reach the review row", async () => {
+    await open()
+
+    expect(byLabel("Move About you up")).toBeNull()
+    expect(byLabel("Move About you down")).toBeTruthy()
+    expect(byLabel("Move Education up")).toBeTruthy()
+    expect(byLabel("Move Education down")).toBeNull()
+  })
+
+  it("sends the whole order when a step is moved", async () => {
+    await open()
+
+    await act(async () => byLabel("Move Education up")?.click())
+
+    expect(reordered).toHaveBeenCalledWith(
+      { stepIds: [2, 1] },
+      expect.anything()
+    )
+  })
+
+  it("adds a step with the canvas's title", async () => {
+    await open()
+
+    const add = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "+ Add step"
+    ) as HTMLButtonElement
+
+    await act(async () => add.click())
+
+    expect(added).toHaveBeenCalledWith({ title: "New step" }, expect.anything())
+  })
+
+  it("selects the review step when its row is pressed", async () => {
+    await open()
+
+    const row = stepRowButtons().find((b) =>
+      b.textContent?.includes("Review & submit")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    expect(host.textContent).toContain(
+      "Review & submit is composed from the steps above it."
+    )
+    /* And the editor card is gone, because review is not an editable step. */
+    expect(byLabel("Step title")).toBeNull()
+  })
+
+  it("gives a reader no move, add or remove control", async () => {
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    expect(host.textContent).not.toContain("+ Add step")
+    expect(byLabel("Move Education up")).toBeNull()
+    expect(host.textContent).not.toContain("Remove step")
+  })
+})
+
+describe("the step editor", () => {
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLInputElement
+
+  const type = async (field: HTMLInputElement, value: string) => {
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set
+
+      setter?.call(field, value)
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+
+  /**
+   * `focusout`, NOT `blur`. React maps `onBlur` to the focusout event because
+   * blur does not bubble and React attaches its listeners at the root — so a
+   * dispatched `blur` reaches nothing. Both commit tests passed with ZERO
+   * calls before this was corrected, and the "sends nothing when unchanged"
+   * test passed for the same wrong reason: nothing fired at all.
+   */
+  const blur = async (field: HTMLInputElement) => {
+    await act(async () =>
+      field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    )
+  }
+
+  /**
+   * COMMITS ON BLUR, not per keystroke — the canvas writes to localStorage on
+   * change, which a PATCH per character is not.
+   */
+  it("saves a renamed step on blur, and sends only the title", async () => {
+    await open()
+
+    const field = byLabel("Step title")
+
+    await type(field, "Your details")
+    expect(updated).not.toHaveBeenCalled()
+
+    await blur(field)
+
+    expect(updated).toHaveBeenCalledWith(
+      { stepId: 1, patch: { title: "Your details" } },
+      expect.anything()
+    )
+  })
+
+  it("sends nothing when the title was not changed", async () => {
+    await open()
+
+    await blur(byLabel("Step title"))
+
+    expect(updated).not.toHaveBeenCalled()
+  })
+
+  /** An emptied description clears the column rather than storing "". */
+  it("clears a description with an explicit null", async () => {
+    await open()
+
+    const field = byLabel("Step description")
+
+    await type(field, "   ")
+    await blur(field)
+
+    expect(updated).toHaveBeenCalledWith(
+      { stepId: 1, patch: { description: null } },
+      expect.anything()
+    )
+  })
+
+  it("offers Remove step on an ordinary step among several", async () => {
+    await open()
+
+    const remove = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Remove step"
+    ) as HTMLButtonElement
+
+    await act(async () => remove.click())
+
+    expect(removed).toHaveBeenCalledWith({ stepId: 1 }, expect.anything())
+  })
+})
+
+/**
+ * THE REMOVE CONTROL IS HIDDEN IN BOTH CASES THE SERVER WOULD REFUSE —
+ * `STEP_HOLDS_LOCKED_FIELDS` and `LAST_STEP_CANNOT_BE_REMOVED`. Neither has a
+ * drawn sentence, so preventing the press IS the canvas's answer, and these
+ * two are what hold it: a mutation drawing Remove without consulting the rule
+ * survived every other test in this file.
+ */
+describe("when a step cannot be removed", () => {
+  const draftWith = (steps: unknown[]) => ({
+    data: {
+      draft: { slug: "kasu", steps },
+      palette: [],
+      lockedFields: [],
+      checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+    },
+    isPending: false,
+    isError: false,
+  })
+
+  const review = {
+    id: "review",
+    position: 9,
+    title: "Review & submit",
+    description: null,
+    editable: false,
+    fields: [],
+  }
+
+  const step = (over: Record<string, unknown> = {}) => ({
+    id: 1,
+    position: 1,
+    title: "About you",
+    description: null,
+    editable: true,
+    fields: [],
+    ...over,
+  })
+
+  it("hides Remove step and notes the locked fields instead", async () => {
+    mocks.draft.mockReturnValue(
+      draftWith([
+        step({
+          fields: [
+            {
+              id: 11,
+              position: 1,
+              type: "short_answer",
+              label: "Full name",
+              help: null,
+              required: true,
+              locked: "full_name",
+              lockedBadge: null,
+              lockedReason: null,
+              optionsPinned: false,
+              condition: null,
+            },
+          ],
+        }),
+        step({ id: 2, position: 2, title: "Education" }),
+        review,
+      ])
+    )
+
+    await open()
+
+    expect(host.textContent).not.toContain("Remove step")
+    expect(host.textContent).toContain(
+      "Holds 1 locked field — move them to another step before this step can be removed."
+    )
+  })
+
+  /** The last-step case gets no note — that asymmetry is the canvas's. */
+  it("hides Remove step on the only stored step, with no note", async () => {
+    mocks.draft.mockReturnValue(draftWith([step(), review]))
+
+    await open()
+
+    expect(host.textContent).not.toContain("Remove step")
+    expect(host.textContent).not.toContain("Holds")
+  })
+})
+
+/**
+ * THE EDITOR IS KEYED BY STEP ID, which is what keeps its two drafts correct
+ * across a selection change — and the reason there is no state-syncing
+ * effect. Only a mount can show it: switching steps must reset the boxes, and
+ * nothing else in the component does that.
+ */
+describe("the editor's drafts across a selection change", () => {
+  it("resets the boxes to the newly selected step", async () => {
+    await open()
+
+    const title = () =>
+      host.querySelector("[aria-label='Step title']") as HTMLInputElement
+
+    expect(title().value).toBe("About you")
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set
+
+      setter?.call(title(), "Half-typed")
+      title().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    expect(title().value).toBe("Half-typed")
+
+    const row = Array.from(host.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("aria-pressed") !== null &&
+        b.textContent?.includes("Education")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    /* The new step's own title, not the half-typed one left behind. */
+    expect(title().value).toBe("Education")
   })
 })

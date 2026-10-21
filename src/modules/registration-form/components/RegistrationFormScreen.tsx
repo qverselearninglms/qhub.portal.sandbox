@@ -2,6 +2,9 @@
 
 import { useState } from "react"
 
+import { StepEditor } from "@/modules/registration-form/components/StepEditor"
+import { StepStrip } from "@/modules/registration-form/components/StepStrip"
+import { storedSteps } from "@/modules/registration-form/components/step-strip"
 import {
   REGISTRATION_LOADING,
   type RegistrationTabKey,
@@ -45,8 +48,23 @@ const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
  * The status chip, the Preview and publish buttons and the head line ARE the
  * canvas's, verbatim where the data exists for them.
  */
-export function RegistrationFormScreen() {
+export function RegistrationFormScreen({
+  mayWrite = true,
+}: {
+  /**
+   * Whether this operator may change the form.
+   *
+   * DEFAULTS TO TRUE because the shell that mounts it is already behind a
+   * `PermissionGate` on `admissions:manage`, which is the same permission the
+   * API enforces in-controller. The prop exists so a read-only mode can be
+   * passed in without this component reaching for a second source of truth
+   * about the same grant.
+   */
+  mayWrite?: boolean
+}) {
   const [tab, setTab] = useState<RegistrationTabKey>("build")
+  /** Which step the Build tab is editing — a stored id, or the review step. */
+  const [stepId, setStepId] = useState<number | "review" | null>(null)
 
   const draft = useRegistrationFormDraft()
   const versions = useRegistrationFormVersions()
@@ -95,6 +113,20 @@ export function RegistrationFormScreen() {
       </div>
     )
   }
+
+  const steps = draft.data?.draft.steps ?? []
+  const stored = storedSteps(steps)
+
+  /*
+   * THE FIRST STEP WHEN NOTHING IS CHOSEN, which is the canvas's own default
+   * (`sel: "s1"`). Derived rather than held in state, so a removal that takes
+   * the selected step does not leave the editor pointing at an id the draft no
+   * longer has.
+   */
+  const selected =
+    stepId === "review"
+      ? undefined
+      : (stored.find((step) => step.id === stepId) ?? stored[0])
 
   const chip = registrationStatusChip(versions.data?.liveVersion ?? 0)
   const rows = registrationTabs(
@@ -232,13 +264,70 @@ export function RegistrationFormScreen() {
         </div>
       </div>
 
-      {/*
-        Each tab is its own slice. Named rather than blank, because a pressed
-        tab showing nothing reads as a broken screen.
-      */}
-      <div style={{ fontSize: 12.5, color: "var(--txt4)", padding: "4px 2px" }}>
-        {rows.find((row) => row.active)?.label} is not built yet.
-      </div>
+      {tab === "build" ? (
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <StepStrip
+            steps={steps}
+            selectedId={selected?.id ?? (stepId === "review" ? "review" : null)}
+            onSelect={setStepId}
+            mayWrite={mayWrite}
+          />
+
+          <div
+            style={{
+              flex: "999 1 420px",
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            {selected === undefined ? null : (
+              <StepEditor
+                /*
+                 * KEYED BY STEP ID so React remounts the card on a selection
+                 * change and its two drafts initialise from the new step.
+                 * Without the key they would hold the previous step's title,
+                 * and syncing them in an effect is both the wrong shape and a
+                 * way to clobber in-flight typing when a read lands.
+                 */
+                key={selected.id}
+                step={selected}
+                steps={steps}
+                onSelect={setStepId}
+                mayWrite={mayWrite}
+              />
+            )}
+
+            {/*
+              The field list, the palette and the inspector are S9A.2b and
+              S9A.2c. Named rather than blank, because a selected step showing
+              nothing under its title reads as a broken card.
+            */}
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "4px 2px",
+              }}
+            >
+              {stepId === "review"
+                ? "Review & submit is composed from the steps above it."
+                : "This step's fields are not built yet."}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /*
+          Each tab is its own slice. Named rather than blank, because a pressed
+          tab showing nothing reads as a broken screen.
+        */
+        <div
+          style={{ fontSize: 12.5, color: "var(--txt4)", padding: "4px 2px" }}
+        >
+          {rows.find((row) => row.active)?.label} is not built yet.
+        </div>
+      )}
     </div>
   )
 }
