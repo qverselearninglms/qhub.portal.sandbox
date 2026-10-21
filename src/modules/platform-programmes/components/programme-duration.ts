@@ -233,3 +233,78 @@ export function capacityRefusal(entered: string): string | null {
 
   return null
 }
+
+/**
+ * B107 ruling 4's "Structure" field — by level, or one cohort with no levels.
+ *
+ * The two option labels are the canvas's (`:59`), and the toasts are its
+ * `"Structure → cohort"` / `"Structure → by level"`.
+ */
+export const STRUCTURE_BY_LEVEL = "By level"
+export const STRUCTURE_COHORT = "Cohort · no levels"
+
+/** The toast a structure change produces, keyed off what it became. */
+export function structureToast(toCohort: boolean): string {
+  return toCohort ? "Structure → cohort" : "Structure → by level"
+}
+
+/**
+ * Why a switch to cohort cannot go through yet, or null — the client half of
+ * `ProgrammeCohortGuard`.
+ *
+ * TWO LAYERS ON PURPOSE. The server is the gate; this is the instant sentence,
+ * and it is the canvas's own behaviour (`:222`, `this.say(...)` with no
+ * write). Without it the operator picks "Cohort · no levels", waits for a
+ * round trip, and gets the same words back.
+ *
+ * IT COUNTS OFF-LADDER COURSES TOO, which the canvas's `levels.slice(1)` does
+ * not — the canvas has no such collection. The server counts every course
+ * whose `level_id` is not the first rung's, and a course sitting on a rung
+ * this programme does not run through is one of those. Leaving them out would
+ * let the surface allow a write the server then refuses, which is the one
+ * outcome two layers must never produce.
+ *
+ * NAMES THE SCHOOL'S OWN FIRST RUNG, for the reason the guard gives: nothing
+ * constrains `levels.name`, so the ruling's literal "100 Level" would name a
+ * level that does not exist on a school calling its first rung something else.
+ */
+export function cohortSwitchRefusal(
+  ladder:
+    | {
+        usesLevels: boolean
+        levels: { name: string; courses: unknown[] }[]
+        coursesOutsideTheLadder: unknown[]
+      }
+    | undefined
+): string | null {
+  /*
+   * NO LADDER MEANS NO CLAIM. It has not loaded, or the programme is already
+   * a cohort — in both cases the server decides, and a refusal invented here
+   * would block a switch that is actually allowed.
+   *
+   * THE `usesLevels` HALF IS UNREACHABLE AND KEPT, exactly as its server-side
+   * twin is. A mutation deleting it survived: a cohort ladder answers
+   * `levels: []`, so `first` is undefined and the next guard returns null
+   * regardless. That is the ladder's own invariant — `derivedLevels()` is
+   * empty for a cohort and `usesLevels` is derived from the same fact — not a
+   * lucky fixture, and the fixture was NOT escalated to beat it. It stays
+   * because the two conditions mean different things to a reader.
+   */
+  if (ladder === undefined || !ladder.usesLevels) {
+    return null
+  }
+
+  const first = ladder.levels[0]
+
+  if (first === undefined) {
+    return null
+  }
+
+  const stranded =
+    ladder.levels.slice(1).some((level) => level.courses.length > 0) ||
+    ladder.coursesOutsideTheLadder.length > 0
+
+  return stranded
+    ? `Move every course to ${first.name} before switching to a cohort.`
+    : null
+}

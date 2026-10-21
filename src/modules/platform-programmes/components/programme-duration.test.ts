@@ -4,6 +4,10 @@ import type { ProgrammeLadderLevel } from "../types"
 
 import {
   CAPACITY_CEILING,
+  STRUCTURE_BY_LEVEL,
+  STRUCTURE_COHORT,
+  cohortSwitchRefusal,
+  structureToast,
   CAPACITY_FLOOR,
   capacityRefusal,
   durationToast,
@@ -259,5 +263,88 @@ describe("intake capacity — ruling 9", () => {
   it("holds the ruling's bounds", () => {
     expect(CAPACITY_FLOOR).toBe(1)
     expect(CAPACITY_CEILING).toBe(100000)
+  })
+})
+
+describe("the structure field — ruling 4", () => {
+  const rungWith = (name: string, courses: number) => ({
+    name,
+    courses: Array.from({ length: courses }, (_, i) => i),
+  })
+
+  const ladder = (
+    levels: { name: string; courses: unknown[] }[],
+    outside: unknown[] = []
+  ) => ({ usesLevels: true, levels, coursesOutsideTheLadder: outside })
+
+  it("labels the two options as the canvas does", () => {
+    expect(STRUCTURE_BY_LEVEL).toBe("By level")
+    expect(STRUCTURE_COHORT).toBe("Cohort · no levels")
+  })
+
+  it("says which way the structure went", () => {
+    expect(structureToast(true)).toBe("Structure → cohort")
+    expect(structureToast(false)).toBe("Structure → by level")
+  })
+
+  it("allows a switch when every course is on the first rung", () => {
+    expect(
+      cohortSwitchRefusal(
+        ladder([rungWith("100 Level", 3), rungWith("200 Level", 0)])
+      )
+    ).toBeNull()
+  })
+
+  it("refuses when a later rung holds a course, naming the first", () => {
+    expect(
+      cohortSwitchRefusal(
+        ladder([rungWith("100 Level", 1), rungWith("200 Level", 2)])
+      )
+    ).toBe("Move every course to 100 Level before switching to a cohort.")
+  })
+
+  /**
+   * THE SCHOOL'S OWN NAME, not the ruling's literal "100 Level" — nothing
+   * constrains `levels.name`, and the server words it the same way.
+   */
+  it("names the school's own first rung", () => {
+    expect(
+      cohortSwitchRefusal(
+        ladder([rungWith("Year One", 0), rungWith("Year Two", 1)])
+      )
+    ).toBe("Move every course to Year One before switching to a cohort.")
+  })
+
+  /**
+   * THE CANVAS'S CHECK MISSES THIS and the server does not: it counts every
+   * course whose level is not the first rung's, which includes one sitting on
+   * a rung this programme does not run through. Allowing the write here would
+   * hand the operator a 409 the surface had said was fine.
+   */
+  it("refuses on a course outside the ladder, which the canvas's check misses", () => {
+    expect(
+      cohortSwitchRefusal(
+        ladder([rungWith("100 Level", 1), rungWith("200 Level", 0)], [{}])
+      )
+    ).toBe("Move every course to 100 Level before switching to a cohort.")
+  })
+
+  /** No claim without a ladder: the server decides. */
+  it("says nothing before the ladder has loaded", () => {
+    expect(cohortSwitchRefusal(undefined)).toBeNull()
+  })
+
+  it("says nothing for a programme that is already a cohort", () => {
+    expect(
+      cohortSwitchRefusal({
+        usesLevels: false,
+        levels: [],
+        coursesOutsideTheLadder: [{}],
+      })
+    ).toBeNull()
+  })
+
+  it("says nothing when the school has configured no levels", () => {
+    expect(cohortSwitchRefusal(ladder([], [{}]))).toBeNull()
   })
 })

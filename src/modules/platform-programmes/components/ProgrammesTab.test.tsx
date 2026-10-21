@@ -85,6 +85,10 @@ const aProgramme = (over: Partial<Programme> = {}): Programme =>
        HAS a department — which is the exact bug `typeof === "number"` guards
        the coordinator select against. */
     departmentId: 11,
+    /* The serializer always sends it, and the Structure select reads it. An
+       omitted flag is indistinguishable from false here, so the fixture says
+       which one it means. */
+    isCohortBased: false,
     /* The serializer always sends both; a fixture that omits them is not a
        payload the API produces. */
     coordinatorUserId: null,
@@ -1773,5 +1777,135 @@ describe("a cohort programme's courses card", () => {
 
     expect(host.textContent).toContain("No courses in this cohort yet.")
     expect(host.textContent).not.toContain("No courses at")
+  })
+})
+
+/** Ruling 4's Structure select, mounted. */
+describe("the structure select", () => {
+  const structure = () =>
+    host.querySelector("select[aria-label='Structure']") as HTMLSelectElement
+
+  async function choose(value: string) {
+    const select = structure()
+
+    await act(async () => {
+      select.value = value
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  const withCourseAt200 = {
+    usesLevels: true,
+    courseCount: 1,
+    unitTotal: 3,
+    withoutLecturerCount: 0,
+    coursesOutsideTheLadder: [],
+    levels: [
+      {
+        id: 100,
+        name: "100 Level",
+        numericValue: 100,
+        courseCount: 0,
+        courses: [],
+      },
+      {
+        id: 200,
+        name: "200 Level",
+        numericValue: 200,
+        courseCount: 1,
+        courses: [
+          {
+            id: 1,
+            courseId: 11,
+            code: "MCB 201",
+            title: "Microbial Genetics",
+            creditUnits: 3,
+            curriculumSemester: 1,
+            isRequired: true,
+            levelId: 200,
+            levelName: "200 Level",
+            otherProgrammeCount: 0,
+            offeringId: 55,
+            lecturers: [],
+          },
+        ],
+      },
+    ],
+  }
+
+  it("shows by level for a programme that uses levels", async () => {
+    await open()
+
+    expect(structure().value).toBe("levels")
+    expect(
+      Array.from(structure().options).map((option) => option.textContent)
+    ).toEqual(["By level", "Cohort · no levels"])
+  })
+
+  it("shows cohort for a programme that is one", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ isCohortBased: true }) })
+    await open()
+
+    expect(structure().value).toBe("cohort")
+  })
+
+  it("saves the switch when nothing would be stranded", async () => {
+    mocks.ladder.mockReturnValue({
+      data: { ...withCourseAt200, levels: [withCourseAt200.levels[0]!] },
+    })
+    await open()
+
+    await choose("cohort")
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { isCohortBased: true } }),
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE CLIENT HALF OF THE GUARD: the sentence lands and NOTHING IS SENT.
+   * The server would refuse the same write with the same words, so this is a
+   * round trip saved, not a second opinion.
+   */
+  it("refuses the switch and sends nothing when a later rung holds a course", async () => {
+    mocks.ladder.mockReturnValue({ data: withCourseAt200 })
+    await open()
+
+    await choose("cohort")
+
+    expect(saved).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Move every course to 100 Level before switching to a cohort."
+    )
+  })
+
+  /** Going back the other way strands nothing and is never refused. */
+  it("leaves a cohort without refusing", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ isCohortBased: true }) })
+    mocks.ladder.mockReturnValue({ data: withCourseAt200 })
+    await open()
+
+    await choose("levels")
+
+    expect(saved).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { isCohortBased: false } }),
+      expect.anything()
+    )
+  })
+
+  it("says which way the structure went", async () => {
+    mocks.ladder.mockReturnValue({
+      data: { ...withCourseAt200, levels: [withCourseAt200.levels[0]!] },
+    })
+    await open()
+
+    await choose("cohort")
+
+    const options = saved.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
+
+    await act(async () => options.onSuccess())
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Structure → cohort")
   })
 })

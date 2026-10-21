@@ -98,6 +98,8 @@ export const PROGRAMME_REFUSAL_CODES = [
   "PROGRAMME_NOT_A_DRAFT",
   "PROGRAMME_IN_USE",
   "PROGRAMME_LEVELS_IN_USE",
+  /* B107 ruling 4 — `ProgrammeCohortGuard`'s own value, read from the source. */
+  "PROGRAMME_COURSES_OFF_FIRST_LEVEL",
 ] as const
 
 export type ProgrammeRefusalCode = (typeof PROGRAMME_REFUSAL_CODES)[number]

@@ -9,9 +9,13 @@ import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   type OccupiedLevel,
+  STRUCTURE_BY_LEVEL,
+  STRUCTURE_COHORT,
   capacityRefusal,
+  cohortSwitchRefusal,
   durationToast,
   shortenRefusal,
+  structureToast,
 } from "@/modules/platform-programmes/components/programme-duration"
 import {
   CHOOSE_DEPARTMENT,
@@ -870,6 +874,46 @@ export function ProgrammesTab({
                     programme.departmentId ?? null
                   )}
                 </div>
+              </div>
+
+              {/* `:59` — Structure. Ruling 4: by level, or one cohort with no
+                  levels at all. */}
+              <div>
+                <div style={LABEL}>Structure</div>
+                <select
+                  value={programme.isCohortBased ? "cohort" : "levels"}
+                  onChange={(event) => {
+                    const toCohort = event.target.value === "cohort"
+
+                    /*
+                     * THE CLIENT HALF OF `ProgrammeCohortGuard`, which is the
+                     * canvas's own behaviour (`:222` says the sentence and
+                     * writes nothing). The server is still the gate; this
+                     * saves a round trip that would answer the same words.
+                     */
+                    const refusal = toCohort
+                      ? cohortSwitchRefusal(ladderRead.data)
+                      : null
+
+                    if (refusal !== null) {
+                      toast.error(refusal)
+
+                      return
+                    }
+
+                    save(
+                      programme.id,
+                      { isCohortBased: toCohort },
+                      structureToast(toCohort)
+                    )
+                  }}
+                  disabled={!mayWrite}
+                  aria-label="Structure"
+                  style={FIELD}
+                >
+                  <option value="levels">{STRUCTURE_BY_LEVEL}</option>
+                  <option value="cohort">{STRUCTURE_COHORT}</option>
+                </select>
               </div>
 
               <div>
