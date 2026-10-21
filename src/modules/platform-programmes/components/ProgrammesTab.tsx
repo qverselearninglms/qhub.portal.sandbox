@@ -17,6 +17,7 @@ import {
   shortenRefusal,
   structureToast,
 } from "@/modules/platform-programmes/components/programme-duration"
+import { NewProgrammeDialog } from "@/modules/platform-programmes/components/NewProgrammeDialog"
 import {
   CHOOSE_DEPARTMENT,
   departmentBorderTone,
@@ -271,6 +272,8 @@ export function ProgrammesTab({
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [levelId, setLevelId] = useState<number | null>(null)
   const [draft, setDraft] = useState<{ id: number; name: string } | null>(null)
+  /** B108 ruling 1 — whether the "+ New programme" dialog is open. */
+  const [creating, setCreating] = useState(false)
 
   const school = tenantId ?? null
   const listing = usePlatformProgrammes(school)
@@ -790,8 +793,64 @@ export function ProgrammesTab({
               No programmes match.
             </div>
           ) : null}
+
+          {/*
+            `:45` — "+ New programme", at the FOOT of the rail and after the
+            empty state, so it is reachable on a school with no programmes at
+            all. A dashed accent border rather than a filled button: it adds a
+            row to the list above it.
+
+            B108 ruling 1 unblocks it. It was held because the drawn dialog
+            left three of `forCreate`'s five required fields with no control,
+            so everything the console created would have 422'd.
+          */}
+          {mayWrite ? (
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              style={{
+                marginTop: 10,
+                width: "100%",
+                fontSize: 12.5,
+                fontWeight: 500,
+                color: "var(--accent)",
+                background: "none",
+                border: "1px dashed var(--accent-brd)",
+                borderRadius: 11,
+                padding: 9,
+                textAlign: "center",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              + New programme
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {creating && school !== null ? (
+        <NewProgrammeDialog
+          tenantId={school}
+          shortName={shortName ?? ""}
+          departments={departments.data ?? []}
+          existing={rows}
+          onClose={() => setCreating(false)}
+          onCreated={(programme) => {
+            setCreating(false)
+            /*
+             * THE NEW DRAFT IS SELECTED, and the filter is cleared so it is
+             * visible: the rail may be filtered to a status a DRAFT is not,
+             * in which case the card would open on a programme absent from
+             * the list beside it.
+             */
+            setSelectedId(programme.id)
+            setStatusFilter("ALL")
+            setQuery("")
+            setLevelId(null)
+          }}
+        />
+      ) : null}
 
       {programme === undefined ? null : (
         <div style={PANE}>

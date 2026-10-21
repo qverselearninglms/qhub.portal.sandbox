@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   departments: vi.fn(),
   courseEdit: vi.fn(),
   courseRemove: vi.fn(),
+  create: vi.fn(),
   assign: vi.fn(),
   unassign: vi.fn(),
   update: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useTenantDepartments: () => mocks.departments(),
   useUpdateProgrammeCourse: () => mocks.courseEdit(),
   useRemoveProgrammeCourse: () => mocks.courseRemove(),
+  useCreateProgramme: () => mocks.create(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
@@ -109,6 +111,7 @@ let assigned: ReturnType<typeof vi.fn>
 let unassigned: ReturnType<typeof vi.fn>
 let courseEdited: ReturnType<typeof vi.fn>
 let courseRemoved: ReturnType<typeof vi.fn>
+let created: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -133,6 +136,8 @@ beforeEach(() => {
   mocks.courseEdit.mockReturnValue({ mutate: courseEdited })
   courseRemoved = vi.fn()
   mocks.courseRemove.mockReturnValue({ mutate: courseRemoved })
+  created = vi.fn()
+  mocks.create.mockReturnValue({ mutate: created, isPending: false })
   mocks.unassign.mockReturnValue({ mutate: unassigned })
   mocks.history.mockReturnValue({ data: [] })
   /* No ladder by default — the card is absent unless a test asks for one. */
@@ -615,11 +620,22 @@ describe("the held controls", () => {
     expect(host.textContent).toContain("Faculty")
   })
 
-  /** And no create affordance, for the reason the backlog records. */
-  it("offers no new-programme control", async () => {
+  /**
+   * WAS "offers no new-programme control" — B108 ruling 1 unblocks it by
+   * drawing the three required fields rather than relaxing `forCreate`, which
+   * is shared with the portal's own setup wizard.
+   */
+  it("offers the new-programme control", async () => {
     await open()
 
-    expect(host.textContent).not.toContain("New programme")
+    expect(host.textContent).toContain("+ New programme")
+  })
+
+  it("offers a reader no new-programme control", async () => {
+    mocks.grants.current = ["programmes.read"]
+    await open()
+
+    expect(host.textContent).not.toContain("+ New programme")
   })
 
   /** The four that ARE lifted are all present. */
@@ -2526,5 +2542,307 @@ describe("archiving and restoring", () => {
 
     expect(labels).not.toContain("Archive")
     expect(labels).not.toContain("Reopen enrolment")
+  })
+})
+
+/**
+ * B108 ruling 1 — the create dialog, mounted through the tab.
+ *
+ * The eight refusals and the field derivations are asserted without a DOM in
+ * programme-create.test.ts. What only a mount shows is that the trigger opens
+ * it, that the payload carries all five required fields, and that the
+ * category→degree dependency and the prefill behave as the operator types.
+ */
+describe("creating a programme", () => {
+  const openDialog = async () => {
+    await open()
+
+    const trigger = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "+ New programme"
+    ) as HTMLButtonElement
+
+    await act(async () => trigger.click())
+  }
+
+  const field = (label: string) =>
+    host.querySelector(
+      `input[aria-label='${label}'], select[aria-label='${label}']`
+    ) as HTMLInputElement & HTMLSelectElement
+
+  const set = async (label: string, value: string) => {
+    const control = field(label)
+
+    await act(async () => {
+      if (control.tagName === "SELECT") {
+        control.value = value
+        control.dispatchEvent(new Event("change", { bubbles: true }))
+      } else {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )?.set
+
+        setter?.call(control, value)
+        control.dispatchEvent(new Event("input", { bubbles: true }))
+      }
+    })
+  }
+
+  const createDraft = async () => {
+    const button = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Create draft"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+  }
+
+  it("opens a dialog rather than adding a row", async () => {
+    await openDialog()
+
+    const dialog = host.querySelector("[role='dialog']")
+
+    expect(dialog).toBeTruthy()
+    expect(dialog?.getAttribute("aria-label")).toBe("New programme")
+    expect(host.textContent).toContain(
+      "Created as a draft. Courses and a coordinator come next."
+    )
+  })
+
+  it("draws all five required fields and the category", async () => {
+    await openDialog()
+
+    const labels = Array.from(
+      host.querySelectorAll("[role='dialog'] input, [role='dialog'] select")
+    ).map((f) => f.getAttribute("aria-label"))
+
+    expect(labels).toContain("Programme name")
+    expect(labels).toContain("Programme code")
+    expect(labels).toContain("Degree awarded")
+    expect(labels).toContain("Duration in years")
+    expect(labels).toContain("Minimum credit units to graduate")
+    expect(labels).toContain("Category")
+    expect(labels).toContain("Department")
+  })
+
+  /**
+   * THE WHOLE REASON THE DIALOG WAS HELD: without these three the create
+   * 422s, because `forCreate` requires name, code, degreeType, durationYears
+   * and minCreditUnits.
+   */
+  it("sends every field forCreate requires", async () => {
+    await openDialog()
+
+    await set("Programme name", "B.Sc. Biochemistry")
+    await set("Programme code", "bsc-bch")
+    await set("Degree awarded", "B.Sc.")
+    await set("Department", "12")
+    await createDraft()
+
+    expect(created).toHaveBeenCalledWith(
+      {
+        tenantId: 7,
+        payload: {
+          name: "B.Sc. Biochemistry",
+          code: "BSC-BCH",
+          degreeType: "B.Sc.",
+          programCategory: "DEGREE",
+          durationYears: 4,
+          departmentId: 12,
+          minCreditUnits: 120,
+        },
+      },
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE STORED CATEGORY VALUE, NOT ITS LABEL. The canvas's own option value
+   * is the word "Degree", which `Rule::in(Program::CATEGORIES)` refuses — so
+   * this assertion is the one that would have caught a faithful lift.
+   */
+  it("sends the category's stored value", async () => {
+    await openDialog()
+
+    await set("Category", "POSTGRADUATE")
+    await set("Programme name", "M.Sc. Virology")
+    await set("Programme code", "MSC-VIR")
+    await set("Degree awarded", "M.Sc.")
+    await set("Department", "11")
+    await createDraft()
+
+    expect(created.mock.calls.at(-1)?.[0]).toMatchObject({
+      payload: { programCategory: "POSTGRADUATE" },
+    })
+  })
+
+  it("offers the degrees of the chosen category", async () => {
+    await openDialog()
+
+    await set("Degree awarded", "B.Sc.")
+    expect(field("Degree awarded").value).toBe("B.Sc.")
+
+    await set("Category", "CERTIFICATE")
+
+    expect(
+      Array.from(field("Degree awarded").options).map((o) => o.value)
+    ).toEqual(["", "Certificate", "Diploma certificate"])
+  })
+
+  /**
+   * CHANGING THE CATEGORY CLEARS THE DEGREE — ruling 1.
+   *
+   * ASSERTED THROUGH THE SUBMIT, NOT THE SELECT'S VALUE. A `<select>` whose
+   * value is absent from its options reports "" anyway, so reading
+   * `field("Degree awarded").value` after the change cannot tell a cleared
+   * choice from a stale one — a mutation deleting the clear survived that
+   * assertion. The refusal can tell them apart: without the clear, a stale
+   * "B.Sc." would post under CERTIFICATE.
+   */
+  it("clears the degree when the category changes, rather than posting a stale one", async () => {
+    await openDialog()
+
+    await set("Programme name", "Diploma in Brewing")
+    await set("Programme code", "DIP-BRW")
+    await set("Degree awarded", "B.Sc.")
+    await set("Department", "12")
+    await set("Category", "CERTIFICATE")
+    await createDraft()
+
+    expect(created).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Choose the degree awarded.")
+  })
+
+  it("prefills the credit units from the duration, until the field is touched", async () => {
+    await openDialog()
+
+    expect(field("Minimum credit units to graduate").value).toBe("120")
+
+    await set("Duration in years", "6")
+    expect(field("Minimum credit units to graduate").value).toBe("180")
+
+    await set("Minimum credit units to graduate", "150")
+    await set("Duration in years", "3")
+
+    /* Theirs now: a later duration change must not overwrite it. */
+    expect(field("Minimum credit units to graduate").value).toBe("150")
+  })
+
+  it("uppercases the code as it is typed", async () => {
+    await openDialog()
+
+    await set("Programme code", "bsc/bch 1")
+
+    expect(field("Programme code").value).toBe("BSCBCH1")
+  })
+
+  /** The refusal order, through the dialog's single error line. */
+  it("says only the first thing wrong, and sends nothing", async () => {
+    await openDialog()
+
+    await createDraft()
+
+    expect(created).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Enter the programme's name.")
+    expect(host.textContent).not.toContain("Enter a programme code.")
+  })
+
+  it("refuses a name the school already uses", async () => {
+    await openDialog()
+
+    await set("Programme name", "b.sc. MICROBIOLOGY")
+    await createDraft()
+
+    expect(created).not.toHaveBeenCalled()
+    expect(host.textContent).toContain("Another programme has this name.")
+  })
+
+  it("reports the draft and selects it", async () => {
+    await openDialog()
+
+    await set("Programme name", "B.Sc. Biochemistry")
+    await set("Programme code", "BSC-BCH")
+    await set("Degree awarded", "B.Sc.")
+    await set("Department", "12")
+    await createDraft()
+
+    const options = created.mock.calls.at(-1)?.[1] as {
+      onSuccess: (p: unknown) => void
+    }
+
+    await act(async () =>
+      options.onSuccess(aProgramme({ id: 99, name: "B.Sc. Biochemistry" }))
+    )
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "B.Sc. Biochemistry created as a draft."
+    )
+    expect(host.querySelector("[role='dialog']")).toBeNull()
+  })
+
+  /**
+   * THE SERVER'S WORDS LAND IN THE DIALOG, not a toast. The local duplicate
+   * checks can be beaten between the listing and the press, and the server
+   * answers the same two sentences.
+   */
+  it("shows a server refusal in the dialog's own error line", async () => {
+    await openDialog()
+
+    await set("Programme name", "B.Sc. Biochemistry")
+    await set("Programme code", "BSC-BCH")
+    await set("Degree awarded", "B.Sc.")
+    await set("Department", "12")
+    await createDraft()
+
+    const options = created.mock.calls.at(-1)?.[1] as {
+      onError: (error: unknown) => void
+    }
+
+    /*
+     * THE REAL LARAVEL 422, which carries the first error sentence on
+     * `message` as well as under `errors`. A first draft of this fixture sent
+     * only `errors` and the test failed — `envelopeMessage` reads the
+     * envelope, then the body's `message`, and never a field bag, so a body
+     * without `message` is one the server does not produce.
+     */
+    await act(async () =>
+      options.onError({
+        status: 422,
+        data: {
+          message: "Another programme uses this code.",
+          errors: { code: ["Another programme uses this code."] },
+        },
+      })
+    )
+
+    expect(host.querySelector("[role='dialog']")).toBeTruthy()
+    expect(host.textContent).toContain("Another programme uses this code.")
+  })
+
+  it("closes without creating anything", async () => {
+    await openDialog()
+
+    const close = Array.from(
+      host.querySelectorAll("[role='dialog'] button")
+    ).find((b) => b.textContent?.trim() === "Close") as HTMLButtonElement
+
+    await act(async () => close.click())
+
+    expect(host.querySelector("[role='dialog']")).toBeNull()
+    expect(created).not.toHaveBeenCalled()
+  })
+
+  describe("when the school has no departments", () => {
+    it("refuses the create and names the school", async () => {
+      mocks.departments.mockReturnValue({ data: [] })
+      await openDialog()
+
+      await set("Programme name", "B.Sc. Biochemistry")
+      await createDraft()
+
+      expect(created).not.toHaveBeenCalled()
+      expect(host.textContent).toContain(
+        "No departments set up for Kano Poly yet."
+      )
+    })
   })
 })
