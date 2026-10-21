@@ -7,6 +7,7 @@ import AdmissionsPage from "./_components/admissions/AdmissionPageContainer"
 import CourseStructurePage from "./_components/course-structure/CourseStructure"
 import CourseManagementPage from "./_components/courses-management/CourseManagement"
 import AcademicStructurePage from "./_components/academic-structure/AcademicStructure"
+import { RegistrationFormScreen } from "@/modules/registration-form/components/RegistrationFormScreen"
 
 // ========== ACADEMIC SESSION SHELL ==========
 // Requires: departments:manage (permission 10) or a dedicated academics:configure permission
@@ -45,6 +46,37 @@ export function AdmissionsShell() {
         mode="any"
       >
         <AdmissionsPage canManage={canManage} />
+      </PermissionGate>
+    </div>
+  )
+}
+
+// ========== REGISTRATION FORM SHELL ==========
+// Requires: admissions:manage — the same gate the builder's own API enforces.
+//
+// NOT a console screen, though BUILD_ORDER heads Phase 9A "builder console
+// screen" and the canvas draws a console breadcrumb. Every one of the twenty-one
+// shipped builder routes is tenant-host under `auth:api`, gated in-controller on
+// `admissions.manage` (GuardsTheRegistry::PERMISSION), and the console cannot
+// reach them: ResolveTenant unbinds the tenant connection on the platform host
+// by design, so RegistrationFormDefaults::forInstitution() cannot run there, and
+// routes/api/platform.php carries no registration-form route at all.
+//
+// The console's own admission-list route states the principle: "the registrar
+// owns that list, and the two writing verbs stay on the tenant host where the
+// registrar is." The form is the same registrar's tool, so it sits here, beside
+// AdmissionsShell and on the same permission.
+export function RegistrationFormShell() {
+  return (
+    <div className="space-y-8">
+      <PermissionGate
+        require={[
+          { resource: "admissions", action: "manage" },
+          { resource: "students", action: "admit" },
+        ]}
+        mode="any"
+      >
+        <RegistrationFormScreen />
       </PermissionGate>
     </div>
   )
