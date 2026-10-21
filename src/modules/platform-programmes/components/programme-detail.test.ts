@@ -209,7 +209,7 @@ describe("the lifecycle actions", () => {
 describe("the checklist's sentences", () => {
   it("words each of the five codes", () => {
     expect(programmeIssueLine({ code: "NO_DEPARTMENT" })).toBe(
-      "Add a department."
+      "Choose a department."
     )
     expect(programmeIssueLine({ code: "NO_COORDINATOR" })).toBe(
       "Assign a programme coordinator."
@@ -264,7 +264,7 @@ describe("the refused-press toast", () => {
         blocks: [{ code: "NO_DEPARTMENT" }, { code: "NO_COORDINATOR" }],
         warns: [],
       })
-    ).toBe("Fix: Add a department.")
+    ).toBe("Fix: Choose a department.")
   })
 
   /**

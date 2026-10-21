@@ -283,3 +283,27 @@ export type ProgrammeLogRow = {
   /** Null for rows written before the slice that added it. */
   labels: Record<string, unknown> | null
 }
+
+/**
+ * One of the school's departments, as the picker's options read them —
+ * B107 ruling 1.
+ *
+ * EVERY DEPARTMENT ARRIVES, ACTIVE OR NOT. The ruling offers only the active
+ * ones, but a programme already pointing at an inactive department keeps it
+ * and draws it with an "· inactive" tail — and the programme payload cannot
+ * say whether its own department is still active, since the serializer answers
+ * `departmentName` and `facultyName` and no more. So the flag travels and the
+ * filtering happens here.
+ *
+ * `facultyName` IS NEVER NULL IN PRACTICE, unlike a programme's: the column
+ * `departments.faculty_id` is NOT NULL, so the join always resolves. Typed
+ * nullable anyway because the API left-joins, and a type that promised more
+ * than the query does would be the surface asserting the schema.
+ */
+export type ConsoleDepartment = {
+  id: number
+  name: string
+  code: string | null
+  facultyName: string | null
+  isActive: boolean
+}

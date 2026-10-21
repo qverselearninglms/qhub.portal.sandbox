@@ -14,14 +14,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
  */
 const mocks = vi.hoisted(() => ({
   tenantIds: [] as (number | undefined)[],
-  pick: { fire: null as null | ((school: { id: number }) => void) },
+  shortNames: [] as (string | undefined)[],
+  pick: {
+    /*
+     * `shortName` TRAVELS WITH THE ID. `PickableSchool` carries both and the
+     * page passes both down, so a mock whose school is an id alone cannot
+     * express what the picker hands back.
+     */
+    fire: null as null | ((school: { id: number; shortName: string }) => void),
+  },
 }))
 
 vi.mock("@/modules/platform-shared/InstitutionPicker", () => ({
   InstitutionPicker: ({
     onPick,
   }: {
-    onPick: (school: { id: number }) => void
+    onPick: (school: { id: number; shortName: string }) => void
   }) => {
     mocks.pick.fire = onPick
     return <div data-testid="picker" />
@@ -39,8 +47,15 @@ vi.mock("@/modules/platform-shared/InstitutionPicker", () => ({
  * had to be caught by something else.
  */
 vi.mock("@/modules/platform-programmes/components/ProgrammesScreen", () => ({
-  ProgrammesScreen: ({ tenantId }: { tenantId?: number }) => {
+  ProgrammesScreen: ({
+    tenantId,
+    shortName,
+  }: {
+    tenantId?: number
+    shortName?: string
+  }) => {
     mocks.tenantIds.push(tenantId)
+    mocks.shortNames.push(shortName)
     return <div data-testid="body" />
   },
 }))
@@ -55,6 +70,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   mocks.tenantIds = []
+  mocks.shortNames = []
   mocks.pick.fire = null
 })
 
@@ -107,7 +123,7 @@ describe("the Programmes console view", () => {
     await open()
 
     await act(async () => {
-      mocks.pick.fire?.({ id: 41 })
+      mocks.pick.fire?.({ id: 41, shortName: "Kano Poly" })
     })
 
     expect(mocks.tenantIds.at(-1)).toBe(41)
@@ -123,5 +139,28 @@ describe("the Programmes console view", () => {
 
     expect(host.textContent).not.toContain("Open full screen")
     expect(host.querySelectorAll("a")).toHaveLength(0)
+  })
+})
+
+/**
+ * The short name travels with the id, for ruling 1's empty-state sentence.
+ * `PickableSchool.shortName` is never null, so the page always has one once a
+ * school is picked.
+ */
+describe("the picked school's short name", () => {
+  it("reaches the screen with the id", async () => {
+    await open()
+
+    await act(async () => {
+      mocks.pick.fire?.({ id: 41, shortName: "Kano Poly" })
+    })
+
+    expect(mocks.shortNames.at(-1)).toBe("Kano Poly")
+  })
+
+  it("is absent before a school is picked", async () => {
+    await open()
+
+    expect(mocks.shortNames).toEqual([undefined])
   })
 })

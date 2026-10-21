@@ -154,7 +154,7 @@ export function programmeIssueLine(issue: {
 }): string {
   switch (issue.code) {
     case "NO_DEPARTMENT":
-      return "Add a department."
+      return "Choose a department."
     case "NO_COORDINATOR":
       return "Assign a programme coordinator."
     case "NO_FIRST_LEVEL_COURSE":

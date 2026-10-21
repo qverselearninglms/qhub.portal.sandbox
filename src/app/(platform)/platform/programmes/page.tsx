@@ -88,7 +88,7 @@ export default function PlatformProgrammesPage() {
         </div>
       </div>
 
-      <ProgrammesScreen tenantId={school?.id} />
+      <ProgrammesScreen tenantId={school?.id} shortName={school?.shortName} />
     </div>
   )
 }

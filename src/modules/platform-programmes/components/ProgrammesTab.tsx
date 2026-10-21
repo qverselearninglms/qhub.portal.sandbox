@@ -8,6 +8,15 @@ import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
+  CHOOSE_DEPARTMENT,
+  departmentBorderTone,
+  departmentFacultyLine,
+  departmentFacultyTone,
+  departmentOptionLabel,
+  noDepartmentsSentence,
+  selectableDepartments,
+} from "@/modules/platform-programmes/components/programme-department"
+import {
   canDeleteProgramme,
   coordinatorOptionLabel,
   programmeActions,
@@ -43,6 +52,7 @@ import {
   usePlatformProgrammes,
   useProgrammeCourseLadder,
   useProgrammeHistory,
+  useTenantDepartments,
   useUnassignLecturer,
   useUpdateProgramme,
 } from "@/modules/platform-programmes/hooks/use-platform-programmes"
@@ -62,27 +72,29 @@ import type {
  * ===================================================================
  * WHAT IS DRAWN AND NOT LIFTED, AND WHY — read before "finishing" it
  * ===================================================================
- * The canvas's record card draws eight controls. Five are here. The three that
- * are not are each blocked on something outside this file, and adding them
- * would ship a control that cannot work:
+ * The canvas's record card draws eight controls. Seven are here.
  *
+ *   Department    B107 ruling 1 answered this: it is a SELECT over the
+ *                 school's own departments writing `departmentId`, not the
+ *                 free text the first canvas drew. `forUpdate` already
+ *                 validated `departmentId` as an FK, so only the options were
+ *                 ever missing — `GET /platform/tenants/{tenant}/departments`
+ *                 answers them. One divergence from the canvas, accepted cut
+ *                 2: the placeholder is DISABLED, so a department cannot be
+ *                 cleared once set. See the option itself for why.
  *   Faculty       ruling Q4 keeps `facultyName` a read-only derived hop
- *                 through `department->faculty`. The drawn select is
- *                 explicitly NOT lifted.
- *   Department    drawn as free text (`:58`), which `departmentId` cannot
- *                 take — it is an FK validated `exists:departments,id`. No
- *                 department PICKER is drawn anywhere; requested of Design in
- *                 `DESIGN_QUERY_programmes.md` Part 4.
- *   Coordinator   the write accepts `coordinatorUserId`, but the drawn select
- *                 needs a list of the school's lecturers and the console has
- *                 no endpoint that answers one. The gap is the picker's
- *                 OPTIONS, not the write.
+ *                 through `department->faculty`. It IS drawn — a dashed box
+ *                 beside the picker — but it is deliberately not a control,
+ *                 and the drawn select is explicitly NOT lifted.
+ *   Coordinator   a select over `GET .../directory?kind=lecturers`. The
+ *                 endpoint existed all along; see the hook for how a grep
+ *                 missed it.
  *
- * `+ New programme` (`:45`) is held for the same reason the department picker
- * is: `NO_DEPARTMENT` blocks an approve and an open unless a department or an
- * academic unit is set, and neither control exists here — so everything the
- * console created would be stuck in DRAFT for ever. It is not drawn as a
- * disabled button either; an improvised state is still improvised.
+ * The one still held is `+ New programme` (`:45`) — ruling 2 answers it, but
+ * it draws three fields the API requires and the ruling does not name
+ * (`code`, `degreeType`, `minCreditUnits`), and its "Type" is
+ * `programCategory`, a different column from `degreeType`. It is not drawn as
+ * a disabled button either; an improvised state is still improvised.
  *
  * SO WHAT THIS SURFACE IS: read, search and filter a school's programmes, edit
  * the record's own fields, run the full lifecycle, and read the trail. A
@@ -216,7 +228,19 @@ function StatusPill({
  * belongs to whatever mounts this, because the console view and the drawer tab
  * draw different chrome around the same body.
  */
-export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
+export function ProgrammesTab({
+  tenantId,
+  shortName,
+}: {
+  tenantId?: number
+  /**
+   * The school's short name, for ruling 1's empty-state sentence. It is the
+   * ONLY reason this component knows the school by anything but its id — the
+   * sentence names the institution, and `PickableSchool.shortName` is never
+   * null, so the page already holds it.
+   */
+  shortName?: string
+}) {
   const { can } = usePlatformPermissions()
   const confirm = useConfirm()
 
@@ -271,6 +295,15 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
    * `mayWrite` regardless.
    */
   const lecturers = useTenantDirectory(school ?? 0, { kind: "lecturers" })
+
+  /**
+   * THE DEPARTMENT PICKER'S OPTIONS — B107 ruling 1.
+   *
+   * ON `programmes.read`, unlike the directory above: a department is
+   * structure, not a person, so this read does not go quiet for a READ_ONLY
+   * operator the way the coordinator options do.
+   */
+  const departments = useTenantDepartments(school)
 
   /**
    * The row first, the detail when it lands. The row carries everything the
@@ -686,6 +719,101 @@ export function ProgrammesTab({ tenantId }: { tenantId?: number }) {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* `:57` — Department. The canvas puts it second in this grid,
+                  between Type and Structure: a select over the school's own
+                  departments, writing `departmentId`. */}
+              <div>
+                <div style={LABEL}>Department</div>
+
+                {(departments.data ?? []).length === 0 ? (
+                  /* `:57` — the warn box that replaces the select. 12px over
+                     `--warn-bg`, no border, 1.45 line-height. */
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "var(--warn)",
+                      background: "var(--warn-bg)",
+                      borderRadius: 9,
+                      padding: "8px 10px",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {noDepartmentsSentence(shortName ?? "")}
+                  </div>
+                ) : (
+                  <select
+                    value={
+                      typeof programme.departmentId === "number"
+                        ? String(programme.departmentId)
+                        : ""
+                    }
+                    onChange={(event) =>
+                      save(
+                        programme.id,
+                        { departmentId: Number(event.target.value) },
+                        "Department saved"
+                      )
+                    }
+                    disabled={!mayWrite}
+                    aria-label="Department"
+                    style={{
+                      ...FIELD,
+                      borderColor: departmentBorderTone(
+                        programme.departmentId ?? null
+                      ),
+                    }}
+                  >
+                    {/*
+                      THE PLACEHOLDER IS DISABLED, which is accepted cut 2: a
+                      department cannot be cleared once set. The canvas
+                      (`:223`) does clear it — `x.deptId = d ? d.id : ""` with
+                      a "Department cleared" toast — but the write that would
+                      carry that is deferred as backlog defect #3, so offering
+                      it here would 422 on submit. The option stays drawn
+                      because the select needs something to show for a
+                      programme that has no department yet.
+                    */}
+                    <option value="" disabled>
+                      {CHOOSE_DEPARTMENT}
+                    </option>
+
+                    {selectableDepartments(
+                      departments.data ?? [],
+                      programme.departmentId ?? null
+                    ).map((department) => (
+                      <option key={department.id} value={String(department.id)}>
+                        {departmentOptionLabel(department)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* `:58` — Faculty, read-only and derived. A dashed box, never a
+                  control: a programme's faculty IS its department's faculty,
+                  so there is nothing here for an operator to set. */}
+              <div>
+                <div style={LABEL}>Faculty</div>
+                <div
+                  style={{
+                    background: "transparent",
+                    border: "1px dashed var(--line-strong)",
+                    borderRadius: 9,
+                    padding: "8px 9px",
+                    fontSize: 13,
+                    color: departmentFacultyTone(
+                      departments.data ?? [],
+                      programme.departmentId ?? null
+                    ),
+                  }}
+                >
+                  {departmentFacultyLine(
+                    departments.data ?? [],
+                    programme.departmentId ?? null
+                  )}
+                </div>
               </div>
 
               <div>

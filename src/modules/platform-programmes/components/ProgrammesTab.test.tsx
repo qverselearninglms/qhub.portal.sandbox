@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
   ladder: vi.fn(),
   directory: vi.fn(),
+  departments: vi.fn(),
   assign: vi.fn(),
   unassign: vi.fn(),
   update: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   usePlatformProgramme: () => mocks.detail(),
   useProgrammeHistory: () => mocks.history(),
   useProgrammeCourseLadder: () => mocks.ladder(),
+  useTenantDepartments: () => mocks.departments(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
   useDeleteProgramme: () => mocks.remove(),
@@ -78,6 +80,11 @@ const aProgramme = (over: Partial<Programme> = {}): Programme =>
     intakeCapacity: 120,
     facultyName: "Science",
     departmentName: "Microbiology",
+    /* The serializer always sends the id too, and the picker reads it. A
+       fixture omitting it would render the placeholder for a programme that
+       HAS a department — which is the exact bug `typeof === "number"` guards
+       the coordinator select against. */
+    departmentId: 11,
     /* The serializer always sends both; a fixture that omits them is not a
        payload the API produces. */
     coordinatorUserId: null,
@@ -138,6 +145,36 @@ beforeEach(() => {
       total: 2,
     },
   })
+  /*
+   * TWO ACTIVE DEPARTMENTS IN DIFFERENT FACULTIES and one retired. Two actives
+   * are what make the faculty-line assertion discriminate — with one, a line
+   * that printed the first row's faculty would look right for any id.
+   */
+  mocks.departments.mockReturnValue({
+    data: [
+      {
+        id: 11,
+        name: "Microbiology",
+        code: "MCB",
+        facultyName: "Science",
+        isActive: true,
+      },
+      {
+        id: 12,
+        name: "Public Law",
+        code: "PBL",
+        facultyName: "Law",
+        isActive: true,
+      },
+      {
+        id: 13,
+        name: "Physics",
+        code: "PHY",
+        facultyName: "Science",
+        isActive: false,
+      },
+    ],
+  })
   mocks.detail.mockReturnValue({ data: undefined })
   mocks.listing.mockReturnValue({
     data: {
@@ -158,7 +195,7 @@ afterEach(() => {
 
 async function open() {
   await act(async () => {
-    root.render(<ProgrammesTab tenantId={7} />)
+    root.render(<ProgrammesTab tenantId={7} shortName="Kano Poly" />)
   })
 }
 
@@ -544,16 +581,24 @@ describe("the held controls", () => {
    * recorded as missing and which ships; see the coordinator describe block
    * below.
    */
-  it("draws no faculty or department control", async () => {
+  /**
+   * WAS "draws no faculty or department control" — INVERTED, not deleted.
+   *
+   * It asserted the gap B107 ruling 1 closes. The department is now a picker
+   * and the faculty is a read-only derived box, so the half that must still
+   * hold is the FACULTY half: it is drawn, and it is not a control. Deleting
+   * the test would have lost that, which is the part Q4 is emphatic about.
+   */
+  it("draws a department control and a faculty that is not one", async () => {
     await open()
 
     const labels = Array.from(host.querySelectorAll("select, input")).map((f) =>
       f.getAttribute("aria-label")
     )
 
+    expect(labels).toContain("Department")
     expect(labels).not.toContain("Faculty")
-    expect(labels).not.toContain("Department")
-    expect(host.textContent).not.toContain("Faculty")
+    expect(host.textContent).toContain("Faculty")
   })
 
   /** And no create affordance, for the reason the backlog records. */
@@ -1269,5 +1314,190 @@ describe("the history card", () => {
 
     expect(host.textContent).toContain("History")
     expect(host.textContent).not.toContain("A. Rivera")
+  })
+})
+
+/**
+ * THE DEPARTMENT PICKER — B107 ruling 1, mounted.
+ *
+ * The derivations are asserted without a DOM in programme-department.test.ts.
+ * What only a mount shows is which of them reaches the screen: that the select
+ * carries the school's rows, that its placeholder cannot be chosen, that the
+ * faculty box is not a control, and that an edit sends `departmentId`.
+ */
+describe("the department picker", () => {
+  it("offers the active departments, the chosen one selected", async () => {
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Department']"
+    ) as HTMLSelectElement
+
+    expect(select.value).toBe("11")
+    expect(
+      Array.from(select.options).map((option) => option.textContent)
+    ).toEqual([
+      "Choose a department",
+      "Microbiology · Science",
+      "Public Law · Law",
+    ])
+  })
+
+  /**
+   * ACCEPTED CUT 2 — a department cannot be cleared once set. The canvas
+   * clears it (`:223`, "Department cleared"), but `forUpdate` validates
+   * `departmentId` as `sometimes|integer` with no `nullable`, so a null would
+   * 422. A selectable placeholder would offer an operator a write the API
+   * refuses.
+   */
+  it("draws the placeholder but will not let it be chosen", async () => {
+    await open()
+
+    const placeholder = host.querySelector(
+      "select[aria-label='Department'] option[value='']"
+    ) as HTMLOptionElement
+
+    expect(placeholder.textContent).toBe("Choose a department")
+    expect(placeholder.disabled).toBe(true)
+  })
+
+  it("keeps a retired department the programme points at, and still offers it", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ departmentId: 13 }) })
+
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Department']"
+    ) as HTMLSelectElement
+
+    expect(select.value).toBe("13")
+    expect(
+      Array.from(select.options).map((option) => option.textContent)
+    ).toContain("Physics · Science · inactive")
+  })
+
+  it("does not offer the retired one to a programme that points elsewhere", async () => {
+    await open()
+
+    expect(
+      Array.from(
+        host.querySelectorAll("select[aria-label='Department'] option")
+      ).map((option) => option.textContent)
+    ).not.toContain("Physics · Science · inactive")
+  })
+
+  it("saves departmentId as soon as a department is chosen", async () => {
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Department']"
+    ) as HTMLSelectElement
+
+    await act(async () => {
+      select.value = "12"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    expect(saved).toHaveBeenCalledWith(
+      {
+        tenantId: 7,
+        programmeId: 1,
+        payload: { departmentId: 12 },
+      },
+      expect.anything()
+    )
+  })
+
+  /** Ruling 1's unset border: the open block, coloured like one. */
+  it("warns on the border while nothing is chosen", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ departmentId: null }) })
+
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Department']"
+    ) as HTMLSelectElement
+
+    expect(select.style.borderColor).toBe("var(--warn)")
+  })
+
+  it("goes neutral on the border once one is chosen", async () => {
+    await open()
+
+    const select = host.querySelector(
+      "select[aria-label='Department']"
+    ) as HTMLSelectElement
+
+    expect(select.style.borderColor).toBe("var(--line-strong)")
+  })
+
+  it("draws the chosen department's faculty, read-only", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ departmentId: 12 }) })
+
+    await open()
+
+    expect(host.textContent).toContain("Law")
+    expect(
+      host.querySelector(
+        "select[aria-label='Faculty'], input[aria-label='Faculty']"
+      )
+    ).toBeNull()
+  })
+
+  it("says the department sets the faculty when none is chosen", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ departmentId: null }) })
+
+    await open()
+
+    expect(host.textContent).toContain("Set by the department")
+  })
+
+  describe("when the school has no departments", () => {
+    beforeEach(() => {
+      mocks.departments.mockReturnValue({ data: [] })
+    })
+
+    it("replaces the select with the warn box, naming the school", async () => {
+      await open()
+
+      expect(host.querySelector("select[aria-label='Department']")).toBeNull()
+      expect(host.textContent).toContain(
+        "No departments set up for Kano Poly yet."
+      )
+    })
+
+    /**
+     * The ruling's ⚠: the second sentence would have sent an operator to
+     * "Academics → Departments", and the console has no such destination.
+     */
+    it("does not send the operator to a screen that does not exist", async () => {
+      await open()
+
+      expect(host.textContent).not.toContain("Academics")
+    })
+  })
+})
+
+/**
+ * THE CHECKLIST COPY — ruling 1 replaces "Add a department." with "Choose a
+ * department.", because there is now a control that chooses one.
+ */
+describe("the approval checklist's department line", () => {
+  it("tells the operator to choose, not to add", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        departmentId: null,
+        approval: {
+          canApprove: false,
+          blocks: [{ code: "NO_DEPARTMENT" }],
+          warns: [],
+        },
+      }),
+    })
+
+    await open()
+
+    expect(host.textContent).toContain("Choose a department.")
+    expect(host.textContent).not.toContain("Add a department.")
   })
 })

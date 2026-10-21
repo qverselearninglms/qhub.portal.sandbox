@@ -57,6 +57,21 @@ export function usePlatformProgramme(
 }
 
 /**
+ * The school's departments, for the record card's picker and the create
+ * dialog — B107 ruling 1.
+ *
+ * ONE READ PER SCHOOL, not per programme: the rows are the school's, so
+ * switching between its programmes reuses them.
+ */
+export function useTenantDepartments(tenantId: number | null) {
+  return useQuery({
+    queryKey: platformProgrammeKeys.departments(tenantId ?? 0),
+    queryFn: () => platformProgrammesService.departments(tenantId as number),
+    enabled: tenantId !== null && Number.isFinite(tenantId),
+  })
+}
+
+/**
  * One programme's history — the drawn History card.
  *
  * ITS OWN QUERY, NOT PART OF THE DETAIL. A status move changes the history and

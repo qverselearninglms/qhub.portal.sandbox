@@ -15,8 +15,14 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/modules/platform-programmes/components/ProgrammesTab", () => ({
-  ProgrammesTab: ({ tenantId }: { tenantId?: number }) => {
-    mocks.programmes(tenantId)
+  ProgrammesTab: ({
+    tenantId,
+    shortName,
+  }: {
+    tenantId?: number
+    shortName?: string
+  }) => {
+    mocks.programmes(tenantId, shortName)
     return <div data-testid="programmes-body" />
   },
 }))
@@ -48,7 +54,7 @@ afterEach(() => {
 
 async function open(tenantId: number = 7) {
   await act(async () => {
-    root.render(<ProgrammesScreen tenantId={tenantId} />)
+    root.render(<ProgrammesScreen tenantId={tenantId} shortName="Kano Poly" />)
   })
 }
 
@@ -126,7 +132,7 @@ describe("the tab row", () => {
   it("hands the school down to whichever tab is showing", async () => {
     await open(41)
 
-    expect(mocks.programmes).toHaveBeenCalledWith(41)
+    expect(mocks.programmes).toHaveBeenCalledWith(41, "Kano Poly")
 
     await press("Lecturers & teaching load")
 
@@ -142,5 +148,31 @@ describe("the tab row", () => {
       expect(tab.style.fontFamily).not.toBe("")
       expect(tab.style.outline).toBe("")
     }
+  })
+})
+
+/**
+ * THE SHORT NAME'S HOP — B107 ruling 1.
+ *
+ * The empty-state sentence names the institution, and the tab receives the
+ * name as a prop. A mutation that dropped `shortName` here SURVIVED the whole
+ * suite: the tab's own test renders the tab directly and supplies the prop
+ * itself, so nothing was asserting the hop. In production the sentence would
+ * have read "No departments set up for this institution yet." while every
+ * test said "Kano Poly".
+ */
+describe("the school's short name", () => {
+  it("reaches the programmes body", async () => {
+    await open(7)
+
+    expect(mocks.programmes).toHaveBeenCalledWith(7, "Kano Poly")
+  })
+
+  it("is undefined when the page has no school yet", async () => {
+    await act(async () => {
+      root.render(<ProgrammesScreen />)
+    })
+
+    expect(mocks.programmes).toHaveBeenCalledWith(undefined, undefined)
   })
 })

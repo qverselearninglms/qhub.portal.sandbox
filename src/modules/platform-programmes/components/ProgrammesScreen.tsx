@@ -28,7 +28,14 @@ const TABS = [
   { key: "lecturers" as const, label: "Lecturers & teaching load" },
 ]
 
-export function ProgrammesScreen({ tenantId }: { tenantId?: number }) {
+export function ProgrammesScreen({
+  tenantId,
+  shortName,
+}: {
+  tenantId?: number
+  /** Passed through for ruling 1's empty-state sentence, which names it. */
+  shortName?: string
+}) {
   const [tab, setTab] = useState<"programmes" | "lecturers">("programmes")
 
   return (
@@ -80,7 +87,7 @@ export function ProgrammesScreen({ tenantId }: { tenantId?: number }) {
         one, and a stale table the moment they switch back.
       */}
       {tab === "programmes" ? (
-        <ProgrammesTab tenantId={tenantId} />
+        <ProgrammesTab tenantId={tenantId} shortName={shortName} />
       ) : (
         <LecturersTab tenantId={tenantId} />
       )}

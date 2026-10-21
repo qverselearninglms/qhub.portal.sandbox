@@ -5,6 +5,7 @@ import {
   updateProgrammeSchema,
 } from "@/modules/platform-programmes/schemas"
 import type {
+  ConsoleDepartment,
   CreateProgrammePayload,
   Programme,
   ProgrammeCourseLadder,
@@ -74,6 +75,24 @@ export const platformProgrammesService = {
         ])
       ) as Record<ProgrammeStatus, number>,
     })),
+
+  /**
+   * The school's departments — B107 ruling 1. Needs `programmes.read`.
+   *
+   * NOT UNDER A PROGRAMME: the list is the school's, and the create dialog
+   * needs it before any programme exists.
+   *
+   * ON THE PROGRAMMES GRANT, not the narrower `tenant_data.read` that guards
+   * the lecturer directory — that one protects people, and a department is
+   * structure. So unlike the coordinator's options, this read does not go
+   * quiet for a READ_ONLY operator.
+   */
+  departments: (tenantId: number): Promise<ConsoleDepartment[]> =>
+    apiClient
+      .get<{
+        data: ConsoleDepartment[]
+      }>(`/platform/tenants/${tenantId}/departments`, AUTH)
+      .then((answer) => answer.data),
 
   /** One programme, with its approval checklist. Needs `programmes.read`. */
   show: (tenantId: number, programmeId: number): Promise<Programme> =>
@@ -248,4 +267,12 @@ export const platformProgrammeKeys = {
     [...platformProgrammeKeys.all, "history", tenantId, programmeId] as const,
   ladder: (tenantId: number, programmeId: number) =>
     [...platformProgrammeKeys.all, "ladder", tenantId, programmeId] as const,
+
+  /**
+   * The departments list is the SCHOOL's, so its key carries no programme.
+   * Keying it per programme would refetch the same rows for every card an
+   * operator opened.
+   */
+  departments: (tenantId: number) =>
+    [...platformProgrammeKeys.all, "departments", tenantId] as const,
 }
