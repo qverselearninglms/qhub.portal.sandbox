@@ -5,6 +5,11 @@ import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
 import {
+  PALETTE_HEADING,
+  addableChips,
+  newFieldPayload,
+} from "@/modules/registration-form/components/field-palette"
+import {
   STEP_DESCRIPTION_PLACEHOLDER,
   canRemoveStep,
   lockedFieldsNote,
@@ -12,10 +17,14 @@ import {
   selectionAfterRemoval,
 } from "@/modules/registration-form/components/step-strip"
 import {
+  useAddField,
   useRemoveStep,
   useUpdateStep,
 } from "@/modules/registration-form/hooks/use-registration-form"
-import type { RegistrationStep } from "@/modules/registration-form/types"
+import type {
+  RegistrationPaletteRow,
+  RegistrationStep,
+} from "@/modules/registration-form/types"
 
 /**
  * THE STEP EDITOR CARD — the Build tab's middle column header (canvas
@@ -40,16 +49,20 @@ import type { RegistrationStep } from "@/modules/registration-form/types"
 export function StepEditor({
   step,
   steps,
+  palette,
   onSelect,
   mayWrite,
 }: {
   step: RegistrationStep & { id: number }
   steps: RegistrationStep[]
+  /** The served palette rows — the chip row is drawn from these. */
+  palette: RegistrationPaletteRow[]
   onSelect: (id: number | "review") => void
   mayWrite: boolean
 }) {
   const update = useUpdateStep()
   const remove = useRemoveStep()
+  const addField = useAddField()
 
   const [title, setTitle] = useState(step.title)
   const [description, setDescription] = useState(step.description ?? "")
@@ -192,6 +205,61 @@ export function StepEditor({
           {note}
         </div>
       )}
+
+      {/*
+        THE PALETTE — one chip per ADDABLE served row, in the server's order.
+        Nothing here holds a list of types: when B109 §2's `PROGRAMME` lands on
+        `FieldPalette` the chip appears with no change to this file, and until
+        then it cannot be pressed, which is what stops a chip the API would
+        422 on.
+      */}
+      {mayWrite ? (
+        <>
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              margin: "16px 0 7px",
+            }}
+          >
+            {PALETTE_HEADING}
+          </div>
+
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {addableChips(palette).map((chip) => (
+              <button
+                key={chip.type}
+                type="button"
+                onClick={() => {
+                  const row = palette.find((r) => r.type === chip.type)
+
+                  if (row === undefined) {
+                    return
+                  }
+
+                  addField.mutate(
+                    { stepId: step.id, body: newFieldPayload(row) },
+                    { onError: refused("That field was not added.") }
+                  )
+                }}
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt2)",
+                  background: "var(--panel)",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 9,
+                  padding: "6px 10px",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  fontFamily: "inherit",
+                }}
+              >
+                + {chip.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
     </div>
   )
 }

@@ -499,3 +499,50 @@ describe("the step verbs", () => {
     }
   })
 })
+
+describe("the add-field verb", () => {
+  it("posts to the step's fields collection", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.addField(4, {
+      type: "select",
+      label: "New dropdown question",
+      required: true,
+      options: ["Option 1", "Option 2"],
+    })
+
+    expect(post).toHaveBeenCalledWith(
+      "/registration-forms/draft/steps/4/fields",
+      {
+        type: "select",
+        label: "New dropdown question",
+        required: true,
+        options: ["Option 1", "Option 2"],
+      },
+      AUTH
+    )
+  })
+
+  /**
+   * THE BODY IS PASSED THROUGH UNTOUCHED. The service adds no key of its own:
+   * `options` and `placeholder` are the two attributes the server refuses on a
+   * type that does not take them, so a default added here would 422 on a date
+   * or a text block — which is exactly what the canvas's own field object
+   * does.
+   */
+  it("adds no key of its own to the body", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.addField(4, {
+      type: "date",
+      label: "New date question",
+      required: true,
+    })
+
+    expect(Object.keys(post.mock.calls[0]?.[1] as object).sort()).toEqual([
+      "label",
+      "required",
+      "type",
+    ])
+  })
+})

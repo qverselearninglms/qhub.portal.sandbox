@@ -123,6 +123,33 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Add a field to a step — S9A.2b.
+   *
+   * THE BODY CARRIES ONLY WHAT THE TYPE TAKES. Every key is `sometimes`
+   * server-side, and `options` and `placeholder` are the two of the seven
+   * gated attribute groups that REFUSE on a type that does not accept them —
+   * so the canvas's own default field object, which sets `placeholder: ""` and
+   * `options: []` for every type, would 422 on a date or a text block. The
+   * caller assembles the body from the served palette flags instead.
+   */
+  addField: (
+    stepId: number,
+    body: {
+      type: string
+      label: string
+      required?: boolean
+      options?: string[]
+      help?: string
+    }
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .post<
+        { data: RegistrationFormWriteRead },
+        typeof body
+      >(`${BASE}/draft/steps/${stepId}/fields`, body, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * The live version number and the public address, for the header.
    *
    * A SECOND CALL, because the draft read carries neither. The endpoint also

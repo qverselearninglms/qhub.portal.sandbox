@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   updateStep: vi.fn(),
   reorderSteps: vi.fn(),
   removeStep: vi.fn(),
+  addField: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useUpdateStep: () => mocks.updateStep(),
   useReorderSteps: () => mocks.reorderSteps(),
   useRemoveStep: () => mocks.removeStep(),
+  useAddField: () => mocks.addField(),
 }))
 
 vi.mock("sonner", () => ({
@@ -43,6 +45,7 @@ let added: ReturnType<typeof vi.fn>
 let updated: ReturnType<typeof vi.fn>
 let reordered: ReturnType<typeof vi.fn>
 let removed: ReturnType<typeof vi.fn>
+let fieldAdded: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -87,7 +90,45 @@ beforeEach(() => {
           },
         ],
       },
-      palette: [],
+      /* A served palette, with the flags each assertion turns on. */
+      palette: [
+        {
+          type: "text",
+          addable: true,
+          takesOptions: false,
+          takesPlaceholder: true,
+          takesLengthBounds: true,
+          takesNumberBounds: false,
+          takesFileRules: false,
+          takesRequired: true,
+          takesCondition: true,
+          canBeConditionSource: false,
+        },
+        {
+          type: "select",
+          addable: true,
+          takesOptions: true,
+          takesPlaceholder: false,
+          takesLengthBounds: false,
+          takesNumberBounds: false,
+          takesFileRules: false,
+          takesRequired: true,
+          takesCondition: true,
+          canBeConditionSource: true,
+        },
+        {
+          type: "consent",
+          addable: false,
+          takesOptions: false,
+          takesPlaceholder: false,
+          takesLengthBounds: false,
+          takesNumberBounds: false,
+          takesFileRules: false,
+          takesRequired: true,
+          takesCondition: false,
+          canBeConditionSource: false,
+        },
+      ],
       lockedFields: [],
       checklist: { blocks: [], warns: [], informs: [], canPublish: true },
     },
@@ -102,6 +143,8 @@ beforeEach(() => {
   mocks.updateStep.mockReturnValue({ mutate: updated })
   mocks.reorderSteps.mockReturnValue({ mutate: reordered })
   mocks.removeStep.mockReturnValue({ mutate: removed })
+  fieldAdded = vi.fn()
+  mocks.addField.mockReturnValue({ mutate: fieldAdded })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -662,5 +705,121 @@ describe("the editor's drafts across a selection change", () => {
 
     /* The new step's own title, not the half-typed one left behind. */
     expect(title().value).toBe("Education")
+  })
+})
+
+/**
+ * THE FIELD PALETTE — S9A.2b, mounted.
+ *
+ * The chip set and the payload are asserted without a DOM in
+ * field-palette.test.ts. What only a mount shows is that the chips come from
+ * the SERVED rows, and that pressing one posts the body assembled from that
+ * row's flags rather than the canvas's default field object.
+ */
+describe("the field palette", () => {
+  const chips = () =>
+    Array.from(host.querySelectorAll("button"))
+      .map((b) => b.textContent?.trim() ?? "")
+      .filter((t) => t.startsWith("+ ") && t !== "+ Add step")
+
+  const press = async (label: string) => {
+    const chip = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === label
+    ) as HTMLButtonElement
+
+    expect(chip, `no chip labelled "${label}"`).toBeTruthy()
+
+    await act(async () => chip.click())
+  }
+
+  it("heads the row and draws one chip per addable served type", async () => {
+    await open()
+
+    expect(host.textContent).toContain("Add a field to this step")
+    expect(chips()).toEqual(["+ Short answer", "+ Dropdown"])
+  })
+
+  /** Consent is served `addable: false`, so no chip — the server's call. */
+  it("draws no chip for a type the server withholds", async () => {
+    await open()
+
+    expect(chips()).not.toContain("+ Consent tick-box")
+  })
+
+  /**
+   * THE CHIP ROW FOLLOWS THE API. B109 §2's `PROGRAMME` is labelled here and
+   * not yet served, so no chip is drawn — which is what stops a chip the API
+   * would 422 on.
+   */
+  it("draws no programme picker until the API serves the type", async () => {
+    await open()
+
+    expect(chips()).not.toContain("+ Programme picker")
+  })
+
+  it("posts the type, a composed label and the starter options", async () => {
+    await open()
+
+    await press("+ Dropdown")
+
+    expect(fieldAdded).toHaveBeenCalledWith(
+      {
+        stepId: 1,
+        body: {
+          type: "select",
+          label: "New dropdown question",
+          required: true,
+          options: ["Option 1", "Option 2"],
+        },
+      },
+      expect.anything()
+    )
+  })
+
+  /**
+   * NO `placeholder`, EVER — it is one of the two attributes the server
+   * refuses on a type that does not take it, and the canvas's default object
+   * sets it for every type.
+   */
+  it("sends no placeholder and no options where the type takes none", async () => {
+    await open()
+
+    await press("+ Short answer")
+
+    expect(fieldAdded).toHaveBeenCalledWith(
+      {
+        stepId: 1,
+        body: {
+          type: "text",
+          label: "New short answer question",
+          required: true,
+        },
+      },
+      expect.anything()
+    )
+  })
+
+  it("adds to the step that is open, not the first one", async () => {
+    await open()
+
+    const row = Array.from(host.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("aria-pressed") !== null &&
+        b.textContent?.includes("Education")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+    await press("+ Short answer")
+
+    expect(fieldAdded.mock.calls.at(-1)?.[0]).toMatchObject({ stepId: 2 })
+  })
+
+  it("gives a reader no palette at all", async () => {
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    expect(host.textContent).not.toContain("Add a field to this step")
+    expect(chips()).toEqual([])
   })
 })

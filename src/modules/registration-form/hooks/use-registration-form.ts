@@ -125,3 +125,22 @@ export function useRemoveStep() {
     registrationFormService.removeStep(stepId)
   )
 }
+
+/** Add a field to a step — it lands last in it. */
+export function useAddField() {
+  return useBuilderWrite(
+    ({
+      stepId,
+      body,
+    }: {
+      stepId: number
+      body: {
+        type: string
+        label: string
+        required?: boolean
+        options?: string[]
+        help?: string
+      }
+    }) => registrationFormService.addField(stepId, body)
+  )
+}

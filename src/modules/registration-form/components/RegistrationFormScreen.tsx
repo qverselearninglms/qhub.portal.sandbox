@@ -294,6 +294,7 @@ export function RegistrationFormScreen({
                 key={selected.id}
                 step={selected}
                 steps={steps}
+                palette={draft.data?.palette ?? []}
                 onSelect={setStepId}
                 mayWrite={mayWrite}
               />
