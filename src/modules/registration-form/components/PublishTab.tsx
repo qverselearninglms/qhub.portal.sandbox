@@ -25,7 +25,10 @@ import {
   versionLine,
 } from "@/modules/registration-form/components/publish-tab"
 import { registrationDisplayUrl } from "@/modules/registration-form/components/registration-form-shell"
-import { usePublishVersion } from "@/modules/registration-form/hooks/use-registration-form"
+import {
+  usePublishVersion,
+  useRestoreLockedField,
+} from "@/modules/registration-form/hooks/use-registration-form"
 import type {
   RegistrationChecklist,
   RegistrationDraft,
@@ -80,6 +83,7 @@ export function PublishTab({
 
   const short = draft?.short ?? ""
   const publicUrl = versions?.publicUrl ?? ""
+  const restore = useRestoreLockedField()
   const lines = checklistLines(checklist, draft)
   const clean = cardIsClean(checklist)
   const button = publishButton(checklist, versions?.liveVersion ?? 0)
@@ -314,6 +318,39 @@ export function PublishTab({
               {line.mark}
             </span>
             <span style={{ color: "var(--txt2)" }}>{line.text}</span>
+
+            {/*
+              B110 §3's INLINE ACTION, on the one line that carries one. It is
+              a builder write like any other, so the answer splices the draft
+              AND the checklist and this line disappears — which is the only
+              feedback the action has, there being no toast for it in any
+              bundle.
+            */}
+            {line.action === null ? null : (
+              <button
+                type="button"
+                disabled={!mayWrite || restore.isPending}
+                onClick={() => {
+                  if (line.action !== null) {
+                    restore.mutate(line.action.lockedField)
+                  }
+                }}
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  color: "var(--accent)",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  whiteSpace: "nowrap",
+                  cursor: mayWrite ? "pointer" : "default",
+                  fontFamily: "inherit",
+                }}
+              >
+                {line.action.label}
+              </button>
+            )}
           </div>
         ))}
 

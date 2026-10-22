@@ -34,11 +34,9 @@
  * key was ADDED to `LockedField::KEYS`, and a raw write. So the line is not
  * dead, just not reachable by pressing anything.
  *
- * THE "RESTORE" ACTION IS NOT HERE. B110 §3 attaches one to this line, and it
- * calls `POST /registration-forms/{form}/locked-fields/{key}/restore` — a
- * verb that does not exist yet (recorded in DEFERRED_BACKLOG.md). The
- * sentence ships without it; a button calling a 404 would be worse than no
- * button.
+ * THE "RESTORE" ACTION IS HERE NOW. B110 §3 attaches one to this line and
+ * the verb it calls shipped at API `3b993562`; the sentence carried no button
+ * until then, because one calling a 404 would have been worse than none.
  */
 
 /**
@@ -131,15 +129,20 @@ export function lockedFieldName(lockedField: unknown): string | null {
 }
 
 /**
- * Whether `POST /registration-forms/{form}/locked-fields/{key}/restore`
- * exists to be called.
+ * Whether the restore verb exists to be called.
  *
- * EXPORTED, AND FALSE, so the one place this is decided has a name and a
- * test. It was a local const first, which made the rest of the condition
- * below unreachable — the `&&` short-circuited and no mutation of the map
- * check could fail anything.
+ * TRUE SINCE API `3b993562`. The real path is
+ * `POST /registration-forms/draft/locked-fields/{key}/restore` — B110 §3
+ * wrote `/{form}/...`, and this module has one form per tenant with every
+ * draft write under `/draft`, so the `{form}` segment the ruling named does
+ * not exist on any route here.
+ *
+ * KEPT AS A NAMED CONSTANT rather than deleted now that it is true. It was
+ * the one place this was decided while it was false, and it is still the one
+ * place to change if the verb is ever withdrawn; a test pins it, so flipping
+ * it back cannot pass silently.
  */
-export const LOCKED_FIELD_RESTORE_AVAILABLE = false
+export const LOCKED_FIELD_RESTORE_AVAILABLE = true
 
 /**
  * Whether the line may offer B110 §3's "Restore {label}" action.
@@ -151,4 +154,38 @@ export const LOCKED_FIELD_RESTORE_AVAILABLE = false
  */
 export function canRestoreLockedField(lockedField: unknown): boolean {
   return LOCKED_FIELD_RESTORE_AVAILABLE && lockedFieldName(lockedField) !== null
+}
+
+/**
+ * The name as it reads INSIDE a sentence (B111 §3's `short` entry).
+ *
+ * TEN OF THE ELEVEN ARE THEIR OWN LABEL. The consent box is the exception
+ * and the reason this exists: its name begins with an article, so B110 §3's
+ * "Restore {label}" would read "Restore The consent box". B111 §3 rules the
+ * lower-case form for exactly this position.
+ *
+ * NOT A BLANKET `toLowerCase()`, which would give "Restore matric number"
+ * and "Restore jamb registration number" — the other ten are names, not
+ * phrases.
+ */
+const MID_SENTENCE: Record<string, string> = {
+  consent: "the consent box",
+}
+
+/**
+ * The restore action's label, or null where the line may not offer one.
+ *
+ * NULL RATHER THAN A BARE "Restore", because B110 §4 hides the action for a
+ * key the map does not name: the label interpolates the name, and an action
+ * that cannot say what it restores is one a registrar should not be asked to
+ * trust with a write.
+ */
+export function restoreLockedFieldAction(lockedField: unknown): string | null {
+  if (!canRestoreLockedField(lockedField)) {
+    return null
+  }
+
+  const key = typeof lockedField === "string" ? lockedField : ""
+
+  return `Restore ${MID_SENTENCE[key] ?? lockedFieldName(lockedField)}`
 }

@@ -232,6 +232,21 @@ export function usePublishVersion() {
   })
 }
 
+/**
+ * Put a missing locked field back (B110 §3).
+ *
+ * A BUILDER WRITE LIKE ANY OTHER, which is what the ruling calls it — so it
+ * splices the draft AND the checklist the server answers with, and the
+ * `LOCKED_FIELD_MISSING` line that offered the action disappears without a
+ * refetch. That is the only feedback the action has: there is no toast for it
+ * in any bundle.
+ */
+export function useRestoreLockedField() {
+  return useBuilderWrite((key: string) =>
+    registrationFormService.restoreLockedField(key)
+  )
+}
+
 export function useUploadLogo() {
   return useBuilderWrite(({ file }: { file: File }) =>
     registrationFormService.uploadLogo(file)

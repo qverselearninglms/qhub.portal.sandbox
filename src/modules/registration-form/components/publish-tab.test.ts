@@ -70,8 +70,93 @@ describe("checklistLines", () => {
         text: "“Education” has nothing to answer — add a field or remove the step.",
         mark: "✕",
         tone: "var(--neg)",
+        /* Only LOCKED_FIELD_MISSING carries one (B110 §3). */
+        action: null,
       },
     ])
+  })
+
+  /**
+   * THE ONE LINE WITH AN ACTION, and the operand rides with it so the render
+   * site does not read `context` a second time.
+   */
+  it("carries a restore action on the missing-field line", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "LOCKED_FIELD_MISSING",
+              context: { lockedField: "matric" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )
+    ).toEqual([
+      {
+        code: "LOCKED_FIELD_MISSING",
+        text: "Matric number is missing — every KASU form must ask it.",
+        mark: "✕",
+        tone: "var(--neg)",
+        action: { label: "Restore Matric number", lockedField: "matric" },
+      },
+    ])
+  })
+
+  /**
+   * THE ACTION IS GATED ON THE CODE AS WELL AS THE OPERAND, and this is what
+   * makes that guard more than decoration.
+   *
+   * TODAY `LOCKED_FIELD_MISSING` IS THE ONLY CODE CARRYING `lockedField` —
+   * checked against the checklist, which emits it in exactly one place — so
+   * the operand alone would reach the same answer and deleting the code check
+   * reddens nothing. The day another code carries one, the guard is what
+   * stops a Restore button appearing on somebody else's line. This fixture is
+   * that day, written now.
+   */
+  it("offers no action on another code that happens to carry the operand", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "STEP_ASKS_NOTHING",
+            context: { stepId: 1, title: "Education", lockedField: "matric" },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines[0]?.code).toBe("STEP_ASKS_NOTHING")
+    expect(lines[0]?.action).toBeNull()
+  })
+
+  /**
+   * AND NOT FOR A KEY IT CANNOT NAME — the sentence falls back to the unnamed
+   * one, and B110 §4 hides the action rather than offering a button that
+   * cannot say what it restores.
+   */
+  it("carries no action where the line cannot name the field", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "LOCKED_FIELD_MISSING",
+            context: { lockedField: "guardian" },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines[0]?.text).toBe(
+      "A required field is missing — every KASU form must ask it."
+    )
+    expect(lines[0]?.action).toBeNull()
   })
 
   it("draws the five fixed block sentences", () => {

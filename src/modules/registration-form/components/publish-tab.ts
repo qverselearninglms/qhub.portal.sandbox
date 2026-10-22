@@ -1,6 +1,9 @@
 import { fmtDayYear } from "@/lib/datetime"
 
-import { lockedFieldMissingLine } from "./locked-fields"
+import {
+  lockedFieldMissingLine,
+  restoreLockedFieldAction,
+} from "./locked-fields"
 import type {
   RegistrationChecklist,
   RegistrationChecklistEntry,
@@ -93,6 +96,15 @@ export type ChecklistLine = {
   mark: "✕" | "!" | "i"
   /** The CSS variable the glyph is painted with. */
   tone: string
+  /**
+   * An inline action the line carries, or null — B110 §3's "Restore {label}"
+   * on `LOCKED_FIELD_MISSING`, which is the only line that has one.
+   *
+   * THE OPERAND RIDES WITH IT. The caller needs the key to call the verb, and
+   * taking it off `context` a second time at the render site would be a
+   * second place that has to know which operand this line carries.
+   */
+  action: { label: string; lockedField: string } | null
 }
 
 /** The quotes the canvas writes around a name. */
@@ -241,7 +253,32 @@ export function checklistLines(
     entries.flatMap((entry) => {
       const text = sentenceFor(entry, draft)
 
-      return text === null ? [] : [{ code: entry.code, text, mark, tone }]
+      if (text === null) {
+        return []
+      }
+
+      /*
+       * ONE LINE CARRIES AN ACTION (B110 §3), and it is hidden for a key the
+       * client's map does not name — the label interpolates that name, so an
+       * action that cannot say what it restores is not offered.
+       */
+      const lockedField = textOf(
+        (entry.context as Record<string, unknown> | undefined)?.lockedField
+      )
+      const label =
+        entry.code === "LOCKED_FIELD_MISSING"
+          ? restoreLockedFieldAction(lockedField)
+          : null
+
+      return [
+        {
+          code: entry.code,
+          text,
+          mark,
+          tone,
+          action: label === null ? null : { label, lockedField },
+        },
+      ]
     })
   )
 }

@@ -4,6 +4,7 @@ import {
   LOCKED_FIELD_NAMES,
   LOCKED_FIELD_RESTORE_AVAILABLE,
   canRestoreLockedField,
+  restoreLockedFieldAction,
   lockedFieldMissingLine,
   lockedFieldName,
 } from "@/modules/registration-form/components/locked-fields"
@@ -175,33 +176,67 @@ describe("lockedFieldName", () => {
 
 describe("canRestoreLockedField", () => {
   /**
-   * FALSE FOR A KEY THE MAP NAMES is the assertion that matters: it shows the
-   * gate is the missing VERB and not the missing name. When
-   * `locked-fields/{key}/restore` ships, this test is the one that has to
-   * change, which is the point of writing it this way.
+   * THE VERB SHIPPED, so this is the test that had to change — it was written
+   * to assert the gate was the missing VERB rather than a missing name, and
+   * it is the line that says so either way.
    */
-  it("offers no restore even for a field it can name", () => {
+  it("offers a restore for a field it can name", () => {
     expect(LOCKED_FIELD_NAMES.matric).toBeDefined()
-    expect(canRestoreLockedField("matric")).toBe(false)
+    expect(canRestoreLockedField("matric")).toBe(true)
   })
 
-  /**
-   * THE VERB GATE IS ASSERTED ON ITS OWN, because while it is false it
-   * short-circuits everything after it — the name condition is unreachable
-   * through this function and no mutation of it could fail a test. Covering
-   * `lockedFieldName` directly above is what keeps the second half honest,
-   * and this is the line that has to change when the route ships.
-   */
-  it("is held shut by the missing verb and not by the missing name", () => {
-    expect(LOCKED_FIELD_RESTORE_AVAILABLE).toBe(false)
+  it("is open because the verb exists", () => {
+    expect(LOCKED_FIELD_RESTORE_AVAILABLE).toBe(true)
     expect(lockedFieldName("matric")).not.toBeNull()
   })
 
+  /**
+   * THE NAME HALF IS NOW THE ONLY GATE, and it is reachable at last: while
+   * the verb flag was false it short-circuited everything after it, so no
+   * mutation of the name check could fail anything. A key the map does not
+   * name still gets no action, because the label interpolates that name.
+   */
   it("offers none for a key it cannot name", () => {
-    expect(canRestoreLockedField("consent")).toBe(false)
+    expect(LOCKED_FIELD_NAMES.guardian).toBeUndefined()
+    expect(canRestoreLockedField("guardian")).toBe(false)
+  })
+
+  /** The consent box IS named now (B111 §3), so it earns one. */
+  it("offers one for the consent box", () => {
+    expect(canRestoreLockedField("consent")).toBe(true)
   })
 
   it("offers none for an operand that is not a string", () => {
     expect(canRestoreLockedField(null)).toBe(false)
+  })
+})
+
+describe("restoreLockedFieldAction", () => {
+  /** B110 §3's label, with the name the line already used. */
+  it("names the field it would put back", () => {
+    expect(restoreLockedFieldAction("matric")).toBe("Restore Matric number")
+    expect(restoreLockedFieldAction("jamb")).toBe(
+      "Restore JAMB registration number"
+    )
+  })
+
+  /**
+   * THE CONSENT BOX READS MID-SENTENCE (B111 §3). Its name begins with an
+   * article, so the label would otherwise read "Restore The consent box".
+   *
+   * NOT A BLANKET LOWER-CASING, which the second pair is here to pin: that
+   * would give "Restore matric number" and "Restore jamb registration
+   * number", and those are names rather than phrases.
+   */
+  it("lower-cases the consent box's article and nothing else", () => {
+    expect(restoreLockedFieldAction("consent")).toBe("Restore the consent box")
+    expect(restoreLockedFieldAction("matric")).not.toBe("Restore matric number")
+    expect(restoreLockedFieldAction("jamb")).toContain("JAMB")
+  })
+
+  it("offers nothing for a key it cannot name", () => {
+    expect(restoreLockedFieldAction("guardian")).toBeNull()
+    expect(restoreLockedFieldAction(null)).toBeNull()
+    expect(restoreLockedFieldAction(7)).toBeNull()
   })
 })

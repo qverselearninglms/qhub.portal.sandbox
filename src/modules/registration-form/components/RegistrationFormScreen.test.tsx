@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   updateBranding: vi.fn(),
   uploadLogo: vi.fn(),
   publishVersion: vi.fn(),
+  restoreLockedField: vi.fn(),
   admissionList: vi.fn(),
   admissionUploads: vi.fn(),
   checkAdmissionList: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useUpdateBranding: () => mocks.updateBranding(),
   useUploadLogo: () => mocks.uploadLogo(),
   usePublishVersion: () => mocks.publishVersion(),
+  useRestoreLockedField: () => mocks.restoreLockedField(),
   useAdmissionList: (filter: string, search: string) =>
     mocks.admissionList(filter, search),
   useAdmissionUploads: () => mocks.admissionUploads(),
@@ -111,6 +113,7 @@ let fieldMovedToStep: ReturnType<typeof vi.fn>
 let settingsSaved: ReturnType<typeof vi.fn>
 let brandingSaved: ReturnType<typeof vi.fn>
 let logoUploaded: ReturnType<typeof vi.fn>
+let lockedFieldRestored: ReturnType<typeof vi.fn>
 let published: ReturnType<typeof vi.fn>
 let checked: ReturnType<typeof vi.fn>
 let imported: ReturnType<typeof vi.fn>
@@ -231,6 +234,11 @@ beforeEach(() => {
   mocks.uploadLogo.mockReturnValue({ mutate: logoUploaded })
   published = vi.fn()
   mocks.publishVersion.mockReturnValue({ mutate: published, isPending: false })
+  lockedFieldRestored = vi.fn()
+  mocks.restoreLockedField.mockReturnValue({
+    mutate: lockedFieldRestored,
+    isPending: false,
+  })
   checked = vi.fn()
   mocks.checkAdmissionList.mockReturnValue({
     mutate: checked,
@@ -1723,6 +1731,108 @@ describe("the publish & share tab", () => {
         .map((each) => each.getAttribute("href") ?? "")
         .filter((href) => href.includes("/register"))
     ).toEqual([])
+  })
+
+  /**
+   * B110 §3's ACTION, end to end. The line told a registrar the form could
+   * not be published and gave them nothing to press until the verb shipped.
+   */
+  it("offers a restore on the missing-field line and calls the verb", async () => {
+    withPublish({
+      blocks: [
+        { code: "LOCKED_FIELD_MISSING", context: { lockedField: "matric" } },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).toContain(
+      "Matric number is missing — every KASU form must ask it."
+    )
+
+    const restore = named("Restore Matric number")
+
+    expect(restore).toBeTruthy()
+
+    await act(async () => restore?.click())
+
+    expect(lockedFieldRestored).toHaveBeenCalledWith("matric")
+  })
+
+  /** B111 §3's mid-sentence form, on the line that interpolates it. */
+  it("offers the consent box's restore in the drawn wording", async () => {
+    withPublish({
+      blocks: [
+        { code: "LOCKED_FIELD_MISSING", context: { lockedField: "consent" } },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).toContain(
+      "The consent box is missing — every KASU form must ask it."
+    )
+    expect(named("Restore the consent box")).toBeTruthy()
+    expect(named("Restore The consent box")).toBeUndefined()
+
+    /*
+     * AND IT SENDS "consent", NOT THE OTHER TEST'S KEY. The matric test above
+     * cannot prove the key is read from the line: a mutation hardcoding
+     * "matric" passes it. A second key is what discriminates.
+     */
+    await act(async () => named("Restore the consent box")?.click())
+
+    expect(lockedFieldRestored).toHaveBeenCalledWith("consent")
+  })
+
+  /**
+   * NO ACTION WHERE THE LINE CANNOT NAME THE FIELD (B110 §4), because the
+   * label is the name — and none for a reader either, who may not write.
+   */
+  it("offers no restore it cannot label, and none to a reader", async () => {
+    withPublish({
+      blocks: [
+        { code: "LOCKED_FIELD_MISSING", context: { lockedField: "guardian" } },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).toContain(
+      "A required field is missing — every KASU form must ask it."
+    )
+    expect(
+      Array.from(host.querySelectorAll("button")).filter((b) =>
+        b.textContent?.startsWith("Restore")
+      )
+    ).toEqual([])
+
+    withPublish({
+      blocks: [
+        { code: "LOCKED_FIELD_MISSING", context: { lockedField: "matric" } },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Publish & share"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+
+    expect(named("Restore Matric number")?.disabled).toBe(true)
   })
 
   it("says nothing to fix on a clean card", async () => {

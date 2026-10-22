@@ -374,6 +374,25 @@ export const registrationFormService = {
    * form row, and refuses with `PUBLISH_BLOCKED` carrying the whole `blocks`
    * list when the checklist says no.
    */
+  /**
+   * Put a missing locked field back (B110 §3).
+   *
+   * THE KEY IS THE WHOLE REQUEST. The field comes from the server's own seed
+   * definition, so there is no body — a client that sent a label or a type
+   * would be inventing a field rather than restoring one.
+   *
+   * UNDER `/draft`, NOT `/{form}`. B110 §3 wrote the latter; this module has
+   * one form per tenant and every draft write lives under `/draft`, so that
+   * segment exists on no route here.
+   */
+  restoreLockedField: (key: string): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .post<
+        { data: RegistrationFormWriteRead },
+        Record<string, never>
+      >(`${BASE}/draft/locked-fields/${key}/restore`, {}, AUTH)
+      .then((answer) => answer.data),
+
   publishVersion: (): Promise<RegistrationVersionRow> =>
     apiClient
       .post<
