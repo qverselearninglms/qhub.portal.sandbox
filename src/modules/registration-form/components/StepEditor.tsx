@@ -3,6 +3,12 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { ConfirmDialog } from "@/modules/registration-form/components/ConfirmDialog"
+import {
+  type Confirm,
+  confirmStepRemove,
+} from "@/modules/registration-form/components/confirm-dialog"
+
 import { envelopeMessage } from "@/lib/api-error"
 
 import { stepRefusalSaid } from "@/modules/registration-form/components/refusal-copy"
@@ -79,6 +85,9 @@ export function StepEditor({
   const reorderFields = useReorderFields()
 
   const [title, setTitle] = useState(step.title)
+
+  /** Set while the removal is being confirmed, null when it is not (B113.1). */
+  const [confirming, setConfirming] = useState<Confirm | null>(null)
   const [description, setDescription] = useState(step.description ?? "")
 
   /**
@@ -173,33 +182,15 @@ export function StepEditor({
         {mayWrite && canRemoveStep(step, steps) ? (
           <button
             type="button"
-            onClick={() => {
-              /* Read BEFORE the removal, off the order that still has it. */
-              const next = selectionAfterRemoval(steps, step.id)
-              const removed = step.title
-
-              remove.mutate(
-                { stepId: step.id },
-                {
-                  onSuccess: () => {
-                    /*
-                     * NO UNDO. The canvas offers one and restores a whole-draft
-                     * localStorage snapshot; the DELETE here is a hard row
-                     * delete cascading to the step's fields, and replaying it
-                     * would mint new field ids and orphan every conditional
-                     * pointing at them. A button that cannot work is worse
-                     * than none.
-                     */
-                    toast.success(removedStepToast(removed))
-
-                    if (next !== null) {
-                      onSelect(next)
-                    }
-                  },
-                  onError: refused("That step was not removed."),
-                }
-              )
-            }}
+            /*
+             * IT ASKS FIRST (B113.1), and the question counts the step's own
+             * fields because they go with it. No Undo: the DELETE cascades to
+             * those fields, and replaying it would mint new ids and orphan
+             * every conditional pointing at them.
+             */
+            onClick={() =>
+              setConfirming(confirmStepRemove(step.title, step.fields.length))
+            }
             style={{
               fontSize: 12,
               color: "var(--neg)",
@@ -454,6 +445,31 @@ export function StepEditor({
           </div>
         </>
       ) : null}
+
+      <ConfirmDialog
+        confirm={confirming}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          /* Read BEFORE the removal, off the order that still has it. */
+          const next = selectionAfterRemoval(steps, step.id)
+          const removed = step.title
+
+          setConfirming(null)
+          remove.mutate(
+            { stepId: step.id },
+            {
+              onSuccess: () => {
+                toast.success(removedStepToast(removed))
+
+                if (next !== null) {
+                  onSelect(next)
+                }
+              },
+              onError: refused("That step was not removed."),
+            }
+          )
+        }}
+      />
     </div>
   )
 }

@@ -165,10 +165,15 @@ describe("the logo's size cap", () => {
 
   it("reports the size in whole kilobytes, as the canvas rounds", () => {
     expect(oversizeLogo(512 * 1024)).toBe(
-      "That logo is 512 KB — keep it under 300 KB"
+      "That logo is 512 KB. Upload one under 300 KB."
     )
     /* 301.5 KB rounds, not truncates. */
     expect(oversizeLogo(308736)).toContain("302 KB")
+    /* B113.1's shape: a full stop and an instruction, not a dash. */
+    expect(oversizeLogo(308736)).toBe(
+      "That logo is 302 KB. Upload one under 300 KB."
+    )
+    expect(oversizeLogo(308736)).not.toContain("—")
   })
 })
 

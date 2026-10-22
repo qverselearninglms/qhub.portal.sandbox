@@ -101,9 +101,14 @@ export function logoButtonLabel(brand: RegistrationBrand | undefined): string {
 /**
  * What a logo that is too big is reported as — the canvas's own sentence,
  * with its own rounding.
+ *
+ * RE-CUT BY B113.1 to the house shape: a full stop and an instruction,
+ * where it was a dash and a clause. The rounding is unchanged, and it is the
+ * canvas's — 301.5 KB rounds rather than truncating, so a file just over the
+ * cap is not reported as being exactly at it.
  */
 export function oversizeLogo(bytes: number): string {
-  return `That logo is ${Math.round(bytes / 1024)} KB — keep it under 300 KB`
+  return `That logo is ${Math.round(bytes / 1024)} KB. Upload one under 300 KB.`
 }
 
 /** Whether a chosen file is within the cap. */

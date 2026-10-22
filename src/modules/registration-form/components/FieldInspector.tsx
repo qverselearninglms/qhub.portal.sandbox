@@ -4,6 +4,12 @@ import type { ReactNode } from "react"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { ConfirmDialog } from "@/modules/registration-form/components/ConfirmDialog"
+import {
+  type Confirm,
+  confirmFieldDelete,
+} from "@/modules/registration-form/components/confirm-dialog"
+
 import {
   ADD_OPTION_LABEL,
   BOUNDS_UNIT_CHARACTERS,
@@ -238,6 +244,9 @@ function Panel({
   const [refusal, setRefusal] = useState<{ at: string; said: string } | null>(
     null
   )
+
+  /** Set while the delete is being confirmed, null when it is not (B113.1). */
+  const [confirming, setConfirming] = useState<Confirm | null>(null)
 
   /**
    * `at` names the control the change came from, so the sentence can be drawn
@@ -992,31 +1001,13 @@ function Panel({
             <button
               type="button"
               disabled={!mayWrite}
-              onClick={() => {
-                const named = field.label
-
-                remove.mutate(
-                  { fieldId: field.id },
-                  {
-                    onSuccess: () => {
-                      setRefusal(null)
-                      /*
-                       * NO UNDO — see the note in field-actions.ts. A hard
-                       * row delete with no restore route, and it clears the
-                       * conditionals of every field that depended on this
-                       * one, which no replay can put back.
-                       */
-                      toast.success(removedFieldToast(named))
-                      onSelectField(selectionAfterFieldRemoval())
-                    },
-                    onError: (error: unknown) =>
-                      setRefusal({
-                        at: "footer",
-                        said: refusalSentence(error, draft),
-                      }),
-                  }
-                )
-              }}
+              /*
+               * IT ASKS FIRST (B113.1). There is no Undo — a hard row delete
+               * with no restore route, which also clears the conditionals of
+               * every field that depended on this one, and no replay can put
+               * those back. The confirm is the whole of the safety net.
+               */
+              onClick={() => setConfirming(confirmFieldDelete(field.label))}
               style={{
                 fontSize: 12,
                 color: "var(--neg)",
@@ -1035,6 +1026,31 @@ function Panel({
           <div style={{ flexBasis: "100%" }}>
             <FieldRefusal refusal={refusal} at="footer" />
           </div>
+
+          <ConfirmDialog
+            confirm={confirming}
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => {
+              const named = field.label
+
+              setConfirming(null)
+              remove.mutate(
+                { fieldId: field.id },
+                {
+                  onSuccess: () => {
+                    setRefusal(null)
+                    toast.success(removedFieldToast(named))
+                    onSelectField(selectionAfterFieldRemoval())
+                  },
+                  onError: (error: unknown) =>
+                    setRefusal({
+                      at: "footer",
+                      said: refusalSentence(error, draft),
+                    }),
+                }
+              )
+            }}
+          />
         </div>
       ) : null}
     </div>

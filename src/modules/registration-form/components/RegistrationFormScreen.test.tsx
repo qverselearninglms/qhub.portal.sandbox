@@ -69,6 +69,35 @@ import { RegistrationFormScreen } from "@/modules/registration-form/components/R
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+
+/** The dialog, if one is open (B113.1). */
+const dialog = () =>
+  host.querySelector('[role="alertdialog"]') as HTMLElement | null
+
+/**
+ * Press a button inside the confirm dialog.
+ *
+ * SCOPED TO THE DIALOG, not the page, because "Delete" and "Remove" also
+ * name the buttons that OPEN it — a page-wide lookup would find the opener
+ * and the test would pass by re-opening what it meant to answer.
+ */
+const answer = async (verb: string) => {
+  const open = dialog()
+
+  if (open === null) {
+    throw new Error(`No dialog is open, so "${verb}" cannot be pressed.`)
+  }
+
+  const button = Array.from(open.querySelectorAll("button")).find(
+    (each) => each.textContent?.trim() === verb
+  )
+
+  if (button === undefined) {
+    throw new Error(`The dialog has no "${verb}" button.`)
+  }
+
+  await act(async () => button.click())
+}
 let added: ReturnType<typeof vi.fn>
 let updated: ReturnType<typeof vi.fn>
 let reordered: ReturnType<typeof vi.fn>
@@ -2656,7 +2685,7 @@ describe("the branding tab", () => {
 
     expect(logoUploaded).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(
-      "That logo is 512 KB — keep it under 300 KB"
+      "That logo is 512 KB. Upload one under 300 KB."
     )
   })
 
@@ -3757,6 +3786,30 @@ describe("the step editor", () => {
     )
   })
 
+  /** B113.1's second use of the one dialog, with its own verb and count. */
+  it("asks before removing a step, counting what goes with it", async () => {
+    await open()
+
+    const remove = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Remove step"
+    ) as HTMLButtonElement
+
+    await act(async () => remove.click())
+
+    expect(dialog()?.textContent).toContain("Remove “About you”?")
+    /* This strip's step carries no fields, so it earns the empty sentence
+       rather than "Its 0 questions go with it." — the counted wording is
+       covered against both numbers in confirm-dialog.test.ts. */
+    expect(dialog()?.textContent).toContain("It has no questions.")
+    /* The verb is Remove here and Delete on a field — one shape, two uses. */
+    expect(
+      Array.from(dialog()?.querySelectorAll("button") ?? []).map((b) =>
+        b.textContent?.trim()
+      )
+    ).toEqual(["Cancel", "Remove"])
+    expect(removed).not.toHaveBeenCalled()
+  })
+
   it("offers Remove step on an ordinary step among several", async () => {
     await open()
 
@@ -3765,6 +3818,7 @@ describe("the step editor", () => {
     ) as HTMLButtonElement
 
     await act(async () => remove.click())
+    await answer("Remove")
 
     expect(removed).toHaveBeenCalledWith({ stepId: 1 }, expect.anything())
   })
@@ -4151,6 +4205,7 @@ describe("the removal toast carries no action", () => {
     ) as HTMLButtonElement
 
     await act(async () => remove.click())
+    await answer("Remove")
 
     const options = removed.mock.calls.at(-1)?.[1] as { onSuccess: () => void }
 
@@ -4960,6 +5015,126 @@ describe("the field inspector", () => {
       )
     })
 
+    /**
+     * THE DIALOG IS THE WHOLE SAFETY NET (B113.1), so the three things it
+     * must do are asserted together: it asks before writing, Cancel writes
+     * nothing, and only the verb does.
+     */
+    it("asks before deleting, and writes nothing until the verb", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      expect(dialog()).toBeTruthy()
+      expect(dialog()?.textContent).toContain("Delete “Full name”?")
+      expect(dialog()?.textContent).toContain(
+        "Answers already submitted keep it."
+      )
+      expect(fieldRemoved).not.toHaveBeenCalled()
+    })
+
+    it("writes nothing and closes when Cancel is pressed", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+      await answer("Cancel")
+
+      expect(dialog()).toBeNull()
+      expect(fieldRemoved).not.toHaveBeenCalled()
+      /* The field is still there to try again. */
+      expect(button("Delete")).toBeTruthy()
+    })
+
+    /**
+     * ESC IS CANCEL, which B113.1 marks verify-in-lift. A modal with no
+     * keyboard way out is a trap, and Cancel is the safe direction for Esc
+     * to mean on a destructive dialog.
+     */
+    it("closes on Esc without writing", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      expect(dialog()).toBeTruthy()
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+      })
+
+      expect(dialog()).toBeNull()
+      expect(fieldRemoved).not.toHaveBeenCalled()
+    })
+
+    /**
+     * THE OVERLAY DOES NOTHING (B46 — only the close control closes). On a
+     * destructive dialog a stray click outside must not count as an answer,
+     * even the safe one.
+     */
+    it("ignores a click on the overlay", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      const overlay = dialog()?.parentElement as HTMLElement
+
+      await act(async () => overlay.click())
+
+      expect(dialog()).toBeTruthy()
+      expect(fieldRemoved).not.toHaveBeenCalled()
+    })
+
+    /**
+     * THE DIALOG'S SEMANTICS, AND THEY ARE RULED (B113.1): "a
+     * role=\"alertdialog\" with aria-modal, labelled by its title and
+     * described by its body."
+     *
+     * THE RELATIONSHIPS ARE FOLLOWED, not just read. Asserting the
+     * attributes exist passes for a dangling id that resolves to nothing,
+     * which is the same for a screen reader as not having set it — so each
+     * one is dereferenced and its text compared.
+     */
+    it("announces itself as a modal alert, labelled and described", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      const open_ = dialog() as HTMLElement
+
+      expect(open_.getAttribute("role")).toBe("alertdialog")
+      expect(open_.getAttribute("aria-modal")).toBe("true")
+
+      const labelledBy = open_.getAttribute("aria-labelledby") ?? ""
+      const describedBy = open_.getAttribute("aria-describedby") ?? ""
+
+      expect(host.querySelector(`#${labelledBy}`)?.textContent).toBe(
+        "Delete “Full name”?"
+      )
+      expect(host.querySelector(`#${describedBy}`)?.textContent).toBe(
+        "Answers already submitted keep it."
+      )
+    })
+
+    /** Focus lands on Cancel, so Enter on arrival deletes nothing. */
+    it("puts focus on Cancel rather than the verb", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      expect(document.activeElement?.textContent?.trim()).toBe("Cancel")
+    })
+
     it("deletes, says which field, and clears the panel", async () => {
       withRow([field()])
       fieldRemoved.mockImplementation(
@@ -4973,6 +5148,7 @@ describe("the field inspector", () => {
       await pickField()
 
       await act(async () => button("Delete")?.click())
+      await answer("Delete")
 
       expect(fieldRemoved).toHaveBeenCalledWith(
         { fieldId: 11 },
@@ -5003,6 +5179,7 @@ describe("the field inspector", () => {
       await pickField()
 
       await act(async () => button("Delete")?.click())
+      await answer("Delete")
 
       expect(toast.success).toHaveBeenCalledTimes(1)
       expect(toast.success.mock.calls[0]).toHaveLength(1)
@@ -5071,6 +5248,7 @@ describe("the field inspector", () => {
       await pickField()
 
       await act(async () => button("Delete")?.click())
+      await answer("Delete")
 
       const alert = host.querySelector("[role='alert']") as HTMLElement
 
