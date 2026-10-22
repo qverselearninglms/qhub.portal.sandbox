@@ -115,6 +115,37 @@ export function modeNote(mode: "MERGE" | "REPLACE"): string {
  */
 export const UPLOAD_ACCEPT = ".csv,.txt,.xlsx,.xls"
 
+/** The four the picker offers, for the gate that `accept` cannot enforce. */
+export const UPLOAD_EXTENSIONS = ["csv", "txt", "xlsx", "xls"]
+
+/**
+ * What an unreadable file is reported as (B112 §7).
+ *
+ * TWO CALLERS, BECAUSE §7 RULES TWO CASES for one sentence: "for a file the
+ * server can't parse, or one with an unaccepted extension". The first arrives
+ * as a typed refusal (`fileRefusalSaid`); the second never reaches the parser
+ * at all — Laravel's `mimes:` rule refuses it first, in an untyped 422 that
+ * carries no code — so the extension is checked here before the upload, as
+ * the canvas does (`:564`).
+ */
+export const UNREADABLE_FILE =
+  "That file couldn't be read. Upload a CSV or an Excel workbook (.csv, .txt, .xlsx or .xls)."
+
+/**
+ * Whether a chosen file's name ends in one of the four the server reads.
+ *
+ * THE `accept` ATTRIBUTE IS A FILTER, NOT A GUARANTEE: a registrar who
+ * switches the dialog to "All files" walks past it, and the server's refusal
+ * for that case is the one untyped 422 on this surface.
+ */
+export function readableUpload(name: string): boolean {
+  const dot = name.lastIndexOf(".")
+
+  return (
+    dot > 0 && UPLOAD_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase())
+  )
+}
+
 /** The upload card's heading and its explanation (canvas `:313-314`). */
 export const UPLOAD_HEADING = "Upload the registry's admission list"
 export const UPLOAD_INTRO =
@@ -123,19 +154,33 @@ export const UPLOAD_INTRO =
 /**
  * The picker's label, VERBATIM (canvas `:316`).
  *
- * It says CSV while ruling §12 widened the picker to the four formats the
- * server reads, so the label names one of four. THE WORDS ARE NOT MINE TO
- * EDIT: dropping "CSV" was the wrong fix and was reverted. Either the label
- * widens or the picker narrows, and that is Design's call — escalated, not
- * patched.
+ * B112 §5 TOOK THE CALL: the label widens rather than the picker narrowing.
+ * It read "Choose CSV" while the picker offered four formats, and the gap was
+ * escalated rather than patched — editing drawn copy to match behaviour was
+ * the wrong fix, twice. Design re-cut the canvas instead, and this is the
+ * re-cut word.
+ *
+ * THE CARD'S HELPER STILL SAYS CSV, and that is also §5: "A CSV remains the
+ * template you download." See UPLOAD_INTRO.
  */
-export const CHOOSE_FILE = "Choose CSV"
+export const CHOOSE_FILE = "Choose file"
 
 export const DOWNLOAD_TEMPLATE = "Download template"
 export const HOW_TO_IMPORT = "How to import"
 export const CHECK_HEADING = "Check before importing"
 export const CANCEL_LABEL = "Cancel"
 export const UPLOAD_HISTORY_HEADING = "Upload history"
+
+/**
+ * What the history card says before anything has been imported (B112 §6,
+ * canvas `:336`).
+ *
+ * The card used to draw a heading over nothing, because the canvas had a bare
+ * `sc-for` and no empty state — an absence that read as an oversight and was
+ * escalated rather than filled in. §6 answers it.
+ */
+export const NO_UPLOADS_YET =
+  "No lists uploaded yet. Each import is listed here with who uploaded it and what changed."
 export const SEARCH_PLACEHOLDER = "Search matric or name"
 export const NO_STUDENTS_MATCH = "No students match."
 
@@ -181,25 +226,54 @@ export function columnsNote(headings: string[]): string | null {
 /**
  * THE SENTENCE A WHOLE-FILE REFUSAL EARNS, or null where none is drawn.
  *
- * Both sentences are VERBATIM (`regform.js:149`, `:152`) and both map
- * one-to-one onto a parser refusal. The third refusal does not:
- * `ADMISSION_LIST_UNREADABLE` is bytes the reader cannot open, decode or find
- * a worksheet in, and the canvas's nearest sentence — "Upload a .csv file —
- * in Excel, use Save As → CSV." — belongs to a CLIENT-SIDE CSV GATE that
- * ruling §12 removed. Drawing it would tell a registrar to convert a workbook
- * the server reads perfectly well, so it is left to the module's generic
- * line and escalated to Design as the seventh copy gap.
+ * ALL THREE ARE NOW WORDED. Two were verbatim from the start
+ * (`regform.js:149`, `:152`); the third was the seventh copy gap. The canvas's
+ * nearest sentence for an unreadable file — "Upload a .csv file — in Excel,
+ * use Save As → CSV." — belonged to a client-side CSV gate that ruling §12
+ * removed, so drawing it would have told a registrar to convert a workbook the
+ * server reads perfectly well. B112 §7 re-cut it, and the withdrawn sentence
+ * survives in the canvas only behind a dead `if (false)` (`:564`).
+ *
+ * ===================================================================
+ * TWO OF THE THREE CODES ARE NOT PREFIXED `ADMISSION_LIST_`
+ * ===================================================================
+ * AND GUESSING THAT THEY WERE SHIPPED A DEAD BRANCH. `AdmissionListParser`
+ * declares only `ADMISSION_LIST_NO_MATRIC_COLUMN`; it inherits the other two
+ * from `AliasMappedSheetParser`, which it shares with the roll importer, and
+ * those are spelled `ROLL_FILE_UNREADABLE` and `ROLL_SHEET_EMPTY`. The API
+ * pins the first of those by name in a test of its own, for exactly this
+ * reason: "If this constant is renamed, the assertion below stops meaning
+ * what it says."
+ *
+ * So "The file is empty." was unreachable from the day it was written — the
+ * fixture that tested it carried an invented code, which is why the test
+ * passed. The assertions below now pin the wire strings AND refuse the
+ * plausible-looking names, because the plausible name is what a reader
+ * reaches for.
+ *
+ * `ROLL_FILE_UNREADABLE` IS ALSO THE CONTROLLER'S CATCH-ALL for any
+ * unrecognised `RuntimeException`, so this sentence can be shown for a fault
+ * that has nothing to do with the file's format — it would tell a registrar
+ * to re-save a workbook after, say, a storage error. The alternative is the
+ * generic line for genuinely unreadable files, which is worse for the common
+ * case; narrowing the server's mapping is the real fix and is raised with
+ * Design.
  *
  * SHOWN ON THE CARD, NOT AS A TOAST, because that is where the canvas draws
  * it (`:320`) — an inline chip under the picker row.
  */
 export function fileRefusalSaid(error: unknown): string | null {
   switch (errorCode(error)) {
-    case "ADMISSION_LIST_EMPTY":
+    /* Inherited from AliasMappedSheetParser, not the admission list's own. */
+    case "ROLL_SHEET_EMPTY":
       return "The file is empty."
 
     case "ADMISSION_LIST_NO_MATRIC_COLUMN":
       return "No matric number column found. The first row must be headings — download the template to see them."
+
+    /* Likewise inherited, and also the controller's catch-all. */
+    case "ROLL_FILE_UNREADABLE":
+      return UNREADABLE_FILE
 
     default:
       return null

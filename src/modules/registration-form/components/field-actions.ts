@@ -48,6 +48,21 @@ export const DUPLICATED_TOAST = "Field duplicated."
 /** The Duplicate control. */
 export const DUPLICATE_LABEL = "Duplicate"
 
+/**
+ * The accessible names for the two footer actions (B111 §4).
+ *
+ * THE VISIBLE WORD IS THE SAME ON EVERY FIELD, so a screen reader moving
+ * through the form hears "Duplicate" eleven times with nothing to tell it
+ * which field it would act on. §4 names them for the field.
+ *
+ * WHAT §4 ALSO ASKS FOR IS ALREADY TRUE: role="button", a tab stop, and
+ * Enter/Space all come free because these are real `<button>` elements, not
+ * the canvas's `<span onClick>`. The canvas added role and tabindex to its
+ * spans in this bundle; production never needed them.
+ */
+export const DUPLICATE_ACCESSIBLE_NAME = "Duplicate this field"
+export const DELETE_ACCESSIBLE_NAME = "Delete this field"
+
 /** The Delete control. */
 export const DELETE_LABEL = "Delete"
 

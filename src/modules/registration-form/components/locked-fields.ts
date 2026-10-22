@@ -44,16 +44,20 @@
 /**
  * The name each locked key is reported by.
  *
- * NO ENTRY FOR THE CONSENT BOX, and that is deliberate rather than an
- * oversight. Its seeded "label" is the whole agreement — "I confirm the
- * information I've given is true. I understand a false statement can cancel
- * my registration, and that submitting raises the fees shown." — which is the
- * text a student ticks, not a name. Interpolated into B110 §4's sentence it
- * would read "I confirm the information I've given is true. … is missing —
- * every KASU form must ask it."
+ * THE CONSENT BOX HAS A SHORT NAME NOW (B111 §3), and it is the reason this
+ * map exists in this shape. Its seeded "label" is the whole agreement — "I
+ * confirm the information I've given is true. I understand a false statement
+ * can cancel my registration, and that submitting raises the fees shown." —
+ * which is the text a student ticks, not a name, so interpolating it into
+ * B110 §4's sentence read "I confirm the information I've given is true. … is
+ * missing — every KASU form must ask it." The key had no entry at all rather
+ * than that, and the gap was escalated.
  *
- * So consent takes the ruling's own unnamed fallback below. A short name for
- * it would be copy nobody drew; requested of Design.
+ * §3 RULES A `short` PER LOCKED FIELD, of which the other ten are their own
+ * label — so one map still serves, and this is it. The lower-case variant §3
+ * also rules ("restore the consent box") belongs to B110 §3's restore action,
+ * which has no endpoint to call; it is not written here because an unused
+ * export is indistinguishable from dead code.
  */
 export const LOCKED_FIELD_NAMES: Record<string, string> = {
   matric: "Matric number",
@@ -66,14 +70,15 @@ export const LOCKED_FIELD_NAMES: Record<string, string> = {
   faculty: "Faculty",
   level: "Level",
   ptype: "Programme type",
+  consent: "The consent box",
 }
 
 /**
  * The checklist line for a locked field the form no longer has (B110 §4).
  *
  * TWO SENTENCES, BOTH DRAWN. The named one when the key is in the map, and
- * the ruling's own unnamed one otherwise — which covers a key this map has
- * not caught up with as well as the consent box.
+ * the ruling's own unnamed one otherwise — which now covers only a key this
+ * map has not caught up with, the consent box having been named by B111 §3.
  */
 export function lockedFieldMissingLine(
   lockedField: unknown,

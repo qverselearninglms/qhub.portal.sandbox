@@ -16,7 +16,9 @@ import {
   LIST_COLUMNS,
   LIST_FILTERS,
   NO_STUDENTS_MATCH,
+  NO_UPLOADS_YET,
   SEARCH_PLACEHOLDER,
+  UNREADABLE_FILE,
   UPLOAD_ACCEPT,
   UPLOAD_HEADING,
   UPLOAD_HISTORY_HEADING,
@@ -31,6 +33,7 @@ import {
   importedToast,
   listCapNote,
   modeNote,
+  readableUpload,
   studentLine,
   templateCsv,
   templateFilename,
@@ -105,10 +108,12 @@ const CLIPPED = {
  * the registrar chooses merge-or-replace having just read what the file
  * contains. Nothing is offered before there is something to import.
  *
- * WHAT IS NOT DRAWN, and why, is in admission-list.ts: three of the eleven
- * per-row reasons have no usable sentence (RULINGS §9), the check card's
- * "+N more" overflow line has markup but no copy, and the history card has no
- * empty state. Each is left undrawn and escalated rather than invented.
+ * WHAT IS STILL NOT DRAWN, and why, is in admission-list.ts: three of the
+ * eleven per-row reasons have no usable sentence (RULINGS §9, re-cut by B112
+ * §2-4 and pending two answers), and the check card's overflow line is worded
+ * but held — its sentence ends "Download the check to see them all" and that
+ * control is net-new, so the line ships with it rather than instructing a
+ * registrar to click something that is not there.
  */
 export function AdmissionListTab({
   draft,
@@ -229,6 +234,21 @@ export function AdmissionListTab({
               event.target.value = ""
 
               if (file === undefined) {
+                return
+              }
+
+              /*
+               * THE EXTENSION IS CHECKED BEFORE THE UPLOAD, as the canvas
+               * checks it (`:564`). `accept` only filters the dialog, and the
+               * server's refusal for a file that walks past it is Laravel's
+               * own untyped 422 — no code, so no drawn sentence. §7 words this
+               * case and the parser case with the same sentence.
+               */
+              if (!readableUpload(file.name)) {
+                setChosen(null)
+                setCheck(undefined)
+                setRefused(UNREADABLE_FILE)
+
                 return
               }
 
@@ -486,14 +506,19 @@ export function AdmissionListTab({
 
         <div style={CARD}>
           <div style={HEADING}>{UPLOAD_HISTORY_HEADING}</div>
-          {/*
-           * THE CANVAS DRAWS NO EMPTY STATE HERE — a heading and a bare
-           * `sc-for`, so a school that has never imported sees a titled card
-           * with nothing in it, while the list panel beside it DOES have one.
-           * The absence reads as an oversight rather than a choice, so it is
-           * requested of Design; until then this says nothing rather than
-           * inventing a sentence.
-           */}
+          {history.length === 0 ? (
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt4)",
+                padding: "10px 0 2px",
+                lineHeight: 1.5,
+              }}
+            >
+              {NO_UPLOADS_YET}
+            </div>
+          ) : null}
+
           {history.map((upload, at) => {
             const line = uploadLine(upload)
 

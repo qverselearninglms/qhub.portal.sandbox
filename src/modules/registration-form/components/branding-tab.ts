@@ -15,20 +15,20 @@ import type { RegistrationBrand, RegistrationDraft } from "../types"
  * names would be a 200 with nothing written — the quietest possible failure.
  *
  * ===================================================================
- * THE LOGO NOTE NO LONGER PROMISES SVG
+ * THE LOGO NOTE NAMES WHAT THE ENDPOINT ACCEPTS (B111 §5 · B112 §8)
  * ===================================================================
- * The drawn note is "PNG, JPG or SVG, square works best, up to 300 KB.
- * Without one, the short name is shown." The upload endpoint refuses SVG —
- * a script-bearing document served from this origin under `/storage/` is
- * stored XSS against every registrar and student who loads the form — so the
- * drawn sentence would promise a format the next click refuses.
+ * The note promised SVG and the endpoint refuses it, because a script-bearing
+ * document served from this origin under `/storage/` is stored XSS against
+ * every registrar and student who loads the form. That gap went back and
+ * forth: the clause was dropped, then restored on the rule that drawn copy is
+ * not ours to edit, and Design has now settled it — "Show the sentence that
+ * matches what the endpoint actually does … A note that promises a format the
+ * next click refuses is the defect." The canvas was re-cut to match.
  *
- * The clause is dropped and nothing else is touched. That IS an edit to drawn
- * copy, and the alternative was telling the registrar something false, which
- * is worse. The proper fix restores the sentence rather than keeping this
- * one: rasterise the SVG on upload and store the PNG, which is what
- * `LogoRasteriser` already does for email logos. Requested of Design, with
- * that option named.
+ * SO THE NOTE DROPS SVG AND AN SVG IS REFUSED BY NAME. If rasterising is
+ * approved later — store the uploaded SVG as a PNG, which `LogoRasteriser`
+ * already does for email logos — the note goes back to "PNG, JPG or SVG…"
+ * and the refusal goes away. That decision is still owed by the user.
  */
 
 export const LOGO_HEADING = "Logo"
@@ -41,22 +41,9 @@ export const WELCOME_LABEL = "Welcome text (first step only)"
 export const HELP_EMAIL_LABEL = "Help email"
 export const REMOVE_LOGO_LABEL = "Remove"
 
-/**
- * The logo note, VERBATIM (canvas `:199`).
- *
- * IT NAMES SVG AND THE ENDPOINT REFUSES SVG, because one served from this
- * origin under `/storage/` is stored XSS. I first dropped the clause, which
- * was wrong: drawn copy is not mine to edit, and a mismatch between the words
- * and the behaviour is a question about the BEHAVIOUR.
- *
- * So the words stand and the gap is escalated with the fix that closes it —
- * rasterise the SVG on upload and store the PNG, which `LogoRasteriser`
- * already does for email logos ("SVG logos are NOT sent to email ... the
- * sender rasterises to PNG at upload"). That makes the sentence true rather
- * than re-cutting it.
- */
+/** The logo note, VERBATIM (canvas `:199`, re-cut by B112 §8). */
 export const LOGO_NOTE =
-  "PNG, JPG or SVG, square works best, up to 300 KB. Without one, the short name is shown."
+  "PNG or JPG, square works best, up to 300 KB. Without one, the short name is shown."
 
 /** What the file input offers, matching what the endpoint accepts. */
 export const LOGO_ACCEPT = "image/png,image/jpeg"
@@ -122,6 +109,28 @@ export function oversizeLogo(bytes: number): string {
 /** Whether a chosen file is within the cap. */
 export function logoTooBig(bytes: number): boolean {
   return bytes > MAX_LOGO_BYTES
+}
+
+/**
+ * What an SVG is refused with (B112 §8, the not-approved branch).
+ *
+ * RULING-SOURCED, NOT DRAWN: the canvas words the note but draws no refusal,
+ * because its own picker never offered SVG in the first place. The sentence is
+ * §8's prose, and it is the half that cannot mislead — it names the two
+ * formats that work.
+ *
+ * WHY A CLIENT GATE AT ALL, when `LOGO_ACCEPT` already narrows the picker:
+ * `accept` is a filter, not a guarantee. A registrar who switches the file
+ * dialog to "All files", or drops a file, reaches the endpoint — which refuses
+ * it with a validation message of its own that names MIME types rather than
+ * formats.
+ */
+export const SVG_LOGO_REFUSED =
+  "SVG logos aren't accepted. Upload a PNG or JPG."
+
+/** Whether a chosen file is the one format the endpoint will not store. */
+export function logoIsSvg(file: { name: string; type: string }): boolean {
+  return file.type === "image/svg+xml" || /\.svg$/i.test(file.name)
 }
 
 export type LogoTile = {

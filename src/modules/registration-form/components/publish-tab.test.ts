@@ -244,9 +244,72 @@ describe("checklistLines", () => {
   })
 
   /**
-   * THE TWELFTH CODE HAS NO DRAWN SENTENCE, and draws no line rather than a
-   * generic one — RULINGS_S9A_READINESS §5. A fallback would hide the next
-   * missing sentence instead of surfacing it.
+   * THE TWELFTH CODE, NOW DRAWN (B111 §1). It is the first sentence on this
+   * card to spend a date, so it is also the only place the house date helper
+   * is read — see the case's own comment for why not the module's.
+   */
+  it("names both dates in the late-window block", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES",
+              context: { closesOn: "2026-11-15", lateUntil: "2026-11-01" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      ).map((line) => line.text)
+    ).toEqual([
+      "Late registrations end on 1 Nov 2026, before the form closes on 15 Nov 2026. Move the late date after the closing date, or turn late registrations off.",
+    ])
+  })
+
+  /**
+   * THE DATES ARE READ FROM THE STRING, NOT THROUGH A TIMESTAMP. A bare
+   * `2026-11-01` parsed with `new Date()` is UTC midnight, which renders as
+   * 31 October anywhere west of Greenwich — the defect the module's two local
+   * month arrays carry. This assertion fails if this line is ever rewritten
+   * onto one of them.
+   */
+  it("prints the day that was sent, not the day before it", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES",
+            context: { closesOn: "2026-01-01", lateUntil: "2026-03-01" },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines[0]?.text).toContain("1 Mar 2026")
+    expect(lines[0]?.text).toContain("1 Jan 2026")
+    expect(lines[0]?.text).not.toContain("29 Feb")
+    expect(lines[0]?.text).not.toContain("31 Dec")
+  })
+
+  /** A block that reaches the card without its dates draws nothing. */
+  it("draws no late-window line when an operand is missing", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [{ code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES", context: {} }],
+          canPublish: false,
+        }),
+        DRAFT
+      )
+    ).toEqual([])
+  })
+
+  /**
+   * THE HOLE IS STILL NAMED, because the next code added to the checklist
+   * lands in it. This was LATE_WINDOW's test until B111 §1 worded it.
    */
   it("draws no line for a code with no sentence", () => {
     expect(
@@ -254,7 +317,7 @@ describe("checklistLines", () => {
         card({
           blocks: [
             {
-              code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES",
+              code: "SOMETHING_NEW",
               context: { closesOn: "2026-11-15", lateUntil: "2026-11-01" },
             },
           ],
@@ -299,7 +362,7 @@ describe("cardIsClean", () => {
    */
   it("is not clean when the only block has no drawn sentence", () => {
     const only = card({
-      blocks: [{ code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES", context: {} }],
+      blocks: [{ code: "SOMETHING_NEW", context: {} }],
       canPublish: false,
     })
 

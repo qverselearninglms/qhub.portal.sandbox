@@ -6,10 +6,12 @@ import {
   FALLBACK_COLOUR,
   LOGO_ACCEPT,
   LOGO_NOTE,
+  SVG_LOGO_REFUSED,
   MAX_LOGO_BYTES,
   colourUsable,
   logoButtonLabel,
   logoTile,
+  logoIsSvg,
   logoTooBig,
   oversizeLogo,
   previewColour,
@@ -170,31 +172,49 @@ describe("the logo's size cap", () => {
   })
 })
 
-describe("the drawn note and the narrower picker", () => {
+describe("the note, the picker and the one format that is refused", () => {
   /**
-   * THE NOTE IS VERBATIM AND THE PICKER IS NARROWER, and the gap between them
-   * is recorded here rather than closed by editing either.
+   * THE NOTE AND THE ENDPOINT AGREE (B111 §5 · B112 §8). The note named SVG
+   * while the endpoint refused it; Design settled it on the side of the
+   * behaviour — "A note that promises a format the next click refuses is the
+   * defect" — and re-cut the canvas.
    *
-   * The drawn note names SVG; the endpoint refuses it, because one served
-   * from this origin under /storage/ is stored XSS. I first dropped the
-   * clause from the note, which was wrong — drawn copy is not mine to edit.
-   * The words stand, the picker stays safe, and the fix that makes the
-   * sentence true (rasterise on upload, as LogoRasteriser already does for
-   * email logos) is Design's and the user's call.
-   *
-   * THIS TEST IS THE RECORD OF THE MISMATCH. When the rasterise path ships,
-   * the second assertion here is the one that should fail.
+   * THESE THREE ASSERTIONS ARE ONE FACT: what the words say, what the picker
+   * offers, and what the guard refuses all name the same two formats. If
+   * rasterising is approved, all three change together.
    */
-  it("keeps the drawn note word for word, SVG included", () => {
+  it("names PNG and JPG in the note, the picker and the refusal", () => {
     expect(LOGO_NOTE).toBe(
-      "PNG, JPG or SVG, square works best, up to 300 KB. Without one, the short name is shown."
+      "PNG or JPG, square works best, up to 300 KB. Without one, the short name is shown."
+    )
+    expect(LOGO_NOTE).not.toContain("SVG")
+    expect(LOGO_ACCEPT).toBe("image/png,image/jpeg")
+  })
+
+  it("refuses an SVG by name rather than by MIME type", () => {
+    expect(SVG_LOGO_REFUSED).toBe(
+      "SVG logos aren't accepted. Upload a PNG or JPG."
     )
   })
 
-  it("offers only the formats the endpoint accepts, which is fewer", () => {
-    expect(LOGO_ACCEPT).toBe("image/png,image/jpeg")
-    expect(LOGO_NOTE).toContain("SVG")
-    expect(LOGO_ACCEPT).not.toContain("svg")
+  /**
+   * BOTH SIGNALS, BECAUSE EITHER CAN BE THE ONLY ONE. A picker filtered to
+   * "All files" yields a .svg whose `type` the browser may report as
+   * image/svg+xml OR as "" depending on the platform, so the extension is
+   * checked too — and a file renamed to .png still carries the SVG MIME type.
+   */
+  it("spots an SVG by its type or by its extension", () => {
+    expect(logoIsSvg({ name: "crest.svg", type: "image/svg+xml" })).toBe(true)
+    expect(logoIsSvg({ name: "crest.svg", type: "" })).toBe(true)
+    expect(logoIsSvg({ name: "crest.SVG", type: "" })).toBe(true)
+    expect(logoIsSvg({ name: "crest.png", type: "image/svg+xml" })).toBe(true)
+  })
+
+  it("passes the two formats the endpoint stores", () => {
+    expect(logoIsSvg({ name: "crest.png", type: "image/png" })).toBe(false)
+    expect(logoIsSvg({ name: "crest.jpg", type: "image/jpeg" })).toBe(false)
+    /* Not a false positive on a name that merely contains the letters. */
+    expect(logoIsSvg({ name: "svg-crest.png", type: "image/png" })).toBe(false)
   })
 })
 

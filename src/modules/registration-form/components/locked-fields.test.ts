@@ -12,17 +12,20 @@ import {
  * THE LOCKED-FIELD NAMES AND THE MISSING-FIELD LINE — S9A.4, B110 §4.
  *
  * THE KEY PAIR THAT DISCRIMINATES is a key the map HAS against one it has
- * NOT, because the two take different drawn sentences. `consent` is the
- * interesting half of that pair: it is one of the eleven, so it is not an
- * invalid input, and it is deliberately absent from the map.
+ * NOT, because the two take different drawn sentences. `consent` USED TO BE
+ * the interesting half of that pair — one of the eleven, deliberately
+ * unnamed — until B111 §3 gave it a short name. So the pair is now a seeded
+ * key against a key the map has not caught up with (`guardian`), and the
+ * unnamed sentence keeps a path for exactly that case.
  */
 describe("LOCKED_FIELD_NAMES", () => {
-  it("names ten of the eleven", () => {
-    expect(Object.keys(LOCKED_FIELD_NAMES)).toHaveLength(10)
+  it("names all eleven", () => {
+    expect(Object.keys(LOCKED_FIELD_NAMES)).toHaveLength(11)
   })
 
-  it("names every key the seed locks except the consent box", () => {
+  it("names every key the seed locks", () => {
     expect(Object.keys(LOCKED_FIELD_NAMES).sort()).toEqual([
+      "consent",
       "email",
       "faculty",
       "first",
@@ -36,8 +39,16 @@ describe("LOCKED_FIELD_NAMES", () => {
     ])
   })
 
-  it("leaves the consent box out, whose label is the agreement itself", () => {
-    expect(LOCKED_FIELD_NAMES.consent).toBeUndefined()
+  /**
+   * THE SHORT NAME, NOT THE AGREEMENT (B111 §3). The seeded consent "label"
+   * is the paragraph a student ticks — "I confirm the information I've given
+   * is true…" — so the entry has to be the ruling's short name and nothing
+   * derived from the label, or the sentence reads the whole agreement before
+   * saying it is missing.
+   */
+  it("names the consent box by its short name, not by its agreement", () => {
+    expect(LOCKED_FIELD_NAMES.consent).toBe("The consent box")
+    expect(LOCKED_FIELD_NAMES.consent).not.toContain("I confirm")
   })
 
   it("carries the seeded strings and not paraphrases of them", () => {
@@ -67,10 +78,10 @@ describe("lockedFieldMissingLine", () => {
     )
   })
 
-  it("uses the unnamed sentence for the consent box", () => {
-    /* Not an error path: consent is one of the eleven and can go missing. */
+  /** B111 §3's own example sentence, word for word. */
+  it("names the consent box in the missing line", () => {
     expect(lockedFieldMissingLine("consent", "KASU")).toBe(
-      "A required field is missing — every KASU form must ask it."
+      "The consent box is missing — every KASU form must ask it."
     )
   })
 
@@ -81,9 +92,11 @@ describe("lockedFieldMissingLine", () => {
   })
 
   it("tells the two sentences apart", () => {
-    /* A composer that ignored the map would answer the same string for both. */
+    /* A composer that ignored the map would answer the same string for both.
+       The unnamed half is a key the map has not caught up with, consent
+       having been named by B111 §3. */
     expect(lockedFieldMissingLine("matric", "KASU")).not.toBe(
-      lockedFieldMissingLine("consent", "KASU")
+      lockedFieldMissingLine("guardian", "KASU")
     )
   })
 
@@ -104,7 +117,7 @@ describe("lockedFieldMissingLine", () => {
 
   it("interpolates the school into both sentences", () => {
     expect(lockedFieldMissingLine("matric", "FUTA")).toContain("every FUTA")
-    expect(lockedFieldMissingLine("consent", "FUTA")).toContain("every FUTA")
+    expect(lockedFieldMissingLine("guardian", "FUTA")).toContain("every FUTA")
   })
 
   it("uses an em dash, as the ruling writes it", () => {
@@ -117,8 +130,12 @@ describe("lockedFieldName", () => {
     expect(lockedFieldName("faculty")).toBe("Faculty")
   })
 
-  it("answers null for the consent box", () => {
-    expect(lockedFieldName("consent")).toBeNull()
+  it("answers the short name for the consent box", () => {
+    expect(lockedFieldName("consent")).toBe("The consent box")
+  })
+
+  it("answers null for a key the map has not caught up with", () => {
+    expect(lockedFieldName("guardian")).toBeNull()
   })
 
   /**

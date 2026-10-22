@@ -1,3 +1,5 @@
+import { fmtDayYear } from "@/lib/datetime"
+
 import { lockedFieldMissingLine } from "./locked-fields"
 import type {
   RegistrationChecklist,
@@ -10,20 +12,20 @@ import type {
  * THE PUBLISH & SHARE TAB — S9A.9, canvas `:282-305`.
  *
  * ===================================================================
- * ELEVEN OF TWELVE CODES ARE DRAWN
+ * ALL TWELVE CODES ARE DRAWN
  * ===================================================================
  * `RegistrationFormChecklist` emits twelve codes — ten blocks, one warn, one
- * inform. Eleven have drawn sentences, here or in B110. The twelfth,
- * `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES`, has none anywhere in the bundle, and
- * RULINGS_S9A_READINESS §5 took the decision: ask Design rather than reuse
- * the Settings control's own inline note (a different thing) or collapse it
- * into a generic fallback (which would hide the next missing sentence).
+ * inform. The twelfth, `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES`, had no sentence
+ * anywhere in the bundle and drew no line; RULINGS_S9A_READINESS §5 asked
+ * Design rather than reuse the Settings control's inline note (a different
+ * thing) or collapse it into a generic fallback. B111 §1 answered it.
  *
- * So an unsentenced code draws NO LINE. That is a visible hole and it is
- * named rather than filled: `cardIsClean()` is computed from the API's three
- * lists and not from the lines this file renders, so a form blocked only by
- * that code shows an empty card AND a disabled publish button — never
- * "Nothing to fix.". The button is the half that cannot mislead.
+ * AN UNSENTENCED CODE STILL DRAWS NO LINE, and the hole stays named because
+ * the next code added will land in it: `cardIsClean()` is computed from the
+ * API's three lists and not from the lines this file renders, so a form
+ * blocked only by such a code shows an empty card AND a disabled publish
+ * button — never "Nothing to fix.". The button is the half that cannot
+ * mislead.
  *
  * ===================================================================
  * SIX CANVAS CHECKS HAVE NO API CODE, AND ARE NOT BUILT
@@ -62,6 +64,18 @@ export const VERSIONS_NOTE =
 export const BUTTON_CODE_HEADING = "Button code for the school's web team"
 export const COPY_LABEL = "Copy"
 export const COPY_CODE_LABEL = "Copy code"
+/**
+ * What stands in for "Open the live form ↗" until S9B.1 (B111 §6).
+ *
+ * RULING-SOURCED, NOT DRAWN: the canvas still draws the anchor and its
+ * "Shows v{N}" note, because the page it points at does not exist yet. §6
+ * replaces the affordance with a plain statement rather than a disabled link
+ * — "a dead link is worse than none" — and says both return as drawn once
+ * S9B.1 ships, along with the note.
+ */
+export const LIVE_LINK_PENDING =
+  "The live link works once the form is published."
+
 export const LINK_COPIED = "Link copied"
 export const CODE_COPIED = "Button code copied"
 
@@ -158,12 +172,33 @@ function sentenceFor(
     case "NO_LOGO":
       return `No logo — the short name ${quoted(textOf(context.short) || short)} is shown instead.`
 
+    case "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES": {
+      /*
+       * THE FIRST DATE THIS CARD PRINTS, and B111 §1 asks for it "as the
+       * checklist formats every other date" — which has no referent, because
+       * no other sentence here spends a date. `CLOSES_BEFORE_IT_OPENS` is
+       * served `opensOn` and `closesOn` and names neither.
+       *
+       * SO IT TAKES THE HOUSE HELPER rather than this module's own. The two
+       * local `MONTHS` arrays, here and in admission-list.ts, read their
+       * operand through `new Date(iso)` and local-zone getters, which for a
+       * bare `2026-11-01` lands on UTC midnight and renders the previous day
+       * west of Greenwich. `fmtDayYear` does arithmetic on the string's own
+       * parts. Raised with Design as a choice rather than a lookup.
+       */
+      const late = fmtDayYear(textOf(context.lateUntil))
+      const closes = fmtDayYear(textOf(context.closesOn))
+
+      return late === "" || closes === ""
+        ? null
+        : `Late registrations end on ${late}, before the form closes on ${closes}. Move the late date after the closing date, or turn late registrations off.`
+    }
+
     default:
       /*
-       * `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES` lands here, and so would any code
-       * added to the checklist before its sentence is drawn. Returning null
-       * rather than a generic line is the ruling: a fallback would hide the
-       * next missing sentence instead of surfacing it.
+       * ANY CODE ADDED TO THE CHECKLIST BEFORE ITS SENTENCE IS DRAWN lands
+       * here. Returning null rather than a generic line is the ruling: a
+       * fallback would hide the next missing sentence instead of surfacing it.
        */
       return null
   }

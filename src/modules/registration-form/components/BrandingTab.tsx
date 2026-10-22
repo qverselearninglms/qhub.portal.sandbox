@@ -15,12 +15,14 @@ import {
   LOGO_HEADING,
   LOGO_NOTE,
   REMOVE_LOGO_LABEL,
+  SVG_LOGO_REFUSED,
   WELCOME_LABEL,
   WORDS_HEADING,
   colourUsable,
   logoButtonLabel,
   logoTile,
   logoTooBig,
+  logoIsSvg,
   oversizeLogo,
   previewColour,
 } from "@/modules/registration-form/components/branding-tab"
@@ -191,6 +193,12 @@ export function BrandingTab({
               event.target.value = ""
 
               if (file === undefined) {
+                return
+              }
+
+              if (logoIsSvg(file)) {
+                toast.error(SVG_LOGO_REFUSED)
+
                 return
               }
 

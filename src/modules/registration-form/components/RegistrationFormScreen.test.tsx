@@ -613,7 +613,7 @@ describe("the admission list tab", () => {
     expect(host.textContent).toContain(
       "A CSV with one row per admitted student."
     )
-    expect(named("Choose CSV")).toBeTruthy()
+    expect(named("Choose file")).toBeTruthy()
     expect(named("Download template")).toBeTruthy()
     /* The mode picker is drawn in the check card, so nothing about importing
        is offered before there is something to import. */
@@ -621,17 +621,13 @@ describe("the admission list tab", () => {
     expect(named("Add & update")).toBeUndefined()
   })
 
-  /**
-   * THE LABEL IS VERBATIM AND THE PICKER IS WIDER, and that mismatch is
-   * recorded rather than patched: ruling §12 widened the picker to the four
-   * formats the server reads, and the drawn label names one of them. Editing
-   * the label was the wrong fix and was reverted.
-   */
-  it("keeps the drawn CSV label while accepting all four formats", async () => {
+  /** B112 §5: the label widened rather than the picker narrowing. */
+  it("offers all four formats under a label that names none of them", async () => {
     withList()
     await openAdmits()
 
-    expect(named("Choose CSV")).toBeTruthy()
+    expect(named("Choose file")).toBeTruthy()
+    expect(named("Choose CSV")).toBeUndefined()
     expect(
       (host.querySelector("input[type='file']") as HTMLInputElement).accept
     ).toBe(".csv,.txt,.xlsx,.xls")
@@ -718,17 +714,86 @@ describe("the admission list tab", () => {
   })
 
   /**
-   * AN UNREADABLE FILE HAS NO DRAWN SENTENCE (see fileRefusalSaid), so it
-   * takes the module's generic toast instead of a chip saying something the
-   * canvas never worded.
+   * AN UNREADABLE FILE NOW HAS ITS OWN SENTENCE (B112 §7), so it draws on the
+   * card like the other two and the generic toast stays out of it. The
+   * middle assertion keeps the withdrawn CSV-gate sentence from returning.
    */
-  it("falls back to the generic line where no sentence is drawn", async () => {
+  it("draws the re-cut sentence for a file it could not read", async () => {
     withList()
     checked.mockImplementation(
       (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
         opts.onError?.({
           status: 422,
-          data: { error: { code: "ADMISSION_LIST_UNREADABLE" } },
+          data: { error: { code: "ROLL_FILE_UNREADABLE" } },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain(
+      "That file couldn't be read. Upload a CSV or an Excel workbook (.csv, .txt, .xlsx or .xls)."
+    )
+    expect(host.textContent).not.toContain("Upload a .csv file")
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  /**
+   * THE SAME SENTENCE, BEFORE ANY UPLOAD. §7 words two cases, and this is the
+   * other one: a file that walked past the picker's `accept` filter. It never
+   * reaches the parser — Laravel's `mimes:` rule refuses it in an untyped 422
+   * — so it is caught here instead, and nothing is sent.
+   */
+  it("refuses an extension the server does not read, without uploading it", async () => {
+    withList()
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.pdf", { type: "application/pdf" }))
+
+    expect(host.textContent).toContain(
+      "That file couldn't be read. Upload a CSV or an Excel workbook (.csv, .txt, .xlsx or .xls)."
+    )
+    expect(checked).not.toHaveBeenCalled()
+    expect(host.textContent).not.toContain("Check before importing")
+  })
+
+  it("sends a workbook the picker allows", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    await openAdmits()
+
+    const file = new File(["x"], "roll.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    })
+
+    await choose(file)
+
+    expect(checked).toHaveBeenCalledWith({ file }, expect.anything())
+    expect(host.textContent).toContain("Check before importing")
+  })
+
+  /**
+   * THE GENERIC LINE STILL HAS A PATH, and it has to keep one: all three
+   * whole-file refusals are worded now, so only a code this client has never
+   * seen reaches it. That is the case worth pinning, because it is what the
+   * next server-side refusal arrives as.
+   */
+  it("falls back to the generic line for a refusal it does not know", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { error: { code: "ADMISSION_LIST_SOMETHING_NEW" } },
         })
     )
 
@@ -744,7 +809,6 @@ describe("the admission list tab", () => {
     expect(toast.error).toHaveBeenCalledWith("That file was not read.", {
       description: "Nothing was changed.",
     })
-    expect(host.textContent).not.toContain("Upload a .csv file")
   })
 
   it("clears a drawn refusal when the next file is chosen", async () => {
@@ -753,7 +817,7 @@ describe("the admission list tab", () => {
       (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
         opts.onError?.({
           status: 422,
-          data: { error: { code: "ADMISSION_LIST_EMPTY" } },
+          data: { error: { code: "ROLL_SHEET_EMPTY" } },
         })
     )
     await openAdmits()
@@ -1104,6 +1168,22 @@ describe("the admission list tab", () => {
     expect(host.textContent).not.toContain("The admission check is off")
   })
 
+  /** B112 §6 — the card used to draw a heading over nothing. */
+  it("says the history is empty before anything is imported", async () => {
+    withList()
+    mocks.admissionUploads.mockReturnValue({
+      data: [],
+      isPending: false,
+      isError: false,
+    })
+    await openAdmits()
+
+    expect(host.textContent).toContain("Upload history")
+    expect(host.textContent).toContain(
+      "No lists uploaded yet. Each import is listed here with who uploaded it and what changed."
+    )
+  })
+
   it("draws the history card's rows", async () => {
     withList()
     mocks.admissionUploads.mockReturnValue({
@@ -1173,7 +1253,7 @@ describe("the admission list tab", () => {
 
     await act(async () => tab.click())
 
-    expect(named("Choose CSV")?.disabled).toBe(true)
+    expect(named("Choose file")?.disabled).toBe(true)
     /* Reading is not writing: the template and the filters stay live. */
     expect(named("Download template")?.disabled).toBe(false)
     expect(named("All · 2")?.disabled).toBe(false)
@@ -1450,6 +1530,32 @@ describe("the publish & share tab", () => {
     expect(card("Versions").textContent?.match(/LIVE/g)).toHaveLength(1)
   })
 
+  /**
+   * B111 §6: a statement where the dead link was. The ruling's reason is the
+   * assertion's second half — no anchor is drawn, because "a dead link is
+   * worse than none" and the page does not exist until S9B.1.
+   */
+  it("says the live link waits on publishing, without drawing one", async () => {
+    withPublish(clean)
+    await openPublish()
+
+    expect(host.textContent).toContain(
+      "The live link works once the form is published."
+    )
+    expect(host.textContent).not.toContain("Open the live form")
+    /*
+     * NO ANCHOR ANYWHERE POINTS AT THE FORM. Scanning the whole tab rather
+     * than one card, because `card()` falls back to the whole host when a
+     * heading does not match — a card query with the wrong heading would
+     * pass this for the wrong reason.
+     */
+    expect(
+      Array.from(host.querySelectorAll("a"))
+        .map((each) => each.getAttribute("href") ?? "")
+        .filter((href) => href.includes("/register"))
+    ).toEqual([])
+  })
+
   it("says nothing to fix on a clean card", async () => {
     withPublish(clean)
     await openPublish()
@@ -1521,12 +1627,8 @@ describe("the publish & share tab", () => {
     expect(toast.error).toHaveBeenCalledWith("That form was not published.")
   })
 
-  /**
-   * THE HOLE RULING §5 LEFT, ASSERTED. The one code with no drawn sentence
-   * renders no line — and the card must still not claim there is nothing to
-   * fix, because the button is about to refuse.
-   */
-  it("shows no line for the unsentenced block, and does not call the card clean", async () => {
+  /** The hole ruling §5 left, now filled by B111 §1. */
+  it("draws the late-window block with both its dates", async () => {
     withPublish({
       blocks: [
         {
@@ -1540,8 +1642,39 @@ describe("the publish & share tab", () => {
     })
     await openPublish()
 
+    expect(host.textContent).toContain(
+      "Late registrations end on 1 Nov 2026, before the form closes on 15 Nov 2026."
+    )
     expect(host.textContent).not.toContain("Nothing to fix")
     expect(host.textContent).not.toContain("LATE_WINDOW")
+  })
+
+  /**
+   * THE HOLE IS STILL ASSERTED, with a code that has no sentence rather than
+   * one that now does. THREE NEGATIVES CANNOT CARRY THIS TEST ALONE — the
+   * version of it that fixtured LATE_WINDOW kept passing after the sentence
+   * shipped, so it had stopped discriminating without failing. The positive
+   * assertion is the card's own refusal line, which only appears when the
+   * card knows it is not clean.
+   */
+  it("shows no line for an unsentenced block, and does not call the card clean", async () => {
+    withPublish({
+      blocks: [
+        {
+          code: "SOMETHING_NEW",
+          context: { closesOn: "2026-11-15", lateUntil: "2026-11-01" },
+        },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).not.toContain("Nothing to fix")
+    expect(host.textContent).not.toContain("SOMETHING_NEW")
+    /* No sentence leaked from the code that DOES have one. */
+    expect(host.textContent).not.toContain("Late registrations end on")
     expect(
       inCard("Before publishing", "Fix the items marked ✕ to publish")
     ).toBeTruthy()
@@ -2392,15 +2525,48 @@ describe("the branding tab", () => {
     await openBranding()
 
     /*
-     * THE NOTE IS VERBATIM AND THE PICKER IS NARROWER. The drawn note names
-     * SVG; the endpoint refuses it, because one served from this origin is
-     * stored XSS. The words are not mine to edit, so the mismatch is recorded
-     * rather than patched — see branding-tab.ts.
+     * THE NOTE AND THE PICKER NAME THE SAME TWO FORMATS (B112 §8). The note
+     * promised SVG while the endpoint refused it; Design re-cut the note.
      */
     expect(filePicker().accept).toBe("image/png,image/jpeg")
     expect(host.textContent).toContain(
-      "PNG, JPG or SVG, square works best, up to 300 KB."
+      "PNG or JPG, square works best, up to 300 KB."
     )
+    expect(host.textContent).not.toContain("PNG, JPG or SVG")
+  })
+
+  /**
+   * THE PICKER'S `accept` IS A FILTER, NOT A GUARANTEE — a registrar who
+   * switches the dialog to "All files" reaches the guard, and the guard is
+   * what keeps a stored-XSS document out of `/storage/`.
+   */
+  it("refuses an SVG at the picker and uploads nothing", async () => {
+    withBrand()
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    logoUploaded.mockClear()
+    await openBranding()
+
+    const picker = filePicker()
+    const file = new File(["<svg/>"], "crest.svg", { type: "image/svg+xml" })
+
+    Object.defineProperty(picker, "files", {
+      value: [file],
+      configurable: true,
+    })
+
+    await act(async () =>
+      picker.dispatchEvent(new Event("change", { bubbles: true }))
+    )
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "SVG logos aren't accepted. Upload a PNG or JPG."
+    )
+    expect(logoUploaded).not.toHaveBeenCalled()
   })
 
   it("marks the chosen swatch and sends it", async () => {
@@ -4508,6 +4674,36 @@ describe("the field inspector", () => {
       expect(picker.value).toBe("1")
       expect(button("Duplicate")).toBeTruthy()
       expect(button("Delete")).toBeTruthy()
+    })
+
+    /**
+     * B111 §4: the visible word is the same on every field, so a reader
+     * moving through the form hears "Duplicate" eleven times with nothing to
+     * say what it would act on.
+     *
+     * THE REST OF §4 IS FREE HERE. These are real `<button>` elements, so
+     * role, the tab stop and Enter/Space all come with them — the canvas
+     * added role and tabindex to its `<span onClick>` in this bundle, and
+     * production never had spans to fix. The assertions below say so, and
+     * would fail if either control were ever rebuilt as a div.
+     */
+    it("names the two footer actions for a screen reader", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      expect(button("Duplicate")?.getAttribute("aria-label")).toBe(
+        "Duplicate this field"
+      )
+      expect(button("Delete")?.getAttribute("aria-label")).toBe(
+        "Delete this field"
+      )
+
+      /* Real buttons: no role or tabindex needed, and none added. */
+      expect(button("Duplicate")?.tagName).toBe("BUTTON")
+      expect(button("Delete")?.tagName).toBe("BUTTON")
+      expect(button("Duplicate")?.getAttribute("role")).toBeNull()
+      expect(button("Duplicate")?.getAttribute("tabindex")).toBeNull()
     })
 
     it("moves the field to the chosen step", async () => {

@@ -23,8 +23,10 @@ import {
   toggledAccept,
 } from "@/modules/registration-form/components/field-attributes"
 import {
+  DELETE_ACCESSIBLE_NAME,
   DELETE_LABEL,
   DUPLICATED_TOAST,
+  DUPLICATE_ACCESSIBLE_NAME,
   DUPLICATE_LABEL,
   STEP_PICKER_LABEL,
   canDeleteField,
@@ -964,6 +966,7 @@ function Panel({
                 }
               )
             }
+            aria-label={DUPLICATE_ACCESSIBLE_NAME}
             style={{
               marginLeft: "auto",
               fontSize: 12,
@@ -1023,6 +1026,7 @@ function Panel({
                 border: "none",
                 fontFamily: "inherit",
               }}
+              aria-label={DELETE_ACCESSIBLE_NAME}
             >
               {DELETE_LABEL}
             </button>

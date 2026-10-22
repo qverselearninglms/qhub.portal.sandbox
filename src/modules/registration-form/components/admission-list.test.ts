@@ -4,10 +4,14 @@ import {
   type AdmissionCheck,
   type AdmissionStudent,
   type AdmissionUpload,
+  CHOOSE_FILE,
   IMPORT_MODES,
   LIST_FILTERS,
   LIST_LIMIT,
+  NO_UPLOADS_YET,
   UPLOAD_ACCEPT,
+  UPLOAD_EXTENSIONS,
+  UPLOAD_INTRO,
   fileRefusalSaid,
   checkCounts,
   checkFileLine,
@@ -21,6 +25,7 @@ import {
   programmeTypeLabel,
   reasonLine,
   reasonSentence,
+  readableUpload,
   studentLine,
   templateCsv,
   templateFilename,
@@ -534,6 +539,18 @@ describe("the upload control", () => {
     expect(UPLOAD_ACCEPT).toBe(".csv,.txt,.xlsx,.xls")
     expect(UPLOAD_ACCEPT).toContain(".xls")
   })
+
+  /**
+   * THE LABEL AND THE PICKER AGREE AGAIN (B112 §5). The label named one of the
+   * four formats the picker offered; §5 widened the label rather than
+   * narrowing the picker. The helper above it still says CSV on purpose —
+   * "A CSV remains the template you download."
+   */
+  it("names no single format in the label, and still offers CSV as the template", () => {
+    expect(CHOOSE_FILE).toBe("Choose file")
+    expect(CHOOSE_FILE).not.toContain("CSV")
+    expect(UPLOAD_INTRO).toContain("A CSV with one row per admitted student.")
+  })
 })
 
 describe("fileRefusalSaid", () => {
@@ -542,8 +559,38 @@ describe("fileRefusalSaid", () => {
     data: { error: { code } },
   })
 
+  /**
+   * THE WIRE STRINGS, PINNED — and the plausible ones refused.
+   *
+   * `AdmissionListParser` declares only `ADMISSION_LIST_NO_MATRIC_COLUMN`; it
+   * inherits the other two from `AliasMappedSheetParser`, which it shares with
+   * the roll importer, so they carry a `ROLL_` prefix. Assuming the prefix
+   * shipped a dead branch: "The file is empty." was unreachable from the day
+   * it was written, and its test passed because the fixture carried the same
+   * invented code the switch did.
+   *
+   * THE SECOND HALF OF EACH PAIR IS THE DISCRIMINATING ONE. Pinning only the
+   * real string would have passed just as well with the wrong branch present
+   * beside it; refusing the invented one is what fails.
+   */
+  it("reads the codes the server actually sends, not the ones that look right", () => {
+    expect(fileRefusalSaid(refusal("ROLL_SHEET_EMPTY"))).toBe(
+      "The file is empty."
+    )
+    expect(fileRefusalSaid(refusal("ADMISSION_LIST_EMPTY"))).toBeNull()
+
+    expect(fileRefusalSaid(refusal("ROLL_FILE_UNREADABLE"))).not.toBeNull()
+    expect(fileRefusalSaid(refusal("ADMISSION_LIST_UNREADABLE"))).toBeNull()
+
+    /* The one that IS the admission list's own. */
+    expect(
+      fileRefusalSaid(refusal("ADMISSION_LIST_NO_MATRIC_COLUMN"))
+    ).not.toBeNull()
+    expect(fileRefusalSaid(refusal("ROLL_NO_MATRIC_COLUMN"))).toBeNull()
+  })
+
   it("words the two whole-file refusals the canvas draws", () => {
-    expect(fileRefusalSaid(refusal("ADMISSION_LIST_EMPTY"))).toBe(
+    expect(fileRefusalSaid(refusal("ROLL_SHEET_EMPTY"))).toBe(
       "The file is empty."
     )
     expect(fileRefusalSaid(refusal("ADMISSION_LIST_NO_MATRIC_COLUMN"))).toBe(
@@ -552,21 +599,81 @@ describe("fileRefusalSaid", () => {
   })
 
   /**
-   * THE DRAWN SENTENCE FOR AN UNREADABLE FILE TELLS THE REGISTRAR TO CONVERT
-   * TO CSV, and ruling §12 made that false: the server reads .xlsx, .xls and
-   * .txt too. So the sentence is not reused here and nothing is invented in
-   * its place — the assertion pairs with the one above it, and should fail the
-   * day Design re-cuts the sentence or the picker narrows back to CSV.
+   * THE THIRD SENTENCE, RE-CUT (B112 §7). The old one told the registrar to
+   * convert to CSV, which ruling §12 had made false, so it was left unworded
+   * and escalated. This is the sentence that answers it, and it names the four
+   * formats rather than only saying the read failed — §7 covers an unaccepted
+   * extension as well as bytes the reader cannot parse.
+   *
+   * THE WITHDRAWN SENTENCE MUST NOT COME BACK, which the second assertion
+   * pins: it survives in the canvas only behind a dead `if (false)`.
    */
-  it("has no sentence for a file it could not read", () => {
-    expect(fileRefusalSaid(refusal("ADMISSION_LIST_UNREADABLE"))).toBeNull()
+  it("words a file it could not read, without naming CSV alone", () => {
+    expect(fileRefusalSaid(refusal("ROLL_FILE_UNREADABLE"))).toBe(
+      "That file couldn't be read. Upload a CSV or an Excel workbook (.csv, .txt, .xlsx or .xls)."
+    )
+    expect(fileRefusalSaid(refusal("ROLL_FILE_UNREADABLE"))).not.toContain(
+      "Save As"
+    )
     expect(UPLOAD_ACCEPT).toContain(".xlsx")
+  })
+
+  /**
+   * AN UNTYPED 422 EARNS NOTHING, which is what Laravel's own `mimes:` failure
+   * is — `{ message, errors: { file: [...] } }`, no envelope and no code. §7
+   * words that case too, so it is caught before the upload rather than here;
+   * see `readableUpload`.
+   */
+  it("has no sentence for a refusal that carries no code", () => {
+    expect(
+      fileRefusalSaid({
+        status: 422,
+        data: {
+          message: "The given data was invalid.",
+          errors: { file: ["x"] },
+        },
+      })
+    ).toBeNull()
   })
 
   it("has no sentence for a refusal of another kind", () => {
     expect(fileRefusalSaid(refusal("MISSING_PERMISSION"))).toBeNull()
     expect(fileRefusalSaid(new Error("socket hang up"))).toBeNull()
     expect(fileRefusalSaid(undefined)).toBeNull()
+  })
+})
+
+describe("readableUpload", () => {
+  it("accepts each of the four the server reads, in any case", () => {
+    expect(readableUpload("roll.csv")).toBe(true)
+    expect(readableUpload("roll.txt")).toBe(true)
+    expect(readableUpload("roll.xlsx")).toBe(true)
+    expect(readableUpload("roll.XLS")).toBe(true)
+    expect(readableUpload("2026 intake.final.csv")).toBe(true)
+  })
+
+  it("refuses what the picker's accept attribute cannot", () => {
+    expect(readableUpload("roll.pdf")).toBe(false)
+    expect(readableUpload("roll.numbers")).toBe(false)
+    expect(readableUpload("roll")).toBe(false)
+    expect(readableUpload(".csv")).toBe(false)
+    /* Not a suffix match on the name's middle. */
+    expect(readableUpload("roll.csv.pdf")).toBe(false)
+  })
+
+  it("offers exactly the extensions the picker filters on", () => {
+    expect(UPLOAD_EXTENSIONS.map((each) => `.${each}`).join(",")).toBe(
+      UPLOAD_ACCEPT
+    )
+  })
+})
+
+describe("the history card's empty state", () => {
+  /** B112 §6, canvas `:336`. The card drew a heading over nothing before it. */
+  it("says what the card will hold once something is imported", () => {
+    expect(NO_UPLOADS_YET).toBe(
+      "No lists uploaded yet. Each import is listed here with who uploaded it and what changed."
+    )
   })
 })
 

@@ -10,6 +10,7 @@ import {
   COPY_CODE_LABEL,
   COPY_LABEL,
   LINK_COPIED,
+  LIVE_LINK_PENDING,
   LIVE_BADGE,
   NOTHING_TO_FIX,
   NOT_PUBLISHED_YET,
@@ -58,9 +59,11 @@ const SUB = {
  * already deferred for the field delete. Omitted whole rather than offered
  * and refused.
  *
- * "OPEN THE LIVE FORM" IS NOT HERE EITHER. Its href is a page that does not
- * exist until S9B.1, which is itself RULING R10. Declared as an omission, the
- * same way the Preview tab's own "Open in a new tab" is.
+ * "OPEN THE LIVE FORM" IS A SENTENCE, NOT A LINK, until S9B.1 — B111 §6 took
+ * that decision ("a dead link is worse than none") and worded the line that
+ * stands in its place. The Preview tab's own "Open in a new tab" stays
+ * omitted outright under the same ruling: there the frame on the page already
+ * shows what the link would.
  */
 export function PublishTab({
   draft,
@@ -150,6 +153,17 @@ export function PublishTab({
           >
             {COPY_LABEL}
           </button>
+        </div>
+
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt3)",
+            marginTop: 8,
+            lineHeight: 1.6,
+          }}
+        >
+          {LIVE_LINK_PENDING}
         </div>
 
         <div style={{ ...SUB, marginTop: 16 }}>{BUTTON_CODE_HEADING}</div>
