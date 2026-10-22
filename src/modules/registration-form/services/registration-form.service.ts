@@ -254,6 +254,54 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Upload the form's logo — S9A.5, the module's one multipart call.
+   *
+   * `Accept: application/json` IS SET EXPLICITLY and is not belt-and-braces.
+   * Laravel answers a failed validation with a 302 back to the referrer
+   * unless the request asks for JSON; axios's default Accept happens to lead
+   * with application/json, so this works without the header — but the failure
+   * mode of that default changing is a redirect the error handler cannot
+   * read, on the one route whose refusals a registrar actually meets.
+   *
+   * `apiClient` strips Content-Type for a FormData body of its own accord, so
+   * the multipart boundary is the browser's.
+   *
+   * REMOVAL IS NOT HERE: it is `updateBranding({ logo: null })`, because the
+   * branding PATCH already honours an explicit null.
+   */
+  uploadLogo: (file: File): Promise<RegistrationFormWriteRead> => {
+    const body = new FormData()
+
+    body.append("logo", file)
+
+    return apiClient
+      .post<
+        { data: RegistrationFormWriteRead },
+        FormData
+      >(`${BASE}/draft/branding/logo`, body, { ...AUTH, headers: { Accept: "application/json" } })
+      .then((answer) => answer.data)
+  },
+
+  /**
+   * Write the form's branding — colour, title, welcome text and help email,
+   * and the explicit null that removes the logo.
+   *
+   * THE CANVAS'S NAMES ARE NOT THE WIRE'S. Its brand object calls them
+   * `intro` and `contact`; the column map, the snapshot and the PATCH rules
+   * say `welcome` and `helpEmail`. Every rule is `sometimes`, so the canvas's
+   * names would have been a 200 with nothing written.
+   */
+  updateBranding: (
+    patch: Record<string, unknown>
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .patch<
+        { data: RegistrationFormWriteRead },
+        Record<string, unknown>
+      >(`${BASE}/draft/branding`, patch, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * Write the form's settings — S9A.6.
    *
    * EVERY KEY IS `sometimes`, so the body carries only what changed and an

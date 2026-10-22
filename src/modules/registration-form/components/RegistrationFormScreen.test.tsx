@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   removeField: vi.fn(),
   moveFieldToStep: vi.fn(),
   updateSettings: vi.fn(),
+  updateBranding: vi.fn(),
+  uploadLogo: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -43,6 +45,8 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useRemoveField: () => mocks.removeField(),
   useMoveFieldToStep: () => mocks.moveFieldToStep(),
   useUpdateSettings: () => mocks.updateSettings(),
+  useUpdateBranding: () => mocks.updateBranding(),
+  useUploadLogo: () => mocks.uploadLogo(),
 }))
 
 vi.mock("sonner", () => ({
@@ -64,6 +68,8 @@ let fieldDuplicated: ReturnType<typeof vi.fn>
 let fieldRemoved: ReturnType<typeof vi.fn>
 let fieldMovedToStep: ReturnType<typeof vi.fn>
 let settingsSaved: ReturnType<typeof vi.fn>
+let brandingSaved: ReturnType<typeof vi.fn>
+let logoUploaded: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -175,6 +181,10 @@ beforeEach(() => {
   mocks.moveFieldToStep.mockReturnValue({ mutate: fieldMovedToStep })
   settingsSaved = vi.fn()
   mocks.updateSettings.mockReturnValue({ mutate: settingsSaved })
+  brandingSaved = vi.fn()
+  mocks.updateBranding.mockReturnValue({ mutate: brandingSaved })
+  logoUploaded = vi.fn()
+  mocks.uploadLogo.mockReturnValue({ mutate: logoUploaded })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -400,6 +410,353 @@ describe("the header", () => {
 
     expect(host.textContent).not.toContain("Institutions")
     expect(host.textContent).not.toContain("›")
+  })
+})
+
+describe("the branding tab", () => {
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const BRAND = {
+    color: "#7A1F2B",
+    logo: "registration-form-logos/kasu/abc.png",
+    logoUrl:
+      "http://localhost:8000/storage/registration-form-logos/kasu/abc.png",
+    title: "Registration 2026/2027",
+    welcome: "It takes about ten minutes.",
+    helpEmail: "registry@kasu.edu.ng",
+  }
+
+  const withBrand = (over: Record<string, unknown> = {}) => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          school: "Kaduna State University",
+          brand: { ...BRAND, ...over },
+          footer: { notice: "Powered by Qverse Technologies" },
+        },
+      },
+    })
+  }
+
+  const openBranding = async () => {
+    await open()
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Branding"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+  }
+
+  const named = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === text
+    ) as HTMLButtonElement | undefined
+
+  /*
+   * THE SWATCHES ARE LABELLED WITH THEIR HEX, so they cannot be found with an
+   * attribute selector — happy-dom's parser rejects a `#` inside the quoted
+   * value. Scanned in JS instead.
+   */
+  /** The hidden file input, which has no accessible name by design. */
+  const filePicker = () =>
+    host.querySelector("input[type='file']") as HTMLInputElement
+
+  const swatch = (hex: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === hex
+    ) as HTMLButtonElement | undefined
+
+  const type = async (el: HTMLElement, value: string) => {
+    await act(async () => {
+      const proto =
+        el.tagName === "TEXTAREA"
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
+
+      setter?.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+
+  const blur = async (el: HTMLElement) =>
+    act(async () =>
+      el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    )
+
+  it("draws the four cards", async () => {
+    withBrand()
+    await openBranding()
+
+    expect(host.textContent).toContain("Logo")
+    expect(host.textContent).toContain("Brand colour")
+    expect(host.textContent).toContain("Words")
+    expect(host.textContent).toContain("How it looks to students")
+  })
+
+  it("paints the logo from the derived address", async () => {
+    withBrand()
+    await openBranding()
+
+    const tile = host.querySelector("[data-logo='set']") as HTMLElement
+
+    /* The DERIVED address. Painting the stored path would request a file
+     * that is not there. */
+    expect(tile.style.background).toContain(BRAND.logoUrl)
+    expect(tile.style.background).not.toMatch(/url\("registration-form-logos/)
+  })
+
+  it("shows the short name when there is no logo", async () => {
+    withBrand({ logo: null, logoUrl: null })
+    await openBranding()
+
+    /*
+     * FOUND BY A TEST HOOK, not by an accessible name: the tile has none, and
+     * inventing one would be improvised copy for a mark the canvas never
+     * names. See the component's note.
+     */
+    const tile = host.querySelector("[data-logo='none']") as HTMLElement
+
+    expect(tile.textContent).toBe("KASU")
+    expect(named("Upload logo")).toBeTruthy()
+    expect(named("Replace logo")).toBeUndefined()
+    expect(named("Remove")).toBeUndefined()
+  })
+
+  it("offers Replace and Remove once there is one", async () => {
+    withBrand()
+    await openBranding()
+
+    expect(named("Replace logo")).toBeTruthy()
+    expect(named("Remove")).toBeTruthy()
+  })
+
+  it("removes the logo with the branding patch's explicit null", async () => {
+    withBrand()
+    await openBranding()
+
+    await act(async () => named("Remove")?.click())
+
+    expect(brandingSaved).toHaveBeenCalledWith(
+      { logo: null },
+      expect.anything()
+    )
+  })
+
+  it("uploads a chosen file", async () => {
+    withBrand()
+    await openBranding()
+
+    const picker = filePicker()
+    const file = new File(["x"], "mark.png", { type: "image/png" })
+
+    Object.defineProperty(file, "size", { value: 1024 })
+    Object.defineProperty(picker, "files", { value: [file] })
+
+    await act(async () =>
+      picker.dispatchEvent(new Event("change", { bubbles: true }))
+    )
+
+    expect(logoUploaded).toHaveBeenCalledWith({ file }, expect.anything())
+  })
+
+  it("refuses an oversized file without a round trip", async () => {
+    withBrand()
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openBranding()
+
+    const picker = filePicker()
+    const file = new File(["x"], "huge.png", { type: "image/png" })
+
+    Object.defineProperty(file, "size", { value: 512 * 1024 })
+    Object.defineProperty(picker, "files", { value: [file] })
+
+    await act(async () =>
+      picker.dispatchEvent(new Event("change", { bubbles: true }))
+    )
+
+    expect(logoUploaded).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      "That logo is 512 KB — keep it under 300 KB"
+    )
+  })
+
+  it("offers only the formats the endpoint accepts", async () => {
+    withBrand()
+    await openBranding()
+
+    /* The drawn note promised SVG; the endpoint refuses it, because an SVG
+     * served from this origin is stored XSS. */
+    expect(filePicker().accept).toBe("image/png,image/jpeg")
+    expect(host.textContent).not.toContain("SVG")
+    expect(host.textContent).toContain("PNG or JPG, square works best")
+  })
+
+  it("marks the chosen swatch and sends it", async () => {
+    withBrand({ color: "#0E6B4F" })
+    await openBranding()
+
+    expect(swatch("#0E6B4F")?.getAttribute("aria-pressed")).toBe("true")
+    expect(swatch("#1D5FBF")?.getAttribute("aria-pressed")).toBe("false")
+
+    await act(async () => swatch("#4B2E83")?.click())
+
+    expect(brandingSaved).toHaveBeenCalledWith(
+      { color: "#4B2E83" },
+      expect.anything()
+    )
+  })
+
+  it("sends a typed colour trimmed, even when it is unusable", async () => {
+    withBrand()
+    await openBranding()
+
+    const box = byLabel("Brand colour") as HTMLElement
+
+    await type(box, "  cornflowerblue  ")
+    await blur(box)
+
+    /* The design keeps the keystroke and makes the bad value a publish
+     * BLOCK, not a refused write. */
+    expect(brandingSaved).toHaveBeenCalledWith(
+      { color: "cornflowerblue" },
+      expect.anything()
+    )
+  })
+
+  it("explains an unusable colour and says nothing about a good one", async () => {
+    withBrand({ color: "cornflowerblue" })
+    await openBranding()
+
+    expect(host.querySelector("[role='alert']")?.textContent).toContain(
+      "Use a hex colour like #1D5FBF"
+    )
+
+    withBrand({ color: "#7A1F2B" })
+    await openBranding()
+
+    expect(host.querySelector("[role='alert']")).toBeNull()
+  })
+
+  it("sends the three words under the keys the API names", async () => {
+    withBrand()
+    await openBranding()
+
+    const welcome = byLabel("Welcome text (first step only)") as HTMLElement
+
+    await type(welcome, "Ten minutes, no more.")
+    await blur(welcome)
+
+    /* `welcome`, not the canvas's `intro`. */
+    expect(brandingSaved).toHaveBeenCalledWith(
+      { welcome: "Ten minutes, no more." },
+      expect.anything()
+    )
+
+    const email = byLabel("Help email") as HTMLElement
+
+    await type(email, "help@kasu.edu.ng")
+    await blur(email)
+
+    /* `helpEmail`, not the canvas's `contact`. */
+    expect(brandingSaved).toHaveBeenCalledWith(
+      { helpEmail: "help@kasu.edu.ng" },
+      expect.anything()
+    )
+  })
+
+  it("previews with the fallback colour while the typed one is unusable", async () => {
+    withBrand({ color: "nonsense" })
+    await openBranding()
+
+    const heading = Array.from(host.querySelectorAll("div")).find(
+      (d) => d.textContent === BRAND.title && d.style.color !== ""
+    ) as HTMLElement
+
+    expect(heading.style.color).toBe("#1D5FBF")
+  })
+
+  it("draws the server's footer line and says it cannot be changed", async () => {
+    withBrand()
+    await openBranding()
+
+    expect(host.textContent).toContain("Powered by Qverse Technologies")
+    expect(host.textContent).toContain("© Kaduna State University")
+    expect(host.textContent).toContain(
+      "footer is on every form and can't be removed or restyled"
+    )
+  })
+
+  it("takes the footer line FROM the draft rather than composing it", async () => {
+    /*
+     * A DIFFERENT NOTICE IS THE WHOLE FIXTURE. Asserting the real sentence
+     * passes whether the component reads `footer.notice` or hardcodes the
+     * words — which is what let a mutation replacing it with a literal
+     * survive. The server owns this line (FOOTER_NOTICE) and refuses every
+     * attempt to change it through the branding route; the client's job is to
+     * print what it is sent.
+     */
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          school: "Kaduna State University",
+          brand: BRAND,
+          footer: { notice: "Served by something else entirely" },
+        },
+      },
+    })
+    await openBranding()
+
+    /*
+     * SCOPED TO THE FOOTER ROW. The drawn note beneath it QUOTES the brand
+     * name ("The \"Powered by Qverse Technologies\" footer is on every form
+     * …"), so a page-wide negative assertion is false for a reason that has
+     * nothing to do with where the line came from.
+     */
+    const footerRow = Array.from(host.querySelectorAll("div")).find((d) =>
+      d.textContent?.startsWith("© Kaduna State University")
+    ) as HTMLElement
+
+    expect(footerRow.textContent).toContain("Served by something else entirely")
+    expect(footerRow.textContent).not.toContain("Powered by Qverse")
+  })
+
+  it("gives a reader every control disabled and no Remove", async () => {
+    withBrand()
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Branding"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+
+    expect(named("Replace logo")?.disabled).toBe(true)
+    expect((byLabel("Brand colour") as HTMLInputElement).disabled).toBe(true)
+    expect((byLabel("Form title") as HTMLInputElement).disabled).toBe(true)
+    expect(swatch("#1D5FBF")?.disabled).toBe(true)
+    expect(named("Remove")).toBeUndefined()
   })
 })
 
@@ -779,13 +1136,29 @@ describe("the unbuilt tabs", () => {
 
     expect(host.textContent).not.toContain("Build is not built yet.")
 
-    await press("Branding")
+    /*
+     * THE NAMED TAB MOVES AS SLICES LAND. Build got a body at S9A.2a,
+     * Settings at S9A.6 and Branding at S9A.5, so this asserts the
+     * placeholder on one that still has none rather than on a tab that keeps
+     * being the next thing built.
+     */
+    await press("Admission list")
 
-    expect(host.textContent).toContain("Branding is not built yet.")
+    expect(host.textContent).toContain("Admission list is not built yet.")
 
     await press("Build")
 
     expect(host.textContent).not.toContain("is not built yet.")
+  })
+
+  it("leaves no placeholder on a tab that now has a body", async () => {
+    await open()
+
+    for (const built of ["Branding", "Settings"]) {
+      await press(built)
+
+      expect(host.textContent).not.toContain("is not built yet.")
+    }
   })
 })
 

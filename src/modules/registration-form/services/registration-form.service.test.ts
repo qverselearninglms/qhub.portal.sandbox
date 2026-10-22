@@ -628,6 +628,80 @@ describe("the add-field verb", () => {
   })
 
   /**
+   * THE LOGO UPLOAD — S9A.5, the module's one multipart call.
+   */
+  it("posts the file as FormData under the key the endpoint validates", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    const file = new File(["x"], "mark.png", { type: "image/png" })
+
+    await registrationFormService.uploadLogo(file)
+
+    const [path, body, config] = post.mock.calls[0] as [
+      string,
+      FormData,
+      Record<string, unknown>,
+    ]
+
+    expect(path).toBe("/registration-forms/draft/branding/logo")
+    expect(body).toBeInstanceOf(FormData)
+    /* `logo` is the key the `mimes:`/`max:` rules are written against. */
+    expect(body.get("logo")).toBe(file)
+    /*
+     * Accept MATTERS HERE AND NOWHERE ELSE in this service: Laravel answers a
+     * failed validation with a 302 to the referrer unless the request asks
+     * for JSON, and this is the one route whose refusals a registrar meets.
+     */
+    expect(config.headers).toEqual({ Accept: "application/json" })
+  })
+
+  it("sets no Content-Type, so the multipart boundary is the browser's", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.uploadLogo(
+      new File(["x"], "mark.png", { type: "image/png" })
+    )
+
+    const config = post.mock.calls[0]?.[2] as Record<string, unknown>
+
+    expect(config.headers).not.toHaveProperty("Content-Type")
+  })
+
+  /**
+   * THE BRANDING WRITE — and the names on it, which are not the canvas's.
+   */
+  it("patches branding under the keys the API names", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateBranding({
+      welcome: "It takes ten minutes.",
+      helpEmail: "registry@kasu.edu.ng",
+    })
+
+    expect(patch).toHaveBeenCalledWith(
+      "/registration-forms/draft/branding",
+      { welcome: "It takes ten minutes.", helpEmail: "registry@kasu.edu.ng" },
+      AUTH
+    )
+
+    /* The canvas calls these two `intro` and `contact`. Every branding rule
+     * is `sometimes`, so those names would be a 200 with nothing written. */
+    const body = patch.mock.calls[0]?.[1] as Record<string, unknown>
+
+    expect(body).not.toHaveProperty("intro")
+    expect(body).not.toHaveProperty("contact")
+  })
+
+  it("removes the logo with an explicit null, not a route of its own", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateBranding({ logo: null })
+
+    expect(patch.mock.calls[0]?.[1]).toEqual({ logo: null })
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  /**
    * THE SETTINGS WRITE — S9A.6. Its path is declared as `/settings` inside the
    * `draft` prefix group, so a grep for the literal "draft/settings" finds
    * nothing; this asserts the composed path the client actually calls.

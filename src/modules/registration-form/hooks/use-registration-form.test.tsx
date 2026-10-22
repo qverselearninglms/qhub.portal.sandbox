@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   moveFieldToStep: vi.fn(),
   removeField: vi.fn(),
   updateSettings: vi.fn(),
+  updateBranding: vi.fn(),
+  uploadLogo: vi.fn(),
 }))
 
 vi.mock(
@@ -37,6 +39,8 @@ vi.mock(
         moveFieldToStep: mocks.moveFieldToStep,
         removeField: mocks.removeField,
         updateSettings: mocks.updateSettings,
+        updateBranding: mocks.updateBranding,
+        uploadLogo: mocks.uploadLogo,
       },
     }
   }
@@ -45,7 +49,9 @@ vi.mock(
 import { registrationFormKeys } from "@/modules/registration-form/services/registration-form.service"
 import {
   useAddStep,
+  useUpdateBranding,
   useUpdateSettings,
+  useUploadLogo,
   useDuplicateField,
   useMoveFieldToStep,
   useRemoveField,
@@ -251,6 +257,53 @@ describe("a builder write's cache merge", () => {
 
     await act(async () => {
       await box.run?.({ fieldId: 11, label: "x" } as never)
+    })
+
+    const held = client.getQueryData(
+      registrationFormKeys.draft()
+    ) as ReturnType<typeof heldDraft>
+
+    expect(held.draft.steps[0]?.title).toBe("Renamed")
+    expect(held.palette).toEqual([{ type: "text", addable: true }])
+  })
+
+  it("hands the chosen file straight through", async () => {
+    /* The one hook whose argument is a File. A mutation replacing it with an
+     * empty one typechecks and uploads nothing a registrar chose. */
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.uploadLogo.mockResolvedValue(writeAnswer())
+
+    const file = new File(["x"], "mark.png", { type: "image/png" })
+    const box = mount(useUploadLogo as never)
+
+    await act(async () => {
+      await box.run?.({ file } as never)
+    })
+
+    expect(mocks.uploadLogo).toHaveBeenCalledWith(file)
+  })
+
+  it("hands the branding patch straight through", async () => {
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.updateBranding.mockResolvedValue(writeAnswer())
+
+    const box = mount(useUpdateBranding as never)
+
+    await act(async () => {
+      await box.run?.({ logo: null } as never)
+    })
+
+    expect(mocks.updateBranding).toHaveBeenCalledWith({ logo: null })
+  })
+
+  it("merges an upload's answer like every other write", async () => {
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.uploadLogo.mockResolvedValue(writeAnswer())
+
+    const box = mount(useUploadLogo as never)
+
+    await act(async () => {
+      await box.run?.({ file: new File(["x"], "mark.png") } as never)
     })
 
     const held = client.getQueryData(

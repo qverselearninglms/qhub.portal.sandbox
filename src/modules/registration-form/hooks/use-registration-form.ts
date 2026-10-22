@@ -156,6 +156,18 @@ export function useReorderFields() {
 }
 
 /** Edit one field — the inspector's write. */
+export function useUploadLogo() {
+  return useBuilderWrite(({ file }: { file: File }) =>
+    registrationFormService.uploadLogo(file)
+  )
+}
+
+export function useUpdateBranding() {
+  return useBuilderWrite((patch: Record<string, unknown>) =>
+    registrationFormService.updateBranding(patch)
+  )
+}
+
 export function useUpdateSettings() {
   return useBuilderWrite((patch: Record<string, unknown>) =>
     registrationFormService.updateSettings(patch)

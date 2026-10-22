@@ -89,7 +89,18 @@ export type RegistrationStep = {
 
 export type RegistrationBrand = {
   color: string
+  /**
+   * THE STORED PATH, which is not an address and is not what you render.
+   *
+   * The column holds a path and a published version freezes it, because an
+   * absolute URL baked at publish time is wrong for ever after the
+   * deployment's storage address changes — and a published version cannot be
+   * migrated. `logoUrl` beside it is derived at read time and is what every
+   * reader draws.
+   */
   logo: string | null
+  /** The address the stored logo is served at, derived by the API. */
+  logoUrl: string | null
   title: string
   welcome: string
   helpEmail: string
