@@ -871,11 +871,51 @@ describe("the admission list tab", () => {
 
   /**
    * A ROW SKIPPED ONLY FOR AN UNWORDED REASON IS STILL LISTED AND STILL
-   * COUNTED — ruling §9's accepted cost, visible here: the registrar sees the
-   * row and the count, and the reason column is empty because no sentence is
-   * drawn for it.
+   * COUNTED — the registrar sees the row and the count, and the reason column
+   * is empty because no sentence is drawn for it.
+   *
+   * THE FIXTURE IS A CODE NOBODY HAS WORDED, not VALUE_TOO_LONG, which B112
+   * §4 now words. Two of §9's three are still unworded, but both are about to
+   * be, so neither is a durable stand-in either.
    */
   it("lists a row whose only reason has no drawn sentence", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(
+          aCheck({
+            counts: { newStudents: 0, updates: 0, skipped: 1 },
+            rows: [
+              {
+                row: 4,
+                matric: "KASU/2026/10301",
+                values: {},
+                action: "SKIP",
+                skipped: [{ code: "SOMETHING_NEW" }],
+                warnings: [],
+              },
+            ],
+          })
+        )
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("row 4")
+    expect(host.textContent).toContain("KASU/2026/10301")
+    /* Counted, so the import is still refused. */
+    expect(named("Nothing to import")).toBeTruthy()
+    expect(named("Nothing to import")?.disabled).toBe(true)
+  })
+
+  /**
+   * B112 §4 ON THE CARD. The sentence names the column by the heading the
+   * server serves, and the limit by the width the check actually ran against
+   * — not by the canvas's own table, which is wrong for four of the six
+   * columns it lists and omits the two this fixture uses.
+   */
+  it("words an over-long cell with its column and the server's limit", async () => {
     withList()
     checked.mockImplementation(
       (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
@@ -906,11 +946,11 @@ describe("the admission list tab", () => {
 
     await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
 
-    expect(host.textContent).toContain("row 4")
-    expect(host.textContent).toContain("KASU/2026/10301")
-    /* Counted, so the import is still refused. */
-    expect(named("Nothing to import")).toBeTruthy()
-    expect(named("Nothing to import")?.disabled).toBe(true)
+    expect(host.textContent).toContain(
+      "Programme type is too long — keep it to 40 characters"
+    )
+    /* The registrar never sees the column's key. */
+    expect(host.textContent).not.toContain("programme_type")
   })
 
   it("imports the checked file in the chosen mode and reports the counts", async () => {

@@ -135,15 +135,18 @@ export function AdmissionListTab({
   const runCheck = useCheckAdmissionList()
   const runImport = useImportAdmissionList()
 
-  const pattern = draft?.settings?.matricPattern ?? ""
-  const rows = checkRowLines(check, pattern)
+  const columns = list.data?.fields ?? {}
+  const rows = checkRowLines(check, {
+    matricPattern: draft?.settings?.matricPattern ?? "",
+    columns,
+  })
   const counts = checkCounts(check)
   const button = importButton(check)
   const students = list.data?.students ?? []
   const cap = listCapNote(list.data?.matching ?? 0, students.length)
   const history = uploads.data ?? []
 
-  const headings = Object.values(list.data?.fields ?? {})
+  const headings = Object.values(columns)
 
   /**
    * THE DRAWN SENTENCE ON THE CARD WHERE THERE IS ONE, and the module's

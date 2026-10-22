@@ -329,17 +329,40 @@ function quoted(value: unknown): string {
 }
 
 /**
- * One reason's sentence, or null where none is drawn.
+ * What a row's reasons are composed against — everything not on the reason.
  *
- * `matricPattern` IS PASSED IN rather than read from an operand: the format
- * reason carries its own `pattern`, and this prefers it — but the draft's
- * value is the fallback, because the operand is the pattern as it was at
- * CHECK time and a registrar reading the card now wants the one that will be
- * enforced.
+ * ONE OBJECT RATHER THAN POSITIONALS, because B112 §2-4 add a second and a
+ * third operand of this kind and the call sites are already three deep
+ * (`checkRowLines` → `reasonLine` → `reasonSentence`).
  */
+export type ReasonContext = {
+  /**
+   * The draft's matric format. The format reason carries its own `pattern`
+   * and that is preferred — but this is the fallback, because the operand is
+   * the pattern as it was at CHECK time and a registrar reading the card now
+   * wants the one that will be enforced.
+   */
+  matricPattern: string
+  /**
+   * The eight columns, key to heading, as `meta.fields` serves them.
+   *
+   * A VALUE_TOO_LONG SKIP NAMES ITS COLUMN and the operand is the snake_case
+   * key, so the heading has to come from here — the server says why it serves
+   * the map at all: "Showing a registrar `programme_type` is showing them a
+   * column name."
+   *
+   * IT ARRIVES ON A DIFFERENT REQUEST from the reason that needs it: the map
+   * rides the list query, the reason rides the check mutation, and nothing
+   * serialises them. So it can legitimately be empty, and the sentence is
+   * withheld rather than falling back to the key.
+   */
+  columns: Record<string, string>
+}
+
+/** One reason's sentence, or null where none is drawn. */
 export function reasonSentence(
   reason: AdmissionReason,
-  matricPattern: string
+  { matricPattern, columns }: ReasonContext
 ): string | null {
   switch (reason.code) {
     case "MATRIC_MISSING":
@@ -377,12 +400,34 @@ export function reasonSentence(
     case "ALREADY_REGISTERED":
       return `already registered (${text(reason.reference)}) — record updated, registration kept`
 
+    case "VALUE_TOO_LONG": {
+      /*
+       * THE LIMIT COMES OFF THE WIRE, NOT OFF THE CANVAS. The canvas has its
+       * own `MAXLEN` table and four of its six entries disagree with the real
+       * columns — surname and first name are 100, faculty and department 200
+       * — while level and programme_type, both 40, are missing from it
+       * altogether. `limit` is the width the server actually checked against,
+       * and the server's widths are pinned to the live schema by a test that
+       * reads information_schema. B112 §2-4 marked these caps "⚠ verify"; the
+       * verification fails, so the canvas's numbers are not lifted.
+       *
+       * NO HEADING, NO SENTENCE — never the raw key. See `columns`.
+       */
+      const column = text(columns[text(reason.field)])
+
+      return column === "" || typeof reason.limit !== "number"
+        ? null
+        : `${column} is too long — keep it to ${reason.limit} characters`
+    }
+
     default:
       /*
-       * `LEVEL_UNKNOWN`, `PROGRAMME_TYPE_UNKNOWN` and `VALUE_TOO_LONG` land
-       * here by ruling §9, and so would any code added before its sentence is
-       * drawn. Null rather than a generic line, for the reason B110 gives:
-       * a fallback hides the next missing sentence instead of surfacing it.
+       * `LEVEL_UNKNOWN` and `PROGRAMME_TYPE_UNKNOWN` still land here: B112
+       * §2-4 words them, but both interpolate the school's short name and
+       * §3's list makes an open server-side defect self-contradicting, so
+       * they wait on two answers. Null rather than a generic line, for the
+       * reason B110 gives: a fallback hides the next missing sentence
+       * instead of surfacing it.
        */
       return null
   }
@@ -397,11 +442,11 @@ export function reasonSentence(
  */
 export function reasonLine(
   reasons: AdmissionReason[],
-  matricPattern: string
+  context: ReasonContext
 ): string {
   return reasons
     .flatMap((reason) => {
-      const said = reasonSentence(reason, matricPattern)
+      const said = reasonSentence(reason, context)
 
       return said === null ? [] : [said]
     })
@@ -420,15 +465,16 @@ export type CheckRowLine = {
  * The check card's row list: every skipped row first, then every importable
  * row that carries a warning.
  *
- * THE CANVAS CAPS THIS AT EIGHT and draws a "+N more" line for the rest —
- * whose copy does not exist and whose own view model hardwires the line off,
- * while the API returns every row. So the cap is applied here and the
- * overflow is reported by `overflowCount()`, which the caller draws only once
- * Design has words for it.
+ * THE CANVAS CAPS THIS AT EIGHT and draws an overflow line for the rest,
+ * which B112 §1 now words — but that sentence ends "Download the check to see
+ * them all" and the export it names is net-new, so the cap is applied here
+ * and the overflow stays reported by `overflowCount()` until the two ship
+ * together. A line telling a registrar to click something absent is worse
+ * than the silence it replaces.
  */
 export function checkRowLines(
   check: AdmissionCheck | undefined,
-  matricPattern: string
+  context: ReasonContext
 ): CheckRowLine[] {
   const rows = check?.rows ?? []
 
@@ -437,7 +483,7 @@ export function checkRowLines(
     .map((row) => ({
       row: row.row,
       matric: row.matric === "" ? "—" : row.matric,
-      message: reasonLine(row.skipped, matricPattern),
+      message: reasonLine(row.skipped, context),
       refusing: true,
     }))
 
@@ -446,7 +492,7 @@ export function checkRowLines(
     .map((row) => ({
       row: row.row,
       matric: row.matric === "" ? "—" : row.matric,
-      message: reasonLine(row.warnings, matricPattern),
+      message: reasonLine(row.warnings, context),
       refusing: false,
     }))
 

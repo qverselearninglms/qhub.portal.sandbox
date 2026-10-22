@@ -35,19 +35,32 @@ import {
 
 const PATTERN = "KASU/YYYY/NNNNN"
 
+/** `meta.fields` as the server serves it — the parser's own eight headings. */
+const COLUMNS = {
+  matric_number: "Matric number",
+  jamb_number: "JAMB number",
+  surname: "Surname",
+  first_name: "First name",
+  faculty: "Faculty",
+  level: "Level",
+  programme_type: "Programme type",
+  department: "Department",
+}
+
+const CTX = { matricPattern: PATTERN, columns: COLUMNS }
+const NO_PATTERN = { matricPattern: "", columns: COLUMNS }
+const NO_COLUMNS = { matricPattern: PATTERN, columns: {} }
+
 describe("reasonSentence — the eight that can be composed", () => {
   it("says a row has no matric number", () => {
-    expect(reasonSentence({ code: "MATRIC_MISSING" }, PATTERN)).toBe(
+    expect(reasonSentence({ code: "MATRIC_MISSING" }, CTX)).toBe(
       "no matric number"
     )
   })
 
   it("names the pattern a matric does not match", () => {
     expect(
-      reasonSentence(
-        { code: "MATRIC_FORMAT", pattern: "FUTA/YYYY/NNNN" },
-        PATTERN
-      )
+      reasonSentence({ code: "MATRIC_FORMAT", pattern: "FUTA/YYYY/NNNN" }, CTX)
     ).toBe("matric isn't in the FUTA/YYYY/NNNN format")
   })
 
@@ -55,7 +68,7 @@ describe("reasonSentence — the eight that can be composed", () => {
     /* The two differ on purpose: the operand is the pattern at CHECK time. */
     const said = reasonSentence(
       { code: "MATRIC_FORMAT", pattern: "FUTA/YYYY/NNNN" },
-      PATTERN
+      CTX
     )
 
     expect(said).toContain("FUTA/YYYY/NNNN")
@@ -63,30 +76,30 @@ describe("reasonSentence — the eight that can be composed", () => {
   })
 
   it("falls back to the draft's pattern when the operand is absent", () => {
-    expect(reasonSentence({ code: "MATRIC_FORMAT" }, PATTERN)).toBe(
+    expect(reasonSentence({ code: "MATRIC_FORMAT" }, CTX)).toBe(
       "matric isn't in the KASU/YYYY/NNNNN format"
     )
   })
 
   it("says nothing rather than a sentence with no pattern in it", () => {
-    expect(reasonSentence({ code: "MATRIC_FORMAT" }, "")).toBeNull()
+    expect(reasonSentence({ code: "MATRIC_FORMAT" }, NO_PATTERN)).toBeNull()
   })
 
   it("names the earlier row a matric duplicates", () => {
-    expect(
-      reasonSentence({ code: "MATRIC_DUPLICATED", row: 14 }, PATTERN)
-    ).toBe("appears twice in the file (row 14)")
+    expect(reasonSentence({ code: "MATRIC_DUPLICATED", row: 14 }, CTX)).toBe(
+      "appears twice in the file (row 14)"
+    )
   })
 
   it("says nothing for a duplicate with no row to name", () => {
-    expect(reasonSentence({ code: "MATRIC_DUPLICATED" }, PATTERN)).toBeNull()
+    expect(reasonSentence({ code: "MATRIC_DUPLICATED" }, CTX)).toBeNull()
   })
 
   it("calls a JAMB number invalid without quoting it", () => {
     /* The wire carries `value`; the drawn sentence does not use it. */
-    expect(
-      reasonSentence({ code: "JAMB_INVALID", value: "123ABC" }, PATTERN)
-    ).toBe("JAMB number isn't valid")
+    expect(reasonSentence({ code: "JAMB_INVALID", value: "123ABC" }, CTX)).toBe(
+      "JAMB number isn't valid"
+    )
   })
 
   it("lists the faculties a school actually has", () => {
@@ -97,7 +110,7 @@ describe("reasonSentence — the eight that can be composed", () => {
           value: "Medicine",
           allowed: ["Science", "Arts"],
         },
-        PATTERN
+        CTX
       )
     ).toBe("faculty “Medicine” isn't one of Science, Arts")
   })
@@ -107,16 +120,16 @@ describe("reasonSentence — the eight that can be composed", () => {
     expect(
       reasonSentence(
         { code: "FACULTY_UNKNOWN", value: "Medicine", allowed: [] },
-        PATTERN
+        CTX
       )
     ).toBeNull()
   })
 
   it("explains the two warnings that still import", () => {
-    expect(reasonSentence({ code: "NAME_MISSING" }, PATTERN)).toBe(
+    expect(reasonSentence({ code: "NAME_MISSING" }, CTX)).toBe(
       "no name — the student types it"
     )
-    expect(reasonSentence({ code: "PROGRAMME_INCOMPLETE" }, PATTERN)).toBe(
+    expect(reasonSentence({ code: "PROGRAMME_INCOMPLETE" }, CTX)).toBe(
       "programme incomplete — the student picks the missing parts"
     )
   })
@@ -125,7 +138,7 @@ describe("reasonSentence — the eight that can be composed", () => {
     expect(
       reasonSentence(
         { code: "ALREADY_REGISTERED", reference: "KASU-2026-0041" },
-        PATTERN
+        CTX
       )
     ).toBe(
       "already registered (KASU-2026-0041) — record updated, registration kept"
@@ -146,7 +159,7 @@ describe("reasonSentence — the three that cannot", () => {
           value: "Year 9",
           allowed: ["Year 1", "Year 2"],
         },
-        PATTERN
+        CTX
       )
     ).toBeNull()
   })
@@ -159,61 +172,38 @@ describe("reasonSentence — the three that cannot", () => {
           value: "Diploma",
           allowed: ["DEGREE"],
         },
-        PATTERN
-      )
-    ).toBeNull()
-  })
-
-  it("says nothing for an over-long cell, S0.12's own skip", () => {
-    expect(
-      reasonSentence(
-        {
-          code: "VALUE_TOO_LONG",
-          field: "programme_type",
-          limit: 40,
-          length: 63,
-        },
-        PATTERN
+        CTX
       )
     ).toBeNull()
   })
 
   it("says nothing for a code added before its sentence", () => {
-    expect(reasonSentence({ code: "SOMETHING_NEW" }, PATTERN)).toBeNull()
+    expect(reasonSentence({ code: "SOMETHING_NEW" }, CTX)).toBeNull()
   })
 })
 
 describe("reasonLine", () => {
   it("joins a row's reasons as the canvas joins them", () => {
     expect(
-      reasonLine(
-        [{ code: "MATRIC_MISSING" }, { code: "JAMB_INVALID" }],
-        PATTERN
-      )
+      reasonLine([{ code: "MATRIC_MISSING" }, { code: "JAMB_INVALID" }], CTX)
     ).toBe("no matric number; JAMB number isn't valid")
   })
 
+  /**
+   * THE STAND-IN FOR "NO DRAWN SENTENCE" IS NO LONGER VALUE_TOO_LONG, which
+   * B112 §4 words. A fixture that kept it would have stopped testing what it
+   * claims the moment the sentence shipped — and would have passed either way.
+   */
   it("drops the unworded ones and keeps the rest", () => {
     expect(
-      reasonLine(
-        [
-          { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
-          { code: "MATRIC_MISSING" },
-        ],
-        PATTERN
-      )
+      reasonLine([{ code: "SOMETHING_NEW" }, { code: "MATRIC_MISSING" }], CTX)
     ).toBe("no matric number")
   })
 
   it("answers an empty line when no reason can be worded", () => {
     /* The row is still listed by the caller — its number and matric are facts
      * worth showing even when the reason cannot be. */
-    expect(
-      reasonLine(
-        [{ code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 }],
-        PATTERN
-      )
-    ).toBe("")
+    expect(reasonLine([{ code: "SOMETHING_NEW" }], CTX)).toBe("")
   })
 })
 
@@ -243,7 +233,7 @@ describe("checkRowLines", () => {
           row({ row: 3, matric: "", skipped: [{ code: "MATRIC_MISSING" }] }),
         ],
       }),
-      PATTERN
+      CTX
     )
 
     /* The warned row comes FIRST in the payload, so only the ordering can put
@@ -258,13 +248,13 @@ describe("checkRowLines", () => {
         check({
           rows: [row({ matric: "", skipped: [{ code: "MATRIC_MISSING" }] })],
         }),
-        PATTERN
+        CTX
       )[0]?.matric
     ).toBe("—")
   })
 
   it("leaves out rows that import cleanly", () => {
-    expect(checkRowLines(check({ rows: [row()] }), PATTERN)).toEqual([])
+    expect(checkRowLines(check({ rows: [row()] }), CTX)).toEqual([])
   })
 
   it("never lists a warning on a row that is already skipped", () => {
@@ -278,7 +268,7 @@ describe("checkRowLines", () => {
           }),
         ],
       }),
-      PATTERN
+      CTX
     )
 
     expect(got).toHaveLength(1)
@@ -290,7 +280,7 @@ describe("checkRowLines", () => {
       row({ row: at + 2, skipped: [{ code: "MATRIC_MISSING" }] })
     )
 
-    expect(checkRowLines(check({ rows: many }), PATTERN)).toHaveLength(8)
+    expect(checkRowLines(check({ rows: many }), CTX)).toHaveLength(8)
   })
 
   it("still lists a row whose only reason cannot be worded", () => {
@@ -298,13 +288,11 @@ describe("checkRowLines", () => {
       check({
         rows: [
           row({
-            skipped: [
-              { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
-            ],
+            skipped: [{ code: "SOMETHING_NEW" }],
           }),
         ],
       }),
-      PATTERN
+      CTX
     )
 
     expect(got).toHaveLength(1)
@@ -313,7 +301,7 @@ describe("checkRowLines", () => {
   })
 
   it("lists nothing before a file is checked", () => {
-    expect(checkRowLines(undefined, PATTERN)).toEqual([])
+    expect(checkRowLines(undefined, CTX)).toEqual([])
   })
 })
 
@@ -372,7 +360,7 @@ describe("checkCounts", () => {
   /**
    * THE COUNTS COME FROM THE API, which is what keeps the import honestly
    * refused while a reason has no sentence: a row skipped only for
-   * VALUE_TOO_LONG is still counted, so the registrar sees a skip they cannot
+   * An unworded skip is still counted, so the registrar sees a skip they cannot
    * yet read the reason for — rather than a file that looks clean.
    */
   it("counts a row whose reason this surface cannot word", () => {
@@ -381,15 +369,13 @@ describe("checkCounts", () => {
       rows: [
         row({
           action: "SKIP",
-          skipped: [
-            { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
-          ],
+          skipped: [{ code: "SOMETHING_NEW" }],
         }),
       ],
     })
 
     expect(checkCounts(only)[2]?.value).toBe(1)
-    expect(checkRowLines(only, PATTERN)[0]?.message).toBe("")
+    expect(checkRowLines(only, CTX)[0]?.message).toBe("")
     expect(importButton(only).enabled).toBe(false)
   })
 
@@ -640,6 +626,126 @@ describe("fileRefusalSaid", () => {
     expect(fileRefusalSaid(refusal("MISSING_PERMISSION"))).toBeNull()
     expect(fileRefusalSaid(new Error("socket hang up"))).toBeNull()
     expect(fileRefusalSaid(undefined)).toBeNull()
+  })
+})
+
+describe("reasonSentence — VALUE_TOO_LONG (B112 §4)", () => {
+  /**
+   * THE LIMIT IS THE SERVER'S, NOT THE CANVAS'S. The canvas carries its own
+   * MAXLEN table whose surname and first-name caps are 60 where the columns
+   * are 100, whose faculty and department are 100 and 150 where the columns
+   * are 200, and which omits level and programme_type (both 40) entirely.
+   * `limit` is the width the check actually ran against.
+   */
+  it("names the column and the server's own limit", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "VALUE_TOO_LONG",
+          field: "first_name",
+          limit: 100,
+          length: 140,
+        },
+        CTX
+      )
+    ).toBe("First name is too long — keep it to 100 characters")
+  })
+
+  it("prints the limit it was sent, not one of the canvas's", () => {
+    /* 60 is the canvas's number for this column; 100 is the column's. */
+    expect(
+      reasonSentence(
+        { code: "VALUE_TOO_LONG", field: "surname", limit: 100, length: 120 },
+        CTX
+      )
+    ).toContain("100 characters")
+    expect(
+      reasonSentence(
+        { code: "VALUE_TOO_LONG", field: "surname", limit: 100, length: 120 },
+        CTX
+      )
+    ).not.toContain("60")
+  })
+
+  /** The two columns the canvas's table has no entry for at all. */
+  it("words the two columns the canvas never checks", () => {
+    expect(
+      reasonSentence(
+        { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
+        CTX
+      )
+    ).toBe("Level is too long — keep it to 40 characters")
+    expect(
+      reasonSentence(
+        {
+          code: "VALUE_TOO_LONG",
+          field: "programme_type",
+          limit: 40,
+          length: 63,
+        },
+        CTX
+      )
+    ).toBe("Programme type is too long — keep it to 40 characters")
+  })
+
+  /**
+   * NEVER THE RAW KEY. The heading rides the list query and the reason rides
+   * the check mutation, so an empty map is reachable — and the server is
+   * explicit about why the key must not be shown: "Showing a registrar
+   * `programme_type` is showing them a column name."
+   */
+  it("says nothing rather than showing the column's key", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "VALUE_TOO_LONG",
+          field: "programme_type",
+          limit: 40,
+          length: 63,
+        },
+        NO_COLUMNS
+      )
+    ).toBeNull()
+  })
+
+  it("says nothing for a field the served map does not hold", () => {
+    expect(
+      reasonSentence(
+        { code: "VALUE_TOO_LONG", field: "guardian", limit: 40, length: 55 },
+        CTX
+      )
+    ).toBeNull()
+  })
+
+  it("says nothing when the limit is not a number", () => {
+    expect(
+      reasonSentence(
+        { code: "VALUE_TOO_LONG", field: "surname", length: 120 },
+        CTX
+      )
+    ).toBeNull()
+  })
+
+  /**
+   * CAPITALISED AND WITHOUT A FULL STOP, which is what the canvas pushes and
+   * what the "; " join needs. The ruling's table writes all three new
+   * sentences with a trailing period; the canvas writes none, and these are
+   * fragments joined into one line beside eight lower-case ones. Raised with
+   * Design; the canvas is the drawn artefact and is followed here.
+   */
+  it("reads as a fragment beside the eight already drawn", () => {
+    const line = reasonLine(
+      [
+        { code: "MATRIC_MISSING" },
+        { code: "VALUE_TOO_LONG", field: "surname", limit: 100, length: 120 },
+      ],
+      CTX
+    )
+
+    expect(line).toBe(
+      "no matric number; Surname is too long — keep it to 100 characters"
+    )
+    expect(line.endsWith(".")).toBe(false)
   })
 })
 
