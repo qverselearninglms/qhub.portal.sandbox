@@ -25,10 +25,15 @@ import type { RegistrationBrand, RegistrationDraft } from "../types"
  * matches what the endpoint actually does … A note that promises a format the
  * next click refuses is the defect." The canvas was re-cut to match.
  *
- * SO THE NOTE DROPS SVG AND AN SVG IS REFUSED BY NAME. If rasterising is
- * approved later — store the uploaded SVG as a PNG, which `LogoRasteriser`
- * already does for email logos — the note goes back to "PNG, JPG or SVG…"
- * and the refusal goes away. That decision is still owed by the user.
+ * SO THE NOTE DROPS SVG AND AN SVG IS REFUSED BY NAME, and that is now
+ * SETTLED rather than provisional: the user ruled against rasterising on
+ * 2026-10-22. The reasoning is in DEFERRED_BACKLOG.md — a fixed 512px raster
+ * is a quality ceiling on every logo, conversion can lose text or elements
+ * silently, and `LogoRasteriser` needs an extension a new host may not have.
+ *
+ * SO THIS COPY IS FINAL unless that is revisited, and the shape to build then
+ * is the original SVG in private storage with the PNG served — which closes
+ * the stored-XSS route without discarding the vector.
  */
 
 export const LOGO_HEADING = "Logo"
