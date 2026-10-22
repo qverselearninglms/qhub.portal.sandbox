@@ -1,0 +1,80 @@
+/*
+ * The student registration form's design tokens, ported from the bundle 106
+ * `Registration Form.dc.html` <style> block.
+ *
+ * Scoped to `.qhub-register` for the reason the student app's are scoped to
+ * `.qhub-learn` and the portal's to `.qhub-portal`: several apps share this
+ * codebase, and tokens on the document would repaint whichever one you were
+ * not looking at.
+ *
+ * ===================================================================
+ * NOT THE BUILDER'S TOKENS, AND NOT A COPY OF THE PORTAL'S
+ * ===================================================================
+ * The values here are this canvas's own and several differ from the ones the
+ * builder canvas sets for the same names — `--bg` is #EEF1F5 here and #E8EBEF
+ * there, `--line-strong` is #DCE2E9 here and #DFE4EA there. So this file is a
+ * port of one canvas rather than a reuse of a neighbour's, and the differences
+ * are not drift to be reconciled.
+ *
+ * LIGHT ONLY, which is also this canvas's own decision rather than an omission:
+ * the builder canvas carries a second `:root` block for dark and this one has
+ * exactly one. A public page a school links students to from a letter has no
+ * theme toggle to read, and the header's ground is the school's own brand
+ * colour either way.
+ */
+
+.qhub-register {
+  --bg: #eef1f5;
+  --card: #ffffff;
+  --panel: #f5f7fa;
+  --txt: #151c26;
+  --txt2: #48525e;
+  --txt3: #6e7884;
+  --txt4: #9aa3ad;
+  --line: #edf0f4;
+  --line-strong: #dce2e9;
+  --neg: #b4553c;
+  --neg-bg: #f9ebe6;
+  --warn: #8a6a22;
+  --warn-bg: #f6efdd;
+  --good: #1f7a4d;
+  --good-bg: #e5f3eb;
+  --shadow-card:
+    0 1px 2px rgba(22, 34, 28, 0.06), 0 10px 26px rgba(22, 34, 28, 0.05);
+  --shadow-pop:
+    0 2px 6px rgba(22, 34, 28, 0.08), 0 16px 40px rgba(22, 34, 28, 0.14);
+}
+
+/* The canvas sets these on the page root; they belong with the tokens. */
+.qhub-register {
+  background: var(--bg);
+  color: var(--txt);
+  font-family: Geist, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.qhub-register *,
+.qhub-register *::before,
+.qhub-register *::after {
+  box-sizing: border-box;
+}
+
+/*
+ * THE LINK COLOURS ARE LITERALS BECAUSE THE CANVAS'S ARE. This canvas defines
+ * no `--accent`, unlike the portal's — it writes #1D5FBF and #144689 into the
+ * `a` rules directly. Inventing a token name for them here would be a
+ * decision this file is not allowed to make.
+ */
+.qhub-register a {
+  color: #1d5fbf;
+  text-decoration: none;
+}
+
+.qhub-register a:hover {
+  color: #144689;
+  text-decoration: underline;
+}
+
+/* Mono is used for the step number above each step's title. */
+.qhub-register .register-mono {
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
