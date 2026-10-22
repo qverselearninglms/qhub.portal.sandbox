@@ -55,8 +55,10 @@ export const REFUSAL_FALLBACK = "That change did not save."
  *
  * IT IS NOT A REFUSAL. The write succeeds — "a half-typed pair is a normal
  * state" — so this is drawn under the pair while the publish checklist's own
- * `FIELD_RANGE_INVERTED` is what actually blocks. That block is API work and
- * is not shipped yet; this line is the layer that is.
+ * `FIELD_RANGE_INVERTED` is what actually blocks. All three of B110 §2's
+ * layers are shipped now: this note, that block, and the submit validator
+ * reading an inverted pair as unbounded so no student is punished for a
+ * registrar's mistake.
  */
 export const RANGE_INVERTED =
   "The minimum is above the maximum, so no answer can pass."

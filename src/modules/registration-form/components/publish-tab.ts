@@ -28,14 +28,16 @@ import type {
  * mislead.
  *
  * ===================================================================
- * SIX CANVAS CHECKS HAVE NO API CODE, AND ARE NOT BUILT
+ * FIVE CANVAS CHECKS HAVE NO API CODE, AND ARE NOT BUILT
  * ===================================================================
- * The canvas's `issues` array also holds a min-above-max block
- * (`FIELD_RANGE_INVERTED`, owed API work), a fee-contract-unpublished warn
- * (no contract version table exists), and four programme-picker entries (the
+ * The canvas's `issues` array also holds a fee-contract-unpublished warn (no
+ * contract version table exists) and four programme-picker entries (the
  * picker is deferred across the stack). The card renders what the API sends
  * and silently omits these; every one is a recorded deferral, so their
  * absence is not a lift defect.
+ *
+ * The sixth was the min-above-max block, `FIELD_RANGE_INVERTED`. Its API
+ * half is shipped now, so the card draws it.
  *
  * ===================================================================
  * NO DRAFT-VS-LIVE SIGNAL
@@ -171,6 +173,15 @@ function sentenceFor(
 
     case "NO_LOGO":
       return `No logo — the short name ${quoted(textOf(context.short) || short)} is shown instead.`
+
+    case "FIELD_RANGE_INVERTED":
+      /*
+       * THE THIRD LAYER OF B110 §2, and the one that blocks. The inspector
+       * draws its own note under the pair while it is being typed — the
+       * write succeeds, because a half-typed pair is a normal state — and
+       * this is what stops the form being published with one.
+       */
+      return `${quoted(context.label)} has a minimum above its maximum — no answer can pass. Lower the minimum or raise the maximum.`
 
     case "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES": {
       /*

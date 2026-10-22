@@ -1148,8 +1148,8 @@ function FieldRefusal({
  *
  * IT IS NOT A REFUSAL AND THE WRITE WENT THROUGH — "a half-typed pair is a
  * normal state". What stops a form like this being published is the
- * checklist's own `FIELD_RANGE_INVERTED`, which is API work and not yet
- * shipped; until it is, this line is the whole of the rule.
+ * checklist's own `FIELD_RANGE_INVERTED`, which is shipped; this note is the
+ * first of B110 §2's three layers, not the whole of the rule.
  */
 function Inverted() {
   return (

@@ -244,6 +244,30 @@ describe("checklistLines", () => {
   })
 
   /**
+   * B110 §2's BLOCK, the layer that stops a form publishing with a pair no
+   * answer can satisfy. The inspector's inline note and the submit
+   * validator's unbounded reading are the other two.
+   */
+  it("names the field whose bounds cannot be met", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "FIELD_RANGE_INVERTED",
+              context: { fieldId: 11, label: "Guardian's phone" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      ).map((line) => line.text)
+    ).toEqual([
+      "“Guardian's phone” has a minimum above its maximum — no answer can pass. Lower the minimum or raise the maximum.",
+    ])
+  })
+
+  /**
    * THE TWELFTH CODE, NOW DRAWN (B111 §1). It is the first sentence on this
    * card to spend a date, so it is also the only place the house date helper
    * is read — see the case's own comment for why not the module's.
