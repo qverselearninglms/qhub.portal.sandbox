@@ -351,7 +351,7 @@ export function RegistrationFormScreen({
             >
               <FieldInspector
                 field={(selected?.fields ?? []).find((f) => f.id === fieldId)}
-                steps={draft.data?.draft.steps ?? []}
+                draft={draft.data?.draft}
                 palette={draft.data?.palette ?? []}
                 mayWrite={mayWrite}
               />

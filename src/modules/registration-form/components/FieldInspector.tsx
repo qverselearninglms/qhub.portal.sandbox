@@ -1,9 +1,9 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import {
   ADD_OPTION_LABEL,
   KEEP_ONE_FILE_TYPE,
@@ -45,11 +45,16 @@ import {
   requiredToggle,
   showsPlaceholder,
 } from "@/modules/registration-form/components/field-inspector"
+import {
+  RANGE_INVERTED,
+  rangeInverted,
+  refusalSentence,
+} from "@/modules/registration-form/components/refusal-copy"
 import { useUpdateField } from "@/modules/registration-form/hooks/use-registration-form"
 import type {
+  RegistrationDraft,
   RegistrationField,
   RegistrationPaletteRow,
-  RegistrationStep,
 } from "@/modules/registration-form/types"
 
 const LABEL = {
@@ -105,19 +110,24 @@ const CHIP = (on: boolean) =>
  * PATCH per keystroke is not — and committing a half-cleared options box
  * would delete the row mid-edit.
  *
- * THE CONDITIONAL SECTION NEEDS THE WHOLE FORM, not just the chosen field:
- * the sources it may offer are the fields earlier than this one, which is a
- * fact about every step up to its own. That is why `steps` is a prop here
- * when no other control in the panel reads it.
+ * THE WHOLE DRAFT IS A PROP, not just the chosen field. Two things need it:
+ * the conditional's sources are the fields earlier than this one, which is a
+ * fact about every step up to its own; and a refusal's sentence names the
+ * field by the question it asks and the school by its short name, neither of
+ * which the refusal envelope carries.
+ *
+ * A REFUSAL IS SHOWN UNDER THE CONTROL THAT WAS CHANGED, and that control
+ * goes back to its saved value (B110). A toast would not say WHICH of a
+ * dozen boxes the server refused.
  */
 export function FieldInspector({
   field,
-  steps,
+  draft,
   palette,
   mayWrite,
 }: {
   field: RegistrationField | undefined
-  steps: RegistrationStep[]
+  draft: RegistrationDraft | undefined
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
 }) {
@@ -148,7 +158,7 @@ export function FieldInspector({
        */
       key={field.id}
       field={field}
-      steps={steps}
+      draft={draft}
       palette={palette}
       mayWrite={mayWrite}
       save={update}
@@ -158,18 +168,19 @@ export function FieldInspector({
 
 function Panel({
   field,
-  steps,
+  draft,
   palette,
   mayWrite,
   save,
 }: {
   field: RegistrationField
-  steps: RegistrationStep[]
+  draft: RegistrationDraft | undefined
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
   save: ReturnType<typeof useUpdateField>
 }) {
   const row = palette.find((p) => p.type === field.type)
+  const steps = draft?.steps ?? []
 
   const [label, setLabel] = useState(field.label)
   const [help, setHelp] = useState(field.help ?? "")
@@ -187,19 +198,32 @@ function Panel({
    */
   const [value, setValue] = useState(field.condition?.value ?? "")
 
-  const commit = (patch: Record<string, unknown>) =>
+  const [refusal, setRefusal] = useState<{ at: string; said: string } | null>(
+    null
+  )
+
+  /**
+   * `at` names the control the change came from, so the sentence can be drawn
+   * under it; `revert` puts that control's draft back to the saved value.
+   *
+   * ONLY THE DRAFTED CONTROLS PASS A `revert`. A toggle, a chip and the
+   * condition's selects all render straight from `field`, so a refused write
+   * leaves them showing the saved state already — there is nothing to put
+   * back.
+   */
+  const commit = (
+    patch: Record<string, unknown>,
+    at: string,
+    revert?: () => void
+  ) =>
     save.mutate(
       { fieldId: field.id, patch },
       {
-        onError: (error: unknown) =>
-          /*
-           * THE DESCRIPTION IS THE FALLBACK. This module's refusals carry a
-           * code and operands and no `message`, so there are no server words
-           * to show — the sentences are the open Design request.
-           */
-          toast.error("That field was not saved.", {
-            description: envelopeMessage(error, "Nothing was changed."),
-          }),
+        onSuccess: () => setRefusal(null),
+        onError: (error: unknown) => {
+          setRefusal({ at, said: refusalSentence(error, draft) })
+          revert?.()
+        },
       }
     )
 
@@ -265,12 +289,16 @@ function Panel({
       <textarea
         value={label}
         onChange={(event) => setLabel(event.target.value)}
-        onBlur={() => label !== field.label && commit({ label })}
+        onBlur={() =>
+          label !== field.label &&
+          commit({ label }, "label", () => setLabel(field.label))
+        }
         disabled={!mayWrite}
         rows={2}
         aria-label={questionBoxLabel(field)}
         style={{ ...BOX, resize: "vertical" }}
       />
+      <FieldRefusal refusal={refusal} at="label" />
 
       {helpLabel === null ? null : (
         <>
@@ -281,7 +309,9 @@ function Panel({
             onBlur={() =>
               help !== (field.help ?? "") &&
               /* Empty clears it; "" would store a blank where null means none. */
-              commit({ help: help.trim() === "" ? null : help })
+              commit({ help: help.trim() === "" ? null : help }, "help", () =>
+                setHelp(field.help ?? "")
+              )
             }
             disabled={!mayWrite}
             rows={2}
@@ -289,6 +319,7 @@ function Panel({
             aria-label={helpLabel}
             style={{ ...BOX, fontSize: 12.5, resize: "vertical" }}
           />
+          <FieldRefusal refusal={refusal} at="help" />
         </>
       )}
 
@@ -300,14 +331,19 @@ function Panel({
             onChange={(event) => setPlaceholder(event.target.value)}
             onBlur={() =>
               placeholder !== (field.placeholder ?? "") &&
-              commit({
-                placeholder: placeholder.trim() === "" ? null : placeholder,
-              })
+              commit(
+                {
+                  placeholder: placeholder.trim() === "" ? null : placeholder,
+                },
+                "placeholder",
+                () => setPlaceholder(field.placeholder ?? "")
+              )
             }
             disabled={!mayWrite}
             aria-label="Placeholder"
             style={{ ...BOX, fontSize: 12.5, padding: "8px 11px" }}
           />
+          <FieldRefusal refusal={refusal} at="placeholder" />
         </>
       ) : null}
 
@@ -326,7 +362,7 @@ function Panel({
             aria-checked={required.on}
             aria-label="Required"
             disabled={!mayWrite || !required.enabled}
-            onClick={() => commit({ required: !field.required })}
+            onClick={() => commit({ required: !field.required }, "required")}
             style={{
               position: "relative",
               width: 34,
@@ -357,6 +393,8 @@ function Panel({
           <span style={{ fontSize: 13 }}>Required</span>
         </div>
       ) : null}
+
+      {required.shown ? <FieldRefusal refusal={refusal} at="required" /> : null}
 
       {mode === "none" ? null : (
         <>
@@ -390,6 +428,7 @@ function Panel({
               >
                 {PINNED_OPTIONS_NOTE}
               </div>
+              <FieldRefusal refusal={refusal} at="options" />
             </>
           ) : (
             <>
@@ -412,7 +451,13 @@ function Panel({
                         )
                       )
                     }
-                    onBlur={() => commit({ options: optionsToSend(options) })}
+                    onBlur={() =>
+                      commit(
+                        { options: optionsToSend(options) },
+                        "options",
+                        () => setOptions(field.options ?? [])
+                      )
+                    }
                     disabled={!mayWrite}
                     aria-label={`Option ${index + 1}`}
                     style={{
@@ -431,7 +476,11 @@ function Panel({
                         const left = options.filter((_, i) => i !== index)
 
                         setOptions(left)
-                        commit({ options: optionsToSend(left) })
+                        commit(
+                          { options: optionsToSend(left) },
+                          "options",
+                          () => setOptions(field.options ?? [])
+                        )
                       }}
                       style={{
                         color: "var(--txt4)",
@@ -455,7 +504,9 @@ function Panel({
                     const next = [...options, newOptionLabel(options)]
 
                     setOptions(next)
-                    commit({ options: optionsToSend(next) })
+                    commit({ options: optionsToSend(next) }, "options", () =>
+                      setOptions(field.options ?? [])
+                    )
                   }}
                   style={{
                     fontSize: 12,
@@ -471,6 +522,8 @@ function Panel({
                   {ADD_OPTION_LABEL}
                 </button>
               ) : null}
+
+              <FieldRefusal refusal={refusal} at="options" />
             </>
           )}
         </>
@@ -484,8 +537,22 @@ function Panel({
           onMin={setMinLength}
           onMax={setMaxLength}
           disabled={!mayWrite}
-          commitMin={() => commit({ minLength: boundToSend(minLength) })}
-          commitMax={() => commit({ maxLength: boundToSend(maxLength) })}
+          commitMin={() =>
+            commit({ minLength: boundToSend(minLength) }, "bounds", () =>
+              setMinLength(boundToShow(field.minLength))
+            )
+          }
+          commitMax={() =>
+            commit({ maxLength: boundToSend(maxLength) }, "bounds", () =>
+              setMaxLength(boundToShow(field.maxLength))
+            )
+          }
+          below={
+            <>
+              {rangeInverted(minLength, maxLength) ? <Inverted /> : null}
+              <FieldRefusal refusal={refusal} at="bounds" />
+            </>
+          }
         />
       ) : null}
 
@@ -497,8 +564,22 @@ function Panel({
           onMin={setMin}
           onMax={setMax}
           disabled={!mayWrite}
-          commitMin={() => commit({ min: numberBoundToSend(min) })}
-          commitMax={() => commit({ max: numberBoundToSend(max) })}
+          commitMin={() =>
+            commit({ min: numberBoundToSend(min) }, "bounds", () =>
+              setMin(field.min ?? "")
+            )
+          }
+          commitMax={() =>
+            commit({ max: numberBoundToSend(max) }, "bounds", () =>
+              setMax(field.max ?? "")
+            )
+          }
+          below={
+            <>
+              {rangeInverted(min, max) ? <Inverted /> : null}
+              <FieldRefusal refusal={refusal} at="bounds" />
+            </>
+          }
         />
       ) : null}
 
@@ -526,7 +607,7 @@ function Panel({
                     return
                   }
 
-                  commit({ accept: next })
+                  commit({ accept: next }, "accept")
                 }}
                 style={CHIP(chip.on)}
               >
@@ -534,6 +615,7 @@ function Panel({
               </button>
             ))}
           </div>
+          <FieldRefusal refusal={refusal} at="accept" />
 
           <div style={LABEL}>Largest file</div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -543,13 +625,14 @@ function Panel({
                 type="button"
                 disabled={!mayWrite}
                 aria-pressed={chip.on}
-                onClick={() => commit({ maxMB: [1, 2, 5, 10][index] })}
+                onClick={() => commit({ maxMB: [1, 2, 5, 10][index] }, "maxMB")}
                 style={CHIP(chip.on)}
               >
                 {chip.label}
               </button>
             ))}
           </div>
+          <FieldRefusal refusal={refusal} at="maxMB" />
         </>
       ) : null}
 
@@ -570,7 +653,7 @@ function Panel({
               disabled={!mayWrite}
               onClick={() => {
                 if (condition !== null) {
-                  commit(conditionOffPatch())
+                  commit(conditionOffPatch(), "condition")
 
                   return
                 }
@@ -590,7 +673,7 @@ function Panel({
                   return
                 }
 
-                commit(patch)
+                commit(patch, "condition")
               }}
               style={{
                 position: "relative",
@@ -638,7 +721,8 @@ function Panel({
                       conditionSourcePatch(
                         Number(event.target.value),
                         condition.op
-                      )
+                      ),
+                      "condition"
                     )
                   }
                   disabled={!mayWrite}
@@ -673,7 +757,8 @@ function Panel({
                         condition.fieldId,
                         event.target.value,
                         condition.value
-                      )
+                      ),
+                      "condition"
                     )
                   }
                   disabled={!mayWrite}
@@ -696,7 +781,8 @@ function Panel({
                           condition.fieldId,
                           condition.op,
                           event.target.value
-                        )
+                        ),
+                        "condition"
                       )
                     }
                     disabled={!mayWrite}
@@ -723,7 +809,9 @@ function Panel({
                           condition.fieldId,
                           condition.op,
                           value
-                        )
+                        ),
+                        "condition",
+                        () => setValue(condition.value ?? "")
                       )
                     }
                     disabled={!mayWrite}
@@ -746,6 +834,8 @@ function Panel({
               </div>
             </>
           )}
+
+          <FieldRefusal refusal={refusal} at="condition" />
         </div>
       ) : null}
     </div>
@@ -762,6 +852,7 @@ function BoundsRow({
   disabled,
   commitMin,
   commitMax,
+  below,
 }: {
   unit: string
   minValue: string
@@ -771,6 +862,8 @@ function BoundsRow({
   disabled: boolean
   commitMin: () => void
   commitMax: () => void
+  /** Drawn under the row: the inverted-range note and any refusal. */
+  below: ReactNode
 }) {
   const box = {
     width: 58,
@@ -817,6 +910,54 @@ function BoundsRow({
       {unit === "" ? null : (
         <span style={{ color: "var(--txt4)" }}>{unit}</span>
       )}
+      {/* The row wraps, so the note takes a full-width line of its own. */}
+      <div style={{ flexBasis: "100%" }}>{below}</div>
+    </div>
+  )
+}
+
+/** One control's refusal, drawn under it (B110). */
+function FieldRefusal({
+  refusal,
+  at,
+}: {
+  refusal: { at: string; said: string } | null
+  at: string
+}): ReactNode {
+  return refusal?.at === at ? (
+    <div
+      role="alert"
+      style={{
+        fontSize: 11.5,
+        color: "var(--neg)",
+        marginTop: 6,
+        lineHeight: 1.5,
+      }}
+    >
+      {refusal.said}
+    </div>
+  ) : null
+}
+
+/**
+ * The min-above-max note (B110 §2).
+ *
+ * IT IS NOT A REFUSAL AND THE WRITE WENT THROUGH — "a half-typed pair is a
+ * normal state". What stops a form like this being published is the
+ * checklist's own `FIELD_RANGE_INVERTED`, which is API work and not yet
+ * shipped; until it is, this line is the whole of the rule.
+ */
+function Inverted() {
+  return (
+    <div
+      style={{
+        fontSize: 11.5,
+        color: "var(--neg)",
+        marginTop: 6,
+        lineHeight: 1.5,
+      }}
+    >
+      {RANGE_INVERTED}
     </div>
   )
 }

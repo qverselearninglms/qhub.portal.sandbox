@@ -461,6 +461,116 @@ describe("the step strip", () => {
     expect(byLabel("Move Education down")).toBeNull()
   })
 
+  describe("a refused reorder", () => {
+    /**
+     * THE STRIP'S TOAST IS THE DRAWN SENTENCE, not a generic headline with the
+     * sentence beneath it (B110 words these as the whole toast). The two tests
+     * below are a pair: one code that HAS a sentence and one that does not, so
+     * "replaces the headline" is a claim that can fail.
+     *
+     * The draft's first step holds a field, which the default fixture's steps
+     * do not — the sentence names it, and a fixture with no fields could only
+     * ever produce the fallback.
+     */
+    const withNamedField = () => {
+      const held = mocks.draft()
+
+      mocks.draft.mockReturnValue({
+        ...held,
+        data: {
+          ...held.data,
+          draft: {
+            ...held.data.draft,
+            short: "KASU",
+            steps: held.data.draft.steps.map(
+              (step: { id: number | string }, index: number) =>
+                index === 0
+                  ? {
+                      ...step,
+                      fields: [
+                        {
+                          id: 77,
+                          position: 1,
+                          type: "text",
+                          label: "Your hostel choice",
+                          help: null,
+                          required: false,
+                          locked: null,
+                          lockedBadge: null,
+                          lockedReason: null,
+                          optionsPinned: false,
+                          condition: {
+                            fieldId: 78,
+                            fieldLabel: "Will you need a hostel?",
+                            op: "is",
+                            value: "Yes",
+                          },
+                        },
+                      ],
+                    }
+                  : step
+            ),
+          },
+        },
+      })
+    }
+
+    const fail = (body: unknown) => {
+      reordered.mockImplementation(
+        (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+          opts.onError?.(body)
+      )
+    }
+
+    it("says which field the order would strand", async () => {
+      withNamedField()
+      fail({
+        status: 422,
+        data: {
+          error: {
+            code: "CONDITION_MUST_REFERENCE_EARLIER_FIELD",
+            fieldId: 77,
+            sourceFieldId: 78,
+          },
+        },
+      })
+
+      const { toast } = (await import("sonner")) as unknown as {
+        toast: { error: ReturnType<typeof vi.fn> }
+      }
+
+      toast.error.mockClear()
+      await open()
+
+      await act(async () => byLabel("Move Education up")?.click())
+
+      /* One argument: the sentence replaces the headline rather than
+       * describing it. */
+      expect(toast.error).toHaveBeenCalledWith(
+        "That order would put \u201CYour hostel choice\u201D before the answer it depends on, so the steps weren't moved."
+      )
+    })
+
+    it("keeps the generic line for a refusal with no drawn sentence", async () => {
+      withNamedField()
+      fail({ status: 500, data: { message: "Server error" } })
+
+      const { toast } = (await import("sonner")) as unknown as {
+        toast: { error: ReturnType<typeof vi.fn> }
+      }
+
+      toast.error.mockClear()
+      await open()
+
+      await act(async () => byLabel("Move Education up")?.click())
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Those steps were not reordered.",
+        { description: "Server error" }
+      )
+    })
+  })
+
   it("sends the whole order when a step is moved", async () => {
     await open()
 
@@ -603,6 +713,126 @@ describe("the step editor", () => {
  * two are what hold it: a mutation drawing Remove without consulting the rule
  * survived every other test in this file.
  */
+describe("a refused field reorder", () => {
+  /**
+   * THE SAME SENTENCE, FROM A DIFFERENT WRITE. `reassertConditions()` runs
+   * over the whole form for a field reorder as well as a step reorder, so a
+   * field dragged above the answer it depends on earns the identical refusal
+   * — and the editor composes it separately from the strip. Without this the
+   * editor's half was uncovered, and a mutation deleting it survived.
+   */
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const withTwoFields = () => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          steps: held.data.draft.steps.map(
+            (step: { id: number | string }, index: number) =>
+              index === 0
+                ? {
+                    ...step,
+                    fields: [
+                      {
+                        id: 78,
+                        position: 1,
+                        type: "yesno",
+                        label: "Will you need a hostel?",
+                        help: null,
+                        required: false,
+                        locked: null,
+                        lockedBadge: null,
+                        lockedReason: null,
+                        optionsPinned: false,
+                        condition: null,
+                      },
+                      {
+                        id: 77,
+                        position: 2,
+                        type: "text",
+                        label: "Your hostel choice",
+                        help: null,
+                        required: false,
+                        locked: null,
+                        lockedBadge: null,
+                        lockedReason: null,
+                        optionsPinned: false,
+                        condition: {
+                          fieldId: 78,
+                          fieldLabel: "Will you need a hostel?",
+                          op: "is",
+                          value: "Yes",
+                        },
+                      },
+                    ],
+                  }
+                : step
+          ),
+        },
+      },
+    })
+  }
+
+  it("names the field the move would strand", async () => {
+    withTwoFields()
+    fieldsReordered.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: {
+            error: {
+              code: "CONDITION_MUST_REFERENCE_EARLIER_FIELD",
+              fieldId: 77,
+              sourceFieldId: 78,
+            },
+          },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await open()
+
+    await act(async () => byLabel("Move Your hostel choice up")?.click())
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "That order would put \u201CYour hostel choice\u201D before the answer it depends on, so the steps weren't moved."
+    )
+  })
+
+  it("keeps the generic line where no sentence is drawn", async () => {
+    withTwoFields()
+    fieldsReordered.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({ status: 500, data: { message: "Server error" } })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await open()
+
+    await act(async () => byLabel("Move Your hostel choice up")?.click())
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Those fields were not reordered.",
+      { description: "Server error" }
+    )
+  })
+})
+
 describe("when a step cannot be removed", () => {
   const draftWith = (steps: unknown[]) => ({
     data: {
@@ -914,6 +1144,9 @@ describe("the field inspector", () => {
       data: {
         draft: {
           slug: "kasu",
+          /* The refusal sentences name the school; without this they would
+           * every one of them fall back to the generic line. */
+          short: "KASU",
           steps: [
             {
               id: 1,
@@ -1409,6 +1642,248 @@ describe("the field inspector", () => {
       await act(async () => pdf.click())
 
       expect(fieldUpdated).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("a refused change", () => {
+    /**
+     * THE SENTENCE GOES UNDER THE CONTROL THAT WAS CHANGED, and that control
+     * goes back to its saved value (B110). Both halves need asserting
+     * separately: a panel that showed the sentence but kept the rejected text
+     * would leave the registrar looking at a value the server does not hold.
+     *
+     * TWO CONTROLS ARE DRAFTED IN EVERY FIXTURE HERE — the question box and
+     * the placeholder — so "under the control that was changed" is a claim a
+     * test can fail. A panel with one box cannot distinguish "under the right
+     * one" from "anywhere".
+     */
+    const refuse = (code: string, operands: Record<string, unknown> = {}) => {
+      fieldUpdated.mockImplementation(
+        (
+          _vars: unknown,
+          opts: { onError?: (e: unknown) => void; onSuccess?: () => void }
+        ) =>
+          opts.onError?.({
+            status: 422,
+            data: { error: { code, ...operands } },
+          })
+      )
+    }
+
+    const accept = () => {
+      fieldUpdated.mockImplementation(
+        (
+          _vars: unknown,
+          opts: { onError?: (e: unknown) => void; onSuccess?: () => void }
+        ) => opts.onSuccess?.()
+      )
+    }
+
+    const alerts = () =>
+      Array.from(host.querySelectorAll("[role='alert']")).map(
+        (node) => node.textContent
+      )
+
+    it("draws the sentence and puts the box back", async () => {
+      refuse("LOCKED_FIELD_CANNOT_BE_OPTIONAL", { fieldId: 11 })
+      withField(field({ locked: "matric", lockedBadge: "LOCKED" }))
+      await open()
+      await pickField()
+
+      const box = byLabel("Question") as HTMLTextAreaElement
+
+      await type(box, "Admission number")
+      await blur(box)
+
+      expect(alerts()).toEqual([
+        "Full name is required on every KASU form, so it can't be made optional.",
+      ])
+      expect(box.value).toBe("Full name")
+    })
+
+    it("draws it under the control that was changed and not another", async () => {
+      refuse("ATTRIBUTE_NOT_ON_THIS_TYPE", {
+        fieldId: 11,
+        attribute: "placeholder",
+        type: "select",
+      })
+      withField(field())
+      await open()
+      await pickField()
+
+      const box = byLabel("Placeholder") as HTMLInputElement
+
+      await type(box, "e.g. Ada")
+      await blur(box)
+
+      const said = "A dropdown field doesn't have that setting."
+      const alert = host.querySelector("[role='alert']") as HTMLElement
+
+      expect(alert.textContent).toBe(said)
+      /* The alert sits after the placeholder input, not after the question
+       * textarea — the two are siblings in the panel. */
+      expect(alert.previousElementSibling).toBe(box)
+      expect(alerts()).toEqual([said])
+    })
+
+    it("clears the sentence once a change goes through", async () => {
+      refuse("LOCKED_FIELD_CANNOT_BE_OPTIONAL", { fieldId: 11 })
+      withField(field())
+      await open()
+      await pickField()
+
+      const box = byLabel("Question") as HTMLTextAreaElement
+
+      await type(box, "Something")
+      await blur(box)
+
+      expect(alerts()).toHaveLength(1)
+
+      accept()
+
+      const help = byLabel("Help text") as HTMLTextAreaElement
+
+      await type(help, "Shown under it")
+      await blur(help)
+
+      expect(alerts()).toEqual([])
+    })
+
+    it("falls back to one generic line on a code it has no sentence for", async () => {
+      refuse("CONDITION_SOURCE_UNSUPPORTED", { fieldId: 11 })
+      withField(field())
+      await open()
+      await pickField()
+
+      const box = byLabel("Question") as HTMLTextAreaElement
+
+      await type(box, "Something")
+      await blur(box)
+
+      expect(alerts()).toEqual(["That change did not save."])
+    })
+
+    it("names the type from a validation 422, which carries no code", async () => {
+      fieldUpdated.mockImplementation(
+        (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+          opts.onError?.({
+            status: 422,
+            data: { message: "invalid", errors: { maxMB: ["bad"] } },
+          })
+      )
+      withField(field({ type: "file", accept: ["PDF"], maxMB: 2 }), [
+        paletteRow({
+          type: "file",
+          takesFileRules: true,
+          takesLengthBounds: false,
+          takesPlaceholder: false,
+        }),
+      ])
+      await open()
+      await pickField()
+
+      const chip = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "10 MB"
+      ) as HTMLButtonElement
+
+      await act(async () => chip.click())
+
+      expect(alerts()).toEqual(["Choose 1, 2, 5 or 10 MB."])
+
+      /*
+       * UNDER THE SIZE CHIPS AND NOT UNDER THE FILE-TYPE CHIPS. The panel
+       * draws two chip rows, so filing this refusal against the wrong one
+       * puts the sentence under the wrong heading while the text stays
+       * identical — which an assertion on the text alone cannot see.
+       */
+      const alert = host.querySelector("[role='alert']") as HTMLElement
+
+      expect(alert.previousElementSibling?.contains(chip)).toBe(true)
+    })
+
+    it("leaves a toggle alone, which already shows the saved state", async () => {
+      refuse("LOCKED_FIELD_CANNOT_BE_OPTIONAL", { fieldId: 11 })
+      withField(field({ required: true }))
+      await open()
+      await pickField()
+
+      const toggle = byLabel("Required") as HTMLButtonElement
+
+      await act(async () => toggle.click())
+
+      expect(alerts()).toEqual([
+        "Full name is required on every KASU form, so it can't be made optional.",
+      ])
+      /* Never turned off locally, so there is nothing to put back. */
+      expect(toggle.getAttribute("aria-checked")).toBe("true")
+    })
+  })
+
+  describe("a minimum above its maximum", () => {
+    const alerts = () =>
+      Array.from(host.querySelectorAll("[role='alert']")).map(
+        (node) => node.textContent
+      )
+
+    it("says no answer can pass, and still saves", async () => {
+      withField(field({ minLength: 3, maxLength: 9 }))
+      await open()
+      await pickField()
+
+      const min = byLabel("Minimum") as HTMLInputElement
+
+      await type(min, "20")
+
+      expect(host.textContent).toContain(
+        "The minimum is above the maximum, so no answer can pass."
+      )
+
+      await blur(min)
+
+      /* B110 §2: "It saves anyway, because a half-typed pair is a normal
+       * state." */
+      expect(fieldUpdated).toHaveBeenCalledWith(
+        { fieldId: 11, patch: { minLength: 20 } },
+        expect.anything()
+      )
+      /* And it is not a refusal, so no alert is drawn for it. */
+      expect(alerts()).toEqual([])
+    })
+
+    it("says nothing while only one bound is typed", async () => {
+      withField(field({ minLength: null, maxLength: null }))
+      await open()
+      await pickField()
+
+      await type(byLabel("Minimum") as HTMLElement, "20")
+
+      expect(host.textContent).not.toContain("no answer can pass")
+    })
+
+    it("says nothing once the maximum is raised above it", async () => {
+      withField(field({ minLength: 20, maxLength: 9 }))
+      await open()
+      await pickField()
+
+      expect(host.textContent).toContain("no answer can pass")
+
+      await type(byLabel("Maximum") as HTMLElement, "30")
+
+      expect(host.textContent).not.toContain("no answer can pass")
+    })
+
+    it("watches the number pair as well as the length pair", async () => {
+      withField(field({ type: "number", min: "50", max: "10" }), [
+        paletteRow({
+          type: "number",
+          takesNumberBounds: true,
+          takesLengthBounds: false,
+        }),
+      ])
+      await open()
+      await pickField()
+
+      expect(host.textContent).toContain("no answer can pass")
     })
   })
 

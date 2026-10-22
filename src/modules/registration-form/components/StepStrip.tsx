@@ -3,6 +3,8 @@
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
+
+import { stepRefusalSaid } from "@/modules/registration-form/components/refusal-copy"
 import {
   ADD_STEP_LABEL,
   NEW_STEP_TITLE,
@@ -48,10 +50,30 @@ export function StepStrip({
   const rows = stepRows(steps, selectedId)
   const review = reviewRow(steps, selectedId)
 
-  const refused = (said: string) => (error: unknown) =>
+  /**
+   * THE DRAWN SENTENCE WHERE THERE IS ONE, and the generic line where there
+   * is not (B110).
+   *
+   * The sentence REPLACES the headline rather than sitting under it: B110
+   * words these as the whole toast ("A form needs at least one step."), and a
+   * generic headline above it would say the same thing twice. Where no
+   * sentence is drawn — a framework 422 from a stale step id, a malformed
+   * body — the old shape stands, and `envelopeMessage` does have words to
+   * show for those.
+   */
+  const refused = (said: string) => (error: unknown) => {
+    const drawn = stepRefusalSaid(error, steps)
+
+    if (drawn !== null) {
+      toast.error(drawn)
+
+      return
+    }
+
     toast.error(said, {
       description: envelopeMessage(error, "Nothing was changed."),
     })
+  }
 
   const move = (stepId: number, direction: "up" | "down") => {
     const stepIds = movedStepIds(steps, stepId, direction)
@@ -74,19 +96,9 @@ export function StepStrip({
          * reference into a forward one, and the server rolls the whole order
          * back.
          *
-         * THE DESCRIPTION IS ALWAYS THE FALLBACK, and saying otherwise was
-         * wrong. This module's refusals are `{ error: { code, …operands } }`
-         * with no `message` at any level — `RegistrationFormRefusal` states
-         * that division explicitly ("NO USER-VISIBLE SENTENCE IS COMPOSED
-         * HERE") — so `envelopeMessage` walks `data.error.message`, then
-         * `data.message`, then a string `data.error`, finds none and returns
-         * what it was given. The registrar is told the move failed and not
-         * why.
-         *
-         * IT IS KEPT ANYWAY, because the alternative is composing the sentence
-         * here, and the code's operands are the Design request that is open:
-         * none of the builder's refusals has drawn copy. The fallback is the
-         * honest placeholder until they do.
+         * B110 DREW ITS SENTENCE, so the toast now names the field the move
+         * would strand rather than only saying the move failed. The generic
+         * line below is what a framework 422 still gets.
          */
         onError: refused("Those steps were not reordered."),
       }

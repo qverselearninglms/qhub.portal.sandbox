@@ -4,6 +4,8 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
+
+import { stepRefusalSaid } from "@/modules/registration-form/components/refusal-copy"
 import {
   PALETTE_HEADING,
   addableChips,
@@ -79,17 +81,29 @@ export function StepEditor({
   const [title, setTitle] = useState(step.title)
   const [description, setDescription] = useState(step.description ?? "")
 
-  /*
-   * THE DESCRIPTION IS ALMOST ALWAYS THE FALLBACK. This module's refusals
-   * carry a code and operands and no `message`, so `envelopeMessage` finds
-   * nothing to show — see the longer note in StepStrip. It is kept because the
-   * sentences are Design's to write, and a framework 422 (a stale step id, a
-   * malformed body) DOES carry words worth showing.
+  /**
+   * THE DRAWN SENTENCE WHERE THERE IS ONE (B110), and the generic line where
+   * there is not.
+   *
+   * REORDERING FIELDS CAN RAISE THE SAME CONDITIONAL REFUSAL AS REORDERING
+   * STEPS: `reassertConditions()` runs over the whole form for both, so a
+   * field moved above the answer it depends on is refused here too, and it
+   * earns the same sentence. A framework 422 — a stale step id, a malformed
+   * body — still carries words of its own worth showing.
    */
-  const refused = (said: string) => (error: unknown) =>
+  const refused = (said: string) => (error: unknown) => {
+    const drawn = stepRefusalSaid(error, steps)
+
+    if (drawn !== null) {
+      toast.error(drawn)
+
+      return
+    }
+
     toast.error(said, {
       description: envelopeMessage(error, "Nothing was changed."),
     })
+  }
 
   const commit = (patch: { title?: string; description?: string | null }) => {
     update.mutate(
