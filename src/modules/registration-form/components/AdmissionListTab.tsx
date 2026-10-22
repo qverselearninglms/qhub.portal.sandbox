@@ -111,11 +111,12 @@ const CLIPPED = {
  * contains. Nothing is offered before there is something to import.
  *
  * WHAT IS STILL NOT DRAWN, and why, is in admission-list.ts: three of the
- * eleven per-row reasons have no usable sentence (RULINGS §9, re-cut by B112
- * §2-4 and pending two answers), and the check card's overflow line is worded
- * but held — its sentence ends "Download the check to see them all" and that
- * control is net-new, so the line ships with it rather than instructing a
- * registrar to click something that is not there.
+ * check card's overflow line is RULED BUT NOT WRITTEN HERE — there is no
+ * constant for it, deliberately. B112 §1 words it, and its sentence ends
+ * "Download the check to see them all"; that export is net-new, so the line
+ * is written when the control is, rather than instructing a registrar to
+ * click something that is not there. `overflowCount()` has computed the
+ * number since S9A.8 part one and nothing draws it.
  */
 export function AdmissionListTab({
   draft,

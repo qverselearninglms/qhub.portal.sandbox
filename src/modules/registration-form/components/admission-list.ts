@@ -582,12 +582,12 @@ export type CheckRowLine = {
  * The check card's row list: every skipped row first, then every importable
  * row that carries a warning.
  *
- * THE CANVAS CAPS THIS AT EIGHT and draws an overflow line for the rest,
- * which B112 §1 now words — but that sentence ends "Download the check to see
- * them all" and the export it names is net-new, so the cap is applied here
- * and the overflow stays reported by `overflowCount()` until the two ship
- * together. A line telling a registrar to click something absent is worse
- * than the silence it replaces.
+ * THE CANVAS CAPS THIS AT EIGHT and draws an overflow line for the rest.
+ * B112 §1 words that line, and NO CONSTANT FOR IT EXISTS IN THIS FILE: its
+ * sentence ends "Download the check to see them all" and the export it names
+ * is net-new, so the cap is applied here and the overflow stays reported by
+ * `overflowCount()` until the two can ship together. A line telling a
+ * registrar to click something absent is worse than the silence it replaces.
  */
 export function checkRowLines(
   check: AdmissionCheck | undefined,
