@@ -36,7 +36,23 @@ import { FIELD_TYPE_LABELS } from "./field-palette"
 /** What the panel says with nothing selected. */
 export const INSPECTOR_EMPTY = "Click a field to edit it."
 
-/** The badge a locked field carries. */
+/**
+ * The badge the PANEL draws on a locked field — the fixed word, and not the
+ * served `lockedBadge`.
+ *
+ * THE ASYMMETRY WITH THE FIELD ROW IS THE CANVAS'S OWN, and it looks enough
+ * like a bug to be worth naming: the row composes the fee-aware badge
+ * ("LOCKED · USED FOR FEES" for the four fee fields, canvas `:450`) and reads
+ * the server's `lockedBadge` to get it, while the panel's badge is the
+ * literal string "LOCKED" with no condition on it at all (canvas `:135`). So
+ * for state, faculty, level and programme type the two badges on screen
+ * differ, by design: the row is a dense list where the fee role has to be
+ * legible at a glance, and the panel already explains the whole of it in the
+ * reason note directly underneath.
+ *
+ * Reading `lockedBadge` here instead would be a reasonable-looking change
+ * that silently diverges from the drawing. It is not one.
+ */
 export const LOCKED_BADGE = "LOCKED"
 
 /**

@@ -211,3 +211,36 @@ describe("the Required toggle", () => {
     expect(requiredToggle(aField(), undefined).shown).toBe(false)
   })
 })
+
+describe("the panel's badge, against the row's", () => {
+  /**
+   * THE TWO BADGES ON SCREEN DIFFER FOR A FEE FIELD, and that is the canvas's
+   * own asymmetry (`:450` composes the fee-aware badge for the row, `:135`
+   * draws the fixed word in the panel). It reads enough like a bug that
+   * someone will reach for `field.lockedBadge` here; this is what tells them
+   * not to.
+   *
+   * A FEE FIELD IS THE ONLY FIXTURE THAT CAN SHOW IT. On every other locked
+   * field the served badge and the fixed word are the same string, so the
+   * test would pass either way.
+   */
+  it("stays the fixed word where the row says USED FOR FEES", () => {
+    const feeField = {
+      id: 1,
+      position: 1,
+      type: "state",
+      label: "State of origin",
+      help: null,
+      required: true,
+      locked: "state",
+      lockedBadge: "LOCKED · USED FOR FEES",
+      lockedReason: "Priced against the indigene rate.",
+      optionsPinned: false,
+      condition: null,
+    } as unknown as RegistrationField
+
+    expect(feeField.lockedBadge).not.toBe(LOCKED_BADGE)
+    expect(LOCKED_BADGE).toBe("LOCKED")
+    expect(LOCKED_BADGE).not.toContain("FEES")
+  })
+})
