@@ -1,0 +1,356 @@
+import { lockedFieldMissingLine } from "./locked-fields"
+import type {
+  RegistrationChecklist,
+  RegistrationChecklistEntry,
+  RegistrationDraft,
+  RegistrationVersionRow,
+} from "../types"
+
+/**
+ * THE PUBLISH & SHARE TAB — S9A.9, canvas `:282-305`.
+ *
+ * ===================================================================
+ * ELEVEN OF TWELVE CODES ARE DRAWN
+ * ===================================================================
+ * `RegistrationFormChecklist` emits twelve codes — ten blocks, one warn, one
+ * inform. Eleven have drawn sentences, here or in B110. The twelfth,
+ * `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES`, has none anywhere in the bundle, and
+ * RULINGS_S9A_READINESS §5 took the decision: ask Design rather than reuse
+ * the Settings control's own inline note (a different thing) or collapse it
+ * into a generic fallback (which would hide the next missing sentence).
+ *
+ * So an unsentenced code draws NO LINE. That is a visible hole and it is
+ * named rather than filled: `cardIsClean()` is computed from the API's three
+ * lists and not from the lines this file renders, so a form blocked only by
+ * that code shows an empty card AND a disabled publish button — never
+ * "Nothing to fix.". The button is the half that cannot mislead.
+ *
+ * ===================================================================
+ * SIX CANVAS CHECKS HAVE NO API CODE, AND ARE NOT BUILT
+ * ===================================================================
+ * The canvas's `issues` array also holds a min-above-max block
+ * (`FIELD_RANGE_INVERTED`, owed API work), a fee-contract-unpublished warn
+ * (no contract version table exists), and four programme-picker entries (the
+ * picker is deferred across the stack). The card renders what the API sends
+ * and silently omits these; every one is a recorded deferral, so their
+ * absence is not a lift defect.
+ *
+ * ===================================================================
+ * NO DRAFT-VS-LIVE SIGNAL
+ * ===================================================================
+ * The canvas's publish button has three states and the middle one — "No
+ * changes since v{n}" — needs a draft-vs-live comparison the server does not
+ * have: `RegistrationFormPublisher` has no equivalent of
+ * `FeeContractPublisher`'s `isUnchanged`, and neither the snapshot, the
+ * checklist nor the forms table carries one. That is an existing deliberate
+ * deferral, and `registrationPublishLabel` already states the same reasoning
+ * for the header's button. Two states here, for the same reason.
+ */
+
+/** The card's heading, and what it says with nothing to fix. */
+export const BEFORE_PUBLISHING = "Before publishing"
+export const NOTHING_TO_FIX = "✓ Nothing to fix."
+
+export const VERSIONS_HEADING = "Versions"
+export const NOT_PUBLISHED_YET = "Not published yet."
+export const LIVE_BADGE = "LIVE"
+
+/** Why publishing is safe mid-session. */
+export const VERSIONS_NOTE =
+  "Publishing never changes a version already live. Students part-way through finish on the version they started; every submission records its version."
+
+export const BUTTON_CODE_HEADING = "Button code for the school's web team"
+export const COPY_LABEL = "Copy"
+export const COPY_CODE_LABEL = "Copy code"
+export const LINK_COPIED = "Link copied"
+export const CODE_COPIED = "Button code copied"
+
+/** The link block's heading, which names the school. */
+export function linkHeading(short: string): string {
+  return `Link for ${short}'s website`
+}
+
+export type ChecklistLine = {
+  code: string
+  text: string
+  /** The glyph in the left column. */
+  mark: "✕" | "!" | "i"
+  /** The CSS variable the glyph is painted with. */
+  tone: string
+}
+
+/** The quotes the canvas writes around a name. */
+function quoted(label: unknown): string {
+  return `“${typeof label === "string" ? label : ""}”`
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : ""
+}
+
+/**
+ * One entry's sentence, or null when none is drawn for its code.
+ *
+ * `short` COMES FROM THE DRAFT and not from the entry, except for `NO_LOGO`,
+ * which carries its own — the server puts it in that entry's context because
+ * the inform is composed around it.
+ */
+function sentenceFor(
+  entry: RegistrationChecklistEntry,
+  draft: RegistrationDraft | undefined
+): string | null {
+  const context = entry.context ?? {}
+  const short = draft?.short ?? ""
+
+  switch (entry.code) {
+    case "LOCKED_FIELD_MISSING":
+      /* B110 §4, and the one line whose name comes from the client's map
+         because there is no row left to read a label off. */
+      return lockedFieldMissingLine(context.lockedField, short)
+
+    case "STEP_ASKS_NOTHING":
+      return `${quoted(context.title)} has nothing to answer — add a field or remove the step.`
+
+    case "STEP_HAS_NO_TITLE":
+      return "A step has no title."
+
+    case "FIELD_NEEDS_TWO_OPTIONS": {
+      const label = quoted(context.label)
+
+      if (context.optionsPinned !== true) {
+        return `${label} needs at least two options.`
+      }
+
+      /*
+       * B110 §5 splits this on `optionsPinned`: faculty, level and programme
+       * type take their options from the fee contract, so "add another
+       * option" would send the registrar to a control that refuses the edit.
+       */
+      const offered =
+        typeof context.optionCount === "number" ? context.optionCount : 0
+
+      return `${label} takes its options from Fees & contract, and only ${offered} ${
+        offered === 1 ? "is" : "are"
+      } offered there. Add another in Fees & contract.`
+    }
+
+    case "FIELD_HAS_NO_QUESTION":
+      return "A field has no question text."
+
+    case "CONDITION_SOURCE_DELETED":
+      return `${quoted(context.label)} depends on a field that was deleted.`
+
+    case "CONDITION_HAS_NO_VALUE":
+      return `${quoted(context.label)}: pick the answer it depends on, or it never shows.`
+
+    case "CLOSES_BEFORE_IT_OPENS":
+      /* The canvas composes this one from the Settings control's own error
+         plus a full stop (`dErr + "."`), which is why it ends in one where
+         that note does not. */
+      return "Closing date must be after the opening date."
+
+    case "MATRIC_PATTERN_INCOMPLETE":
+      return "The matric format needs YYYY and NNN… placeholders."
+
+    case "BRAND_COLOUR_INVALID":
+      return "Brand colour isn't a valid hex colour."
+
+    case "NO_LOGO":
+      return `No logo — the short name ${quoted(textOf(context.short) || short)} is shown instead.`
+
+    default:
+      /*
+       * `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES` lands here, and so would any code
+       * added to the checklist before its sentence is drawn. Returning null
+       * rather than a generic line is the ruling: a fallback would hide the
+       * next missing sentence instead of surfacing it.
+       */
+      return null
+  }
+}
+
+/**
+ * The card's lines, in the API's own order, dropping any code with no drawn
+ * sentence.
+ *
+ * THE SEVERITY IS THE LIST, NOT A FIELD. The API carries no `severity` — an
+ * entry is `{ code, context }` and which of `blocks` / `warns` / `informs` it
+ * sits in is the whole of it.
+ */
+export function checklistLines(
+  checklist: RegistrationChecklist | undefined,
+  draft: RegistrationDraft | undefined
+): ChecklistLine[] {
+  const groups: [
+    RegistrationChecklistEntry[],
+    ChecklistLine["mark"],
+    string,
+  ][] = [
+    [checklist?.blocks ?? [], "✕", "var(--neg)"],
+    [checklist?.warns ?? [], "!", "var(--warn)"],
+    [checklist?.informs ?? [], "i", "var(--txt3)"],
+  ]
+
+  return groups.flatMap(([entries, mark, tone]) =>
+    entries.flatMap((entry) => {
+      const text = sentenceFor(entry, draft)
+
+      return text === null ? [] : [{ code: entry.code, text, mark, tone }]
+    })
+  )
+}
+
+/**
+ * Whether the card says "Nothing to fix.".
+ *
+ * COMPUTED FROM THE API'S LISTS AND NOT FROM THE RENDERED LINES. A code with
+ * no drawn sentence renders nothing, and a card that then claimed there was
+ * nothing to fix would be asserting the opposite of what the publish button
+ * is about to refuse.
+ */
+export function cardIsClean(
+  checklist: RegistrationChecklist | undefined
+): boolean {
+  if (checklist === undefined) {
+    return false
+  }
+
+  return (
+    checklist.blocks.length === 0 &&
+    checklist.warns.length === 0 &&
+    checklist.informs.length === 0
+  )
+}
+
+export type PublishButton = {
+  label: string
+  enabled: boolean
+}
+
+/**
+ * The publish button, in two states.
+ *
+ * The canvas's third — "No changes since v{n}" — needs a comparison the
+ * server does not have, and is a recorded deferral. `canPublish` is the
+ * server's own line: `blocks === []`.
+ */
+export function publishButton(
+  checklist: RegistrationChecklist | undefined,
+  liveVersion: number
+): PublishButton {
+  if (checklist?.canPublish !== true) {
+    return { label: "Fix the items marked ✕ to publish", enabled: false }
+  }
+
+  return {
+    label: liveVersion <= 0 ? "Publish v1" : `Publish v${liveVersion + 1}`,
+    enabled: true,
+  }
+}
+
+/** What the toast says once a version is live. */
+export function publishedToast(version: number, publicUrl: string): string {
+  return `v${version} is live at ${publicUrl.replace(/^https?:\/\//, "")}`
+}
+
+export type VersionLine = {
+  label: string
+  line: string
+  when: string
+  live: boolean
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]
+
+/** The canvas's own stamp — `D Mon YYYY · HH:MM`, in the reader's zone. */
+export function publishedAtLine(iso: string | null): string {
+  if (iso === null || iso === "") {
+    return ""
+  }
+
+  const at = new Date(iso)
+
+  if (Number.isNaN(at.getTime())) {
+    return ""
+  }
+
+  const hours = String(at.getHours()).padStart(2, "0")
+  const minutes = String(at.getMinutes()).padStart(2, "0")
+
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} · ${hours}:${minutes}`
+}
+
+/**
+ * One version row.
+ *
+ * `stepCount - 1` BY RULING (§8). The server's count INCLUDES the appended
+ * Review & submit step, which is correct about the snapshot it describes;
+ * drawn as served, a three-step form would read "4 steps" while its own strip
+ * shows three. The Preview tab's "STEP n OF m" made the same subtraction.
+ *
+ * THE PUBLISHER'S NAME, FALLING BACK TO THE ID. §7 serves `publishedByName`
+ * beside `publishedBy`, snapshotted at publish time. A row written before
+ * that column existed has the id and no name, and `#47` is at least true;
+ * neither means nobody published it.
+ */
+export function versionLine(row: RegistrationVersionRow): VersionLine {
+  const steps = Math.max(row.stepCount - 1, 0)
+  const who =
+    (row.publishedByName ?? "").trim() !== ""
+      ? (row.publishedByName ?? "")
+      : row.publishedBy === null
+        ? null
+        : `#${row.publishedBy}`
+
+  const counts = `${steps} ${steps === 1 ? "step" : "steps"} · ${row.fieldCount} ${
+    row.fieldCount === 1 ? "field" : "fields"
+  }`
+
+  return {
+    label: `v${row.version}`,
+    line: who === null ? counts : `${counts} · by ${who}`,
+    when: publishedAtLine(row.publishedAt),
+    live: row.live,
+  }
+}
+
+/**
+ * The embed snippet the school's web team pastes.
+ *
+ * THE DISPLAYED BLOCK IS THE CONTRACT. The canvas shows a styled anchor
+ * (`:546`) and its Copy button copies a DIFFERENT, unstyled one (`:547`) —
+ * they differ, and the brand colour only appears in the displayed one. A copy
+ * button that copies something other than what is on screen is the one
+ * behaviour it cannot have, so this composes the styled block and copies
+ * exactly that. Raised with Design as a canvas bug rather than guessed at
+ * silently.
+ *
+ * THE ADDRESS IS THE SERVER'S. It is built from `Tenant::hostLabel()`, whose
+ * docblock asks every surface naming the address to read that one
+ * implementation — a client joining `slug` to the suffix is wrong for every
+ * institution whose slug needs normalising.
+ */
+export function embedSnippet(
+  publicUrl: string,
+  colour: string,
+  session: string
+): string {
+  return (
+    `<a href="${publicUrl}" style="background:${colour};color:#fff;` +
+    `padding:12px 20px;border-radius:8px;text-decoration:none;` +
+    `font-weight:600">Register for ${session}</a>`
+  )
+}

@@ -265,19 +265,40 @@ describe("the versions read", () => {
   })
 
   /**
-   * THE LIVE VERSION IS THE FIRST ROW. The endpoint orders by version
-   * descending and decides its own `isLive` the same way, so taking the first
-   * row's version matches the server rather than re-ranking the list here.
+   * THE LIVE VERSION IS THE FLAGGED ROW'S. The endpoint orders by version
+   * descending and decides `live` the same way, so the first row IS the live
+   * one and the old derivation was right — but reading the flag means a
+   * change of ordering cannot silently relabel the header.
+   *
+   * THE KEY IS `live`, NOT `isLive`. The first version of this service typed
+   * it as `isLive`, which the controller has never emitted; unused, so it
+   * broke nothing, and it would have read `undefined` the moment anything
+   * drew the badge from it.
    */
-  it("reads the live version off the first row", async () => {
+  it("reads the live version off the flagged row, not the first one", async () => {
     get.mockResolvedValue({
-      data: [{ version: 5 }, { version: 4 }, { version: 3 }],
+      data: [
+        { version: 5, live: false },
+        { version: 4, live: true },
+      ],
       meta: { publicUrl: "https://kasu.qhub.qverselearning.org/register" },
     })
 
-    await expect(registrationFormService.versions()).resolves.toEqual({
+    /* An ordering the server does not currently produce, which is the point:
+       the flag decides, so this answers 4 and not 5. */
+    await expect(registrationFormService.versions()).resolves.toMatchObject({
+      liveVersion: 4,
+    })
+  })
+
+  it("falls back to the first row when no row is flagged", async () => {
+    get.mockResolvedValue({
+      data: [{ version: 5 }, { version: 4 }],
+      meta: { publicUrl: "x" },
+    })
+
+    await expect(registrationFormService.versions()).resolves.toMatchObject({
       liveVersion: 5,
-      publicUrl: "https://kasu.qhub.qverselearning.org/register",
     })
   })
 
@@ -291,19 +312,50 @@ describe("the versions read", () => {
   })
 
   /**
-   * ONLY `meta` IS MAPPED THROUGH. The endpoint also returns the recent
-   * version list, which S9A.9 draws; the shell must not come to depend on a
-   * shape it does not use.
+   * THE ROWS ARE MAPPED NOW, and they were deliberately not before: this
+   * read's own note said the list "belongs to S9A.9's tab", and S9A.9 is the
+   * slice that draws it. `meta.total` and `meta.limit` stay out — the tab
+   * renders the capped list the endpoint chose to send and does not paginate.
    */
-  it("keeps nothing but the version number and the address", async () => {
+  it("carries the rows through, and nothing from meta but the address", async () => {
     get.mockResolvedValue({
-      data: [{ version: 2, isLive: true, publishedAt: "2026-10-01" }],
+      data: [{ version: 2, live: true, publishedAt: "2026-10-01" }],
       meta: { publicUrl: "https://a.test/register", total: 9, limit: 5 },
     })
 
     const answer = await registrationFormService.versions()
 
-    expect(Object.keys(answer).sort()).toEqual(["liveVersion", "publicUrl"])
+    expect(Object.keys(answer).sort()).toEqual([
+      "liveVersion",
+      "publicUrl",
+      "rows",
+    ])
+    expect(answer.rows).toHaveLength(1)
+    expect(answer.rows[0]?.version).toBe(2)
+  })
+
+  it("answers an empty list rather than undefined with no versions", async () => {
+    /* The tab maps over this, so undefined would throw where "Not published
+       yet." belongs. */
+    get.mockResolvedValue({ data: undefined, meta: { publicUrl: "x" } })
+
+    await expect(registrationFormService.versions()).resolves.toMatchObject({
+      rows: [],
+      liveVersion: 0,
+    })
+  })
+
+  /** The publish verb takes no body — the server cuts the next version. */
+  it("publishes with an empty body", async () => {
+    post.mockResolvedValue({ data: { version: 3, live: true } })
+
+    await expect(
+      registrationFormService.publishVersion()
+    ).resolves.toMatchObject({
+      version: 3,
+    })
+
+    expect(post).toHaveBeenCalledWith("/registration-forms/versions", {}, AUTH)
   })
 
   /**

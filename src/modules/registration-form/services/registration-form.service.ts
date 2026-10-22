@@ -3,6 +3,7 @@ import apiClient from "@/lib/clients/apiClient"
 import type {
   RegistrationFormDraftRead,
   RegistrationFormWriteRead,
+  RegistrationVersionRow,
   RegistrationVersionsRead,
 } from "../types"
 
@@ -340,13 +341,40 @@ export const registrationFormService = {
   versions: (): Promise<RegistrationVersionsRead> =>
     apiClient
       .get<{
-        data: { version: number; isLive?: boolean }[]
+        data: RegistrationVersionRow[]
         meta: { publicUrl: string }
       }>(BASE + "/versions", AUTH)
       .then((answer) => ({
-        liveVersion: Number(answer.data[0]?.version ?? 0),
+        /*
+         * THE LIVE ROW'S OWN FLAG, falling back to the first row's version.
+         * The endpoint orders by version descending, so the first row IS the
+         * live one and the old derivation was right — but the flag is what
+         * the server actually decided, and reading it means a change of
+         * ordering cannot silently relabel the header.
+         */
+        liveVersion: Number(
+          (answer.data ?? []).find((row) => row.live)?.version ??
+            answer.data?.[0]?.version ??
+            0
+        ),
         publicUrl: answer.meta.publicUrl,
+        rows: answer.data ?? [],
       })),
+
+  /**
+   * Publish the next version — S9A.9.
+   *
+   * NO BODY. The server cuts the next version itself, under a lock on the
+   * form row, and refuses with `PUBLISH_BLOCKED` carrying the whole `blocks`
+   * list when the checklist says no.
+   */
+  publishVersion: (): Promise<RegistrationVersionRow> =>
+    apiClient
+      .post<
+        { data: RegistrationVersionRow },
+        Record<string, never>
+      >(`${BASE}/versions`, {}, AUTH)
+      .then((answer) => answer.data),
 
   /**
    * How many students are on the admission list — the one tab badge that has

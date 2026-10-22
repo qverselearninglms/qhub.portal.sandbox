@@ -242,8 +242,36 @@ export type RegistrationFormWriteRead = {
  * institution whose slug needs normalising (`fed_poly` is reachable at
  * `fed-poly`).
  */
+/**
+ * One published version, as `GET /registration-forms/versions` lists it.
+ *
+ * `live` AND NOT `isLive`. The controller emits `'live' => $isLive`, and the
+ * first version of the service's inline type said `isLive?: boolean` — unused,
+ * so it broke nothing, but it would have read `undefined` the moment anything
+ * drew the badge from it.
+ *
+ * `stepCount` INCLUDES the appended Review & submit step, which is correct
+ * about the snapshot it describes and is not what a registrar counts. The
+ * subtraction is the reader's (see `versionLine`).
+ *
+ * `publishedByName` is SNAPSHOTTED at publish time, so a renamed or departed
+ * admin does not change what a frozen version says about who published it.
+ * Null beside an id means a row written before that column existed.
+ */
+export type RegistrationVersionRow = {
+  version: number
+  live: boolean
+  publishedAt: string | null
+  publishedBy: number | null
+  publishedByName: string | null
+  stepCount: number
+  fieldCount: number
+}
+
 export type RegistrationVersionsRead = {
   /** 0 when nothing has been published. */
   liveVersion: number
   publicUrl: string
+  /** The recent versions, newest first — the endpoint caps the list. */
+  rows: RegistrationVersionRow[]
 }

@@ -189,9 +189,9 @@ describe("the publish button", () => {
 
 describe("the head line", () => {
   it("says a form is not published yet", () => {
-    expect(registrationHeadLine({ liveVersion: 0, publicUrl: "" })).toBe(
-      "Not published yet · draft saves as you edit"
-    )
+    expect(
+      registrationHeadLine({ liveVersion: 0, publicUrl: "", rows: [] })
+    ).toBe("Not published yet · draft saves as you edit")
   })
 
   it("names the address and the live version", () => {
@@ -199,6 +199,7 @@ describe("the head line", () => {
       registrationHeadLine({
         liveVersion: 2,
         publicUrl: "https://kasu.qhub.qverselearning.org/register",
+        rows: [],
       })
     ).toBe(
       "Live at kasu.qhub.qverselearning.org/register · v2 · draft saves as you edit"
@@ -225,6 +226,7 @@ describe("the head line", () => {
       registrationHeadLine({
         liveVersion: 1,
         publicUrl: "https://fed-poly.qhub.qverselearning.org/register",
+        rows: [],
       })
     ).toContain("fed-poly.qhub.qverselearning.org/register")
   })
@@ -238,11 +240,12 @@ describe("the head line", () => {
     const live = registrationHeadLine({
       liveVersion: 2,
       publicUrl: "https://kasu.qhub.qverselearning.org/register",
+      rows: [],
     })
 
     expect(live).not.toContain("submission")
     expect(
-      registrationHeadLine({ liveVersion: 0, publicUrl: "" })
+      registrationHeadLine({ liveVersion: 0, publicUrl: "", rows: [] })
     ).not.toContain("submission")
   })
 
@@ -258,6 +261,7 @@ describe("the head line", () => {
       registrationHeadLine({
         liveVersion: 1,
         publicUrl: "https://a.test/register",
+        rows: [],
       }),
     ]) {
       expect(line.endsWith("draft saves as you edit")).toBe(true)

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   updateBranding: vi.fn(),
   uploadLogo: vi.fn(),
+  publishVersion: vi.fn(),
 }))
 
 vi.mock(
@@ -41,6 +42,7 @@ vi.mock(
         updateSettings: mocks.updateSettings,
         updateBranding: mocks.updateBranding,
         uploadLogo: mocks.uploadLogo,
+        publishVersion: mocks.publishVersion,
       },
     }
   }
@@ -49,6 +51,7 @@ vi.mock(
 import { registrationFormKeys } from "@/modules/registration-form/services/registration-form.service"
 import {
   useAddStep,
+  usePublishVersion,
   useUpdateBranding,
   useUpdateSettings,
   useUploadLogo,
@@ -327,6 +330,38 @@ describe("a builder write's cache merge", () => {
     })
 
     expect(mocks.updateSettings).toHaveBeenCalledWith({ lateUntil: null })
+  })
+
+  /**
+   * THE ONE WRITE THAT INVALIDATES RATHER THAN SPLICES. Publishing answers the
+   * new VERSION row, not `{ draft, checklist }`, so there is nothing to merge
+   * into the draft cache — and the header's chip, its publish label and the
+   * tab's list are all derived from the versions read, which must be refetched.
+   */
+  it("invalidates the versions read after publishing", async () => {
+    client.setQueryData(registrationFormKeys.versions(), {
+      liveVersion: 1,
+      publicUrl: "x",
+      rows: [],
+    })
+    mocks.publishVersion.mockResolvedValue({ version: 2, live: true })
+
+    const seen: unknown[][] = []
+    const spy = client.invalidateQueries.bind(client)
+
+    client.invalidateQueries = ((filters?: { queryKey?: unknown[] }) => {
+      seen.push(filters?.queryKey ?? [])
+
+      return spy(filters as never)
+    }) as typeof client.invalidateQueries
+
+    const box = mount(usePublishVersion as never)
+
+    await act(async () => {
+      await box.run?.(undefined as never)
+    })
+
+    expect(seen).toEqual([registrationFormKeys.versions()])
   })
 
   it("does not invalidate the draft it just replaced", async () => {

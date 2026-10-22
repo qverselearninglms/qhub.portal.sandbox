@@ -1,0 +1,489 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  BEFORE_PUBLISHING,
+  LIVE_BADGE,
+  NOTHING_TO_FIX,
+  NOT_PUBLISHED_YET,
+  VERSIONS_NOTE,
+  cardIsClean,
+  checklistLines,
+  embedSnippet,
+  linkHeading,
+  publishButton,
+  publishedAtLine,
+  publishedToast,
+  versionLine,
+} from "@/modules/registration-form/components/publish-tab"
+import type {
+  RegistrationChecklist,
+  RegistrationDraft,
+  RegistrationVersionRow,
+} from "@/modules/registration-form/types"
+
+const DRAFT = {
+  short: "KASU",
+  settings: { session: "2026/2027" },
+} as unknown as RegistrationDraft
+
+const card = (
+  over: Partial<RegistrationChecklist> = {}
+): RegistrationChecklist => ({
+  blocks: [],
+  warns: [],
+  informs: [],
+  canPublish: true,
+  ...over,
+})
+
+const row = (
+  over: Partial<RegistrationVersionRow> = {}
+): RegistrationVersionRow => ({
+  version: 3,
+  live: true,
+  publishedAt: "2026-10-21T14:32:00.000Z",
+  publishedBy: 47,
+  publishedByName: "Amina Rivera",
+  stepCount: 4,
+  fieldCount: 12,
+  ...over,
+})
+
+describe("checklistLines", () => {
+  it("draws a step with nothing to answer", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "STEP_ASKS_NOTHING",
+              context: { stepId: 1, title: "Education" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )
+    ).toEqual([
+      {
+        code: "STEP_ASKS_NOTHING",
+        text: "“Education” has nothing to answer — add a field or remove the step.",
+        mark: "✕",
+        tone: "var(--neg)",
+      },
+    ])
+  })
+
+  it("draws the five fixed block sentences", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [
+          { code: "STEP_HAS_NO_TITLE", context: { stepId: 1 } },
+          { code: "FIELD_HAS_NO_QUESTION", context: { fieldId: 9 } },
+          { code: "CLOSES_BEFORE_IT_OPENS", context: {} },
+          {
+            code: "MATRIC_PATTERN_INCOMPLETE",
+            context: { matricPattern: "X" },
+          },
+          { code: "BRAND_COLOUR_INVALID", context: { color: "reddish" } },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines.map((l) => l.text)).toEqual([
+      "A step has no title.",
+      "A field has no question text.",
+      /* The canvas composes this from the Settings error plus a full stop,
+         which is why it ends in one where that control's note does not. */
+      "Closing date must be after the opening date.",
+      "The matric format needs YYYY and NNN… placeholders.",
+      "Brand colour isn't a valid hex colour.",
+    ])
+  })
+
+  /**
+   * B110 §5 SPLITS THIS ONE ON `optionsPinned`, because faculty, level and
+   * programme type take their options from the fee contract — "add another
+   * option" would send the registrar to a control that refuses the edit.
+   */
+  it("tells an ordinary dropdown to add options", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "FIELD_NEEDS_TWO_OPTIONS",
+              context: { label: "Mode", optionCount: 1, optionsPinned: false },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )[0]?.text
+    ).toBe("“Mode” needs at least two options.")
+  })
+
+  it("sends a pinned dropdown to the fee contract instead", () => {
+    const text = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "FIELD_NEEDS_TWO_OPTIONS",
+            context: { label: "Faculty", optionCount: 1, optionsPinned: true },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )[0]?.text
+
+    expect(text).toBe(
+      "“Faculty” takes its options from Fees & contract, and only 1 is offered there. Add another in Fees & contract."
+    )
+  })
+
+  it("agrees its verb with the count", () => {
+    const plural = checklistLines(
+      card({
+        blocks: [
+          {
+            code: "FIELD_NEEDS_TWO_OPTIONS",
+            context: { label: "Faculty", optionCount: 0, optionsPinned: true },
+          },
+        ],
+        canPublish: false,
+      }),
+      DRAFT
+    )[0]?.text
+
+    expect(plural).toContain("only 0 are offered there")
+  })
+
+  it("names the field a deleted source stranded", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "CONDITION_SOURCE_DELETED",
+              context: { fieldId: 9, label: "Hall" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )[0]?.text
+    ).toBe("“Hall” depends on a field that was deleted.")
+  })
+
+  it("warns about a condition with no answer picked", () => {
+    const lines = checklistLines(
+      card({
+        warns: [
+          {
+            code: "CONDITION_HAS_NO_VALUE",
+            context: { fieldId: 9, label: "Hall" },
+          },
+        ],
+      }),
+      DRAFT
+    )
+
+    expect(lines[0]?.text).toBe(
+      "“Hall”: pick the answer it depends on, or it never shows."
+    )
+    /* The severity is the LIST, not a field on the entry. */
+    expect(lines[0]?.mark).toBe("!")
+    expect(lines[0]?.tone).toBe("var(--warn)")
+  })
+
+  it("informs about a missing logo, using the entry's own short name", () => {
+    const lines = checklistLines(
+      card({ informs: [{ code: "NO_LOGO", context: { short: "FUTA" } }] }),
+      DRAFT
+    )
+
+    expect(lines[0]?.text).toBe(
+      "No logo — the short name “FUTA” is shown instead."
+    )
+    expect(lines[0]?.mark).toBe("i")
+    expect(lines[0]?.tone).toBe("var(--txt3)")
+  })
+
+  it("names a missing locked field from the client's map", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "LOCKED_FIELD_MISSING",
+              context: { lockedField: "matric" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )[0]?.text
+    ).toBe("Matric number is missing — every KASU form must ask it.")
+  })
+
+  it("keeps the API's order, blocks then warns then informs", () => {
+    const lines = checklistLines(
+      card({
+        blocks: [{ code: "STEP_HAS_NO_TITLE", context: {} }],
+        warns: [{ code: "CONDITION_HAS_NO_VALUE", context: { label: "Hall" } }],
+        informs: [{ code: "NO_LOGO", context: { short: "KASU" } }],
+        canPublish: false,
+      }),
+      DRAFT
+    )
+
+    expect(lines.map((l) => l.mark)).toEqual(["✕", "!", "i"])
+  })
+
+  /**
+   * THE TWELFTH CODE HAS NO DRAWN SENTENCE, and draws no line rather than a
+   * generic one — RULINGS_S9A_READINESS §5. A fallback would hide the next
+   * missing sentence instead of surfacing it.
+   */
+  it("draws no line for a code with no sentence", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [
+            {
+              code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES",
+              context: { closesOn: "2026-11-15", lateUntil: "2026-11-01" },
+            },
+          ],
+          canPublish: false,
+        }),
+        DRAFT
+      )
+    ).toEqual([])
+  })
+
+  it("draws no line for a code added before its sentence", () => {
+    expect(
+      checklistLines(
+        card({
+          blocks: [{ code: "SOMETHING_NEW", context: {} }],
+          canPublish: false,
+        }),
+        DRAFT
+      )
+    ).toEqual([])
+  })
+
+  it("draws nothing at all for a clean card", () => {
+    expect(checklistLines(card(), DRAFT)).toEqual([])
+  })
+
+  it("draws nothing with no checklist yet", () => {
+    expect(checklistLines(undefined, DRAFT)).toEqual([])
+  })
+})
+
+describe("cardIsClean", () => {
+  it("is clean with all three lists empty", () => {
+    expect(cardIsClean(card())).toBe(true)
+  })
+
+  /**
+   * COMPUTED FROM THE API'S LISTS, NOT FROM THE RENDERED LINES. This is the
+   * assertion that keeps the unsentenced code honest: it renders no line, and
+   * a card deciding cleanliness from its own lines would then claim there was
+   * nothing to fix while the publish button refuses.
+   */
+  it("is not clean when the only block has no drawn sentence", () => {
+    const only = card({
+      blocks: [{ code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES", context: {} }],
+      canPublish: false,
+    })
+
+    expect(checklistLines(only, DRAFT)).toEqual([])
+    expect(cardIsClean(only)).toBe(false)
+  })
+
+  it("is not clean for a warn or an inform alone", () => {
+    /* Neither gates publishing, but neither is "nothing to fix". */
+    expect(cardIsClean(card({ warns: [{ code: "X" }] }))).toBe(false)
+    expect(cardIsClean(card({ informs: [{ code: "NO_LOGO" }] }))).toBe(false)
+  })
+
+  it("is not clean before the checklist has loaded", () => {
+    expect(cardIsClean(undefined)).toBe(false)
+  })
+})
+
+describe("publishButton", () => {
+  it("refuses while the server says it cannot publish", () => {
+    expect(publishButton(card({ canPublish: false }), 2)).toEqual({
+      label: "Fix the items marked ✕ to publish",
+      enabled: false,
+    })
+  })
+
+  it("offers the next version once it can", () => {
+    expect(publishButton(card(), 2)).toEqual({
+      label: "Publish v3",
+      enabled: true,
+    })
+  })
+
+  it("offers v1 when nothing is published", () => {
+    expect(publishButton(card(), 0)).toEqual({
+      label: "Publish v1",
+      enabled: true,
+    })
+  })
+
+  it("reads canPublish and not the emptiness of the lists", () => {
+    /* `canPublish` is the server's own line (`blocks === []`); a warn or an
+     * inform does not gate it. */
+    expect(
+      publishButton(card({ informs: [{ code: "NO_LOGO" }] }), 1).enabled
+    ).toBe(true)
+  })
+
+  it("refuses before the checklist has loaded", () => {
+    expect(publishButton(undefined, 1).enabled).toBe(false)
+  })
+})
+
+describe("versionLine", () => {
+  /**
+   * `stepCount - 1` BY RULING §8. The server's count includes the appended
+   * Review & submit step, so drawn as served a three-step form reads "4
+   * steps" while its own strip shows three.
+   */
+  it("counts the steps a registrar counts", () => {
+    expect(versionLine(row({ stepCount: 4 })).line).toContain("3 steps")
+  })
+
+  it("never counts below zero", () => {
+    /* A snapshot with no steps at all would otherwise read "-1 steps". */
+    expect(versionLine(row({ stepCount: 0 })).line).toContain("0 steps")
+  })
+
+  it("says step and field in the singular where that is right", () => {
+    expect(versionLine(row({ stepCount: 2, fieldCount: 1 })).line).toContain(
+      "1 step · 1 field"
+    )
+  })
+
+  it("names the publisher", () => {
+    expect(versionLine(row()).line).toBe(
+      "3 steps · 12 fields · by Amina Rivera"
+    )
+  })
+
+  it("falls back to the id for a row written before the name column", () => {
+    expect(
+      versionLine(row({ publishedByName: null, publishedBy: 47 })).line
+    ).toBe("3 steps · 12 fields · by #47")
+  })
+
+  it("treats a blank name as absent", () => {
+    expect(versionLine(row({ publishedByName: "   " })).line).toContain(
+      "by #47"
+    )
+  })
+
+  it("says nothing about who when nobody is recorded", () => {
+    /* Null with no id means nobody — not "by #null". */
+    expect(
+      versionLine(row({ publishedByName: null, publishedBy: null })).line
+    ).toBe("3 steps · 12 fields")
+  })
+
+  it("labels and flags the row", () => {
+    expect(versionLine(row({ version: 7, live: false }))).toMatchObject({
+      label: "v7",
+      live: false,
+    })
+  })
+})
+
+describe("publishedAtLine", () => {
+  it("stamps the canvas's own format", () => {
+    const at = new Date(2026, 9, 21, 14, 32)
+
+    expect(publishedAtLine(at.toISOString())).toBe("21 Oct 2026 · 14:32")
+  })
+
+  it("pads the clock", () => {
+    const at = new Date(2026, 0, 5, 9, 7)
+
+    expect(publishedAtLine(at.toISOString())).toBe("5 Jan 2026 · 09:07")
+  })
+
+  it("says nothing for a missing or unreadable stamp", () => {
+    expect(publishedAtLine(null)).toBe("")
+    expect(publishedAtLine("")).toBe("")
+    expect(publishedAtLine("not a date")).toBe("")
+  })
+})
+
+describe("the link and the snippet", () => {
+  it("names the school in the link's heading", () => {
+    expect(linkHeading("KASU")).toBe("Link for KASU's website")
+  })
+
+  /**
+   * THE DISPLAYED BLOCK IS WHAT IS COPIED. The canvas shows a styled anchor
+   * and its Copy button copies a different, unstyled one — a copy button that
+   * copies something other than what is on screen is the one behaviour it
+   * cannot have. Raised with Design as a canvas bug.
+   */
+  it("carries the brand colour, the address and the session", () => {
+    const snippet = embedSnippet(
+      "https://kasu.qhub.qverselearning.org/register",
+      "#7A1F2B",
+      "2026/2027"
+    )
+
+    expect(snippet).toContain(
+      'href="https://kasu.qhub.qverselearning.org/register"'
+    )
+    expect(snippet).toContain("background:#7A1F2B")
+    expect(snippet).toContain(">Register for 2026/2027</a>")
+  })
+
+  it("is a single anchor and nothing else", () => {
+    const snippet = embedSnippet(
+      "https://a.test/register",
+      "#1D5FBF",
+      "2027/2028"
+    )
+
+    expect(snippet.startsWith("<a href=")).toBe(true)
+    expect(snippet.endsWith("</a>")).toBe(true)
+    expect(snippet).not.toContain("<script")
+  })
+
+  it("reports a publish against the address without its scheme", () => {
+    expect(
+      publishedToast(3, "https://kasu.qhub.qverselearning.org/register")
+    ).toBe("v3 is live at kasu.qhub.qverselearning.org/register")
+  })
+})
+
+describe("the card's fixed copy", () => {
+  it("heads the card and says when there is nothing to fix", () => {
+    expect(BEFORE_PUBLISHING).toBe("Before publishing")
+    expect(NOTHING_TO_FIX).toBe("✓ Nothing to fix.")
+  })
+
+  it("explains that publishing never disturbs a live version", () => {
+    expect(VERSIONS_NOTE).toContain("never changes a version already live")
+    expect(VERSIONS_NOTE).toContain("every submission records its version")
+  })
+
+  it("has an empty state and a badge", () => {
+    expect(NOT_PUBLISHED_YET).toBe("Not published yet.")
+    expect(LIVE_BADGE).toBe("LIVE")
+  })
+})

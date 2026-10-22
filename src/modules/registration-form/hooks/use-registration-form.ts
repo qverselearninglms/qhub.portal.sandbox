@@ -156,6 +156,26 @@ export function useReorderFields() {
 }
 
 /** Edit one field — the inspector's write. */
+/**
+ * Publish the next version.
+ *
+ * NOT a `useBuilderWrite`: this answers the new VERSION row, not
+ * `{ draft, checklist }`, so there is nothing to splice into the draft cache.
+ * What it does instead is invalidate the versions read, because the header's
+ * chip, its publish label and the tab's list are all derived from it.
+ */
+export function usePublishVersion() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => registrationFormService.publishVersion(),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({
+        queryKey: registrationFormKeys.versions(),
+      }),
+  })
+}
+
 export function useUploadLogo() {
   return useBuilderWrite(({ file }: { file: File }) =>
     registrationFormService.uploadLogo(file)
