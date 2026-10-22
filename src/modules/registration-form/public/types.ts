@@ -26,13 +26,28 @@
  * be rendered over that card — see `public-form-state.ts`.
  */
 
-/** The five brand keys the public read is allowed to serve. */
+/**
+ * The six brand keys the public read is allowed to serve.
+ *
+ * TAKEN FROM `publicBrand()`, KEY BY KEY, and not from the canvas's own brand
+ * map — which is where an earlier version of this file got them, and got two
+ * wrong. The canvas reads `B.intro` and `B.contact`; the server serves
+ * `welcome` and `helpEmail`. A canvas is the spec for the WORDS; the server is
+ * the spec for the DATA.
+ *
+ * `logoUrl` IS DERIVED AND `logo` IS STORED. The snapshot freezes a path at
+ * publish time and the URL is resolved on every read, "which is what keeps a
+ * published form's logo working across a change of APP_URL or of storage
+ * disk".
+ */
 export type PublicBrand = {
   color: string | null
   logo: string | null
   logoUrl: string | null
   title: string | null
-  intro: string | null
+  welcome: string | null
+  /** The registry's help address, which the closed notice prints. */
+  helpEmail: string | null
 }
 
 /** The window and the session, which every published state carries. */
@@ -50,7 +65,13 @@ type Published = {
   version: number
   school: string | null
   short: string | null
-  brand: PublicBrand
+  /**
+   * NULLABLE, because `publicBrand()` answers null for a snapshot whose
+   * `brand` is not an array — a published version old enough to predate the
+   * brand map, or one written without it. A caller drawing the header has to
+   * prove there is something to draw it from.
+   */
+  brand: PublicBrand | null
   /** A fact, not the sentence drawn from it. */
   late: boolean
   settings: PublicSettings
@@ -78,13 +99,27 @@ export type PublicStep = {
   fields: import("../components/field-renderer").RenderableField[]
 }
 
-/** The form a student can actually fill in. */
-export type PublicFormOpen = Published & {
-  state: "OPEN"
+/**
+ * The three settings an OPEN form carries and the others do not.
+ *
+ * UNDER `settings`, WHICH IS WHERE THE SERVER PUTS THEM — "$out['settings']
+ * ['matricPattern']", added after the not-open states have already returned.
+ * An earlier version of this file declared them at the top level, which would
+ * have read `undefined` for all three: no matric format in the refusal, and no
+ * registrar's message on the done screen.
+ */
+export type PublicOpenSettings = PublicSettings & {
   /** The format a matric number must take, and an example of it. */
   matricPattern: string | null
   matricExample: string | null
+  /** The only copy the done screen shows that is the registrar's own. */
   afterSubmitMessage: string | null
+}
+
+/** The form a student can actually fill in. */
+export type PublicFormOpen = Published & {
+  state: "OPEN"
+  settings: PublicOpenSettings
   steps: PublicStep[]
   /** The agreement, which sits outside the steps. */
   consent: import("../components/field-renderer").RenderableField | null

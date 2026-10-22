@@ -46,14 +46,17 @@ export type StudentFormView =
       /**
        * Whether a header can be drawn above the card.
        *
-       * FALSE ON NOT_PUBLISHED ONLY, and it is a reported gap rather than a
-       * choice: the canvas draws the branded header over every card, falling
-       * back to the DRAFT's branding (`:206`, `L ? L.form : st.draft`). The
-       * server refuses to serve branding for an unpublished form — "reading a
-       * title or a welcome paragraph out of it would put an unpublished edit
-       * at a public address" — so there is nothing to draw it from. Design
-       * owes the unbranded variant; until then the caller draws the card
-       * alone.
+       * A FACT ABOUT THE PAYLOAD, NOT A CONSTANT PER STATE. The canvas draws
+       * the branded header over every card, falling back to the DRAFT's
+       * branding (`:206`, `L ? L.form : st.draft`), and two things stop that
+       * here: the server refuses to serve branding for an unpublished form —
+       * "reading a title or a welcome paragraph out of it would put an
+       * unpublished edit at a public address" — and `publicBrand()` answers
+       * null for any published version whose snapshot has no brand map. In
+       * both cases there is nothing to draw a header from.
+       *
+       * Design owes the unbranded variant; until then the caller draws the
+       * card alone.
        */
       branded: boolean
     }
@@ -109,7 +112,7 @@ export function studentFormView(form: PublicForm): StudentFormView {
         kind: "notice",
         title: `Registration opens ${opens}`,
         body: `Come back from ${opens}. It closes ${closes}.`,
-        branded: true,
+        branded: form.brand !== null,
       }
     }
 
@@ -121,20 +124,28 @@ export function studentFormView(form: PublicForm): StudentFormView {
        * the day named is the day the form actually stopped. Reusing
        * `lastDay` keeps that single reading in one place.
        *
-       * THE CONTACT ADDRESS IS NOT ON THE WIRE. The canvas interpolates
-       * `B.contact` (`:214`) and the public brand serves five keys — colour,
-       * logo, logoUrl, title, intro — with no contact among them. So the
-       * sentence would read "contact ." and the clause is dropped rather
-       * than half-composed; raised with Design, since either the brand gains
-       * the key or the sentence loses the clause.
+       * AND THE HELP ADDRESS IS ON THE WIRE, as `brand.helpEmail` — which an
+       * earlier version of this file asserted it was not, having taken the
+       * brand keys off the canvas (`B.contact`) instead of off `publicBrand()`.
+       * The clause the canvas draws is restored.
+       *
+       * THE CLAUSE STILL DROPS WHEN THERE IS NO ADDRESS, which is a state the
+       * canvas does not draw: a school that never filled the field in, or a
+       * version with no brand map at all. The alternative is a sentence ending
+       * "contact ." — a hole where an address belongs. REPORTED to Design as
+       * the variant this arm has no drawn copy for.
        */
       const closes = lastDay(form.settings.closesOn, form.settings.lateUntil)
+      const help = form.brand?.helpEmail ?? null
 
       return {
         kind: "notice",
         title: `Registration closed on ${closes}`,
-        body: "Late registration goes through the registry.",
-        branded: true,
+        body:
+          help === null
+            ? "Late registration goes through the registry."
+            : `Late registration goes through the registry — contact ${help}.`,
+        branded: form.brand !== null,
       }
     }
 

@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest"
 import { studentFormView } from "@/modules/registration-form/public/public-form-state"
 import type {
   PublicBrand,
-  PublicForm,
+  PublicFormBeforeOpening,
+  PublicFormClosed,
+  PublicFormOpen,
+  PublicOpenSettings,
   PublicSettings,
 } from "@/modules/registration-form/public/types"
 
@@ -14,6 +17,20 @@ import type {
  * `Registration Form.dc.html:209`, `:212`, `:214` and `:269`, with the dates
  * through the house formatter. Where this file asserts a sentence the canvas
  * does NOT draw, it says so and says why.
+ *
+ * ===================================================================
+ * EVERY FIXTURE IS TYPED, AND NOT CAST
+ * ===================================================================
+ * An earlier version built one loose object and wrote `as PublicForm` at each
+ * call site. That cast is what let three wrong-shape fixtures through: the
+ * brand carried `intro` where the server sends `welcome`, it carried no help
+ * address where the server sends `helpEmail`, and the three open-only settings
+ * sat at the top level where the server nests them under `settings`. The
+ * fixtures agreed with the mistake, so the suite was green and the student
+ * form would have read `undefined` three times over.
+ *
+ * So these builders return the exact union members and the compiler checks
+ * them. It caught all three the moment the types were corrected.
  */
 
 const BRAND: PublicBrand = {
@@ -21,7 +38,8 @@ const BRAND: PublicBrand = {
   logo: "registration-form-logos/kasu/abc.png",
   logoUrl: "http://localhost:8000/storage/registration-form-logos/kasu/abc.png",
   title: "Registration 2026/2027",
-  intro: "It takes about ten minutes.",
+  welcome: "It takes about ten minutes.",
+  helpEmail: "admissions@kasu.edu.ng",
 }
 
 const SETTINGS: PublicSettings = {
@@ -31,14 +49,50 @@ const SETTINGS: PublicSettings = {
   lateUntil: null,
 }
 
-const published = (over: Partial<PublicSettings> = {}) => ({
+/** The three the server adds only once the form is open. */
+const OPEN_SETTINGS: PublicOpenSettings = {
+  ...SETTINGS,
+  matricPattern: "KASU/YYYY/NNNNN",
+  matricExample: "KASU/2026/10234",
+  afterSubmitMessage: null,
+}
+
+const PUBLISHED = {
   version: 2,
   school: "Kaduna State University",
   short: "KASU",
-  brand: BRAND,
   late: false,
-  settings: { ...SETTINGS, ...over },
   footer: "Powered by Qverse Technologies",
+} as const
+
+const beforeOpening = (
+  over: Partial<PublicSettings> = {},
+  brand: PublicBrand | null = BRAND
+): PublicFormBeforeOpening => ({
+  ...PUBLISHED,
+  state: "BEFORE_OPENING",
+  brand,
+  settings: { ...SETTINGS, ...over },
+})
+
+const closed = (
+  over: Partial<PublicSettings> = {},
+  brand: PublicBrand | null = BRAND
+): PublicFormClosed => ({
+  ...PUBLISHED,
+  state: "CLOSED",
+  brand,
+  settings: { ...SETTINGS, ...over },
+})
+
+const open = (late = false): PublicFormOpen => ({
+  ...PUBLISHED,
+  late,
+  state: "OPEN",
+  brand: BRAND,
+  settings: OPEN_SETTINGS,
+  steps: [],
+  consent: null,
 })
 
 describe("nothing has been published", () => {
@@ -54,29 +108,36 @@ describe("nothing has been published", () => {
   })
 
   /**
-   * THE ONLY UNBRANDED CARD, and the asymmetry is the reported gap rather
-   * than a preference: the canvas draws its header over every card by falling
-   * back to the DRAFT's branding, and the server refuses to serve branding
-   * for an unpublished form because that would put an unpublished edit at a
-   * public address. So there is nothing to draw a header from here, and there
-   * is on every other card.
+   * IT CANNOT CARRY A HEADER, and the asymmetry is the server's: it refuses to
+   * serve branding for an unpublished form, because that would put an
+   * unpublished edit at a public address. So there is nothing to draw a header
+   * from here, and there is on a published form that has a brand map.
    */
-  it("is the one card that cannot carry a header", () => {
+  it("is the one published-nothing card, and carries no header", () => {
     expect(view.kind === "notice" && view.branded).toBe(false)
 
-    for (const state of ["BEFORE_OPENING", "CLOSED"] as const) {
-      const other = studentFormView({ ...published(), state } as PublicForm)
-
-      expect(other.kind === "notice" && other.branded).toBe(true)
+    for (const form of [beforeOpening(), closed()]) {
+      expect(studentFormView(form)).toMatchObject({ branded: true })
     }
+  })
+
+  /**
+   * AND A PUBLISHED FORM WITH NO BRAND MAP CANNOT EITHER. `publicBrand()`
+   * answers null for a snapshot whose `brand` is not an array, so `branded` is
+   * a fact about the payload rather than a constant per state — this is the
+   * case that fails if it goes back to being `true`.
+   */
+  it("withholds the header from a published form that has no branding", () => {
+    expect(studentFormView(beforeOpening({}, null))).toMatchObject({
+      branded: false,
+    })
+    expect(studentFormView(closed({}, null))).toMatchObject({ branded: false })
   })
 })
 
 describe("the window has not opened", () => {
   it("names the opening day and the closing day", () => {
-    expect(
-      studentFormView({ ...published(), state: "BEFORE_OPENING" } as PublicForm)
-    ).toEqual({
+    expect(studentFormView(beforeOpening())).toEqual({
       kind: "notice",
       title: "Registration opens 1 Oct 2026",
       body: "Come back from 1 Oct 2026. It closes 15 Nov 2026.",
@@ -91,10 +152,7 @@ describe("the window has not opened", () => {
    */
   it("promises the late day when a late window extends the form", () => {
     expect(
-      studentFormView({
-        ...published({ lateUntil: "2026-11-30" }),
-        state: "BEFORE_OPENING",
-      } as PublicForm)
+      studentFormView(beforeOpening({ lateUntil: "2026-11-30" }))
     ).toMatchObject({
       body: "Come back from 1 Oct 2026. It closes 30 Nov 2026.",
     })
@@ -108,10 +166,7 @@ describe("the window has not opened", () => {
    */
   it("ignores a late day that falls before the closing day", () => {
     expect(
-      studentFormView({
-        ...published({ lateUntil: "2026-11-01" }),
-        state: "BEFORE_OPENING",
-      } as PublicForm)
+      studentFormView(beforeOpening({ lateUntil: "2026-11-01" }))
     ).toMatchObject({
       body: "Come back from 1 Oct 2026. It closes 15 Nov 2026.",
     })
@@ -120,9 +175,7 @@ describe("the window has not opened", () => {
 
 describe("the window has closed", () => {
   it("names the day it closed", () => {
-    expect(
-      studentFormView({ ...published(), state: "CLOSED" } as PublicForm)
-    ).toMatchObject({
+    expect(studentFormView(closed())).toMatchObject({
       kind: "notice",
       title: "Registration closed on 15 Nov 2026",
       branded: true,
@@ -130,41 +183,45 @@ describe("the window has closed", () => {
   })
 
   /**
-   * THE CONTACT CLAUSE IS DROPPED, and this test is the record of why. The
-   * canvas draws "Late registration goes through the registry — contact " +
-   * B.contact + "." and the public brand serves five keys with no contact
-   * among them, so the sentence would end "contact ." — a hole where an email
-   * address belongs.
+   * AND PRINTS THE REGISTRY'S ADDRESS, which is the canvas's own clause at
+   * `:214` — "contact " + B.contact + ".". It is served as `brand.helpEmail`.
    *
-   * THE SECOND ASSERTION IS THE ONE THAT MATTERS: it fails the day the brand
-   * gains the key, which is when the clause should come back.
+   * THIS TEST REPLACES ONE THAT ASSERTED THE OPPOSITE. The old version checked
+   * that the brand fixture had no key called `contact` and concluded the
+   * address was not on the wire — but the fixture was mine, and a fixture
+   * missing a key I invented cannot prove the server omits the thing. The
+   * server serves it under a different name.
+   */
+  it("prints the registry's help address", () => {
+    expect(studentFormView(closed())).toMatchObject({
+      body: "Late registration goes through the registry — contact admissions@kasu.edu.ng.",
+    })
+  })
+
+  /**
+   * AND DROPS THE CLAUSE WHEN THERE IS NO ADDRESS, rather than ending the
+   * sentence "contact ." — a state the canvas does not draw, reachable from a
+   * school that never filled the field in and from a version with no brand map
+   * at all.
    */
   it("says nothing it has no address for", () => {
-    const view = studentFormView({
-      ...published(),
-      state: "CLOSED",
-    } as PublicForm)
+    for (const form of [
+      closed({}, { ...BRAND, helpEmail: null }),
+      closed({}, null),
+    ]) {
+      const view = studentFormView(form)
 
-    expect(view).toMatchObject({
-      body: "Late registration goes through the registry.",
-    })
-    expect(Object.keys(BRAND)).not.toContain("contact")
+      expect(view).toMatchObject({
+        body: "Late registration goes through the registry.",
+      })
+      expect(view.kind === "notice" && view.body).not.toContain("contact .")
+    }
   })
 })
 
 describe("the form is open", () => {
   it("draws the form and no banner", () => {
-    expect(
-      studentFormView({
-        ...published(),
-        state: "OPEN",
-        matricPattern: "KASU/YYYY/NNNNN",
-        matricExample: "KASU/2026/10234",
-        afterSubmitMessage: null,
-        steps: [],
-        consent: null,
-      } as PublicForm)
-    ).toEqual({ kind: "form", lateBanner: null })
+    expect(studentFormView(open())).toEqual({ kind: "form", lateBanner: null })
   })
 
   /**
@@ -176,18 +233,7 @@ describe("the form is open", () => {
    * form is open, and only `late` differs.
    */
   it("warns a late student, from the flag and not the dates", () => {
-    expect(
-      studentFormView({
-        ...published(),
-        late: true,
-        state: "OPEN",
-        matricPattern: null,
-        matricExample: null,
-        afterSubmitMessage: null,
-        steps: [],
-        consent: null,
-      } as PublicForm)
-    ).toEqual({
+    expect(studentFormView(open(true))).toEqual({
       kind: "form",
       lateBanner:
         "Late registration — the official window closed 15 Nov 2026. Any late fee shows on your invoice at Review & submit.",
@@ -203,10 +249,7 @@ describe("a date the formatter cannot read", () => {
    * `opensOn` is nullable on the wire.
    */
   it("leaves the day out rather than inventing one", () => {
-    const view = studentFormView({
-      ...published({ opensOn: null }),
-      state: "BEFORE_OPENING",
-    } as PublicForm)
+    const view = studentFormView(beforeOpening({ opensOn: null }))
 
     expect(view).toMatchObject({ title: "Registration opens " })
     expect(view.kind === "notice" && view.body).not.toContain("NaN")
