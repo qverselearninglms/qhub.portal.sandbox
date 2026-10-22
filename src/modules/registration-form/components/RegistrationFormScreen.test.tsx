@@ -953,6 +953,66 @@ describe("the admission list tab", () => {
     expect(host.textContent).not.toContain("programme_type")
   })
 
+  /**
+   * B112 §2 AND §3 ON THE CARD, with the two operands that come from
+   * different places: the lists ride the reason, the school's short name
+   * rides the draft.
+   */
+  it("names the school's own levels and programme types", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(
+          aCheck({
+            counts: { newStudents: 0, updates: 0, skipped: 2 },
+            rows: [
+              {
+                row: 4,
+                matric: "KASU/2026/10301",
+                values: {},
+                action: "SKIP",
+                skipped: [
+                  {
+                    code: "LEVEL_UNKNOWN",
+                    value: "300L",
+                    allowed: ["Year 1", "Year 2", "Year 3", "Year 4"],
+                  },
+                ],
+                warnings: [],
+              },
+              {
+                row: 5,
+                matric: "KASU/2026/10302",
+                values: {},
+                action: "SKIP",
+                skipped: [
+                  {
+                    code: "PROGRAMME_TYPE_UNKNOWN",
+                    value: "Diploma",
+                    allowed: ["DEGREE", "SECONDARY_SCHOOL"],
+                  },
+                ],
+                warnings: [],
+              },
+            ],
+          })
+        )
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain(
+      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4."
+    )
+    expect(host.textContent).toContain(
+      "Programme type “Diploma” isn't one KASU offers: Degree or Secondary school."
+    )
+    /* The withdrawn range, and the raw enum key, both stay gone. */
+    expect(host.textContent).not.toContain("100 Level–500 Level")
+    expect(host.textContent).not.toContain("SECONDARY_SCHOOL")
+  })
+
   it("imports the checked file in the chosen mode and reports the counts", async () => {
     withList()
     checked.mockImplementation(
@@ -1093,7 +1153,8 @@ describe("the admission list tab", () => {
           firstName: "Ada",
           faculty: "Science",
           level: "100 Level",
-          programmeType: "Degree",
+          /* The stored key, as the column holds it — see studentLine. */
+          programmeType: "SECONDARY_SCHOOL",
           department: null,
           registeredSubmissionRef: "KASU-0041",
           registered: true,
@@ -1106,7 +1167,8 @@ describe("the admission list tab", () => {
     await openAdmits()
 
     expect(host.textContent).toContain("Ada Okeke")
-    expect(host.textContent).toContain("Science · 100 Level · Degree")
+    expect(host.textContent).toContain("Science · 100 Level · Secondary school")
+    expect(host.textContent).not.toContain("SECONDARY_SCHOOL")
     expect(host.textContent).toContain("REGISTERED")
   })
 

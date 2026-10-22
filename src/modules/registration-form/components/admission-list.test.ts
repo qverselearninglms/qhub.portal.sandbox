@@ -47,9 +47,12 @@ const COLUMNS = {
   department: "Department",
 }
 
-const CTX = { matricPattern: PATTERN, columns: COLUMNS }
-const NO_PATTERN = { matricPattern: "", columns: COLUMNS }
-const NO_COLUMNS = { matricPattern: PATTERN, columns: {} }
+const SHORT = "KASU"
+
+const CTX = { matricPattern: PATTERN, columns: COLUMNS, short: SHORT }
+const NO_PATTERN = { matricPattern: "", columns: COLUMNS, short: SHORT }
+const NO_COLUMNS = { matricPattern: PATTERN, columns: {}, short: SHORT }
+const NO_SHORT = { matricPattern: PATTERN, columns: COLUMNS, short: "" }
 
 describe("reasonSentence — the eight that can be composed", () => {
   it("says a row has no matric number", () => {
@@ -146,25 +149,115 @@ describe("reasonSentence — the eight that can be composed", () => {
   })
 })
 
-describe("reasonSentence — the three that cannot", () => {
+describe("reasonSentence — the two B112 §2-4 re-cut", () => {
   /**
-   * RULINGS §9 LEFT THESE SILENT rather than improvise. Each would otherwise
-   * contradict the data printed beside it, or has no drawn words at all.
+   * RULINGS §9 LEFT BOTH SILENT because the drawn sentences hardcoded lists
+   * production does not hold. B112 §2-4 re-cut them to read the school's own
+   * catalogue off the reason, which is the list the server checked against.
    */
-  it("says nothing for a level outside the school's own", () => {
+  it("names the school's own levels", () => {
     expect(
       reasonSentence(
         {
           code: "LEVEL_UNKNOWN",
-          value: "Year 9",
-          allowed: ["Year 1", "Year 2"],
+          value: "300L",
+          allowed: ["Year 1", "Year 2", "Year 3", "Year 4"],
         },
         CTX
       )
-    ).toBeNull()
+    ).toBe(
+      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4."
+    )
   })
 
-  it("says nothing for an unknown programme type", () => {
+  /** The withdrawn sentence's hardcoded range must not come back. */
+  it("names no range the school did not configure", () => {
+    const said = reasonSentence(
+      {
+        code: "LEVEL_UNKNOWN",
+        value: "300L",
+        allowed: ["Year 1", "Year 2", "Year 3", "Year 4"],
+      },
+      CTX
+    )
+
+    expect(said).not.toContain("100 Level")
+    expect(said).not.toContain("500")
+  })
+
+  /**
+   * THE KEYS ARE TRANSLATED (§10). `allowed` carries `program_category`
+   * values, so the raw operand would print database identifiers in a sentence
+   * contradicting the words the clerk typed.
+   */
+  it("names the programme types the school offers, in display words", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "PROGRAMME_TYPE_UNKNOWN",
+          value: "Diploma",
+          allowed: [
+            "CERTIFICATE",
+            "DEGREE",
+            "POSTGRADUATE",
+            "SECONDARY_SCHOOL",
+          ],
+        },
+        CTX
+      )
+    ).toBe(
+      "Programme type “Diploma” isn't one KASU offers: Certificate, Degree, Postgraduate or Secondary school."
+    )
+  })
+
+  it("prints no database identifier", () => {
+    const said = reasonSentence(
+      {
+        code: "PROGRAMME_TYPE_UNKNOWN",
+        value: "Diploma",
+        allowed: ["DEGREE", "SECONDARY_SCHOOL"],
+      },
+      CTX
+    )
+
+    expect(said).not.toContain("SECONDARY_SCHOOL")
+    expect(said).not.toContain("_")
+    expect(said).toContain("Secondary school")
+  })
+
+  /**
+   * THE WIRE'S ORDER IS THE CATALOGUE'S ORDER, so it is not re-sorted. The
+   * fixture is deliberately NOT alphabetical in display words — "Secondary
+   * school" sorts after "Postgraduate" but the catalogue hands them over in
+   * key order, and a sort would move it.
+   */
+  it("keeps the order the wire sent", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "PROGRAMME_TYPE_UNKNOWN",
+          value: "Diploma",
+          allowed: ["SECONDARY_SCHOOL", "DEGREE"],
+        },
+        CTX
+      )
+    ).toContain("Secondary school or Degree")
+  })
+
+  /**
+   * THE SCHOOL'S NAME IS WITHHELD RATHER THAN FILLED IN. The canvas draws
+   * `form.short || "the school"`; the user took this module's own convention
+   * instead — `refusal-copy.ts`: "a missing operand means the payload is not
+   * the one these sentences were written against". Reachable: the server
+   * casts `short_name` to a string, so "" is a real value.
+   */
+  it("says nothing when the school has no short name", () => {
+    expect(
+      reasonSentence(
+        { code: "LEVEL_UNKNOWN", value: "300L", allowed: ["Year 1"] },
+        NO_SHORT
+      )
+    ).toBeNull()
     expect(
       reasonSentence(
         {
@@ -172,8 +265,16 @@ describe("reasonSentence — the three that cannot", () => {
           value: "Diploma",
           allowed: ["DEGREE"],
         },
-        CTX
+        NO_SHORT
       )
+    ).toBeNull()
+  })
+
+  it("says nothing when the catalogue arrives empty", () => {
+    /* Not reachable on this code — the server emits no skip for a dimension
+       it cannot check — so this is the defensive arm, kept and named. */
+    expect(
+      reasonSentence({ code: "LEVEL_UNKNOWN", value: "300L", allowed: [] }, CTX)
     ).toBeNull()
   })
 
@@ -629,6 +730,60 @@ describe("fileRefusalSaid", () => {
   })
 })
 
+describe("the or-list B112 §2-4 rules", () => {
+  const levels = (allowed: string[]) =>
+    reasonSentence({ code: "LEVEL_UNKNOWN", value: "x", allowed }, CTX)
+
+  it("joins two with ' or '", () => {
+    expect(levels(["Year 1", "Year 2"])).toContain("Year 1 or Year 2")
+  })
+
+  it("joins one with nothing", () => {
+    expect(levels(["Year 1"])).toContain("levels: Year 1.")
+  })
+
+  it("lists all six at six, with no comma before 'or'", () => {
+    const said = levels(["A", "B", "C", "D", "E", "F"]) ?? ""
+
+    expect(said).toContain("A, B, C, D, E or F")
+    /* "or one of N others", not the "isn't one of" in the sentence itself. */
+    expect(said).not.toContain("or one of")
+  })
+
+  /** Seven is the first that folds: five listed, then the remainder. */
+  it("folds past six, with a comma before 'or'", () => {
+    expect(levels(["A", "B", "C", "D", "E", "F", "G"])).toContain(
+      "A, B, C, D, E, or one of 2 others"
+    )
+  })
+
+  it("counts the remainder from five, not from six", () => {
+    const said = levels(["A", "B", "C", "D", "E", "F", "G", "H"]) ?? ""
+
+    expect(said).toContain("or one of 3 others")
+    expect(said).not.toContain("or one of 2 others")
+  })
+
+  /**
+   * THE FACULTY SENTENCE IS NOT TOUCHED. B112 §2-4 does not rule faculty and
+   * the canvas left its line alone, so it keeps the plain ", " join — raised
+   * with Design rather than changed here, because faculty is the dimension
+   * most likely to exceed six.
+   */
+  it("leaves faculty on the plain join it shipped with", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "FACULTY_UNKNOWN",
+          value: "Humanities",
+          allowed: ["Arts", "Law", "Science"],
+        },
+        CTX
+      )
+    ).toBe("faculty “Humanities” isn't one of Arts, Law, Science")
+  })
+})
+
 describe("reasonSentence — VALUE_TOO_LONG (B112 §4)", () => {
   /**
    * THE LIMIT IS THE SERVER'S, NOT THE CANVAS'S. The canvas carries its own
@@ -846,6 +1001,13 @@ describe("uploadedAtLine", () => {
 })
 
 describe("studentLine", () => {
+  /**
+   * `programmeType` IS THE STORED KEY, not the display word the canvas draws.
+   * The column holds `program_category` — DEGREE, SECONDARY_SCHOOL — and the
+   * fixture said "Degree" until this was corrected: `programmeTypeLabel`
+   * passes an unrecognised value through, so a display-word fixture made the
+   * translation untestable and the test passed either way.
+   */
   const student = (over: Partial<AdmissionStudent> = {}): AdmissionStudent => ({
     matricNumber: "KASU/2026/10301",
     jambNumber: null,
@@ -853,7 +1015,7 @@ describe("studentLine", () => {
     firstName: "Ada",
     faculty: "Science",
     level: "100 Level",
-    programmeType: "Degree",
+    programmeType: "DEGREE",
     department: null,
     registeredSubmissionRef: null,
     registered: false,
@@ -870,6 +1032,34 @@ describe("studentLine", () => {
     )
   })
 
+  /**
+   * THE KEY IS TRANSLATED AND THE OTHER TWO ARE NOT — faculty and level store
+   * the catalogue's own human names. SECONDARY_SCHOOL is the discriminating
+   * one: it is the only key whose label is not simply itself re-cased, so a
+   * row carrying it is where an untranslated column shows.
+   */
+  it("shows the programme type as a word, never as its key", () => {
+    const line = studentLine(student({ programmeType: "SECONDARY_SCHOOL" }))
+
+    expect(line.programme).toBe("Science · 100 Level · Secondary school")
+    expect(line.programme).not.toContain("SECONDARY_SCHOOL")
+    expect(line.programme).not.toContain("_")
+  })
+
+  it("passes a type the map does not hold through unchanged", () => {
+    /* A fifth category added to the enum still prints something true. */
+    expect(studentLine(student({ programmeType: "SANDWICH" })).programme).toBe(
+      "Science · 100 Level · SANDWICH"
+    )
+  })
+
+  it("leaves faculty and level exactly as the catalogue spells them", () => {
+    expect(
+      studentLine(student({ faculty: "Social Sciences", level: "Year 1" }))
+        .programme
+    ).toBe("Social Sciences · Year 1 · Degree")
+  })
+
   it("shows an em dash where there is no name or programme", () => {
     expect(studentLine(student({ firstName: null, surname: null })).name).toBe(
       "—"
@@ -883,6 +1073,10 @@ describe("studentLine", () => {
   it("skips a blank part rather than leaving a stray separator", () => {
     expect(studentLine(student({ level: "  " })).programme).toBe(
       "Science · Degree"
+    )
+    /* A whitespace-only type is dropped, not translated into something. */
+    expect(studentLine(student({ programmeType: "  " })).programme).toBe(
+      "Science · 100 Level"
     )
   })
 

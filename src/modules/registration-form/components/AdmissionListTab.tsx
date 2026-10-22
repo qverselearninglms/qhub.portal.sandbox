@@ -139,6 +139,7 @@ export function AdmissionListTab({
   const rows = checkRowLines(check, {
     matricPattern: draft?.settings?.matricPattern ?? "",
     columns,
+    short: draft?.short ?? "",
   })
   const counts = checkCounts(check)
   const button = importButton(check)

@@ -323,6 +323,40 @@ function allowedList(value: unknown, label: (entry: string) => string): string {
     : ""
 }
 
+/**
+ * An `allowed` operand as B112 §2-4 lists it: catalogue order, ", " between,
+ * " or " before the last, and a fold past six.
+ *
+ * NOT `allowedList`, WHICH STAYS. Faculty's shipped sentence uses the plain
+ * ", " join and B112 does not rule faculty — the canvas left that line
+ * untouched too. Applying this rule there would be a unilateral change to a
+ * sentence nobody re-cut, so faculty is raised with Design instead; it is the
+ * dimension most likely to have more than six values, which is exactly why it
+ * should not be guessed at here.
+ *
+ * THE COMMA BEFORE "or" IS THERE ON THE FOLDED PATH AND NOT THE SHORT ONE,
+ * which the canvas's own joiner does (`regform.js:150`) and which reads
+ * correctly both ways: "A, B or C" against "A, B, C, D, E, or one of 3
+ * others".
+ */
+function orList(value: unknown, label: (entry: string) => string): string[] {
+  const all = Array.isArray(value)
+    ? value
+        .filter((entry): entry is string => typeof entry === "string")
+        .map(label)
+    : []
+
+  if (all.length > 6) {
+    return [`${all.slice(0, 5).join(", ")}, or one of ${all.length - 5} others`]
+  }
+
+  if (all.length > 1) {
+    return [`${all.slice(0, -1).join(", ")} or ${all[all.length - 1]}`]
+  }
+
+  return all
+}
+
 /** The quotes the canvas writes around a value. */
 function quoted(value: unknown): string {
   return `“${text(value)}”`
@@ -357,12 +391,24 @@ export type ReasonContext = {
    * withheld rather than falling back to the key.
    */
   columns: Record<string, string>
+  /**
+   * The school's short name, as the draft carries it.
+   *
+   * CAN BE "", and then the sentences that name it are WITHHELD rather than
+   * composed around the hole. The canvas draws `form.short || "the school"`
+   * (`regform.js:149`), and that was a real choice between two conventions —
+   * the user took the module's own, which `refusal-copy.ts` states: "a
+   * missing operand means the payload is not the one these sentences were
+   * written against". The row still lists, with an empty reason column, the
+   * way an unworded reason does.
+   */
+  short: string
 }
 
 /** One reason's sentence, or null where none is drawn. */
 export function reasonSentence(
   reason: AdmissionReason,
-  { matricPattern, columns }: ReasonContext
+  { matricPattern, columns, short }: ReasonContext
 ): string | null {
   switch (reason.code) {
     case "MATRIC_MISSING":
@@ -400,6 +446,38 @@ export function reasonSentence(
     case "ALREADY_REGISTERED":
       return `already registered (${text(reason.reference)}) — record updated, registration kept`
 
+    case "LEVEL_UNKNOWN": {
+      /*
+       * THE SCHOOL'S OWN LEVELS, off the reason. The withdrawn sentence
+       * hardcoded "isn't 100 Level–500 Level" while the wire carries the
+       * catalogue the server actually checked against — a school running
+       * "Year 1" to "Year 4" was told otherwise, beside a list saying so.
+       */
+      const allowed = orList(reason.allowed, (entry) => entry)
+
+      return allowed.length === 0 || short === ""
+        ? null
+        : `Level ${quoted(reason.value)} isn't one of ${short}'s levels: ${allowed[0]}.`
+    }
+
+    case "PROGRAMME_TYPE_UNKNOWN": {
+      /*
+       * THE KEYS ARE TRANSLATED (ruling §10). `allowed` carries
+       * `program_category` values — DEGREE, SECONDARY_SCHOOL — and printing
+       * them verbatim shows database identifiers in a sentence contradicting
+       * the spelling the clerk typed.
+       *
+       * ORDER IS THE WIRE'S. §2-4 says catalogue order, and `allowed` as
+       * served IS the catalogue's order, so it is not re-sorted through
+       * programme-list's own ordered constant.
+       */
+      const allowed = orList(reason.allowed, programmeTypeLabel)
+
+      return allowed.length === 0 || short === ""
+        ? null
+        : `Programme type ${quoted(reason.value)} isn't one ${short} offers: ${allowed[0]}.`
+    }
+
     case "VALUE_TOO_LONG": {
       /*
        * THE LIMIT COMES OFF THE WIRE, NOT OFF THE CANVAS. The canvas has its
@@ -422,12 +500,11 @@ export function reasonSentence(
 
     default:
       /*
-       * `LEVEL_UNKNOWN` and `PROGRAMME_TYPE_UNKNOWN` still land here: B112
-       * §2-4 words them, but both interpolate the school's short name and
-       * §3's list makes an open server-side defect self-contradicting, so
-       * they wait on two answers. Null rather than a generic line, for the
-       * reason B110 gives: a fallback hides the next missing sentence
-       * instead of surfacing it.
+       * ALL ELEVEN REASONS ARE WORDED NOW, so only a code this client has
+       * never seen reaches here — which is what the next server-side skip
+       * will arrive as. Null rather than a generic line, for the reason B110
+       * gives: a fallback hides the next missing sentence instead of
+       * surfacing it.
        */
       return null
   }
@@ -676,7 +753,25 @@ export function studentLine(student: AdmissionStudent): StudentLine {
     .filter((part) => (part ?? "").trim() !== "")
     .join(" ")
 
-  const programme = [student.faculty, student.level, student.programmeType]
+  /*
+   * THE PROGRAMME TYPE IS TRANSLATED, the other two are not. `programme_type`
+   * stores `program_category` — the catalogue's key — so a row reads
+   * "SECONDARY_SCHOOL" without this, where the canvas draws "Secondary
+   * school" (`:347`). Faculty and level store the catalogue's own human
+   * names and need nothing.
+   *
+   * IT MATTERS MORE SINCE THE FOLD FIX. A clerk typing the ruling's label
+   * used to have the row refused outright; now it imports and stores the key,
+   * so the rows that reach this list carry keys far more often. Ruling §10
+   * already settled that the client does this translation.
+   */
+  const programme = [
+    student.faculty,
+    student.level,
+    (student.programmeType ?? "") === ""
+      ? student.programmeType
+      : programmeTypeLabel(student.programmeType ?? ""),
+  ]
     .filter((part) => (part ?? "").trim() !== "")
     .join(" · ")
 
