@@ -188,6 +188,72 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Copy one field — S9A.3.
+   *
+   * THE LABEL IS REQUIRED AND IS THE CALLER'S WORD. Unlike `addField` and
+   * `updateField`, where label is `['sometimes', 'nullable', …]`, duplicate
+   * validates it `['required', 'string', 'max:2000']` — and the controller
+   * says why: "the design's suffix is drawn copy ("(copy)") and composing it
+   * here would be authoring a word the canvas already owns." So the "(copy)"
+   * suffix is built on this side, and omitting the label is a plain
+   * validation 422 rather than a typed refusal.
+   *
+   * WHAT THE SERVER DOES WITH IT: the copy lands in the SAME step at
+   * `original.position + 1`, carries every attribute, and is stripped of
+   * `locked_key` and of the conditional. Dropping the conditional is a
+   * deliberate divergence from the canvas, whose own duplicate carries it
+   * across — the service's note is that two live references to one field
+   * could not be told apart in the inspector.
+   */
+  duplicateField: (
+    fieldId: number,
+    label: string
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .post<
+        { data: RegistrationFormWriteRead },
+        { label: string }
+      >(`${BASE}/draft/fields/${fieldId}/duplicate`, { label }, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Remove one field — S9A.3.
+   *
+   * A HARD ROW DELETE WITH NO BODY AND NO WAY BACK. There is no soft delete
+   * on `registration_form_fields` and no restore route, which is why the
+   * surface offers no Undo — see the note on the delete control.
+   *
+   * IT ALSO CLEARS THE DEPENDANTS. Every field whose condition pointed at
+   * this one loses its rule: the foreign key nulls `condition_field_id` and
+   * the service clears `condition_op` and `condition_value` beside it. That
+   * is not visible in this call's arguments and is the reason the control
+   * warns before it is pressed.
+   */
+  removeField: (fieldId: number): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .delete<{
+        data: RegistrationFormWriteRead
+      }>(`${BASE}/draft/fields/${fieldId}`, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Move one field to another step — S9A.3's footer row.
+   *
+   * PUT AND NOT PATCH, and the body is the destination step rather than a
+   * position: the server appends the field last in the step it arrives in.
+   */
+  moveFieldToStep: (
+    fieldId: number,
+    stepId: number
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .put<
+        { data: RegistrationFormWriteRead },
+        { stepId: number }
+      >(`${BASE}/draft/fields/${fieldId}/step`, { stepId }, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * The live version number and the public address, for the header.
    *
    * A SECOND CALL, because the draft read carries neither. The endpoint also

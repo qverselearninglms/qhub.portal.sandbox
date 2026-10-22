@@ -19,6 +19,20 @@ import {
   toggledAccept,
 } from "@/modules/registration-form/components/field-attributes"
 import {
+  DELETE_LABEL,
+  DUPLICATED_TOAST,
+  DUPLICATE_LABEL,
+  STEP_PICKER_LABEL,
+  canDeleteField,
+  copyLabel,
+  duplicatedFieldId,
+  homeStepId,
+  removedFieldToast,
+  selectionAfterFieldRemoval,
+  showsFieldFooter,
+  stepChoices,
+} from "@/modules/registration-form/components/field-actions"
+import {
   CONDITION_NOTE,
   CONDITION_OPERATORS,
   CONDITION_TOGGLE_LABEL,
@@ -50,7 +64,12 @@ import {
   rangeInverted,
   refusalSentence,
 } from "@/modules/registration-form/components/refusal-copy"
-import { useUpdateField } from "@/modules/registration-form/hooks/use-registration-form"
+import {
+  useDuplicateField,
+  useMoveFieldToStep,
+  useRemoveField,
+  useUpdateField,
+} from "@/modules/registration-form/hooks/use-registration-form"
 import type {
   RegistrationDraft,
   RegistrationField,
@@ -125,11 +144,17 @@ export function FieldInspector({
   draft,
   palette,
   mayWrite,
+  onSelectField,
 }: {
   field: RegistrationField | undefined
   draft: RegistrationDraft | undefined
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
+  /**
+   * Where the inspector moves after a write that changes which field should
+   * be open: a copy opens on the copy, a delete opens on nothing.
+   */
+  onSelectField: (id: number | null) => void
 }) {
   const update = useUpdateField()
 
@@ -162,6 +187,7 @@ export function FieldInspector({
       palette={palette}
       mayWrite={mayWrite}
       save={update}
+      onSelectField={onSelectField}
     />
   )
 }
@@ -172,15 +198,20 @@ function Panel({
   palette,
   mayWrite,
   save,
+  onSelectField,
 }: {
   field: RegistrationField
   draft: RegistrationDraft | undefined
   palette: RegistrationPaletteRow[]
   mayWrite: boolean
   save: ReturnType<typeof useUpdateField>
+  onSelectField: (id: number | null) => void
 }) {
   const row = palette.find((p) => p.type === field.type)
   const steps = draft?.steps ?? []
+  const duplicate = useDuplicateField()
+  const remove = useRemoveField()
+  const moveToStep = useMoveFieldToStep()
 
   const [label, setLabel] = useState(field.label)
   const [help, setHelp] = useState(field.help ?? "")
@@ -836,6 +867,158 @@ function Panel({
           )}
 
           <FieldRefusal refusal={refusal} at="condition" />
+        </div>
+      ) : null}
+
+      {/*
+        THIS GATE IS NOT MOUNT-TESTABLE, and replacing it with `true` fails
+        no test — which is a fact about the screen, not a gap in the suite.
+        The screen selects a field only out of `selected.fields`, so a field
+        that is NOT in a step can never be the one open here; the consent
+        box, the only such field, is carried on `draft.consent`. The gate is
+        covered directly in field-actions.test.ts, where the field is handed
+        in rather than clicked. It stays because the panel is a component,
+        not a screen, and the next caller may not be the screen.
+      */}
+      {showsFieldFooter(steps, field) ? (
+        <div
+          style={{
+            borderTop: "1px solid var(--line)",
+            marginTop: 16,
+            paddingTop: 14,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+            {STEP_PICKER_LABEL}
+          </span>
+          <select
+            value={String(homeStepId(steps, field) ?? "")}
+            onChange={(event) =>
+              moveToStep.mutate(
+                { fieldId: field.id, stepId: Number(event.target.value) },
+                {
+                  onError: (error: unknown) =>
+                    setRefusal({
+                      at: "footer",
+                      said: refusalSentence(error, draft),
+                    }),
+                }
+              )
+            }
+            disabled={!mayWrite}
+            aria-label="The step this field is on"
+            style={SELECT}
+          >
+            {stepChoices(steps).map((step) => (
+              <option key={step.id} value={String(step.id)}>
+                {step.title}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={!mayWrite}
+            onClick={() =>
+              duplicate.mutate(
+                { fieldId: field.id, label: copyLabel(field.label) },
+                {
+                  onSuccess: (answer) => {
+                    setRefusal(null)
+                    toast.success(DUPLICATED_TOAST)
+
+                    /*
+                     * THE COPY IS FOUND IN THE ANSWER, because no builder
+                     * write returns the row it wrote — only the whole draft.
+                     * Nothing happens to the selection if it cannot be
+                     * identified; opening the wrong field would be worse
+                     * than staying put.
+                     */
+                    const copy = duplicatedFieldId(answer.draft.steps, field)
+
+                    if (copy !== null) {
+                      onSelectField(copy)
+                    }
+                  },
+                  onError: (error: unknown) =>
+                    setRefusal({
+                      at: "footer",
+                      said: refusalSentence(error, draft),
+                    }),
+                }
+              )
+            }
+            style={{
+              marginLeft: "auto",
+              fontSize: 12,
+              color: "var(--txt2)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 9,
+              padding: "6px 11px",
+              cursor: mayWrite ? "pointer" : "default",
+              background: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            {DUPLICATE_LABEL}
+          </button>
+
+          {/*
+            HIDDEN ON A LOCKED FIELD rather than refused — this module's
+            settled pattern for a destructive action the server would turn
+            down. The B110 sentence stays for the race where a field becomes
+            locked between the read and the press.
+          */}
+          {canDeleteField(field) ? (
+            <button
+              type="button"
+              disabled={!mayWrite}
+              onClick={() => {
+                const named = field.label
+
+                remove.mutate(
+                  { fieldId: field.id },
+                  {
+                    onSuccess: () => {
+                      setRefusal(null)
+                      /*
+                       * NO UNDO — see the note in field-actions.ts. A hard
+                       * row delete with no restore route, and it clears the
+                       * conditionals of every field that depended on this
+                       * one, which no replay can put back.
+                       */
+                      toast.success(removedFieldToast(named))
+                      onSelectField(selectionAfterFieldRemoval())
+                    },
+                    onError: (error: unknown) =>
+                      setRefusal({
+                        at: "footer",
+                        said: refusalSentence(error, draft),
+                      }),
+                  }
+                )
+              }}
+              style={{
+                fontSize: 12,
+                color: "var(--neg)",
+                padding: "6px 4px",
+                cursor: mayWrite ? "pointer" : "default",
+                background: "none",
+                border: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              {DELETE_LABEL}
+            </button>
+          ) : null}
+
+          <div style={{ flexBasis: "100%" }}>
+            <FieldRefusal refusal={refusal} at="footer" />
+          </div>
         </div>
       ) : null}
     </div>

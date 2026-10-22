@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   addStep: vi.fn(),
   removeStep: vi.fn(),
+  duplicateField: vi.fn(),
+  moveFieldToStep: vi.fn(),
+  removeField: vi.fn(),
 }))
 
 vi.mock(
@@ -29,6 +32,9 @@ vi.mock(
       registrationFormService: {
         addStep: mocks.addStep,
         removeStep: mocks.removeStep,
+        duplicateField: mocks.duplicateField,
+        moveFieldToStep: mocks.moveFieldToStep,
+        removeField: mocks.removeField,
       },
     }
   }
@@ -37,6 +43,9 @@ vi.mock(
 import { registrationFormKeys } from "@/modules/registration-form/services/registration-form.service"
 import {
   useAddStep,
+  useDuplicateField,
+  useMoveFieldToStep,
+  useRemoveField,
   useRemoveStep,
 } from "@/modules/registration-form/hooks/use-registration-form"
 
@@ -180,6 +189,75 @@ describe("a builder write's cache merge", () => {
   })
 
   /** It does not refetch: the server has just sent the new state. */
+  /**
+   * THE HOOKS THAT TAKE TWO ARGUMENTS MUST FORWARD BOTH.
+   *
+   * A one-argument hook cannot get this wrong, and every earlier builder
+   * write took one. These take two, and the service signature is positional,
+   * so a hook that dropped the second or swapped the pair would typecheck
+   * and fail only against a live server — a mutation replacing the label
+   * with an empty string survived the whole suite before these.
+   */
+  it("forwards both the field and the label to a duplicate", async () => {
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.duplicateField.mockResolvedValue(writeAnswer())
+
+    const box = mount(useDuplicateField as never)
+
+    await act(async () => {
+      await box.run?.({ fieldId: 11, label: "Full name (copy)" } as never)
+    })
+
+    expect(mocks.duplicateField).toHaveBeenCalledWith(11, "Full name (copy)")
+  })
+
+  it("forwards both the field and the step to a move", async () => {
+    /* 11 and 2 differ, so a hook passing the same argument twice is visible. */
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.moveFieldToStep.mockResolvedValue(writeAnswer())
+
+    const box = mount(useMoveFieldToStep as never)
+
+    await act(async () => {
+      await box.run?.({ fieldId: 11, stepId: 2 } as never)
+    })
+
+    expect(mocks.moveFieldToStep).toHaveBeenCalledWith(11, 2)
+  })
+
+  it("deletes exactly the field it was handed", async () => {
+    /* A single-argument hook still forwards a VALUE, and an off-by-one or a
+     * swapped id deletes the wrong row — irreversibly, on this route. */
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.removeField.mockResolvedValue(writeAnswer())
+
+    const box = mount(useRemoveField as never)
+
+    await act(async () => {
+      await box.run?.({ fieldId: 11 } as never)
+    })
+
+    expect(mocks.removeField).toHaveBeenCalledWith(11)
+  })
+
+  it("merges a duplicate's answer like every other write", async () => {
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.duplicateField.mockResolvedValue(writeAnswer())
+
+    const box = mount(useDuplicateField as never)
+
+    await act(async () => {
+      await box.run?.({ fieldId: 11, label: "x" } as never)
+    })
+
+    const held = client.getQueryData(
+      registrationFormKeys.draft()
+    ) as ReturnType<typeof heldDraft>
+
+    expect(held.draft.steps[0]?.title).toBe("Renamed")
+    expect(held.palette).toEqual([{ type: "text", addable: true }])
+  })
+
   it("does not invalidate the draft it just replaced", async () => {
     client.setQueryData(registrationFormKeys.draft(), heldDraft())
     mocks.addStep.mockResolvedValue(writeAnswer())

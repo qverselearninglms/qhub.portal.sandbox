@@ -354,6 +354,7 @@ export function RegistrationFormScreen({
                 draft={draft.data?.draft}
                 palette={draft.data?.palette ?? []}
                 mayWrite={mayWrite}
+                onSelectField={setFieldId}
               />
             </div>
           )}

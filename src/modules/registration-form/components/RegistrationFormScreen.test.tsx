@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   addField: vi.fn(),
   reorderFields: vi.fn(),
   updateField: vi.fn(),
+  duplicateField: vi.fn(),
+  removeField: vi.fn(),
+  moveFieldToStep: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -35,6 +38,9 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useAddField: () => mocks.addField(),
   useReorderFields: () => mocks.reorderFields(),
   useUpdateField: () => mocks.updateField(),
+  useDuplicateField: () => mocks.duplicateField(),
+  useRemoveField: () => mocks.removeField(),
+  useMoveFieldToStep: () => mocks.moveFieldToStep(),
 }))
 
 vi.mock("sonner", () => ({
@@ -52,6 +58,9 @@ let removed: ReturnType<typeof vi.fn>
 let fieldAdded: ReturnType<typeof vi.fn>
 let fieldsReordered: ReturnType<typeof vi.fn>
 let fieldUpdated: ReturnType<typeof vi.fn>
+let fieldDuplicated: ReturnType<typeof vi.fn>
+let fieldRemoved: ReturnType<typeof vi.fn>
+let fieldMovedToStep: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -155,6 +164,12 @@ beforeEach(() => {
   mocks.reorderFields.mockReturnValue({ mutate: fieldsReordered })
   fieldUpdated = vi.fn()
   mocks.updateField.mockReturnValue({ mutate: fieldUpdated })
+  fieldDuplicated = vi.fn()
+  mocks.duplicateField.mockReturnValue({ mutate: fieldDuplicated })
+  fieldRemoved = vi.fn()
+  mocks.removeField.mockReturnValue({ mutate: fieldRemoved })
+  fieldMovedToStep = vi.fn()
+  mocks.moveFieldToStep.mockReturnValue({ mutate: fieldMovedToStep })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -1642,6 +1657,352 @@ describe("the field inspector", () => {
       await act(async () => pdf.click())
 
       expect(fieldUpdated).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("the footer row", () => {
+    /**
+     * TWO STEPS, so the step picker has somewhere to go, and TWO FIELDS in
+     * the first, so the copy lookup has a row to distinguish from the source.
+     */
+    const second = {
+      id: 2,
+      position: 2,
+      title: "Education",
+      description: null,
+      editable: true,
+      fields: [],
+    }
+
+    const withRow = (
+      fields: Record<string, unknown>[],
+      rows = [paletteRow()]
+    ) => {
+      mocks.draft.mockReturnValue({
+        data: {
+          draft: {
+            slug: "kasu",
+            short: "KASU",
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "About you",
+                description: null,
+                editable: true,
+                fields,
+              },
+              second,
+              {
+                id: "review",
+                position: 3,
+                title: "Review & submit",
+                description: null,
+                editable: false,
+                fields: [],
+              },
+            ],
+          },
+          palette: rows,
+          lockedFields: [],
+          checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+        },
+        isPending: false,
+        isError: false,
+      })
+    }
+
+    const button = (text: string) =>
+      Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === text
+      ) as HTMLButtonElement | undefined
+
+    /** Whether a node sits inside the footer row, found from its own button. */
+    const inFooter = (node: HTMLElement) => {
+      const row = button("Duplicate")?.parentElement
+
+      return row !== null && row !== undefined && row.contains(node)
+    }
+
+    const sonnerToast = async () =>
+      (
+        (await import("sonner")) as unknown as {
+          toast: {
+            success: ReturnType<typeof vi.fn>
+            error: ReturnType<typeof vi.fn>
+          }
+        }
+      ).toast
+
+    it("draws the step picker, Duplicate and Delete", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      const picker = byLabel("The step this field is on") as HTMLSelectElement
+
+      expect(Array.from(picker.options).map((o) => o.textContent)).toEqual([
+        "About you",
+        "Education",
+      ])
+      expect(picker.value).toBe("1")
+      expect(button("Duplicate")).toBeTruthy()
+      expect(button("Delete")).toBeTruthy()
+    })
+
+    it("moves the field to the chosen step", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      const picker = byLabel("The step this field is on") as HTMLSelectElement
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLSelectElement.prototype,
+          "value"
+        )?.set
+
+        setter?.call(picker, "2")
+        picker.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+
+      expect(fieldMovedToStep).toHaveBeenCalledWith(
+        { fieldId: 11, stepId: 2 },
+        expect.anything()
+      )
+    })
+
+    it("sends the copy's label, which is the client's word", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Duplicate")?.click())
+
+      expect(fieldDuplicated).toHaveBeenCalledWith(
+        { fieldId: 11, label: "Full name (copy)" },
+        expect.anything()
+      )
+    })
+
+    it("opens on the copy and says so", async () => {
+      const after = {
+        draft: {
+          slug: "kasu",
+          short: "KASU",
+          steps: [
+            {
+              id: 1,
+              position: 1,
+              title: "About you",
+              description: null,
+              editable: true,
+              fields: [
+                field(),
+                field({ id: 31, position: 2, label: "Full name (copy)" }),
+              ],
+            },
+            second,
+          ],
+        },
+        checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+      }
+
+      /* The read already holds the post-write draft, as it would after the
+       * cache splice, so the selection lands on a field that exists. */
+      withRow([
+        field(),
+        field({ id: 31, position: 2, label: "Full name (copy)" }),
+      ])
+      fieldDuplicated.mockImplementation(
+        (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+          opts.onSuccess?.(after)
+      )
+
+      const toast = await sonnerToast()
+
+      toast.success.mockClear()
+      await open()
+      await pickField()
+
+      await act(async () => button("Duplicate")?.click())
+
+      expect(toast.success).toHaveBeenCalledWith("Field duplicated.")
+      expect((byLabel("Question") as HTMLTextAreaElement).value).toBe(
+        "Full name (copy)"
+      )
+    })
+
+    it("deletes, says which field, and clears the panel", async () => {
+      withRow([field()])
+      fieldRemoved.mockImplementation(
+        (_vars: unknown, opts: { onSuccess?: () => void }) => opts.onSuccess?.()
+      )
+
+      const toast = await sonnerToast()
+
+      toast.success.mockClear()
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      expect(fieldRemoved).toHaveBeenCalledWith(
+        { fieldId: 11 },
+        expect.anything()
+      )
+      expect(toast.success).toHaveBeenCalledWith("“Full name” deleted.")
+      expect(host.textContent).toContain("Click a field to edit it.")
+    })
+
+    /**
+     * THE DELETE TOAST CARRIES NO UNDO, and this is the only test that can
+     * see it — an Undo on a sonner toast is the `action` option passed BESIDE
+     * the text, so a string assertion on the message is blind to it. This is
+     * the same arity guard the step removal carries, for a strictly stronger
+     * reason: a field delete also wipes the conditionals of every field that
+     * depended on it, and no route can put those back.
+     */
+    it("offers no Undo on the delete toast", async () => {
+      withRow([field()])
+      fieldRemoved.mockImplementation(
+        (_vars: unknown, opts: { onSuccess?: () => void }) => opts.onSuccess?.()
+      )
+
+      const toast = await sonnerToast()
+
+      toast.success.mockClear()
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      expect(toast.success).toHaveBeenCalledTimes(1)
+      expect(toast.success.mock.calls[0]).toHaveLength(1)
+    })
+
+    it("offers no Undo on the duplicate toast either", async () => {
+      withRow([field()])
+      fieldDuplicated.mockImplementation(
+        (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+          opts.onSuccess?.({
+            draft: { slug: "kasu", short: "KASU", steps: [] },
+            checklist: {
+              blocks: [],
+              warns: [],
+              informs: [],
+              canPublish: true,
+            },
+          })
+      )
+
+      const toast = await sonnerToast()
+
+      toast.success.mockClear()
+      await open()
+      await pickField()
+
+      await act(async () => button("Duplicate")?.click())
+
+      expect(toast.success.mock.calls[0]).toHaveLength(1)
+    })
+
+    it("hides Delete on a locked field but keeps Duplicate", async () => {
+      withRow([field({ locked: "matric", lockedBadge: "LOCKED" })])
+      await open()
+      await pickField()
+
+      expect(button("Delete")).toBeUndefined()
+      expect(button("Duplicate")).toBeTruthy()
+    })
+
+    /*
+     * THE CONSENT CASE IS NOT MOUNT-TESTABLE, and asserting it here would be
+     * worse than leaving it out. The screen selects a field only out of
+     * `selected.fields`, and consent is carried on `draft.consent` and never
+     * in `steps` — so no press can open the panel on it, and a test that
+     * mounts without selecting anything finds no Duplicate button whether
+     * the gate works or not. `showsFieldFooter` is covered directly in
+     * field-actions.test.ts, where the field can be handed in.
+     */
+    it("draws a refusal under the row", async () => {
+      withRow([field()])
+      fieldRemoved.mockImplementation(
+        (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+          opts.onError?.({
+            status: 422,
+            data: {
+              error: {
+                code: "LOCKED_FIELD_CANNOT_BE_REMOVED",
+                fieldId: 11,
+                lockedField: "matric",
+              },
+            },
+          })
+      )
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      const alert = host.querySelector("[role='alert']") as HTMLElement
+
+      expect(alert.textContent).toBe(
+        "Full name is required on every form, so it can't be removed."
+      )
+      /*
+       * INSIDE THE FOOTER ROW ITSELF. The sentence reads the same wherever
+       * it is filed, so text alone cannot tell a refusal drawn under the
+       * right control from one drawn at the top of the panel — and neither
+       * can walking UP from the alert, because two levels up is the whole
+       * column either way. Containment from the footer down is the only
+       * form of this assertion that fails when the refusal moves.
+       */
+      expect(inFooter(alert)).toBe(true)
+    })
+
+    it("draws a refused duplicate under the row too", async () => {
+      withRow([field()])
+      fieldDuplicated.mockImplementation(
+        (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+          opts.onError?.({
+            status: 422,
+            data: {
+              error: { code: "CONSENT_CANNOT_BE_DUPLICATED", fieldId: 11 },
+            },
+          })
+      )
+      await open()
+      await pickField()
+
+      await act(async () => button("Duplicate")?.click())
+
+      const alert = host.querySelector("[role='alert']") as HTMLElement
+
+      /* No drawn sentence for this code, so the catch-all — but it must be
+       * drawn in the right place. */
+      expect(alert.textContent).toBe("That change did not save.")
+      expect(inFooter(alert)).toBe(true)
+    })
+
+    it("gives a reader the row, disabled", async () => {
+      withRow([field()])
+      await act(async () => {
+        root.render(<RegistrationFormScreen mayWrite={false} />)
+      })
+
+      const row = Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Full name")
+      ) as HTMLButtonElement
+
+      await act(async () => row.click())
+
+      expect(
+        (byLabel("The step this field is on") as HTMLSelectElement).disabled
+      ).toBe(true)
+      expect(button("Duplicate")?.disabled).toBe(true)
+      expect(button("Delete")?.disabled).toBe(true)
     })
   })
 

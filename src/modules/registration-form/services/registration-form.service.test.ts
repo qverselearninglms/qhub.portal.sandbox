@@ -545,4 +545,103 @@ describe("the add-field verb", () => {
       "type",
     ])
   })
+
+  /**
+   * S9A.3's THREE VERBS — the duplicate, the delete and the step move.
+   *
+   * THESE ARE HERE BECAUSE THE MOUNT CANNOT SEE THEM. The screen's tests
+   * mock the hooks module wholesale, so the path, the HTTP verb and the body
+   * of every one of these calls were invisible to it: mutations swapping
+   * `/duplicate` for `/copy`, `delete` for `post`, and the label for an empty
+   * string all survived the whole suite. A wrong verb or path is a 404 in
+   * production and nothing anywhere else can catch it.
+   */
+  it("posts the copy's label to the duplicate path", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.duplicateField(11, "Full name (copy)")
+
+    expect(post).toHaveBeenCalledWith(
+      "/registration-forms/draft/fields/11/duplicate",
+      { label: "Full name (copy)" },
+      AUTH
+    )
+  })
+
+  /**
+   * THE LABEL IS THE ONLY KEY, and it must be there: duplicate validates it
+   * `['required', …]` where every other write has it `sometimes|nullable`,
+   * so an empty body or an empty string is a validation 422 rather than a
+   * copy.
+   */
+  it("sends the label and nothing else", async () => {
+    post.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.duplicateField(11, "Hostel (copy)")
+
+    const body = post.mock.calls[0]?.[1] as Record<string, unknown>
+
+    expect(Object.keys(body)).toEqual(["label"])
+    expect(body.label).not.toBe("")
+  })
+
+  it("deletes a field with no body at all", async () => {
+    del.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.removeField(11)
+
+    expect(del).toHaveBeenCalledWith(
+      "/registration-forms/draft/fields/11",
+      AUTH
+    )
+    /* Two arguments: the path and the auth. A third would be a body on a
+     * route that takes none. */
+    expect(del.mock.calls[0]).toHaveLength(2)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  /**
+   * PUT, AND THE DESTINATION STEP RATHER THAN A POSITION. The server appends
+   * the field last in the step it arrives in, so there is nothing else to
+   * send.
+   */
+  it("puts the destination step on the field's step path", async () => {
+    put.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.moveFieldToStep(11, 2)
+
+    expect(put).toHaveBeenCalledWith(
+      "/registration-forms/draft/fields/11/step",
+      { stepId: 2 },
+      AUTH
+    )
+  })
+
+  it("carries the step it was given and not the field", async () => {
+    /* 11 and 2 are different numbers on purpose: a body built from the wrong
+     * argument is visible only when they differ. */
+    put.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.moveFieldToStep(11, 2)
+
+    expect(put.mock.calls[0]?.[1]).toEqual({ stepId: 2 })
+  })
+
+  it("answers the narrow envelope on all three", async () => {
+    const answer = aWriteRead()
+
+    post.mockResolvedValue({ data: answer })
+    del.mockResolvedValue({ data: answer })
+    put.mockResolvedValue({ data: answer })
+
+    for (const call of [
+      () => registrationFormService.duplicateField(1, "x"),
+      () => registrationFormService.removeField(1),
+      () => registrationFormService.moveFieldToStep(1, 2),
+    ]) {
+      const got = await call()
+
+      expect(Object.keys(got).sort()).toEqual(["checklist", "draft"])
+    }
+  })
 })

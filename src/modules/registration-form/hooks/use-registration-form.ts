@@ -156,6 +156,26 @@ export function useReorderFields() {
 }
 
 /** Edit one field — the inspector's write. */
+export function useDuplicateField() {
+  return useBuilderWrite(
+    ({ fieldId, label }: { fieldId: number; label: string }) =>
+      registrationFormService.duplicateField(fieldId, label)
+  )
+}
+
+export function useRemoveField() {
+  return useBuilderWrite(({ fieldId }: { fieldId: number }) =>
+    registrationFormService.removeField(fieldId)
+  )
+}
+
+export function useMoveFieldToStep() {
+  return useBuilderWrite(
+    ({ fieldId, stepId }: { fieldId: number; stepId: number }) =>
+      registrationFormService.moveFieldToStep(fieldId, stepId)
+  )
+}
+
 export function useUpdateField() {
   return useBuilderWrite(
     ({ fieldId, patch }: { fieldId: number; patch: Record<string, unknown> }) =>
