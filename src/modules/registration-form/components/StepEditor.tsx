@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { ConfirmDialog } from "@/modules/registration-form/components/ConfirmDialog"
@@ -88,6 +88,9 @@ export function StepEditor({
 
   /** Set while the removal is being confirmed, null when it is not (B113.1). */
   const [confirming, setConfirming] = useState<Confirm | null>(null)
+
+  /** The control the dialog hands focus back to on close (B113.2 §3). */
+  const removeButton = useRef<HTMLButtonElement | null>(null)
   const [description, setDescription] = useState(step.description ?? "")
 
   /**
@@ -200,6 +203,7 @@ export function StepEditor({
               cursor: "pointer",
               fontFamily: "inherit",
             }}
+            ref={removeButton}
           >
             Remove step
           </button>
@@ -448,6 +452,7 @@ export function StepEditor({
 
       <ConfirmDialog
         confirm={confirming}
+        returnFocusTo={removeButton}
         onCancel={() => setConfirming(null)}
         onConfirm={() => {
           /* Read BEFORE the removal, off the order that still has it. */

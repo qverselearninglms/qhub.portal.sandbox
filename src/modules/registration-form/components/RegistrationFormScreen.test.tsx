@@ -1758,7 +1758,52 @@ describe("the publish & share tab", () => {
 
     await act(async () => restore?.click())
 
-    expect(lockedFieldRestored).toHaveBeenCalledWith("matric")
+    expect(lockedFieldRestored).toHaveBeenCalledWith(
+      "matric",
+      expect.anything()
+    )
+  })
+
+  /**
+   * BOTH REFUSALS ARE WORDED (B110 §3, B113.2 §2). The action's only success
+   * feedback is the line disappearing, so a refusal that said nothing would
+   * read as a no-op — which is why the fallback is a sentence rather than
+   * silence.
+   */
+  it("says why a restore was refused", async () => {
+    withPublish({
+      blocks: [
+        { code: "LOCKED_FIELD_MISSING", context: { lockedField: "matric" } },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    for (const [code, said] of [
+      ["LOCKED_FIELD_ALREADY_PRESENT", "Matric number is already on the form."],
+      [
+        "LOCKED_FIELD_NOT_SEEDED",
+        "This version doesn't include “Matric number”, so it can't be restored. Start a new draft from the latest version to get it back.",
+      ],
+      ["SOMETHING_NEW", "That field was not restored."],
+    ] as const) {
+      lockedFieldRestored.mockImplementation(
+        (_key: string, opts: { onError?: (e: unknown) => void }) =>
+          opts.onError?.({ status: 422, data: { error: { code } } })
+      )
+
+      toast.error.mockClear()
+      await openPublish()
+
+      await act(async () => named("Restore Matric number")?.click())
+
+      expect(toast.error).toHaveBeenCalledWith(said)
+    }
   })
 
   /** B111 §3's mid-sentence form, on the line that interpolates it. */
@@ -1786,7 +1831,10 @@ describe("the publish & share tab", () => {
      */
     await act(async () => named("Restore the consent box")?.click())
 
-    expect(lockedFieldRestored).toHaveBeenCalledWith("consent")
+    expect(lockedFieldRestored).toHaveBeenCalledWith(
+      "consent",
+      expect.anything()
+    )
   })
 
   /**
@@ -5232,6 +5280,70 @@ describe("the field inspector", () => {
       expect(host.querySelector(`#${describedBy}`)?.textContent).toBe(
         "Answers already submitted keep it."
       )
+    })
+
+    /**
+     * THE FOCUS IS TRAPPED (B113.2 §3): Tab cycles Cancel → verb → Cancel and
+     * Shift+Tab reverses, so a keyboard user cannot tab out of a modal into
+     * the page it is covering.
+     *
+     * THE SECOND HALF IS THE ONE THAT DISCRIMINATES. Asserting focus moves
+     * passes for a dialog that simply lets Tab through to the page; asserting
+     * it comes BACK to Cancel is what proves the cycle closed.
+     */
+    it("keeps Tab inside the dialog", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      await act(async () => button("Delete")?.click())
+
+      const tab = (shift = false) =>
+        act(async () => {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Tab",
+              shiftKey: shift,
+              bubbles: true,
+            })
+          )
+        })
+
+      expect(document.activeElement?.textContent?.trim()).toBe("Cancel")
+
+      await tab()
+
+      expect(document.activeElement?.textContent?.trim()).toBe("Delete")
+
+      await tab()
+
+      expect(document.activeElement?.textContent?.trim()).toBe("Cancel")
+
+      /* Shift+Tab is the same move in a two-control cycle. */
+      await tab(true)
+
+      expect(document.activeElement?.textContent?.trim()).toBe("Delete")
+    })
+
+    /**
+     * AND IT COMES BACK TO THE CONTROL THAT OPENED IT (B113.2 §3), which is
+     * what makes Cancel a real escape rather than a dead end — the registrar
+     * is back on Delete, able to press it again or tab onward.
+     */
+    it("returns focus to the opener when it closes", async () => {
+      withRow([field()])
+      await open()
+      await pickField()
+
+      const opener = button("Delete")
+
+      await act(async () => opener?.click())
+
+      expect(document.activeElement).not.toBe(opener)
+
+      await answer("Cancel")
+
+      expect(document.activeElement).toBe(opener)
     })
 
     /** Focus lands on Cancel, so Enter on arrival deletes nothing. */

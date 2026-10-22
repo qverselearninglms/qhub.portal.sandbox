@@ -2,7 +2,10 @@
 
 import { toast } from "sonner"
 
+import { errorCode } from "@/lib/api-error"
+
 import { previewColour } from "@/modules/registration-form/components/branding-tab"
+import { restoreRefusalSaid } from "@/modules/registration-form/components/locked-fields"
 import {
   BEFORE_PUBLISHING,
   BUTTON_CODE_HEADING,
@@ -332,7 +335,22 @@ export function PublishTab({
                 disabled={!mayWrite || restore.isPending}
                 onClick={() => {
                   if (line.action !== null) {
-                    restore.mutate(line.action.lockedField)
+                    const key = line.action.lockedField
+
+                    restore.mutate(key, {
+                      /*
+                       * BOTH REFUSALS ARE WORDED (B110 §3, B113.2 §2), and a
+                       * code with no sentence falls to the module's generic
+                       * line rather than a silent failure — the action's only
+                       * success feedback is the line disappearing, so a
+                       * refusal that said nothing would read as a no-op.
+                       */
+                      onError: (error: unknown) =>
+                        toast.error(
+                          restoreRefusalSaid(errorCode(error), key) ??
+                            "That field was not restored."
+                        ),
+                    })
                   }
                 }}
                 style={{

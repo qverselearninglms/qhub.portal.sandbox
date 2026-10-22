@@ -131,11 +131,11 @@ export function lockedFieldName(lockedField: unknown): string | null {
 /**
  * Whether the restore verb exists to be called.
  *
- * TRUE SINCE API `3b993562`. The real path is
- * `POST /registration-forms/draft/locked-fields/{key}/restore` — B110 §3
- * wrote `/{form}/...`, and this module has one form per tenant with every
- * draft write under `/draft`, so the `{form}` segment the ruling named does
- * not exist on any route here.
+ * TRUE SINCE API `b58f9f96`. The verb is
+ * `POST /registration-forms/draft/locked-fields/{key}/restore`, which
+ * B113.2 §1 made canonical — it withdrew B110 §3's `/{form}/...`, because
+ * this module has one form per tenant and every draft write sits under
+ * `/draft`.
  *
  * KEPT AS A NAMED CONSTANT rather than deleted now that it is true. It was
  * the one place this was decided while it was false, and it is still the one
@@ -170,6 +170,39 @@ export function canRestoreLockedField(lockedField: unknown): boolean {
  */
 const MID_SENTENCE: Record<string, string> = {
   consent: "the consent box",
+}
+
+/**
+ * WHAT A REFUSED RESTORE SAYS — B110 §3 and B113.2 §2.
+ *
+ * BOTH SENTENCES END IN A FULL STOP, which B113.2 names B106 for: these are
+ * toasts, which are whole sentences, unlike the check card's reasons, which
+ * are fragments joined with "; ".
+ *
+ * THE SECOND HAS A NO-LABEL VARIANT and that is not defensive padding — the
+ * refusal it belongs to fires when `LockedField::KEYS` holds a key this
+ * version's seed does not define, which is PRECISELY the case where the
+ * client's own map does not name it either. The named variant is the rarer
+ * one, for a key that is seeded elsewhere but missing from this form.
+ */
+export function restoreRefusalSaid(
+  code: string | null,
+  lockedField: unknown
+): string | null {
+  const named = lockedFieldName(lockedField)
+
+  switch (code) {
+    case "LOCKED_FIELD_ALREADY_PRESENT":
+      return named === null ? null : `${named} is already on the form.`
+
+    case "LOCKED_FIELD_NOT_SEEDED":
+      return named === null
+        ? "This version doesn't include that field, so it can't be restored. Start a new draft from the latest version to get it back."
+        : `This version doesn't include “${named}”, so it can't be restored. Start a new draft from the latest version to get it back.`
+
+    default:
+      return null
+  }
 }
 
 /**

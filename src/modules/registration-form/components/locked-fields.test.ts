@@ -5,6 +5,7 @@ import {
   LOCKED_FIELD_RESTORE_AVAILABLE,
   canRestoreLockedField,
   restoreLockedFieldAction,
+  restoreRefusalSaid,
   lockedFieldMissingLine,
   lockedFieldName,
 } from "@/modules/registration-form/components/locked-fields"
@@ -208,6 +209,56 @@ describe("canRestoreLockedField", () => {
 
   it("offers none for an operand that is not a string", () => {
     expect(canRestoreLockedField(null)).toBe(false)
+  })
+})
+
+describe("restoreRefusalSaid", () => {
+  /** B110 §3's sentence, which shipped as a code with no words. */
+  it("says the field is already there", () => {
+    expect(restoreRefusalSaid("LOCKED_FIELD_ALREADY_PRESENT", "matric")).toBe(
+      "Matric number is already on the form."
+    )
+  })
+
+  /**
+   * B113.2 §2's TWO VARIANTS, and the unnamed one is the COMMON case rather
+   * than a fallback: this refusal fires when `LockedField::KEYS` holds a key
+   * the seed does not define, which is precisely when the client's map does
+   * not name it either.
+   */
+  it("words a key it cannot name, and one it can", () => {
+    expect(restoreRefusalSaid("LOCKED_FIELD_NOT_SEEDED", "guardian")).toBe(
+      "This version doesn't include that field, so it can't be restored. Start a new draft from the latest version to get it back."
+    )
+    expect(restoreRefusalSaid("LOCKED_FIELD_NOT_SEEDED", "matric")).toBe(
+      "This version doesn't include “Matric number”, so it can't be restored. Start a new draft from the latest version to get it back."
+    )
+  })
+
+  /** Both are whole sentences, so both end in a full stop (B106). */
+  it("ends both in a full stop, unlike the check card's fragments", () => {
+    for (const code of [
+      "LOCKED_FIELD_ALREADY_PRESENT",
+      "LOCKED_FIELD_NOT_SEEDED",
+    ]) {
+      expect(restoreRefusalSaid(code, "matric")?.endsWith(".")).toBe(true)
+    }
+  })
+
+  it("says nothing for a code it does not know", () => {
+    expect(restoreRefusalSaid("SOMETHING_NEW", "matric")).toBeNull()
+    expect(restoreRefusalSaid(null, "matric")).toBeNull()
+  })
+
+  /**
+   * AND NOTHING FOR AN ALREADY-PRESENT FIELD IT CANNOT NAME, because that
+   * sentence is the name plus four words — there is no version of it without
+   * one, unlike NOT_SEEDED which was given its own.
+   */
+  it("says nothing it would have to say with a hole in it", () => {
+    expect(
+      restoreRefusalSaid("LOCKED_FIELD_ALREADY_PRESENT", "guardian")
+    ).toBeNull()
   })
 })
 
