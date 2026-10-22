@@ -1,0 +1,676 @@
+"use client"
+
+import { useRef, useState } from "react"
+import { toast } from "sonner"
+
+import { envelopeMessage } from "@/lib/api-error"
+import {
+  type AdmissionCheck,
+  CANCEL_LABEL,
+  CHECK_HEADING,
+  CHECK_OFF_WARNING,
+  CHOOSE_FILE,
+  DOWNLOAD_TEMPLATE,
+  HOW_TO_IMPORT,
+  IMPORT_MODES,
+  LIST_COLUMNS,
+  LIST_FILTERS,
+  NO_STUDENTS_MATCH,
+  SEARCH_PLACEHOLDER,
+  UPLOAD_ACCEPT,
+  UPLOAD_HEADING,
+  UPLOAD_HISTORY_HEADING,
+  UPLOAD_INTRO,
+  checkCounts,
+  checkFileLine,
+  checkRowLines,
+  columnsNote,
+  fileRefusalSaid,
+  filterChipLabel,
+  importButton,
+  importedToast,
+  listCapNote,
+  modeNote,
+  studentLine,
+  templateCsv,
+  templateFilename,
+  uploadLine,
+} from "@/modules/registration-form/components/admission-list"
+import {
+  useAdmissionList,
+  useAdmissionUploads,
+  useCheckAdmissionList,
+  useImportAdmissionList,
+} from "@/modules/registration-form/hooks/use-registration-form"
+import type { RegistrationDraft } from "@/modules/registration-form/types"
+
+/** `:312` — the left column's cards. */
+const CARD = {
+  background: "var(--card)",
+  borderRadius: 18,
+  boxShadow: "var(--shadow-card)",
+  padding: "18px 20px",
+} as const
+
+const HEADING = { fontSize: 14, fontWeight: 600 } as const
+
+/** `:319` — the small print under a card's controls. */
+const NOTE = {
+  fontSize: 11.5,
+  color: "var(--txt4)",
+  marginTop: 8,
+  lineHeight: 1.5,
+} as const
+
+const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
+
+/** `:415` — the chip, as every chip on this canvas is toned. */
+const CHIP = (on: boolean) =>
+  ({
+    fontSize: 12,
+    fontWeight: on ? 600 : 500,
+    color: on ? "var(--txt)" : "var(--txt2)",
+    background: on ? "var(--accent-soft)" : "var(--panel)",
+    border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+    padding: "6px 11px",
+    borderRadius: 9,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    fontFamily: "inherit",
+  }) as const
+
+/** `:345` / `:347` — the heading row and every student row share one grid. */
+const GRID = {
+  display: "grid",
+  gridTemplateColumns: "140px minmax(0,1.2fr) minmax(0,1.2fr) 150px",
+  columnGap: 12,
+} as const
+
+const CLIPPED = {
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+} as const
+
+/**
+ * THE ADMISSION LIST TAB — S9A.8, canvas `:309-348`.
+ *
+ * THE CHECK IS A SEPARATE ROUND TRIP FROM THE IMPORT, and the file is sent
+ * twice. The check writes nothing and keeps nothing, so there is no
+ * server-side handle to import by — which is also why the chosen file is held
+ * in state here until the registrar either imports it or cancels.
+ *
+ * THE MODE PICKER LIVES IN THE CHECK CARD, not the upload card: the canvas
+ * draws "How to import" between the skipped rows and the Import button, so
+ * the registrar chooses merge-or-replace having just read what the file
+ * contains. Nothing is offered before there is something to import.
+ *
+ * WHAT IS NOT DRAWN, and why, is in admission-list.ts: three of the eleven
+ * per-row reasons have no usable sentence (RULINGS §9), the check card's
+ * "+N more" overflow line has markup but no copy, and the history card has no
+ * empty state. Each is left undrawn and escalated rather than invented.
+ */
+export function AdmissionListTab({
+  draft,
+  mayWrite,
+}: {
+  draft: RegistrationDraft | undefined
+  mayWrite: boolean
+}) {
+  const [filter, setFilter] = useState("all")
+  const [search, setSearch] = useState("")
+  const [mode, setMode] = useState<"MERGE" | "REPLACE">("MERGE")
+  const [chosen, setChosen] = useState<File | null>(null)
+  const [check, setCheck] = useState<AdmissionCheck | undefined>(undefined)
+  const [refused, setRefused] = useState<string | null>(null)
+  const picker = useRef<HTMLInputElement | null>(null)
+
+  const list = useAdmissionList(filter, search)
+  const uploads = useAdmissionUploads()
+  const runCheck = useCheckAdmissionList()
+  const runImport = useImportAdmissionList()
+
+  const pattern = draft?.settings?.matricPattern ?? ""
+  const rows = checkRowLines(check, pattern)
+  const counts = checkCounts(check)
+  const button = importButton(check)
+  const students = list.data?.students ?? []
+  const cap = listCapNote(list.data?.matching ?? 0, students.length)
+  const history = uploads.data ?? []
+
+  const headings = Object.values(list.data?.fields ?? {})
+
+  /**
+   * THE DRAWN SENTENCE ON THE CARD WHERE THERE IS ONE, and the module's
+   * generic toast where there is not. A whole-file refusal the canvas words is
+   * part of the card (`:320`); one it does not word would otherwise be
+   * silent, so it falls back to the convention every other tab here uses.
+   */
+  const refusedBy = (said: string) => (error: unknown) => {
+    setChosen(null)
+    setCheck(undefined)
+
+    const drawn = fileRefusalSaid(error)
+
+    setRefused(drawn)
+
+    if (drawn === null) {
+      toast.error(said, {
+        description: envelopeMessage(error, "Nothing was changed."),
+      })
+    }
+  }
+
+  const download = () => {
+    const pinned = (locked: string) =>
+      (draft?.steps ?? [])
+        .flatMap((step) => step.fields)
+        .find((field) => field.locked === locked)?.options?.[0] ?? ""
+
+    const body = templateCsv(headings, {
+      matric: draft?.settings?.matricExample ?? "",
+      faculty: pinned("faculty"),
+      level: pinned("level"),
+      programmeType: pinned("ptype"),
+    })
+
+    const url = URL.createObjectURL(new Blob([body], { type: "text/csv" }))
+    const link = document.createElement("a")
+
+    link.href = url
+    link.download = templateFilename(draft?.slug ?? "admission-list")
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 16,
+        alignItems: "flex-start",
+      }}
+    >
+      <div
+        style={{
+          flex: "1 1 340px",
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 16,
+        }}
+      >
+        <div style={CARD}>
+          <div style={HEADING}>{UPLOAD_HEADING}</div>
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 3,
+              lineHeight: 1.55,
+            }}
+          >
+            {UPLOAD_INTRO}
+          </div>
+
+          <input
+            ref={picker}
+            type="file"
+            accept={UPLOAD_ACCEPT}
+            /* No aria-label: `display: none` takes this out of the
+               accessibility tree, so the labelled control is the button. */
+            style={{ display: "none" }}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+
+              /* Cleared either way, so choosing the same file twice still
+                 fires a change. */
+              event.target.value = ""
+
+              if (file === undefined) {
+                return
+              }
+
+              setChosen(file)
+              setRefused(null)
+              runCheck.mutate(
+                { file },
+                {
+                  onSuccess: (answer) => setCheck(answer),
+                  onError: refusedBy("That file was not read."),
+                }
+              )
+            }}
+          />
+
+          <div
+            style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}
+          >
+            <button
+              type="button"
+              disabled={!mayWrite || runCheck.isPending}
+              onClick={() => picker.current?.click()}
+              style={{
+                background: "var(--accent)",
+                color: "#fff",
+                fontSize: 13,
+                fontWeight: 500,
+                padding: "10px 15px",
+                borderRadius: 10,
+                border: "none",
+                cursor: mayWrite ? "pointer" : "default",
+                fontFamily: "inherit",
+              }}
+            >
+              {CHOOSE_FILE}
+            </button>
+            <button
+              type="button"
+              onClick={download}
+              /*
+               * NOT OFFERED UNTIL THE SERVER'S HEADINGS ARE IN HAND. Without
+               * them there is no template certain to match what the importer
+               * accepts, and no drawn sentence says so — a disabled control is
+               * the honest state rather than an invented one.
+               */
+              disabled={headings.length === 0}
+              style={{
+                fontSize: 12.5,
+                color: "var(--txt2)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 10,
+                padding: "9px 13px",
+                whiteSpace: "nowrap",
+                background: "none",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {DOWNLOAD_TEMPLATE}
+            </button>
+          </div>
+
+          {columnsNote(headings) === null ? null : (
+            <div style={NOTE}>{columnsNote(headings)}</div>
+          )}
+
+          {refused === null ? null : (
+            <div
+              style={{
+                background: "var(--neg-bg)",
+                color: "var(--neg)",
+                borderRadius: 10,
+                padding: "9px 12px",
+                fontSize: 12.5,
+                marginTop: 12,
+                lineHeight: 1.5,
+              }}
+            >
+              {refused}
+            </div>
+          )}
+        </div>
+
+        {check === undefined ? null : (
+          <div style={CARD}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={HEADING}>{CHECK_HEADING}</div>
+              <span style={{ ...MONO, fontSize: 11.5, color: "var(--txt3)" }}>
+                {checkFileLine(check)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: 8,
+                marginTop: 12,
+              }}
+            >
+              {counts.map((count) => (
+                <div
+                  key={count.label}
+                  style={{
+                    background: "var(--panel)",
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 18,
+                      fontWeight: 600,
+                      color: count.tone,
+                    }}
+                  >
+                    {count.value}
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--txt3)" }}>
+                    {count.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {rows.map((line) => (
+              <div
+                key={`${line.row}-${line.matric}`}
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  padding: "7px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                }}
+              >
+                <span
+                  style={{
+                    ...MONO,
+                    color: "var(--txt4)",
+                    flex: "0 0 46px",
+                  }}
+                >
+                  row {line.row}
+                </span>
+                <span style={{ ...MONO, ...CLIPPED, flex: "0 0 130px" }}>
+                  {line.matric}
+                </span>
+                <span
+                  style={{
+                    color: line.refusing ? "var(--neg)" : "var(--warn)",
+                    minWidth: 0,
+                  }}
+                >
+                  {line.message}
+                </span>
+              </div>
+            ))}
+
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--txt3)",
+                margin: "14px 0 6px",
+              }}
+            >
+              {HOW_TO_IMPORT}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {IMPORT_MODES.map((each) => (
+                <button
+                  key={each.value}
+                  type="button"
+                  aria-pressed={mode === each.value}
+                  disabled={!mayWrite}
+                  onClick={() => setMode(each.value)}
+                  style={CHIP(mode === each.value)}
+                >
+                  {each.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ ...NOTE, marginTop: 6 }}>{modeNote(mode)}</div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheck(undefined)
+                  setChosen(null)
+                }}
+                style={{
+                  fontSize: 13,
+                  color: "var(--txt2)",
+                  padding: "10px 6px",
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {CANCEL_LABEL}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !mayWrite ||
+                  !button.enabled ||
+                  chosen === null ||
+                  runImport.isPending
+                }
+                onClick={() => {
+                  if (chosen === null) {
+                    return
+                  }
+
+                  runImport.mutate(
+                    { file: chosen, mode },
+                    {
+                      onSuccess: (answer) => {
+                        setCheck(undefined)
+                        setChosen(null)
+                        toast.success(importedToast(answer.upload.counts))
+                      },
+                      onError: refusedBy("That list was not imported."),
+                    }
+                  )
+                }}
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  padding: "10px 16px",
+                  borderRadius: 10,
+                  border: "none",
+                  fontFamily: "inherit",
+                  color: button.enabled ? "#fff" : "var(--txt4)",
+                  background: button.enabled ? "var(--accent)" : "var(--panel)",
+                  cursor: button.enabled && mayWrite ? "pointer" : "default",
+                }}
+              >
+                {button.label}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div style={CARD}>
+          <div style={HEADING}>{UPLOAD_HISTORY_HEADING}</div>
+          {/*
+           * THE CANVAS DRAWS NO EMPTY STATE HERE — a heading and a bare
+           * `sc-for`, so a school that has never imported sees a titled card
+           * with nothing in it, while the list panel beside it DOES have one.
+           * The absence reads as an oversight rather than a choice, so it is
+           * requested of Design; until then this says nothing rather than
+           * inventing a sentence.
+           */}
+          {history.map((upload, at) => {
+            const line = uploadLine(upload)
+
+            return (
+              <div
+                key={`${upload.file.name}-${upload.uploadedAt ?? at}`}
+                style={{
+                  padding: "9px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12.5,
+                }}
+              >
+                <div>{line.line}</div>
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: "var(--txt4)",
+                    marginTop: 2,
+                  }}
+                >
+                  {line.sub}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <div
+        style={{
+          flex: "2 1 520px",
+          minWidth: 0,
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "16px 18px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          {LIST_FILTERS.map((each) => (
+            <button
+              key={each.value}
+              type="button"
+              aria-pressed={filter === each.value}
+              onClick={() => setFilter(each.value)}
+              style={CHIP(filter === each.value)}
+            >
+              {filterChipLabel(
+                each.label,
+                each.value === "all"
+                  ? (list.data?.total ?? 0)
+                  : each.value === "registered"
+                    ? (list.data?.registered ?? 0)
+                    : (list.data?.total ?? 0) - (list.data?.registered ?? 0)
+              )}
+            </button>
+          ))}
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={SEARCH_PLACEHOLDER}
+            aria-label="Search the admission list"
+            style={{
+              marginLeft: "auto",
+              width: 220,
+              background: "var(--panel)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "8px 11px",
+              fontSize: 12.5,
+              color: "var(--txt)",
+              /* The canvas's `outline:none` (`:342`) is not lifted: the
+                 product-wide focus-ring guard forbids it, and killing the
+                 ring on a text input is an accessibility regression rather
+                 than a visual decision. */
+              fontFamily: "inherit",
+            }}
+          />
+        </div>
+
+        {(draft?.settings?.admissionCheck ?? true) ? null : (
+          <div
+            style={{
+              background: "var(--warn-bg)",
+              color: "var(--warn)",
+              borderRadius: 10,
+              padding: "9px 12px",
+              fontSize: 12,
+              marginTop: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            {CHECK_OFF_WARNING}
+          </div>
+        )}
+
+        <div
+          style={{
+            ...GRID,
+            padding: "14px 4px 8px",
+            borderBottom: "1px solid var(--line-strong)",
+            fontSize: 10.5,
+            letterSpacing: ".09em",
+            color: "var(--txt4)",
+            fontWeight: 600,
+          }}
+        >
+          <div>{LIST_COLUMNS[0]}</div>
+          <div>{LIST_COLUMNS[1]}</div>
+          <div>{LIST_COLUMNS[2]}</div>
+          <div style={{ textAlign: "right" }}>{LIST_COLUMNS[3]}</div>
+        </div>
+
+        {students.length === 0 ? (
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt4)",
+              padding: "18px 4px",
+            }}
+          >
+            {NO_STUDENTS_MATCH}
+          </div>
+        ) : null}
+
+        {students.map((student) => {
+          const line = studentLine(student)
+
+          return (
+            <div
+              key={line.matric}
+              style={{
+                ...GRID,
+                alignItems: "center",
+                padding: "9px 4px",
+                borderBottom: "1px solid var(--line)",
+                fontSize: 12.5,
+              }}
+            >
+              <div style={{ ...MONO, fontSize: 11.5 }}>{line.matric}</div>
+              <div style={CLIPPED}>{line.name}</div>
+              <div style={{ ...CLIPPED, color: "var(--txt2)" }}>
+                {line.programme}
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <span
+                  style={{
+                    ...MONO,
+                    fontSize: 9.5,
+                    letterSpacing: ".07em",
+                    padding: "3px 9px",
+                    borderRadius: 999,
+                    color: line.tone,
+                    background: line.background,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {line.status}
+                </span>
+              </div>
+            </div>
+          )
+        })}
+
+        {cap === null ? null : (
+          <div style={{ fontSize: 11.5, color: "var(--txt4)", paddingTop: 8 }}>
+            {cap}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

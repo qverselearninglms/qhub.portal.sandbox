@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   updateBranding: vi.fn(),
   uploadLogo: vi.fn(),
   publishVersion: vi.fn(),
+  admissionList: vi.fn(),
+  admissionUploads: vi.fn(),
+  checkAdmissionList: vi.fn(),
+  importAdmissionList: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -49,12 +53,18 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useUpdateBranding: () => mocks.updateBranding(),
   useUploadLogo: () => mocks.uploadLogo(),
   usePublishVersion: () => mocks.publishVersion(),
+  useAdmissionList: (filter: string, search: string) =>
+    mocks.admissionList(filter, search),
+  useAdmissionUploads: () => mocks.admissionUploads(),
+  useCheckAdmissionList: () => mocks.checkAdmissionList(),
+  useImportAdmissionList: () => mocks.importAdmissionList(),
 }))
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }))
 
+import { AdmissionListTab } from "@/modules/registration-form/components/AdmissionListTab"
 import { RegistrationFormScreen } from "@/modules/registration-form/components/RegistrationFormScreen"
 
 let host: HTMLDivElement
@@ -73,6 +83,8 @@ let settingsSaved: ReturnType<typeof vi.fn>
 let brandingSaved: ReturnType<typeof vi.fn>
 let logoUploaded: ReturnType<typeof vi.fn>
 let published: ReturnType<typeof vi.fn>
+let checked: ReturnType<typeof vi.fn>
+let imported: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -190,6 +202,33 @@ beforeEach(() => {
   mocks.uploadLogo.mockReturnValue({ mutate: logoUploaded })
   published = vi.fn()
   mocks.publishVersion.mockReturnValue({ mutate: published, isPending: false })
+  checked = vi.fn()
+  mocks.checkAdmissionList.mockReturnValue({
+    mutate: checked,
+    isPending: false,
+  })
+  imported = vi.fn()
+  mocks.importAdmissionList.mockReturnValue({
+    mutate: imported,
+    isPending: false,
+  })
+  mocks.admissionList.mockReturnValue({
+    data: {
+      students: [],
+      total: 0,
+      registered: 0,
+      matching: 0,
+      fields: {},
+      limit: 60,
+    },
+    isPending: false,
+    isError: false,
+  })
+  mocks.admissionUploads.mockReturnValue({
+    data: [],
+    isPending: false,
+    isError: false,
+  })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -415,6 +454,729 @@ describe("the header", () => {
 
     expect(host.textContent).not.toContain("Institutions")
     expect(host.textContent).not.toContain("›")
+  })
+})
+
+describe("the admission list tab", () => {
+  const FIELDS = {
+    matric_number: "Matric number",
+    jamb_number: "JAMB number",
+    surname: "Surname",
+    first_name: "First name",
+    faculty: "Faculty",
+    level: "Level",
+    programme_type: "Programme type",
+    department: "Department",
+  }
+
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const named = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === text
+    ) as HTMLButtonElement | undefined
+
+  const withList = (
+    over: Record<string, unknown> = {},
+    settings: Record<string, unknown> = {}
+  ) => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          slug: "kasu",
+          short: "KASU",
+          settings: {
+            ...held.data.draft.settings,
+            matricPattern: "KASU/YYYY/NNNNN",
+            matricExample: "KASU/2026/10234",
+            admissionCheck: true,
+            ...settings,
+          },
+          steps: [
+            {
+              id: 1,
+              position: 1,
+              title: "Programme",
+              description: null,
+              editable: true,
+              fields: [
+                {
+                  id: 41,
+                  position: 1,
+                  type: "select",
+                  label: "Faculty",
+                  help: null,
+                  required: true,
+                  locked: "faculty",
+                  lockedBadge: "LOCKED · USED FOR FEES",
+                  lockedReason: null,
+                  optionsPinned: true,
+                  condition: null,
+                  options: ["Science", "Arts"],
+                },
+                {
+                  id: 42,
+                  position: 2,
+                  type: "select",
+                  label: "Level",
+                  help: null,
+                  required: true,
+                  locked: "level",
+                  lockedBadge: "LOCKED · USED FOR FEES",
+                  lockedReason: null,
+                  optionsPinned: true,
+                  condition: null,
+                  options: ["100 Level", "200 Level"],
+                },
+                {
+                  id: 43,
+                  position: 3,
+                  type: "select",
+                  label: "Programme type",
+                  help: null,
+                  required: true,
+                  locked: "ptype",
+                  lockedBadge: "LOCKED · USED FOR FEES",
+                  lockedReason: null,
+                  optionsPinned: true,
+                  condition: null,
+                  options: ["Degree", "Certificate"],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })
+
+    mocks.admissionList.mockReturnValue({
+      data: {
+        students: [],
+        total: 0,
+        registered: 0,
+        matching: 0,
+        fields: FIELDS,
+        limit: 60,
+        ...over,
+      },
+      isPending: false,
+      isError: false,
+    })
+  }
+
+  const openAdmits = async () => {
+    await open()
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Admission list"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+  }
+
+  const choose = async (file: File) => {
+    const picker = host.querySelector("input[type='file']") as HTMLInputElement
+
+    Object.defineProperty(picker, "files", {
+      value: [file],
+      configurable: true,
+    })
+
+    await act(async () =>
+      picker.dispatchEvent(new Event("change", { bubbles: true }))
+    )
+  }
+
+  const aCheck = (over: Record<string, unknown> = {}) => ({
+    file: {
+      name: "roll.csv",
+      rowsInSheet: 3,
+      columns: [],
+      columnsUnmatched: [],
+    },
+    counts: { newStudents: 2, updates: 1, skipped: 0 },
+    rows: [],
+    ...over,
+  })
+
+  it("draws the upload card with the drawn copy", async () => {
+    withList()
+    await openAdmits()
+
+    expect(host.textContent).toContain("Upload the registry's admission list")
+    expect(host.textContent).toContain(
+      "A CSV with one row per admitted student."
+    )
+    expect(named("Choose CSV")).toBeTruthy()
+    expect(named("Download template")).toBeTruthy()
+    /* The mode picker is drawn in the check card, so nothing about importing
+       is offered before there is something to import. */
+    expect(host.textContent).not.toContain("How to import")
+    expect(named("Add & update")).toBeUndefined()
+  })
+
+  /**
+   * THE LABEL IS VERBATIM AND THE PICKER IS WIDER, and that mismatch is
+   * recorded rather than patched: ruling §12 widened the picker to the four
+   * formats the server reads, and the drawn label names one of them. Editing
+   * the label was the wrong fix and was reverted.
+   */
+  it("keeps the drawn CSV label while accepting all four formats", async () => {
+    withList()
+    await openAdmits()
+
+    expect(named("Choose CSV")).toBeTruthy()
+    expect(
+      (host.querySelector("input[type='file']") as HTMLInputElement).accept
+    ).toBe(".csv,.txt,.xlsx,.xls")
+  })
+
+  it("names the columns from the server's own headings", async () => {
+    withList()
+    await openAdmits()
+
+    expect(host.textContent).toContain(
+      "Columns: Matric number (required), JAMB number, Surname, First name, Faculty, Level, Programme type, Department. Headings can be in any order."
+    )
+  })
+
+  it("offers no template until the headings have arrived", async () => {
+    /* No drawn sentence says the template is unavailable, so the control is
+     * disabled rather than captioned with something invented. */
+    withList({ fields: {} })
+    await openAdmits()
+
+    expect(named("Download template")?.disabled).toBe(true)
+    expect(host.textContent).not.toContain("Columns:")
+  })
+
+  it("explains each import mode and switches between them", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("How to import")
+    expect(host.textContent).toContain(
+      "Adds new matric numbers and updates existing ones. Nobody is removed."
+    )
+
+    await act(async () => named("Replace the list")?.click())
+
+    expect(host.textContent).toContain(
+      "except anyone who has already registered, who is always kept"
+    )
+  })
+
+  it("checks a chosen file without importing it", async () => {
+    withList()
+    await openAdmits()
+
+    const file = new File(["x"], "roll.csv", { type: "text/csv" })
+
+    await choose(file)
+
+    expect(checked).toHaveBeenCalledWith({ file }, expect.anything())
+    expect(imported).not.toHaveBeenCalled()
+  })
+
+  it("draws a refused file's own sentence on the card", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { error: { code: "ADMISSION_LIST_NO_MATRIC_COLUMN" } },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain(
+      "No matric number column found. The first row must be headings — download the template to see them."
+    )
+    /* On the card, as the canvas draws it — not also shouted as a toast. */
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(host.textContent).not.toContain("Check before importing")
+  })
+
+  /**
+   * AN UNREADABLE FILE HAS NO DRAWN SENTENCE (see fileRefusalSaid), so it
+   * takes the module's generic toast instead of a chip saying something the
+   * canvas never worded.
+   */
+  it("falls back to the generic line where no sentence is drawn", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { error: { code: "ADMISSION_LIST_UNREADABLE" } },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(toast.error).toHaveBeenCalledWith("That file was not read.", {
+      description: "Nothing was changed.",
+    })
+    expect(host.textContent).not.toContain("Upload a .csv file")
+  })
+
+  it("clears a drawn refusal when the next file is chosen", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { error: { code: "ADMISSION_LIST_EMPTY" } },
+        })
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "empty.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("The file is empty.")
+
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).not.toContain("The file is empty.")
+    expect(host.textContent).toContain("Check before importing")
+  })
+
+  it("draws the check card's counts and skipped rows", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(
+          aCheck({
+            counts: { newStudents: 1, updates: 0, skipped: 1 },
+            rows: [
+              {
+                row: 3,
+                matric: "",
+                values: {},
+                action: "SKIP",
+                skipped: [{ code: "MATRIC_MISSING" }],
+                warnings: [],
+              },
+            ],
+          })
+        )
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("Check before importing")
+    expect(host.textContent).toContain("roll.csv · 3 rows")
+    expect(host.textContent).toContain("new students")
+    expect(host.textContent).toContain("row 3")
+    expect(host.textContent).toContain("no matric number")
+    expect(named("Import 1 student")).toBeTruthy()
+  })
+
+  /**
+   * A ROW SKIPPED ONLY FOR AN UNWORDED REASON IS STILL LISTED AND STILL
+   * COUNTED — ruling §9's accepted cost, visible here: the registrar sees the
+   * row and the count, and the reason column is empty because no sentence is
+   * drawn for it.
+   */
+  it("lists a row whose only reason has no drawn sentence", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(
+          aCheck({
+            counts: { newStudents: 0, updates: 0, skipped: 1 },
+            rows: [
+              {
+                row: 4,
+                matric: "KASU/2026/10301",
+                values: {},
+                action: "SKIP",
+                skipped: [
+                  {
+                    code: "VALUE_TOO_LONG",
+                    field: "programme_type",
+                    limit: 40,
+                    length: 63,
+                  },
+                ],
+                warnings: [],
+              },
+            ],
+          })
+        )
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("row 4")
+    expect(host.textContent).toContain("KASU/2026/10301")
+    /* Counted, so the import is still refused. */
+    expect(named("Nothing to import")).toBeTruthy()
+    expect(named("Nothing to import")?.disabled).toBe(true)
+  })
+
+  it("imports the checked file in the chosen mode and reports the counts", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    imported.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.({
+          upload: {
+            file: { name: "roll.csv" },
+            mode: "REPLACE",
+            uploadedBy: "Amina Rivera",
+            uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+            counts: {
+              rowsInSheet: 3,
+              added: 2,
+              updated: 1,
+              removed: 4,
+              skipped: 0,
+            },
+          },
+          rows: [],
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { success: ReturnType<typeof vi.fn> }
+    }
+
+    toast.success.mockClear()
+    await openAdmits()
+
+    const file = new File(["x"], "roll.csv", { type: "text/csv" })
+
+    await choose(file)
+
+    await act(async () => named("Replace the list")?.click())
+    await act(async () => named("Import 3 students")?.click())
+
+    /* THE FILE IS SENT AGAIN: the check writes nothing and keeps nothing, so
+       there is no server-side handle to import by. */
+    expect(imported).toHaveBeenCalledWith(
+      { file, mode: "REPLACE" },
+      expect.anything()
+    )
+    expect(toast.success).toHaveBeenCalledWith(
+      "2 added · 1 updated · 4 removed"
+    )
+  })
+
+  it("cancels a check without importing", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(host.textContent).toContain("Check before importing")
+
+    await act(async () => named("Cancel")?.click())
+
+    expect(host.textContent).not.toContain("Check before importing")
+    expect(imported).not.toHaveBeenCalled()
+  })
+
+  it("draws the list's column headings and its empty state", async () => {
+    withList()
+    await openAdmits()
+
+    const heads = Array.from(host.querySelectorAll("div")).find(
+      (d) => d.textContent?.trim() === "MATRICNAMEPROGRAMMESTATUS"
+    )
+
+    /* All four, in the drawn order — asserting MATRIC and PROGRAMME alone
+       passes just as well when STATUS has been dropped. */
+    expect(heads).toBeTruthy()
+    expect(host.textContent).toContain("No students match.")
+  })
+
+  /**
+   * A SKIPPED ROW AND A WARNED ROW ARE TONED APART — the first refuses the
+   * import, the second does not. The fixture carries ONE OF EACH, because a
+   * file of skips alone cannot show that the tone is read from the row rather
+   * than fixed.
+   */
+  it("tones a skipped row apart from a warned one", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(
+          aCheck({
+            counts: { newStudents: 1, updates: 0, skipped: 1 },
+            rows: [
+              {
+                row: 2,
+                matric: "",
+                values: {},
+                action: "SKIP",
+                skipped: [{ code: "MATRIC_MISSING" }],
+                warnings: [],
+              },
+              {
+                row: 3,
+                matric: "KASU/2026/10302",
+                values: {},
+                action: "ADD",
+                skipped: [],
+                warnings: [{ code: "NAME_MISSING" }],
+              },
+            ],
+          })
+        )
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    const toneOf = (words: string) =>
+      Array.from(host.querySelectorAll("span")).find((span) =>
+        span.textContent?.includes(words)
+      )?.style.color
+
+    expect(toneOf("no matric number")).toBe("var(--neg)")
+    expect(toneOf("the student types it")).toBe("var(--warn)")
+  })
+
+  it("draws a student row and its status", async () => {
+    withList({
+      students: [
+        {
+          matricNumber: "KASU/2026/10301",
+          jambNumber: null,
+          surname: "Okeke",
+          firstName: "Ada",
+          faculty: "Science",
+          level: "100 Level",
+          programmeType: "Degree",
+          department: null,
+          registeredSubmissionRef: "KASU-0041",
+          registered: true,
+        },
+      ],
+      total: 1,
+      registered: 1,
+      matching: 1,
+    })
+    await openAdmits()
+
+    expect(host.textContent).toContain("Ada Okeke")
+    expect(host.textContent).toContain("Science · 100 Level · Degree")
+    expect(host.textContent).toContain("REGISTERED")
+  })
+
+  it("counts each filter chip from the served totals", async () => {
+    withList({ total: 10, registered: 4, matching: 10 })
+    await openAdmits()
+
+    expect(named("All · 10")).toBeTruthy()
+    expect(named("Registered · 4")).toBeTruthy()
+    /* Not served directly — the remainder of the two that are. */
+    expect(named("Not yet registered · 6")).toBeTruthy()
+  })
+
+  it("asks the API for the chosen filter", async () => {
+    withList({ total: 10, registered: 4, matching: 10 })
+    await openAdmits()
+
+    await act(async () => named("Registered · 4")?.click())
+
+    expect(mocks.admissionList).toHaveBeenCalledWith("registered", "")
+  })
+
+  it("asks the API for a typed search", async () => {
+    withList()
+    await openAdmits()
+
+    const box = byLabel("Search the admission list") as HTMLInputElement
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set
+
+      setter?.call(box, "Okeke")
+      box.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    expect(mocks.admissionList).toHaveBeenCalledWith("all", "Okeke")
+  })
+
+  /** RULINGS §11: the note names `matching`, not `total`. */
+  it("says how many the filter matched when the page is capped", async () => {
+    withList({
+      students: Array.from({ length: 60 }, (_, at) => ({
+        matricNumber: `KASU/2026/1${String(at).padStart(4, "0")}`,
+        jambNumber: null,
+        surname: "Okeke",
+        firstName: "Ada",
+        faculty: null,
+        level: null,
+        programmeType: null,
+        department: null,
+        registeredSubmissionRef: null,
+        registered: false,
+      })),
+      total: 4182,
+      registered: 0,
+      matching: 70,
+    })
+    await openAdmits()
+
+    expect(host.textContent).toContain(
+      "Showing 60 of 70 — search to find a student."
+    )
+    /* Against `total` the note would have read "60 of 4,182". */
+    expect(host.textContent).not.toContain("of 4182")
+  })
+
+  it("warns when the admission check is switched off", async () => {
+    withList({}, { admissionCheck: false })
+    await openAdmits()
+
+    expect(host.textContent).toContain(
+      "The admission check is off in Settings — anyone with a valid-format matric number can register."
+    )
+  })
+
+  /**
+   * THE WARNING IS NOT DRAWN UNTIL THE SETTING IS KNOWN. `admissionCheck` is
+   * a required boolean on the wire, so it is absent only when the draft itself
+   * is — and a card telling a registrar their check is off, drawn because
+   * nothing has loaded yet, would be a false alarm on a real risk.
+   */
+  it("says nothing about the check before the draft is known", async () => {
+    withList()
+    await act(async () => {
+      root.render(<AdmissionListTab draft={undefined} mayWrite />)
+    })
+
+    expect(host.textContent).toContain("Upload the registry's admission list")
+    expect(host.textContent).not.toContain("The admission check is off")
+  })
+
+  it("says nothing about the check when it is on", async () => {
+    withList({}, { admissionCheck: true })
+    await openAdmits()
+
+    expect(host.textContent).not.toContain("The admission check is off")
+  })
+
+  it("draws the history card's rows", async () => {
+    withList()
+    mocks.admissionUploads.mockReturnValue({
+      data: [
+        {
+          file: { name: "roll.csv" },
+          mode: "REPLACE",
+          uploadedBy: "Amina Rivera",
+          uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+          counts: {
+            rowsInSheet: 3,
+            added: 2,
+            updated: 1,
+            removed: 0,
+            skipped: 0,
+          },
+        },
+      ],
+      isPending: false,
+      isError: false,
+    })
+    await openAdmits()
+
+    expect(host.textContent).toContain("Upload history")
+    expect(host.textContent).toContain("roll.csv · replaced the list")
+    expect(host.textContent).toContain(
+      "21 Oct 2026 · 14:32 · Amina Rivera · 2 added, 1 updated"
+    )
+  })
+
+  /**
+   * THE CHECK CARD OUTLIVES THE PERMISSION. A reader never opens one — no file
+   * can be chosen — so the mode chips' own write gate is only ever reached
+   * this way: the card is on screen when the permission read comes back
+   * without `admissions.manage`, and the screen re-renders around it.
+   */
+  it("disables the mode chips when the permission drops mid-check", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    await openAdmits()
+
+    await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
+
+    expect(named("Add & update")?.disabled).toBe(false)
+
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    expect(host.textContent).toContain("Check before importing")
+    expect(named("Add & update")?.disabled).toBe(true)
+    expect(named("Import 3 students")?.disabled).toBe(true)
+  })
+
+  it("gives a reader the writes disabled and the reads intact", async () => {
+    withList({ total: 2, registered: 1, matching: 2 })
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Admission list"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+
+    expect(named("Choose CSV")?.disabled).toBe(true)
+    /* Reading is not writing: the template and the filters stay live. */
+    expect(named("Download template")?.disabled).toBe(false)
+    expect(named("All · 2")?.disabled).toBe(false)
   })
 })
 
@@ -1629,11 +2391,16 @@ describe("the branding tab", () => {
     withBrand()
     await openBranding()
 
-    /* The drawn note promised SVG; the endpoint refuses it, because an SVG
-     * served from this origin is stored XSS. */
+    /*
+     * THE NOTE IS VERBATIM AND THE PICKER IS NARROWER. The drawn note names
+     * SVG; the endpoint refuses it, because one served from this origin is
+     * stored XSS. The words are not mine to edit, so the mismatch is recorded
+     * rather than patched — see branding-tab.ts.
+     */
     expect(filePicker().accept).toBe("image/png,image/jpeg")
-    expect(host.textContent).not.toContain("SVG")
-    expect(host.textContent).toContain("PNG or JPG, square works best")
+    expect(host.textContent).toContain(
+      "PNG, JPG or SVG, square works best, up to 300 KB."
+    )
   })
 
   it("marks the chosen swatch and sends it", async () => {
@@ -2168,14 +2935,15 @@ describe("the unbuilt tabs", () => {
     expect(host.textContent).not.toContain("Build is not built yet.")
 
     /*
-     * THE NAMED TAB MOVES AS SLICES LAND. Build got a body at S9A.2a,
-     * Settings at S9A.6 and Branding at S9A.5, so this asserts the
-     * placeholder on one that still has none rather than on a tab that keeps
-     * being the next thing built.
+     * THE NAMED TAB MOVES AS SLICES LAND, and this is the fourth time it has.
+     * Build got a body at S9A.2a, Branding at S9A.5, Settings at S9A.6,
+     * Preview at S9A.7, Publish & share at S9A.9 and Admission list at
+     * S9A.8 — so Submissions is the only tab left with no body, and when
+     * S9A.10 lands this test has nothing to assert and should go.
      */
-    await press("Admission list")
+    await press("Submissions")
 
-    expect(host.textContent).toContain("Admission list is not built yet.")
+    expect(host.textContent).toContain("Submissions is not built yet.")
 
     await press("Build")
 
@@ -2185,7 +2953,13 @@ describe("the unbuilt tabs", () => {
   it("leaves no placeholder on a tab that now has a body", async () => {
     await open()
 
-    for (const built of ["Branding", "Settings"]) {
+    for (const built of [
+      "Branding",
+      "Settings",
+      "Preview",
+      "Admission list",
+      "Publish & share",
+    ]) {
       await press(built)
 
       expect(host.textContent).not.toContain("is not built yet.")

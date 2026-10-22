@@ -1,6 +1,12 @@
 import apiClient from "@/lib/clients/apiClient"
 
 import type {
+  AdmissionCheck,
+  AdmissionCheckRow,
+  AdmissionStudent,
+  AdmissionUpload,
+} from "@/modules/registration-form/components/admission-list"
+import type {
   RegistrationFormDraftRead,
   RegistrationFormWriteRead,
   RegistrationVersionRow,
@@ -377,6 +383,108 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Describe an uploaded roll without writing anything — S9A.8's "Check
+   * before importing" card.
+   *
+   * MULTIPART, under the key `file`, which is what the `mimes:csv,txt,xlsx,xls`
+   * rule is written against. `Accept: application/json` for the reason the
+   * logo upload states: a failed validation redirects rather than answering
+   * 422 unless the request asks for JSON, and this route's refusals are ones a
+   * registrar meets.
+   */
+  checkAdmissionList: (file: File): Promise<AdmissionCheck> => {
+    const body = new FormData()
+
+    body.append("file", file)
+
+    return apiClient
+      .post<
+        { data: AdmissionCheck },
+        FormData
+      >(`${BASE}/admission-list/check`, body, { ...AUTH, headers: { Accept: "application/json" } })
+      .then((answer) => answer.data)
+  },
+
+  /**
+   * Import the roll — the one verb on this tab that writes.
+   *
+   * THE FILE IS SENT AGAIN rather than a token from the check. The check
+   * writes nothing and keeps nothing, so there is no server-side handle to
+   * import by; the mode decides whether anybody is removed.
+   *
+   * THE MODE IS UPPERCASE. `AdmissionListUpload::MODES` is ['MERGE','REPLACE']
+   * behind a `Rule::in`, and the canvas's own state holds the lowercase pair.
+   */
+  importAdmissionList: (
+    file: File,
+    mode: "MERGE" | "REPLACE"
+  ): Promise<{ upload: AdmissionUpload; rows: AdmissionCheckRow[] }> => {
+    const body = new FormData()
+
+    body.append("file", file)
+    body.append("mode", mode)
+
+    return apiClient
+      .post<
+        { data: { upload: AdmissionUpload; rows: AdmissionCheckRow[] } },
+        FormData
+      >(`${BASE}/admission-list/import`, body, {
+        ...AUTH,
+        headers: { Accept: "application/json" },
+      })
+      .then((answer) => answer.data)
+  },
+
+  /** The live list, filtered and searched — S9A.8's bottom panel. */
+  admissionList: (
+    filter: string,
+    search: string
+  ): Promise<{
+    students: AdmissionStudent[]
+    total: number
+    registered: number
+    matching: number
+    fields: Record<string, string>
+    limit: number
+  }> =>
+    apiClient
+      .get<{
+        data: AdmissionStudent[]
+        meta: {
+          total: number
+          registered: number
+          matching: number
+          fields: Record<string, string>
+          limit: number
+        }
+      }>(
+        `${BASE}/admission-list?filter=${encodeURIComponent(filter)}` +
+          (search === "" ? "" : `&search=${encodeURIComponent(search)}`),
+        AUTH
+      )
+      .then((answer) => ({
+        students: answer.data ?? [],
+        total: Number(answer.meta?.total ?? 0),
+        registered: Number(answer.meta?.registered ?? 0),
+        /*
+         * `matching` IS THE FILTERED COUNT and `total` is not. The cap note
+         * names the first; against the second it would read "60 of 4,182"
+         * while a search narrowed it to seventy.
+         */
+        matching: Number(answer.meta?.matching ?? 0),
+        /* The parser's own column headings, so the CSV template's header row
+           cannot drift from what the importer matches. */
+        fields: answer.meta?.fields ?? {},
+        limit: Number(answer.meta?.limit ?? 60),
+      })),
+
+  /** The upload history card, newest first. */
+  admissionUploads: (): Promise<AdmissionUpload[]> =>
+    apiClient
+      .get<{ data: AdmissionUpload[] }>(`${BASE}/admission-list/uploads`, AUTH)
+      .then((answer) => answer.data ?? []),
+
+  /**
    * How many students are on the admission list — the one tab badge that has
    * a count to show.
    *
@@ -397,4 +505,12 @@ export const registrationFormKeys = {
   versions: () => [...registrationFormKeys.all, "versions"] as const,
   admissionListCount: () =>
     [...registrationFormKeys.all, "admission-list-count"] as const,
+  /** Every list view, for invalidating them together after an import. */
+  admissionListAll: () =>
+    [...registrationFormKeys.all, "admission-list"] as const,
+  /** One view, keyed by its filter and search. */
+  admissionList: (filter: string, search: string) =>
+    [...registrationFormKeys.all, "admission-list", filter, search] as const,
+  admissionUploads: () =>
+    [...registrationFormKeys.all, "admission-uploads"] as const,
 }

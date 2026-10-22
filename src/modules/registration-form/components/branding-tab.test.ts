@@ -170,26 +170,31 @@ describe("the logo's size cap", () => {
   })
 })
 
-describe("the copy that had to change", () => {
+describe("the drawn note and the narrower picker", () => {
   /**
-   * THE DRAWN NOTE PROMISED SVG and the endpoint refuses it, because an SVG
-   * served from this origin under /storage/ is stored XSS. The clause is
-   * dropped and nothing else: a note that promises a format the next click
-   * refuses is worse than an edited sentence.
+   * THE NOTE IS VERBATIM AND THE PICKER IS NARROWER, and the gap between them
+   * is recorded here rather than closed by editing either.
+   *
+   * The drawn note names SVG; the endpoint refuses it, because one served
+   * from this origin under /storage/ is stored XSS. I first dropped the
+   * clause from the note, which was wrong — drawn copy is not mine to edit.
+   * The words stand, the picker stays safe, and the fix that makes the
+   * sentence true (rasterise on upload, as LogoRasteriser already does for
+   * email logos) is Design's and the user's call.
+   *
+   * THIS TEST IS THE RECORD OF THE MISMATCH. When the rasterise path ships,
+   * the second assertion here is the one that should fail.
    */
-  it("no longer offers a format the endpoint refuses", () => {
-    expect(LOGO_NOTE).not.toContain("SVG")
-    expect(LOGO_ACCEPT).not.toContain("svg")
-  })
-
-  it("keeps the rest of the drawn sentence word for word", () => {
+  it("keeps the drawn note word for word, SVG included", () => {
     expect(LOGO_NOTE).toBe(
-      "PNG or JPG, square works best, up to 300 KB. Without one, the short name is shown."
+      "PNG, JPG or SVG, square works best, up to 300 KB. Without one, the short name is shown."
     )
   })
 
-  it("offers exactly what the endpoint accepts", () => {
+  it("offers only the formats the endpoint accepts, which is fewer", () => {
     expect(LOGO_ACCEPT).toBe("image/png,image/jpeg")
+    expect(LOGO_NOTE).toContain("SVG")
+    expect(LOGO_ACCEPT).not.toContain("svg")
   })
 })
 

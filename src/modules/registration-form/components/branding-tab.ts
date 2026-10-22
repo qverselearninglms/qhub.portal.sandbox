@@ -41,9 +41,22 @@ export const WELCOME_LABEL = "Welcome text (first step only)"
 export const HELP_EMAIL_LABEL = "Help email"
 export const REMOVE_LOGO_LABEL = "Remove"
 
-/** The drawn note, minus the format the endpoint refuses. */
+/**
+ * The logo note, VERBATIM (canvas `:199`).
+ *
+ * IT NAMES SVG AND THE ENDPOINT REFUSES SVG, because one served from this
+ * origin under `/storage/` is stored XSS. I first dropped the clause, which
+ * was wrong: drawn copy is not mine to edit, and a mismatch between the words
+ * and the behaviour is a question about the BEHAVIOUR.
+ *
+ * So the words stand and the gap is escalated with the fix that closes it —
+ * rasterise the SVG on upload and store the PNG, which `LogoRasteriser`
+ * already does for email logos ("SVG logos are NOT sent to email ... the
+ * sender rasterises to PNG at upload"). That makes the sentence true rather
+ * than re-cutting it.
+ */
 export const LOGO_NOTE =
-  "PNG or JPG, square works best, up to 300 KB. Without one, the short name is shown."
+  "PNG, JPG or SVG, square works best, up to 300 KB. Without one, the short name is shown."
 
 /** What the file input offers, matching what the endpoint accepts. */
 export const LOGO_ACCEPT = "image/png,image/jpeg"

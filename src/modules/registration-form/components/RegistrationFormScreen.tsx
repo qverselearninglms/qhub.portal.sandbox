@@ -11,6 +11,7 @@ import {
   reviewDescription,
   selectedField,
 } from "@/modules/registration-form/components/review-card"
+import { AdmissionListTab } from "@/modules/registration-form/components/AdmissionListTab"
 import { BrandingTab } from "@/modules/registration-form/components/BrandingTab"
 import { PreviewTab } from "@/modules/registration-form/components/PreviewTab"
 import { PublishTab } from "@/modules/registration-form/components/PublishTab"
@@ -454,6 +455,8 @@ export function RegistrationFormScreen({
             </div>
           }
         </div>
+      ) : tab === "admits" ? (
+        <AdmissionListTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : tab === "publish" ? (
         <PublishTab
           draft={draft.data?.draft}

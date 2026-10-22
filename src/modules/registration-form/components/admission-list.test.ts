@@ -7,8 +7,8 @@ import {
   IMPORT_MODES,
   LIST_FILTERS,
   LIST_LIMIT,
-  MAX_UPLOAD_BYTES,
   UPLOAD_ACCEPT,
+  fileRefusalSaid,
   checkCounts,
   checkFileLine,
   checkRowLines,
@@ -534,9 +534,39 @@ describe("the upload control", () => {
     expect(UPLOAD_ACCEPT).toBe(".csv,.txt,.xlsx,.xls")
     expect(UPLOAD_ACCEPT).toContain(".xls")
   })
+})
 
-  it("caps at the server's own size", () => {
-    expect(MAX_UPLOAD_BYTES).toBe(10240 * 1024)
+describe("fileRefusalSaid", () => {
+  const refusal = (code: string) => ({
+    status: 422,
+    data: { error: { code } },
+  })
+
+  it("words the two whole-file refusals the canvas draws", () => {
+    expect(fileRefusalSaid(refusal("ADMISSION_LIST_EMPTY"))).toBe(
+      "The file is empty."
+    )
+    expect(fileRefusalSaid(refusal("ADMISSION_LIST_NO_MATRIC_COLUMN"))).toBe(
+      "No matric number column found. The first row must be headings — download the template to see them."
+    )
+  })
+
+  /**
+   * THE DRAWN SENTENCE FOR AN UNREADABLE FILE TELLS THE REGISTRAR TO CONVERT
+   * TO CSV, and ruling §12 made that false: the server reads .xlsx, .xls and
+   * .txt too. So the sentence is not reused here and nothing is invented in
+   * its place — the assertion pairs with the one above it, and should fail the
+   * day Design re-cuts the sentence or the picker narrows back to CSV.
+   */
+  it("has no sentence for a file it could not read", () => {
+    expect(fileRefusalSaid(refusal("ADMISSION_LIST_UNREADABLE"))).toBeNull()
+    expect(UPLOAD_ACCEPT).toContain(".xlsx")
+  })
+
+  it("has no sentence for a refusal of another kind", () => {
+    expect(fileRefusalSaid(refusal("MISSING_PERMISSION"))).toBeNull()
+    expect(fileRefusalSaid(new Error("socket hang up"))).toBeNull()
+    expect(fileRefusalSaid(undefined)).toBeNull()
   })
 })
 

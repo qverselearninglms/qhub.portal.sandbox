@@ -164,6 +164,62 @@ export function useReorderFields() {
  * What it does instead is invalidate the versions read, because the header's
  * chip, its publish label and the tab's list are all derived from it.
  */
+/**
+ * The live list, keyed by its filter and search so each view is cached on its
+ * own — and so a typed search does not discard the unfiltered list behind it.
+ */
+export function useAdmissionList(filter: string, search: string) {
+  return useQuery({
+    queryKey: registrationFormKeys.admissionList(filter, search),
+    queryFn: () => registrationFormService.admissionList(filter, search),
+  })
+}
+
+export function useAdmissionUploads() {
+  return useQuery({
+    queryKey: registrationFormKeys.admissionUploads(),
+    queryFn: () => registrationFormService.admissionUploads(),
+  })
+}
+
+/**
+ * Check a file. NOT a query: it takes a file the registrar just chose, writes
+ * nothing, and must not be replayed from a cache.
+ */
+export function useCheckAdmissionList() {
+  return useMutation({
+    mutationFn: ({ file }: { file: File }) =>
+      registrationFormService.checkAdmissionList(file),
+  })
+}
+
+/**
+ * Import a file.
+ *
+ * INVALIDATES THREE READS, because one import moves all of them: the list
+ * itself, the history card above it, and the tab badge's count in the shell.
+ * The draft is untouched — an import writes students, not the form.
+ */
+export function useImportAdmissionList() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ file, mode }: { file: File; mode: "MERGE" | "REPLACE" }) =>
+      registrationFormService.importAdmissionList(file, mode),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: registrationFormKeys.admissionListAll(),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: registrationFormKeys.admissionUploads(),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: registrationFormKeys.admissionListCount(),
+      })
+    },
+  })
+}
+
 export function usePublishVersion() {
   const queryClient = useQueryClient()
 

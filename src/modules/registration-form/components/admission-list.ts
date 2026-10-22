@@ -1,3 +1,4 @@
+import { errorCode } from "@/lib/api-error"
 import { PROGRAMME_CATEGORY_LABELS } from "@/modules/platform-programmes/components/programme-list"
 
 /**
@@ -114,8 +115,96 @@ export function modeNote(mode: "MERGE" | "REPLACE"): string {
  */
 export const UPLOAD_ACCEPT = ".csv,.txt,.xlsx,.xls"
 
-/** The server's own cap, in bytes (`MAX_KILOBYTES = 10240`). */
-export const MAX_UPLOAD_BYTES = 10240 * 1024
+/** The upload card's heading and its explanation (canvas `:313-314`). */
+export const UPLOAD_HEADING = "Upload the registry's admission list"
+export const UPLOAD_INTRO =
+  "A CSV with one row per admitted student. Only these matric numbers can register; their names and programme are filled in for them and checked on submit."
+
+/**
+ * The picker's label, VERBATIM (canvas `:316`).
+ *
+ * It says CSV while ruling §12 widened the picker to the four formats the
+ * server reads, so the label names one of four. THE WORDS ARE NOT MINE TO
+ * EDIT: dropping "CSV" was the wrong fix and was reverted. Either the label
+ * widens or the picker narrows, and that is Design's call — escalated, not
+ * patched.
+ */
+export const CHOOSE_FILE = "Choose CSV"
+
+export const DOWNLOAD_TEMPLATE = "Download template"
+export const HOW_TO_IMPORT = "How to import"
+export const CHECK_HEADING = "Check before importing"
+export const CANCEL_LABEL = "Cancel"
+export const UPLOAD_HISTORY_HEADING = "Upload history"
+export const SEARCH_PLACEHOLDER = "Search matric or name"
+export const NO_STUDENTS_MATCH = "No students match."
+
+/** The list's column headings (canvas `:345`). */
+export const LIST_COLUMNS = ["MATRIC", "NAME", "PROGRAMME", "STATUS"]
+
+/**
+ * What the tab says when the admission check is switched off.
+ *
+ * DRAWN FROM THE DRAFT, and a ruling is owed on that. The first clause — the
+ * check is off in Settings — is unambiguously true of the draft the registrar
+ * is editing. The second claims what students CAN DO, which is a fact about
+ * the LIVE published snapshot, and this controller resolved the same
+ * draft-vs-live question live-first for `matricPattern`. Drawn from the draft
+ * because a registrar who sees it will go and look, and hiding it would hide
+ * a real risk; recorded so the reading is not mistaken for settled.
+ */
+export const CHECK_OFF_WARNING =
+  "The admission check is off in Settings — anyone with a valid-format matric number can register."
+
+/**
+ * The columns sentence (canvas `:319`), composed from the served headings.
+ *
+ * THE CANVAS HARDCODES THE EIGHT NAMES. They are composed here from
+ * `meta.fields` so the sentence cannot name a column the importer does not
+ * match — the same reason that list is served. The first column is the one a
+ * row cannot be judged without, which is why it alone is marked required.
+ */
+export function columnsNote(headings: string[]): string | null {
+  if (headings.length === 0) {
+    return null
+  }
+
+  const [first, ...rest] = headings
+
+  return (
+    `Columns: ${first} (required)` +
+    (rest.length > 0 ? `, ${rest.join(", ")}` : "") +
+    ". Headings can be in any order."
+  )
+}
+
+/**
+ * THE SENTENCE A WHOLE-FILE REFUSAL EARNS, or null where none is drawn.
+ *
+ * Both sentences are VERBATIM (`regform.js:149`, `:152`) and both map
+ * one-to-one onto a parser refusal. The third refusal does not:
+ * `ADMISSION_LIST_UNREADABLE` is bytes the reader cannot open, decode or find
+ * a worksheet in, and the canvas's nearest sentence — "Upload a .csv file —
+ * in Excel, use Save As → CSV." — belongs to a CLIENT-SIDE CSV GATE that
+ * ruling §12 removed. Drawing it would tell a registrar to convert a workbook
+ * the server reads perfectly well, so it is left to the module's generic
+ * line and escalated to Design as the seventh copy gap.
+ *
+ * SHOWN ON THE CARD, NOT AS A TOAST, because that is where the canvas draws
+ * it (`:320`) — an inline chip under the picker row.
+ */
+export function fileRefusalSaid(error: unknown): string | null {
+  switch (errorCode(error)) {
+    case "ADMISSION_LIST_EMPTY":
+      return "The file is empty."
+
+    case "ADMISSION_LIST_NO_MATRIC_COLUMN":
+      return "No matric number column found. The first row must be headings — download the template to see them."
+
+    default:
+      return null
+  }
+}
 
 /** The filter chips, keyed as the API validates them. */
 export const LIST_FILTERS: { value: string; label: string }[] = [
