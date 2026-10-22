@@ -413,6 +413,563 @@ describe("the header", () => {
   })
 })
 
+describe("the preview tab", () => {
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const field = (id: number, over: Record<string, unknown> = {}) => ({
+    id,
+    position: id,
+    type: "text",
+    label: `Field ${id}`,
+    help: null,
+    required: false,
+    locked: null,
+    condition: null,
+    ...over,
+  })
+
+  const withForm = (
+    steps: Record<string, unknown>[],
+    brandOver: Record<string, unknown> = {}
+  ) => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          school: "Kaduna State University",
+          brand: {
+            color: "#7A1F2B",
+            logo: null,
+            logoUrl: null,
+            title: "Registration 2026/2027",
+            welcome: "It takes about ten minutes.",
+            helpEmail: "registry@kasu.edu.ng",
+            ...brandOver,
+          },
+          footer: { notice: "Powered by Qverse Technologies" },
+          steps: [
+            ...steps,
+            {
+              id: "review",
+              position: 99,
+              title: "Review & submit",
+              description: null,
+              editable: false,
+              fields: [],
+            },
+          ],
+        },
+      },
+    })
+  }
+
+  const aStep = (
+    id: number,
+    position: number,
+    fields: Record<string, unknown>[]
+  ) => ({
+    id,
+    position,
+    title: `Step ${id}`,
+    description: null,
+    editable: true,
+    fields,
+  })
+
+  const openPreview = async () => {
+    await open()
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Preview"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+  }
+
+  const named = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === text
+    ) as HTMLButtonElement | undefined
+
+  it("frames the draft and promises nothing is submitted", async () => {
+    withForm([aStep(1, 1, [field(11)])])
+    await openPreview()
+
+    expect(host.textContent).toContain(
+      "Preview of the draft · nothing you enter is submitted or billed"
+    )
+    expect(host.textContent).toContain("STEP 1 OF 1")
+    expect(host.textContent).toContain("Kaduna State University")
+    expect(host.textContent).toContain("Registration 2026/2027")
+  })
+
+  it("switches between the phone and desktop frames", async () => {
+    withForm([aStep(1, 1, [field(11)])])
+    await openPreview()
+
+    expect(named("Phone")?.getAttribute("aria-pressed")).toBe("true")
+    expect(named("Desktop")?.getAttribute("aria-pressed")).toBe("false")
+
+    await act(async () => named("Desktop")?.click())
+
+    expect(named("Desktop")?.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("draws the right control for each type", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { type: "text", label: "Surname" }),
+        field(12, { type: "textarea", label: "Address" }),
+        field(13, { type: "date", label: "Date of birth" }),
+        field(14, { type: "select", label: "Faculty", options: ["Science"] }),
+        field(15, { type: "yesno", label: "Hostel?" }),
+        field(16, { type: "checks", label: "Documents", options: ["A", "B"] }),
+        field(17, { type: "email", label: "Email" }),
+        field(18, { type: "phone", label: "Phone" }),
+        field(19, { type: "number", label: "Age" }),
+      ]),
+    ])
+    await openPreview()
+
+    expect((byLabel("Surname") as HTMLInputElement).type).toBe("text")
+    expect(byLabel("Address")?.tagName).toBe("TEXTAREA")
+    expect((byLabel("Date of birth") as HTMLInputElement).type).toBe("date")
+    expect(byLabel("Faculty")?.tagName).toBe("SELECT")
+    expect((byLabel("Email") as HTMLInputElement).type).toBe("email")
+    /* `tel`, which is the input type — `phone` is not one. */
+    expect((byLabel("Phone") as HTMLInputElement).type).toBe("tel")
+    expect((byLabel("Age") as HTMLInputElement).type).toBe("number")
+
+    /* Yes/No is two radios, and the checkboxes are a column of boxes. */
+    expect(host.querySelectorAll("[role='radio']")).toHaveLength(2)
+    expect(host.querySelectorAll("[role='checkbox']")).toHaveLength(2)
+  })
+
+  it("offers a dropdown its prompt and its options", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, {
+          type: "select",
+          label: "Faculty",
+          options: ["Science", "Arts"],
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    const select = byLabel("Faculty") as HTMLSelectElement
+
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Choose…",
+      "Science",
+      "Arts",
+    ])
+  })
+
+  it("offers a state field the whole state list, which the wire omits", async () => {
+    withForm([aStep(1, 1, [field(11, { type: "state", label: "State" })])])
+    await openPreview()
+
+    const select = byLabel("State") as HTMLSelectElement
+
+    /* 38 states plus the prompt. */
+    expect(select.options).toHaveLength(39)
+    expect(Array.from(select.options).map((o) => o.value)).toContain("Kaduna")
+  })
+
+  it("draws a text block as prose with no label above it", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, {
+          type: "note",
+          label: "Not on the list?",
+          help: "Contact the office.",
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    expect(host.textContent).toContain("Not on the list?")
+    expect(host.textContent).toContain("Contact the office.")
+    /* No control for it, and no required/optional marker. */
+    expect(byLabel("Not on the list?")).toBeNull()
+    expect(host.textContent).not.toContain("optional")
+  })
+
+  it("marks a required question and an optional one", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { label: "Surname", required: true }),
+        field(12, { label: "Other names", required: false }),
+      ]),
+    ])
+    await openPreview()
+
+    expect(host.textContent).toContain("*")
+    expect(host.textContent).toContain("optional")
+  })
+
+  it("names a file field's accepted types and cap", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, {
+          type: "file",
+          label: "Photo",
+          accept: ["PDF", "JPG"],
+          maxMB: 2,
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    expect(host.textContent).toContain("Choose file")
+    expect(host.textContent).toContain("PDF, JPG · up to 2 MB")
+  })
+
+  /**
+   * THE REASON THE PREVIEW TAKES ANSWERS AT ALL. A look-only render would hide
+   * every conditional field, because an unanswered source satisfies nothing —
+   * so the registrar could never see the field they just configured.
+   */
+  it("reveals a conditional field once its source is answered", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { type: "yesno", label: "Hostel?" }),
+        field(12, {
+          label: "Which hall?",
+          condition: { fieldId: 11, op: "is", value: "Yes" },
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    expect(byLabel("Which hall?")).toBeNull()
+
+    const yes = Array.from(host.querySelectorAll("[role='radio']")).find(
+      (b) => b.textContent?.trim() === "Yes"
+    ) as HTMLButtonElement
+
+    await act(async () => yes.click())
+
+    expect(byLabel("Which hall?")).not.toBeNull()
+  })
+
+  it("hides it again when the source answers something else", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { type: "yesno", label: "Hostel?" }),
+        field(12, {
+          label: "Which hall?",
+          condition: { fieldId: 11, op: "is", value: "Yes" },
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    const radio = (word: string) =>
+      Array.from(host.querySelectorAll("[role='radio']")).find(
+        (b) => b.textContent?.trim() === word
+      ) as HTMLButtonElement
+
+    await act(async () => radio("Yes").click())
+    expect(byLabel("Which hall?")).not.toBeNull()
+
+    await act(async () => radio("No").click())
+    expect(byLabel("Which hall?")).toBeNull()
+  })
+
+  it("resolves a condition whose source sits on an earlier step", async () => {
+    withForm([
+      aStep(1, 1, [field(11, { type: "yesno", label: "Hostel?" })]),
+      aStep(2, 2, [
+        field(21, {
+          label: "Which hall?",
+          condition: { fieldId: 11, op: "is", value: "Yes" },
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    const yes = Array.from(host.querySelectorAll("[role='radio']")).find(
+      (b) => b.textContent?.trim() === "Yes"
+    ) as HTMLButtonElement
+
+    await act(async () => yes.click())
+    await act(async () => named("Continue")?.click())
+
+    expect(host.textContent).toContain("STEP 2 OF 2")
+    expect(byLabel("Which hall?")).not.toBeNull()
+  })
+
+  /**
+   * THE NEGATIVE OF THE CROSS-STEP CASE, and the one that discriminates.
+   * Resolving a condition against the STEP alone makes an earlier-step source
+   * unknown — and an unknown source fails OPEN, so the dependant would appear
+   * unconditionally. Asserting that it appears once answered passes either
+   * way; only asserting that it is HIDDEN while unanswered can fail.
+   */
+  it("hides a cross-step dependant while its source is unanswered", async () => {
+    withForm([
+      aStep(1, 1, [field(11, { type: "yesno", label: "Hostel?" })]),
+      aStep(2, 2, [
+        field(21, {
+          label: "Which hall?",
+          condition: { fieldId: 11, op: "is", value: "Yes" },
+        }),
+      ]),
+    ])
+    await openPreview()
+
+    await act(async () => named("Continue")?.click())
+
+    expect(host.textContent).toContain("STEP 2 OF 2")
+    expect(byLabel("Which hall?")).toBeNull()
+  })
+
+  it("marks the chosen radio", async () => {
+    withForm([aStep(1, 1, [field(11, { type: "yesno", label: "Hostel?" })])])
+    await openPreview()
+
+    const radio = (word: string) =>
+      Array.from(host.querySelectorAll("[role='radio']")).find(
+        (b) => b.textContent?.trim() === word
+      ) as HTMLButtonElement
+
+    expect(radio("Yes").getAttribute("aria-checked")).toBe("false")
+
+    await act(async () => radio("Yes").click())
+
+    expect(radio("Yes").getAttribute("aria-checked")).toBe("true")
+    /* And exactly one of the two, because a radio is a single choice. */
+    expect(radio("No").getAttribute("aria-checked")).toBe("false")
+  })
+
+  it("adds to a checkbox list rather than replacing it", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { type: "checks", label: "Documents", options: ["A", "B"] }),
+      ]),
+    ])
+    await openPreview()
+
+    /*
+     * THE TICK LANDS IN textContent, so an exact match stops finding the box
+     * the moment it is ticked — which is the half of this test that matters.
+     */
+    const box = (word: string) =>
+      Array.from(host.querySelectorAll("[role='checkbox']")).find(
+        (b) => b.textContent?.replace("✓", "").trim() === word
+      ) as HTMLButtonElement
+
+    await act(async () => box("A").click())
+    await act(async () => box("B").click())
+
+    /* BOTH ticked. A control that replaced the list would leave one. */
+    expect(box("A").getAttribute("aria-checked")).toBe("true")
+    expect(box("B").getAttribute("aria-checked")).toBe("true")
+
+    await act(async () => box("A").click())
+
+    expect(box("A").getAttribute("aria-checked")).toBe("false")
+    expect(box("B").getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("ticks the consent box", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { type: "consent", label: "I confirm this is true." }),
+      ]),
+    ])
+    await openPreview()
+
+    const tick = byLabel("I confirm this is true.") as HTMLElement
+
+    expect(tick.getAttribute("aria-checked")).toBe("false")
+
+    await act(async () => tick.click())
+
+    expect(
+      (byLabel("I confirm this is true.") as HTMLElement).getAttribute(
+        "aria-checked"
+      )
+    ).toBe("true")
+  })
+
+  it("carries a field's placeholder into its control", async () => {
+    withForm([
+      aStep(1, 1, [
+        field(11, { label: "Matric number", placeholder: "KASU/2026/10234" }),
+      ]),
+    ])
+    await openPreview()
+
+    expect((byLabel("Matric number") as HTMLInputElement).placeholder).toBe(
+      "KASU/2026/10234"
+    )
+  })
+
+  it("pulls a stale step index back when a step is removed under it", async () => {
+    /*
+     * THE BUILD TAB AND THIS ONE READ THE SAME DRAFT, so a step can go while
+     * the preview holds an index pointing at it. Without the clamp the tab
+     * renders no step at all.
+     */
+    withForm([aStep(1, 1, [field(11)]), aStep(2, 2, [field(21)])])
+    await openPreview()
+
+    await act(async () => named("Continue")?.click())
+
+    expect(host.textContent).toContain("STEP 2 OF 2")
+
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          steps: held.data.draft.steps.filter(
+            (step: { id: number | string }) => step.id !== 2
+          ),
+        },
+      },
+    })
+
+    /* Re-rendered, not remounted, so the index survives. */
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite />)
+    })
+
+    expect(host.textContent).toContain("STEP 1 OF 1")
+  })
+
+  it("takes the footer line FROM the draft rather than composing it", async () => {
+    /* Asserting the real sentence passes whether it is read or hardcoded. */
+    const held = mocks.draft()
+
+    withForm([aStep(1, 1, [field(11)])])
+
+    const withForm_ = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...withForm_,
+      data: {
+        ...withForm_.data,
+        draft: {
+          ...withForm_.data.draft,
+          footer: { notice: "Served by something else entirely" },
+        },
+      },
+    })
+    await openPreview()
+
+    expect(host.textContent).toContain("Served by something else entirely")
+    expect(host.textContent).not.toContain("Powered by Qverse")
+    expect(held).toBeTruthy()
+  })
+
+  it("walks the stored steps and stops before the review step", async () => {
+    withForm([aStep(1, 1, [field(11)]), aStep(2, 2, [field(21)])])
+    await openPreview()
+
+    expect(host.textContent).toContain("STEP 1 OF 2")
+    expect(named("Back")).toBeUndefined()
+
+    await act(async () => named("Continue")?.click())
+
+    expect(host.textContent).toContain("STEP 2 OF 2")
+    expect(named("Back")).toBeTruthy()
+    /*
+     * NO CONTINUE HERE. The step it would move to is Review & submit, which
+     * is S9B.7/S9B.8 and not built — the accepted gap, drawn as an absent
+     * control rather than invented copy.
+     */
+    expect(named("Continue")).toBeUndefined()
+    expect(host.textContent).not.toContain("Review & submit is")
+  })
+
+  it("goes back a step", async () => {
+    withForm([aStep(1, 1, [field(11)]), aStep(2, 2, [field(21)])])
+    await openPreview()
+
+    await act(async () => named("Continue")?.click())
+    await act(async () => named("Back")?.click())
+
+    expect(host.textContent).toContain("STEP 1 OF 2")
+  })
+
+  it("shows the welcome text on the first step only", async () => {
+    withForm([aStep(1, 1, [field(11)]), aStep(2, 2, [field(21)])])
+    await openPreview()
+
+    expect(host.textContent).toContain("It takes about ten minutes.")
+
+    await act(async () => named("Continue")?.click())
+
+    /* Its own label says "Welcome text (first step only)". */
+    expect(host.textContent).not.toContain("It takes about ten minutes.")
+  })
+
+  it("paints the lettermark when there is no logo, and the mark when there is", async () => {
+    withForm([aStep(1, 1, [field(11)])])
+    await openPreview()
+
+    expect(
+      (host.querySelector("[data-logo='none']") as HTMLElement).textContent
+    ).toBe("KASU")
+
+    withForm([aStep(1, 1, [field(11)])], {
+      logo: "p/a.png",
+      logoUrl: "http://localhost:8000/storage/p/a.png",
+    })
+    await openPreview()
+
+    const tile = host.querySelector("[data-logo='set']") as HTMLElement
+
+    expect(tile.style.background).toContain(
+      "http://localhost:8000/storage/p/a.png"
+    )
+  })
+
+  it("draws the server's footer line", async () => {
+    withForm([aStep(1, 1, [field(11)])])
+    await openPreview()
+
+    expect(host.textContent).toContain("Powered by Qverse Technologies")
+  })
+
+  /**
+   * THE FOURTEENTH TYPE DRAWS NO CONTROL, and the field's own label is still
+   * shown so the registrar can see WHICH field is not previewable. Nothing is
+   * invented beyond that, because no sentence is drawn for it.
+   */
+  it("draws no control for the programme picker", async () => {
+    withForm([
+      aStep(1, 1, [field(11, { type: "programme", label: "Programme" })]),
+    ])
+    await openPreview()
+
+    expect(host.textContent).toContain("Programme")
+    expect(byLabel("Programme")).toBeNull()
+    expect(host.querySelectorAll("select")).toHaveLength(0)
+  })
+
+  it("survives a form with no stored steps at all", async () => {
+    withForm([])
+    await openPreview()
+
+    expect(host.textContent).toContain("Preview of the draft")
+    expect(host.textContent).not.toContain("STEP 1 OF")
+  })
+})
+
 describe("the branding tab", () => {
   const byLabel = (label: string) =>
     host.querySelector(`[aria-label='${label}']`) as HTMLElement | null

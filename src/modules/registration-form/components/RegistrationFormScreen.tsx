@@ -12,6 +12,7 @@ import {
   selectedField,
 } from "@/modules/registration-form/components/review-card"
 import { BrandingTab } from "@/modules/registration-form/components/BrandingTab"
+import { PreviewTab } from "@/modules/registration-form/components/PreviewTab"
 import { SettingsTab } from "@/modules/registration-form/components/SettingsTab"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
@@ -452,6 +453,8 @@ export function RegistrationFormScreen({
             </div>
           }
         </div>
+      ) : tab === "preview" ? (
+        <PreviewTab draft={draft.data?.draft} />
       ) : tab === "brand" ? (
         <BrandingTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : tab === "settings" ? (
