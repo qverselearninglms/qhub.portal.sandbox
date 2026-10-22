@@ -203,13 +203,46 @@ describe("refusalSentence", () => {
     )
   })
 
-  it("reaches the consent field, which sits outside the steps", () => {
+  /**
+   * THE CONSENT FIELD SITS OUTSIDE THE STEPS and is still reached — but it
+   * is reported by its SHORT NAME (B111 §3, which names B110 §1 as one of
+   * the three places that applies).
+   *
+   * THIS TEST ASSERTED THE DEFECT. It pinned the agreement paragraph
+   * appearing in the sentence, which is what a registrar saw after trying to
+   * make the box optional: the whole text to tick, followed by "is required
+   * on every KASU form". The second assertion is the one that would catch a
+   * regression.
+   */
+  it("reaches the consent field by its short name, not its agreement", () => {
+    const said = refusalSentence(
+      refused("LOCKED_FIELD_CANNOT_BE_REMOVED", { fieldId: 99 }),
+      DRAFT
+    )
+
+    expect(said).toContain("The consent box")
+    expect(said).not.toContain("I confirm the information I've given is true.")
+  })
+
+  /**
+   * EVERY OTHER FIELD IS STILL REPORTED BY ITS LIVE LABEL, and this fixture
+   * makes the reason visible: field 11 is the matric field RENAMED to "Your
+   * admission number". A canned name would report "Matric number" — a
+   * question the registrar no longer sees anywhere on their form, which is
+   * exactly what B110 §1 refuses.
+   *
+   * SO THE CONSENT EXCEPTION IS NARROW: its label is a text to tick rather
+   * than a name, and nothing else gets canned.
+   */
+  it("still names an ordinary field by whatever it is called now", () => {
     expect(
       refusalSentence(
-        refused("LOCKED_FIELD_CANNOT_BE_REMOVED", { fieldId: 99 }),
+        refused("LOCKED_FIELD_CANNOT_BE_REMOVED", { fieldId: 11 }),
         DRAFT
       )
-    ).toContain("I confirm the information I've given is true.")
+    ).toBe(
+      "Your admission number is required on every form, so it can't be removed."
+    )
   })
 
   it("answers an attribute 422 even though it carries no code", () => {

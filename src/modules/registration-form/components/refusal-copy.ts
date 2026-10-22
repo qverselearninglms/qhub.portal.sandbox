@@ -3,6 +3,7 @@ import { errorCode, errorEnvelope } from "@/lib/api-error"
 import type { RegistrationDraft, RegistrationStep } from "../types"
 
 import { FIELD_TYPE_LABELS } from "./field-palette"
+import { lockedFieldName } from "./locked-fields"
 
 /**
  * WHAT THE BUILDER SAYS WHEN A CHANGE DOES NOT SAVE — B110.
@@ -183,7 +184,25 @@ function labelOf(
     return found.label
   }
 
-  return consent?.id === id ? consent.label : ""
+  /*
+   * THE CONSENT BOX IS NAMED, NOT QUOTED (B111 §3, which names B110 §1 as
+   * one of the three places the short name belongs — this is the one that
+   * was missed).
+   *
+   * ITS `label` IS THE WHOLE AGREEMENT: "I confirm the information I've
+   * given is true. I understand a false statement can cancel my
+   * registration, and that submitting raises the fees shown." Returning it
+   * put that paragraph in front of a registrar who had only tried to make
+   * the box optional, followed by "is required on every KASU form, so it
+   * can't be made optional."
+   *
+   * EVERY OTHER FIELD STILL USES ITS OWN LABEL, which is B110 §1's point: a
+   * locked field can be renamed, and a canned name would report a question
+   * the registrar no longer sees. Consent is the exception because its
+   * label is a text to tick rather than a name — the same exception
+   * `LOCKED_FIELD_NAMES` already makes for it.
+   */
+  return consent?.id === id ? (lockedFieldName("consent") ?? consent.label) : ""
 }
 
 /**
