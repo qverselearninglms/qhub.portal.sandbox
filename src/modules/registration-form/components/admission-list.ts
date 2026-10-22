@@ -664,9 +664,20 @@ export function checkFileLine(check: AdmissionCheck | undefined): string {
     return ""
   }
 
-  const rows = check.file.rowsInSheet
-
-  return `${check.file.name} · ${rows} ${rows === 1 ? "row" : "rows"}`
+  /*
+   * " rows" UNCONDITIONALLY, which is what the canvas draws
+   * (`:566`, `P.file + " · " + P.rows.length + " rows"`). A singular was
+   * invented here and is removed: a one-row file now reads "roll.csv · 1
+   * rows", which is what the drawn line says.
+   *
+   * THAT IS UGLY AND IT IS STILL NOT MINE TO FIX. Every other time drawn
+   * copy and better English disagreed this session, editing the copy was the
+   * wrong answer — the picker's label and the logo note both went back to
+   * Design and both came back re-cut. The grammar is raised with them; a
+   * one-row list is reachable, since a single late admission is a real
+   * import.
+   */
+  return `${check.file.name} · ${check.file.rowsInSheet} rows`
 }
 
 export type ImportButton = {

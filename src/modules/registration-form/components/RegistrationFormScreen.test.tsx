@@ -820,6 +820,33 @@ describe("the admission list tab", () => {
     expect(checked).not.toHaveBeenCalled()
   })
 
+  /**
+   * AN OVERSIZE FILE OF THE WRONG KIND EARNS THE SIZE SENTENCE, because that
+   * is the order the canvas and the server both check in. The gate shipped
+   * the other way round and told a registrar their 12 MB PDF "couldn't be
+   * read" — true of the extension, and the wrong thing to act on.
+   *
+   * THIS FIXTURE FAILS BOTH CHECKS, which is what makes it discriminate: a
+   * file that failed only one would earn the same sentence whichever order
+   * the gates ran in.
+   */
+  it("blames the size, not the format, when a file fails both", async () => {
+    withList()
+    await openAdmits()
+
+    const big = new File(["x"], "roll.pdf", { type: "application/pdf" })
+
+    Object.defineProperty(big, "size", { value: 12 * 1024 * 1024 })
+
+    await choose(big)
+
+    expect(host.textContent).toContain(
+      "That file is over 10 MB. Split the list or remove empty columns, then upload it again."
+    )
+    expect(host.textContent).not.toContain("That file couldn't be read")
+    expect(checked).not.toHaveBeenCalled()
+  })
+
   it("sends a file inside the cap", async () => {
     withList()
     checked.mockImplementation(
@@ -2087,6 +2114,17 @@ describe("the publish & share tab", () => {
 
     expect(named("Copy to draft")).toBeUndefined()
     expect(host.textContent).not.toContain("Open the live form")
+
+    /*
+     * AND THE WAITING LINE IS GONE (B113 §7, "Until a version is
+     * published"). This test already built the published state and rendered
+     * the sentence anyway — it asserted only the anchor's absence, so the
+     * ungated line sat under a working address saying the form was not
+     * published yet. The pair with the unpublished test below is the gate.
+     */
+    expect(host.textContent).not.toContain(
+      "The live link works once the form is published."
+    )
   })
 
   it("gives a reader the publish button disabled", async () => {

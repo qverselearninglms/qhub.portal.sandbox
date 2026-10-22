@@ -245,31 +245,36 @@ export function AdmissionListTab({
               }
 
               /*
-               * THE EXTENSION IS CHECKED BEFORE THE UPLOAD, as the canvas
-               * checks it (`:564`). `accept` only filters the dialog, and the
-               * server's refusal for a file that walks past it is Laravel's
-               * own untyped 422 — no code, so no drawn sentence. §7 words this
-               * case and the parser case with the same sentence.
-               */
-              if (!readableUpload(file.name)) {
-                setChosen(null)
-                setCheck(undefined)
-                setRefused(UNREADABLE_FILE)
-
-                return
-              }
-
-              /*
-               * AND THE SIZE, for the same reason (B113 §9). The server
-               * refuses an oversize file with a typed code now, but it
-               * refuses it after the whole upload — ten megabytes over a
-               * Nigerian mobile connection before being told no. Caught here
-               * the registrar is told immediately, in the same words.
+               * THE SIZE IS CHECKED FIRST, which is the ORDER and not just
+               * the rule. The canvas tests size before extension (`:564`) and
+               * so does the server — `tooLarge()` runs ahead of the `mimes`
+               * validation — so an oversize PDF has to earn the size sentence
+               * on all three. Checking the extension first said "that file
+               * couldn't be read" about a file whose only problem was its
+               * weight, and sent the registrar to convert it.
+               *
+               * IT IS ALSO THE CHEAPER REFUSAL: the server refuses an
+               * oversize file only after receiving all of it, which over a
+               * mobile connection is the whole upload before being told no.
                */
               if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
                 setChosen(null)
                 setCheck(undefined)
                 setRefused(oversizeUpload(MAX_UPLOAD_MB))
+
+                return
+              }
+
+              /*
+               * THEN THE EXTENSION. `accept` only filters the dialog, and the
+               * server's refusal for a file that walks past it is Laravel's
+               * own untyped 422 — no code, so no drawn sentence. B113 §7
+               * words this case and the parser case with the same sentence.
+               */
+              if (!readableUpload(file.name)) {
+                setChosen(null)
+                setCheck(undefined)
+                setRefused(UNREADABLE_FILE)
 
                 return
               }

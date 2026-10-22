@@ -517,7 +517,13 @@ describe("checkFileLine", () => {
     expect(checkFileLine(check())).toBe("roll.csv · 3 rows")
   })
 
-  it("says row in the singular", () => {
+  /**
+   * " rows" EVEN FOR ONE, which is what the canvas draws (`:566`). This test
+   * asserted an invented singular — better English than the drawn line, and
+   * not this repo's call to make. The grammar is raised with Design; until
+   * they re-cut it, the drawn words are the words.
+   */
+  it("says rows even for a single row, as drawn", () => {
     expect(
       checkFileLine(
         check({
@@ -529,7 +535,7 @@ describe("checkFileLine", () => {
           },
         })
       )
-    ).toBe("one.csv · 1 row")
+    ).toBe("one.csv · 1 rows")
   })
 
   it("says nothing before a file is checked", () => {

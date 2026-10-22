@@ -162,16 +162,34 @@ export function PublishTab({
           </button>
         </div>
 
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--txt3)",
-            marginTop: 8,
-            lineHeight: 1.6,
-          }}
-        >
-          {LIVE_LINK_PENDING}
-        </div>
+        {/*
+          UNTIL A VERSION IS PUBLISHED, and not after (B113 §7, canvas `:286`
+          gating on `liveOff: !st.pubs.length`). It shipped ungated, so a form
+          with a live version printed "The live link works once the form is
+          published." directly under its own working address — a false
+          statement about a published form.
+
+          `rows.length`, NOT `liveVersion`: it is the canvas's own operand, it
+          matches the Versions card's gate in this same component, and the
+          existing published-state fixture leaves `liveVersion` at 0 while
+          passing a live row — so a `liveVersion` gate would have gone on
+          being unexercised by the one test that builds this state.
+
+          NOTHING TAKES ITS PLACE once published. The anchor returns only at
+          S9B.1, because "a dead link is worse than none" (B111 §6).
+        */}
+        {rows.length === 0 ? (
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 8,
+              lineHeight: 1.6,
+            }}
+          >
+            {LIVE_LINK_PENDING}
+          </div>
+        ) : null}
 
         <div style={{ ...SUB, marginTop: 16 }}>{BUTTON_CODE_HEADING}</div>
         <div
