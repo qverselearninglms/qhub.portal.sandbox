@@ -1,0 +1,772 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  type AdmissionCheck,
+  type AdmissionStudent,
+  type AdmissionUpload,
+  IMPORT_MODES,
+  LIST_FILTERS,
+  LIST_LIMIT,
+  MAX_UPLOAD_BYTES,
+  UPLOAD_ACCEPT,
+  checkCounts,
+  checkFileLine,
+  checkRowLines,
+  filterChipLabel,
+  importButton,
+  importedToast,
+  listCapNote,
+  modeNote,
+  overflowCount,
+  programmeTypeLabel,
+  reasonLine,
+  reasonSentence,
+  studentLine,
+  templateCsv,
+  templateFilename,
+  uploadLine,
+  uploadedAtLine,
+} from "@/modules/registration-form/components/admission-list"
+
+const PATTERN = "KASU/YYYY/NNNNN"
+
+describe("reasonSentence — the eight that can be composed", () => {
+  it("says a row has no matric number", () => {
+    expect(reasonSentence({ code: "MATRIC_MISSING" }, PATTERN)).toBe(
+      "no matric number"
+    )
+  })
+
+  it("names the pattern a matric does not match", () => {
+    expect(
+      reasonSentence(
+        { code: "MATRIC_FORMAT", pattern: "FUTA/YYYY/NNNN" },
+        PATTERN
+      )
+    ).toBe("matric isn't in the FUTA/YYYY/NNNN format")
+  })
+
+  it("prefers the operand's pattern over the draft's", () => {
+    /* The two differ on purpose: the operand is the pattern at CHECK time. */
+    const said = reasonSentence(
+      { code: "MATRIC_FORMAT", pattern: "FUTA/YYYY/NNNN" },
+      PATTERN
+    )
+
+    expect(said).toContain("FUTA/YYYY/NNNN")
+    expect(said).not.toContain("KASU")
+  })
+
+  it("falls back to the draft's pattern when the operand is absent", () => {
+    expect(reasonSentence({ code: "MATRIC_FORMAT" }, PATTERN)).toBe(
+      "matric isn't in the KASU/YYYY/NNNNN format"
+    )
+  })
+
+  it("says nothing rather than a sentence with no pattern in it", () => {
+    expect(reasonSentence({ code: "MATRIC_FORMAT" }, "")).toBeNull()
+  })
+
+  it("names the earlier row a matric duplicates", () => {
+    expect(
+      reasonSentence({ code: "MATRIC_DUPLICATED", row: 14 }, PATTERN)
+    ).toBe("appears twice in the file (row 14)")
+  })
+
+  it("says nothing for a duplicate with no row to name", () => {
+    expect(reasonSentence({ code: "MATRIC_DUPLICATED" }, PATTERN)).toBeNull()
+  })
+
+  it("calls a JAMB number invalid without quoting it", () => {
+    /* The wire carries `value`; the drawn sentence does not use it. */
+    expect(
+      reasonSentence({ code: "JAMB_INVALID", value: "123ABC" }, PATTERN)
+    ).toBe("JAMB number isn't valid")
+  })
+
+  it("lists the faculties a school actually has", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "FACULTY_UNKNOWN",
+          value: "Medicine",
+          allowed: ["Science", "Arts"],
+        },
+        PATTERN
+      )
+    ).toBe("faculty “Medicine” isn't one of Science, Arts")
+  })
+
+  it("says nothing when the school has no faculties to list", () => {
+    /* An empty catalogue would otherwise produce "isn't one of ". */
+    expect(
+      reasonSentence(
+        { code: "FACULTY_UNKNOWN", value: "Medicine", allowed: [] },
+        PATTERN
+      )
+    ).toBeNull()
+  })
+
+  it("explains the two warnings that still import", () => {
+    expect(reasonSentence({ code: "NAME_MISSING" }, PATTERN)).toBe(
+      "no name — the student types it"
+    )
+    expect(reasonSentence({ code: "PROGRAMME_INCOMPLETE" }, PATTERN)).toBe(
+      "programme incomplete — the student picks the missing parts"
+    )
+  })
+
+  it("names the reference a registered student already has", () => {
+    expect(
+      reasonSentence(
+        { code: "ALREADY_REGISTERED", reference: "KASU-2026-0041" },
+        PATTERN
+      )
+    ).toBe(
+      "already registered (KASU-2026-0041) — record updated, registration kept"
+    )
+  })
+})
+
+describe("reasonSentence — the three that cannot", () => {
+  /**
+   * RULINGS §9 LEFT THESE SILENT rather than improvise. Each would otherwise
+   * contradict the data printed beside it, or has no drawn words at all.
+   */
+  it("says nothing for a level outside the school's own", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "LEVEL_UNKNOWN",
+          value: "Year 9",
+          allowed: ["Year 1", "Year 2"],
+        },
+        PATTERN
+      )
+    ).toBeNull()
+  })
+
+  it("says nothing for an unknown programme type", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "PROGRAMME_TYPE_UNKNOWN",
+          value: "Diploma",
+          allowed: ["DEGREE"],
+        },
+        PATTERN
+      )
+    ).toBeNull()
+  })
+
+  it("says nothing for an over-long cell, S0.12's own skip", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "VALUE_TOO_LONG",
+          field: "programme_type",
+          limit: 40,
+          length: 63,
+        },
+        PATTERN
+      )
+    ).toBeNull()
+  })
+
+  it("says nothing for a code added before its sentence", () => {
+    expect(reasonSentence({ code: "SOMETHING_NEW" }, PATTERN)).toBeNull()
+  })
+})
+
+describe("reasonLine", () => {
+  it("joins a row's reasons as the canvas joins them", () => {
+    expect(
+      reasonLine(
+        [{ code: "MATRIC_MISSING" }, { code: "JAMB_INVALID" }],
+        PATTERN
+      )
+    ).toBe("no matric number; JAMB number isn't valid")
+  })
+
+  it("drops the unworded ones and keeps the rest", () => {
+    expect(
+      reasonLine(
+        [
+          { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
+          { code: "MATRIC_MISSING" },
+        ],
+        PATTERN
+      )
+    ).toBe("no matric number")
+  })
+
+  it("answers an empty line when no reason can be worded", () => {
+    /* The row is still listed by the caller — its number and matric are facts
+     * worth showing even when the reason cannot be. */
+    expect(
+      reasonLine(
+        [{ code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 }],
+        PATTERN
+      )
+    ).toBe("")
+  })
+})
+
+const row = (over: Partial<AdmissionCheck["rows"][number]> = {}) => ({
+  row: 2,
+  matric: "KASU/2026/10301",
+  values: {},
+  action: "ADD" as const,
+  skipped: [],
+  warnings: [],
+  ...over,
+})
+
+const check = (over: Partial<AdmissionCheck> = {}): AdmissionCheck => ({
+  file: { name: "roll.csv", rowsInSheet: 3, columns: [], columnsUnmatched: [] },
+  counts: { newStudents: 2, updates: 1, skipped: 0 },
+  rows: [],
+  ...over,
+})
+
+describe("checkRowLines", () => {
+  it("lists skipped rows before warned ones", () => {
+    const got = checkRowLines(
+      check({
+        rows: [
+          row({ row: 2, warnings: [{ code: "NAME_MISSING" }] }),
+          row({ row: 3, matric: "", skipped: [{ code: "MATRIC_MISSING" }] }),
+        ],
+      }),
+      PATTERN
+    )
+
+    /* The warned row comes FIRST in the payload, so only the ordering can put
+     * the skip ahead of it. */
+    expect(got.map((line) => line.row)).toEqual([3, 2])
+    expect(got.map((line) => line.refusing)).toEqual([true, false])
+  })
+
+  it("shows an em dash for a row with no matric", () => {
+    expect(
+      checkRowLines(
+        check({
+          rows: [row({ matric: "", skipped: [{ code: "MATRIC_MISSING" }] })],
+        }),
+        PATTERN
+      )[0]?.matric
+    ).toBe("—")
+  })
+
+  it("leaves out rows that import cleanly", () => {
+    expect(checkRowLines(check({ rows: [row()] }), PATTERN)).toEqual([])
+  })
+
+  it("never lists a warning on a row that is already skipped", () => {
+    /* A skipped row's warnings are not its reason for being skipped. */
+    const got = checkRowLines(
+      check({
+        rows: [
+          row({
+            skipped: [{ code: "MATRIC_MISSING" }],
+            warnings: [{ code: "NAME_MISSING" }],
+          }),
+        ],
+      }),
+      PATTERN
+    )
+
+    expect(got).toHaveLength(1)
+    expect(got[0]?.message).toBe("no matric number")
+  })
+
+  it("caps the list at eight", () => {
+    const many = Array.from({ length: 12 }, (_, at) =>
+      row({ row: at + 2, skipped: [{ code: "MATRIC_MISSING" }] })
+    )
+
+    expect(checkRowLines(check({ rows: many }), PATTERN)).toHaveLength(8)
+  })
+
+  it("still lists a row whose only reason cannot be worded", () => {
+    const got = checkRowLines(
+      check({
+        rows: [
+          row({
+            skipped: [
+              { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
+            ],
+          }),
+        ],
+      }),
+      PATTERN
+    )
+
+    expect(got).toHaveLength(1)
+    expect(got[0]?.message).toBe("")
+    expect(got[0]?.matric).toBe("KASU/2026/10301")
+  })
+
+  it("lists nothing before a file is checked", () => {
+    expect(checkRowLines(undefined, PATTERN)).toEqual([])
+  })
+})
+
+describe("overflowCount", () => {
+  it("counts the rows the cap left out", () => {
+    const many = Array.from({ length: 12 }, (_, at) =>
+      row({ row: at + 2, skipped: [{ code: "MATRIC_MISSING" }] })
+    )
+
+    expect(overflowCount(check({ rows: many }))).toBe(4)
+  })
+
+  it("counts only rows that would have been listed", () => {
+    /* Twelve rows, eight of them clean — nothing overflows. */
+    const rows = [
+      ...Array.from({ length: 8 }, (_, at) => row({ row: at + 2 })),
+      ...Array.from({ length: 4 }, (_, at) =>
+        row({ row: at + 10, skipped: [{ code: "MATRIC_MISSING" }] })
+      ),
+    ]
+
+    expect(overflowCount(check({ rows }))).toBe(0)
+  })
+
+  it("is zero before a file is checked", () => {
+    expect(overflowCount(undefined)).toBe(0)
+  })
+})
+
+describe("checkCounts", () => {
+  it("reads the server's three numbers and never recounts them", () => {
+    expect(
+      checkCounts(
+        check({ counts: { newStudents: 5, updates: 2, skipped: 3 } })
+      ).map((c) => [c.value, c.label])
+    ).toEqual([
+      [5, "new students"],
+      [2, "updates"],
+      [3, "rows skipped"],
+    ])
+  })
+
+  it("marks the skipped count only when there is one", () => {
+    expect(
+      checkCounts(
+        check({ counts: { newStudents: 1, updates: 0, skipped: 0 } })
+      )[2]?.tone
+    ).toBe("var(--txt3)")
+    expect(
+      checkCounts(
+        check({ counts: { newStudents: 1, updates: 0, skipped: 1 } })
+      )[2]?.tone
+    ).toBe("var(--neg)")
+  })
+
+  /**
+   * THE COUNTS COME FROM THE API, which is what keeps the import honestly
+   * refused while a reason has no sentence: a row skipped only for
+   * VALUE_TOO_LONG is still counted, so the registrar sees a skip they cannot
+   * yet read the reason for — rather than a file that looks clean.
+   */
+  it("counts a row whose reason this surface cannot word", () => {
+    const only = check({
+      counts: { newStudents: 0, updates: 0, skipped: 1 },
+      rows: [
+        row({
+          action: "SKIP",
+          skipped: [
+            { code: "VALUE_TOO_LONG", field: "level", limit: 40, length: 55 },
+          ],
+        }),
+      ],
+    })
+
+    expect(checkCounts(only)[2]?.value).toBe(1)
+    expect(checkRowLines(only, PATTERN)[0]?.message).toBe("")
+    expect(importButton(only).enabled).toBe(false)
+  })
+
+  it("is all zeroes before a file is checked", () => {
+    expect(checkCounts(undefined).map((c) => c.value)).toEqual([0, 0, 0])
+  })
+})
+
+describe("checkFileLine", () => {
+  it("names the file and its row count", () => {
+    expect(checkFileLine(check())).toBe("roll.csv · 3 rows")
+  })
+
+  it("says row in the singular", () => {
+    expect(
+      checkFileLine(
+        check({
+          file: {
+            name: "one.csv",
+            rowsInSheet: 1,
+            columns: [],
+            columnsUnmatched: [],
+          },
+        })
+      )
+    ).toBe("one.csv · 1 row")
+  })
+
+  it("says nothing before a file is checked", () => {
+    expect(checkFileLine(undefined)).toBe("")
+  })
+})
+
+describe("importButton", () => {
+  it("counts the rows that would land", () => {
+    expect(
+      importButton(
+        check({ counts: { newStudents: 5, updates: 2, skipped: 3 } })
+      )
+    ).toEqual({ label: "Import 7 students", enabled: true })
+  })
+
+  it("says student in the singular", () => {
+    expect(
+      importButton(
+        check({ counts: { newStudents: 1, updates: 0, skipped: 0 } })
+      ).label
+    ).toBe("Import 1 student")
+  })
+
+  it("counts updates as landing, not only new students", () => {
+    expect(
+      importButton(
+        check({ counts: { newStudents: 0, updates: 3, skipped: 0 } })
+      ).label
+    ).toBe("Import 3 students")
+  })
+
+  it("refuses a file where nothing would land", () => {
+    expect(
+      importButton(
+        check({ counts: { newStudents: 0, updates: 0, skipped: 4 } })
+      )
+    ).toEqual({ label: "Nothing to import", enabled: false })
+  })
+
+  it("refuses before a file is checked", () => {
+    expect(importButton(undefined).enabled).toBe(false)
+  })
+})
+
+describe("importedToast", () => {
+  it("names added and updated always", () => {
+    expect(
+      importedToast({
+        rowsInSheet: 3,
+        added: 2,
+        updated: 1,
+        removed: 0,
+        skipped: 0,
+      })
+    ).toBe("2 added · 1 updated")
+  })
+
+  it("names removed and skipped only when there are some", () => {
+    expect(
+      importedToast({
+        rowsInSheet: 9,
+        added: 2,
+        updated: 1,
+        removed: 3,
+        skipped: 3,
+      })
+    ).toBe("2 added · 1 updated · 3 removed · 3 skipped")
+  })
+
+  it("leaves a zero removed out", () => {
+    expect(
+      importedToast({
+        rowsInSheet: 5,
+        added: 2,
+        updated: 1,
+        removed: 0,
+        skipped: 2,
+      })
+    ).toBe("2 added · 1 updated · 2 skipped")
+  })
+})
+
+describe("the import modes", () => {
+  /**
+   * THE WIRE VALUES ARE UPPERCASE and the canvas's are not.
+   * `AdmissionListUpload::MODES` is `['MERGE','REPLACE']` behind a
+   * `Rule::in`, so the canvas's "merge" would 422 on every import.
+   */
+  it("uses the values the API validates", () => {
+    expect(IMPORT_MODES.map((mode) => mode.value)).toEqual(["MERGE", "REPLACE"])
+  })
+
+  it("labels them as the canvas does", () => {
+    expect(IMPORT_MODES.map((mode) => mode.label)).toEqual([
+      "Add & update",
+      "Replace the list",
+    ])
+  })
+
+  it("explains that merge removes nobody", () => {
+    expect(modeNote("MERGE")).toBe(
+      "Adds new matric numbers and updates existing ones. Nobody is removed."
+    )
+  })
+
+  it("explains that replace keeps anyone registered", () => {
+    expect(modeNote("REPLACE")).toContain(
+      "except anyone who has already registered, who is always kept"
+    )
+  })
+
+  it("says different things for the two modes", () => {
+    expect(modeNote("MERGE")).not.toBe(modeNote("REPLACE"))
+  })
+})
+
+describe("the upload control", () => {
+  /** RULINGS §12: the API's four formats, not the canvas's one. */
+  it("accepts every format the server reads", () => {
+    expect(UPLOAD_ACCEPT).toBe(".csv,.txt,.xlsx,.xls")
+    expect(UPLOAD_ACCEPT).toContain(".xls")
+  })
+
+  it("caps at the server's own size", () => {
+    expect(MAX_UPLOAD_BYTES).toBe(10240 * 1024)
+  })
+})
+
+describe("uploadLine", () => {
+  const upload = (over: Partial<AdmissionUpload> = {}): AdmissionUpload => ({
+    file: { name: "roll.csv" },
+    mode: "MERGE",
+    uploadedBy: "Amina Rivera",
+    uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+    counts: { rowsInSheet: 3, added: 2, updated: 1, removed: 0, skipped: 0 },
+    ...over,
+  })
+
+  it("names the file and what the mode did", () => {
+    expect(uploadLine(upload()).line).toBe("roll.csv · added & updated")
+    expect(uploadLine(upload({ mode: "REPLACE" })).line).toBe(
+      "roll.csv · replaced the list"
+    )
+  })
+
+  it("stamps who and when, with the counts", () => {
+    expect(uploadLine(upload()).sub).toBe(
+      "21 Oct 2026 · 14:32 · Amina Rivera · 2 added, 1 updated"
+    )
+  })
+
+  it("leaves out a part it does not have rather than an empty gap", () => {
+    expect(uploadLine(upload({ uploadedBy: null })).sub).toBe(
+      "21 Oct 2026 · 14:32 · 2 added, 1 updated"
+    )
+    expect(uploadLine(upload({ uploadedAt: null })).sub).toBe(
+      "Amina Rivera · 2 added, 1 updated"
+    )
+  })
+
+  it("names removed and skipped only when there are some", () => {
+    expect(
+      uploadLine(
+        upload({
+          counts: {
+            rowsInSheet: 9,
+            added: 2,
+            updated: 1,
+            removed: 3,
+            skipped: 1,
+          },
+        })
+      ).sub
+    ).toContain("2 added, 1 updated, 3 removed, 1 skipped")
+  })
+})
+
+describe("uploadedAtLine", () => {
+  it("stamps the canvas's format", () => {
+    expect(uploadedAtLine(new Date(2026, 0, 5, 9, 7).toISOString())).toBe(
+      "5 Jan 2026 · 09:07"
+    )
+  })
+
+  it("says nothing for a missing or unreadable stamp", () => {
+    expect(uploadedAtLine(null)).toBe("")
+    expect(uploadedAtLine("not a date")).toBe("")
+  })
+})
+
+describe("studentLine", () => {
+  const student = (over: Partial<AdmissionStudent> = {}): AdmissionStudent => ({
+    matricNumber: "KASU/2026/10301",
+    jambNumber: null,
+    surname: "Okeke",
+    firstName: "Ada",
+    faculty: "Science",
+    level: "100 Level",
+    programmeType: "Degree",
+    department: null,
+    registeredSubmissionRef: null,
+    registered: false,
+    ...over,
+  })
+
+  it("puts the first name before the surname", () => {
+    expect(studentLine(student()).name).toBe("Ada Okeke")
+  })
+
+  it("joins the programme's three parts", () => {
+    expect(studentLine(student()).programme).toBe(
+      "Science · 100 Level · Degree"
+    )
+  })
+
+  it("shows an em dash where there is no name or programme", () => {
+    expect(studentLine(student({ firstName: null, surname: null })).name).toBe(
+      "—"
+    )
+    expect(
+      studentLine(student({ faculty: null, level: null, programmeType: null }))
+        .programme
+    ).toBe("—")
+  })
+
+  it("skips a blank part rather than leaving a stray separator", () => {
+    expect(studentLine(student({ level: "  " })).programme).toBe(
+      "Science · Degree"
+    )
+  })
+
+  it("marks a registered student", () => {
+    expect(studentLine(student({ registered: true }))).toMatchObject({
+      status: "REGISTERED",
+      tone: "var(--accent)",
+    })
+    expect(studentLine(student()).status).toBe("NOT YET")
+  })
+})
+
+describe("listCapNote", () => {
+  /** RULINGS §11: `matching`, not `total`. */
+  it("says how many the filter matched", () => {
+    expect(listCapNote(70, 60)).toBe(
+      "Showing 60 of 70 — search to find a student."
+    )
+  })
+
+  it("says nothing when every match is on the page", () => {
+    expect(listCapNote(60, 60)).toBeNull()
+    expect(listCapNote(3, 60)).toBeNull()
+  })
+
+  it("names the server's page size", () => {
+    expect(LIST_LIMIT).toBe(60)
+  })
+})
+
+describe("the filter chips", () => {
+  it("uses the values the API validates", () => {
+    expect(LIST_FILTERS.map((f) => f.value)).toEqual([
+      "all",
+      "registered",
+      "not-registered",
+    ])
+  })
+
+  it("carries each chip's own count", () => {
+    expect(filterChipLabel("Registered", 41)).toBe("Registered · 41")
+  })
+})
+
+describe("programmeTypeLabel", () => {
+  /**
+   * RULINGS §10. No live consumer until §9's sentence lands — the only place
+   * programme-type's `allowed` is printed is that sentence.
+   */
+  it("translates a key a registrar would not recognise", () => {
+    expect(programmeTypeLabel("SECONDARY_SCHOOL")).not.toBe("SECONDARY_SCHOOL")
+    expect(programmeTypeLabel("DEGREE")).toBe("Degree")
+  })
+
+  it("falls back to the raw value for a category the map has not caught up with", () => {
+    expect(programmeTypeLabel("APPRENTICESHIP")).toBe("APPRENTICESHIP")
+  })
+})
+
+describe("templateCsv", () => {
+  const HEADINGS = [
+    "Matric number",
+    "JAMB number",
+    "Surname",
+    "First name",
+    "Faculty",
+    "Level",
+    "Programme type",
+    "Department",
+  ]
+
+  const SAMPLE = {
+    matric: "KASU/2026/10234",
+    faculty: "Science",
+    level: "100 Level",
+    programmeType: "Degree",
+  }
+
+  it("heads the file with the server's own column names", () => {
+    expect(templateCsv(HEADINGS, SAMPLE).split("\n")[0]).toBe(
+      "Matric number,JAMB number,Surname,First name,Faculty,Level,Programme type,Department"
+    )
+  })
+
+  /**
+   * THE SAMPLE ROW IS THE INSTITUTION'S OWN. The canvas hardcodes
+   * `Science,100 Level,Degree,Microbiology` against a demo catalogue, and a
+   * template teaching values a school does not have teaches a skipped row.
+   */
+  it("fills the sample from the institution's own values", () => {
+    const row = templateCsv(HEADINGS, SAMPLE).split("\n")[1]
+
+    expect(row).toBe("KASU/2026/10234,,,,Science,100 Level,Degree,")
+  })
+
+  it("puts each sample value under its own heading", () => {
+    const [header, row] = templateCsv(HEADINGS, SAMPLE).split("\n")
+    const columns = (header ?? "").split(",")
+    const values = (row ?? "").split(",")
+
+    expect(values[columns.indexOf("Faculty")]).toBe("Science")
+    expect(values[columns.indexOf("Level")]).toBe("100 Level")
+    expect(values[columns.indexOf("Programme type")]).toBe("Degree")
+    expect(values[columns.indexOf("JAMB number")]).toBe("")
+  })
+
+  it("drops the sample row rather than teaching a value the school lacks", () => {
+    /* Headings alone are still a correct template. */
+    const only = templateCsv(HEADINGS, { ...SAMPLE, faculty: "" })
+
+    expect(only.trim().split("\n")).toHaveLength(1)
+    expect(only).toContain("Matric number")
+  })
+
+  it("drops it for a missing matric example too", () => {
+    expect(
+      templateCsv(HEADINGS, { ...SAMPLE, matric: "" })
+        .trim()
+        .split("\n")
+    ).toHaveLength(1)
+  })
+
+  it("ends with a newline so the last row is terminated", () => {
+    expect(templateCsv(HEADINGS, SAMPLE).endsWith("\n")).toBe(true)
+  })
+
+  it("names the file after the institution", () => {
+    expect(templateFilename("kasu")).toBe("kasu-admission-list-template.csv")
+  })
+})
