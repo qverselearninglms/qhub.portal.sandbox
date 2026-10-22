@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   updateBranding: vi.fn(),
   uploadLogo: vi.fn(),
+  publishVersion: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -47,6 +48,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useUpdateSettings: () => mocks.updateSettings(),
   useUpdateBranding: () => mocks.updateBranding(),
   useUploadLogo: () => mocks.uploadLogo(),
+  usePublishVersion: () => mocks.publishVersion(),
 }))
 
 vi.mock("sonner", () => ({
@@ -70,6 +72,7 @@ let fieldMovedToStep: ReturnType<typeof vi.fn>
 let settingsSaved: ReturnType<typeof vi.fn>
 let brandingSaved: ReturnType<typeof vi.fn>
 let logoUploaded: ReturnType<typeof vi.fn>
+let published: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -185,6 +188,8 @@ beforeEach(() => {
   mocks.updateBranding.mockReturnValue({ mutate: brandingSaved })
   logoUploaded = vi.fn()
   mocks.uploadLogo.mockReturnValue({ mutate: logoUploaded })
+  published = vi.fn()
+  mocks.publishVersion.mockReturnValue({ mutate: published, isPending: false })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -410,6 +415,475 @@ describe("the header", () => {
 
     expect(host.textContent).not.toContain("Institutions")
     expect(host.textContent).not.toContain("›")
+  })
+})
+
+describe("the publish & share tab", () => {
+  const PUBLIC_URL = "https://kasu.qhub.qverselearning.org/register"
+
+  const withPublish = (
+    checklist: Record<string, unknown>,
+    rows: Record<string, unknown>[] = [],
+    liveVersion = 0
+  ) => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          brand: {
+            color: "#7A1F2B",
+            logo: null,
+            logoUrl: null,
+            title: "Registration 2026/2027",
+            welcome: "",
+            helpEmail: "registry@kasu.edu.ng",
+          },
+          settings: { session: "2026/2027" },
+        },
+        checklist,
+      },
+    })
+
+    mocks.versions.mockReturnValue({
+      data: { liveVersion, publicUrl: PUBLIC_URL, rows },
+      isPending: false,
+      isError: false,
+    })
+  }
+
+  const clean = {
+    blocks: [],
+    warns: [],
+    informs: [],
+    canPublish: true,
+  }
+
+  const openPublish = async () => {
+    await open()
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Publish & share"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+  }
+
+  /**
+   * SCOPED TO A CARD, and that is not tidiness.
+   *
+   * The HEADER already carries a publish button, and `registrationPublishLabel`
+   * gives it the SAME words as this card's — "Publish v3" on a form live at
+   * v2 — while it only switches to this tab. A page-wide lookup finds the
+   * header's first, clicks it, and asserts nothing about the card. The same
+   * collision makes a page-wide "LIVE" count see the header's status chip.
+   *
+   * (The duplicate label is the shell's own and pre-dates this tab; noted for
+   * Design rather than changed here.)
+   */
+  const card = (heading: string) => {
+    const title = Array.from(host.querySelectorAll("div")).find(
+      (d) => d.textContent?.trim() === heading
+    )
+
+    return (title?.parentElement ?? host) as HTMLElement
+  }
+
+  const inCard = (heading: string, text: string) =>
+    Array.from(card(heading).querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === text
+    ) as HTMLButtonElement | undefined
+
+  const named = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === text
+    ) as HTMLButtonElement | undefined
+
+  const clipboard = () => {
+    const written: string[] = []
+
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          written.push(text)
+
+          return Promise.resolve()
+        },
+      },
+    })
+
+    return written
+  }
+
+  it("draws the three cards", async () => {
+    withPublish(clean)
+    await openPublish()
+
+    expect(host.textContent).toContain("Link for KASU's website")
+    expect(host.textContent).toContain("Button code for the school's web team")
+    expect(host.textContent).toContain("Versions")
+    expect(host.textContent).toContain("Before publishing")
+  })
+
+  it("shows the address without its scheme and copies it with one", async () => {
+    withPublish(clean)
+    const written = clipboard()
+
+    await openPublish()
+
+    /*
+     * THE SCHEME IS TRIMMED FOR DISPLAY AND KEPT FOR THE CLIPBOARD, and the
+     * host alone is a substring of BOTH — so the negative is what
+     * discriminates. Scoped to the link card, because the snippet in the same
+     * tab legitimately contains the full address.
+     */
+    /* The address LINE, not the card: the snippet in the same card carries
+       the full address with its scheme, and legitimately so. */
+    const line = Array.from(host.querySelectorAll("div")).find(
+      (d) => d.textContent === "kasu.qhub.qverselearning.org/register"
+    )
+
+    expect(line).toBeTruthy()
+    expect(line?.textContent).not.toContain("https://")
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { success: ReturnType<typeof vi.fn> }
+    }
+
+    toast.success.mockClear()
+
+    await act(async () => named("Copy")?.click())
+    await act(async () => Promise.resolve())
+
+    /* The clipboard gets the address WITH its scheme — a pasted link without
+       one is relative. */
+    expect(written).toEqual([PUBLIC_URL])
+    expect(toast.success).toHaveBeenCalledWith("Link copied")
+  })
+
+  it("copies exactly the snippet it displays", async () => {
+    withPublish(clean)
+    const written = clipboard()
+
+    await openPublish()
+
+    /*
+     * THE CANVAS DISPLAYS ONE STRING AND COPIES ANOTHER — only the displayed
+     * one carries the brand colour. A copy button that copies something other
+     * than what is on screen is the one behaviour it cannot have.
+     */
+    expect(host.textContent).toContain("background:#7A1F2B")
+    expect(host.textContent).toContain("Register for 2026/2027")
+
+    await act(async () => named("Copy code")?.click())
+    await act(async () => Promise.resolve())
+
+    expect(written).toHaveLength(1)
+    expect(written[0]).toContain("background:#7A1F2B")
+    expect(written[0]).toContain(PUBLIC_URL)
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { success: ReturnType<typeof vi.fn> }
+    }
+
+    expect(toast.success).toHaveBeenCalledWith("Button code copied")
+  })
+
+  it("falls back to the default colour in the snippet while the brand's is unusable", async () => {
+    /*
+     * THE FIXTURE'S COLOUR HAS TO BE UNUSABLE. With a valid hex, the raw
+     * value and `previewColour`'s answer are the same string, so the snippet
+     * cannot show which one it used.
+     */
+    withPublish(clean)
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          brand: { ...held.data.draft.brand, color: "cornflowerblue" },
+        },
+      },
+    })
+    await openPublish()
+
+    expect(host.textContent).toContain("background:#1D5FBF")
+    expect(host.textContent).not.toContain("background:cornflowerblue")
+  })
+
+  it("says so when the clipboard refuses, rather than doing nothing", async () => {
+    withPublish(clean)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () => Promise.reject(new Error("denied")),
+      },
+    })
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openPublish()
+
+    await act(async () => named("Copy")?.click())
+    await act(async () => Promise.resolve())
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Could not copy — select the line and copy it manually"
+    )
+  })
+
+  it("says nothing is published yet with no versions", async () => {
+    withPublish(clean)
+    await openPublish()
+
+    expect(host.textContent).toContain("Not published yet.")
+    expect(host.textContent).not.toContain("LIVE")
+  })
+
+  it("draws a version row with its counts, publisher and badge", async () => {
+    withPublish(
+      clean,
+      [
+        {
+          version: 2,
+          live: true,
+          publishedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+          publishedBy: 47,
+          publishedByName: "Amina Rivera",
+          stepCount: 4,
+          fieldCount: 12,
+        },
+        {
+          version: 1,
+          live: false,
+          publishedAt: new Date(2026, 9, 1, 9, 5).toISOString(),
+          publishedBy: 47,
+          publishedByName: "Amina Rivera",
+          stepCount: 3,
+          fieldCount: 9,
+        },
+      ],
+      2
+    )
+    await openPublish()
+
+    /* stepCount - 1 by ruling: the server counts the appended review step. */
+    expect(host.textContent).toContain("3 steps · 12 fields · by Amina Rivera")
+    expect(host.textContent).toContain("21 Oct 2026 · 14:32")
+    expect(host.textContent).toContain("v2")
+    expect(host.textContent).toContain("v1")
+    /* One badge, on the live row only — counted inside the card, because the
+       header's status chip also says LIVE. */
+    expect(card("Versions").textContent?.match(/LIVE/g)).toHaveLength(1)
+  })
+
+  it("says nothing to fix on a clean card", async () => {
+    withPublish(clean)
+    await openPublish()
+
+    expect(host.textContent).toContain("✓ Nothing to fix.")
+  })
+
+  it("draws a line per issue with its own mark", async () => {
+    withPublish({
+      blocks: [{ code: "STEP_HAS_NO_TITLE", context: { stepId: 1 } }],
+      warns: [
+        {
+          code: "CONDITION_HAS_NO_VALUE",
+          context: { fieldId: 9, label: "Hall" },
+        },
+      ],
+      informs: [{ code: "NO_LOGO", context: { short: "KASU" } }],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).not.toContain("Nothing to fix")
+    expect(host.textContent).toContain("A step has no title.")
+    expect(host.textContent).toContain(
+      "“Hall”: pick the answer it depends on, or it never shows."
+    )
+    expect(host.textContent).toContain(
+      "No logo — the short name “KASU” is shown instead."
+    )
+
+    /*
+     * THE MARK IS ITS OWN ELEMENT, and textContent cannot tell it from the
+     * sentence — swapping the two spans leaves the page's text identical, so
+     * only reading the glyph's own node can fail.
+     */
+    const marks = Array.from(
+      card("Before publishing").querySelectorAll("span")
+    ).filter((n) => n.style.width === "12px")
+
+    expect(marks.map((n) => n.textContent)).toEqual(["✕", "!", "i"])
+    /* The glyph AND its colour: the tone is the severity made visible, and a
+       mark drawn in the default colour says nothing. */
+    expect(marks.map((n) => n.style.color)).toEqual([
+      "var(--neg)",
+      "var(--warn)",
+      "var(--txt3)",
+    ])
+  })
+
+  it("says so when a publish is refused", async () => {
+    withPublish(clean, [], 1)
+    published.mockImplementation(
+      (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { error: { code: "PUBLISH_BLOCKED" } },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openPublish()
+
+    await act(async () => inCard("Before publishing", "Publish v2")?.click())
+
+    expect(toast.error).toHaveBeenCalledWith("That form was not published.")
+  })
+
+  /**
+   * THE HOLE RULING §5 LEFT, ASSERTED. The one code with no drawn sentence
+   * renders no line — and the card must still not claim there is nothing to
+   * fix, because the button is about to refuse.
+   */
+  it("shows no line for the unsentenced block, and does not call the card clean", async () => {
+    withPublish({
+      blocks: [
+        {
+          code: "LATE_WINDOW_ENDS_BEFORE_IT_CLOSES",
+          context: { closesOn: "2026-11-15", lateUntil: "2026-11-01" },
+        },
+      ],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    expect(host.textContent).not.toContain("Nothing to fix")
+    expect(host.textContent).not.toContain("LATE_WINDOW")
+    expect(
+      inCard("Before publishing", "Fix the items marked ✕ to publish")
+    ).toBeTruthy()
+  })
+
+  it("refuses to publish while the server says it cannot", async () => {
+    withPublish({
+      blocks: [{ code: "STEP_HAS_NO_TITLE", context: {} }],
+      warns: [],
+      informs: [],
+      canPublish: false,
+    })
+    await openPublish()
+
+    const button = inCard(
+      "Before publishing",
+      "Fix the items marked ✕ to publish"
+    ) as HTMLButtonElement
+
+    expect(button.disabled).toBe(true)
+
+    await act(async () => button.click())
+
+    expect(published).not.toHaveBeenCalled()
+  })
+
+  it("publishes the next version and says where it is live", async () => {
+    withPublish(clean, [], 2)
+    published.mockImplementation(
+      (
+        _vars: unknown,
+        opts: { onSuccess?: (row: { version: number }) => void }
+      ) => opts.onSuccess?.({ version: 3 })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { success: ReturnType<typeof vi.fn> }
+    }
+
+    toast.success.mockClear()
+    await openPublish()
+
+    const button = inCard(
+      "Before publishing",
+      "Publish v3"
+    ) as HTMLButtonElement
+
+    expect(button.disabled).toBe(false)
+
+    await act(async () => button.click())
+
+    expect(published).toHaveBeenCalled()
+    expect(toast.success).toHaveBeenCalledWith(
+      "v3 is live at kasu.qhub.qverselearning.org/register"
+    )
+  })
+
+  it("offers v1 when nothing is published", async () => {
+    withPublish(clean, [], 0)
+    await openPublish()
+
+    expect(inCard("Before publishing", "Publish v1")).toBeTruthy()
+  })
+
+  it("offers no Copy to draft and no live-form link", async () => {
+    /*
+     * BOTH OMITTED, not hidden behind a flag. Copy to draft has no verb and
+     * three undrawn refusals; the live-form link's destination does not exist
+     * until S9B.1 (RULING R10).
+     */
+    withPublish(clean, [
+      {
+        version: 1,
+        live: true,
+        publishedAt: new Date(2026, 9, 1, 9, 5).toISOString(),
+        publishedBy: 47,
+        publishedByName: "Amina Rivera",
+        stepCount: 3,
+        fieldCount: 9,
+      },
+    ])
+    await openPublish()
+
+    expect(named("Copy to draft")).toBeUndefined()
+    expect(host.textContent).not.toContain("Open the live form")
+  })
+
+  it("gives a reader the publish button disabled", async () => {
+    withPublish(clean, [], 1)
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Publish & share"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+
+    expect(
+      (inCard("Before publishing", "Publish v2") as HTMLButtonElement).disabled
+    ).toBe(true)
+    /* The link and the snippet are still copyable — reading is not writing. */
+    expect(named("Copy")?.disabled).toBe(false)
   })
 })
 

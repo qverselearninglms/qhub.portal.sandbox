@@ -13,6 +13,7 @@ import {
 } from "@/modules/registration-form/components/review-card"
 import { BrandingTab } from "@/modules/registration-form/components/BrandingTab"
 import { PreviewTab } from "@/modules/registration-form/components/PreviewTab"
+import { PublishTab } from "@/modules/registration-form/components/PublishTab"
 import { SettingsTab } from "@/modules/registration-form/components/SettingsTab"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
@@ -453,6 +454,13 @@ export function RegistrationFormScreen({
             </div>
           }
         </div>
+      ) : tab === "publish" ? (
+        <PublishTab
+          draft={draft.data?.draft}
+          checklist={draft.data?.checklist}
+          versions={versions.data}
+          mayWrite={mayWrite}
+        />
       ) : tab === "preview" ? (
         <PreviewTab draft={draft.data?.draft} />
       ) : tab === "brand" ? (

@@ -1,0 +1,335 @@
+"use client"
+
+import { toast } from "sonner"
+
+import { previewColour } from "@/modules/registration-form/components/branding-tab"
+import {
+  BEFORE_PUBLISHING,
+  BUTTON_CODE_HEADING,
+  CODE_COPIED,
+  COPY_CODE_LABEL,
+  COPY_LABEL,
+  LINK_COPIED,
+  LIVE_BADGE,
+  NOTHING_TO_FIX,
+  NOT_PUBLISHED_YET,
+  VERSIONS_HEADING,
+  VERSIONS_NOTE,
+  cardIsClean,
+  checklistLines,
+  embedSnippet,
+  linkHeading,
+  publishButton,
+  publishedToast,
+  versionLine,
+} from "@/modules/registration-form/components/publish-tab"
+import { registrationDisplayUrl } from "@/modules/registration-form/components/registration-form-shell"
+import { usePublishVersion } from "@/modules/registration-form/hooks/use-registration-form"
+import type {
+  RegistrationChecklist,
+  RegistrationDraft,
+  RegistrationVersionsRead,
+} from "@/modules/registration-form/types"
+
+const CARD = {
+  background: "var(--card)",
+  borderRadius: 18,
+  boxShadow: "var(--shadow-card)",
+  padding: "16px 18px",
+} as const
+
+const HEADING = { fontSize: 14, fontWeight: 600 } as const
+
+const SUB = {
+  fontSize: 12,
+  color: "var(--txt3)",
+  marginBottom: 6,
+} as const
+
+/**
+ * THE PUBLISH & SHARE TAB — S9A.9.
+ *
+ * COPY TO DRAFT IS NOT HERE. The canvas draws it on every version row and
+ * there is no verb for it anywhere — `RegistrationFormVersionController`
+ * refuses to half-build one and names three refusals that are undrawn. It
+ * also needs two rulings the canvas cannot settle: whether the copy writes
+ * `slug` back (which would move the institution's public address, and the
+ * column is unique) and what its Undo does, which is the same mechanism class
+ * already deferred for the field delete. Omitted whole rather than offered
+ * and refused.
+ *
+ * "OPEN THE LIVE FORM" IS NOT HERE EITHER. Its href is a page that does not
+ * exist until S9B.1, which is itself RULING R10. Declared as an omission, the
+ * same way the Preview tab's own "Open in a new tab" is.
+ */
+export function PublishTab({
+  draft,
+  checklist,
+  versions,
+  mayWrite,
+}: {
+  draft: RegistrationDraft | undefined
+  checklist: RegistrationChecklist | undefined
+  versions: RegistrationVersionsRead | undefined
+  mayWrite: boolean
+}) {
+  const publish = usePublishVersion()
+
+  const short = draft?.short ?? ""
+  const publicUrl = versions?.publicUrl ?? ""
+  const lines = checklistLines(checklist, draft)
+  const clean = cardIsClean(checklist)
+  const button = publishButton(checklist, versions?.liveVersion ?? 0)
+  const rows = versions?.rows ?? []
+
+  const snippet = embedSnippet(
+    publicUrl,
+    previewColour(draft?.brand),
+    draft?.settings?.session ?? ""
+  )
+
+  /**
+   * Copy, and say so — or say it could not.
+   *
+   * THE REFUSAL SENTENCE IS THE REPO'S OWN, from the custom-domain card:
+   * clipboard access can be declined outright, and a button that silently
+   * does nothing is worse than one that tells you to select the line. The
+   * canvas's own handler swallows the error.
+   */
+  const copy = async (text: string, said: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(said)
+    } catch {
+      toast.error("Could not copy — select the line and copy it manually")
+    }
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={CARD}>
+        <div style={HEADING}>{linkHeading(short)}</div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            marginTop: 12,
+            flexWrap: "wrap",
+            background: "var(--panel)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 11,
+            padding: "10px 12px",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontFamily: "var(--font-geist-mono), monospace",
+              fontSize: 12.5,
+              overflowWrap: "anywhere",
+            }}
+          >
+            {registrationDisplayUrl(publicUrl)}
+          </div>
+          <button
+            type="button"
+            onClick={() => void copy(publicUrl, LINK_COPIED)}
+            style={{
+              fontSize: 12.5,
+              fontWeight: 500,
+              color: "var(--accent)",
+              background: "none",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            {COPY_LABEL}
+          </button>
+        </div>
+
+        <div style={{ ...SUB, marginTop: 16 }}>{BUTTON_CODE_HEADING}</div>
+        <div
+          style={{
+            fontFamily: "var(--font-geist-mono), monospace",
+            fontSize: 11.5,
+            color: "var(--txt2)",
+            background: "var(--panel)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 11,
+            padding: "10px 12px",
+            overflowWrap: "anywhere",
+            lineHeight: 1.6,
+          }}
+        >
+          {snippet}
+        </div>
+        <button
+          type="button"
+          onClick={() => void copy(snippet, CODE_COPIED)}
+          style={{
+            marginTop: 8,
+            fontSize: 12.5,
+            fontWeight: 500,
+            color: "var(--accent)",
+            background: "none",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+        >
+          {COPY_CODE_LABEL}
+        </button>
+      </div>
+
+      <div style={CARD}>
+        <div style={HEADING}>{VERSIONS_HEADING}</div>
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt3)",
+            marginTop: 6,
+            lineHeight: 1.6,
+          }}
+        >
+          {VERSIONS_NOTE}
+        </div>
+
+        {rows.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: "var(--txt4)", marginTop: 12 }}>
+            {NOT_PUBLISHED_YET}
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            {rows.map((row) => {
+              const line = versionLine(row)
+
+              return (
+                <div
+                  /*
+                    KEYED BY THE VERSION, which no test can see: React keys
+                    are not rendered, and nothing here reorders the list. A
+                    mutation to key={0} survives for that reason — it is a
+                    correctness habit against a future reorder, not behaviour
+                    under test today.
+                  */
+                  key={row.version}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "10px 0",
+                    borderBottom: "1px solid var(--line)",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "var(--font-geist-mono), monospace",
+                      fontSize: 12,
+                      color: "var(--txt2)",
+                    }}
+                  >
+                    {line.label}
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5 }}>{line.line}</div>
+                    <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+                      {line.when}
+                    </div>
+                  </div>
+                  {line.live ? (
+                    <span
+                      style={{
+                        fontFamily: "var(--font-geist-mono), monospace",
+                        fontSize: 9,
+                        letterSpacing: ".06em",
+                        padding: "2px 7px",
+                        borderRadius: 999,
+                        color: "var(--accent)",
+                        background: "var(--accent-soft)",
+                      }}
+                    >
+                      {LIVE_BADGE}
+                    </span>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div style={CARD}>
+        <div style={HEADING}>{BEFORE_PUBLISHING}</div>
+
+        {clean ? (
+          <div
+            style={{
+              fontSize: 12.5,
+              color: "var(--accent)",
+              padding: "10px 0 2px",
+            }}
+          >
+            {NOTHING_TO_FIX}
+          </div>
+        ) : null}
+
+        {lines.map((line, index) => (
+          <div
+            key={`${line.code}-${index}`}
+            style={{
+              display: "flex",
+              gap: 9,
+              padding: "8px 0",
+              borderBottom: "1px solid var(--line)",
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            {/*
+              THE MARK IS ITS OWN NODE, found in tests by this fixed width —
+              swapping it with the sentence leaves the page's text identical,
+              so only reading the glyph's own element can catch it.
+            */}
+            <span style={{ width: 12, flex: "0 0 12px", color: line.tone }}>
+              {line.mark}
+            </span>
+            <span style={{ color: "var(--txt2)" }}>{line.text}</span>
+          </div>
+        ))}
+
+        <button
+          type="button"
+          disabled={!mayWrite || !button.enabled || publish.isPending}
+          onClick={() =>
+            publish.mutate(undefined, {
+              onSuccess: (row) =>
+                toast.success(publishedToast(row.version, publicUrl)),
+              onError: () => toast.error("That form was not published."),
+            })
+          }
+          style={{
+            width: "100%",
+            marginTop: 14,
+            padding: "13px 16px",
+            borderRadius: 12,
+            border: "none",
+            fontSize: 13.5,
+            fontWeight: 600,
+            fontFamily: "inherit",
+            color: button.enabled ? "#fff" : "var(--txt4)",
+            background: button.enabled ? "var(--accent)" : "var(--panel)",
+            cursor: button.enabled && mayWrite ? "pointer" : "default",
+          }}
+        >
+          {button.label}
+        </button>
+      </div>
+    </div>
+  )
+}
