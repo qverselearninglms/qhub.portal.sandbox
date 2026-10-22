@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   duplicateField: vi.fn(),
   moveFieldToStep: vi.fn(),
   removeField: vi.fn(),
+  updateSettings: vi.fn(),
 }))
 
 vi.mock(
@@ -35,6 +36,7 @@ vi.mock(
         duplicateField: mocks.duplicateField,
         moveFieldToStep: mocks.moveFieldToStep,
         removeField: mocks.removeField,
+        updateSettings: mocks.updateSettings,
       },
     }
   }
@@ -43,6 +45,7 @@ vi.mock(
 import { registrationFormKeys } from "@/modules/registration-form/services/registration-form.service"
 import {
   useAddStep,
+  useUpdateSettings,
   useDuplicateField,
   useMoveFieldToStep,
   useRemoveField,
@@ -256,6 +259,21 @@ describe("a builder write's cache merge", () => {
 
     expect(held.draft.steps[0]?.title).toBe("Renamed")
     expect(held.palette).toEqual([{ type: "text", addable: true }])
+  })
+
+  it("hands the settings patch straight through", async () => {
+    /* The one builder write whose argument IS the body — every other hook
+     * takes a named shape and composes. */
+    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    mocks.updateSettings.mockResolvedValue(writeAnswer())
+
+    const box = mount(useUpdateSettings as never)
+
+    await act(async () => {
+      await box.run?.({ lateUntil: null } as never)
+    })
+
+    expect(mocks.updateSettings).toHaveBeenCalledWith({ lateUntil: null })
   })
 
   it("does not invalidate the draft it just replaced", async () => {

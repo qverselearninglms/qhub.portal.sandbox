@@ -254,6 +254,30 @@ export const registrationFormService = {
       .then((answer) => answer.data),
 
   /**
+   * Write the form's settings — S9A.6.
+   *
+   * EVERY KEY IS `sometimes`, so the body carries only what changed and an
+   * absent key leaves its column alone. Three of them — `session`,
+   * `matricPattern` and `afterSubmitMessage` — are `string` WITHOUT
+   * `nullable`, and `ConvertEmptyStringsToNull` turns a cleared box into
+   * null, so clearing one of those is a validation 422. `lateUntil` is the
+   * one that IS nullable, and that null is the "Clear" control beside it.
+   *
+   * NO CROSS-DATE RULE IS ENFORCED HERE OR THERE. "Closing date must be
+   * after the opening date" is a publish BLOCK, not a rejected keystroke, so
+   * a registrar moving the window can set either date first.
+   */
+  updateSettings: (
+    patch: Record<string, unknown>
+  ): Promise<RegistrationFormWriteRead> =>
+    apiClient
+      .patch<
+        { data: RegistrationFormWriteRead },
+        Record<string, unknown>
+      >(`${BASE}/draft/settings`, patch, AUTH)
+      .then((answer) => answer.data),
+
+  /**
    * The live version number and the public address, for the header.
    *
    * A SECOND CALL, because the draft read carries neither. The endpoint also

@@ -627,6 +627,43 @@ describe("the add-field verb", () => {
     expect(put.mock.calls[0]?.[1]).toEqual({ stepId: 2 })
   })
 
+  /**
+   * THE SETTINGS WRITE — S9A.6. Its path is declared as `/settings` inside the
+   * `draft` prefix group, so a grep for the literal "draft/settings" finds
+   * nothing; this asserts the composed path the client actually calls.
+   */
+  it("patches the settings under the draft prefix", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateSettings({ session: "2027/2028" })
+
+    expect(patch).toHaveBeenCalledWith(
+      "/registration-forms/draft/settings",
+      { session: "2027/2028" },
+      AUTH
+    )
+  })
+
+  it("sends only the key it was given, because every rule is `sometimes`", async () => {
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateSettings({ admissionCheck: false })
+
+    expect(Object.keys(patch.mock.calls[0]?.[1] as object)).toEqual([
+      "admissionCheck",
+    ])
+  })
+
+  it("passes an explicit null through, which is the late window's Clear", async () => {
+    /* `lateUntil` is the one settings key that is `nullable`, and that null is
+     * what the Clear control sends. */
+    patch.mockResolvedValue({ data: aWriteRead() })
+
+    await registrationFormService.updateSettings({ lateUntil: null })
+
+    expect(patch.mock.calls[0]?.[1]).toEqual({ lateUntil: null })
+  })
+
   it("answers the narrow envelope on all three", async () => {
     const answer = aWriteRead()
 

@@ -156,6 +156,12 @@ export function useReorderFields() {
 }
 
 /** Edit one field — the inspector's write. */
+export function useUpdateSettings() {
+  return useBuilderWrite((patch: Record<string, unknown>) =>
+    registrationFormService.updateSettings(patch)
+  )
+}
+
 export function useDuplicateField() {
   return useBuilderWrite(
     ({ fieldId, label }: { fieldId: number; label: string }) =>

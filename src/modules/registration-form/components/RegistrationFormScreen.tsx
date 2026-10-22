@@ -11,6 +11,7 @@ import {
   reviewDescription,
   selectedField,
 } from "@/modules/registration-form/components/review-card"
+import { SettingsTab } from "@/modules/registration-form/components/SettingsTab"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
 import {
@@ -450,6 +451,8 @@ export function RegistrationFormScreen({
             </div>
           }
         </div>
+      ) : tab === "settings" ? (
+        <SettingsTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : (
         /*
           Each tab is its own slice. Named rather than blank, because a pressed

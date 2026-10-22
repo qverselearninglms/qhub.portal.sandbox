@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   duplicateField: vi.fn(),
   removeField: vi.fn(),
   moveFieldToStep: vi.fn(),
+  updateSettings: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -41,6 +42,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useDuplicateField: () => mocks.duplicateField(),
   useRemoveField: () => mocks.removeField(),
   useMoveFieldToStep: () => mocks.moveFieldToStep(),
+  useUpdateSettings: () => mocks.updateSettings(),
 }))
 
 vi.mock("sonner", () => ({
@@ -61,6 +63,7 @@ let fieldUpdated: ReturnType<typeof vi.fn>
 let fieldDuplicated: ReturnType<typeof vi.fn>
 let fieldRemoved: ReturnType<typeof vi.fn>
 let fieldMovedToStep: ReturnType<typeof vi.fn>
+let settingsSaved: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -170,6 +173,8 @@ beforeEach(() => {
   mocks.removeField.mockReturnValue({ mutate: fieldRemoved })
   fieldMovedToStep = vi.fn()
   mocks.moveFieldToStep.mockReturnValue({ mutate: fieldMovedToStep })
+  settingsSaved = vi.fn()
+  mocks.updateSettings.mockReturnValue({ mutate: settingsSaved })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
 })
@@ -395,6 +400,371 @@ describe("the header", () => {
 
     expect(host.textContent).not.toContain("Institutions")
     expect(host.textContent).not.toContain("›")
+  })
+})
+
+describe("the settings tab", () => {
+  const byLabel = (label: string) =>
+    host.querySelector(`[aria-label='${label}']`) as HTMLElement | null
+
+  const SETTINGS = {
+    session: "2026/2027",
+    opensOn: "2026-10-01",
+    closesOn: "2026-11-15",
+    lateUntil: null,
+    matricPattern: "KASU/YYYY/NNNNN",
+    matricExample: "KASU/2026/10234",
+    admissionCheck: true,
+    oneSubmissionPerMatric: false,
+    indigeneState: "Kaduna",
+    afterSubmitMessage: "Your registration is in.",
+  }
+
+  const withSettings = (over: Record<string, unknown> = {}) => {
+    const held = mocks.draft()
+
+    mocks.draft.mockReturnValue({
+      ...held,
+      data: {
+        ...held.data,
+        draft: {
+          ...held.data.draft,
+          short: "KASU",
+          settings: { ...SETTINGS, ...over },
+        },
+      },
+    })
+  }
+
+  const openSettings = async () => {
+    await open()
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Settings"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+  }
+
+  const choose = async (el: HTMLElement, value: string) => {
+    await act(async () => {
+      const proto =
+        el.tagName === "SELECT"
+          ? window.HTMLSelectElement.prototype
+          : window.HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
+
+      setter?.call(el, value)
+      el.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  const type = async (el: HTMLElement, value: string) => {
+    await act(async () => {
+      const proto =
+        el.tagName === "TEXTAREA"
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
+
+      setter?.call(el, value)
+      el.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+
+  const blur = async (el: HTMLElement) =>
+    act(async () =>
+      el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    )
+
+  it("replaces the placeholder with the three cards that ship", async () => {
+    withSettings()
+    await openSettings()
+
+    expect(host.textContent).not.toContain("Settings is not built yet")
+    expect(host.textContent).toContain("When it's open")
+    expect(host.textContent).toContain("Admission check")
+    expect(host.textContent).toContain("Fees on submit")
+    expect(host.textContent).toContain("After submitting")
+  })
+
+  it("opens each box on its served value", async () => {
+    withSettings()
+    await openSettings()
+
+    expect((byLabel("Session") as HTMLInputElement).value).toBe("2026/2027")
+    expect((byLabel("Opens") as HTMLInputElement).value).toBe("2026-10-01")
+    expect((byLabel("Closes") as HTMLInputElement).value).toBe("2026-11-15")
+    expect((byLabel("Matric number format") as HTMLInputElement).value).toBe(
+      "KASU/YYYY/NNNNN"
+    )
+    expect(
+      (byLabel("Indigene state (for indigene fee rates)") as HTMLSelectElement)
+        .value
+    ).toBe("Kaduna")
+  })
+
+  it("commits a date on change and the session on blur", async () => {
+    withSettings()
+    await openSettings()
+
+    await choose(byLabel("Opens") as HTMLElement, "2026-09-15")
+
+    expect(settingsSaved).toHaveBeenCalledWith(
+      { opensOn: "2026-09-15" },
+      expect.anything()
+    )
+
+    settingsSaved.mockClear()
+
+    const session = byLabel("Session") as HTMLElement
+
+    await type(session, "2027/2028")
+
+    /* A PATCH per keystroke would write every half-typed session. */
+    expect(settingsSaved).not.toHaveBeenCalled()
+
+    await blur(session)
+
+    expect(settingsSaved).toHaveBeenCalledWith(
+      { session: "2027/2028" },
+      expect.anything()
+    )
+  })
+
+  it("upper-cases the matric pattern as it is typed", async () => {
+    withSettings()
+    await openSettings()
+
+    const box = byLabel("Matric number format") as HTMLInputElement
+
+    /*
+     * A GENUINELY DIFFERENT PATTERN. Typing a lower-case copy of the STORED
+     * one upper-cases back to the stored value, so the blur guard correctly
+     * sends nothing — the first version of this test asserted a write that
+     * should not happen, and the code was right.
+     */
+    await type(box, "futa/yyyy/nnnnn")
+
+    expect(box.value).toBe("FUTA/YYYY/NNNNN")
+
+    await blur(box)
+
+    expect(settingsSaved).toHaveBeenCalledWith(
+      { matricPattern: "FUTA/YYYY/NNNNN" },
+      expect.anything()
+    )
+  })
+
+  it("sends nothing when the pattern upper-cases back to the stored one", async () => {
+    withSettings()
+    await openSettings()
+
+    const box = byLabel("Matric number format") as HTMLElement
+
+    await type(box, "kasu/yyyy/nnnnn")
+    await blur(box)
+
+    expect(settingsSaved).not.toHaveBeenCalled()
+  })
+
+  it("quotes the served example under the pattern", async () => {
+    withSettings()
+    await openSettings()
+
+    expect(host.textContent).toContain(
+      "Example a student would type: KASU/2026/10234"
+    )
+  })
+
+  it("draws the late window's empty note and no Clear", async () => {
+    withSettings({ lateUntil: null })
+    await openSettings()
+
+    expect(host.textContent).toContain(
+      "Empty — the form closes on the closing date."
+    )
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        (b) => b.textContent?.trim() === "Clear"
+      )
+    ).toBe(false)
+  })
+
+  it("clears the late window by sending an explicit null", async () => {
+    withSettings({ lateUntil: "2026-12-01" })
+    await openSettings()
+
+    expect(host.textContent).toContain("Open until then.")
+
+    const clear = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Clear"
+    ) as HTMLButtonElement
+
+    await act(async () => clear.click())
+
+    expect(settingsSaved).toHaveBeenCalledWith(
+      { lateUntil: null },
+      expect.anything()
+    )
+  })
+
+  it("marks a late date that is not after closing", async () => {
+    withSettings({ lateUntil: "2026-11-01" })
+    await openSettings()
+
+    const note = Array.from(host.querySelectorAll("span")).find((n) =>
+      n.textContent?.includes("Must be after the closing date.")
+    ) as HTMLElement
+
+    expect(note).toBeTruthy()
+    /*
+     * THE COLOUR IS THE WHOLE POINT OF THE `refusing` FLAG. Asserting the
+     * sentence alone left a mutation that never applies --neg surviving: all
+     * three states would then read as ordinary guidance, and the one that
+     * blocks publishing would look like the two that do not.
+     */
+    expect(note.style.color).toBe("var(--neg)")
+  })
+
+  it("leaves the other two late states in the ordinary colour", async () => {
+    withSettings({ lateUntil: "2026-12-01" })
+    await openSettings()
+
+    const note = Array.from(host.querySelectorAll("span")).find((n) =>
+      n.textContent?.includes("Open until then.")
+    ) as HTMLElement
+
+    expect(note.style.color).toBe("var(--txt4)")
+  })
+
+  it("objects to a closing date before the opening date", async () => {
+    withSettings({ closesOn: "2026-09-01" })
+    await openSettings()
+
+    const alert = host.querySelector("[role='alert']") as HTMLElement
+
+    expect(alert.textContent).toBe(
+      "Closing date must be after the opening date"
+    )
+  })
+
+  it("says nothing about the dates on a form with no window set", async () => {
+    /* `null <= null` is true, so the canvas's bare comparison would object
+     * here — which is the state a new form starts in. */
+    withSettings({ opensOn: null, closesOn: null })
+    await openSettings()
+
+    expect(host.querySelector("[role='alert']")).toBeNull()
+  })
+
+  it("sends each switch under the key the API names", async () => {
+    withSettings()
+    await openSettings()
+
+    const one = byLabel("One registration per matric number") as HTMLElement
+
+    expect(one.getAttribute("aria-checked")).toBe("false")
+
+    await act(async () => one.click())
+
+    expect(settingsSaved).toHaveBeenCalledWith(
+      { oneSubmissionPerMatric: true },
+      expect.anything()
+    )
+  })
+
+  it("reads each switch's own value, not one for both", async () => {
+    withSettings({ admissionCheck: true, oneSubmissionPerMatric: false })
+    await openSettings()
+
+    expect(
+      byLabel("Check against the admission list")?.getAttribute("aria-checked")
+    ).toBe("true")
+    expect(
+      byLabel("One registration per matric number")?.getAttribute(
+        "aria-checked"
+      )
+    ).toBe("false")
+  })
+
+  it("leaves Outside Nigeria out of the indigene list", async () => {
+    withSettings()
+    await openSettings()
+
+    const select = byLabel(
+      "Indigene state (for indigene fee rates)"
+    ) as HTMLSelectElement
+    const offered = Array.from(select.options).map((o) => o.value)
+
+    expect(offered).toContain("Kaduna")
+    expect(offered).not.toContain("Outside Nigeria")
+    expect(offered).toHaveLength(37)
+  })
+
+  it("draws the fees card's note but quotes no contract", async () => {
+    withSettings()
+    await openSettings()
+
+    expect(host.textContent).toContain("Set in Fees & contract, not here.")
+    /* The quote needs an endpoint that does not exist and a sample student
+     * nobody has ruled on. Neither is guessed. */
+    expect(host.textContent).not.toContain("fee contract v")
+    expect(host.textContent).not.toContain("100 Level")
+  })
+
+  it("does not draw the semesters input, which has no API key", async () => {
+    withSettings()
+    await openSettings()
+
+    expect(host.textContent).not.toContain("Semesters this session")
+  })
+
+  it("says a setting was not saved when the write is refused", async () => {
+    withSettings()
+    settingsSaved.mockImplementation(
+      (_patch: unknown, opts: { onError?: (e: unknown) => void }) =>
+        opts.onError?.({
+          status: 422,
+          data: { message: "The given data was invalid." },
+        })
+    )
+
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+    await openSettings()
+
+    await choose(byLabel("Opens") as HTMLElement, "2026-09-15")
+
+    expect(toast.error).toHaveBeenCalledWith("That setting was not saved.")
+  })
+
+  it("gives a reader every control disabled and no Clear", async () => {
+    withSettings({ lateUntil: "2026-12-01" })
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+
+    const tab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Settings"
+    ) as HTMLButtonElement
+
+    await act(async () => tab.click())
+
+    expect((byLabel("Session") as HTMLInputElement).disabled).toBe(true)
+    expect((byLabel("Opens") as HTMLInputElement).disabled).toBe(true)
+    expect(
+      (byLabel("Check against the admission list") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        (b) => b.textContent?.trim() === "Clear"
+      )
+    ).toBe(false)
   })
 })
 
