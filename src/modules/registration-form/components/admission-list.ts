@@ -1,4 +1,4 @@
-import { errorCode } from "@/lib/api-error"
+import { errorCode, errorEnvelope } from "@/lib/api-error"
 import { PROGRAMME_CATEGORY_LABELS } from "@/modules/platform-programmes/components/programme-list"
 
 /**
@@ -117,6 +117,29 @@ export const UPLOAD_ACCEPT = ".csv,.txt,.xlsx,.xls"
 
 /** The four the picker offers, for the gate that `accept` cannot enforce. */
 export const UPLOAD_EXTENSIONS = ["csv", "txt", "xlsx", "xls"]
+
+/**
+ * The server's own cap, in whole megabytes (`MAX_KILOBYTES = 10240`).
+ *
+ * THIS CONSTANT WAS DELETED ONCE, correctly, when nothing read it — the only
+ * test it had restated its own literal. B113 §9 gives it a reader: the
+ * oversize refusal is gated client-side as well as server-side, so a
+ * registrar is told before a ten-megabyte upload rather than after.
+ */
+export const MAX_UPLOAD_MB = 10
+
+/**
+ * What a file over the cap is reported as (B113 §9).
+ *
+ * COMPOSED, BECAUSE THE SERVER SENDS THE NUMBER. The typed refusal carries
+ * `maxMb`, so the sentence the server's answer draws is built from the
+ * server's own cap; the client gate passes its own constant. They agree
+ * today, and if they ever diverge the server's answer is the one that wins
+ * on the path that matters.
+ */
+export function oversizeUpload(maxMb: number): string {
+  return `That file is over ${maxMb} MB. Split the list or remove empty columns, then upload it again.`
+}
 
 /**
  * What an unreadable file is reported as (B112 §7).
@@ -275,6 +298,22 @@ export function fileRefusalSaid(error: unknown): string | null {
     case "ROLL_FILE_UNREADABLE":
       return UNREADABLE_FILE
 
+    case "ROLL_FILE_TOO_LARGE": {
+      /* The server's own cap, not this client's — see `oversizeUpload`. */
+      const sent = errorEnvelope<{ maxMb?: unknown }>(error)?.maxMb
+
+      return oversizeUpload(typeof sent === "number" ? sent : MAX_UPLOAD_MB)
+    }
+
+    case "ADMISSION_LIST_IMPORT_FAILED":
+      /*
+       * THE ONE SENTENCE ON THIS CARD THAT IS NOT ABOUT THE FILE. B113 §9
+       * narrowed the server's catch-all so this case stopped arriving as
+       * "that file couldn't be read" — advice that sent a registrar to
+       * re-save a file that was never the problem.
+       */
+      return "The list couldn't be imported because of a problem on our side. Nothing was changed — try again in a few minutes."
+
     default:
       return null
   }
@@ -313,26 +352,19 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
 
-/** An `allowed` operand, joined as the canvas joins it. */
-function allowedList(value: unknown, label: (entry: string) => string): string {
-  return Array.isArray(value)
-    ? value
-        .filter((entry): entry is string => typeof entry === "string")
-        .map(label)
-        .join(", ")
-    : ""
-}
-
 /**
  * An `allowed` operand as B112 §2-4 lists it: catalogue order, ", " between,
  * " or " before the last, and a fold past six.
  *
- * NOT `allowedList`, WHICH STAYS. Faculty's shipped sentence uses the plain
- * ", " join and B112 does not rule faculty — the canvas left that line
- * untouched too. Applying this rule there would be a unilateral change to a
- * sentence nobody re-cut, so faculty is raised with Design instead; it is the
- * dimension most likely to have more than six values, which is exactly why it
- * should not be guessed at here.
+ * NO REASON ENDS IN A FULL STOP (B113 §2). B112's table wrote all three of
+ * its new sentences with one and they shipped that way; §2 withdrew the
+ * table's stops, because these are fragments joined with "; " beside eight
+ * that never had any. The inconsistency was caught by a test asserting the
+ * four dimensions read alike, which is what that test is for.
+ *
+ * ALL FOUR REASONS OF THIS SHAPE USE IT since B113 §3 brought faculty in.
+ * The plain ", " joiner it replaced had no other consumer and is gone with
+ * it.
  *
  * THE COMMA BEFORE "or" IS THERE ON THE FOLDED PATH AND NOT THE SHORT ONE,
  * which the canvas's own joiner does (`regform.js:150`) and which reads
@@ -430,11 +462,19 @@ export function reasonSentence(
       return "JAMB number isn't valid"
 
     case "FACULTY_UNKNOWN": {
-      const allowed = allowedList(reason.allowed, (entry) => entry)
+      /*
+       * B113 §3 BROUGHT FACULTY INTO THE RULE. It was the fourth reason of
+       * this shape and the only one left outside it — lower-case, a plain
+       * ", " join, no possessive and no fold — which B112 §2-4 had not ruled
+       * and the canvas had left untouched, so it was escalated rather than
+       * changed. Faculties are a per-tenant table and unbounded, so it was
+       * also the dimension most likely to print a dozen values in a row.
+       */
+      const allowed = orList(reason.allowed, (entry) => entry)
 
-      return allowed === ""
+      return allowed.length === 0 || short === ""
         ? null
-        : `faculty ${quoted(reason.value)} isn't one of ${allowed}`
+        : `Faculty ${quoted(reason.value)} isn't one of ${short}'s faculties: ${allowed[0]}`
     }
 
     case "NAME_MISSING":
@@ -457,7 +497,7 @@ export function reasonSentence(
 
       return allowed.length === 0 || short === ""
         ? null
-        : `Level ${quoted(reason.value)} isn't one of ${short}'s levels: ${allowed[0]}.`
+        : `Level ${quoted(reason.value)} isn't one of ${short}'s levels: ${allowed[0]}`
     }
 
     case "PROGRAMME_TYPE_UNKNOWN": {
@@ -475,7 +515,7 @@ export function reasonSentence(
 
       return allowed.length === 0 || short === ""
         ? null
-        : `Programme type ${quoted(reason.value)} isn't one ${short} offers: ${allowed[0]}.`
+        : `Programme type ${quoted(reason.value)} isn't one ${short} offers: ${allowed[0]}`
     }
 
     case "VALUE_TOO_LONG": {

@@ -68,18 +68,17 @@ const NOTE = {
 /**
  * The square mark, or the short name when there is no logo.
  *
- * NO `role="img"` AND NO `aria-label`, deliberately. The canvas gives this
- * tile no accessible name — it gives almost nothing one — and inventing a
- * phrase here would be improvised copy. A `role="img"` with no name is worse
- * than no role: it tells a screen reader there is an image and then refuses
- * to say what of.
+ * B113 §5 RULES BOTH HALVES, and they differ. With a logo the tile is
+ * DECORATIVE: `aria-hidden="true"` and no role, because the school's name
+ * sits beside it and carries the meaning. Without one the lettermark is real
+ * text and is read, so it is left alone — hiding it would hide the only
+ * thing identifying the card.
  *
- * Nothing is lost by leaving both off. Without a logo the lettermark is real
- * text and is read. With one it is a background image, decorative in both
- * places it appears — the Logo card labels it with its own heading and its
- * buttons, and the student preview puts the school's name beside it. An
- * accessible name for the mark itself is on the list of a11y copy requested
- * of Design.
+ * NO `role="img"` IN EITHER CASE, which was already true here and which the
+ * canvas has now been corrected to match: it drew `role="img"
+ * aria-label="Logo"` on the with-logo tile until B113. A role with a
+ * made-up name is worse than no role, and a role with no name worse still —
+ * it announces an image and then refuses to say what of.
  */
 function LogoTile({
   address,
@@ -95,6 +94,8 @@ function LogoTile({
   return (
     <div
       data-logo={address === null ? "none" : "set"}
+      /* Decorative only once there is a logo to hide; the lettermark is text. */
+      aria-hidden={address === null ? undefined : true}
       style={{
         width: size,
         height: size,

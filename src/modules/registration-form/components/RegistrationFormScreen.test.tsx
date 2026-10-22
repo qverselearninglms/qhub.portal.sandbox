@@ -763,6 +763,44 @@ describe("the admission list tab", () => {
     expect(host.textContent).not.toContain("Check before importing")
   })
 
+  /**
+   * THE SIZE IS CAUGHT BEFORE THE UPLOAD (B113 §9). The server refuses an
+   * oversize file with a typed code now, but only after receiving all of it.
+   */
+  it("refuses an oversize file without uploading it", async () => {
+    withList()
+    await openAdmits()
+
+    const big = new File(["x"], "huge.csv", { type: "text/csv" })
+
+    Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 })
+
+    await choose(big)
+
+    expect(host.textContent).toContain(
+      "That file is over 10 MB. Split the list or remove empty columns, then upload it again."
+    )
+    expect(checked).not.toHaveBeenCalled()
+  })
+
+  it("sends a file inside the cap", async () => {
+    withList()
+    checked.mockImplementation(
+      (_vars: unknown, opts: { onSuccess?: (a: unknown) => void }) =>
+        opts.onSuccess?.(aCheck())
+    )
+    await openAdmits()
+
+    const fine = new File(["x"], "roll.csv", { type: "text/csv" })
+
+    Object.defineProperty(fine, "size", { value: 10 * 1024 * 1024 })
+
+    await choose(fine)
+
+    expect(checked).toHaveBeenCalled()
+    expect(host.textContent).not.toContain("That file is over")
+  })
+
   it("sends a workbook the picker allows", async () => {
     withList()
     checked.mockImplementation(
@@ -1003,10 +1041,10 @@ describe("the admission list tab", () => {
     await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
 
     expect(host.textContent).toContain(
-      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4."
+      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4"
     )
     expect(host.textContent).toContain(
-      "Programme type “Diploma” isn't one KASU offers: Degree or Secondary school."
+      "Programme type “Diploma” isn't one KASU offers: Degree or Secondary school"
     )
     /* The withdrawn range, and the raw enum key, both stay gone. */
     expect(host.textContent).not.toContain("100 Level–500 Level")
@@ -2642,6 +2680,36 @@ describe("the branding tab", () => {
    * switches the dialog to "All files" reaches the guard, and the guard is
    * what keeps a stored-XSS document out of `/storage/`.
    */
+  /**
+   * B113 §5: the tile is decorative once there is a logo, because the school
+   * name sits beside it. Without one the lettermark is the only text
+   * identifying the card, so it stays readable.
+   */
+  it("hides the logo tile from a screen reader once it holds a logo", async () => {
+    withBrand({ logo: "/storage/registration-form-logos/kasu.png" })
+    await openBranding()
+
+    const tile = host.querySelector('[data-logo="set"]')
+
+    expect(tile).toBeTruthy()
+    expect(tile?.getAttribute("aria-hidden")).toBe("true")
+    expect(tile?.getAttribute("role")).toBeNull()
+  })
+
+  /** The lettermark is the only text identifying the card, so it is read. */
+  it("leaves the lettermark readable when there is no logo", async () => {
+    /* `logoUrl` is what the tile reads — `logo` is the stored path. */
+    withBrand({ logo: null, logoUrl: null })
+    await openBranding()
+
+    const tile = host.querySelector('[data-logo="none"]')
+
+    expect(tile).toBeTruthy()
+    expect(tile?.getAttribute("aria-hidden")).toBeNull()
+    expect(tile?.getAttribute("role")).toBeNull()
+    expect(tile?.textContent?.trim()).not.toBe("")
+  })
+
   it("refuses an SVG at the picker and uploads nothing", async () => {
     withBrand()
 

@@ -18,6 +18,7 @@ import {
   NO_STUDENTS_MATCH,
   NO_UPLOADS_YET,
   SEARCH_PLACEHOLDER,
+  MAX_UPLOAD_MB,
   UNREADABLE_FILE,
   UPLOAD_ACCEPT,
   UPLOAD_HEADING,
@@ -33,6 +34,7 @@ import {
   importedToast,
   listCapNote,
   modeNote,
+  oversizeUpload,
   readableUpload,
   studentLine,
   templateCsv,
@@ -252,6 +254,21 @@ export function AdmissionListTab({
                 setChosen(null)
                 setCheck(undefined)
                 setRefused(UNREADABLE_FILE)
+
+                return
+              }
+
+              /*
+               * AND THE SIZE, for the same reason (B113 §9). The server
+               * refuses an oversize file with a typed code now, but it
+               * refuses it after the whole upload — ten megabytes over a
+               * Nigerian mobile connection before being told no. Caught here
+               * the registrar is told immediately, in the same words.
+               */
+              if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+                setChosen(null)
+                setCheck(undefined)
+                setRefused(oversizeUpload(MAX_UPLOAD_MB))
 
                 return
               }

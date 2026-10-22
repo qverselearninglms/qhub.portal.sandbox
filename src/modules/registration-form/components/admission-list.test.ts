@@ -9,6 +9,7 @@ import {
   LIST_FILTERS,
   LIST_LIMIT,
   NO_UPLOADS_YET,
+  MAX_UPLOAD_MB,
   UPLOAD_ACCEPT,
   UPLOAD_EXTENSIONS,
   UPLOAD_INTRO,
@@ -21,6 +22,7 @@ import {
   importedToast,
   listCapNote,
   modeNote,
+  oversizeUpload,
   overflowCount,
   programmeTypeLabel,
   reasonLine,
@@ -105,6 +107,7 @@ describe("reasonSentence — the eight that can be composed", () => {
     )
   })
 
+  /** B113 §3 brought faculty into §2-4's rule: possessive, " or ", the fold. */
   it("lists the faculties a school actually has", () => {
     expect(
       reasonSentence(
@@ -115,7 +118,31 @@ describe("reasonSentence — the eight that can be composed", () => {
         },
         CTX
       )
-    ).toBe("faculty “Medicine” isn't one of Science, Arts")
+    ).toBe("Faculty “Medicine” isn't one of KASU's faculties: Science or Arts")
+  })
+
+  it("folds a long faculty list like the other three", () => {
+    expect(
+      reasonSentence(
+        {
+          code: "FACULTY_UNKNOWN",
+          value: "Medicine",
+          allowed: ["A", "B", "C", "D", "E", "F", "G"],
+        },
+        CTX
+      )
+    ).toBe(
+      "Faculty “Medicine” isn't one of KASU's faculties: A, B, C, D, E, or one of 2 others"
+    )
+  })
+
+  it("says nothing about faculties when the school has no short name", () => {
+    expect(
+      reasonSentence(
+        { code: "FACULTY_UNKNOWN", value: "Medicine", allowed: ["Science"] },
+        NO_SHORT
+      )
+    ).toBeNull()
   })
 
   it("says nothing when the school has no faculties to list", () => {
@@ -166,7 +193,7 @@ describe("reasonSentence — the two B112 §2-4 re-cut", () => {
         CTX
       )
     ).toBe(
-      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4."
+      "Level “300L” isn't one of KASU's levels: Year 1, Year 2, Year 3 or Year 4"
     )
   })
 
@@ -206,7 +233,7 @@ describe("reasonSentence — the two B112 §2-4 re-cut", () => {
         CTX
       )
     ).toBe(
-      "Programme type “Diploma” isn't one KASU offers: Certificate, Degree, Postgraduate or Secondary school."
+      "Programme type “Diploma” isn't one KASU offers: Certificate, Degree, Postgraduate or Secondary school"
     )
   })
 
@@ -711,6 +738,60 @@ describe("fileRefusalSaid", () => {
    * words that case too, so it is caught before the upload rather than here;
    * see `readableUpload`.
    */
+  /**
+   * THE CAP COMES FROM THE SERVER ON THE SERVER'S PATH (B113 §9). The typed
+   * refusal carries `maxMb`, so the sentence is composed from the cap that
+   * actually refused the file rather than from this client's copy of it.
+   */
+  it("words an oversize file with the cap the server sent", () => {
+    expect(
+      fileRefusalSaid({
+        status: 422,
+        data: { error: { code: "ROLL_FILE_TOO_LARGE", maxMb: 25 } },
+      })
+    ).toBe(
+      "That file is over 25 MB. Split the list or remove empty columns, then upload it again."
+    )
+  })
+
+  /**
+   * AND FALLS BACK TO ITS OWN when the operand is missing or not a number —
+   * a sentence with a hole where the number goes is worse than one naming a
+   * cap that is almost certainly still right.
+   */
+  it("falls back to its own cap when the operand is unusable", () => {
+    for (const operands of [{}, { maxMb: "25" }, { maxMb: null }]) {
+      expect(
+        fileRefusalSaid({
+          status: 422,
+          data: { error: { code: "ROLL_FILE_TOO_LARGE", ...operands } },
+        })
+      ).toBe(
+        "That file is over 10 MB. Split the list or remove empty columns, then upload it again."
+      )
+    }
+  })
+
+  /**
+   * THE ONE SENTENCE THAT IS NOT ABOUT THE FILE. B113 §9 narrowed the
+   * server's catch-all so this stopped arriving as "that file couldn't be
+   * read" — which sent a registrar to re-save a file that was never the
+   * problem. The second assertion is the one that would catch a regression
+   * of that narrowing on the client side.
+   */
+  it("says a failure on our side is ours, and not the file's", () => {
+    const said = fileRefusalSaid({
+      status: 422,
+      data: { error: { code: "ADMISSION_LIST_IMPORT_FAILED" } },
+    })
+
+    expect(said).toBe(
+      "The list couldn't be imported because of a problem on our side. Nothing was changed — try again in a few minutes."
+    )
+    expect(said).not.toContain("Upload a CSV")
+    expect(said).toContain("Nothing was changed")
+  })
+
   it("has no sentence for a refusal that carries no code", () => {
     expect(
       fileRefusalSaid({
@@ -739,7 +820,7 @@ describe("the or-list B112 §2-4 rules", () => {
   })
 
   it("joins one with nothing", () => {
-    expect(levels(["Year 1"])).toContain("levels: Year 1.")
+    expect(levels(["Year 1"])).toContain("levels: Year 1")
   })
 
   it("lists all six at six, with no comma before 'or'", () => {
@@ -765,22 +846,34 @@ describe("the or-list B112 §2-4 rules", () => {
   })
 
   /**
-   * THE FACULTY SENTENCE IS NOT TOUCHED. B112 §2-4 does not rule faculty and
-   * the canvas left its line alone, so it keeps the plain ", " join — raised
-   * with Design rather than changed here, because faculty is the dimension
-   * most likely to exceed six.
+   * ALL FOUR REASONS OF THIS SHAPE NOW SHARE THE RULE. Faculty was the one
+   * left outside it — B112 §2-4 did not rule it and the canvas left its line
+   * untouched, so it was escalated rather than changed; B113 §3 brought it
+   * in. This asserts the four read alike, which is the thing the escalation
+   * was about.
    */
-  it("leaves faculty on the plain join it shipped with", () => {
-    expect(
+  it("reads the same way for all four dimensions", () => {
+    const three = ["A", "B", "C"]
+    const sentences = [
       reasonSentence(
-        {
-          code: "FACULTY_UNKNOWN",
-          value: "Humanities",
-          allowed: ["Arts", "Law", "Science"],
-        },
+        { code: "FACULTY_UNKNOWN", value: "x", allowed: three },
         CTX
-      )
-    ).toBe("faculty “Humanities” isn't one of Arts, Law, Science")
+      ),
+      reasonSentence(
+        { code: "LEVEL_UNKNOWN", value: "x", allowed: three },
+        CTX
+      ),
+      reasonSentence(
+        { code: "PROGRAMME_TYPE_UNKNOWN", value: "x", allowed: three },
+        CTX
+      ),
+    ]
+
+    for (const said of sentences) {
+      expect(said).toContain("A, B or C")
+      expect(said).toContain("KASU")
+      expect(said?.endsWith(".")).toBe(false)
+    }
   })
 })
 
@@ -920,6 +1013,14 @@ describe("readableUpload", () => {
     expect(readableUpload(".csv")).toBe(false)
     /* Not a suffix match on the name's middle. */
     expect(readableUpload("roll.csv.pdf")).toBe(false)
+  })
+
+  /** The cap this client gates on, and the sentence both paths draw. */
+  it("gates on the server's own cap", () => {
+    expect(MAX_UPLOAD_MB).toBe(10)
+    expect(oversizeUpload(MAX_UPLOAD_MB)).toBe(
+      "That file is over 10 MB. Split the list or remove empty columns, then upload it again."
+    )
   })
 
   it("offers exactly the extensions the picker filters on", () => {
