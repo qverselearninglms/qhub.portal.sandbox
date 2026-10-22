@@ -4,6 +4,13 @@ import { useState } from "react"
 
 import { FieldInspector } from "@/modules/registration-form/components/FieldInspector"
 import { StepEditor } from "@/modules/registration-form/components/StepEditor"
+import {
+  CONSENT_CHIP,
+  REVIEW_HEADING,
+  consentRow,
+  reviewDescription,
+  selectedField,
+} from "@/modules/registration-form/components/review-card"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
 import {
@@ -327,18 +334,102 @@ export function RegistrationFormScreen({
             {stepId === "review" ? (
               <div
                 style={{
-                  fontSize: 12.5,
-                  color: "var(--txt4)",
-                  padding: "4px 2px",
+                  background: "var(--card)",
+                  borderRadius: 18,
+                  boxShadow: "var(--shadow-card)",
+                  padding: "16px 18px",
                 }}
               >
-                Review &amp; submit is composed from the steps above it.
+                <div style={{ fontSize: 18, fontWeight: 600 }}>
+                  {REVIEW_HEADING}
+                </div>
+
+                {reviewDescription(draft.data?.draft) === null ? null : (
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--txt2)",
+                      marginTop: 6,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {reviewDescription(draft.data?.draft)}
+                  </div>
+                )}
+
+                {/*
+                  THE ONLY WAY TO REACH THE CONSENT BOX. It is the eleventh
+                  locked field and the one carried outside `steps`, so no step
+                  list can select it — the canvas selects it from here.
+                */}
+                {(() => {
+                  const consent = consentRow(draft.data?.draft, fieldId)
+
+                  return consent === null ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setFieldId(consent.id)}
+                      aria-pressed={consent.selected}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        width: "100%",
+                        textAlign: "left",
+                        background: consent.selected
+                          ? "var(--accent-soft)"
+                          : "var(--panel)",
+                        border: `1px solid ${
+                          consent.selected ? "var(--accent-brd)" : "transparent"
+                        }`,
+                        borderRadius: 12,
+                        padding: "10px 12px",
+                        cursor: "pointer",
+                        marginTop: 12,
+                        fontFamily: "inherit",
+                        color: "inherit",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontFamily: "var(--font-geist-mono), monospace",
+                          fontSize: 10,
+                          color: "var(--txt3)",
+                          background: "var(--card)",
+                          border: "1px solid var(--line-strong)",
+                          borderRadius: 6,
+                          padding: "3px 6px",
+                        }}
+                      >
+                        {CONSENT_CHIP}
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 12.5,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {consent.label}
+                      </span>
+                    </button>
+                  )
+                })()}
               </div>
             ) : null}
           </div>
 
-          {/* The third column: the inspector for whichever field is chosen. */}
-          {stepId === "review" ? null : (
+          {/*
+            The third column: the inspector for whichever field is chosen.
+
+            DRAWN ON REVIEW AS WELL. The canvas's inspector column sits
+            outside both the step branch and the review branch, with
+            `insOn = !!f` — it follows the SELECTION, not the strip. Hiding it
+            on Review made the consent box unreachable even once the row above
+            could select it.
+          */}
+          {
             <div
               style={{
                 flex: "1 1 300px",
@@ -350,14 +441,14 @@ export function RegistrationFormScreen({
               }}
             >
               <FieldInspector
-                field={(selected?.fields ?? []).find((f) => f.id === fieldId)}
+                field={selectedField(draft.data?.draft, fieldId)}
                 draft={draft.data?.draft}
                 palette={draft.data?.palette ?? []}
                 mayWrite={mayWrite}
                 onSelectField={setFieldId}
               />
             </div>
-          )}
+          }
         </div>
       ) : (
         /*

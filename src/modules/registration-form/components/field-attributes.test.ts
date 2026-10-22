@@ -5,6 +5,8 @@ import type { RegistrationField, RegistrationPaletteRow } from "../types"
 import {
   ACCEPTED_FILE_TYPES,
   ADD_OPTION_LABEL,
+  BOUNDS_UNIT_CHARACTERS,
+  BOUNDS_UNIT_VALUE,
   KEEP_ONE_FILE_TYPE,
   MAX_MEGABYTES,
   PINNED_OPTIONS_NOTE,
@@ -16,6 +18,8 @@ import {
   numberBoundToSend,
   optionsMode,
   optionsToSend,
+  showsLengthBounds,
+  showsNumberBounds,
   toggledAccept,
 } from "./field-attributes"
 
@@ -241,5 +245,122 @@ describe("the file rules", () => {
 
   it("lights no size chip when the field has no cap", () => {
     expect(megabyteChips(null).every((c) => !c.on)).toBe(true)
+  })
+})
+
+describe("the bounds rows' gates", () => {
+  /**
+   * THE LOCK IS THE HALF THE LIFT DROPPED. The canvas's single bounds row is
+   * `["text","textarea","number"].indexOf(f.type) >= 0 && !f.locked`, and only
+   * the type half was lifted — so the control appeared on four of the eleven
+   * locked fields (matric, jamb, surname, first, all short answers) and the
+   * write SAVED, because `applyAttributes()` has no locked guard on
+   * minLength/maxLength.
+   *
+   * THE FIXTURE PAIR IS THE SAME FIELD LOCKED AND UNLOCKED, with the served
+   * flag identical in both — so only the lock can decide the answer.
+   */
+  const bounded = (locked: string | null) =>
+    ({
+      id: 11,
+      position: 1,
+      type: "text",
+      label: "Matric number",
+      help: null,
+      required: true,
+      locked,
+      lockedBadge: locked === null ? null : "LOCKED",
+      lockedReason: null,
+      optionsPinned: false,
+      condition: null,
+    }) as RegistrationField
+
+  const lengthRow = {
+    type: "text",
+    addable: true,
+    takesOptions: false,
+    takesPlaceholder: true,
+    takesLengthBounds: true,
+    takesNumberBounds: false,
+    takesFileRules: false,
+    takesRequired: true,
+    takesCondition: true,
+    canBeConditionSource: true,
+  } as RegistrationPaletteRow
+
+  const numberRow = {
+    ...lengthRow,
+    type: "number",
+    takesLengthBounds: false,
+    takesNumberBounds: true,
+  } as RegistrationPaletteRow
+
+  it("draws the length pair on a field the registrar added", () => {
+    expect(showsLengthBounds(bounded(null), lengthRow)).toBe(true)
+  })
+
+  it("hides the length pair on a locked field", () => {
+    expect(showsLengthBounds(bounded("matric"), lengthRow)).toBe(false)
+  })
+
+  it("hides it on every locked key, not just the fee ones", () => {
+    for (const key of ["matric", "jamb", "surname", "first"]) {
+      expect(showsLengthBounds(bounded(key), lengthRow)).toBe(false)
+    }
+  })
+
+  it("reads the locked key and not the badge", () => {
+    /*
+     * THE TWO CAN DISAGREE and only `locked` is the wire's truth: `lockedBadge`
+     * is derived from it server-side, so a row carrying one without the other
+     * is malformed — and a gate reading the badge would then draw a control the
+     * write accepts on a locked field. The fixture above keeps them consistent,
+     * which is why this needs its own.
+     */
+    const badgeOnly = { ...bounded(null), lockedBadge: "LOCKED" }
+    const keyOnly = { ...bounded("matric"), lockedBadge: null }
+
+    expect(showsLengthBounds(badgeOnly, lengthRow)).toBe(true)
+    expect(showsLengthBounds(keyOnly, lengthRow)).toBe(false)
+  })
+
+  it("hides the length pair where the served flag says no", () => {
+    expect(
+      showsLengthBounds(bounded(null), {
+        ...lengthRow,
+        takesLengthBounds: false,
+      })
+    ).toBe(false)
+  })
+
+  it("hides it for a type the palette does not describe", () => {
+    expect(showsLengthBounds(bounded(null), undefined)).toBe(false)
+  })
+
+  it("draws the number pair on an unlocked number field", () => {
+    expect(showsNumberBounds(bounded(null), numberRow)).toBe(true)
+  })
+
+  it("hides the number pair on a locked one", () => {
+    /* No locked field is a number today, so this case is unreachable from the
+     * screen — it is the canvas's condition on the one row it draws, and a
+     * function can be handed what a screen cannot reach. */
+    expect(showsNumberBounds(bounded("matric"), numberRow)).toBe(false)
+  })
+
+  it("keeps the two pairs apart, so a number field draws one row", () => {
+    /* `takesLengthBounds` is short and long answer only and
+     * `takesNumberBounds` is number alone, so the two are disjoint — a field
+     * never draws both. */
+    expect(showsLengthBounds(bounded(null), numberRow)).toBe(false)
+    expect(showsNumberBounds(bounded(null), lengthRow)).toBe(false)
+  })
+
+  it("names the unit the canvas names, for each pair", () => {
+    /* The canvas's `lenUnit` is "value" for a number and "characters"
+     * otherwise; the number pair drew no unit at all before. */
+    expect(BOUNDS_UNIT_CHARACTERS).toBe("characters")
+    expect(BOUNDS_UNIT_VALUE).toBe("value")
+    expect(BOUNDS_UNIT_VALUE).not.toBe("")
   })
 })

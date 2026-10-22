@@ -609,20 +609,185 @@ describe("the step strip", () => {
     expect(added).toHaveBeenCalledWith({ title: "New step" }, expect.anything())
   })
 
-  it("selects the review step when its row is pressed", async () => {
-    await open()
-
+  const pickReview = async () => {
     const row = stepRowButtons().find((b) =>
       b.textContent?.includes("Review & submit")
     ) as HTMLButtonElement
 
     await act(async () => row.click())
+  }
 
-    expect(host.textContent).toContain(
-      "Review & submit is composed from the steps above it."
-    )
+  it("selects the review step when its row is pressed", async () => {
+    await open()
+    await pickReview()
+
+    /*
+     * THE CANVAS'S CARD, not a sentence about it. What used to be asserted
+     * here — "Review & submit is composed from the steps above it." — was
+     * invented copy that appears nowhere in the bundle, and it was the SECOND
+     * invented sentence to sit in this card.
+     */
+    expect(host.textContent).not.toContain("composed from the steps above it")
     /* And the editor card is gone, because review is not an editable step. */
     expect(byLabel("Step title")).toBeNull()
+  })
+
+  /**
+   * THE REVIEW CARD IS THE ONLY DOOR TO THE ELEVENTH LOCKED FIELD.
+   *
+   * The consent box is carried on `draft.consent` and never in `steps`, so no
+   * step list can select it — S9A.4 asks for eleven badges and the screen drew
+   * ten until this row existed. The fixture therefore needs BOTH a `short`
+   * (the description interpolates it) and a `consent` row; the default
+   * fixture has neither, which is why these mount their own.
+   */
+  describe("the review card's consent row", () => {
+    const withConsent = (over: Record<string, unknown> = {}) => {
+      const held = mocks.draft()
+
+      mocks.draft.mockReturnValue({
+        ...held,
+        data: {
+          ...held.data,
+          draft: {
+            ...held.data.draft,
+            short: "KASU",
+            consent: {
+              id: 99,
+              position: 1,
+              type: "consent",
+              label: "I confirm the information I've given is true.",
+              help: null,
+              required: true,
+              locked: "consent",
+              lockedBadge: "LOCKED",
+              lockedReason: "Students must agree before anything is billed.",
+              optionsPinned: false,
+              condition: null,
+              ...over,
+            },
+          },
+          palette: [
+            ...held.data.palette,
+            {
+              type: "consent",
+              addable: false,
+              takesOptions: false,
+              takesPlaceholder: false,
+              takesLengthBounds: false,
+              takesNumberBounds: false,
+              takesFileRules: false,
+              takesRequired: false,
+              takesCondition: false,
+              canBeConditionSource: false,
+            },
+          ],
+        },
+      })
+    }
+
+    const consentButton = () =>
+      Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("I confirm the information")
+      ) as HTMLButtonElement | undefined
+
+    it("draws the card's heading and the school in its description", async () => {
+      withConsent()
+      await open()
+      await pickReview()
+
+      expect(host.textContent).toContain("Built for you, always the last step")
+      expect(host.textContent).toContain("KASU's published contract")
+    })
+
+    it("draws the consent row with its chip and the agreement", async () => {
+      withConsent()
+      await open()
+      await pickReview()
+
+      const row = consentButton() as HTMLButtonElement
+
+      expect(row).toBeTruthy()
+      expect(row.textContent).toContain("Consent")
+      expect(row.getAttribute("aria-pressed")).toBe("false")
+    })
+
+    /**
+     * THE ASSERTION S9A.4 TURNS ON. Opening the panel on consent is what makes
+     * the eleventh badge and the eleventh reason reachable at all; before the
+     * row existed, `LockedField::REASONS['consent']` was served on every draft
+     * read and drawn nowhere.
+     */
+    it("opens the inspector on the consent box, badge and reason", async () => {
+      withConsent()
+      await open()
+      await pickReview()
+
+      await act(async () => consentButton()?.click())
+
+      expect(byLabel("What the student agrees to")).not.toBeNull()
+      expect(host.textContent).toContain(
+        "Students must agree before anything is billed."
+      )
+      expect(host.textContent).toContain(
+        "It can be renamed and moved, not removed or made optional."
+      )
+      expect(consentButton()?.getAttribute("aria-pressed")).toBe("true")
+    })
+
+    it("offers the consent box no footer row, so it cannot be copied or deleted", async () => {
+      withConsent()
+      await open()
+      await pickReview()
+
+      await act(async () => consentButton()?.click())
+
+      /* The server refuses both, and the row is hidden rather than refusing. */
+      const named = (text: string) =>
+        Array.from(host.querySelectorAll("button")).some(
+          (b) => b.textContent?.trim() === text
+        )
+
+      expect(named("Duplicate")).toBe(false)
+      expect(named("Delete")).toBe(false)
+      expect(byLabel("The step this field is on")).toBeNull()
+    })
+
+    it("draws no row on a form that has lost its consent field", async () => {
+      const held = mocks.draft()
+
+      mocks.draft.mockReturnValue({
+        ...held,
+        data: {
+          ...held.data,
+          draft: { ...held.data.draft, short: "KASU", consent: null },
+        },
+      })
+      await open()
+      await pickReview()
+
+      /* The description still draws — only the row depends on the field. */
+      expect(host.textContent).toContain("Built for you, always the last step")
+      expect(consentButton()).toBeUndefined()
+    })
+
+    it("says nothing about the contract with no school name to put in it", async () => {
+      withConsent()
+      const held = mocks.draft()
+
+      mocks.draft.mockReturnValue({
+        ...held,
+        data: { ...held.data, draft: { ...held.data.draft, short: "" } },
+      })
+      await open()
+      await pickReview()
+
+      expect(host.textContent).not.toContain("Built for you")
+      /* The heading and the row survive; only the sentence needing the
+       * school is withheld. */
+      expect(host.textContent).toContain("Review & submit")
+      expect(consentButton()).toBeTruthy()
+    })
   })
 
   it("gives a reader no move, add or remove control", async () => {
@@ -1657,6 +1822,53 @@ describe("the field inspector", () => {
       await act(async () => pdf.click())
 
       expect(fieldUpdated).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("the bounds row", () => {
+    /**
+     * THE MOUNT HAS TO SEE THIS ONE, because the gate's own unit test passed
+     * while the call site still used the flag alone — the defect was that the
+     * SCREEN drew the row on a locked field, and the write then saved it.
+     */
+    it("draws no length row on a locked short answer", async () => {
+      withField(field({ locked: "matric", lockedBadge: "LOCKED" }))
+      await open()
+      await pickField()
+
+      /* The panel is open on it — the badge proves that — and the row is
+       * absent, rather than the whole panel being absent. */
+      expect(panel()).toContain("LOCKED")
+      expect(byLabel("Minimum")).toBeNull()
+      expect(byLabel("Maximum")).toBeNull()
+    })
+
+    it("draws it on the same field unlocked", async () => {
+      /* The pair: identical type and palette row, the lock the only
+       * difference, so the absence above is the lock and not the flag. */
+      withField(field())
+      await open()
+      await pickField()
+
+      expect(byLabel("Minimum")).not.toBeNull()
+      expect(panel()).toContain("characters")
+    })
+
+    it("names the number pair's unit, which the canvas calls value", async () => {
+      withField(field({ type: "number", min: null, max: null }), [
+        paletteRow({
+          type: "number",
+          takesNumberBounds: true,
+          takesLengthBounds: false,
+        }),
+      ])
+      await open()
+      await pickField()
+
+      expect(byLabel("Minimum")).not.toBeNull()
+      expect(panel()).toContain("value")
+      /* And not the other pair's word. */
+      expect(panel()).not.toContain("characters")
     })
   })
 

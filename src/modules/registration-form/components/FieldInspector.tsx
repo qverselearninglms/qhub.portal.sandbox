@@ -6,6 +6,8 @@ import { toast } from "sonner"
 
 import {
   ADD_OPTION_LABEL,
+  BOUNDS_UNIT_CHARACTERS,
+  BOUNDS_UNIT_VALUE,
   KEEP_ONE_FILE_TYPE,
   PINNED_OPTIONS_NOTE,
   acceptChips,
@@ -16,6 +18,8 @@ import {
   numberBoundToSend,
   optionsMode,
   optionsToSend,
+  showsLengthBounds,
+  showsNumberBounds,
   toggledAccept,
 } from "@/modules/registration-form/components/field-attributes"
 import {
@@ -560,9 +564,9 @@ function Panel({
         </>
       )}
 
-      {(row?.takesLengthBounds ?? false) ? (
+      {showsLengthBounds(field, row) ? (
         <BoundsRow
-          unit="characters"
+          unit={BOUNDS_UNIT_CHARACTERS}
           minValue={minLength}
           maxValue={maxLength}
           onMin={setMinLength}
@@ -587,9 +591,17 @@ function Panel({
         />
       ) : null}
 
-      {(row?.takesNumberBounds ?? false) ? (
+      {/*
+        THE LOCK TERM IN THIS GATE IS UNREACHABLE FROM THE SCREEN, because no
+        locked field is a number type — the eleven are four short answers, an
+        email, a phone, a state, three dropdowns and the consent box. Dropping
+        it fails no mount test for that reason, and `showsNumberBounds` is
+        covered directly where a locked number field can be handed in. It
+        stays because the canvas gates both pairs with one condition.
+      */}
+      {showsNumberBounds(field, row) ? (
         <BoundsRow
-          unit=""
+          unit={BOUNDS_UNIT_VALUE}
           minValue={min}
           maxValue={max}
           onMin={setMin}
@@ -1090,9 +1102,14 @@ function BoundsRow({
         aria-label="Maximum"
         style={box}
       />
-      {unit === "" ? null : (
-        <span style={{ color: "var(--txt4)" }}>{unit}</span>
-      )}
+      {/*
+        DRAWN UNCONDITIONALLY. A `unit === ""` branch stood here while the
+        number pair passed an empty string, which was the bug — the canvas
+        draws "value" there. Both callers now pass a word, so re-adding that
+        branch is an EQUIVALENT mutant rather than a surviving one: nothing
+        reaches it, so it changes no behaviour and no test can see it.
+      */}
+      <span style={{ color: "var(--txt4)" }}>{unit}</span>
       {/* The row wraps, so the note takes a full-width line of its own. */}
       <div style={{ flexBasis: "100%" }}>{below}</div>
     </div>

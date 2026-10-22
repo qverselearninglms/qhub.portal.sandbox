@@ -11,6 +11,59 @@ export const PINNED_OPTIONS_NOTE =
 
 export const ADD_OPTION_LABEL = "+ Add option"
 
+/**
+ * The unit the bounds row names — the canvas's `lenUnit`.
+ *
+ * ONE ROW IN THE CANVAS, TWO HERE. The canvas draws a single bounds row whose
+ * unit switches on the type (`f.type === "number" ? "value" : "characters"`)
+ * and whose values switch with it; the lift splits it by the served flag,
+ * because `takesLengthBounds` and `takesNumberBounds` are the two keys the
+ * write is gated on and they are disjoint — `takesLengthBounds` is short and
+ * long answer, `takesNumberBounds` is number alone. The unit has to be
+ * carried across the split, and the first version of it was not: the number
+ * pair drew no unit at all, dropping the word the canvas puts there.
+ */
+export const BOUNDS_UNIT_CHARACTERS = "characters"
+export const BOUNDS_UNIT_VALUE = "value"
+
+/**
+ * Whether the length pair is drawn — the served flag AND the lock.
+ *
+ * THE LOCK IS THE CANVAS'S AND THE LIFT DROPPED IT. `lenOn` is
+ * `["text","textarea","number"].indexOf(f.type) >= 0 && !f.locked`, and only
+ * the type half was lifted. The consequence is the bad direction of the two
+ * CLAUDE.md names: `applyAttributes()` writes `minLength`/`maxLength` inside
+ * `if (takesLengthBounds($type))` with NO locked guard, so the control the
+ * design never drew for a locked field did not 422 — it SAVED. Four of the
+ * eleven are short-answer fields (matric, jamb, surname, first), so a
+ * registrar could put a character bound on the matric number, and
+ * `RegistrationFormAnswerValidator` would then enforce it against every
+ * student.
+ */
+export function showsLengthBounds(
+  field: RegistrationField,
+  row: RegistrationPaletteRow | undefined
+): boolean {
+  return (row?.takesLengthBounds ?? false) && field.locked === null
+}
+
+/**
+ * Whether the number pair is drawn — the same two conditions.
+ *
+ * NO LOCKED FIELD IS A NUMBER TODAY, so the lock here changes nothing on real
+ * data: the eleven are short answers, an email, a phone, a state, three
+ * dropdowns and the consent box. It is still the canvas's condition on the
+ * one row it draws, and this is a function rather than a call site, so the
+ * case is reachable where it is tested even though the screen cannot reach
+ * it.
+ */
+export function showsNumberBounds(
+  field: RegistrationField,
+  row: RegistrationPaletteRow | undefined
+): boolean {
+  return (row?.takesNumberBounds ?? false) && field.locked === null
+}
+
 /** The four types a file field may accept, and the four size caps. */
 export const ACCEPTED_FILE_TYPES = ["PDF", "JPG", "PNG", "DOCX"]
 export const MAX_MEGABYTES = [1, 2, 5, 10]
