@@ -13,8 +13,14 @@ import {
  * `Registration Form.dc.html:140-158`.
  *
  * NO STATE, so no "use client": the receipt arrives as a prop and nothing on
- * this screen moves. The payment cards the canvas draws here ARE interactive,
- * and they are S9B.8 and S9B.10.
+ * this screen moves.
+ *
+ * THE PAYMENT CARDS ARE INTERACTIVE AND ARRIVE AS A CHILD. They were named
+ * here as S9B.8 and S9B.10's work; S9B.10 built them as `PayPanel`, which
+ * holds the modal's state and so has to be a client component. Passing it in
+ * keeps this screen a pure function of its receipt, and keeps the canvas's
+ * ordering: the cards sit between the body and "What happens next"
+ * (`:302-305`, then `:154`).
  */
 export function StudentDone({
   receipt,
@@ -24,6 +30,7 @@ export function StudentDone({
   afterSubmitMessage,
   code,
   helpEmail,
+  pay,
 }: {
   receipt: SubmissionReceipt
   session: string | null
@@ -34,6 +41,8 @@ export function StudentDone({
   /** The code they typed at Review, for the clause explaining it was not used. */
   code: string | null
   helpEmail: string | null
+  /** The payment cards and their modal — `PayPanel`. */
+  pay?: React.ReactNode
 }) {
   const pill = statusPill(receipt)
   const help = helpLineSaid(helpEmail)
@@ -131,6 +140,8 @@ export function StudentDone({
             yet. The registry will be in touch — nothing is owed until they are.
           </div>
         ) : null}
+
+        {pay}
 
         <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 22 }}>
           What happens next

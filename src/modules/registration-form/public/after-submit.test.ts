@@ -39,6 +39,11 @@ const receipt = (over: Partial<SubmissionReceipt> = {}): SubmissionReceipt => ({
   version: 2,
   submittedAt: "2026-10-22T13:30:00.000000Z",
   fees: [fee()],
+  // S9B.10's two keys. The payee list is what the payment cards are built
+  // from, and the token is the capability the pay route takes — both have to
+  // be present for the receipt to be the shape the server actually sends.
+  payees: [],
+  payToken: "a-capability-the-submit-response-handed-back",
   feesRaised: true,
   codeApplied: false,
   codeVerdict: "",

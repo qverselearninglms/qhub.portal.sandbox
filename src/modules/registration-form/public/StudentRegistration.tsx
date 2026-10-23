@@ -6,6 +6,8 @@ import { resolveApiBaseUrl } from "@/lib/tenant/api-origin"
 import type { Answer } from "@/modules/registration-form/components/field-renderer"
 
 import { ReviewFees } from "./ReviewFees"
+import { PayPanel } from "./PayPanel"
+import { chromeFor } from "./StudentFormShell"
 import { StudentDone } from "./StudentDone"
 import { StudentForm } from "./StudentForm"
 import type { AnswerRefusal } from "./answer-check"
@@ -162,6 +164,31 @@ export function StudentRegistration({
         afterSubmitMessage={form.settings.afterSubmitMessage}
         code={code}
         helpEmail={form.brand?.helpEmail ?? null}
+        /*
+         * THE PAYMENT CARDS — S9B.10. Passed in rather than built inside the
+         * done screen, which has no state by design; `PayPanel` holds the
+         * modal's.
+         *
+         * THE BASE URL IS RESOLVED HERE, ONCE, with no argument — the same
+         * call this screen already makes for the quote and the submit, and
+         * for the same reason: passing `resolveApiBaseUrl` a host forces its
+         * absolute branch and composes an origin that carries the port twice.
+         *
+         * THE BRAND COLOUR IS THE HEADER'S OWN, through `chromeFor`'s
+         * fallback, so the Pay button and the header cannot end up different
+         * blues on a school that has set neither.
+         */
+        pay={
+          <PayPanel
+            slug={slug}
+            baseUrl={resolveApiBaseUrl()}
+            receipt={receipt}
+            short={form.short}
+            brand={
+              chromeFor(form.brand, form.school, form.short)?.color ?? "#1D5FBF"
+            }
+          />
+        }
       />
     )
   }

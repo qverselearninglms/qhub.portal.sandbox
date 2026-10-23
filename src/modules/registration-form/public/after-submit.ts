@@ -1,3 +1,5 @@
+import type { ReceiptPayee } from "./payment-cards"
+
 /**
  * WHAT A STUDENT IS TOLD ONCE THEY HAVE SUBMITTED — S9B.9, canvas
  * `Registration Form.dc.html:141-157`, `:294-310`; code clauses from B101 D3
@@ -42,6 +44,9 @@ export type ReceiptFee = {
   status: string
 }
 
+/** Re-exported so one import gets a caller the whole receipt. */
+export type { ReceiptPayee }
+
 /** The submit response's `data`. */
 export type SubmissionReceipt = {
   reference: string
@@ -49,6 +54,28 @@ export type SubmissionReceipt = {
   version: number
   submittedAt: string | null
   fees: ReceiptFee[]
+  /**
+   * The fees grouped by who collects them, each carrying its ordinal.
+   *
+   * THE SERVER HAS ALWAYS SENT THIS and this type did not declare it, so the
+   * `data as SubmissionReceipt` cast in `submit-client` hid the omission: the
+   * payment cards are built from `ReceiptPayee[]` and nothing could reach
+   * them type-safely. S9B.10 is what needed them.
+   */
+  payees: ReceiptPayee[]
+  /**
+   * THE PAY CAPABILITY, AND THIS RESPONSE IS ITS ONLY DELIVERY — S9B.10.
+   *
+   * Only its hash is stored server-side, so a token not kept from here is
+   * gone and the registration is not payable by this route again. It is NOT
+   * the reference: `REG-KASU-00001` is a gap-free counter and authorises
+   * nothing.
+   *
+   * It must not be logged, put in a URL, or written to anything that
+   * outlives the session — see `saved-progress.ts` for what this module does
+   * persist and why this is not in it.
+   */
+  payToken: string
   /** False means billing did not happen — NOT that nothing is owed. */
   feesRaised: boolean
   codeApplied: boolean
