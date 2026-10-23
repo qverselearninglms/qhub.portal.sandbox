@@ -40,8 +40,14 @@ const SETTINGS: PublicOpenSettings = {
   opensOn: "2026-10-01",
   closesOn: "2026-11-15",
   lateUntil: null,
-  matricPattern: null,
-  matricExample: null,
+  /*
+   * A REAL MATRIC FORMAT, because the refusal sentences read their operands
+   * off the form. With these null, `MATRIC_FORMAT` has no example to show and
+   * correctly falls back to B94 §4's catch-all — which is right behaviour and
+   * the wrong fixture for asserting the drawn sentence.
+   */
+  matricPattern: "KASU/YYYY/NNNNN",
+  matricExample: "KASU/2026/10234",
   afterSubmitMessage: null,
 }
 
@@ -430,6 +436,189 @@ describe("what the device remembers", () => {
     })
 
     expect(host.textContent).toContain("STEP 1 OF 3")
+  })
+})
+
+describe("what the server refused", () => {
+  const atReview = (
+    serverRefusals?: Map<number, { code: string }>,
+    banner?: string | null
+  ) => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={() => undefined}
+          serverRefusals={serverRefusals}
+          banner={banner}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+  }
+
+  /**
+   * THE STUDENT IS TAKEN TO THE REFUSED ANSWER. Without this they are stuck:
+   * they press Submit on the review step, the server refuses an answer on step
+   * one, and the review step shows nothing wrong — so they press Submit again,
+   * for ever.
+   */
+  it("moves to the step holding the first refused answer", () => {
+    atReview(new Map([[20, { code: "LENGTH_ABOVE_MAXIMUM" }]]))
+
+    expect(host.textContent).toContain("STEP 2 OF 3")
+  })
+
+  it("draws the refusal under its own field, unasked", () => {
+    atReview(new Map([[10, { code: "MATRIC_FORMAT" }]]))
+
+    expect(host.textContent).toContain("STEP 1 OF 3")
+    expect(host.textContent).toContain(
+      "Use the format on your admission letter"
+    )
+  })
+
+  /** The consent box's refusals belong to the review step. */
+  it("stays on the review step for a refused consent box", () => {
+    atReview(new Map([[99, { code: "REQUIRED" }]]))
+
+    expect(host.textContent).toContain("STEP 3 OF 3")
+  })
+
+  /**
+   * THE COUNT IS THIS STEP'S. Merging a refusal for a field two steps back
+   * would make "needs fixing before you continue" count something the student
+   * cannot see.
+   */
+  it("counts only what is on the step it is showing", () => {
+    atReview(
+      new Map([
+        [10, { code: "MATRIC_FORMAT" }],
+        [20, { code: "REQUIRED" }],
+      ])
+    )
+
+    expect(host.textContent).toContain(
+      "One answer needs fixing before you continue."
+    )
+  })
+
+  /**
+   * A FIXED ANSWER STOPS BEING REFUSED, so the student can get off the step
+   * they were sent back to. `serverRefusals` is a prop and nothing changes it
+   * until the next submit — without clearing the corrected one, Continue
+   * would refuse to advance for ever.
+   */
+  it("lets the student past a refusal they have corrected", () => {
+    atReview(new Map([[10, { code: "MATRIC_FORMAT" }]]))
+
+    expect(host.textContent).toContain(
+      "Use the format on your admission letter"
+    )
+
+    type("Matric number", "KASU/2026/10234")
+
+    expect(host.textContent).not.toContain(
+      "Use the format on your admission letter"
+    )
+
+    click("Continue")
+
+    expect(host.textContent).toContain("STEP 2 OF 3")
+  })
+
+  /**
+   * AND THE NEXT STEP'S OWN REFUSAL IS STILL SHOWN THERE, unasked.
+   *
+   * THIS IS THE CASE `fromServer` EXISTS FOR, and the one that makes it more
+   * than a duplicate of `tried`: the jump marks only the step it jumped TO as
+   * tried, so a student who fixes that step and continues arrives at a step
+   * that was never tried — and whose answer the server has already refused.
+   * Without it they would see a clean step and press Submit again.
+   */
+  it("shows a later step's refusal the moment the student reaches it", () => {
+    atReview(
+      new Map([
+        [10, { code: "MATRIC_FORMAT" }],
+        [20, { code: "REQUIRED" }],
+      ])
+    )
+
+    expect(host.textContent).toContain("STEP 1 OF 3")
+
+    type("Matric number", "KASU/2026/10234")
+    click("Continue")
+
+    expect(host.textContent).toContain("STEP 2 OF 3")
+    expect(host.textContent).toContain("This is required")
+    expect(host.textContent).toContain(
+      "One answer needs fixing before you continue."
+    )
+  })
+
+  /**
+   * AND A SECOND REFUSAL OF THE SAME FIELD IS SHOWN AGAIN.
+   *
+   * THE CASE THE RESET EXISTS FOR, and the one that leaves a student stuck
+   * without it: they correct an answer, submit, and the server refuses the
+   * SAME field because it is still wrong. The correction recorded against the
+   * first verdict must not hide the second — they would see a clean form and
+   * a Submit that keeps failing, with nothing on screen to act on.
+   *
+   * A NEW MAP IS A NEW VERDICT, which is what the effect keys on.
+   */
+  it("shows a second refusal of an answer the student already changed", () => {
+    atReview(new Map([[10, { code: "MATRIC_FORMAT" }]]))
+
+    type("Matric number", "still-wrong")
+
+    expect(host.textContent).not.toContain(
+      "Use the format on your admission letter"
+    )
+
+    /* The submit comes back having refused the same field again. */
+    atReview(new Map([[10, { code: "MATRIC_FORMAT" }]]))
+
+    expect(host.textContent).toContain(
+      "Use the format on your admission letter"
+    )
+  })
+
+  it("draws a form-level refusal as one banner", () => {
+    atReview(
+      undefined,
+      "A registration with this matric number was already submitted."
+    )
+
+    expect(host.textContent).toContain(
+      "A registration with this matric number was already submitted."
+    )
+  })
+
+  it("draws no banner when there is nothing to say", () => {
+    atReview()
+
+    expect(host.textContent).not.toContain("already submitted")
+  })
+
+  /** Submit cannot be pressed twice while the first one is still going. */
+  it("locks the button while the submit is in flight", () => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={() => undefined}
+          busy
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+
+    expect(buttonSaying("Continue").disabled).toBe(true)
   })
 })
 

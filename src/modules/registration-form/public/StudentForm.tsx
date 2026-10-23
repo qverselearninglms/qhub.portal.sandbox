@@ -78,6 +78,9 @@ export function StudentForm({
   form,
   slug,
   onSubmit,
+  serverRefusals,
+  banner,
+  busy,
   store,
   now,
 }: {
@@ -93,6 +96,20 @@ export function StudentForm({
    * is why nothing mounts it at an address yet.
    */
   onSubmit: (answers: Map<number, Answer>) => void
+  /**
+   * Refusals the SUBMIT answered with, by field id.
+   *
+   * MERGED WITH THE LOCAL ONES AND SHOWN UNCONDITIONALLY, because the student
+   * has already pressed Submit — there is no "not tried yet" left to respect.
+   * They are also the authority where the two disagree: the server checks
+   * three things this form cannot (the admission list), and it is what accepts
+   * the submission.
+   */
+  serverRefusals?: Map<number, AnswerRefusal>
+  /** One sentence about the whole form, drawn as a banner (`:130`). */
+  banner?: string | null
+  /** True while the submit is in flight, so it cannot be pressed twice. */
+  busy?: boolean
   /** The device's store. Injected so the component is testable without one. */
   store?: ProgressStore | null
   /** The clock, for the saved line. Injected for the same reason. */
@@ -105,6 +122,21 @@ export function StudentForm({
   const [reached, setReached] = useState(0)
   const [tried, setTried] = useState<Set<number>>(new Set())
   const [resumed, setResumed] = useState(false)
+
+  /*
+   * FIELDS THE STUDENT HAS CHANGED SINCE THE SERVER REFUSED THEM.
+   *
+   * WITHOUT THIS A FIXED ANSWER STAYS REFUSED. `serverRefusals` is a prop and
+   * nothing changes it until the next submit, so the refusal for a field the
+   * student has just corrected still counts — and Continue, which refuses to
+   * advance while anything on the step is refused, would never let them off
+   * the step they were sent back to. They would be stuck on a form they had
+   * already fixed.
+   *
+   * THE SERVER STILL DECIDES. Clearing it here only lets them get back to
+   * Submit; the submit re-checks and refuses again if they are still wrong.
+   */
+  const [corrected, setCorrected] = useState<Set<number>>(new Set())
   const [saved, setSaved] = useState("")
 
   /*
@@ -195,12 +227,49 @@ export function StudentForm({
     [clock, shelf, slug]
   )
 
+  /*
+   * A SERVER REFUSAL MOVES THE STUDENT TO THE FIELD IT IS ABOUT.
+   *
+   * WITHOUT THIS THEY WOULD BE STUCK. They press Submit on the review step,
+   * the server refuses an answer on step one, and the review step shows
+   * nothing wrong — so they press Submit again, for ever. The refused field is
+   * on a step they have to be taken back to.
+   *
+   * THE FIRST ONE, because the server lists them "in the order the student
+   * meets the fields", so the first is the earliest step with a problem.
+   */
+  useEffect(() => {
+    if (serverRefusals === undefined || serverRefusals.size === 0) {
+      return
+    }
+
+    const first = [...serverRefusals.keys()][0]
+
+    const holding = steps.findIndex((each) =>
+      each.fields.some((field) => field.id === first)
+    )
+
+    const to = holding === -1 ? steps.length : holding
+
+    /* eslint-disable react-hooks/set-state-in-effect -- taking the student to the refused answer */
+    setStep(to)
+    setReached((furthest) => Math.max(furthest, to))
+    setTried((already) => new Set(already).add(to))
+    /* A new verdict is about the answers as they are now. */
+    setCorrected(new Set())
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [serverRefusals, steps])
+
   const answer = (field: number, value: Answer) => {
     const next = new Map(answers)
 
     next.set(field, value)
     setAnswers(next)
     keep(next, step)
+
+    if (serverRefusals?.has(field) === true && !corrected.has(field)) {
+      setCorrected(new Set(corrected).add(field))
+    }
   }
 
   const context: CheckContext = {
@@ -213,9 +282,52 @@ export function StudentForm({
   const labels = stepLabels(steps)
   const onReview = step >= steps.length
   const heading = stepHeading(steps, step)
-  const refusals = stepRefusals(steps, step, answers, form.consent, context)
-  const shown = tried.has(step)
-  const banner = shown ? errorBannerSaid(refusals.size) : null
+  const local = stepRefusals(steps, step, answers, form.consent, context)
+
+  /*
+   * THE SERVER'S VERDICT WINS ON A FIELD BOTH REFUSED, and only for fields on
+   * THIS step.
+   *
+   * IT IS THE MORE SPECIFIC OF THE TWO: it checks the matric number against
+   * the registry's admission list, which this form cannot see at all
+   * (B94 §17), and it is what decides whether the submission is taken.
+   *
+   * AND ONLY THIS STEP'S, because the count under the heading says how many
+   * answers need fixing BEFORE YOU CONTINUE — merging a refusal for a field
+   * two steps back would make that sentence count something the student
+   * cannot see. They are not lost: the effect below moves the student to the
+   * step the first one is on.
+   */
+  const onThisStep = new Set(
+    onReview
+      ? form.consent === null
+        ? []
+        : [form.consent.id]
+      : fieldsOn(steps, step, answers).map((each) => each.id)
+  )
+
+  const refusals = new Map(local)
+  let fromServer = false
+
+  for (const [id, refusal] of serverRefusals ?? []) {
+    if (!onThisStep.has(id)) {
+      continue
+    }
+
+    if (corrected.has(id)) {
+      continue
+    }
+
+    refusals.set(id, refusal)
+    fromServer = true
+  }
+
+  /*
+   * SHOWN ONCE THE STEP HAS BEEN TRIED, or as soon as the server has refused
+   * something on it — a student who pressed Submit has tried.
+   */
+  const shown = tried.has(step) || fromServer
+  const counted = shown ? errorBannerSaid(refusals.size) : null
 
   const go = (to: number) => {
     setStep(to)
@@ -430,7 +542,7 @@ export function StudentForm({
           </div>
         )}
 
-        {banner === null ? null : (
+        {counted === null ? null : (
           <div
             style={{
               background: "var(--neg-bg)",
@@ -441,7 +553,7 @@ export function StudentForm({
               marginTop: 14,
             }}
           >
-            {banner}
+            {counted}
           </div>
         )}
 
@@ -518,6 +630,7 @@ export function StudentForm({
           <button
             type="button"
             onClick={forward}
+            disabled={busy === true}
             style={{
               background: brand,
               color: "#fff",
@@ -534,6 +647,27 @@ export function StudentForm({
             {onReview ? SUBMIT_LABEL : "Continue"}
           </button>
         </div>
+
+        {/*
+         * THE FORM-LEVEL BANNER SITS UNDER THE NAV ROW, where the canvas
+         * draws it (`:130`) — below the controls rather than above them,
+         * because it is the answer to pressing the button that is right
+         * there.
+         */}
+        {(banner ?? null) === null ? null : (
+          <div
+            style={{
+              background: "var(--neg-bg)",
+              color: "var(--neg)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12.5,
+              marginTop: 12,
+            }}
+          >
+            {banner}
+          </div>
+        )}
       </div>
     </>
   )

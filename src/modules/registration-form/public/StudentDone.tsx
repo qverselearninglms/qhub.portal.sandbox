@@ -1,0 +1,192 @@
+import {
+  type SubmissionReceipt,
+  doneBody,
+  doneTitle,
+  feesAreMissing,
+  helpLineSaid,
+  statusPill,
+  whatHappensNext,
+} from "./after-submit"
+
+/**
+ * WHAT A STUDENT SEES ONCE THEY HAVE SUBMITTED — S9B.9, canvas
+ * `Registration Form.dc.html:140-158`.
+ *
+ * NO STATE, so no "use client": the receipt arrives as a prop and nothing on
+ * this screen moves. The payment cards the canvas draws here ARE interactive,
+ * and they are S9B.8 and S9B.10.
+ */
+export function StudentDone({
+  receipt,
+  session,
+  short,
+  email,
+  afterSubmitMessage,
+  code,
+  helpEmail,
+}: {
+  receipt: SubmissionReceipt
+  session: string | null
+  short: string | null
+  /** The student's own answer on the field locked to "email". */
+  email: string | null
+  afterSubmitMessage: string | null
+  /** The code they typed at Review, for the clause explaining it was not used. */
+  code: string | null
+  helpEmail: string | null
+}) {
+  const pill = statusPill(receipt)
+  const help = helpLineSaid(helpEmail)
+  const body = doneBody(receipt, email, afterSubmitMessage, code)
+
+  return (
+    <>
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "24px 22px",
+          marginTop: -12,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            className="register-mono"
+            style={{
+              fontSize: 10,
+              letterSpacing: ".08em",
+              padding: "4px 10px",
+              borderRadius: 999,
+              color: pill.tone,
+              background: pill.background,
+            }}
+          >
+            {pill.text}
+          </span>
+          <span
+            className="register-mono"
+            style={{ fontSize: 12, color: "var(--txt3)" }}
+          >
+            {receipt.reference}
+          </span>
+        </div>
+
+        <div
+          style={{
+            fontSize: 21,
+            fontWeight: 600,
+            letterSpacing: "-0.015em",
+            marginTop: 12,
+          }}
+        >
+          {doneTitle(receipt, session)}
+        </div>
+
+        {body === "" ? null : (
+          <div
+            style={{
+              fontSize: 13.5,
+              color: "var(--txt2)",
+              marginTop: 6,
+              lineHeight: 1.6,
+            }}
+          >
+            {body}
+          </div>
+        )}
+
+        {/*
+         * THE FEES COULD NOT BE RAISED, AND SAYING SO IS THE HONEST HALF.
+         * `feesRaised` false means billing did not happen and the fees are
+         * STILL OWED — "NOT that there are none". Drawing nothing here would
+         * leave a student reading an empty screen as "nothing to pay".
+         *
+         * THE SENTENCE IS NOT DRAWN ANYWHERE. The canvas has no notion of a
+         * raise that failed, so this states the fact in the plainest terms it
+         * can and points at the registry, which is whose problem it is — the
+         * raiser refuses when no academic session is active. REPORTED to
+         * Design.
+         */}
+        {feesAreMissing(receipt) ? (
+          <div
+            style={{
+              background: "var(--warn-bg)",
+              color: "var(--warn)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12.5,
+              lineHeight: 1.5,
+              marginTop: 14,
+            }}
+          >
+            Your registration is saved, but its fees have not been worked out
+            yet. The registry will be in touch — nothing is owed until they are.
+          </div>
+        ) : null}
+
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 22 }}>
+          What happens next
+        </div>
+
+        {whatHappensNext(receipt, email, short).map((row) => (
+          <div
+            key={row.ordinal}
+            style={{
+              display: "flex",
+              gap: 12,
+              padding: "9px 0",
+              borderBottom: "1px solid var(--line)",
+              fontSize: 13,
+            }}
+          >
+            <span
+              className="register-mono"
+              style={{
+                fontSize: 11,
+                color: "var(--txt3)",
+                width: 16,
+                paddingTop: 2,
+              }}
+            >
+              {row.ordinal}
+            </span>
+            <div style={{ flex: 1 }}>
+              <div>{row.title}</div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt3)",
+                  marginTop: 2,
+                  lineHeight: 1.5,
+                }}
+              >
+                {row.detail}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {help === null ? null : (
+        <div
+          style={{
+            fontSize: 12.5,
+            color: "var(--txt3)",
+            textAlign: "center",
+            marginTop: 18,
+          }}
+        >
+          Need help? <a href={`mailto:${help}`}>{help}</a>
+        </div>
+      )}
+    </>
+  )
+}

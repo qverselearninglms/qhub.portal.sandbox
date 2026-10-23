@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
+import { resolveApiBaseUrl } from "@/lib/tenant/api-origin"
 import type { Answer } from "@/modules/registration-form/components/field-renderer"
 import {
   formRefusalSaid,
@@ -73,6 +74,28 @@ describe("a registration that goes through", () => {
       "https://kasu.qhub.localhost/api/registration-form/kasu/submissions"
     )
     expect(fetcher.mock.calls[0][1].method).toBe("POST")
+  })
+
+  /**
+   * THE WHOLE URL, COMPOSED WITH THE REAL RESOLVER — the prefix is the one
+   * thing a test that hands in a base URL cannot catch. `routes/api.php`
+   * mounts the public group as `v1` → `registration-form`, and the
+   * submissions verb hangs off the slug.
+   */
+  it("posts to the versioned API prefix the routes are mounted under", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitRegistration(
+      resolveApiBaseUrl("kasu.qhub.localhost"),
+      "kasu",
+      body(),
+      CTX,
+      fetcher
+    )
+
+    expect(fetcher.mock.calls[0][0]).toContain(
+      "/api/v1/registration-form/kasu/submissions"
+    )
   })
 
   /**

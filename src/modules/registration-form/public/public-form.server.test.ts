@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
+import { resolveApiBaseUrl } from "@/lib/tenant/api-origin"
 import { fetchStudentForm } from "@/modules/registration-form/public/public-form.server"
 
 /**
@@ -159,6 +160,27 @@ describe("the request it makes", () => {
     expect(fetcher.mock.calls[0][0]).toBe(
       "https://kasu.qhub.localhost/api/registration-form/fed%20poly%2F2"
     )
+  })
+
+  /**
+   * THE WHOLE URL, COMPOSED WITH THE REAL RESOLVER.
+   *
+   * THE OTHER TESTS HAND IN A BASE URL, so none of them can catch the one
+   * thing most likely to be wrong: the prefix. `resolveApiBaseUrl` appends
+   * `/api/v1` and `routes/api.php` mounts the public group as
+   * `v1` → `registration-form`, so the path is `/api/v1/registration-form/…`
+   * — and a client that assumed `/api` would 404 on every form.
+   */
+  it("asks the versioned API prefix the routes are mounted under", async () => {
+    const fetcher = vi.fn().mockResolvedValue(ok(OPEN))
+
+    await fetchStudentForm(
+      resolveApiBaseUrl("kasu.qhub.localhost"),
+      "kasu",
+      fetcher
+    )
+
+    expect(fetcher.mock.calls[0][0]).toContain("/api/v1/registration-form/kasu")
   })
 
   /**
