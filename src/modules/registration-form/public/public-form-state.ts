@@ -86,6 +86,60 @@ function lastDay(closesOn: string | null, lateUntil: string | null): string {
   return lateUntil > closesOn ? late : closes
 }
 
+/** A notice's two sentences, without the card they are drawn in. */
+export type Notice = { title: string; body: string }
+
+/**
+ * "Registration opens 1 Oct 2026" and when to come back.
+ *
+ * TAKES THE THREE DATES RATHER THAN THE PAYLOAD, so the submit path can draw
+ * the same sentence from the same fact. A window can close while a student is
+ * filling the form in, and the submit then refuses with BEFORE_OPENING or
+ * CLOSED and these dates as its operands — the same fact the notice card
+ * states, so it gets the same drawn words rather than a second set.
+ */
+export function beforeOpeningNotice(
+  opensOn: string | null,
+  closesOn: string | null,
+  lateUntil: string | null
+): Notice {
+  const opens = fmtDayYear(opensOn ?? "")
+
+  return {
+    title: `Registration opens ${opens}`,
+    body: `Come back from ${opens}. It closes ${lastDay(closesOn, lateUntil)}.`,
+  }
+}
+
+/**
+ * "Registration closed on 15 Nov 2026", and where to go instead.
+ *
+ * THE HELP ADDRESS IS OPTIONAL and the clause drops without one, rather than
+ * ending the sentence "contact ." — a state the canvas does not draw,
+ * reachable from a school that never filled the field in.
+ */
+export function closedNotice(
+  closesOn: string | null,
+  lateUntil: string | null,
+  helpEmail: string | null
+): Notice {
+  const help = (helpEmail ?? "").trim()
+
+  return {
+    title: `Registration closed on ${lastDay(closesOn, lateUntil)}`,
+    body:
+      help === ""
+        ? "Late registration goes through the registry."
+        : `Late registration goes through the registry — contact ${help}.`,
+  }
+}
+
+/** Nothing has ever been published at this address. */
+export const NOT_PUBLISHED_NOTICE: Notice = {
+  title: "Registration isn't open yet",
+  body: "This form hasn't been published. Check back soon, or contact the registry.",
+}
+
 /**
  * What to draw for this payload.
  *
@@ -97,24 +151,18 @@ function lastDay(closesOn: string | null, lateUntil: string | null): string {
 export function studentFormView(form: PublicForm): StudentFormView {
   switch (form.state) {
     case "NOT_PUBLISHED":
+      return { kind: "notice", ...NOT_PUBLISHED_NOTICE, branded: false }
+
+    case "BEFORE_OPENING":
       return {
         kind: "notice",
-        title: "Registration isn't open yet",
-        body: "This form hasn't been published. Check back soon, or contact the registry.",
-        branded: false,
-      }
-
-    case "BEFORE_OPENING": {
-      const opens = fmtDayYear(form.settings.opensOn ?? "")
-      const closes = lastDay(form.settings.closesOn, form.settings.lateUntil)
-
-      return {
-        kind: "notice",
-        title: `Registration opens ${opens}`,
-        body: `Come back from ${opens}. It closes ${closes}.`,
+        ...beforeOpeningNotice(
+          form.settings.opensOn,
+          form.settings.closesOn,
+          form.settings.lateUntil
+        ),
         branded: form.brand !== null,
       }
-    }
 
     case "CLOSED": {
       /*
@@ -135,16 +183,13 @@ export function studentFormView(form: PublicForm): StudentFormView {
        * "contact ." — a hole where an address belongs. REPORTED to Design as
        * the variant this arm has no drawn copy for.
        */
-      const closes = lastDay(form.settings.closesOn, form.settings.lateUntil)
-      const help = form.brand?.helpEmail ?? null
-
       return {
         kind: "notice",
-        title: `Registration closed on ${closes}`,
-        body:
-          help === null
-            ? "Late registration goes through the registry."
-            : `Late registration goes through the registry — contact ${help}.`,
+        ...closedNotice(
+          form.settings.closesOn,
+          form.settings.lateUntil,
+          form.brand?.helpEmail ?? null
+        ),
         branded: form.brand !== null,
       }
     }
