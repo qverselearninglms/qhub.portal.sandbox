@@ -41,6 +41,7 @@ const fee = (over: Partial<QuotedFee> = {}): QuotedFee => ({
 const quote = (over: Partial<Quote> = {}): Quote => ({
   quotable: true,
   version: 3,
+  assumed: false,
   fees: [fee()],
   payees: [
     {

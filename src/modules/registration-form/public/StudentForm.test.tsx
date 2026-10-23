@@ -350,6 +350,142 @@ describe("the review step", () => {
   })
 })
 
+describe("reaching the review step", () => {
+  const toReviewWith = (
+    onReachReview: (answers: Map<number, unknown>) => void
+  ) => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={() => undefined}
+          onReachReview={onReachReview}
+          fees={<div>THE FEE CARD</div>}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+
+    type("Matric number", "KASU/2026/10234")
+    click("Continue")
+    type("Surname", "Okafor")
+    click("Continue")
+  }
+
+  /**
+   * ASKED ON ARRIVAL, WITH THE ANSWERS AS THEY STAND. The page needs both:
+   * when the student got here, and what to price.
+   */
+  it("reports the arrival, carrying the answers", () => {
+    const arrived = vi.fn()
+
+    toReviewWith(arrived)
+
+    expect(arrived).toHaveBeenCalledTimes(1)
+    expect(arrived.mock.calls[0][0].get(10)).toBe("KASU/2026/10234")
+    expect(arrived.mock.calls[0][0].get(20)).toBe("Okafor")
+  })
+
+  /**
+   * AND NOT ON EVERY KEYSTROKE. The quote this triggers is asked of an
+   * endpoint sharing the discount code check's rate budget — thirty tries per
+   * ten minutes — so a request per character would lock a student out of
+   * their own form.
+   */
+  it("does not report an arrival for every answer typed", () => {
+    const arrived = vi.fn()
+
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={() => undefined}
+          onReachReview={arrived}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+
+    type("Matric number", "K")
+    type("Matric number", "KA")
+    type("Matric number", "KASU/2026/10234")
+
+    expect(arrived).not.toHaveBeenCalled()
+  })
+
+  /**
+   * NOR WHEN ALREADY THERE. Pressing the strip's own "Review & submit" while
+   * standing on it is not an arrival, and asking again would spend a try from
+   * a budget the student shares with the code box.
+   */
+  it("does not report an arrival for a step it is already on", () => {
+    const arrived = vi.fn()
+
+    toReviewWith(arrived)
+
+    expect(arrived).toHaveBeenCalledTimes(1)
+
+    click("Review & submit")
+
+    expect(arrived).toHaveBeenCalledTimes(1)
+  })
+
+  /** Going back and returning IS an arrival: the answers may have changed. */
+  it("reports a return to the review step", () => {
+    const arrived = vi.fn()
+
+    toReviewWith(arrived)
+    click("Back")
+    click("Continue")
+
+    expect(arrived).toHaveBeenCalledTimes(2)
+  })
+
+  /**
+   * THE MONEY SITS BETWEEN THE ANSWERS AND THE AGREEMENT, which is the
+   * canvas's order: a student reads what they said, then what it costs, then
+   * agrees to both.
+   */
+  it("draws the fee card between the answers and the consent box", () => {
+    toReviewWith(() => undefined)
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain("THE FEE CARD")
+    expect(text.indexOf("Okafor")).toBeLessThan(text.indexOf("THE FEE CARD"))
+    expect(text.indexOf("THE FEE CARD")).toBeLessThan(
+      text.indexOf("I confirm these details are mine")
+    )
+  })
+
+  /** And nothing is drawn where a page passes no fees. */
+  it("draws no fee card when the page has none to give", () => {
+    const arrived = vi.fn()
+
+    toReviewWith(arrived)
+
+    expect(host.textContent).toContain("THE FEE CARD")
+
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={() => undefined}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+
+    expect(host.textContent).not.toContain("THE FEE CARD")
+  })
+})
+
 describe("what the device remembers", () => {
   it("writes the answers after the student stops typing", () => {
     const store = memory()

@@ -5,11 +5,14 @@ import { useState } from "react"
 import { resolveApiBaseUrl } from "@/lib/tenant/api-origin"
 import type { Answer } from "@/modules/registration-form/components/field-renderer"
 
+import { ReviewFees } from "./ReviewFees"
 import { StudentDone } from "./StudentDone"
 import { StudentForm } from "./StudentForm"
 import type { AnswerRefusal } from "./answer-check"
 import type { SubmissionReceipt } from "./after-submit"
 import { clearProgress, browserStore } from "./saved-progress"
+import type { QuoteOutcome } from "./quote-client"
+import { fetchQuote } from "./quote-client"
 import { submitRegistration } from "./submit-client"
 import type { PublicFormOpen } from "./types"
 
@@ -44,16 +47,40 @@ export function StudentRegistration({
   const [banner, setBanner] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  /** The code the student typed at Review, and what it cost. */
+  const [code, setCode] = useState<string | null>(null)
+  const [quote, setQuote] = useState<QuoteOutcome | null>(null)
+  const [quoting, setQuoting] = useState(false)
+
   /*
-   * THE CODE THE STUDENT TYPED AT REVIEW.
+   * WHAT THIS REGISTRATION WILL COST, ASKED WHEN THE STUDENT REACHES REVIEW
+   * AND WHEN A CODE GOES ON OR COMES OFF — and at no other time.
    *
-   * HELD AT NULL UNTIL S9B.8, which is the slice that draws the box to type it
-   * in. It is threaded through now rather than later because the done screen's
-   * clause explaining an unused code needs the code itself, and the submit
-   * needs to send it — wiring those two after the fact would mean touching
-   * both again.
+   * THE ENDPOINT SHARES THE DISCOUNT CODE CHECK'S RATE BUDGET: thirty tries
+   * per ten minutes per tenant-and-IP, because it reports whether a code was
+   * usable and would otherwise be a second way to enumerate codes. Re-asking
+   * on every keystroke would lock a student out of their own form.
+   *
+   * THE ANSWERS ARE PASSED IN rather than read from state, because the form
+   * owns them and hands them over at the moment it says the student arrived.
    */
-  const [code] = useState<string | null>(null)
+  const askTheCost = async (
+    answers: Map<number, Answer>,
+    applying: string | null
+  ) => {
+    setQuoting(true)
+
+    const outcome = await fetchQuote(resolveApiBaseUrl(), slug, {
+      answers,
+      code: applying,
+    })
+
+    setQuoting(false)
+    setQuote(outcome)
+  }
+
+  /** The answers as the form last handed them over, for a re-quote. */
+  const [answered, setAnswered] = useState<Map<number, Answer>>(new Map())
 
   const submit = async (answers: Map<number, Answer>) => {
     setBusy(true)
@@ -147,6 +174,22 @@ export function StudentRegistration({
       serverRefusals={refusals}
       banner={banner}
       busy={busy}
+      onReachReview={(answers) => {
+        setAnswered(answers)
+        void askTheCost(answers, code)
+      }}
+      fees={
+        <ReviewFees
+          outcome={quote}
+          short={form.short}
+          code={code ?? ""}
+          busy={quoting}
+          onCode={(applying) => {
+            setCode(applying)
+            void askTheCost(answered, applying)
+          }}
+        />
+      }
     />
   )
 }

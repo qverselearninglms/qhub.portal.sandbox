@@ -81,6 +81,8 @@ export function StudentForm({
   serverRefusals,
   banner,
   busy,
+  fees,
+  onReachReview,
   store,
   now,
 }: {
@@ -110,6 +112,24 @@ export function StudentForm({
   banner?: string | null
   /** True while the submit is in flight, so it cannot be pressed twice. */
   busy?: boolean
+  /**
+   * Drawn on the review step between the answers and the consent box — the
+   * fee card and the discount code box.
+   *
+   * A NODE RATHER THAN DATA, because what it needs (a quote over the network)
+   * is the page's to fetch and this component's only job is where it goes.
+   */
+  fees?: React.ReactNode
+  /**
+   * Called when the student ARRIVES at the review step, with the answers as
+   * they stand.
+   *
+   * ON ARRIVAL, NOT ON EVERY CHANGE. The quote this triggers is asked of an
+   * endpoint that shares the discount code check's rate budget — thirty tries
+   * per ten minutes — so re-asking on every keystroke would lock a student
+   * out of their own form.
+   */
+  onReachReview?: (answers: Map<number, Answer>) => void
   /** The device's store. Injected so the component is testable without one. */
   store?: ProgressStore | null
   /** The clock, for the saved line. Injected for the same reason. */
@@ -333,6 +353,17 @@ export function StudentForm({
     setStep(to)
     setReached(Math.max(reached, to))
     keep(answers, to)
+
+    /*
+     * ASKED ON ARRIVAL, and only when arriving from somewhere else — pressing
+     * Back from the review and returning asks again, which is right, but
+     * pressing Edit and coming back is the same journey and the same answers.
+     * The page decides whether that is worth a second request; this only says
+     * when the student got here.
+     */
+    if (to >= steps.length && step !== to) {
+      onReachReview?.(answers)
+    }
   }
 
   const forward = () => {
@@ -567,6 +598,7 @@ export function StudentForm({
             brand={brand}
             onAnswer={answer}
             context={context}
+            fees={fees}
           />
         ) : (
           <div
@@ -731,6 +763,7 @@ function ReviewList({
   brand,
   onAnswer,
   context,
+  fees,
 }: {
   form: PublicFormOpen
   answers: Map<number, Answer>
@@ -740,6 +773,7 @@ function ReviewList({
   brand: string
   onAnswer: (field: number, value: Answer) => void
   context: CheckContext
+  fees?: React.ReactNode
 }) {
   return (
     <div style={{ marginTop: 18 }}>
@@ -785,6 +819,13 @@ function ReviewList({
           ))}
         </div>
       ))}
+
+      {/*
+       * THE MONEY SITS BETWEEN THE ANSWERS AND THE AGREEMENT, which is the
+       * canvas's order (`:113-128` then `:129`): a student reads what they
+       * said, then what it costs, then agrees to both.
+       */}
+      {fees}
 
       {form.consent === null ? null : (
         <div style={{ marginTop: 14 }}>

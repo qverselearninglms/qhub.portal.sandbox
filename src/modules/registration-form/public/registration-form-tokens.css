@@ -74,6 +74,38 @@
   text-decoration: underline;
 }
 
+/*
+ * THE FOCUS RING — bundle 65 ruling #8, "2px accent outline, 2px offset", and
+ * product-wide with no exception list.
+ *
+ * `:focus-visible` RATHER THAN `:focus`, as the other four shells have it: a
+ * ring left behind by a mouse click is noise, and the browser's own heuristic
+ * already draws the line the ruling cares about.
+ *
+ * `--accent` IS DEFINED HERE BECAUSE THIS CANVAS NAMES NO ACCENT TOKEN. It
+ * writes its link colour as the literal #1D5FBF in the `a` rules, which is
+ * the only accent this surface has — so it is given the name the product-wide
+ * rule asks for rather than a second colour being chosen for the ring.
+ */
+.qhub-register {
+  --accent: #1d5fbf;
+}
+
+.qhub-register
+  :is(
+    button,
+    a,
+    [role="button"],
+    [role="switch"],
+    input,
+    select,
+    textarea,
+    [tabindex]
+  ):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Mono is used for the step number above each step's title. */
 .qhub-register .register-mono {
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;

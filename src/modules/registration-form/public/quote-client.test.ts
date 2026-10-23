@@ -18,6 +18,7 @@ const BASE = "https://kasu.qhub.localhost/api/v1"
 const QUOTE = {
   quotable: true,
   version: 3,
+  assumed: false,
   fees: [
     {
       feeTypeId: 1,

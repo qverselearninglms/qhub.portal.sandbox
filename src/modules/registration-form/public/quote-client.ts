@@ -54,6 +54,15 @@ export type Quote = {
    */
   quotable: boolean
   version: number
+  /**
+   * Whether these figures are this school's own or the standard ones.
+   *
+   * TRUE UNTIL A BURSARY PUBLISHES ITS TERMS, which is the common case rather
+   * than an edge: the contract row is created on demand, so a school that has
+   * never opened Billing has none at all. The drawn form says so in warn
+   * colour under the fees.
+   */
+  assumed: boolean
   fees: QuotedFee[]
   /**
    * The payments these fees add up to, grouped and numbered by the server.
