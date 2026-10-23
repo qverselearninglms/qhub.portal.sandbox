@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import {
-  chromeFor,
+  FOOTER_NOTICE_DRAWN,
+  StudentFormFooter,
   StudentFormNotice,
   StudentFormShell,
+  chromeFor,
 } from "@/modules/registration-form/public/StudentFormShell"
 import type { PublicBrand } from "@/modules/registration-form/public/types"
 
@@ -169,5 +171,83 @@ describe("the notice card", () => {
     expect(host.textContent).toBe(
       "Registration closed on 15 Nov 2026Late registration goes through the registry — contact a@b.ng."
     )
+  })
+})
+
+describe("the fixed footer", () => {
+  it("names the school and the platform", () => {
+    mount(<StudentFormFooter school="Kaduna State University" />)
+
+    expect(host.textContent).toContain("© Kaduna State University")
+    expect(host.textContent).toContain("Powered by")
+    expect(host.textContent).toContain("Qverse Technologies")
+  })
+
+  /**
+   * THE COPYRIGHT LINE DROPS WITH NO SCHOOL TO NAME, rather than reading "©"
+   * on its own. An unpublished form carries no school at all — the server
+   * refuses to serve anything but the state for one.
+   */
+  it("drops the copyright line when there is no school", () => {
+    for (const school of [null, "", "   "]) {
+      mount(<StudentFormFooter school={school} />)
+
+      expect(host.textContent).not.toContain("©")
+      expect(host.textContent).toContain("Qverse Technologies")
+    }
+  })
+
+  /**
+   * THE DRIFT GUARD. The notice is DRAWN here rather than interpolated from
+   * the payload, because the canvas splits it into a lockup, the words
+   * "Powered by" and the company in bold — and the wire sends it as one
+   * string, which would lose that treatment.
+   *
+   * SO THE TWO HAVE TO BE ASSERTED EQUAL. `RegistrationFormSnapshot`'s
+   * `FOOTER_NOTICE` is "fixed on every form and not a column anything can
+   * blank"; if the platform ever renames itself, this fails here instead of
+   * leaving one surface saying the old name for ever.
+   */
+  it("says exactly what the server sends as the footer", () => {
+    const fromTheWire = "Powered by Qverse Technologies"
+
+    expect(FOOTER_NOTICE_DRAWN).toBe(fromTheWire)
+
+    mount(<StudentFormFooter school="Kaduna State University" />)
+
+    expect(host.textContent).toContain(FOOTER_NOTICE_DRAWN)
+  })
+
+  it("links the privacy notice and the terms", () => {
+    mount(<StudentFormFooter school="Kaduna State University" />)
+
+    expect(
+      [...host.querySelectorAll("a")].map((each) => each.getAttribute("href"))
+    ).toEqual([
+      "https://qverselearning.org/privacy",
+      "https://qverselearning.org/terms",
+    ])
+  })
+
+  /** The shell carries it, so every state gets it without asking. */
+  it("is drawn under every notice card", () => {
+    mount(
+      <StudentFormShell chrome={null} school={null}>
+        <StudentFormNotice title="Registration isn't open yet" body="Soon." />
+      </StudentFormShell>
+    )
+
+    expect(host.textContent).toContain("Qverse Technologies")
+  })
+
+  /** And takes the school from the header when it is not told one. */
+  it("falls back to the header's school", () => {
+    mount(
+      <StudentFormShell chrome={chromeFor(BRAND, "Kaduna State", "KASU")}>
+        <div />
+      </StudentFormShell>
+    )
+
+    expect(host.textContent).toContain("© Kaduna State")
   })
 })

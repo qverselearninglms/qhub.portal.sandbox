@@ -1,0 +1,673 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+
+import { FieldRender } from "@/modules/registration-form/components/FieldRender"
+import type {
+  Answer,
+  RenderableField,
+} from "@/modules/registration-form/components/field-renderer"
+
+import {
+  type AnswerRefusal,
+  type CheckContext,
+  answerRefusalSaid,
+} from "./answer-check"
+import { studentFormView } from "./public-form-state"
+import {
+  type ProgressStore,
+  browserStore,
+  clearProgress,
+  readProgress,
+  wasResumed,
+  writeProgress,
+} from "./saved-progress"
+import {
+  RESUMED_SAID,
+  START_OVER_LABEL,
+  clampStep,
+  errorBannerSaid,
+  fieldsOn,
+  progressStrip,
+  reviewSections,
+  savedAtSaid,
+  stepAfter,
+  stepBefore,
+  stepHeading,
+  stepLabels,
+  stepNumberSaid,
+  stepRefusals,
+} from "./student-form"
+import type { PublicFormOpen } from "./types"
+
+/**
+ * THE FORM A STUDENT FILLS IN — S9B.3, canvas
+ * `Registration Form.dc.html:55-137`.
+ *
+ * ===================================================================
+ * THE ONLY CLIENT COMPONENT IN THIS MODULE
+ * ===================================================================
+ * The notice states, the header and the footer are server-rendered, because
+ * none of them has state. This one has all of it — the answers, the step, what
+ * the device remembers — so it is the boundary, and the page above it stays a
+ * server component that does the read.
+ *
+ * ===================================================================
+ * WHAT IS DECIDED ELSEWHERE
+ * ===================================================================
+ * Nothing in this file decides a sentence, a bound or a visibility rule.
+ * `student-form.ts` holds the strip, the headings, the gate and the review
+ * listing; `answer-check.ts` holds the refusals; `saved-progress.ts` holds the
+ * device. This composes them and draws the canvas's markup.
+ *
+ * ===================================================================
+ * THE GATE IS THE BUTTON, NOT THE CONTROL
+ * ===================================================================
+ * Continue is never disabled — B94 §15: "Continue is NOT disabled — pressing
+ * it gives the refusal". So pressing it on a step that is not ready marks the
+ * step TRIED, which is what turns the per-field lines and the counting banner
+ * on. Before that first press a student is not told they have got anything
+ * wrong, which is the drawn behaviour (`tried = !!S.tried[step]`) and the kind
+ * one: a required field is not an error until somebody tries to leave it.
+ */
+
+/** How long after the last keystroke the answers are written (`:200`). */
+const SAVE_AFTER_MS = 500
+
+export function StudentForm({
+  form,
+  slug,
+  onSubmit,
+  store,
+  now,
+}: {
+  form: PublicFormOpen
+  /** The form's own slug, which keys what the device remembers. */
+  slug: string
+  /**
+   * Called when a ready review step is submitted.
+   *
+   * TAKEN AS A PROP because the submit is its own slice: the endpoint, the
+   * form-level refusals and the after-submit screen are S9B.9. This component
+   * is finished; the page that supplies this is what is not built yet, which
+   * is why nothing mounts it at an address yet.
+   */
+  onSubmit: (answers: Map<number, Answer>) => void
+  /** The device's store. Injected so the component is testable without one. */
+  store?: ProgressStore | null
+  /** The clock, for the saved line. Injected for the same reason. */
+  now?: () => Date
+}) {
+  const steps = form.steps
+
+  const [answers, setAnswers] = useState<Map<number, Answer>>(new Map())
+  const [step, setStep] = useState(0)
+  const [reached, setReached] = useState(0)
+  const [tried, setTried] = useState<Set<number>>(new Set())
+  const [resumed, setResumed] = useState(false)
+  const [saved, setSaved] = useState("")
+
+  /*
+   * THE STORE IS RESOLVED ONCE, through a lazy initialiser.
+   *
+   * `browserStore()` touches `window.localStorage`, which THROWS where site
+   * data is blocked — it is already guarded, but calling it on every render
+   * would be pointless work either way. A lazy `useState` runs it on the first
+   * render and never again.
+   *
+   * NOT A REF, which a first draft used and eslint was right to refuse:
+   * writing `ref.current` during render is the pattern that makes a component
+   * not re-render when the value changes, and the rule's suggested
+   * `if (ref.current == null)` idiom cannot work here anyway, because null is
+   * a LEGITIMATE resolved value — it is what "this device has no store" is.
+   */
+  const [shelf] = useState<ProgressStore | null>(() =>
+    store === undefined ? browserStore() : store
+  )
+
+  const clock = useMemo(() => now ?? (() => new Date()), [now])
+
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /*
+   * READ ON MOUNT AND NOT DURING RENDER. The server has no device, so the
+   * first paint is the empty form either way — reading in an effect is what
+   * keeps the server's HTML and the client's first render the same, which is
+   * the condition React hydrates under.
+   */
+  useEffect(() => {
+    const held = readProgress(slug, shelf)
+
+    if (held === null) {
+      return
+    }
+
+    /*
+     * AFTER MOUNT, NOT IN A LAZY INITIALISER — the same reason
+     * `(learn)/learn/page.tsx` gives for its own one-shot read: "the server
+     * render has no address bar, and a first client render that differed from
+     * it would not hydrate". Here it is the device rather than the address
+     * bar, and the consequence is the same — the server has no
+     * `localStorage`, so a lazy initialiser would render an empty form on the
+     * server and a restored one on the client.
+     */
+    /* eslint-disable react-hooks/set-state-in-effect -- one-shot restore from the device on mount */
+    setAnswers(held.answers)
+    setStep(clampStep(held.step, steps.length))
+    setReached(clampStep(held.step, steps.length))
+    setResumed(wasResumed(held))
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [shelf, slug, steps.length])
+
+  /* Nothing in flight when the form goes away. */
+  useEffect(
+    () => () => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current)
+      }
+    },
+    []
+  )
+
+  const keep = useCallback(
+    (next: Map<number, Answer>, at: number) => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current)
+      }
+
+      timer.current = setTimeout(() => {
+        writeProgress(
+          slug,
+          { answers: next, step: at },
+          shelf,
+          clock().getTime()
+        )
+
+        /*
+         * THE LINE IS SET AFTER THE WRITE, so it is a statement about what
+         * happened rather than about what was attempted — a blocked store
+         * writes nothing, and saying "Saved on this device" then would be a
+         * promise the device had not kept.
+         */
+        setSaved(savedAtSaid(clock()))
+      }, SAVE_AFTER_MS)
+    },
+    [clock, shelf, slug]
+  )
+
+  const answer = (field: number, value: Answer) => {
+    const next = new Map(answers)
+
+    next.set(field, value)
+    setAnswers(next)
+    keep(next, step)
+  }
+
+  const context: CheckContext = {
+    matricPattern: form.settings.matricPattern,
+    matricExample: form.settings.matricExample,
+    short: form.short,
+  }
+
+  const brand = form.brand?.color ?? "#1D5FBF"
+  const labels = stepLabels(steps)
+  const onReview = step >= steps.length
+  const heading = stepHeading(steps, step)
+  const refusals = stepRefusals(steps, step, answers, form.consent, context)
+  const shown = tried.has(step)
+  const banner = shown ? errorBannerSaid(refusals.size) : null
+
+  const go = (to: number) => {
+    setStep(to)
+    setReached(Math.max(reached, to))
+    keep(answers, to)
+  }
+
+  const forward = () => {
+    if (refusals.size > 0) {
+      setTried(new Set(tried).add(step))
+
+      return
+    }
+
+    if (onReview) {
+      onSubmit(answers)
+
+      return
+    }
+
+    go(stepAfter(step, steps.length))
+  }
+
+  const startOver = () => {
+    clearProgress(slug, shelf)
+    setAnswers(new Map())
+    setStep(0)
+    setReached(0)
+    setTried(new Set())
+    setResumed(false)
+    setSaved("")
+  }
+
+  const welcome = (form.brand?.welcome ?? "").trim()
+
+  /*
+   * THE LATE BANNER COMES FROM THE ONE PLACE THAT COMPOSES IT.
+   * `studentFormView` already builds this sentence for the OPEN state, from
+   * the server's `late` flag and the house date formatter. A first draft of
+   * this file wrote the sentence again with `Intl.DateTimeFormat` — two
+   * compositions of one sentence and two date formatters, which is how "15
+   * Nov 2026" becomes "15 November 2026" on one surface a year from now.
+   */
+  const view = studentFormView(form)
+  const lateBanner = view.kind === "form" ? view.lateBanner : null
+
+  return (
+    <>
+      {/* The progress strip — canvas `:56-66`. */}
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "14px 16px",
+          marginTop: -12,
+        }}
+      >
+        <div style={{ display: "flex", gap: 6 }}>
+          {progressStrip(labels, step, reached, brand).map((row, index) => (
+            <button
+              key={row.label + String(index)}
+              type="button"
+              title={row.label}
+              disabled={!row.reachable}
+              onClick={() => row.reachable && go(index)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                cursor: row.reachable ? "pointer" : "default",
+                /*
+                 * A BUTTON'S OWN CHROME RESET. These rows are drawn as bare
+                 * `div`s with an onClick; they are buttons here because they
+                 * move focus and answer the keyboard, and a UA button brings
+                 * its own border, background, padding and font.
+                 */
+                background: "none",
+                border: "none",
+                padding: 0,
+                font: "inherit",
+                textAlign: "left",
+                appearance: "none",
+              }}
+            >
+              <div
+                style={{
+                  height: 4,
+                  borderRadius: 999,
+                  background: row.bar,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: row.weight,
+                  color: row.color,
+                  marginTop: 6,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {row.label}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* The late banner — canvas `:67`, drawn from the server's own flag. */}
+      {lateBanner === null ? null : (
+        <div
+          style={{
+            background: "var(--warn-bg)",
+            color: "var(--warn)",
+            borderRadius: 12,
+            padding: "10px 14px",
+            fontSize: 12.5,
+            lineHeight: 1.5,
+            marginTop: 14,
+          }}
+        >
+          {lateBanner}
+        </div>
+      )}
+
+      {/* The welcome paragraph, on the first step of a fresh form (`:68`). */}
+      {step === 0 && !resumed && welcome !== "" ? (
+        <div
+          style={{
+            fontSize: 13.5,
+            color: "var(--txt2)",
+            lineHeight: 1.6,
+            margin: "16px 4px 0",
+            textWrap: "pretty",
+          }}
+        >
+          {welcome}
+        </div>
+      ) : null}
+
+      {/* The resume bar — canvas `:69`. */}
+      {resumed && step === 0 ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            background: "var(--card)",
+            borderRadius: 12,
+            boxShadow: "var(--shadow-card)",
+            padding: "10px 14px",
+            marginTop: 12,
+            fontSize: 12.5,
+          }}
+        >
+          <span style={{ flex: 1, color: "var(--txt2)" }}>{RESUMED_SAID}</span>
+          <button
+            type="button"
+            onClick={startOver}
+            style={{
+              color: "var(--neg)",
+              whiteSpace: "nowrap",
+              background: "none",
+              border: "none",
+              padding: 0,
+              font: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            {START_OVER_LABEL}
+          </button>
+        </div>
+      ) : null}
+
+      {/* The step card — canvas `:71-137`. */}
+      <div
+        style={{
+          background: "var(--card)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-card)",
+          padding: "22px 22px 18px",
+          marginTop: 14,
+        }}
+      >
+        <div
+          className="register-mono"
+          style={{ fontSize: 11, letterSpacing: ".08em", color: brand }}
+        >
+          {stepNumberSaid(step, steps.length)}
+        </div>
+        <div
+          style={{
+            fontSize: 19,
+            fontWeight: 600,
+            letterSpacing: "-0.01em",
+            marginTop: 4,
+          }}
+        >
+          {heading.title}
+        </div>
+        {heading.description === null ? null : (
+          <div
+            style={{
+              fontSize: 13,
+              color: "var(--txt3)",
+              marginTop: 4,
+              lineHeight: 1.5,
+            }}
+          >
+            {heading.description}
+          </div>
+        )}
+
+        {banner === null ? null : (
+          <div
+            style={{
+              background: "var(--neg-bg)",
+              color: "var(--neg)",
+              borderRadius: 10,
+              padding: "9px 12px",
+              fontSize: 12.5,
+              marginTop: 14,
+            }}
+          >
+            {banner}
+          </div>
+        )}
+
+        {onReview ? (
+          <ReviewList
+            form={form}
+            answers={answers}
+            onEdit={go}
+            refusals={refusals}
+            shown={shown}
+            brand={brand}
+            onAnswer={answer}
+            context={context}
+          />
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+              marginTop: 18,
+            }}
+          >
+            {fieldsOn(steps, step, answers).map((field) => (
+              <FieldWithRefusal
+                key={field.id}
+                field={field}
+                answer={answers.get(field.id)}
+                brand={brand}
+                onAnswer={(value) => answer(field.id, value)}
+                refusal={shown ? refusals.get(field.id) : undefined}
+                context={context}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* The nav row — canvas `:133-136`. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            marginTop: 22,
+            paddingTop: 16,
+            borderTop: "1px solid var(--line)",
+          }}
+        >
+          {step > 0 ? (
+            <button
+              type="button"
+              onClick={() => go(stepBefore(step))}
+              style={{
+                fontSize: 13.5,
+                color: "var(--txt2)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 11,
+                padding: "11px 16px",
+                cursor: "pointer",
+                background: "none",
+                fontFamily: "inherit",
+              }}
+            >
+              Back
+            </button>
+          ) : null}
+
+          <div
+            style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt4)" }}
+          >
+            {saved}
+          </div>
+
+          <button
+            type="button"
+            onClick={forward}
+            style={{
+              background: brand,
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 500,
+              padding: "12px 22px",
+              borderRadius: 11,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              border: "none",
+              fontFamily: "inherit",
+            }}
+          >
+            {onReview ? SUBMIT_LABEL : "Continue"}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The submit button's label.
+ *
+ * THE DRAWN LABEL HAS TWO FORMS — "Submit & continue to payment" when the
+ * registration raises a fee due now, and "Submit registration" when it does
+ * not (`:278`). The fee quote is S9B.8, so the form cannot yet tell which it
+ * is, and the one that promises nothing is the safe half: a student sent to a
+ * payment screen that does not exist would be worse off than one who finds
+ * there is something to pay after submitting.
+ */
+export const SUBMIT_LABEL = "Submit registration"
+
+/** One field with the line that is drawn under it when it is refused. */
+function FieldWithRefusal({
+  field,
+  answer,
+  brand,
+  onAnswer,
+  refusal,
+  context,
+}: {
+  field: RenderableField
+  answer: Answer
+  brand: string
+  onAnswer: (value: Answer) => void
+  refusal: AnswerRefusal | undefined
+  context: CheckContext
+}) {
+  const said =
+    refusal === undefined ? "" : answerRefusalSaid(refusal, field, context)
+
+  return (
+    <div>
+      <FieldRender
+        field={field}
+        answer={answer}
+        brand={brand}
+        onAnswer={onAnswer}
+      />
+      {said === "" ? null : (
+        <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
+          {said}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The review step — the answers by step, then the consent box (`:256`). */
+function ReviewList({
+  form,
+  answers,
+  onEdit,
+  refusals,
+  shown,
+  brand,
+  onAnswer,
+  context,
+}: {
+  form: PublicFormOpen
+  answers: Map<number, Answer>
+  onEdit: (step: number) => void
+  refusals: ReturnType<typeof stepRefusals>
+  shown: boolean
+  brand: string
+  onAnswer: (field: number, value: Answer) => void
+  context: CheckContext
+}) {
+  return (
+    <div style={{ marginTop: 18 }}>
+      {reviewSections(form.steps, answers).map((section) => (
+        <div key={section.step} style={{ marginTop: 14 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, flex: 1 }}>
+              {section.title}
+            </div>
+            <button
+              type="button"
+              onClick={() => onEdit(section.step)}
+              style={{
+                fontSize: 12.5,
+                color: brand,
+                background: "none",
+                border: "none",
+                padding: 0,
+                font: "inherit",
+                cursor: "pointer",
+              }}
+            >
+              Edit
+            </button>
+          </div>
+
+          {section.rows.map((row) => (
+            <div
+              key={row.label}
+              style={{
+                display: "flex",
+                gap: 12,
+                padding: "7px 0",
+                borderBottom: "1px solid var(--line)",
+                fontSize: 13,
+              }}
+            >
+              <span style={{ color: "var(--txt3)", flex: "0 0 45%" }}>
+                {row.label}
+              </span>
+              <span>{row.value}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+
+      {form.consent === null ? null : (
+        <div style={{ marginTop: 14 }}>
+          <FieldWithRefusal
+            field={form.consent}
+            answer={answers.get(form.consent.id)}
+            brand={brand}
+            onAnswer={(value) =>
+              form.consent === null
+                ? undefined
+                : onAnswer(form.consent.id, value)
+            }
+            refusal={shown ? refusals.get(form.consent.id) : undefined}
+            context={context}
+          />
+        </div>
+      )}
+    </div>
+  )
+}

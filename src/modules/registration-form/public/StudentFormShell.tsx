@@ -170,12 +170,96 @@ export function StudentFormNotice({
   )
 }
 
-/** The page's ground and column — canvas `:28` and `:46`. */
+/**
+ * The notice the platform fixes on every form — `RegistrationFormSnapshot`'s
+ * `FOOTER_NOTICE`, "not a column anything can blank".
+ *
+ * DRAWN RATHER THAN INTERPOLATED FROM THE PAYLOAD, because the canvas splits
+ * it (`:164`): a lockup tile, the words "Powered by", then the company in
+ * bold. The wire sends it as one string, which would lose that treatment. A
+ * test asserts the two agree, so a server that changes the notice becomes a
+ * visible failure here instead of silent drift.
+ */
+export const FOOTER_NOTICE_DRAWN = "Powered by Qverse Technologies"
+
+/** The fixed footer — canvas `:161-166`. */
+export function StudentFormFooter({ school }: { school: string | null }) {
+  const named = (school ?? "").trim()
+
+  return (
+    <div
+      style={{
+        borderTop: "1px solid var(--line-strong)",
+        background: "var(--card)",
+      }}
+    >
+      <div
+        style={{
+          maxWidth: 880,
+          margin: "0 auto",
+          padding: "16px 20px",
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          flexWrap: "wrap",
+          fontSize: 12,
+          color: "var(--txt3)",
+        }}
+      >
+        {/*
+         * THE COPYRIGHT LINE DROPS WITH NO SCHOOL TO NAME, rather than
+         * reading "©". The canvas interpolates `{{ school }}` bare, and an
+         * unpublished form carries no school at all — the server refuses to
+         * serve anything but the state for one.
+         */}
+        {named === "" ? null : <span>© {named}</span>}
+
+        <span
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 5,
+              background: "#151C26",
+              color: "#9CC2F7",
+              fontSize: 10,
+              fontWeight: 700,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            Q
+          </span>
+          Powered by{" "}
+          <b style={{ fontWeight: 600, color: "var(--txt2)" }}>
+            Qverse Technologies
+          </b>
+        </span>
+
+        <a href="https://qverselearning.org/privacy">Privacy</a>
+        <a href="https://qverselearning.org/terms">Terms</a>
+      </div>
+    </div>
+  )
+}
+
+/** The page's ground and column — canvas `:28`, `:46` and `:161`. */
 export function StudentFormShell({
   chrome,
+  school,
   children,
 }: {
   chrome: StudentFormChrome | null
+  /** Named in the footer's copyright line; null on an unpublished form. */
+  school?: string | null
   children: React.ReactNode
 }) {
   return (
@@ -200,6 +284,8 @@ export function StudentFormShell({
       >
         {children}
       </div>
+
+      <StudentFormFooter school={school ?? chrome?.school ?? null} />
     </div>
   )
 }
