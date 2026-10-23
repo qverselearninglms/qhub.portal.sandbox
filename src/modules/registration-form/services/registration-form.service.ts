@@ -7,6 +7,11 @@ import type {
   AdmissionUpload,
 } from "@/modules/registration-form/components/admission-list"
 import type {
+  SubmissionDetail,
+  SubmissionFilter,
+  SubmissionsRead,
+} from "@/modules/registration-form/components/submissions"
+import type {
   RegistrationFormDraftRead,
   RegistrationFormWriteRead,
   RegistrationVersionRow,
@@ -515,6 +520,56 @@ export const registrationFormService = {
     apiClient
       .get<{ meta: { total: number } }>(`${BASE}/admission-list`, AUTH)
       .then((answer) => Number(answer.meta.total ?? 0)),
+
+  /**
+   * WHO HAS REGISTERED — S9A.10.
+   *
+   * THE FILTER AND THE SEARCH GO TO THE SERVER, not through a client-side
+   * pass over a page of rows: the chip counts and the four KPIs are computed
+   * over the WHOLE intake there, and a client that filtered locally would
+   * have to fetch every submission to label a chip.
+   */
+  submissions: (
+    filter: SubmissionFilter,
+    search: string
+  ): Promise<SubmissionsRead> => {
+    const query = new URLSearchParams({ filter })
+
+    if (search.trim() !== "") {
+      query.set("q", search.trim())
+    }
+
+    return apiClient
+      .get<{
+        data: SubmissionsRead
+      }>(`${BASE}/submissions?${query.toString()}`, AUTH)
+      .then((answer) => answer.data)
+  },
+
+  /** One registration, whole — its invoices and its answers by step. */
+  submission: (id: number): Promise<SubmissionDetail> =>
+    apiClient
+      .get<{ data: SubmissionDetail }>(`${BASE}/submissions/${id}`, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * The intake as a file.
+   *
+   * A BLOB AND NOT A LINK. The endpoint is gated on `admissions.manage` under
+   * `auth:api`, so an `<a href>` would arrive without the bearer and answer
+   * 401 — the file has no address that works on its own, which is the same
+   * reason a registrant's uploaded document is streamed through an endpoint
+   * rather than signed.
+   *
+   * THE SERVER NAMES THE FILE in `Content-Disposition`, and a blob read
+   * cannot see that header through this client. The caller composes the same
+   * name from the slug; `submissionsFilename` is where that agreement lives.
+   */
+  exportSubmissions: (): Promise<Blob> =>
+    apiClient.get<Blob>(`${BASE}/submissions/export`, {
+      ...AUTH,
+      responseType: "blob",
+    }),
 }
 
 /** Cache keys for the builder's reads. */
@@ -532,4 +587,11 @@ export const registrationFormKeys = {
     [...registrationFormKeys.all, "admission-list", filter, search] as const,
   admissionUploads: () =>
     [...registrationFormKeys.all, "admission-uploads"] as const,
+  /** Every submissions view, for invalidating them together. */
+  submissionsAll: () => [...registrationFormKeys.all, "submissions"] as const,
+  /** One view, keyed by its filter and search. */
+  submissions: (filter: string, search: string) =>
+    [...registrationFormKeys.all, "submissions", filter, search] as const,
+  submission: (id: number) =>
+    [...registrationFormKeys.all, "submission", id] as const,
 }
