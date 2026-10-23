@@ -6,6 +6,7 @@ import {
   registrationFormKeys,
   registrationFormService,
 } from "../services/registration-form.service"
+import type { SubmissionFilter } from "../components/submissions"
 import type {
   RegistrationFormDraftRead,
   RegistrationFormWriteRead,
@@ -172,6 +173,58 @@ export function useAdmissionList(filter: string, search: string) {
   return useQuery({
     queryKey: registrationFormKeys.admissionList(filter, search),
     queryFn: () => registrationFormService.admissionList(filter, search),
+  })
+}
+
+/**
+ * WHO HAS REGISTERED — S9A.10.
+ *
+ * KEYED BY FILTER AND SEARCH, like the admission list's, so each view caches
+ * on its own and a typed search does not discard the unfiltered list behind
+ * it.
+ *
+ * THE READ IS NOT PAGED, AND THAT IS THE SERVER'S SHAPE, NOT A CHOICE MADE
+ * HERE. `RegistrationSubmissionsRead::rows()` answers every submission the
+ * form has, because the four KPIs and the three chip counts are all sums over
+ * the whole intake and the canvas's own table renders every row (`:365`).
+ * REPORTED: a school with a large intake will carry that in one response, and
+ * paging it needs the KPIs and counts to keep arriving whole — a server-side
+ * change, not a client one.
+ */
+export function useSubmissions(filter: SubmissionFilter, search: string) {
+  return useQuery({
+    queryKey: registrationFormKeys.submissions(filter, search),
+    queryFn: () => registrationFormService.submissions(filter, search),
+  })
+}
+
+/**
+ * One registration, whole.
+ *
+ * NOT FETCHED UNTIL A ROW IS OPENED. The detail carries every answer the
+ * student gave, which is the heaviest read in the module and worth nothing
+ * until the modal is on screen.
+ */
+export function useSubmission(id: number | null) {
+  return useQuery({
+    queryKey: registrationFormKeys.submission(id ?? 0),
+    queryFn: () => registrationFormService.submission(id as number),
+    enabled: id !== null,
+  })
+}
+
+/**
+ * The intake as a file.
+ *
+ * A MUTATION THOUGH IT WRITES NOTHING TO THE FORM, for the reason
+ * `useCheckAdmissionList` is one: it must run when the registrar presses the
+ * button and must never be replayed from a cache. It DOES write — the server
+ * records the export in the audit log — so a replayed query would log a
+ * second export that nobody asked for.
+ */
+export function useExportSubmissions() {
+  return useMutation({
+    mutationFn: () => registrationFormService.exportSubmissions(),
   })
 }
 

@@ -18,6 +18,7 @@ import { BrandingTab } from "@/modules/registration-form/components/BrandingTab"
 import { PreviewTab } from "@/modules/registration-form/components/PreviewTab"
 import { PublishTab } from "@/modules/registration-form/components/PublishTab"
 import { SettingsTab } from "@/modules/registration-form/components/SettingsTab"
+import { SubmissionsTab } from "@/modules/registration-form/components/SubmissionsTab"
 import { StepStrip } from "@/modules/registration-form/components/StepStrip"
 import { storedSteps } from "@/modules/registration-form/components/step-strip"
 import {
@@ -30,6 +31,7 @@ import {
 } from "@/modules/registration-form/components/registration-form-shell"
 import {
   useAdmissionListCount,
+  useSubmissions,
   useRegistrationFormDraft,
   useRegistrationFormVersions,
 } from "@/modules/registration-form/hooks/use-registration-form"
@@ -95,6 +97,15 @@ export function RegistrationFormScreen({
   const admits = useAdmissionListCount()
 
   /*
+   * THE UNFILTERED VIEW, FOR THE BADGE AND THE HEAD LINE — and it is the same
+   * query the tab's own default view uses, so opening Submissions is instant
+   * and nothing is fetched twice. The alternative, a dedicated count
+   * endpoint like the admission list's, would be a second read of the same
+   * table for a number this one already carries.
+   */
+  const subs = useSubmissions("all", "")
+
+  /*
    * THE DRAFT IS WHAT THE SCREEN WAITS ON, and only the draft. The canvas
    * gates the whole screen on one `ready` flag (`:412`), and the draft is the
    * read that decides whether there is a form at all — the version and count
@@ -153,10 +164,10 @@ export function RegistrationFormScreen({
       : (stored.find((step) => step.id === stepId) ?? stored[0])
 
   const chip = registrationStatusChip(versions.data?.liveVersion ?? 0)
-  const rows = registrationTabs(
-    tab,
-    admits.data === undefined ? {} : { admits: admits.data }
-  )
+  const rows = registrationTabs(tab, {
+    ...(admits.data === undefined ? {} : { admits: admits.data }),
+    ...(subs.data === undefined ? {} : { subs: subs.data.summary.submitted }),
+  })
 
   return (
     /*
@@ -178,7 +189,7 @@ export function RegistrationFormScreen({
           {/* `:52` — the head line, which carries the address and the
               version. */}
           <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 4 }}>
-            {registrationHeadLine(versions.data)}
+            {registrationHeadLine(versions.data, subs.data?.summary.submitted)}
           </div>
 
           <div
@@ -478,6 +489,8 @@ export function RegistrationFormScreen({
         <BrandingTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : tab === "settings" ? (
         <SettingsTab draft={draft.data?.draft} mayWrite={mayWrite} />
+      ) : tab === "subs" ? (
+        <SubmissionsTab draft={draft.data?.draft} />
       ) : (
         /*
           Each tab is its own slice. Named rather than blank, because a pressed

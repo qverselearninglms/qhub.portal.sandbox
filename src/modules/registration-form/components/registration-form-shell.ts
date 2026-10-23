@@ -51,9 +51,13 @@ export type RegistrationTabKey =
 /**
  * The seven tabs in the canvas's order (`:429`).
  *
- * `badge` marks the two the canvas gives a count — the other five tuples have
- * no third element, so no badge renders for them. Only `admits` has a count
- * to show today.
+ * `badge` marks the two the canvas gives a count (`:427`) — the other five
+ * tuples have no third element, so no badge renders for them.
+ *
+ * BOTH NOW HAVE A COUNT. `subs` carried `badge: false` and a test asserting
+ * the absence, because no staff endpoint served one; S9A.10's submissions
+ * read is that endpoint, and this is the slice the old docblock said would
+ * want it.
  */
 export const REGISTRATION_TABS: {
   key: RegistrationTabKey
@@ -66,7 +70,7 @@ export const REGISTRATION_TABS: {
   { key: "preview", label: "Preview", badge: false },
   { key: "admits", label: "Admission list", badge: true },
   { key: "publish", label: "Publish & share", badge: false },
-  { key: "subs", label: "Submissions", badge: false },
+  { key: "subs", label: "Submissions", badge: true },
 ]
 
 export type RegistrationTabRow = {
@@ -93,11 +97,16 @@ export type RegistrationTabRow = {
  */
 export function registrationTabs(
   active: RegistrationTabKey,
-  counts: { admits?: number }
+  counts: { admits?: number; subs?: number }
 ): RegistrationTabRow[] {
   return REGISTRATION_TABS.map((tab) => {
     const on = tab.key === active
-    const count = tab.key === "admits" ? counts.admits : undefined
+    const count =
+      tab.key === "admits"
+        ? counts.admits
+        : tab.key === "subs"
+          ? counts.subs
+          : undefined
 
     return {
       key: tab.key,
@@ -163,22 +172,37 @@ export function registrationDisplayUrl(publicUrl: string): string {
 }
 
 /**
- * The head line under the title (`:427`), without the submissions clause.
+ * The head line under the title (`:425`).
  *
  * "draft saves as you edit" IS KEPT even though this slice ships no editor:
  * it describes how every write tab behaves and it is the sentence's own
  * ending in both states.
+ *
+ * ===================================================================
+ * THE SUBMISSIONS CLAUSE IS DRAWN ONLY ONCE THE COUNT HAS ARRIVED
+ * ===================================================================
+ * The canvas puts "{N} submissions" between the version and the tail in BOTH
+ * states. Undefined is not zero: a sentence reading "0 submissions" while the
+ * read is still in flight tells a registrar their intake is empty, which is
+ * the one thing this line must never say wrongly. So the clause is absent
+ * until the number is known, and the sentence still ends with its own tail.
+ *
+ * "1 SUBMISSIONS" IS THE CANVAS'S GRAMMAR AND IS LIFTED, for the reason
+ * `submissionsExportedToast` gives at length. OPEN WITH DESIGN.
  */
 export function registrationHeadLine(
-  versions: RegistrationVersionsRead | undefined
+  versions: RegistrationVersionsRead | undefined,
+  submissions?: number
 ): string {
   const tail = "draft saves as you edit"
+  const clause =
+    submissions === undefined ? "" : `${submissions} submissions · `
 
   if (versions === undefined || versions.liveVersion <= 0) {
-    return `Not published yet · ${tail}`
+    return `Not published yet · ${clause}${tail}`
   }
 
   return `Live at ${registrationDisplayUrl(versions.publicUrl)} · v${
     versions.liveVersion
-  } · ${tail}`
+  } · ${clause}${tail}`
 }

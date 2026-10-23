@@ -359,3 +359,22 @@ export function submissionsFilename(slug: string): string {
 
   return `${normalised === "" ? "school" : normalised}-registrations.csv`
 }
+
+/**
+ * What the export says when it lands (`:584`).
+ *
+ * ===================================================================
+ * "1 REGISTRATIONS" IS THE CANVAS'S OWN GRAMMAR, AND IT IS LIFTED
+ * ===================================================================
+ * `this.say(st.subs.length + " registrations exported · logged")` has no
+ * singular form, so a school with one registration reads "1 registrations
+ * exported". Transcribed rather than quietly fixed, because the copy is
+ * Claude Design's and a pluralisation invented here would be a second
+ * authority on the sentence.
+ *
+ * OPEN WITH DESIGN, together with the same shape elsewhere in this bundle.
+ * When it is answered this is the one place that changes.
+ */
+export function submissionsExportedToast(count: number): string {
+  return `${count} registrations exported · logged`
+}

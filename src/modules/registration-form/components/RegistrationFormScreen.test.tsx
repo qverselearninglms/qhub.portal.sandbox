@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => ({
   admissionUploads: vi.fn(),
   checkAdmissionList: vi.fn(),
   importAdmissionList: vi.fn(),
+  submissions: vi.fn(),
+  submission: vi.fn(),
+  exportSubmissions: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -60,6 +63,10 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useAdmissionUploads: () => mocks.admissionUploads(),
   useCheckAdmissionList: () => mocks.checkAdmissionList(),
   useImportAdmissionList: () => mocks.importAdmissionList(),
+  useSubmissions: (filter: string, search: string) =>
+    mocks.submissions(filter, search),
+  useSubmission: (id: number | null) => mocks.submission(id),
+  useExportSubmissions: () => mocks.exportSubmissions(),
 }))
 
 vi.mock("sonner", () => ({
@@ -268,6 +275,12 @@ beforeEach(() => {
   })
   mocks.versions.mockReturnValue({ data: undefined })
   mocks.admits.mockReturnValue({ data: undefined })
+  mocks.submissions.mockReturnValue({ data: undefined })
+  mocks.submission.mockReturnValue({ data: undefined })
+  mocks.exportSubmissions.mockReturnValue({
+    mutate: vi.fn(),
+    isPending: false,
+  })
 })
 
 afterEach(() => {
@@ -427,14 +440,31 @@ describe("the strip", () => {
     ).toBe("Admission list92")
   })
 
-  /** No endpoint counts submissions, so the drawn badge is not drawn. */
-  it("leaves Submissions unbadged", async () => {
+  /**
+   * S9A.10 SHIPPED THE ENDPOINT the old absence test was waiting on. The
+   * badge is the whole intake's count, which is what the unfiltered read's
+   * own summary carries.
+   */
+  it("badges Submissions once its count lands", async () => {
     mocks.admits.mockReturnValue({ data: 92 })
+    mocks.submissions.mockReturnValue({
+      data: {
+        rows: [],
+        summary: {
+          submitted: 14,
+          complete: 0,
+          awaiting: 14,
+          outstandingMinor: 0,
+          collectedMinor: 0,
+        },
+        counts: { all: 14, wait: 14, done: 0 },
+      },
+    })
     await open()
 
     expect(
       tabs().find((b) => b.textContent?.startsWith("Submissions"))?.textContent
-    ).toBe("Submissions")
+    ).toBe("Submissions14")
   })
 })
 
@@ -3484,42 +3514,317 @@ describe("the settings tab", () => {
   })
 })
 
-describe("the unbuilt tabs", () => {
-  /** Named rather than blank: a pressed tab showing nothing reads as broken. */
-  /**
-   * BUILD HAS A BODY AS OF S9A.2a, so this now asserts the placeholder on a
-   * tab that genuinely has none — and that pressing Build leaves it behind.
-   */
-  it("names the tab that has no body yet", async () => {
-    await open()
+describe("the submissions tab", () => {
+  const ROW = {
+    id: 7,
+    reference: "REG-2026-0007",
+    name: "Abubakar Amina",
+    matric: "KASU/2026/00123",
+    programme: "Science · 100 Level · DEGREE",
+    submittedAt: "2026-10-22T09:05:00.000000Z",
+    status: "AWAITING_PAYMENT",
+    feesPaidMinor: 250000,
+    feesSettledMinor: 250000,
+    feesTotalMinor: 750000,
+  }
 
-    expect(host.textContent).not.toContain("Build is not built yet.")
-
-    /*
-     * THE NAMED TAB MOVES AS SLICES LAND, and this is the fourth time it has.
-     * Build got a body at S9A.2a, Branding at S9A.5, Settings at S9A.6,
-     * Preview at S9A.7, Publish & share at S9A.9 and Admission list at
-     * S9A.8 — so Submissions is the only tab left with no body, and when
-     * S9A.10 lands this test has nothing to assert and should go.
-     */
-    await press("Submissions")
-
-    expect(host.textContent).toContain("Submissions is not built yet.")
-
-    await press("Build")
-
-    expect(host.textContent).not.toContain("is not built yet.")
+  const read = (over: Record<string, unknown> = {}) => ({
+    data: {
+      rows: [ROW],
+      summary: {
+        submitted: 1,
+        complete: 0,
+        awaiting: 1,
+        outstandingMinor: 500000,
+        collectedMinor: 250000,
+      },
+      counts: { all: 1, wait: 1, done: 0 },
+      ...over,
+    },
   })
 
-  it("leaves no placeholder on a tab that now has a body", async () => {
+  /**
+   * A DRAFT CARRYING THE SHORT NAME AND THE SESSION, both of which this tab
+   * reads and the shared fixture does not set: the session is the first
+   * KPI's sub-line and the short name is in every invoice's destination
+   * sentence. Served with no steps, which the strip tolerates — the Build
+   * tab is the only one that reads them.
+   */
+  const withDraft = () =>
+    mocks.draft.mockReturnValue({
+      data: {
+        draft: {
+          slug: "kasu",
+          school: "Kaduna State University",
+          short: "KASU",
+          settings: { session: "2026/2027" },
+          steps: [],
+          consent: null,
+        },
+        palette: [],
+        lockedFields: [],
+        checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+      },
+    })
+
+  /** A chip or the export button, by its own words. */
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (each) => each.textContent?.trim() === label
+    ) as HTMLButtonElement | undefined
+
+  it("draws the four figures, the chips and the registration", async () => {
+    mocks.submissions.mockReturnValue(read())
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    for (const label of [
+      "Submitted",
+      "Complete",
+      "Awaiting payment",
+      "Collected on submit",
+    ]) {
+      expect(host.textContent).toContain(label)
+    }
+
+    // THE FIGURES IN NAIRA, NOT THE KOBO THE WIRE CARRIES. ₦5,000 is
+    // 500000 minor; a client that drew the payload raw would say ₦500,000.
+    expect(host.textContent).toContain("2026/2027")
+    expect(host.textContent).toContain("₦5,000 outstanding")
+    expect(host.textContent).toContain("₦2,500")
+    expect(host.textContent).not.toContain("₦500,000")
+
+    expect(host.textContent).toContain("REG-2026-0007")
+    expect(host.textContent).toContain("Abubakar Amina")
+    expect(host.textContent).toContain("KASU/2026/00123")
+    expect(host.textContent).toContain("₦2,500 / ₦7,500")
+    expect(host.textContent).toContain("AWAITING PAYMENT")
+
+    // The six column heads, in the canvas's casing.
+    for (const column of [
+      "REFERENCE",
+      "STUDENT",
+      "PROGRAMME",
+      "FEES",
+      "SUBMITTED",
+      "STATUS",
+    ]) {
+      expect(host.textContent).toContain(column)
+    }
+  })
+
+  it("asks the server for the filter the registrar pressed", async () => {
+    mocks.submissions.mockReturnValue(read())
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    mocks.submissions.mockClear()
+
+    await act(async () => button("Awaiting payment · 1")?.click())
+
+    // THE FILTER GOES TO THE SERVER. A client-side filter could not label
+    // the chips, which count over the whole intake.
+    expect(mocks.submissions).toHaveBeenCalledWith("wait", "")
+  })
+
+  it("asks the server for what was typed in the search", async () => {
+    mocks.submissions.mockReturnValue(read())
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const search = host.querySelector(
+      'input[aria-label="Search the registrations"]'
+    ) as HTMLInputElement
+
+    expect(search).toBeTruthy()
+
+    mocks.submissions.mockClear()
+
+    /*
+     * THROUGH REACT'S OWN VALUE SETTER. Assigning `.value` directly leaves
+     * React's tracked value unchanged, so its onChange never fires and the
+     * assertion below reads zero calls — which is what happened first.
+     */
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set
+
+      setter?.call(search, "Abubakar")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    expect(mocks.submissions).toHaveBeenCalledWith("all", "Abubakar")
+  })
+
+  it("says so when a filter leaves nothing, and offers no export", async () => {
+    mocks.submissions.mockReturnValue(read({ rows: [] }))
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    expect(host.textContent).toContain("No submissions match.")
+
+    // NOTHING TO EXPORT IS NOT AN EXPORT OF NOTHING. The endpoint would
+    // write an audit row for a file with only a header in it.
+    expect(button("Export CSV")?.disabled).toBe(true)
+  })
+
+  it("exports the intake", async () => {
+    const mutate = vi.fn()
+
+    mocks.submissions.mockReturnValue(read())
+    mocks.exportSubmissions.mockReturnValue({ mutate, isPending: false })
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    expect(button("Export CSV")?.disabled).toBe(false)
+
+    await act(async () => button("Export CSV")?.click())
+
+    expect(mutate).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens one registration and reads it by its own id", async () => {
+    mocks.submissions.mockReturnValue(read())
+    mocks.submission.mockReturnValue({
+      data: {
+        id: 7,
+        reference: "REG-2026-0007",
+        name: "Abubakar Amina",
+        matric: "KASU/2026/00123",
+        submittedAt: "2026-10-22T09:05:00.000000Z",
+        status: "COMPLETE",
+        formVersion: 3,
+        contractVersion: 2,
+        invoices: [
+          {
+            invoiceNumber: "INV-0001",
+            name: "Registration",
+            amountMinor: 750000,
+            destination: "SCHOOL",
+            status: "PAID",
+          },
+        ],
+        groups: [
+          {
+            title: "Your details",
+            rows: [{ label: "Surname", value: "Abubakar" }],
+          },
+        ],
+      },
+    })
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    // NOT FETCHED BEFORE THE ROW IS PRESSED: the detail carries every answer
+    // the student gave, and is worth nothing until the modal is on screen.
+    expect(mocks.submission).toHaveBeenCalledWith(null)
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    expect(row).toBeTruthy()
+
+    await act(async () => row.click())
+
+    expect(mocks.submission).toHaveBeenCalledWith(7)
+
+    const modal = host.querySelector('[role="dialog"]')
+
+    expect(modal).toBeTruthy()
+    expect(modal?.textContent).toContain("Invoices raised")
+    expect(modal?.textContent).toContain("paid to KASU directly")
+    expect(modal?.textContent).toContain("form v3")
+    expect(modal?.textContent).toContain("contract v2")
+    expect(modal?.textContent).toContain("Your details")
+    expect(modal?.textContent).toContain("Surname")
+
+    await act(async () => {
+      ;(
+        host.querySelector('[aria-label="Close"]') as HTMLButtonElement
+      )?.click()
+    })
+
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it("names the school out of the draft, not out of the invoice", async () => {
+    mocks.submissions.mockReturnValue(read())
+    mocks.submission.mockReturnValue({
+      data: {
+        id: 7,
+        reference: "REG-2026-0007",
+        name: "Abubakar Amina",
+        matric: "KASU/2026/00123",
+        submittedAt: "2026-10-22T09:05:00.000000Z",
+        status: "COMPLETE",
+        formVersion: 1,
+        contractVersion: null,
+        invoices: [
+          {
+            invoiceNumber: "INV-0002",
+            name: "Access fee",
+            amountMinor: 100000,
+            destination: "QVERSE",
+            status: "UNPAID",
+          },
+        ],
+        groups: [],
+      },
+    })
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    const modal = host.querySelector('[role="dialog"]')
+
+    expect(modal?.textContent).toContain("paid to Qverse for KASU")
+
+    // AND NO "contract v0" where nothing was billed under a contract.
+    expect(modal?.textContent).not.toContain("contract v")
+  })
+})
+
+describe("the unbuilt tabs", () => {
+  /*
+   * THERE ARE NONE LEFT. "names the tab that has no body yet" lived here
+   * through six slices and its own docblock said it should go when S9A.10
+   * landed; Submissions was the last tab it could name, so it is deleted
+   * here rather than left asserting a placeholder nothing draws.
+   *
+   * THE PLACEHOLDER BRANCH STAYS IN THE SCREEN, unreachable for the seven
+   * keys the strip offers. It is the fallback for a key that does not exist
+   * yet — a pressed tab showing nothing reads as broken — and the assertion
+   * below is what keeps it unreachable for all seven.
+   */
+  it("leaves no placeholder on any of the seven tabs", async () => {
     await open()
 
     for (const built of [
+      "Build",
       "Branding",
       "Settings",
       "Preview",
       "Admission list",
       "Publish & share",
+      "Submissions",
     ]) {
       await press(built)
 

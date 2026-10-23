@@ -14,6 +14,7 @@ import {
   submissionKpis,
   submissionRowView,
   submissionStatusChip,
+  submissionsExportedToast,
   submissionsFilename,
 } from "@/modules/registration-form/components/submissions"
 import type {
@@ -287,6 +288,23 @@ describe("the exported file's name", () => {
 
   it("falls back to the server's own fallback", () => {
     expect(submissionsFilename("____")).toBe("school-registrations.csv")
+  })
+})
+
+describe("what the export says when it lands", () => {
+  it("is the canvas's sentence", () => {
+    expect(submissionsExportedToast(12)).toBe(
+      "12 registrations exported · logged"
+    )
+  })
+
+  it("keeps the canvas's plural for one, rather than inventing a singular", () => {
+    // The canvas has no singular form and the copy is Design's. A fix
+    // invented here would be a second authority on the sentence; the
+    // question is open with Design instead.
+    expect(submissionsExportedToast(1)).toBe(
+      "1 registrations exported · logged"
+    )
   })
 })
 

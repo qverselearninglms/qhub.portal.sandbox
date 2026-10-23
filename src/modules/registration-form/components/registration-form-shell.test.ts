@@ -90,23 +90,40 @@ describe("the tab strip", () => {
   })
 
   /**
-   * THE SUBMISSIONS BADGE IS NOT DRAWN, and this asserts it. The canvas gives
-   * the tab a count, but no staff endpoint serves one — "submission" does not
-   * occur in the staff route file, and the read is priced under S9A.10. A
-   * later slice has to delete this test deliberately.
+   * THE SUBMISSIONS BADGE IS NOW DRAWN — S9A.10 shipped the endpoint the old
+   * absence test was waiting on, and that test is deleted here deliberately,
+   * as its own docblock asked.
    */
-  it("draws no badge on Submissions, which has no endpoint to count", () => {
-    const rows = registrationTabs("build", { admits: 92 })
+  it("counts the registrations on Submissions", () => {
+    const rows = registrationTabs("build", { admits: 92, subs: 14 })
 
-    expect(rows.find((r) => r.key === "subs")?.count).toBeNull()
-    expect(REGISTRATION_TABS.find((t) => t.key === "subs")?.badge).toBe(false)
+    expect(rows.find((r) => r.key === "subs")?.count).toBe("14")
+    expect(REGISTRATION_TABS.find((t) => t.key === "subs")?.badge).toBe(true)
+  })
+
+  it("draws no submissions badge before that count has loaded", () => {
+    // Undefined is not zero. A badge reading 0 while the read is in flight
+    // says the intake is empty, which is the one thing it must not say
+    // wrongly.
+    expect(
+      registrationTabs("build", { admits: 92 }).find((r) => r.key === "subs")
+        ?.count
+    ).toBeNull()
+  })
+
+  it("draws a zero submissions badge once the count says zero", () => {
+    expect(
+      registrationTabs("build", { subs: 0 }).find((r) => r.key === "subs")
+        ?.count
+    ).toBe("0")
   })
 
   it("draws no badge on the five tabs the canvas gives none", () => {
-    const rows = registrationTabs("build", { admits: 3 })
+    const rows = registrationTabs("build", { admits: 3, subs: 9 })
 
     expect(rows.filter((r) => r.count !== null).map((r) => r.key)).toEqual([
       "admits",
+      "subs",
     ])
   })
 })
@@ -232,11 +249,29 @@ describe("the head line", () => {
   })
 
   /**
-   * THE SUBMISSIONS CLAUSE IS NOT DRAWN. The canvas's sentence carries
-   * "{N} submissions" between the version and the tail; no staff endpoint
-   * counts them.
+   * THE SUBMISSIONS CLAUSE SITS BETWEEN THE VERSION AND THE TAIL, in both
+   * states, which is the canvas's own `(L ? … : …) + st.subs.length + " submissions · " + tail`.
    */
-  it("omits the submissions clause, which has no endpoint", () => {
+  it("counts the submissions in both states", () => {
+    expect(
+      registrationHeadLine(
+        {
+          liveVersion: 2,
+          publicUrl: "https://kasu.qhub.qverselearning.org/register",
+          rows: [],
+        },
+        14
+      )
+    ).toBe(
+      "Live at kasu.qhub.qverselearning.org/register · v2 · 14 submissions · draft saves as you edit"
+    )
+
+    expect(
+      registrationHeadLine({ liveVersion: 0, publicUrl: "", rows: [] }, 0)
+    ).toBe("Not published yet · 0 submissions · draft saves as you edit")
+  })
+
+  it("omits the clause until the count has arrived, rather than saying zero", () => {
     const live = registrationHeadLine({
       liveVersion: 2,
       publicUrl: "https://kasu.qhub.qverselearning.org/register",
@@ -244,9 +279,9 @@ describe("the head line", () => {
     })
 
     expect(live).not.toContain("submission")
-    expect(
-      registrationHeadLine({ liveVersion: 0, publicUrl: "", rows: [] })
-    ).not.toContain("submission")
+    expect(live).toBe(
+      "Live at kasu.qhub.qverselearning.org/register · v2 · draft saves as you edit"
+    )
   })
 
   it("says nothing is published before the versions read lands", () => {
