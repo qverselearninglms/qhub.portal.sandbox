@@ -1,0 +1,146 @@
+/*
+ * The registration form builder's design tokens, ported from the bundle 112
+ * `Registration Form Builder.dc.html` <style> block.
+ *
+ * Scoped to `.qhub-registry` for the reason the student app's are scoped to
+ * `.qhub-learn` and the portal's to `.qhub-portal`: several apps share this
+ * codebase, and tokens on the document would repaint whichever one you were
+ * not looking at.
+ *
+ * ===================================================================
+ * NOT THE STUDENT FORM'S TOKENS
+ * ===================================================================
+ * Several values differ from `public/registration-form-tokens.css` for the
+ * same names — `--bg` is #E8EBEF here and #EEF1F5 there, `--line-strong` is
+ * #DFE4EA here and #DCE2E9 there — because the two are different canvases.
+ * The staff console also carries a dark theme, which the student's public page
+ * does not: one is a surface somebody works in all day, the other is a page
+ * linked from a letter.
+ *
+ * ===================================================================
+ * WITHOUT THIS FILE THE BUILDER RENDERS UNSTYLED
+ * ===================================================================
+ * Every component under `components/` reads `var(--surface-solid)`,
+ * `var(--line-strong)`, `var(--shadow-pop)` and the rest, and an undefined
+ * custom property is an error nowhere — it resolves to the initial value. The
+ * screen was built before it had anywhere to be mounted, so nothing has ever
+ * made these resolve.
+ */
+
+.qhub-registry {
+  --bg: #e8ebef;
+  --card: #ffffff;
+  --panel: #f5f7fa;
+  --row-hover: #fafbfd;
+  --txt: #151c26;
+  --txt2: #48525e;
+  --txt3: #7a8490;
+  --txt4: #a4acb6;
+  --line: #edf0f4;
+  --line-strong: #dfe4ea;
+  --surface-solid: #ffffff;
+  --accent: #1d5fbf;
+  --accent-link-hover: #144689;
+  --accent-soft: #e8effa;
+  --accent-brd: #c9d9f0;
+  --series2: #e8853d;
+  --neg: #b4553c;
+  --neg-bg: #f9ebe6;
+  --warn: #8a6a22;
+  --warn-bg: #f6efdd;
+  --shadow-nav:
+    0 1px 2px rgba(22, 34, 28, 0.06), 0 6px 18px rgba(22, 34, 28, 0.05);
+  --shadow-card:
+    0 1px 2px rgba(22, 34, 28, 0.06), 0 10px 26px rgba(22, 34, 28, 0.04);
+  --shadow-pop:
+    0 2px 6px rgba(22, 34, 28, 0.08), 0 12px 30px rgba(22, 34, 28, 0.1);
+}
+
+/*
+ * BOTH SELECTORS ARE ANCESTOR SELECTORS, and the `:not([data-theme="light"])`
+ * on each is what `learn-tokens.css` explains at length: `.dark` on <html> is
+ * an ancestor of everything, so without the guard they reach into a light root
+ * and repaint it, and no `data-theme="light"` further down can stop them —
+ * a descendant selector only needs SOME ancestor to match.
+ */
+.dark .qhub-registry:not([data-theme="light"]),
+[data-theme="dark"] .qhub-registry:not([data-theme="light"]) {
+  --bg: #0a0c10;
+  --card: rgba(255, 255, 255, 0.045);
+  --panel: rgba(255, 255, 255, 0.045);
+  --row-hover: rgba(255, 255, 255, 0.03);
+  --txt: #eceff3;
+  --txt2: #b2bac4;
+  --txt3: #89929d;
+  --txt4: #6c7480;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --surface-solid: #14181e;
+  --accent: #5897f2;
+  --accent-link-hover: #82b0f6;
+  --accent-soft: rgba(88, 151, 242, 0.16);
+  --accent-brd: rgba(88, 151, 242, 0.4);
+  --series2: #f09a55;
+  --neg: #e08464;
+  --neg-bg: rgba(224, 132, 100, 0.14);
+  --warn: #d3a84e;
+  --warn-bg: rgba(211, 168, 78, 0.14);
+  --shadow-nav:
+    0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.5);
+  --shadow-card:
+    0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 30px rgba(0, 0, 0, 0.35);
+  --shadow-pop:
+    0 0 0 1px rgba(255, 255, 255, 0.09), 0 22px 44px rgba(0, 0, 0, 0.65);
+}
+
+/*
+ * THE MONO FACE THE BUILDER ASKS FOR BY A NAME NOTHING DEFINED.
+ *
+ * Nine components read `var(--font-geist-mono)` and no stylesheet in this
+ * repository defines it — the root layout loads Geist Mono through next/font
+ * under `--font-mono`. So every mono element in the builder has been falling
+ * back to the inherited sans, silently, since it was written: an undefined
+ * custom property is an error nowhere.
+ *
+ * POINTED AT THE FONT THE APP ACTUALLY LOADS rather than naming the family
+ * again, so there is one place the face is chosen. The stack after it is the
+ * fallback for a render where next/font has not applied.
+ *
+ * WIDER THAN THIS MODULE: `platform-programmes` reads the same undefined
+ * name. Not fixed here — this file is only entitled to the builder's scope —
+ * and REPORTED so it is fixed where it belongs rather than papered over
+ * module by module.
+ */
+.qhub-registry {
+  --font-geist-mono:
+    var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* The canvas sets these on the screen root; they belong with the tokens. */
+.qhub-registry {
+  background: var(--bg);
+  color: var(--txt);
+  font-family: Geist, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.qhub-registry *,
+.qhub-registry *::before,
+.qhub-registry *::after {
+  box-sizing: border-box;
+}
+
+.qhub-registry a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.qhub-registry a:hover {
+  color: var(--accent-link-hover);
+  text-decoration: underline;
+}
+
+.qhub-registry input,
+.qhub-registry select,
+.qhub-registry textarea {
+  font-family: inherit;
+}

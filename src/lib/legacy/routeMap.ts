@@ -220,6 +220,17 @@ const ENTRIES: readonly Entry[] = [
     "notification templates and sends have no drawn view — the portal broadcasts through Announcements and shows the rest on its bell",
   ],
   [
+    "/admin/registration-form",
+    KEEP,
+    // NOT A LEGACY PAGE. This is the drawn registration form builder (S9A),
+    // newly mounted here because the institution console's own navigation has
+    // no admissions entry to put it behind yet. It appears in this table only
+    // because the guard enumerates everything under (dashboard); redirecting
+    // it to the portal would send a registrar away from the one screen that
+    // does this job.
+    "the drawn form builder lives here until the console's navigation has somewhere to put it",
+  ],
+  [
     "/admin/support",
     PORTAL,
     "the portal's Support view, and the ticket it raises",

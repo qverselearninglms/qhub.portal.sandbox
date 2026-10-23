@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import "@/modules/registration-form/components/registration-form-builder-tokens.css"
+
 import { FieldInspector } from "@/modules/registration-form/components/FieldInspector"
 import { StepEditor } from "@/modules/registration-form/components/StepEditor"
 import {
@@ -157,7 +159,13 @@ export function RegistrationFormScreen({
   )
 
   return (
-    <div className="space-y-8">
+    /*
+     * `qhub-registry` IS WHERE THE TOKENS COME FROM. Every style below reads
+     * `var(--surface-solid)`, `var(--line-strong)` and the rest, and they are
+     * scoped to this class — see registration-form-builder-tokens.css for why
+     * they are not on the document.
+     */
+    <div className="qhub-registry space-y-8">
       <div>
         <div
           style={{
