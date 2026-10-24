@@ -4,6 +4,7 @@ import { InvoiceStatusSchema } from "@/modules/fee-management/schemas/common.sch
 import type { InvoiceStatus } from "@/modules/fee-management/types"
 
 import {
+  chipTone,
   drawnStatus,
   isOwed,
   nextDue,
@@ -49,11 +50,28 @@ describe("the drawn chip", () => {
     expect(drawnStatus("OVERDUE")).toBe("OVERDUE")
   })
 
-  it("draws nothing for a status the canvas never drew", () => {
-    // Not a gap in the mapping — a gap in the drawing, and answering null is
-    // how it stays visible instead of being settled by an invented chip.
-    expect(drawnStatus("CANCELLED")).toBeNull()
-    expect(drawnStatus("WAIVED")).toBeNull()
+  it("draws the two settled statuses B122 added", () => {
+    // These answered null until B122 ruled on them, rather than carrying a
+    // chip I had invented.
+    expect(drawnStatus("WAIVED")).toBe("WAIVED")
+    expect(drawnStatus("CANCELLED")).toBe("CANCELLED")
+  })
+
+  it("gives a waived bill the same good tone as a paid one", () => {
+    // B122's ruling and its reason: "for the student it's a settled,
+    // favourable outcome, a debt they no longer carry." A cautionary colour
+    // against a forgiven debt reads as a problem.
+    expect(chipTone("WAIVED")).toBe("good")
+    expect(chipTone("WAIVED")).toBe(chipTone("PAID"))
+  })
+
+  it("mutes a cancelled bill, and does not mute the others", () => {
+    // "because the invoice shouldn't have existed". The negative half stops a
+    // mutant muting everything.
+    expect(chipTone("CANCELLED")).toBe("mute")
+    expect(chipTone("OVERDUE")).toBe("warn")
+    expect(chipTone("DUE")).toBe("due")
+    expect(chipTone("PART-PAID")).toBe("due")
   })
 
   it("accounts for every status the API can actually send", () => {
@@ -61,15 +79,11 @@ describe("the drawn chip", () => {
     // here with no chip and no decision, and this fails rather than letting a
     // student meet a blank row. Driven off the SCHEMA, not a list copied from
     // it, so the two cannot drift.
+    // Every status now has a chip, so there is nothing to excuse. A seventh
+    // added to the schema arrives here with none and fails, rather than
+    // letting a student meet a blank row.
     for (const status of InvoiceStatusSchema.options) {
-      const drawn = drawnStatus(status)
-      const decided =
-        drawn !== null || (["CANCELLED", "WAIVED"] as string[]).includes(status)
-
-      expect(
-        decided,
-        `${status} has no chip and is not a recorded omission`
-      ).toBe(true)
+      expect(drawnStatus(status), `${status} has no chip`).not.toBeNull()
     }
   })
 
@@ -198,15 +212,22 @@ describe("the summary card", () => {
 })
 
 describe("the rows", () => {
-  it("puts debts first, then the soonest due", () => {
-    // Insertion order disagrees with the answer in BOTH dimensions, which is
-    // the only reason this pins the sort rather than agreeing with it.
+  it("puts debts first, soonest due, and settled rows newest first", () => {
+    // THE TWO GROUPS SORT IN OPPOSITE DIRECTIONS (B122), so one fixture pins
+    // both: debts ascending by date, settled descending. A single ascending
+    // sort across the lot would bury this term's receipts under first-year
+    // ones.
     const listed = rows([
-      invoice({ id: 1, status: "PAID", dueDate: "2026-01-01T00:00:00+01:00" }),
+      invoice({ id: 4, status: "PAID", dueDate: "2026-01-01T00:00:00+01:00" }),
       invoice({
         id: 2,
         status: "PENDING",
         dueDate: "2026-12-01T00:00:00+01:00",
+      }),
+      invoice({
+        id: 5,
+        status: "WAIVED",
+        dueDate: "2026-06-01T00:00:00+01:00",
       }),
       invoice({
         id: 3,
@@ -215,7 +236,7 @@ describe("the rows", () => {
       }),
     ])
 
-    expect(listed.map((r) => r.id)).toEqual([3, 2, 1])
+    expect(listed.map((r) => r.id)).toEqual([3, 2, 5, 4])
   })
 
   it("reports a part payment in the canvas's sentence", () => {
