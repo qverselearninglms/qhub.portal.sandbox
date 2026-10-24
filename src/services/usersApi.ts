@@ -101,9 +101,17 @@ interface WireStudent {
   createdAt: string
   updatedAt: string
   user: WireUserRef
+  /**
+   * `category` is Program::CATEGORIES — the closed vocabulary — and is what
+   * B126 §8's TA chip branches on. Optional because the API serves the
+   * relation only when it is loaded.
+   */
   program?: WireRelationRef & {
+    category?: string | null
     department?: WireRelationRef & { faculty?: WireRelationRef }
   }
+  /** B126 §8. Served for every student; the SURFACE decides who sees a chip. */
+  isTeachingAssistant?: boolean
   currentLevel?: WireRelationRef & { numericValue: number }
 }
 
@@ -336,6 +344,14 @@ const mapStudent = (s: WireStudent): Student => ({
   matric_number: s.matricNumber,
   program_id: s.programId,
   program_name: s.program?.name ?? "—",
+  /*
+   * B126 §8's TA chip is shown "only when the programme type is
+   * POSTGRADUATE", and `degreeType` cannot answer that — it is free text and
+   * the API's own seeders disagree about it ('BSC' in one, 'B.Sc' in another).
+   * `category` is the closed vocabulary (Program::CATEGORIES).
+   */
+  program_category: s.program?.category ?? null,
+  is_teaching_assistant: s.isTeachingAssistant ?? false,
   department_name: s.program?.department?.name ?? "—",
   faculty_name: s.program?.department?.faculty?.name ?? "—",
   current_level: s.currentLevel?.numericValue ?? 0,
@@ -768,6 +784,27 @@ export const usersApi = {
       AUTH
     )
     return { data: mapTutor(raw), message: "Tutor created" }
+  },
+
+  /**
+   * Mark or unmark a postgraduate as a teaching assistant — B126 §8.
+   *
+   * A PUT because the chip sets a STATE rather than flipping one: two admins
+   * pressing it at once should agree on the result, and a toggle would not.
+   * The department is not sent — it is the student's programme's, already on
+   * their row, and letting a caller name one would allow flagging somebody as
+   * a TA of a department they are not in, which is exactly what
+   * `QuestionModerators::grant()` then checks.
+   */
+  async setStudentTeachingAssistant(
+    id: number,
+    isTeachingAssistant: boolean
+  ): Promise<void> {
+    await apiClient.put(
+      `/users/students/${id}/teaching-assistant`,
+      { isTeachingAssistant },
+      AUTH
+    )
   },
 
   async updateTutor(

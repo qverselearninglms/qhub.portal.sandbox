@@ -38,6 +38,7 @@ export function StudentRoll({
   onView,
   loading = false,
   onImport,
+  onMarkTeachingAssistant,
 }: {
   /** The page the server answered with, in its order. */
   students: RollStudent[]
@@ -60,6 +61,16 @@ export function StudentRoll({
    * is looking at their own teaching, not the register of record.
    */
   onImport?: () => void
+  /**
+   * Mark or unmark a postgraduate as a teaching assistant — B126 §8.
+   *
+   * Withheld rather than disabled when this session cannot grant it, the same
+   * way `onImport` is: B126 gives the chip to admins only, and a control a
+   * session would be refused is better absent than greyed. A row that is not
+   * a postgraduate never carries it either — the endpoint refuses one, so the
+   * surface does not offer it.
+   */
+  onMarkTeachingAssistant?: (matric: string, next: boolean) => void
 }) {
   const slowLoad = useDelayed(loading)
 
@@ -293,7 +304,64 @@ export function StudentRoll({
               </span>
             </div>
 
-            <div style={{ fontSize: 12.5, color: "var(--txt3)" }}>{s.last}</div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 12.5,
+                color: "var(--txt3)",
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {s.last}
+              </span>
+
+              {/*
+                B126 §8's chip: "a Mark TA / ✓ TA chip on postgraduate rows in
+                Students (admins only). It toggles the flag for the student's
+                programme department, with a toast."
+
+                Only on a postgraduate row, and only where this session can
+                grant it — the two conditions are separate because they refuse
+                for different reasons, and both are also enforced server-side.
+              */}
+              {s.postgraduate && onMarkTeachingAssistant !== undefined && (
+                <button
+                  type="button"
+                  aria-pressed={s.teachingAssistant}
+                  onClick={() =>
+                    onMarkTeachingAssistant(s.matric, !s.teachingAssistant)
+                  }
+                  style={{
+                    font: "inherit",
+                    fontSize: 11,
+                    padding: "3px 8px",
+                    borderRadius: 999,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    border: s.teachingAssistant
+                      ? "1px solid var(--accent-brd)"
+                      : "1px solid var(--line)",
+                    background: s.teachingAssistant
+                      ? "var(--accent-soft)"
+                      : "transparent",
+                    color: s.teachingAssistant
+                      ? "var(--accent)"
+                      : "var(--txt3)",
+                  }}
+                >
+                  {s.teachingAssistant ? "✓ TA" : "Mark TA"}
+                </button>
+              )}
+            </div>
           </div>
         )
       })}

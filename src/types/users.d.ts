@@ -41,6 +41,19 @@ export interface Student {
   matric_number: string
   program_id: number
   program_name: string
+  /**
+   * The programme's CATEGORY — Program::CATEGORIES, one of DEGREE,
+   * POSTGRADUATE, CERTIFICATE, SECONDARY_SCHOOL — or null where the relation
+   * was not loaded.
+   *
+   * Not `degree_type`, which is free text the API's own seeders already
+   * disagree about ('BSC' in one, 'B.Sc' in another). B126 §8's TA chip is
+   * shown "only when the programme type is POSTGRADUATE", and only this field
+   * can answer that without matching spellings.
+   */
+  program_category: string | null
+  /** B126 §8: marked by the registry, per the student's programme department. */
+  is_teaching_assistant: boolean
   department_name: string
   faculty_name: string
   current_level: number

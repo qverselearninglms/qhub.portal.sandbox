@@ -46,7 +46,19 @@ export const ROLL_PAGE_SIZE = 10
  * originally drew; the register of record prints whichever of the six the
  * enrolment holds, so this widens that one field and leaves the rest alone.
  */
-export type RollStudent = Omit<Student, "status"> & { status: StudentStatus }
+export type RollStudent = Omit<Student, "status"> & {
+  status: StudentStatus
+  /**
+   * Whether this row may carry B126 §8's TA chip — the programme's category is
+   * POSTGRADUATE.
+   *
+   * Derived once here rather than compared at each row, so the string
+   * "POSTGRADUATE" appears in one place and a renamed category is one edit.
+   */
+  postgraduate: boolean
+  /** B126 §8: whether the registry has marked them. */
+  teachingAssistant: boolean
+}
 
 /** A level the registry holds, as a chip: what it reads, and what it filters by. */
 export type LevelChip = { label: string; id: number }
@@ -144,6 +156,28 @@ export function toRollStudent(s: ApiStudent): RollStudent {
     level: levelLabel(s.current_level),
     status: s.status,
     last: lastActive(s.user.last_login_at),
+    /*
+     * B126 §8's chip is for postgraduates only. Compared against the CLOSED
+     * vocabulary (Program::CATEGORIES) rather than the free-text degree type,
+     * which the API's own seeders already spell two ways.
+     *
+     * A row whose programme relation was not loaded reads false — the chip is
+     * withheld rather than offered on a guess, and the endpoint refuses a
+     * non-postgraduate anyway, so the two agree.
+     */
+    postgraduate: s.program_category === "POSTGRADUATE",
+    /*
+     * COERCED, not passed through. The domain type declares this `boolean`,
+     * so TypeScript treats it as safe — but a `Student` built by any path that
+     * omits it (a fixture, a seed, an older cached payload) yields `undefined`
+     * at runtime and the type cannot see it. A test caught exactly that.
+     *
+     * `=== true` rather than `?? false`, so a truthy non-boolean is also
+     * refused: an absent or unrecognised flag is NOT a teaching assistant,
+     * which is the direction that fails closed. The endpoint refuses a
+     * non-postgraduate anyway, so the surface and the server agree.
+     */
+    teachingAssistant: s.is_teaching_assistant === true,
   }
 }
 

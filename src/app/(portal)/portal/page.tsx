@@ -128,6 +128,7 @@ import { institutionOverviewQueryOptions } from "@/services/institutionOverviewA
 import { notificationsQueryOptions } from "@/services/notificationsApi"
 import { supportApi, supportQueryOptions } from "@/services/supportApi"
 import {
+  usersApi,
   usersKeys,
   usersMutationOptions,
   usersQueryOptions,
@@ -2397,6 +2398,41 @@ export default function PortalPage() {
            */
           onImport={
             admin && mayImportRoll ? () => setImporting(true) : undefined
+          }
+          /*
+           * B126 §8's TA chip: "admins only". Gated on `staff.manage`, which
+           * is the grant the endpoint checks — NOT `users.manage`, which gates
+           * the import above. B126 gives this to the registry as a capability
+           * grant, and the two are different powers: correcting a matric
+           * number is not appointing a question moderator for 24,000 students.
+           *
+           * Withheld rather than disabled, the same way the import is, so a
+           * session that would be refused is not offered the control.
+           */
+          onMarkTeachingAssistant={
+            admin && perms.includes("staff.manage")
+              ? async (matric, next) => {
+                  const student = studentsQuery.data?.data?.find(
+                    (s) => s.matric_number === matric
+                  )
+
+                  if (student === undefined) return
+
+                  await usersApi.setStudentTeachingAssistant(student.id, next)
+                  await studentsQuery.refetch()
+
+                  // B126 §8: "with a toast". The bell is this portal's toast.
+                  setBell((n) => [
+                    {
+                      text: next
+                        ? `${matric} marked as a teaching assistant`
+                        : `${matric} is no longer a teaching assistant`,
+                      when: "Just now",
+                    },
+                    ...n,
+                  ])
+                }
+              : undefined
           }
         />
       )}

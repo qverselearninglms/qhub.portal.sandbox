@@ -120,7 +120,53 @@ describe("toRollStudent", () => {
       level: "200L",
       status: "ACTIVE",
       last: "—",
+      // B126 §8. This fixture carries no programme category and no flag, so
+      // both read false — which is the answer that withholds the chip.
+      postgraduate: false,
+      teachingAssistant: false,
     })
+  })
+
+  it("reads false for a flag the payload never carried", () => {
+    /*
+     * THE HOLE A TYPE CANNOT SEE. `Student` declares
+     * `is_teaching_assistant: boolean`, so TypeScript treats it as present —
+     * but a Student built by any path that omits it (a fixture, a seed, an
+     * older cached payload) is `undefined` at runtime, and the row would carry
+     * `teachingAssistant: undefined` into a chip that reads it as "not a TA"
+     * by accident rather than by rule.
+     *
+     * Found by the shape assertion above, which is why it is worth a case of
+     * its own: `=== true` is what makes the type's claim true at the boundary.
+     */
+    const withoutFlag = student()
+    delete (withoutFlag as unknown as Record<string, unknown>)
+      .is_teaching_assistant
+
+    expect(toRollStudent(withoutFlag).teachingAssistant).toBe(false)
+  })
+
+  it("marks a postgraduate row, and only a postgraduate row", () => {
+    /*
+     * Compared against the CLOSED vocabulary. `degree_type` is free text the
+     * API's own seeders spell two ways ('BSC' and 'B.Sc'), so a chip branching
+     * on it would be matching spellings; `program_category` is
+     * Program::CATEGORIES.
+     */
+    expect(
+      toRollStudent(student({ program_category: "POSTGRADUATE" })).postgraduate
+    ).toBe(true)
+
+    for (const category of [
+      "DEGREE",
+      "CERTIFICATE",
+      "SECONDARY_SCHOOL",
+      null,
+    ]) {
+      expect(
+        toRollStudent(student({ program_category: category })).postgraduate
+      ).toBe(false)
+    }
   })
 
   it("falls back to the matric number when no name was stored", () => {
