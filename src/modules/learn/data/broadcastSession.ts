@@ -60,7 +60,7 @@ export type BroadcastView = {
   /** Null while the lecture has not ended — there is nothing to report yet. */
   card: AttendanceCard | null
   /**
-   * Whether a player may be offered. Distinct from `recordingState === "READY"`
+   * Whether a player may be offered. Distinct from `recording.state === "READY"`
    * only in that a live lecture is also watchable.
    */
   watchable: boolean
@@ -118,8 +118,19 @@ function cardFor(
  * Erring towards "pending" inside the window is the safe direction: it asks
  * the student to wait rather than telling them a lecture they attended took no
  * register.
+ *
+ * FIFTEEN MINUTES, NOT FIVE — B126 §3 ratified this rule and widened it:
+ * "3× the 5-minute sweep, to cover a missed run." My original 5 assumed the
+ * sweep always runs on time, which makes a single skipped run look to the
+ * student like a lecture that took no register.
+ *
+ * AND IT IS A STOPGAP, which B126 says outright: the read "should gain
+ * `registerTaken: boolean` so the two cases stop sharing a value." A timer
+ * infers from WHEN what the server could simply state. Until that field
+ * exists this is the only discriminator available, and it is wrong for any
+ * sweep delayed beyond the window.
  */
-const SWEEP_GRACE_MS = 5 * 60_000
+const SWEEP_GRACE_MS = 15 * 60_000
 
 function registerSettled(session: WireStudentSession, now: number): boolean {
   if (session.attendance.verdict !== null) {
@@ -159,7 +170,7 @@ export function broadcastView(
    * and the attendance card still rides along, which is what keeps "your
    * attendance isn't affected" truthful.
    */
-  if (session.recording.recordingState === "FAILED") {
+  if (session.recording.state === "FAILED") {
     return { screen: "unavailable", card, watchable: false }
   }
 

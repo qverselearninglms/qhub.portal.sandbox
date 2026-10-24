@@ -21,6 +21,12 @@ const ENDED_AT = "2026-10-14T10:58:00.000Z"
 const LATER = Date.parse("2026-10-14T11:30:00.000Z")
 /** Inside it. */
 const JUST_AFTER = Date.parse("2026-10-14T11:00:00.000Z")
+/**
+ * TEN MINUTES after the end — inside B126 §3's 15-minute window and OUTSIDE
+ * the 5-minute one I originally chose. The only instant that tells the
+ * ratified rule from the rule it replaced.
+ */
+const TEN_MINUTES_AFTER = Date.parse("2026-10-14T11:08:00.000Z")
 
 const BASE: WireStudentSession = {
   id: "8f14e45f-ea2a-4e1b-9c3d-7b0a1f2e5d6c",
@@ -42,7 +48,7 @@ const BASE: WireStudentSession = {
     verdict: "PRESENT",
   },
   recording: {
-    recordingState: "PROCESSING",
+    state: "PROCESSING",
     playable: false,
     rungs: [],
     pending: ["240p", "360p", "720p"],
@@ -169,6 +175,22 @@ describe("B125 §2 · the register that has not finished", () => {
     expect(broadcastView(payload, LATER).card).toBe("none")
   })
 
+  it("still waits ten minutes after the end, which five would not have", () => {
+    /*
+     * THE CASE THAT DISCRIMINATES B126 §3's WINDOW from the one it replaced.
+     * At ten minutes past the end a 5-minute grace has elapsed and a
+     * 15-minute one has not, so this is the only instant where the two rules
+     * disagree — every other case in this file passes under either.
+     *
+     * B126 widened it "to cover a missed run": my 5 minutes assumed the sweep
+     * always runs on time, and a single skipped run would show a student who
+     * attended the sentence for a lecture that took no register.
+     */
+    expect(
+      broadcastView(ended(null, { endedAt: ENDED_AT }), TEN_MINUTES_AFTER).card
+    ).toBe("pending")
+  })
+
   it("does not wait on a verdict that already arrived", () => {
     // A real verdict inside the window is settled: the sweep clearly ran.
     expect(
@@ -196,7 +218,7 @@ describe("B125 §5 · the recording that never arrives", () => {
      * recording behind its player.
      */
     const failed: WireStudentSession["recording"] = {
-      recordingState: "FAILED",
+      state: "FAILED",
       playable: false,
       rungs: [],
       pending: [],
@@ -216,7 +238,7 @@ describe("B125 §5 · the recording that never arrives", () => {
     const view = broadcastView(
       ended("PRESENT", {
         recording: {
-          recordingState: "FAILED",
+          state: "FAILED",
           playable: false,
           rungs: [],
           pending: [],
@@ -232,7 +254,7 @@ describe("B125 §5 · the recording that never arrives", () => {
   it("does not draw 2e while the recording is merely processing", () => {
     /*
      * The distinction the whole server-side fact exists for. Both of these
-     * have playable:false and no ready rungs; only `recordingState` separates
+     * have playable:false and no ready rungs; only `recording.state` separates
      * them, so a mapper reading `playable` alone draws 2e over a recording
      * that is still coming.
      */
@@ -247,7 +269,7 @@ describe("B125 §5 · the recording that never arrives", () => {
     const view = broadcastView(
       ended("PRESENT", {
         recording: {
-          recordingState: "NONE",
+          state: "NONE",
           playable: false,
           rungs: [],
           pending: [],
@@ -263,7 +285,7 @@ describe("B125 §5 · the recording that never arrives", () => {
     const view = broadcastView(
       ended("ABSENT", {
         recording: {
-          recordingState: "READY",
+          state: "READY",
           playable: true,
           rungs: ["360p"],
           pending: ["720p"],

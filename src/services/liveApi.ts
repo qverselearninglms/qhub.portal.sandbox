@@ -183,15 +183,15 @@ export type WireStudentSession = {
      * payload answered identically for both and a client had nothing to
      * choose on but elapsed time.
      *
-     * Keyed `recordingState` inside `recording` because that is the name the
-     * ruling writes. `recording.state` would read better and is a one-line
-     * change if Design meant it; the written word is what ships until then.
+     * Keyed `state`, not `recordingState`. B125 §5 wrote the longer name and
+     * B126 corrected it — "meant `recording.state`. Use that." — so the
+     * redundant `recording.recordingState` never shipped past this file.
      *
      * FAILED has two server-side paths — every requested rung terminal-failed,
      * or the provider failed the whole asset — and the client does not need to
      * tell them apart: both mean nothing further is coming.
      */
-    recordingState: "NONE" | "PROCESSING" | "READY" | "FAILED"
+    state: "NONE" | "PROCESSING" | "READY" | "FAILED"
     /**
      * Bunny's own meaning of the first finished rung: the video can be played.
      * Kept alongside `recordingState` because they answer different questions:

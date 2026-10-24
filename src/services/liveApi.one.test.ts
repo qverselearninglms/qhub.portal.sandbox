@@ -52,7 +52,7 @@ const PAYLOAD: WireStudentSession = {
     verdict: null,
   },
   recording: {
-    recordingState: "PROCESSING",
+    state: "PROCESSING",
     playable: false,
     rungs: [],
     pending: [],
@@ -180,7 +180,7 @@ describe("what comes back", () => {
     answered({
       ...PAYLOAD,
       recording: {
-        recordingState: "FAILED",
+        state: "FAILED",
         playable: false,
         rungs: [],
         pending: [],
@@ -188,7 +188,7 @@ describe("what comes back", () => {
     })
     const { recording } = await liveApi.one(UUID)
 
-    expect(recording.recordingState).toBe("FAILED")
+    expect(recording.state).toBe("FAILED")
     expect(recording.playable).toBe(false)
   })
 
