@@ -410,3 +410,75 @@ function dayStart(iso: string): number {
 function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
+
+/**
+ * The abbreviations Intl will not give us.
+ *
+ * `timeZoneName: 'short'` yields "GMT+1" for Africa/Lagos, not "WAT" —
+ * verified against this runtime rather than assumed, after assuming
+ * otherwise. ICU abbreviates only where CLDR carries one, so Europe/London
+ * gives "BST" and Lagos gives an offset; 'long' gives "West Africa Standard
+ * Time", whose initials are not WAT either.
+ *
+ * The canvas draws "STARTS 10:00 WAT", so the abbreviation has to come from
+ * somewhere, and for these zones a static map is SAFE in a way it would not
+ * generally be: none of them observes daylight saving, so the abbreviation is
+ * year-round and cannot go stale on a rule change. A zone that does observe it
+ * must NOT be added here — it would be wrong for half the year — and falls
+ * through to Intl instead, which gets that case right.
+ */
+const ZONE_ABBREVIATION: Record<string, string> = {
+  "Africa/Lagos": "WAT",
+  "Africa/Accra": "GMT",
+  "Africa/Abidjan": "GMT",
+  "Africa/Nairobi": "EAT",
+  "Africa/Johannesburg": "SAST",
+}
+
+/**
+ * "10:00 WAT" — the wall clock AND its abbreviation, in a named zone.
+ *
+ * `clockWat` above hardcodes Lagos, which is right for every surface that had
+ * one caller: the institution is in Nigeria and so is the reader. The drawn
+ * broadcast heading is "STARTS 10:00 WAT" (canvas L76) and the session carries
+ * its OWN `timezone`, stored from the picker and served for exactly this — so
+ * this one takes the zone rather than assuming it.
+ *
+ * The difference shows on a phone abroad. Rendering the student's own zone is
+ * right for a countdown and wrong for this heading, because the lecture
+ * happens at ten o'clock where the university is; and rendering Lagos for a
+ * university that is not in Lagos is wrong twice over.
+ *
+ * Empty string when the instant or the zone cannot be read, matching every
+ * other reader here — a bad zone must not take the heading down with it.
+ */
+export function clockInZone(instant: string | Date, timeZone: string): string {
+  const at = instant instanceof Date ? instant : new Date(instant)
+
+  if (Number.isNaN(at.getTime())) return ""
+
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZoneName: "short",
+    }).formatToParts(at)
+
+    const hour = parts.find((p) => p.type === "hour")?.value ?? ""
+    const minute = parts.find((p) => p.type === "minute")?.value ?? ""
+    const zone =
+      ZONE_ABBREVIATION[timeZone] ??
+      parts.find((p) => p.type === "timeZoneName")?.value ??
+      ""
+
+    if (hour === "" || minute === "") return ""
+
+    return zone === "" ? `${hour}:${minute}` : `${hour}:${minute} ${zone}`
+  } catch {
+    // An unknown zone throws rather than falling back, and a heading is not
+    // worth a crashed page.
+    return ""
+  }
+}

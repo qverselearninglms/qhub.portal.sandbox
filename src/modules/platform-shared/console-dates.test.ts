@@ -47,6 +47,19 @@ const ALLOWED: Array<{ file: string; line: string; why: string }> = [
     line: "link.download = `tenant-health-${new Date().toISOString().slice(0, 10)}.csv`",
     why: "the tenant-health export's file name, not a date the page shows",
   },
+  {
+    file: "src/lib/datetime.ts",
+    line: 'const parts = new Intl.DateTimeFormat("en-GB", {',
+    why:
+      "clockInZone: BOTH arguments this rule exists to catch are passed " +
+      'explicitly — the locale is the literal "en-GB" and the zone is the ' +
+      "session's own `timeZone`, never the reader's. The rule forbids " +
+      "Intl.DateTimeFormat because it DEFAULTS to the browser's locale and " +
+      "zone; this call defaults to neither. It renders the drawn broadcast " +
+      'heading "STARTS 10:00 WAT", which has to be the wall clock where the ' +
+      "university is: a student on a phone abroad must not be told the " +
+      "lecture starts at their own ten o'clock.",
+  },
 ]
 
 function walk(dir: string, out: string[] = []): string[] {
