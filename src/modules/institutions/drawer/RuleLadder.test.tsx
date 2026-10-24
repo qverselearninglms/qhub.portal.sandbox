@@ -120,7 +120,12 @@ const loaded = (over: Record<string, unknown> = {}) => ({
 })
 
 const ladder = () => (
-  <RuleLadder tenantId={7} feeTypeId={3} flatAmountMinor={2500000} />
+  <RuleLadder
+    tenantId={7}
+    feeTypeId={3}
+    flatAmountMinor={2500000}
+    short="Unilag"
+  />
 )
 
 beforeEach(() => {
@@ -315,32 +320,97 @@ describe("the dimension and value selects", () => {
       body: { value: "Arts" },
     })
   })
+})
 
-  /**
-   * A VALUE THE CATALOGUE NO LONGER HOLDS STAYS SELECTED — a renamed faculty,
-   * say. Dropping it would make the row read as a rule on something else, and
-   * the next edit would save that. The API refuses a WRITE of a stale value
-   * with the allowed list, which is the honest place for the refusal.
-   */
-  it("keeps a stale value selectable so the row reads as what it is", () => {
-    mocks.read.mockReturnValue(
-      loaded({ rules: [aRule({ value: "Faculty of Nowhere" })] })
-    )
+describe("a school with nothing to key a rule on — B127 §8", () => {
+  /** Faculty, level and programme type all empty. State always has values. */
+  const fresh = () =>
+    loaded({
+      rules: [],
+      dimensions: DIMENSIONS.map((d) =>
+        d.dimension === "state" ? d : { ...d, allowed: [] }
+      ),
+    })
+
+  it("says only State of origin can carry a rule, in the drawn words", () => {
+    mocks.read.mockReturnValue(fresh())
     mount(ladder())
 
-    const value = selects()[1]
-
-    expect(value.value).toBe("Faculty of Nowhere")
-    expect(Array.from(value.options).map((o) => o.value)).toContain(
-      "Faculty of Nowhere"
+    expect(text()).toContain("Only State of origin can carry a rule yet")
+    expect(text()).toContain(
+      "Unilag has no faculties, levels or programme types recorded"
     )
+    expect(text()).toContain("Add them in Institutions → Unilag → Academics")
   })
 
   /**
-   * And a DIMENSION the school has no catalogue for stays selectable when a
-   * rule already uses it — same reasoning one level up.
+   * The note is about ALL THREE being empty — `noCatOn` in the canvas. One
+   * populated dimension and it goes, because the operator can price by that
+   * one and the sentence would be false.
    */
-  it("keeps a rule's own dimension selectable even with no catalogue for it", () => {
+  it("does not say it when any of the three has values", () => {
+    mocks.read.mockReturnValue(loaded({ rules: [] }))
+    mount(ladder())
+
+    expect(text()).not.toContain("can carry a rule yet")
+  })
+
+  /**
+   * "+ ADD RULE" CHOOSES THE DIMENSION — level when the school has levels,
+   * else state. One link, not a question: the row's own select is where the
+   * dimension changes.
+   */
+  it("adds on level when the school has levels", () => {
+    mocks.read.mockReturnValue(loaded({ rules: [] }))
+    mount(ladder())
+
+    act(() =>
+      buttons()
+        .find((b) => b.textContent === "+ Add rule")!
+        .click()
+    )
+
+    expect(mocks.add).toHaveBeenCalledWith("level")
+  })
+
+  it("falls back to state when it has none", () => {
+    mocks.read.mockReturnValue(fresh())
+    mount(ladder())
+
+    act(() =>
+      buttons()
+        .find((b) => b.textContent === "+ Add rule")!
+        .click()
+    )
+
+    expect(mocks.add).toHaveBeenCalledWith("state")
+  })
+})
+
+describe("the dimension select's membership — B127 §8", () => {
+  const options = (index: number) =>
+    Array.from(selects()[index].options).map((o) => ({
+      value: o.value,
+      label: o.textContent,
+    }))
+
+  /**
+   * state always · anything with values · the row's own, whatever its state.
+   */
+  it("offers state and the populated dimensions", () => {
+    mocks.read.mockReturnValue(loaded())
+    mount(ladder())
+
+    const values = options(0).map((o) => o.value)
+
+    expect(values).toContain("state")
+    expect(values).toContain("faculty")
+    expect(values).toContain("level")
+    // ptype is empty in the fixture and is not this row's dimension.
+    expect(values).not.toContain("ptype")
+  })
+
+  it("keeps the row's own dimension offered even with no values", () => {
     mocks.read.mockReturnValue(
       loaded({
         rules: [
@@ -354,59 +424,71 @@ describe("the dimension and value selects", () => {
     )
     mount(ladder())
 
+    expect(options(0).map((o) => o.value)).toContain("ptype")
     expect(selects()[0].value).toBe("ptype")
   })
-})
 
-describe("a school with nothing to key a rule on", () => {
-  /**
-   * The ordering fact. A freshly provisioned school has no faculties, levels
-   * or programmes — only `state` can carry a rule — and with none of them the
-   * ladder must say so rather than offer a select that resolves to nothing.
-   */
-  it("explains itself when no dimension has a catalogue", () => {
+  it("labels an empty dimension (none recorded)", () => {
     mocks.read.mockReturnValue(
       loaded({
-        rules: [],
+        rules: [
+          aRule({
+            dimension: "ptype",
+            dimensionLabel: "Programme type",
+            value: "Degree",
+          }),
+        ],
+      })
+    )
+    mount(ladder())
+
+    expect(options(0).find((o) => o.value === "ptype")?.label).toBe(
+      "Programme type (none recorded)"
+    )
+  })
+
+  /**
+   * NEVER STATE. Its buckets are derived per student, so `allowed` carrying
+   * two fixed ones is not the same as a catalogue — and labelling it "(none
+   * recorded)" would tell the operator the one dimension that always works
+   * does not.
+   */
+  it("never labels state that way, even though it is derived", () => {
+    mocks.read.mockReturnValue(
+      loaded({
+        rules: [
+          aRule({
+            dimension: "state",
+            dimensionLabel: "State of origin",
+            value: "Other states",
+          }),
+        ],
         dimensions: DIMENSIONS.map((d) => ({ ...d, allowed: [] })),
       })
     )
     mount(ladder())
 
-    expect(text()).toContain("A rule needs something to key on")
-    expect(text()).toContain("Set its academic profile up first.")
+    expect(options(0).find((o) => o.value === "state")?.label).toBe(
+      "State of origin"
+    )
   })
 
-  /** And offers only the dimensions that CAN carry one when some can. */
-  it("offers only the dimensions this school can key a rule on", () => {
-    mocks.read.mockReturnValue(loaded({ rules: [] }))
+  /**
+   * A STALE VALUE IS LABELLED AND STILL SUBMITS RAW. Without the label the row
+   * reads as a rule on a value the school holds, and the operator has no way
+   * to know why a save was refused.
+   */
+  it("labels a value the catalogue no longer holds, and submits it unlabelled", () => {
+    mocks.read.mockReturnValue(
+      loaded({ rules: [aRule({ value: "Faculty of Nowhere" })] })
+    )
     mount(ladder())
 
-    const addButtons = buttons().map((b) => b.textContent)
+    const stale = options(1).find((o) => o.value === "Faculty of Nowhere")
 
-    expect(addButtons).toContain("Faculty")
-    expect(addButtons).toContain("Level")
-    expect(addButtons).toContain("State of origin")
-    // ptype has an empty catalogue in the fixture, so adding one would be
-    // refused by the API with FEE_RULE_DIMENSION_HAS_NO_CATALOGUE.
-    expect(addButtons).not.toContain("Programme type")
-  })
-
-  it("names the ones that cannot be used yet", () => {
-    mocks.read.mockReturnValue(loaded({ rules: [] }))
-    mount(ladder())
-
-    expect(text()).toContain("Programme type can't be used yet")
-  })
-
-  it("adds a rule on the dimension chosen, not a default", () => {
-    mocks.read.mockReturnValue(loaded({ rules: [] }))
-    mount(ladder())
-
-    const level = buttons().find((b) => b.textContent === "Level")
-    act(() => level!.click())
-
-    expect(mocks.add).toHaveBeenCalledWith("level")
+    expect(stale?.label).toBe("Faculty of Nowhere (not in catalogue)")
+    expect(stale?.value).toBe("Faculty of Nowhere")
+    expect(selects()[1].value).toBe("Faculty of Nowhere")
   })
 })
 

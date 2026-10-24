@@ -339,6 +339,7 @@ export function FeeEditor({
             tenantId={tenantId}
             feeTypeId={fee.feeTypeId}
             flatAmountMinor={fee.amountMinor}
+            short={short}
           />
         )}
 

@@ -74,11 +74,14 @@ export function RuleLadder({
   tenantId,
   feeTypeId,
   flatAmountMinor,
+  short,
 }: {
   tenantId: number
   feeTypeId: number
   /** The fee's own rate — what a student matching no rule pays. */
   flatAmountMinor: number
+  /** The school's short name, which B127 §8's note names twice. */
+  short: string
 }) {
   const { data, isLoading, error } = useFeeRules(tenantId, feeTypeId)
   const add = useAddRule(tenantId, feeTypeId)
@@ -101,18 +104,22 @@ export function RuleLadder({
   }
 
   /*
-   * A dimension with an EMPTY `allowed` cannot carry a rule — this school has
-   * nothing to key one on, so no rule on it would match anybody. A freshly
-   * provisioned school has no levels, no programmes and no faculties, so
-   * three of the four dimensions are in this state until its academic
-   * structure is set up.
+   * B127 §8 DRAWS THIS, and it replaces the placeholder copy that shipped
+   * before the treatment existed.
    *
-   * The canvas has no drawn treatment for it; what ships is the honest
-   * minimum — the dimension is not offered for a NEW rule, and the reason is
-   * said once beneath the ladder rather than per row.
+   * `noCatOn` is the canvas's own condition (:471 / :217): the note appears
+   * when faculty, level AND programme type are all empty. State of origin is
+   * never in it — its buckets are derived per student, so it always has
+   * values, which is why "no dimension can carry a rule" is not a state that
+   * exists and the copy I wrote for it is gone.
    */
-  const usable = data.dimensions.filter((d) => d.allowed.length > 0)
-  const unusable = data.dimensions.filter((d) => d.allowed.length === 0)
+  const valuesFor = (dimension: string) =>
+    data.dimensions.find((d) => d.dimension === dimension)?.allowed ?? []
+
+  const noCatalogue =
+    valuesFor("faculty").length === 0 &&
+    valuesFor("level").length === 0 &&
+    valuesFor("ptype").length === 0
 
   return (
     <div style={{ marginTop: 12 }}>
@@ -173,24 +180,58 @@ export function RuleLadder({
         <Note>No rules yet, so everyone pays {naira(flatAmountMinor)}.</Note>
       )}
 
-      {usable.length > 0 ? (
-        <AddRule
-          dimensions={usable}
-          onAdd={(dimension) => add.mutate(dimension)}
-        />
-      ) : (
-        <Note>
-          A rule needs something to key on, and this school has no faculties,
-          levels or programmes recorded yet. Set its academic profile up first.
-        </Note>
+      {/*
+       * B127 §8, verbatim, and ABOVE "+ Add rule" as drawn (:217).
+       */}
+      {noCatalogue && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt2)",
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: "9px 12px",
+            marginTop: 8,
+            lineHeight: 1.5,
+          }}
+        >
+          Only <b style={{ fontWeight: 600 }}>State of origin</b> can carry a
+          rule yet — {short} has no faculties, levels or programme types
+          recorded. Add them in Institutions &rarr; {short} &rarr; Academics,
+          then come back to price by them.
+        </div>
       )}
 
-      {unusable.length > 0 && usable.length > 0 && (
-        <Note>
-          {unusable.map((d) => d.label).join(", ")} can&apos;t be used yet —
-          this school has none recorded.
-        </Note>
-      )}
+      {/*
+       * A SINGLE LINK, and the DIMENSION IS CHOSEN FOR THE OPERATOR —
+       * B127 §8's `addRule`: level when the school has levels, else state.
+       *
+       * This replaces a select-and-add I had reasoned my way into on the
+       * grounds that the create body carries only a dimension so the choice
+       * must be the operator's. Design has decided it is not: the row's own
+       * dimension select is where it changes, and the add control should not
+       * make the operator answer a question before they have a row.
+       */}
+      <button
+        type="button"
+        onClick={() =>
+          add.mutate(valuesFor("level").length > 0 ? "level" : "state")
+        }
+        style={{
+          fontSize: 12,
+          fontWeight: 500,
+          color: "var(--accent)",
+          marginTop: 8,
+          cursor: "pointer",
+          display: "inline-block",
+          background: "transparent",
+          border: "none",
+          padding: 0,
+          fontFamily: "inherit",
+        }}
+      >
+        + Add rule
+      </button>
     </div>
   )
 }
@@ -232,13 +273,21 @@ function Row({
   const mine = dimensions.find((d) => d.dimension === rule.dimension)
 
   /*
-   * The row's OWN dimension is always offered, even when this school has no
-   * catalogue for it. A rule already written on faculty must not silently
-   * re-point itself at whatever the select's first option happens to be — the
-   * operator would see a different rule from the one stored, and the next
+   * WHICH DIMENSIONS THE SELECT OFFERS — B127 §8 (:471):
+   *
+   *     Object.keys(DIMS).filter(k => k === "state" || DV(k).length || k === r.dim)
+   *
+   * state always, anything with values, and THE ROW'S OWN whatever its state.
+   * The last clause is the load-bearing one: a rule already written on faculty
+   * must not silently re-point itself at the select's first option, because
+   * the operator would see a different rule from the one stored and the next
    * edit would save it.
+   *
+   * An offered dimension with no values is LABELLED " (none recorded)", and
+   * never state — whose buckets are derived per student, so it always has
+   * values.
    */
-  const offered = dimensions.some((d) => d.dimension === rule.dimension)
+  const known = dimensions.some((d) => d.dimension === rule.dimension)
     ? dimensions
     : [
         ...dimensions,
@@ -250,16 +299,38 @@ function Row({
         },
       ]
 
+  const offered = known
+    .filter(
+      (d) =>
+        d.dimension === "state" ||
+        d.allowed.length > 0 ||
+        d.dimension === rule.dimension
+    )
+    .map((d) => ({
+      ...d,
+      label:
+        d.dimension !== "state" && d.allowed.length === 0
+          ? `${d.label} (none recorded)`
+          : d.label,
+    }))
+
   /*
-   * Likewise the row's own VALUE. A value the catalogue no longer holds — a
-   * renamed faculty, say — stays selectable so the row keeps reading as what
-   * it is. The API would refuse a write of it with the allowed list, which is
-   * the honest place for that refusal.
+   * THE VALUE LIST, same ruling: a value the catalogue no longer holds — a
+   * renamed faculty, say — is prepended and LABELLED "(not in catalogue)",
+   * while the value actually submitted stays the raw one. The label is the
+   * whole point: without it the row reads as a rule on a value the school
+   * holds, and the operator has no way to know why a save was refused.
    */
-  const values =
-    mine && mine.allowed.includes(rule.value)
-      ? mine.allowed
-      : [rule.value, ...(mine?.allowed ?? [])]
+  const values: Array<{ value: string; label: string }> = (
+    mine?.allowed ?? []
+  ).map((value) => ({ value, label: value }))
+
+  if (rule.value !== "" && !values.some((v) => v.value === rule.value)) {
+    values.unshift({
+      value: rule.value,
+      label: `${rule.value} (not in catalogue)`,
+    })
+  }
 
   return (
     <div style={ROW}>
@@ -297,9 +368,9 @@ function Row({
         onChange={(e) => onValue(e.currentTarget.value)}
         style={CONTROL}
       >
-        {values.map((value) => (
-          <option key={value} value={value}>
-            {value}
+        {values.map((v) => (
+          <option key={v.value} value={v.value}>
+            {v.label}
           </option>
         ))}
       </select>
@@ -353,61 +424,6 @@ function Row({
           &#10005;
         </button>
       </div>
-    </div>
-  )
-}
-
-/**
- * "+ Add rule".
- *
- * The canvas draws a bare link because its own `addRule` seeds a dimension
- * itself. Production cannot: the body carries ONLY a dimension, and which one
- * is the operator's choice — a link that picked one for them would add a rule
- * on whichever dimension happened to be first, which on most schools is the
- * one with no catalogue.
- *
- * So the control is a select-and-add. It offers only dimensions this school
- * can key a rule on, because adding one it cannot is refused by the API with
- * FEE_RULE_DIMENSION_HAS_NO_CATALOGUE.
- */
-function AddRule({
-  dimensions,
-  onAdd,
-}: {
-  dimensions: WireRuleDimension[]
-  onAdd: (dimension: string) => void
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        marginTop: 8,
-        flexWrap: "wrap",
-      }}
-    >
-      <span style={{ fontSize: 12, fontWeight: 500, color: "var(--accent)" }}>
-        + Add rule
-      </span>
-      <span style={WORD}>on</span>
-      {dimensions.map((d) => (
-        <button
-          key={d.dimension}
-          type="button"
-          onClick={() => onAdd(d.dimension)}
-          style={{
-            ...CONTROL,
-            fontSize: 12,
-            cursor: "pointer",
-            color: "var(--accent)",
-            background: "var(--accent-soft)",
-            borderColor: "var(--accent-brd)",
-          }}
-        >
-          {d.label}
-        </button>
-      ))}
     </div>
   )
 }
