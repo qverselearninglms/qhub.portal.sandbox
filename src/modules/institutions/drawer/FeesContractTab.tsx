@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
 import { dayYearTimeWat } from "@/lib/datetime"
@@ -14,6 +14,7 @@ import {
   nothingToFix,
   type DrawnCheck,
 } from "@/modules/institutions/drawer/feeContractChecks"
+import { FeeEditor } from "@/modules/institutions/drawer/FeeEditor"
 import { amountRangeText } from "@/modules/institutions/drawer/feeContractMoney"
 import {
   isScoped,
@@ -123,6 +124,15 @@ export function FeesContractTab({
   short: string
 }) {
   const { data, isLoading, error } = useFeeContract(tenantId)
+
+  /*
+   * WHICH ROW THE EDITOR IS SHOWING, by fee id and not by index. A write
+   * refetches the whole card — the checklist and the pill turn on the SET of
+   * fees, not one of them — and an index would then point at whichever row
+   * had moved into that position, so an operator editing the second fee would
+   * find themselves editing a different one after a save.
+   */
+  const [selected, setSelected] = useState<number | null>(null)
   const saveDraft = useSaveContractDraft(tenantId)
   const publish = usePublishContract(tenantId)
 
@@ -147,6 +157,15 @@ export function FeesContractTab({
       <Muted>{serverWords(error) ?? "That contract could not be read."}</Muted>
     )
   }
+
+  /*
+   * Resolved from the CARD on each render rather than copied into state, so
+   * the row in the editor is always the row the server last answered. A copy
+   * in state goes stale the moment a write refetches, and the editor would be
+   * showing terms that had already changed.
+   */
+  const selectedFee =
+    data.live.fees.find((fee) => fee.feeTypeId === selected) ?? null
 
   const status = feeContractStatus(data)
   const tone = TONE_STYLE[status.tone]
@@ -183,9 +202,25 @@ export function FeesContractTab({
             gap: 14,
           }}
         >
-          <FeeList contract={data} short={short} />
+          <FeeList
+            contract={data}
+            short={short}
+            selected={selected}
+            onSelect={setSelected}
+          />
           <Versions contract={data} />
         </div>
+
+        {/*
+         * The editor takes the space, as the canvas gives it (flex:999 at
+         * :141): it is the column being worked in, and the fee list and the
+         * checklist are both references beside it.
+         */}
+        {selectedFee !== null && (
+          <div style={{ flex: "999 1 460px", minWidth: 0 }}>
+            <FeeEditor tenantId={tenantId} fee={selectedFee} short={short} />
+          </div>
+        )}
 
         <div style={{ flex: "1 1 280px", minWidth: 260 }}>
           <BeforePublishing
@@ -329,9 +364,13 @@ function Header({
 function FeeList({
   contract,
   short,
+  selected,
+  onSelect,
 }: {
   contract: WireFeeContract
   short: string
+  selected: number | null
+  onSelect: (feeTypeId: number) => void
 }) {
   const fees = contract.live.fees
 
@@ -371,11 +410,32 @@ function FeeList({
           const scoped = isScoped(fee.appliesTo)
 
           return (
-            <div
+            <button
               key={fee.feeTypeId}
+              type="button"
+              aria-pressed={fee.feeTypeId === selected}
+              onClick={() => onSelect(fee.feeTypeId)}
               style={{
-                background: "var(--panel)",
-                border: "1px solid transparent",
+                /*
+                 * A BUTTON, not a clickable div. The row selects what the
+                 * editor shows, so it is a control and has to be reachable by
+                 * keyboard — the canvas draws an onClick div because a canvas
+                 * has no keyboard.
+                 */
+                textAlign: "left",
+                font: "inherit",
+                cursor: "pointer",
+                display: "block",
+                width: "100%",
+                background:
+                  fee.feeTypeId === selected
+                    ? "var(--accent-soft)"
+                    : "var(--panel)",
+                border: `1px solid ${
+                  fee.feeTypeId === selected
+                    ? "var(--accent-brd)"
+                    : "transparent"
+                }`,
                 borderRadius: 13,
                 padding: "11px 12px",
                 opacity: fee.isActive ? 1 : 0.6,
@@ -449,7 +509,7 @@ function FeeList({
                     : `Recorded only — paid to ${short} directly`}
                 </div>
               )}
-            </div>
+            </button>
           )
         })}
       </div>
