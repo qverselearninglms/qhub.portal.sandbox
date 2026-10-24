@@ -202,3 +202,85 @@ describe("a finished class the register never measured", () => {
     expect(rendered).toContain("var(--panel)")
   })
 })
+
+/**
+ * OPENING ONE LECTURE — B125 §1, wired at S10.9.
+ *
+ * "Tapping a lecture navigates to the route, and Back returns to the list."
+ */
+describe("the tap that opens a lecture", () => {
+  const withSession = {
+    title: "Lecture 6 — Reported speech",
+    meta: "Today · 10:00",
+    badge: "UPCOMING" as const,
+    sessionId: "8f14e45f-ea2a-4e1b-9c3d-7b0a1f2e5d6c",
+  }
+
+  it("makes the title a button when there is an address and a handler", () => {
+    const html = renderToStaticMarkup(
+      createElement(LiveClasses, {
+        classes: [withSession],
+        attendancePercent: null,
+        attendanceNote: "",
+        onWatchRecording: () => undefined,
+        onOpenLecture: () => undefined,
+        matric: "LA/2026/1",
+        onLeft: () => undefined,
+        onRoomUnavailable: () => undefined,
+      })
+    )
+
+    // A real button, so it is keyboard-reachable and announced as an action —
+    // a div with an onClick renders identically and is neither.
+    expect(html).toContain("<button")
+    expect(html).toContain("Lecture 6 — Reported speech")
+  })
+
+  it("leaves the title inert on a row with no address", () => {
+    /*
+     * THE DISCRIMINATING HALF. `endedClass` emits no `sessionId` for a class
+     * with no room, and a tap target pointing at `/learn/live/undefined` is a
+     * link to the refusal page dressed as a lecture.
+     */
+    const html = renderToStaticMarkup(
+      createElement(LiveClasses, {
+        classes: [
+          {
+            title: "No room here",
+            meta: "26 Aug · 10:00",
+            badge: "—" as const,
+          },
+        ],
+        attendancePercent: null,
+        attendanceNote: "",
+        onWatchRecording: () => undefined,
+        onOpenLecture: () => undefined,
+        matric: "LA/2026/1",
+        onLeft: () => undefined,
+        onRoomUnavailable: () => undefined,
+      })
+    )
+
+    expect(html).toContain("No room here")
+    expect(html).not.toContain("<button")
+  })
+
+  it("leaves the title inert where no handler was given", () => {
+    // The list renders anywhere, including where there is no router — and an
+    // address with nothing to navigate with is not a tap target.
+    const html = renderToStaticMarkup(
+      createElement(LiveClasses, {
+        classes: [withSession],
+        attendancePercent: null,
+        attendanceNote: "",
+        onWatchRecording: () => undefined,
+        matric: "LA/2026/1",
+        onLeft: () => undefined,
+        onRoomUnavailable: () => undefined,
+      })
+    )
+
+    expect(html).toContain("Lecture 6 — Reported speech")
+    expect(html).not.toContain("<button")
+  })
+})

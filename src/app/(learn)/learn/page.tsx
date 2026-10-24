@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
+import { useRouter } from "next/navigation"
 
 import { errorCode, errorMessage, serverWords } from "@/lib/api-error"
 import { useTenantChrome } from "@/lib/tenant/chrome"
@@ -383,6 +384,13 @@ const CRUMB: Record<LearnView, string> = {
 }
 
 export default function LearnPage() {
+  /*
+   * S10.9 gave one lecture its own address, so the list needs a way to reach
+   * it — B125 §1's "tapping a lecture navigates to the route, and Back
+   * returns to the list". The page itself stays view-state driven; this is
+   * the one place it hands off to a route.
+   */
+  const router = useRouter()
   const [view, setView] = useState<LearnView>("home")
   /**
    * The thread the reader asked for, when they arrived by naming one.
@@ -2261,6 +2269,7 @@ export default function LearnPage() {
               ...all,
             ])
           }
+          onOpenLecture={(sessionId) => router.push(`/learn/live/${sessionId}`)}
           onWatchRecording={(title) => {
             // The canvas sends the student to the media library and logs the
             // open — the recording lives there, not behind its own player.

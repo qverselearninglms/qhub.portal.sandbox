@@ -35,6 +35,24 @@ const { logoutFromBackend } = vi.hoisted(() => ({
   logoutFromBackend: vi.fn(async () => {}),
 }))
 
+/*
+ * The app router, which the page started using at S10.9 to hand one lecture
+ * off to its own address (`/learn/live/[sessionId]`, B125 §1). `useRouter`
+ * throws "invariant expected app router to be mounted" outside a Next app
+ * tree, so a mount test has to supply one — the same shape the two console
+ * page tests use.
+ *
+ * Nothing here asserts on it: this file is about what a refused rotation
+ * leaves behind, and the router is scaffolding for that.
+ */
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}))
+
 // Only the three functions that would reach the network. Everything else is
 // the real module — `setTabSessionApp` in particular, which is what decides
 // the key a refusal is written under.

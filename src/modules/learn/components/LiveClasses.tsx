@@ -69,6 +69,7 @@ export function LiveClasses({
   attendancePercent,
   attendanceNote,
   onWatchRecording,
+  onOpenLecture,
   matric,
   onLeft,
   onRoomUnavailable,
@@ -86,6 +87,15 @@ export function LiveClasses({
   attendanceNote: string
   /** Bundle 31: opens the media library, and the open is logged. */
   onWatchRecording: (title: string) => void
+  /**
+   * Open one lecture at its own address — B125 §1's "tapping a lecture
+   * navigates to the route, and Back returns to the list".
+   *
+   * Optional, so the list renders unchanged anywhere that has no router to
+   * hand; a row with no `sessionId` is never openable either way, because
+   * there is no address to open.
+   */
+  onOpenLecture?: (sessionId: string) => void
   /** The identity the room shows. Not editable — that is the whole point. */
   matric: string
   /**
@@ -202,9 +212,42 @@ export function LiveClasses({
                 </div>
 
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 500 }}>
-                    {l.title}
-                  </div>
+                  {/*
+                    THE TITLE IS THE TAP TARGET, not the whole row. The row
+                    already carries up to three controls — Join, Watch
+                    recording, the badge — and making the container clickable
+                    would put a navigation under all of them, so a missed tap
+                    on Join would leave the class instead of entering it.
+                    B125 §1 asks for "tapping a lecture"; this is the lecture.
+
+                    A <button> and not a <div onClick>: it is reachable by
+                    keyboard and announced as an action, and the UA chrome is
+                    reset so the row looks exactly as it did.
+                  */}
+                  {l.sessionId !== undefined && onOpenLecture !== undefined ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLecture(l.sessionId as string)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        margin: 0,
+                        font: "inherit",
+                        fontSize: 13.5,
+                        fontWeight: 500,
+                        color: "inherit",
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {l.title}
+                    </button>
+                  ) : (
+                    <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                      {l.title}
+                    </div>
+                  )}
                   <div
                     style={{
                       fontSize: 11.5,
