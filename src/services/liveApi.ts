@@ -173,9 +173,30 @@ export type WireStudentSession = {
   }
   recording: {
     /**
+     * WHAT THE RECORDING IS DOING, as one of B125 §5's four words.
+     *
+     * The fact 2e could not be drawn without. `playable: false` is true of a
+     * recording still encoding AND of one that is terminally gone, and B86
+     * draws two different screens over those — 2c "The recording is
+     * processing — usually about 20 minutes" asks the student to wait, while
+     * 2e "The recording isn't available" tells them to stop. Before this, the
+     * payload answered identically for both and a client had nothing to
+     * choose on but elapsed time.
+     *
+     * Keyed `recordingState` inside `recording` because that is the name the
+     * ruling writes. `recording.state` would read better and is a one-line
+     * change if Design meant it; the written word is what ships until then.
+     *
+     * FAILED has two server-side paths — every requested rung terminal-failed,
+     * or the provider failed the whole asset — and the client does not need to
+     * tell them apart: both mean nothing further is coming.
+     */
+    recordingState: "NONE" | "PROCESSING" | "READY" | "FAILED"
+    /**
      * Bunny's own meaning of the first finished rung: the video can be played.
-     * Lets 2c say "Recording processing…" until one lands instead of guessing
-     * from elapsed time.
+     * Kept alongside `recordingState` because they answer different questions:
+     * this one is whether to show a player at all, and `rungs` is which
+     * qualities to offer in it.
      */
     playable: boolean
     rungs: Array<"240p" | "360p" | "720p">

@@ -51,7 +51,12 @@ const PAYLOAD: WireStudentSession = {
     presentAt: null,
     verdict: null,
   },
-  recording: { playable: false, rungs: [], pending: [] },
+  recording: {
+    recordingState: "PROCESSING",
+    playable: false,
+    rungs: [],
+    pending: [],
+  },
 }
 
 const answered = (payload: WireStudentSession = PAYLOAD) => {
@@ -162,6 +167,29 @@ describe("what comes back", () => {
 
     expect(attendance.neededMinutes).toBe(25)
     expect(attendance.minutes).toBe(6)
+  })
+
+  it("carries what the recording is doing, not just whether it plays", async () => {
+    /*
+     * `playable: false` is true of a recording still encoding AND of one
+     * terminally gone, and B86 draws different screens over those — 2c asks
+     * the student to wait, 2e tells them to stop. The fixture therefore pairs
+     * a FAILED state with playable:false, which is the combination that was
+     * indistinguishable before B125 §5.
+     */
+    answered({
+      ...PAYLOAD,
+      recording: {
+        recordingState: "FAILED",
+        playable: false,
+        rungs: [],
+        pending: [],
+      },
+    })
+    const { recording } = await liveApi.one(UUID)
+
+    expect(recording.recordingState).toBe("FAILED")
+    expect(recording.playable).toBe(false)
   })
 
   it("distinguishes no register taken from an absence", async () => {
