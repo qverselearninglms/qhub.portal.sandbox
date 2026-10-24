@@ -424,6 +424,11 @@ export default function PortalPage() {
   const [bell, setBell] = useState<PortalNotice[]>([])
 
   const admin = role === "admin"
+  // B123's third shell. Separate from `admin` rather than folded into it: a
+  // bursary holds the admin's FINANCE actions and none of its others, so the
+  // two booleans answer different questions and conflating them would hand
+  // over the roll.
+  const bursary = role === "bursary"
 
   /**
    * What this account may do, in the server's own words.
@@ -2357,12 +2362,39 @@ export default function PortalPage() {
           view={rollView}
           onView={setRollView}
           loading={studentsQuery.isPending}
-          title={admin ? "Student roll" : "My students"}
-          sub={
-            admin
-              ? "The register of record — status is derived from enrolment, never set by hand"
-              : `Students enrolled in ${courseList(myCodes)}`
+          /*
+           * THREE READERS, THREE HEADINGS. B123 gives the bursary its own —
+           * "Students · fees lookup", "Look a student up to see their invoices
+           * — read-only; the registry keeps the roll" — and without it a
+           * bursary officer fell through to the LECTURER's wording and was
+           * told these were "My students", enrolled in courses they do not
+           * teach.
+           */
+          title={
+            bursary
+              ? "Students · fees lookup"
+              : admin
+                ? "Student roll"
+                : "My students"
           }
+          sub={
+            bursary
+              ? "Look a student up to see their invoices — read-only; the registry keeps the roll"
+              : admin
+                ? "The register of record — status is derived from enrolment, never set by hand"
+                : `Students enrolled in ${courseList(myCodes)}`
+          }
+          /*
+           * No import for the bursary — B123's "no add, import or edit of
+           * student records". It already resolves to undefined, because
+           * `admin` is false for them; the condition is left as it is rather
+           * than adding `&& !bursary`, which would read as though the two
+           * could both be true.
+           *
+           * StudentRoll has no add or edit controls at all, so this is the
+           * whole of that rule. If it ever gains them they must take the same
+           * gate, and the roll stays the registry's.
+           */
           onImport={
             admin && mayImportRoll ? () => setImporting(true) : undefined
           }

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+
 import { describe, expect, it } from "vitest"
 
 import {
@@ -167,5 +169,52 @@ describe("the rest of the shell", () => {
     expect(toPortalShells({ shells: ["admin"] }).dual).toBe(false)
     expect(toPortalShells({ shells: ["lect"] }).dual).toBe(false)
     expect(toPortalShells({ shells: [] }).dual).toBe(false)
+  })
+})
+
+/**
+ * The narrowed Students view — B123.
+ *
+ * Asserted against the page's SOURCE, which is how this repo already pins
+ * drawn copy that lives inline in a 3,000-line component (see
+ * shells.test.ts). The strings are what matter: a bursary officer fell
+ * through to the lecturer's wording and was told these were "My students",
+ * enrolled in courses they do not teach.
+ */
+describe("what the bursary sees of the roll", () => {
+  const page = readFileSync("src/app/(portal)/portal/page.tsx", "utf8")
+
+  it("heads it as a fees lookup, in B123's words", () => {
+    // MATCHED AS A CONSTRUCT, NOT A WORD. Both strings also appear in the
+    // page's own docblock, where B123's copy is quoted — so `toContain` on
+    // the bare text passed with the heading deleted from the code, and a
+    // mutation pass caught it. A docblock is part of the haystack.
+    //
+    // The `?` is what separates them: only the ternary's branch has the
+    // string immediately after one.
+    expect(page).toMatch(/\?\s*"Students · fees lookup"/)
+    expect(page).toMatch(
+      /\?\s*"Look a student up to see their invoices — read-only; the registry keeps the roll"/
+    )
+  })
+
+  it("keeps the other two headings, so the lookup is a third and not a replacement", () => {
+    expect(page).toMatch(/\?\s*"Student roll"/)
+    expect(page).toMatch(/"My students"/)
+  })
+
+  it("decides the heading from the bursary flag, not from the admin one", () => {
+    // `admin` is false for a bursary, so without its own flag the view falls
+    // to the lecturer's branch. This is the flag that stops it.
+    expect(page).toContain('const bursary = role === "bursary"')
+  })
+
+  it("offers the bursary no import", () => {
+    // B123's "no add, import or edit of student records". StudentRoll has no
+    // add or edit controls at all, so withholding onImport is the whole rule —
+    // and it is withheld because the condition requires `admin`.
+    expect(page).toContain(
+      "admin && mayImportRoll ? () => setImporting(true) : undefined"
+    )
   })
 })
