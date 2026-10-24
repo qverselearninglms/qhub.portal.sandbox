@@ -1,0 +1,586 @@
+"use client"
+
+import { useMemo } from "react"
+
+import { serverWords } from "@/lib/api-error"
+import { dayYearTimeWat } from "@/lib/datetime"
+import {
+  useFeeContract,
+  usePublishContract,
+  useSaveContractDraft,
+} from "@/modules/institutions/hooks/use-fee-contract"
+import {
+  drawChecklist,
+  nothingToFix,
+  type DrawnCheck,
+} from "@/modules/institutions/drawer/feeContractChecks"
+import { amountRangeText } from "@/modules/institutions/drawer/feeContractMoney"
+import {
+  isScoped,
+  scopeLabel,
+} from "@/modules/institutions/drawer/feeContractScope"
+import {
+  feeContractStatus,
+  publishLabel,
+  publishState,
+  versionRow,
+} from "@/modules/institutions/drawer/feeContractStatus"
+import type {
+  WireContractFee,
+  WireFeeContract,
+} from "@/modules/institutions/services/feeContract"
+
+/**
+ * THE DRAWER'S FEES & CONTRACT TAB.
+ *
+ * Lifted from `Fee Contract Setup.dc.html` — the header (:49-58), the fee
+ * list (:73-96), the Versions card (:98-104) and "Before publishing"
+ * (:314-321). The per-fee editor (its §0–§7) is the next slice; this is the
+ * contract as a whole: what is on it, what has been published, and what stops
+ * a publish.
+ *
+ * WHO EDITS IT. Qverse's onboarding staff, holding `contracts.manage` — B93
+ * ruling 9, and the user's ruling of 2026-10-24 that supersedes B106's
+ * look-only reading of this pane. The school does not: the tenant-host fee
+ * endpoints refuse every write to Qverse-owned revenue with "raise a ticket
+ * on Support", and this surface is what answers that ticket.
+ *
+ * ===================================================================
+ * TWO THINGS THE CANVAS DRAWS THAT THIS DELIBERATELY DOES NOT
+ * ===================================================================
+ *  - "EFFECTIVE FROM THE 2026/2027 SESSION" (:583). Hardcoded in the canvas,
+ *    and `fee_contracts` holds only `id`, `draft_saved_at` and timestamps —
+ *    there is no fact behind it. Printing a session the contract does not
+ *    record would be inventing a term, on the one surface where a term is the
+ *    whole point. Deferred pending a ruling on where the session comes from;
+ *    the rest of the line ships.
+ *  - THE PREVIEW COLUMN. Its sample students are three hardcoded fictional
+ *    profiles (:357-361) with no production source, and whether it ships at
+ *    all is unspecified. Filed rather than guessed at.
+ */
+
+const CARD: React.CSSProperties = {
+  background: "var(--card)",
+  borderRadius: 18,
+  boxShadow: "var(--shadow-card)",
+  padding: 16,
+}
+
+const TONE_STYLE: Record<string, { color: string; background: string }> = {
+  draft: { color: "var(--txt3)", background: "var(--panel)" },
+  unpublished: { color: "var(--warn)", background: "var(--warn-bg)" },
+  published: { color: "var(--accent)", background: "var(--accent-soft)" },
+}
+
+const MARK_TONE: Record<DrawnCheck["severity"], string> = {
+  block: "var(--neg)",
+  warn: "var(--warn)",
+  inform: "var(--txt3)",
+}
+
+/**
+ * The tag on a fee row — whose money it is, or OFF.
+ *
+ * `tagOf` (:407): Qverse revenue, a split, or the school's. A row that is not
+ * collected reads OFF whatever it is owned by, because the ownership of a fee
+ * nobody is charged is not what the operator is scanning for.
+ */
+function feeTag(
+  fee: WireContractFee,
+  short: string
+): { text: string; color: string; background: string } {
+  if (!fee.isActive) {
+    return { text: "OFF", color: "var(--txt3)", background: "var(--panel)" }
+  }
+
+  if (fee.revenueOwner === "QVERSE") {
+    return {
+      text: "QVERSE",
+      color: "var(--accent)",
+      background: "var(--accent-soft)",
+    }
+  }
+
+  if (fee.revenueOwner === "SPLIT") {
+    return { text: "SPLIT", color: "var(--warn)", background: "var(--warn-bg)" }
+  }
+
+  return {
+    text: short.toUpperCase(),
+    color: "var(--series2)",
+    background: "var(--warn-bg)",
+  }
+}
+
+export function FeesContractTab({
+  tenantId,
+  school,
+  short,
+}: {
+  tenantId: number
+  school: string
+  /** The school's short name, as the canvas's copy uses it throughout. */
+  short: string
+}) {
+  const { data, isLoading, error } = useFeeContract(tenantId)
+  const saveDraft = useSaveContractDraft(tenantId)
+  const publish = usePublishContract(tenantId)
+
+  const checks = useMemo(
+    () => (data ? drawChecklist(data.checklist, short) : []),
+    [data, short]
+  )
+
+  if (isLoading) {
+    return <Muted>Loading this institution&apos;s fee contract…</Muted>
+  }
+
+  if (error || !data) {
+    /*
+     * The server's own sentence where it sent one, and a fallback only here —
+     * a failed READ has no drawn copy and "something went wrong" with no
+     * words at all tells the operator nothing. Every REFUSAL below renders
+     * verbatim with no fallback, because those sentences are composed for the
+     * operator and a client sentence over them would be authored copy.
+     */
+    return (
+      <Muted>{serverWords(error) ?? "That contract could not be read."}</Muted>
+    )
+  }
+
+  const status = feeContractStatus(data)
+  const tone = TONE_STYLE[status.tone]
+  const canPublish = publishState(data)
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <Header
+        school={school}
+        contract={data}
+        statusText={status.text}
+        tone={tone}
+        canPublish={canPublish}
+        onSaveDraft={() => saveDraft.mutate()}
+        onPublish={() => publish.mutate()}
+        busy={saveDraft.isPending || publish.isPending}
+        refusal={serverWords(publish.error) ?? serverWords(saveDraft.error)}
+      />
+
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 18,
+          alignItems: "flex-start",
+        }}
+      >
+        <div
+          style={{
+            flex: "1 1 260px",
+            minWidth: 240,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <FeeList contract={data} short={short} />
+          <Versions contract={data} />
+        </div>
+
+        <div style={{ flex: "1 1 280px", minWidth: 260 }}>
+          <BeforePublishing
+            checks={checks}
+            clean={nothingToFix(data.checklist)}
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Muted({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ fontSize: 13, color: "var(--txt3)", padding: "18px 2px" }}>
+      {children}
+    </div>
+  )
+}
+
+function Header({
+  school,
+  contract,
+  statusText,
+  tone,
+  canPublish,
+  onSaveDraft,
+  onPublish,
+  busy,
+  refusal,
+}: {
+  school: string
+  contract: WireFeeContract
+  statusText: string
+  tone: { color: string; background: string }
+  canPublish: { can: boolean; refusal: string | null }
+  onSaveDraft: () => void
+  onPublish: () => void
+  busy: boolean
+  refusal: string | null
+}) {
+  /*
+   * The canvas's line minus its hardcoded session clause — see the note at
+   * the top. "not saved yet" is the canvas's own wording for a draft nobody
+   * has stamped, and it is about the STAMP rather than about the rows: every
+   * row edit is written when it is made.
+   */
+  const line =
+    `Contract between Qverse Technologies and ${school} · ` +
+    (contract.draftSavedAt
+      ? `draft saved ${dayYearTimeWat(contract.draftSavedAt)}`
+      : "not saved yet")
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 16,
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>Fees &amp; contract</div>
+        <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 4 }}>
+          {line}
+        </div>
+        {(canPublish.refusal || refusal) && (
+          <div style={{ fontSize: 12, color: "var(--warn)", marginTop: 6 }}>
+            {refusal ?? canPublish.refusal}
+          </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          marginLeft: "auto",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <span
+          style={{
+            fontFamily: "'Geist Mono', monospace",
+            fontSize: 9.5,
+            letterSpacing: ".07em",
+            padding: "4px 10px",
+            borderRadius: 999,
+            whiteSpace: "nowrap",
+            ...tone,
+          }}
+        >
+          {statusText}
+        </span>
+
+        <button
+          type="button"
+          onClick={onSaveDraft}
+          disabled={busy}
+          style={{
+            fontSize: 13,
+            color: "var(--txt2)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 10,
+            padding: "9px 14px",
+            background: "transparent",
+            cursor: busy ? "default" : "pointer",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+          }}
+        >
+          Save draft
+        </button>
+
+        <button
+          type="button"
+          onClick={onPublish}
+          disabled={busy || !canPublish.can}
+          style={{
+            background: canPublish.can ? "var(--accent)" : "var(--panel)",
+            color: canPublish.can ? "#fff" : "var(--txt4)",
+            fontSize: 13,
+            fontWeight: 500,
+            padding: "10px 16px",
+            borderRadius: 10,
+            border: "none",
+            cursor: busy || !canPublish.can ? "default" : "pointer",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+          }}
+        >
+          {publishLabel(contract.liveVersion)}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function FeeList({
+  contract,
+  short,
+}: {
+  contract: WireFeeContract
+  short: string
+}) {
+  const fees = contract.live.fees
+
+  return (
+    <div style={CARD}>
+      <div style={{ fontSize: 15, fontWeight: 600 }}>Fees in this contract</div>
+      <div
+        style={{
+          fontSize: 12,
+          color: "var(--txt3)",
+          marginTop: 2,
+          lineHeight: 1.5,
+        }}
+      >
+        Switch on what Qverse collects for {short}. Each fee says whose money it
+        is, when it&apos;s raised and what it unlocks.
+      </div>
+
+      {fees.length === 0 && (
+        <div
+          style={{ fontSize: 12, color: "var(--txt4)", padding: "12px 0 2px" }}
+        >
+          No fees on this contract yet.
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+          gap: 8,
+          marginTop: 12,
+        }}
+      >
+        {fees.map((fee) => {
+          const tag = feeTag(fee, short)
+          const scoped = isScoped(fee.appliesTo)
+
+          return (
+            <div
+              key={fee.feeTypeId}
+              style={{
+                background: "var(--panel)",
+                border: "1px solid transparent",
+                borderRadius: 13,
+                padding: "11px 12px",
+                opacity: fee.isActive ? 1 : 0.6,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {fee.name}
+              </div>
+              <div
+                style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 1 }}
+              >
+                {scoped
+                  ? `Applies to ${scopeLabel(fee.appliesTo, contract.scopes)}`
+                  : (fee.familyLabel ?? "Other fee")}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: "'Geist Mono', monospace",
+                    fontSize: 9,
+                    letterSpacing: ".07em",
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    color: tag.color,
+                    background: tag.background,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {tag.text}
+                </span>
+                <span style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+                  {fee.isActive
+                    ? amountRangeText(fee)
+                    : `Not collected for ${short}`}
+                </span>
+              </div>
+
+              {/*
+               * "In the contract" is the API's own `inContract`, not a thing
+               * derived here: whether Qverse's books carry a fee is the
+               * ownership rule's answer, and a second copy of it on the
+               * client is a second answer that can disagree.
+               */}
+              {fee.isActive && (
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    marginTop: 5,
+                    color: fee.inContract ? "var(--accent)" : "var(--txt4)",
+                  }}
+                >
+                  {fee.inContract
+                    ? "In the contract"
+                    : `Recorded only — paid to ${short} directly`}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function Versions({ contract }: { contract: WireFeeContract }) {
+  return (
+    <div style={CARD}>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Versions</div>
+      <div
+        style={{
+          fontSize: 11.5,
+          color: "var(--txt3)",
+          marginTop: 4,
+          lineHeight: 1.5,
+        }}
+      >
+        Published versions never change. Invoices keep the version they were
+        raised under.
+      </div>
+
+      {contract.versions.length === 0 && (
+        <div
+          style={{ fontSize: 12, color: "var(--txt4)", padding: "10px 0 2px" }}
+        >
+          Nothing published yet.
+        </div>
+      )}
+
+      {contract.versions.map((version) => {
+        const row = versionRow(version, contract.hasUnpublishedChanges)
+
+        return (
+          <div
+            key={version.id}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "9px 0",
+              borderBottom: "1px solid var(--line)",
+            }}
+          >
+            <span
+              style={{
+                fontFamily: "'Geist Mono', monospace",
+                fontSize: 12,
+                fontWeight: 600,
+                width: 28,
+              }}
+            >
+              {row.n}
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 12 }}>{row.when}</div>
+              <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
+                {row.sub}
+              </div>
+            </div>
+            {row.isLive && (
+              <span
+                style={{
+                  fontFamily: "'Geist Mono', monospace",
+                  fontSize: 9,
+                  letterSpacing: ".07em",
+                  padding: "2px 7px",
+                  borderRadius: 999,
+                  color: "var(--accent)",
+                  background: "var(--accent-soft)",
+                }}
+              >
+                LIVE
+              </span>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function BeforePublishing({
+  checks,
+  clean,
+}: {
+  checks: DrawnCheck[]
+  clean: boolean
+}) {
+  return (
+    <div style={{ ...CARD, padding: "16px 18px" }}>
+      <div style={{ fontSize: 15, fontWeight: 600 }}>Before publishing</div>
+
+      {clean && (
+        <div
+          style={{
+            fontSize: 12.5,
+            color: "var(--accent)",
+            padding: "10px 0 2px",
+          }}
+        >
+          ✓ Nothing to fix.
+        </div>
+      )}
+
+      {checks.map((check, index) => (
+        <div
+          key={`${check.code}-${index}`}
+          style={{
+            display: "flex",
+            gap: 9,
+            padding: "8px 0",
+            borderBottom: "1px solid var(--line)",
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          <span
+            style={{
+              color: MARK_TONE[check.severity],
+              fontWeight: 700,
+              width: 12,
+              flex: "0 0 12px",
+            }}
+          >
+            {check.mark}
+          </span>
+          <span style={{ color: "var(--txt2)" }}>{check.text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}

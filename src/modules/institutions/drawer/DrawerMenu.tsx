@@ -14,6 +14,7 @@ export type DrawerTab =
   | "infra"
   | "programmes"
   | "settlements"
+  | "contract"
   | "media"
   | "audit"
 
@@ -93,6 +94,21 @@ const ITEMS: Array<{
     key: "settlements",
     label: "Settlements",
     d: "M3 6h18v12H3zM3 10h18M7 15h3",
+  },
+  {
+    // MI menuDefs: `{ key: "contract", label: "Fees & contract", d: "M6 3h9l4
+    // 4v14H6zM14 3v5h5M9 12h7M9 16h5" }` — key, label and path lifted as
+    // drawn. It sits between Settlements and Payments in the canvas; Payments
+    // does not ship, so its nearest drawn neighbours here are Settlements
+    // above and Media below, which is where it goes. Same reasoning as
+    // Programmes and Settlements above.
+    //
+    // NOT GATED ON `contracts.read`. Every item is offered and the tab says
+    // what it cannot do itself — bundle 67 ruling 27, the rule Media is
+    // written on. An absent item cannot name the permission to ask for.
+    key: "contract",
+    label: "Fees & contract",
+    d: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5",
   },
   {
     key: "media",

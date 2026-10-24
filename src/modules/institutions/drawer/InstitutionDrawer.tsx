@@ -40,6 +40,7 @@ import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
+import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
 import { InfrastructureTab } from "@/modules/institutions/drawer/InfrastructureTab"
@@ -463,6 +464,13 @@ export function InstitutionDrawer({
               />
             )}
 
+            {tab === "contract" && (
+              <FeesContractTab
+                tenantId={institution.id}
+                school={institution.name}
+                short={institution.shortName ?? institution.name}
+              />
+            )}
             {tab === "media" && <MediaTab tenantId={institution.id} />}
             {tab === "audit" && <AuditTab tenantId={institution.id} />}
             {tab === "billing" && <BillingTab tenantId={institution.id} />}

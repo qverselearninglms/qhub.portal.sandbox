@@ -1,3 +1,4 @@
+import { dayYearWat } from "@/lib/datetime"
 import type {
   WireFeeContract,
   WireFrozenVersion,
@@ -100,21 +101,6 @@ export type VersionRow = {
   copyOn: boolean
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
 /**
  * One Versions row.
  *
@@ -133,13 +119,22 @@ export function versionRow(
   hasUnpublishedChanges: boolean
 ): VersionRow {
   const by = version.publishedBy ?? "somebody no longer on the team"
-  const when =
-    version.publishedAt === null
-      ? `Published · ${by}`
-      : (() => {
-          const d = new Date(version.publishedAt)
-          return `Published ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${by}`
-        })()
+
+  /*
+   * ON THE LAGOS CLOCK, not the reader's. Console dates are pinned day-first
+   * in WAT (bundle 63 ruling 8) and a guard enforces it across every file the
+   * console imports. It matters more here than on most surfaces: an operator
+   * in another zone reading "Published 14 Jan" for a version frozen at 00:30
+   * Lagos time on the 15th is reading a different day from the school, about
+   * a document whose whole value is that both sides agree what it says.
+   *
+   * `dayYearWat` answers "" for an instant it cannot read, which is the same
+   * case as no date at all — so both fall to the undated line rather than
+   * printing "Published  · A. Rivera".
+   */
+  const day =
+    version.publishedAt === null ? "" : dayYearWat(version.publishedAt)
+  const when = day === "" ? `Published · ${by}` : `Published ${day} · ${by}`
 
   const feesOn = `${version.feesOn} ${version.feesOn === 1 ? "fee" : "fees"} on`
 

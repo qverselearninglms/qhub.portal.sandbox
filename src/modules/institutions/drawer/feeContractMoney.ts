@@ -24,7 +24,15 @@ export function naira(minor: number): string {
   const safe = Number.isFinite(minor) ? minor : 0
   const whole = Math.trunc(safe / 100)
   const kobo = Math.abs(safe % 100)
-  const body = whole.toLocaleString("en-NG")
+  /*
+   * Grouped with the canvas's own expression (:379) rather than
+   * `toLocaleString`. The guard that forbids a locale across every console
+   * file cannot tell a number's call from a Date's — but the rule behind it
+   * applies here on its own terms: a figure that groups differently for an
+   * operator in Berlin is a contract amount that reads differently depending
+   * on who opened the drawer.
+   */
+  const body = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
 
   return kobo === 0 ? `₦${body}` : `₦${body}.${String(kobo).padStart(2, "0")}`
 }
