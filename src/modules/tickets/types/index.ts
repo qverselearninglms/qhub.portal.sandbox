@@ -143,12 +143,55 @@ export type TicketQueue = {
   }
 }
 
+/**
+ * PAYMENTS and INSTALMENTS join at B126 §7, which admits the bursary to
+ * support and names the categories they work in: "Billing · Payments ·
+ * Instalments · Other".
+ *
+ * In the API's order (App\Models\Central\Ticket::CATEGORIES), because both
+ * sides validate against the same list and a reader comparing them should not
+ * have to sort first.
+ *
+ * "Other" is GENERAL, the existing catch-all. Not renamed: every ticket ever
+ * raised holds it, so a rename is a fleet-wide data migration to change a word
+ * the chip row can label however it is drawn.
+ */
 export const TICKET_CATEGORIES = [
   "GENERAL",
   "ACCESS",
   "BILLING",
+  "PAYMENTS",
+  "INSTALMENTS",
   "DATA",
   "INTEGRATION",
   "BUG",
   "FEATURE_REQUEST",
 ] as const
+
+/**
+ * The four a bursary officer works in — B126 §7, in its order.
+ *
+ * A SUBSET, not a separate list: each member is a TICKET_CATEGORIES value, so
+ * a category renamed on one side cannot drift here, and the type below fails
+ * the build rather than offering a chip the API refuses.
+ */
+export const BURSARY_TICKET_CATEGORIES = [
+  "BILLING",
+  "PAYMENTS",
+  "INSTALMENTS",
+  "GENERAL",
+] as const satisfies readonly (typeof TICKET_CATEGORIES)[number][]
+
+/**
+ * What each chip says. "Other" is the one that differs from its stored value,
+ * for the reason above; the rest are their own names in sentence case.
+ */
+export const BURSARY_CATEGORY_LABELS: Record<
+  (typeof BURSARY_TICKET_CATEGORIES)[number],
+  string
+> = {
+  BILLING: "Billing",
+  PAYMENTS: "Payments",
+  INSTALMENTS: "Instalments",
+  GENERAL: "Other",
+}
