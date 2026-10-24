@@ -178,8 +178,17 @@ const studentNav: NavGroup[] = [
         icon: CalendarDays,
       },
       {
+        // `/student/payments` has never existed. The page that answers this
+        // entry is `/student/fees` — "My Fees · View and pay your outstanding
+        // fee obligations" — and it has been there the whole time, with its
+        // own invoice and payment-callback routes beneath it. A student
+        // signing in through /auth/signin lands in this shell and met a dead
+        // link where their fees should be.
+        //
+        // The LABEL is left alone. Renaming it to match the page's own "My
+        // Fees" heading is a copy decision, and this is a defect fix.
         title: "Payments",
-        href: "/student/payments",
+        href: "/student/fees",
         matchExactOnly: true,
         icon: CreditCard,
       },
