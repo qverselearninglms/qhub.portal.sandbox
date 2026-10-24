@@ -12,7 +12,7 @@ import {
   landsChips,
   ownerChips,
 } from "@/modules/institutions/drawer/feeContractChips"
-import { naira } from "@/modules/institutions/drawer/feeContractMoney"
+import { RuleLadder } from "@/modules/institutions/drawer/RuleLadder"
 import { useEditContractFee } from "@/modules/institutions/hooks/use-fee-contract"
 import type {
   FeeDraftWrite,
@@ -325,60 +325,21 @@ export function FeeEditor({
           onCommit={(majorUnits) => write({ amount: majorUnits })}
         />
 
+        {/*
+         * THE LADDER IS NOW AUTHORED HERE, not shown read-only. It has its
+         * own read — the contract card's rule projection carries no ids,
+         * because that is the frozen contract shape — so the component
+         * fetches by fee rather than taking `fee.rules`.
+         *
+         * The flat amount is passed down because it is what a student
+         * matching no rule pays, and the ladder says so when it is empty.
+         */}
         {fee.pricingMode === "rules" && (
-          <div style={{ marginTop: 12 }}>
-            <div
-              style={{ fontSize: 12, color: "var(--txt3)", lineHeight: 1.5 }}
-            >
-              Checked top to bottom — the first rule that matches a student sets
-              their amount.
-            </div>
-            {fee.rules.length === 0 ? (
-              <div style={{ ...HINT, color: "var(--warn)" }}>
-                No rules yet, so everyone pays {naira(fee.amountMinor)}.
-              </div>
-            ) : (
-              fee.rules.map((rule) => (
-                <div
-                  key={`${rule.position}-${rule.dimension}-${rule.value}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "8px 0",
-                    borderBottom: "1px solid var(--line)",
-                    fontSize: 12.5,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: "'Geist Mono', monospace",
-                      fontSize: 11,
-                      color: "var(--txt4)",
-                      width: 18,
-                    }}
-                  >
-                    {rule.position}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    {rule.dimension} · {rule.value}
-                  </span>
-                  <span style={{ fontFamily: "'Geist Mono', monospace" }}>
-                    {naira(rule.amountMinor)}
-                  </span>
-                </div>
-              ))
-            )}
-            {/*
-             * READ-ONLY. Pricing rules have full CRUD on the tenant host and
-             * no platform route, so the console can say a fee varies by
-             * student and cannot yet author what it varies by.
-             */}
-            <div style={HINT}>
-              Rules are read-only here for now — they are edited on the
-              school&apos;s own fee schedule.
-            </div>
-          </div>
+          <RuleLadder
+            tenantId={tenantId}
+            feeTypeId={fee.feeTypeId}
+            flatAmountMinor={fee.amountMinor}
+          />
         )}
 
         <div style={{ ...SECTION, marginTop: 20 }}>6 · DUE DATE</div>

@@ -29,6 +29,16 @@ vi.mock("@/modules/institutions/hooks/use-fee-contract", () => ({
   }),
 }))
 
+/*
+ * The ladder has its own read and its own suite (RuleLadder.test.tsx). Mocked
+ * to a bare marker here so this file stays about the EDITOR: what it writes
+ * and which controls it offers. Without the mock the ladder would reach for a
+ * real query client, and a failure in it would read as a failure here.
+ */
+vi.mock("@/modules/institutions/drawer/RuleLadder", () => ({
+  RuleLadder: () => "THE LADDER",
+}))
+
 import type { WireContractFee } from "@/modules/institutions/services/feeContract"
 
 import { FeeEditor, commissionApplies } from "./FeeEditor"
@@ -326,49 +336,24 @@ describe("money and percentages", () => {
 })
 
 describe("the rule ladder", () => {
-  it("says everyone pays the flat amount when a varying fee has no rules", () => {
-    mount(editor({ pricingMode: "rules", rules: [], amountMinor: 2500000 }))
+  /**
+   * The editor's remaining responsibility for the ladder is exactly this:
+   * mount it for a fee that varies by student and not for one that does not.
+   * Everything else — the rows, the reordering, the units, the empty-catalogue
+   * state — belongs to RuleLadder and is tested there, because the ladder has
+   * its OWN read (the contract card's rule projection carries no ids, so
+   * nothing there can address a rule).
+   */
+  it("mounts the ladder for a fee that varies by student", () => {
+    mount(editor({ pricingMode: "rules" }))
 
-    expect(text()).toContain("No rules yet, so everyone pays ₦25,000")
+    expect(text()).toContain("THE LADDER")
   })
 
-  it("lists the rules in position order with their amounts", () => {
-    mount(
-      editor({
-        pricingMode: "rules",
-        rules: [
-          {
-            position: 1,
-            dimension: "state",
-            value: "Ebonyi (indigene)",
-            amountMinor: 1500000,
-          },
-          {
-            position: 2,
-            dimension: "level",
-            value: "100 Level",
-            amountMinor: 2000000,
-          },
-        ],
-      })
-    )
-
-    expect(text()).toContain("Ebonyi (indigene)")
-    expect(text()).toContain("₦15,000")
-    expect(text()).toContain("₦20,000")
-  })
-
-  /** Read-only, because pricing rules have no platform route yet. */
-  it("says the ladder is not editable here", () => {
-    mount(editor({ pricingMode: "rules", rules: [] }))
-
-    expect(text()).toContain("Rules are read-only here for now")
-  })
-
-  it("draws no ladder for a flat fee", () => {
+  it("does not mount it for a flat fee", () => {
     mount(editor({ pricingMode: "flat" }))
 
-    expect(text()).not.toContain("Checked top to bottom")
+    expect(text()).not.toContain("THE LADDER")
   })
 })
 
