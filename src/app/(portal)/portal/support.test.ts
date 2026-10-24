@@ -228,7 +228,14 @@ describe("the portal page's Support screen", () => {
   it("raises against the server and reads the list again, keeping no local copy", () => {
     const raise = block("{raising && (", "/>")
 
-    expect(raise).toMatch(/supportApi\.raise\(\{ subject, body \}\)/)
+    /*
+     * `category` joined the body at B126 §7 — undefined for every role but the
+     * bursary, whose four chips send one. Matched with the category rather
+     * than loosened to `.raise(` so this still pins that the WHOLE payload
+     * goes to the server and nothing is held locally, which is the test's
+     * point.
+     */
+    expect(raise).toMatch(/supportApi\.raise\(\{ subject, body, category \}\)/)
     expect(raise).toMatch(/ticketsQuery\.refetch\(\)/)
     // The receipt names the reference the server gave back, so a raise that
     // failed leaves no row and no bell line behind it.

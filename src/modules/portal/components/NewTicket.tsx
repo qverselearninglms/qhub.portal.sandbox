@@ -1,6 +1,13 @@
 "use client"
 
 import { useState } from "react"
+import {
+  BURSARY_DEFAULT_CATEGORY,
+  bursaryChips,
+  prefixedSubject,
+  raisesWithChips,
+  type BursaryCategory,
+} from "@/modules/tickets/bursaryRaise"
 
 import { Modal } from "@/modules/portal/components/Modal"
 
@@ -16,6 +23,7 @@ export function NewTicket({
   initial = null,
   onClose,
   onRaise,
+  role = null,
 }: {
   /**
    * The words the composer opens with, for a ticket something else already
@@ -28,10 +36,23 @@ export function NewTicket({
    */
   initial?: { subject: string; body: string } | null
   onClose: () => void
-  onRaise: (t: { subject: string; body: string }) => void
+  onRaise: (t: { subject: string; body: string; category?: string }) => void
+  /**
+   * Who is raising it — B126 §7.
+   *
+   * A bursary officer picks from four categories and has their subject
+   * prefixed; everybody else sends no category at all, exactly as before, and
+   * the API defaults it to GENERAL. Optional so every existing caller is
+   * unchanged.
+   */
+  role?: string | null
 }) {
   const [subject, setSubject] = useState(initial?.subject ?? "")
   const [body, setBody] = useState(initial?.body ?? "")
+  const chips = raisesWithChips(role)
+  const [category, setCategory] = useState<BursaryCategory>(
+    BURSARY_DEFAULT_CATEGORY
+  )
 
   const ready = subject.trim().length > 2 && body.trim().length > 5
 
@@ -48,6 +69,59 @@ export function NewTicket({
         Goes straight to the Qverse platform queue — the SLA clock starts when
         the platform team sets its priority.
       </div>
+
+      {chips && (
+        <>
+          <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 7 }}>
+            Category
+          </div>
+          {/*
+            ABOVE the subject, because the category frames what the subject is
+            about — and because B126 §7 prefixes the subject with it, so
+            choosing after typing is choosing after the thing it labels.
+
+            Real buttons with `aria-pressed`: the four are keyboard-reachable
+            and the chosen one is announced, which a background colour alone
+            cannot do.
+          */}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 6,
+              marginBottom: 12,
+            }}
+          >
+            {bursaryChips().map(({ value, label }) => {
+              const on = category === value
+
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setCategory(value)}
+                  style={{
+                    font: "inherit",
+                    fontSize: 12,
+                    padding: "5px 10px",
+                    borderRadius: 8,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    border: on
+                      ? "1px solid var(--accent-brd)"
+                      : "1px solid var(--line)",
+                    background: on ? "var(--accent-soft)" : "transparent",
+                    color: on ? "var(--txt)" : "var(--txt2)",
+                  }}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
 
       <input
         value={subject}
@@ -98,7 +172,25 @@ export function NewTicket({
           disabled={!ready}
           onClick={() => {
             if (!ready) return
-            onRaise({ subject: subject.trim(), body: body.trim() })
+            /*
+             * B126 §7's "[Category]" prefix, applied HERE rather than as the
+             * officer types — the field holds their own words, and the prefix
+             * is not something they have to type around or delete.
+             *
+             * `prefixedSubject` is idempotent and replaces a stale prefix,
+             * which matters because this composer keeps its values: changing
+             * the chip after typing must re-label rather than stack, and a
+             * second attempt after a refused one must not double the prefix.
+             */
+            onRaise(
+              chips
+                ? {
+                    subject: prefixedSubject(subject, category),
+                    body: body.trim(),
+                    category,
+                  }
+                : { subject: subject.trim(), body: body.trim() }
+            )
           }}
           style={{
             marginLeft: "auto",

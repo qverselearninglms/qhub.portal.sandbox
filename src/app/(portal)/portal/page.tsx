@@ -3157,16 +3157,25 @@ export default function PortalPage() {
       {raising && (
         <NewTicket
           initial={ticketDraft}
+          /*
+           * B126 §7: a bursary officer picks from four categories and has
+           * their subject prefixed. Everybody else sends no category and the
+           * API defaults it, exactly as before.
+           */
+          role={role}
           onClose={() => {
             setRaising(false)
             setTicketDraft(null)
           }}
-          onRaise={async ({ subject, body }) => {
+          onRaise={async ({ subject, body, category }) => {
             // Bundle 30 removed the priority chips: the platform team sets
             // priority when they pick a ticket up, which is what the endpoint
             // already did. With nothing left for it to discard, raising a
             // ticket is a real request rather than a session-local one.
-            const created = await supportApi.raise({ subject, body })
+            // `category` is undefined for every role but the bursary, and
+            // the endpoint defaults it to GENERAL — so this one call serves
+            // both without a branch.
+            const created = await supportApi.raise({ subject, body, category })
             await ticketsQuery.refetch()
 
             setBell((n) => [
