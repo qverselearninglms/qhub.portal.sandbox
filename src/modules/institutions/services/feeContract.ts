@@ -213,6 +213,20 @@ export type FeeDraftWrite = {
   cadence?: string | null
   gate?: string | null
   dueDays?: number | null
+  /**
+   * "Same for everyone" or "Varies by student" — the canvas's §5 toggle.
+   *
+   * CONSOLE-ONLY. `pricing_mode` is a contract term (§5 is "how much"), so
+   * B93 ruling 9 keeps it off the school's surface the way it keeps
+   * `commissionBps` and the ownership columns off it — the tenant host's
+   * request classes do not carry it and a test on the API asserts they do
+   * not.
+   *
+   * It decides whether a fee's rule ladder is CONSULTED AT ALL: until the API
+   * accepted this, nothing wrote the column, so every fee stayed flat and
+   * pricing rules never changed what a student was charged.
+   */
+  pricingMode?: "flat" | "rules"
 }
 
 /** Only on create: a family is written once and never re-pointed. */

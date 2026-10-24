@@ -143,6 +143,22 @@ describe("feeContract write names", () => {
     }
   })
 
+  /**
+   * `pricingMode` is the one write key with no counterpart on the tenant
+   * host, and it is the key that decides whether a fee's rule ladder is
+   * consulted at all. Pinned by name because a rename would be silent: the
+   * API validates it with `sometimes`, so a misspelled key is skipped rather
+   * than refused, and the fee would stay flat while the pane showed
+   * "Varies by student".
+   */
+  it("sends the pricing mode under the name the API validates", async () => {
+    patch.mockResolvedValueOnce({ data: { feeTypeId: 3 } })
+
+    await feeContractService.editFee(7, 3, { pricingMode: "rules" })
+
+    expect(patch.mock.calls.at(-1)?.[1]).toEqual({ pricingMode: "rules" })
+  })
+
   it("keeps commission in basis points, where ten percent is 1000", async () => {
     patch.mockResolvedValueOnce({ data: { feeTypeId: 3 } })
 
