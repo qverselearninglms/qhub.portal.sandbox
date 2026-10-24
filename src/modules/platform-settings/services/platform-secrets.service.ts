@@ -24,15 +24,21 @@ import { platformSettingsKeys } from "@/modules/platform-settings/services/platf
  * everything that reads this page's account settings, and nothing which merely
  * reads settings should acquire a function that takes a secret.
  *
- * Write-only in the strict sense the copy promises. Neither call reads a value
- * back — the API answers whether a row holds one, when, and who stored it, and
- * the types below have no field a value could arrive in.
+ * Write-only in the strict sense the copy promises, FOR EVERY CREDENTIAL. A
+ * credential row has no field a value could arrive in — see the union below,
+ * which is how that stays true now that two rows are exceptions.
+ *
+ * B126 §4 made those two exceptions: Bunny's library id and pull zone host are
+ * identifiers, not secrets. They appear in every playback URL a student's
+ * browser requests, and the drawn card says so — "shown in full. The keys
+ * above are what's secret." Hiding them would stop an operator checking what
+ * they typed against the Bunny dashboard, which is what the card is for.
  */
 const AUTH = { access_token: true } as const
 
 const BASE = "/platform/secrets"
 
-export type PlatformSecretRow = SecretRow & {
+type PlatformRowBase = SecretRow & {
   /**
    * Who stored it, or null for a row that holds nothing. Answered by the API,
    * drawn nowhere — for the same reason `setAt` is drawn nowhere on the card
@@ -41,6 +47,35 @@ export type PlatformSecretRow = SecretRow & {
    */
   setBy: string | null
 }
+
+/**
+ * A credential. NO `value` FIELD, deliberately — the guarantee the card's copy
+ * makes is kept by the type, so a value cannot arrive in one by accident.
+ */
+export type PlatformCredentialRow = PlatformRowBase & {
+  identifier?: false
+}
+
+/**
+ * An identifier — B126 §4's two. The only rows that carry a value at all.
+ *
+ * `value` is nullable because an identifier that has never been set holds
+ * nothing, which is the state production is in for the pull zone host: the
+ * card draws an em dash rather than an empty cell.
+ */
+export type PlatformIdentifierRow = PlatformRowBase & {
+  identifier: true
+  value: string | null
+}
+
+/**
+ * A DISCRIMINATED UNION on `identifier`, rather than an optional `value` on one
+ * row type. The difference is the point: with an optional field, every
+ * credential row would have somewhere a value could be read from, and the
+ * guard asserting none does would have nothing left to assert. This way the
+ * compiler refuses `row.value` until the row is narrowed to an identifier.
+ */
+export type PlatformSecretRow = PlatformCredentialRow | PlatformIdentifierRow
 
 /** GET /platform/secrets. No health code — that table is per school. */
 export type PlatformSecretsRead = { data: PlatformSecretRow[] }

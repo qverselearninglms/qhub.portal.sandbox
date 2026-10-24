@@ -1118,7 +1118,23 @@ export function LiveCredentialsSection({ canManage }: { canManage: boolean }) {
     })
   )
 
-  const rows = data?.data ?? []
+  const answered = data?.data ?? []
+
+  /*
+   * TWO CARDS, BECAUSE TWO OF THESE ROWS ARE NOT SECRETS — B126 §4.
+   *
+   * The card below promises "never shown again", and that stopped being true
+   * of the whole list when Bunny's library id and pull zone host joined it:
+   * they appear in every playback URL a student's browser requests, and the
+   * drawn card says so in its own words — "Identifiers, not secrets ... so
+   * they're shown in full. The keys above are what's secret."
+   *
+   * Partitioned on the API's own `identifier` flag rather than on a list
+   * repeated here, so the decision stays in PlatformSecret::IDENTIFIERS where
+   * the reasoning is written down and this surface cannot disagree with it.
+   */
+  const rows = answered.filter((row) => row.identifier !== true)
+  const identifiers = answered.filter((row) => row.identifier === true)
 
   return (
     <>
@@ -1127,10 +1143,11 @@ export function LiveCredentialsSection({ canManage }: { canManage: boolean }) {
         description="Write-only — entered once, stored encrypted, never shown again; replacing is the only edit. Each write is confirmed and logged individually."
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {/* Every key the API answers, in the order it answers them. Credo
-              is not among them and cannot be: those keys move money into a
-              school's own bank account, so they stay per school on the
-              drawer's card. */}
+          {/* Every SECRET key the API answers, in the order it answers them.
+              Credo is not among them and cannot be: those keys move money into
+              a school's own bank account, so they stay per school on the
+              drawer's card. Bunny's two identifiers are not among them either
+              — they are shown in full on their own card below. */}
           {rows.map((row) => {
             const state = rowState(row.set)
 
@@ -1194,6 +1211,77 @@ export function LiveCredentialsSection({ canManage }: { canManage: boolean }) {
           {LIVE_CREDENTIALS_INHERITANCE} {LIVE_CREDENTIALS_WEBHOOK_REACH}
         </div>
       </Card>
+
+      {/*
+        B126 §4's "Bunny library" card. Rendered only when the API answers
+        identifier rows, so a console running against an older API shows what
+        it did before rather than an empty card.
+      */}
+      {identifiers.length > 0 && (
+        <Card
+          title="Bunny library"
+          description="Identifiers, not secrets — they appear in every playback URL, so they're shown in full. The keys above are what's secret."
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {identifiers.map((row) => (
+              <div
+                key={row.key}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "190px minmax(0,1fr) auto",
+                  columnGap: 12,
+                  alignItems: "center",
+                  padding: "8px 10px",
+                  background: "var(--panel)",
+                  borderRadius: 10,
+                }}
+              >
+                <div className="qhub-mono" style={{ fontSize: 11 }}>
+                  {row.key}
+                </div>
+                {/*
+                  THE VALUE, IN FULL. An em dash where there is none — which is
+                  the state production is in for the pull zone host until it is
+                  entered — rather than an empty cell, which reads as a
+                  rendering fault beside a row that has one.
+                */}
+                <div
+                  className="qhub-mono"
+                  style={{
+                    fontSize: 11.5,
+                    color: row.value === null ? "var(--txt4)" : "var(--txt2)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {row.value ?? "—"}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEntry({ key: row.key, value: "" })}
+                  disabled={!canManage || store.isPending}
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    color: "var(--txt2)",
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 8,
+                    padding: "5px 12px",
+                    cursor:
+                      canManage && !store.isPending ? "pointer" : "default",
+                    whiteSpace: "nowrap",
+                    background: "transparent",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {row.set ? "Replace" : "Set"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Withheld outright without the write's grant. Nothing could open it
           anyway — the only thing that sets `entry` is the row action, which

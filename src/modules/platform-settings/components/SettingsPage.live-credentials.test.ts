@@ -420,18 +420,74 @@ describe("a write sends the key, and the value is never answered back", () => {
     }
   })
 
-  it("has no reader for a value anywhere on the section or its service", () => {
-    // The row type carries `key`, `set`, `setAt` and `setBy`. A `value`
-    // appears in exactly two places: the entry the operator is typing, and
-    // the body that carries it to the API.
-    expect(serviceSource).not.toMatch(/data\.value|row\.value/)
-    expect(
-      serviceSource.slice(
-        serviceSource.indexOf("export type PlatformSecretRow"),
-        serviceSource.indexOf("/** GET /platform/secrets")
-      )
-    ).not.toContain("value")
-    expect(source).not.toMatch(/row\.value/)
+  /**
+   * Source with comments removed.
+   *
+   * EVERY ASSERTION BELOW THAT SEARCHES FOR CODE NEEDS THIS, because the code it
+   * searches for is also DESCRIBED in the docblocks beside it — "the compiler
+   * refuses `row.value`", "NO `value` FIELD" — and a comment is part of the
+   * haystack. Three assertions in this repo have been made unfalsifiable that
+   * way; two of them were caught only because the thing they guarded was
+   * deliberately broken to check.
+   */
+  function withoutComments(code: string): string {
+    return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
+  }
+
+  it("has no reader for a CREDENTIAL's value, on the section or its service", () => {
+    /*
+     * NARROWED AT B126 §4, not relaxed. Two rows are now identifiers rather
+     * than secrets — Bunny's library id and pull zone host, which appear in
+     * every playback URL — and the drawn card shows them in full. Every OTHER
+     * row keeps the guarantee this test was written for.
+     *
+     * The service still reads no value at all: `index` and `store` hand back
+     * whatever the API answered, and nothing here reaches into it.
+     */
+    expect(withoutComments(serviceSource)).not.toMatch(/data\.value|row\.value/)
+
+    /*
+     * AND THE CREDENTIAL CARD STILL READS NONE. Scoped to its own block —
+     * from its title to the identifier card's — because a check over the whole
+     * file would now pass only by being deleted, and the claim is worth
+     * keeping: the card that promises "never shown again" must have no way to
+     * show one.
+     */
+    const credentialCard = source.slice(
+      source.indexOf('title="Live-class credentials"'),
+      source.indexOf('title="Bunny library"')
+    )
+
+    expect(credentialCard).not.toBe("")
+    expect(withoutComments(credentialCard)).not.toMatch(/row\.value/)
+  })
+
+  it("keeps the guarantee in the TYPE, which is stronger than this file", () => {
+    /*
+     * The real guard is now the discriminated union: `PlatformCredentialRow`
+     * has no `value` field, so `row.value` on a credential is a COMPILE error
+     * rather than something a regex has to notice. Verified by making the
+     * change and watching tsc refuse it, not assumed.
+     *
+     * Asserted structurally so the union cannot be flattened back into one
+     * row type with an optional `value` — which would compile, pass the case
+     * above, and quietly give every credential row somewhere a value could be
+     * read from.
+     */
+    expect(serviceSource).toContain("export type PlatformCredentialRow")
+    expect(serviceSource).toContain("export type PlatformIdentifierRow")
+    expect(serviceSource).toContain(
+      "export type PlatformSecretRow = PlatformCredentialRow | PlatformIdentifierRow"
+    )
+
+    const credentialType = serviceSource.slice(
+      serviceSource.indexOf("export type PlatformCredentialRow"),
+      serviceSource.indexOf("export type PlatformIdentifierRow")
+    )
+
+    // The FIELD, not the word: this type's own docblock explains that it has
+    // no value field, so a `toContain("value")` matches the explanation.
+    expect(withoutComments(credentialType)).not.toMatch(/\bvalue\s*[?:]/)
   })
 
   it("hands react-query the key, and holds the paste off to one side", () => {
