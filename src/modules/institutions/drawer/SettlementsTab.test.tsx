@@ -645,6 +645,44 @@ describe("§ the settlements tab strip and month list", () => {
     expect(mocks.statements).toHaveBeenCalledWith(7)
   })
 
+  /**
+   * THE WHITE SCREEN THIS TAB SHIPPED WITH, pinned as a rendered sentence.
+   *
+   * The service was typed as returning a bare array while the endpoint answers
+   * `{ months: [...] }`, and `apiClient.get<T>` asserts rather than parses — so
+   * `data` arrived as an OBJECT. `data.length` was `undefined`, the
+   * `length === 0` guard passed because `0 === undefined` is false, and
+   * `months[0]!.period` threw "Cannot read properties of undefined (reading
+   * 'period')". A non-null assertion is what let it compile.
+   *
+   * The service is fixed; this pins the component's own half, which is the
+   * part that decides whether the next shape change is a sentence or a crash.
+   * Asserted as "renders the empty note AND does not throw", because a test
+   * that only checked for the note would pass against a component that threw
+   * before reaching it.
+   */
+  it("says there are no months rather than crashing on a non-array answer", async () => {
+    mocks.statements.mockReturnValue(
+      // Exactly what the endpoint sends, which is what the client used to pass
+      // through untouched.
+      statementsAnswer({ data: { months: MONTHS } as unknown as Summary[] })
+    )
+
+    await expect(
+      mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+    ).resolves.not.toThrow()
+
+    expect(text()).toContain("No months to show yet.")
+  })
+
+  it("says the same for an answer that is not a collection at all", async () => {
+    mocks.statements.mockReturnValue(statementsAnswer({ data: undefined }))
+
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    expect(text()).toContain("No months to show yet.")
+  })
+
   it("lists every month in the order the server sent them", async () => {
     await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
 

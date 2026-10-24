@@ -50,8 +50,38 @@ export const platformSettlementsService = {
    * Every month the tenant has, as SUMMARY rows — seven keys each, not whole
    * statements. Needs `settlements.read`.
    */
-  listStatements: (tenantId: number): Promise<SettlementStatementSummary[]> =>
-    apiClient.get<SettlementStatementSummary[]>(statementsPath(tenantId), AUTH),
+  /**
+   * The months, UNWRAPPED FROM `{ months: [...] }`.
+   *
+   * THIS CRASHED THE SETTLEMENTS TAB IN PRODUCTION, and the way it crashed is
+   * the reason the unwrap is spelled out here rather than fixed quietly.
+   *
+   * `PlatformTenantStatementController::index` answers
+   * `['months' => ...]` (:189) with no `data` envelope, while this was typed
+   * as a bare array — and `apiClient.get<T>` is a type ASSERTION over the
+   * body, not a parse, so nothing checked it. The caller then did
+   *
+   *     const months = data ?? []
+   *     if (months.length === 0) return "No months to show yet."
+   *     const selected = period ?? months[0]!.period
+   *
+   * and `{months: [...]}` has no `length`, so `0 === undefined` was false, the
+   * empty guard passed, and `months[0]` was undefined:
+   * "Cannot read properties of undefined (reading 'period')" — a white screen
+   * on a tab that had a correct empty state sitting right above the throw.
+   *
+   * `?? []` on the way out, because an answer without the key is an answer
+   * with no months, and the caller's empty state is the right thing to show.
+   */
+  listStatements: async (
+    tenantId: number
+  ): Promise<SettlementStatementSummary[]> =>
+    (
+      await apiClient.get<{ months?: SettlementStatementSummary[] }>(
+        statementsPath(tenantId),
+        AUTH
+      )
+    ).months ?? [],
 
   /** One whole month. Needs `settlements.read`. */
   getStatement: (

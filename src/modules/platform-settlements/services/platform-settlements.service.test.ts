@@ -166,3 +166,83 @@ describe("recording a refund", () => {
     ).resolves.toEqual(answer)
   })
 })
+
+/**
+ * THE ENVELOPE, pinned against what the API actually sends.
+ *
+ * `listStatements` was typed as returning a bare array while
+ * `PlatformTenantStatementController::index` answers `['months' => [...]]`
+ * (:189). `apiClient.get<T>` is a type ASSERTION over the body, not a parse,
+ * so `tsc` could not see it and the whole Settlements tab died on production:
+ * "Cannot read properties of undefined (reading 'period')".
+ *
+ * The crash is worth spelling out, because the tab HAD a correct empty state
+ * sitting two lines above the throw. The consumer did
+ *
+ *     const months = data ?? []
+ *     if (months.length === 0) return "No months to show yet."
+ *     const selected = period ?? months[0]!.period
+ *
+ * and an object has no `length`, so `0 === undefined` was false, the guard
+ * passed, and `months[0]` was undefined. A non-null assertion is what let it
+ * compile.
+ *
+ * So the mock here answers exactly what the server answers, and the test
+ * fails if the client stops unwrapping it.
+ */
+describe("platformSettlementsService.listStatements", () => {
+  beforeEach(() => {
+    get.mockReset()
+  })
+
+  const aMonth = (period: string) => ({
+    period,
+    statusLabel: "Draft",
+    collectedMinor: 1500000,
+  })
+
+  it("unwraps the months the server wraps them in", async () => {
+    get.mockResolvedValueOnce({
+      months: [aMonth("2026-10"), aMonth("2026-09")],
+    })
+
+    const months = await platformSettlementsService.listStatements(7)
+
+    expect(Array.isArray(months)).toBe(true)
+    expect(months.map((month) => month.period)).toEqual(["2026-10", "2026-09"])
+  })
+
+  /**
+   * The regression, stated as what the CONSUMER does with it — because
+   * "returns an array" is satisfied by a client that happens to be right once,
+   * while this is the exact pair of reads that threw.
+   */
+  it("never returns the envelope itself", async () => {
+    const envelope = { months: [aMonth("2026-10")] }
+    get.mockResolvedValueOnce(envelope)
+
+    const months = await platformSettlementsService.listStatements(7)
+
+    expect(months).not.toBe(envelope)
+    expect(months).not.toHaveProperty("months")
+    expect(months.length).toBe(1)
+    expect(months[0]?.period).toBe("2026-10")
+  })
+
+  /** An answer with no months is no months, not a crash. */
+  it("answers an empty list when the key is absent", async () => {
+    get.mockResolvedValueOnce({})
+
+    await expect(platformSettlementsService.listStatements(7)).resolves.toEqual(
+      []
+    )
+  })
+
+  it("asks the tenant's own statements path", async () => {
+    get.mockResolvedValueOnce({ months: [] })
+
+    await platformSettlementsService.listStatements(7)
+
+    expect(get.mock.calls.at(-1)?.[0]).toContain("/tenants/7/statements")
+  })
+})

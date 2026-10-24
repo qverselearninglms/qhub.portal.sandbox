@@ -2207,13 +2207,30 @@ function StatementsView({
     )
   }
 
-  const months = data ?? []
+  const months = Array.isArray(data) ? data : []
 
+  /*
+   * `Array.isArray`, NOT `data ?? []`, and the empty test below is not enough
+   * on its own — this exact line put a white screen on production.
+   *
+   * The service was typed as returning a bare array while the endpoint answers
+   * `{ months: [...] }`, and `apiClient.get<T>` asserts rather than parses. So
+   * `data` was an OBJECT: `data.length` was `undefined`, `0 === undefined` was
+   * false, this guard passed, and `months[0]!.period` threw
+   * "Cannot read properties of undefined (reading 'period')".
+   *
+   * The service is fixed, so this is belt and braces — but it is the half that
+   * degrades to a sentence instead of a crash when a payload changes shape
+   * again, which is worth more here than being right once: the guard now tests
+   * what is true of the FAILURE (not an array) rather than only what is true
+   * of one success (length zero).
+   */
   if (months.length === 0) {
-    // Not drawn, and unreachable by construction: `periods()` always
-    // includes the current month, so the shortest possible list is one row.
-    // Said rather than rendered as an empty card, because a card with a
-    // heading and nothing under it reads as a failed load.
+    // `periods()` always includes the current month, so the shortest list the
+    // server can answer is one row — this is reachable only when the read
+    // answered nothing usable. Said rather than rendered as an empty card,
+    // because a card with a heading and nothing under it reads as a failed
+    // load.
     return <StatementsNote>No months to show yet.</StatementsNote>
   }
 
