@@ -54,6 +54,10 @@ const NOTICE_LEAVING_LECTURER = "Admin view — back to the institution shell"
 export const SHELL_HOME: Record<PortalRole, PortalView> = {
   lect: "courses",
   admin: "overview",
+  // B123: the bursary lands on BILLING, not Overview. A finance officer put
+  // on Overview would open the portal looking at somebody else's work — and
+  // the canvas does the same, `view: S.role === "bursary" ? "billing" : ...`.
+  bursary: "billing",
 }
 
 /** What the portal keeps of /auth/me's `portal` key. */
@@ -67,6 +71,20 @@ export type PortalShells = {
 /** No session, or an /auth/me that could not be read: one shell, no pill. */
 export const NO_SHELLS: PortalShells = { dual: false, home: SHELL_HOME }
 
+/**
+ * The two shells the switch pill moves between — and `bursary` IS DELIBERATELY
+ * NOT ONE OF THEM.
+ *
+ * `dual` below is `SHELL_KEYS.every(...)`, so adding a third key would demand
+ * that an account hold all three before the pill appeared, and the pill would
+ * vanish for every lecturer-administrator in the estate. Nothing would throw;
+ * the switch would simply stop existing.
+ *
+ * It is also the wrong idea. B123: "a person holding both admin and bursary
+ * gets the admin shell, with Billing first in the rail. There's no view
+ * switch, because finance views are already in the admin shell." Bursary is a
+ * shell somebody lands in, never one they toggle to.
+ */
 const SHELL_KEYS: PortalRole[] = ["lect", "admin"]
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -101,14 +119,36 @@ export function toPortalShells(payload: unknown): PortalShells {
   const home = {
     lect: isHome(wire.lect, "lect") ? wire.lect : SHELL_HOME.lect,
     admin: isHome(wire.admin, "admin") ? wire.admin : SHELL_HOME.admin,
+    bursary: isHome(wire.bursary, "bursary")
+      ? wire.bursary
+      : SHELL_HOME.bursary,
   }
 
   return { dual, home }
 }
 
-/** The shell the pill switches to — there are two, so it is the other one. */
+/**
+ * The shell the pill switches to.
+ *
+ * Only ever asked of a dual account, which by SHELL_KEYS above is lecturer +
+ * admin — so `bursary` cannot reach here.
+ *
+ * WHICH MAKES THE SHAPE OF THIS UNTESTABLE, and it is worth saying so rather
+ * than leaving a survivor looking like a coverage gap. Rewriting it as
+ * `role === "admin" ? "lect" : "admin"` passes the suite, and correctly: the
+ * two forms agree on both reachable inputs and differ only on "bursary". The
+ * mutation is equivalent, not uncaught.
+ *
+ * It is still written this way round on purpose. The other form maps
+ * ANYTHING-not-admin to "admin", so the day a fourth shell arrives it would
+ * silently offer that shell a switch into one it does not hold; this one
+ * answers "lect" for an input it was never given, which is wrong in a way
+ * somebody notices. A pinned assertion for an unreachable input would be a
+ * tautology, so there is none — what keeps it unreachable is the dual test
+ * over SHELL_KEYS.
+ */
 export function otherShell(role: PortalRole): PortalRole {
-  return role === "admin" ? "lect" : "admin"
+  return role === "lect" ? "admin" : "lect"
 }
 
 /** IP39:2252, read off the shell you are in now. */

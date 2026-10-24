@@ -98,7 +98,16 @@ describe("where a switch lands (bundle 60 D14c, README39:1207)", () => {
       home: { lect: "lessons", admin: "students" },
     })
 
-    expect(moved.home).toEqual({ lect: "lessons", admin: "students" })
+    // The bursary's home is in the map although this payload says nothing
+    // about it, and that is the point of the fallback: B123 admitted a third
+    // shell, and an API that has not been taught to send its home yet must
+    // still land a bursary officer on Billing rather than nowhere. Asserted
+    // as the WHOLE map, so a shell quietly dropped from it fails here.
+    expect(moved.home).toEqual({
+      lect: "lessons",
+      admin: "students",
+      bursary: "billing",
+    })
   })
 
   /**

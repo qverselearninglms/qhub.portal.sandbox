@@ -1,6 +1,14 @@
 /** The institution portal's two roles and their nav sets, from the bundle 25 canvas. */
 
-export type PortalRole = "admin" | "lect"
+/**
+ * The shells a signed-in member of staff can hold.
+ *
+ * `bursary` is B123's: "an oversight, not a decision: bursary is admitted.
+ * The finance role belongs in the institution portal." It was absent, so a
+ * bursary officer — the one role whose whole job is the fees screens — was
+ * told the account has no portal access.
+ */
+export type PortalRole = "admin" | "lect" | "bursary"
 
 export type PortalView =
   | "overview"
@@ -95,6 +103,35 @@ export const NAV_ADMIN: NavEntry[] = [
   },
 ]
 
+/**
+ * The bursary's rail: an ORDERED SUBSET of the admin one, in B123's order.
+ *
+ * Derived rather than copied, exactly as the canvas derives it
+ * (`BURS.map(k => NAVA.find(nv => nv[0] === k))`), so a label or icon changed
+ * on an admin entry cannot drift from the same entry here.
+ *
+ * WHAT IS HIDDEN, not refused: Overview, Lecturers, Courses, Results, Media
+ * and Announcements. B123 — "these aren't finance work" — and hiding follows
+ * B105's "hide, don't refuse".
+ *
+ * `collect` (Fee collection, B115) IS IN B123'S LIST AND IS NOT HERE, because
+ * this build has no such view: NAV_ADMIN carries overview, students, lect,
+ * courses, results, media, announce, support, acc, billing, inst and
+ * settings. Putting a rail entry in front of a view that does not exist is
+ * the defect fd507d4 fixed and nav.config.test.ts now guards — a student's
+ * Payments link pointed at a page nobody had built. It goes in with B115's
+ * own slice, and the test below fails if somebody adds the key without the
+ * view.
+ */
+const BURSARY_RAIL: PortalView[] = [
+  "billing",
+  "inst",
+  "acc",
+  "students",
+  "support",
+  "settings",
+]
+
 export const NAV_LECTURER: NavEntry[] = [
   { view: "overview", label: "My teaching", d: "M4 11l8-7 8 7M6 9v11h12V9" },
   {
@@ -166,7 +203,42 @@ export function portalRoleFor(roles: string[]): PortalRole | null {
   const staff = ["ADMIN", "SUPER_ADMIN", "STAFF", "HOD", "DEAN", "DIRECTOR"]
   if (roles.some((r) => staff.includes(r))) return "admin"
 
+  // AFTER the staff check, which is what makes somebody holding both land in
+  // the admin shell: B123 — "a person holding both admin and bursary gets the
+  // admin shell, with Billing first in the rail. There's no view switch,
+  // because finance views are already in the admin shell."
+  if (roles.includes("BURSARY")) return "bursary"
+
   return null
+}
+
+/**
+ * The rail this shell draws, with the module-gated entries dropped.
+ *
+ * The two conditions are the canvas's own
+ * (`nv[0] !== "acc" || accOn`, `nv[0] !== "inst" || instOn`), and they are
+ * what B123's "(if the module is on)" means for the bursary. Applied to every
+ * shell, because an admin whose school has no accommodation module should not
+ * be offered it either.
+ */
+export function portalNavFor(
+  role: PortalRole,
+  modules: { accOn: boolean; instOn: boolean }
+): NavEntry[] {
+  const base =
+    role === "lect"
+      ? NAV_LECTURER
+      : role === "bursary"
+        ? BURSARY_RAIL.map(
+            (view) => NAV_ADMIN.find((entry) => entry.view === view) as NavEntry
+          )
+        : NAV_ADMIN
+
+  return base.filter(
+    (entry) =>
+      (entry.view !== "acc" || modules.accOn) &&
+      (entry.view !== "inst" || modules.instOn)
+  )
 }
 
 /**
@@ -193,7 +265,9 @@ export function portalScreenLabel(
   role: PortalRole,
   view: PortalView
 ): string | null {
-  const nav = role === "admin" ? NAV_ADMIN : NAV_LECTURER
+  // The bursary's labels are the admin's: its rail is a subset of that one,
+  // so reading from NAV_ADMIN keeps one answer for what a view is called.
+  const nav = role === "lect" ? NAV_LECTURER : NAV_ADMIN
 
   return nav.find((entry) => entry.view === view)?.label ?? null
 }
