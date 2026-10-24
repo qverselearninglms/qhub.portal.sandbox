@@ -84,6 +84,105 @@ export type WireJoinTicket = {
   participants: WireLiveParticipant[] | null
 }
 
+/**
+ * ONE CLASS, AS ONE STUDENT SEES IT — the read B86's four student screens
+ * (2a waiting, 2b live, 2c ended, 2d missed) are built on.
+ *
+ * GET /live/sessions/{uuid}, verified against
+ * qhub_backend_api routes/api/live.php:37 — inside the same
+ * `auth:api` + `lms.paid` group as /sessions/mine, so a STUDENT reaches it.
+ * That is worth stating because every OTHER per-session read in this file is
+ * host-only (see `participants` below), and the server's gate here is
+ * enrolment instead: a class that is not on your timetable answers 403 with
+ * "That class is not on your timetable."
+ *
+ * A SECOND TYPE RATHER THAN A WIDER WireLiveSession, deliberately. The list
+ * and the detail disagree on both the name and the vocabulary of the same
+ * idea — the list's `status` is SCHEDULED | LIVE | ENDED | CANCELLED off the
+ * row, while `state` below is the question "which screen", answered from the
+ * status AND the host's arrival. Folding them into one type would force a
+ * single field to mean both, and the list cannot answer WAITING at all.
+ */
+export type WireStudentSession = {
+  id: string
+  title: string
+  courseCode: string | null
+  /**
+   * BOTH renderings, because one screen draws both: the byline is
+   * "Dr. T. Adebayo · Broadcast lecture · 24,180 students" (canvas
+   * b124/Broadcast Lectures.dc.html:80) and the headline under it is
+   * "Dr. Adebayo hasn't started yet." (:78).
+   *
+   * Never assembled here. The rule behind these two has three branches, a
+   * British stop convention ("Dr." takes one, "Mr" does not) and an explicit
+   * prohibition on ever dropping to the bare surname (B124); it lives once,
+   * server-side, in App\Modules\Academic\Support\LecturerName.
+   *
+   * Either may be null — a lecturer row can be missing. A surface given ""
+   * would render " hasn't started yet" with a gap in front of it, so the
+   * absence is explicit and branchable.
+   */
+  lecturer: { short: string | null; full: string | null }
+  /**
+   * BROADCAST above 800 enrolled, MEETING at or below — derived from the
+   * offering's own enrolment, never stored.
+   */
+  mode: "MEETING" | "BROADCAST"
+  enrolled: number
+  /**
+   * WHICH OF THE THREE the class is in, and the server's answer rather than
+   * the clock's. A class whose scheduled end has passed but which nobody has
+   * ended is still LIVE — showing the ended screen to a room still watching a
+   * lecture that ran over is the failure this prevents.
+   *
+   * There is no MISSED. 2d is an ENDED class the student did not watch, which
+   * is a fact about `attendance`, not a fourth state.
+   */
+  state: "WAITING" | "LIVE" | "ENDED"
+  startsAt: string | null
+  endsAt: string | null
+  /**
+   * The zone the class was SCHEDULED in. The drawn heading is
+   * "STARTS 10:00 WAT" (canvas :78) — rendering the student's own zone is
+   * right for a phone abroad and wrong for this heading, because the lecture
+   * happens at ten o'clock where the university is.
+   */
+  timezone: string
+  /** Null until the lecturer arrives. This is what separates 2a from 2b. */
+  hostJoinedAt: string | null
+  endedAt: string | null
+  attendance: {
+    /**
+     * Per-session and not the constant. "Watch at least 10 minutes live to be
+     * marked present" (canvas :80) is drawn as ten, but a class can be set to
+     * something else — and a later policy change must not rewrite whether
+     * somebody attended last week. Three surfaces currently hardcode "10
+     * minutes" in prose; this is the value they should be reading.
+     */
+    neededMinutes: number
+    /** Whole minutes, the server's ledger. The room's own figure is the browser's clock. */
+    minutes: number
+    /**
+     * "present from 10:14" (canvas :111). A recorded instant, not a
+     * comparison: the drawn line names a time and then STAYS, where
+     * recomputing it would move it on every render.
+     */
+    presentAt: string | null
+    /** Null where this class took no register — which is not an absence the student earned. */
+    verdict: "PRESENT" | "ABSENT" | "LATE" | "EXCUSED" | null
+  }
+  recording: {
+    /**
+     * Bunny's own meaning of the first finished rung: the video can be played.
+     * Lets 2c say "Recording processing…" until one lands instead of guessing
+     * from elapsed time.
+     */
+    playable: boolean
+    rungs: Array<"240p" | "360p" | "720p">
+    pending: Array<"240p" | "360p" | "720p">
+  }
+}
+
 const AUTH = { access_token: true } as const
 
 export const liveApi = {
@@ -115,6 +214,23 @@ export const liveApi = {
     apiClient
       .get<{ data: WireLiveSession[] }>("/live/sessions/mine", AUTH)
       .then((r) => r.data ?? []),
+
+  /**
+   * One class, for the student looking at it.
+   *
+   * A GET because it mints nothing and writes nothing, and that is the point
+   * rather than tidiness: two of the drawn strips are shown while the player
+   * is NOT beating, and before this the only channel that answered anything
+   * about a session was `join`/`beat`, which credit attendance. A screen that
+   * had to beat in order to render would earn a student minutes for watching
+   * a countdown.
+   */
+  one: (id: string) =>
+    apiClient
+      .get<{
+        data: WireStudentSession
+      }>(`/live/sessions/${id}`, AUTH)
+      .then((r) => r.data),
 
   /**
    * A POST, not a GET: it mints a credential, and one that can be fetched by
@@ -172,5 +288,14 @@ export const liveQueryOptions = {
   mine: () => ({
     queryKey: ["live", "sessions", "mine"] as const,
     queryFn: () => liveApi.mine(),
+  }),
+  /**
+   * Keyed by the uuid, so two classes cached at once cannot answer for each
+   * other — the shape three sibling services already use for an
+   * id-parameterised read (coursewareApi.lesson, discussionsApi, sittableApi).
+   */
+  one: (id: string) => ({
+    queryKey: ["live", "sessions", id] as const,
+    queryFn: () => liveApi.one(id),
   }),
 }
