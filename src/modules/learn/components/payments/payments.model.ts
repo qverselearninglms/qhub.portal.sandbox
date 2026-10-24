@@ -1,0 +1,237 @@
+import { formatNaira } from "@/modules/fee-management/components/shared/currency-display"
+import type { InvoiceStatus } from "@/modules/fee-management/types"
+
+/**
+ * WHAT THE STUDENT PAYMENTS LIST SHOWS — the drawn screen, as data.
+ *
+ * `/learn → Payments` is authorised as a direct build of the student app's
+ * Payments page (B121 README:1758: "The student app's Payments page (and its
+ * pay dialog) IS the design for /learn → Payments — you're authorised to build
+ * it as drawn"). The legacy `/student/fees` tree is retired and redirects here
+ * once this ships.
+ *
+ * This file is the arithmetic and the vocabulary; the view draws it. Kept apart
+ * because every interesting decision below is testable without a browser, and
+ * because one of them is a trap.
+ *
+ * ===================================================================
+ * THE CANVAS NAMES FOUR STATUSES. THE API RETURNS SIX, TWO RENAMED.
+ * ===================================================================
+ * The drawn chip reads `full ? "PAID" : over ? "OVERDUE" : part ? "PART-PAID"
+ * : "DUE"`. The API's enum is PENDING · PARTIALLY_PAID · PAID · OVERDUE ·
+ * CANCELLED · WAIVED. So:
+ *
+ *   drawn "DUE"       is the API's PENDING
+ *   drawn "PART-PAID" is the API's PARTIALLY_PAID
+ *   CANCELLED and WAIVED are not drawn at all
+ *
+ * Lifting the drawn strings as if they were statuses would produce two chips
+ * that never render and two statuses that fall through to nothing. A canvas is
+ * the spec for the WORDS, never for the field that fills them.
+ *
+ * WAIVED AND CANCELLED ARE LEFT UNDRAWN ON PURPOSE. A waived invoice is
+ * meaningful to a student — it says they no longer owe something they did —
+ * and inventing a chip for it would be deciding copy that is Design's to
+ * write. `drawnStatus()` answers null for both, and the view renders no chip;
+ * the question is out to Design. What is NOT left open is the arithmetic,
+ * because that is not a drawing decision: see OWED.
+ */
+
+/** The four chips the canvas draws, in its own words. */
+export type DrawnStatus = "PAID" | "OVERDUE" | "PART-PAID" | "DUE"
+
+/**
+ * The statuses that are a debt.
+ *
+ * Taken from the legacy list rather than invented here — `my-fees-list.tsx:51`
+ * already sorts on `["OVERDUE", "PARTIALLY_PAID", "PENDING"]`, so this
+ * codebase has already decided which rows are money owed, and a second answer
+ * would be a second truth. PAID is settled; CANCELLED and WAIVED are not
+ * debts, which is why they can be excluded from the sums without waiting on
+ * the chip question.
+ */
+export const OWED: readonly InvoiceStatus[] = [
+  "OVERDUE",
+  "PARTIALLY_PAID",
+  "PENDING",
+]
+
+/** Statuses that are not a bill at all, and so belong in no total. */
+const NOT_A_BILL: readonly InvoiceStatus[] = ["CANCELLED", "WAIVED"]
+
+/**
+ * The chip for one invoice, or null where the canvas draws none.
+ *
+ * ORDER IS NOT PRECEDENCE HERE, and that is worth saying because the canvas's
+ * expression reads like it is. Its `full ? ... : over ? ...` chain is
+ * evaluating DERIVED booleans — "is it fully paid", "is it past due" — over a
+ * row that carries no status of its own. Our rows DO carry one, already
+ * resolved by the server, so the mapping is one-to-one and an invoice that is
+ * both overdue and part-paid arrives as exactly one of them. Re-deriving the
+ * chain here would second-guess the server and could disagree with it.
+ */
+export function drawnStatus(status: InvoiceStatus): DrawnStatus | null {
+  switch (status) {
+    case "PAID":
+      return "PAID"
+    case "OVERDUE":
+      return "OVERDUE"
+    case "PARTIALLY_PAID":
+      return "PART-PAID"
+    case "PENDING":
+      return "DUE"
+    // Undrawn. See the header: the chip is Design's to write.
+    case "CANCELLED":
+    case "WAIVED":
+      return null
+  }
+}
+
+export function isOwed(status: InvoiceStatus): boolean {
+  return OWED.includes(status)
+}
+
+/** The fields this screen reads. A subset, so a test needs no whole invoice. */
+export interface PayableInvoice {
+  id: number
+  invoiceNumber: string
+  feeType: { name: string }
+  amount: string
+  amountPaid: string
+  dueDate: string
+  status: InvoiceStatus
+  session: { name: string } | null
+}
+
+/**
+ * Money in KOBO, as an integer.
+ *
+ * `amount` and `amountPaid` arrive as decimal STRINGS — the API serialises a
+ * Decimal that way — and summing them as floats drifts: 0.1 + 0.2 is famously
+ * not 0.3, and a fee list is exactly a column of two-decimal numbers being
+ * added up. Rounding to minor units first keeps every total exact, which
+ * matters because the number drawn largest on this screen is what a student
+ * believes they owe.
+ */
+function kobo(amount: string): number {
+  return Math.round(Number(amount) * 100)
+}
+
+function naira(fromKobo: number): string {
+  return formatNaira(fromKobo / 100)
+}
+
+export interface PaymentsSummary {
+  /** The big figure: what is still owed. */
+  owed: string
+  /** "₦45,000.00 paid" */
+  paidLine: string
+  /** "of ₦120,000.00" */
+  totalLine: string
+  /** The session the card is headed with, or null when nothing names one. */
+  session: string | null
+  /** True when there is nothing to pay — the card's settled state. */
+  allPaid: boolean
+}
+
+/**
+ * The summary card: "Outstanding · {session}", the figure, "{paid} paid",
+ * "of {total}".
+ *
+ * The canvas computes `owed = total - paidSum`, `paidLine = N(paidSum) + "
+ * paid"` and `totalLine = "of " + N(total)`, and those three are lifted
+ * literally.
+ *
+ * CANCELLED AND WAIVED INVOICES ENTER NEITHER SUM. A bill that was withdrawn
+ * is not part of what a student owes, and counting its payments would credit
+ * them for settling something nobody is charging. That follows from OWED above
+ * rather than from the drawing.
+ */
+export function summarise(
+  invoices: readonly PayableInvoice[]
+): PaymentsSummary {
+  const billed = invoices.filter((i) => !NOT_A_BILL.includes(i.status))
+
+  const totalKobo = billed.reduce((sum, i) => sum + kobo(i.amount), 0)
+  const paidKobo = billed.reduce((sum, i) => sum + kobo(i.amountPaid), 0)
+  // Never negative: an overpayment is the bursary's to resolve, and a card
+  // reading "-₦2,000.00 outstanding" would tell a student the school owes them.
+  const owedKobo = Math.max(0, totalKobo - paidKobo)
+
+  return {
+    owed: naira(owedKobo),
+    paidLine: `${naira(paidKobo)} paid`,
+    totalLine: `of ${naira(totalKobo)}`,
+    // The first session named by any bill. A student's open invoices belong to
+    // one session in practice, and picking the first keeps the heading honest
+    // without inventing a joined label for a case nobody has drawn.
+    session: billed.find((i) => i.session !== null)?.session?.name ?? null,
+    allPaid: owedKobo === 0,
+  }
+}
+
+export interface PaymentRow {
+  id: number
+  /** The fee's name — what the row is for. */
+  name: string
+  /** The invoice number beneath it. */
+  sub: string
+  amount: string
+  status: DrawnStatus | null
+  /** "₦20,000.00 of ₦50,000.00 paid", only where part of it is paid. */
+  partLine: string | null
+  dueDate: string
+}
+
+/**
+ * The rows, debts first and then by due date — the legacy list's order
+ * (`my-fees-list.tsx:49-56`), kept so a student moving between the two
+ * surfaces during the cut-over does not meet two different orderings of the
+ * same money.
+ */
+export function rows(invoices: readonly PayableInvoice[]): PaymentRow[] {
+  return [...invoices]
+    .sort((a, b) => {
+      const owedFirst = Number(isOwed(b.status)) - Number(isOwed(a.status))
+      if (owedFirst !== 0) return owedFirst
+
+      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
+    })
+    .map((invoice) => {
+      const paid = kobo(invoice.amountPaid)
+      const full = kobo(invoice.amount)
+
+      return {
+        id: invoice.id,
+        name: invoice.feeType.name,
+        sub: invoice.invoiceNumber,
+        amount: naira(full),
+        status: drawnStatus(invoice.status),
+        // Drawn only where something is paid and something is left. A fully
+        // paid row already says PAID, and a row with nothing paid has no part
+        // to report.
+        partLine:
+          paid > 0 && paid < full
+            ? `${naira(paid)} of ${naira(full)} paid`
+            : null,
+        dueDate: invoice.dueDate,
+      }
+    })
+}
+
+/**
+ * The invoice "Pay next due" acts on: the soonest-due debt.
+ *
+ * Null when nothing is owed, which is the state the button is absent in.
+ */
+export function nextDue(
+  invoices: readonly PayableInvoice[]
+): PayableInvoice | null {
+  const owed = invoices
+    .filter((i) => isOwed(i.status))
+    .sort(
+      (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
+    )
+
+  return owed[0] ?? null
+}

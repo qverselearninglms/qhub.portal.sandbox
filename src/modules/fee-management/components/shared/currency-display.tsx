@@ -13,11 +13,23 @@ interface CurrencyDisplayProps {
   className?: string
 }
 
+/**
+ * The same money, as a string.
+ *
+ * Exported because some drawn copy puts an amount INSIDE a sentence — the
+ * student Payments list draws "{paid} of {amount} paid" — and a component
+ * cannot be interpolated into one. Callers that need a bare amount still use
+ * CurrencyDisplay; this exists so there is one answer in this codebase to how
+ * naira is written, rather than a second Intl config next to the first.
+ */
+export function formatNaira(amount: string | number): string {
+  return nairaFormatter.format(
+    typeof amount === "string" ? Number(amount) : amount
+  )
+}
+
 export function CurrencyDisplay({ amount, className }: CurrencyDisplayProps) {
-  const value = typeof amount === "string" ? Number(amount) : amount
   return (
-    <span className={cn("tabular-nums", className)}>
-      {nairaFormatter.format(value)}
-    </span>
+    <span className={cn("tabular-nums", className)}>{formatNaira(amount)}</span>
   )
 }
