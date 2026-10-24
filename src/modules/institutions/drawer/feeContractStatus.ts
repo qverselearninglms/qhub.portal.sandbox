@@ -1,0 +1,158 @@
+import type {
+  WireFeeContract,
+  WireFrozenVersion,
+} from "@/modules/institutions/services/feeContract"
+
+/**
+ * THE FEES & CONTRACT HEADER'S STATUS PILL, and the Versions rows under it.
+ *
+ * Lifted from `Fee Contract Setup.dc.html:548` and `:559`. The canvas computes
+ * both from local editor state it never persists; production computes them
+ * from the contract read, which is why `hasUnpublishedChanges` exists on the
+ * wire at all — without it the pane can tell that a version is live and cannot
+ * tell whether the draft has moved since.
+ *
+ * KEPT AS A PURE MODULE rather than inlined in the tab. Three drawn strings
+ * turn on the same two facts, and the middle state is the one that is easy to
+ * get wrong in a way nobody notices: a pane that drew PUBLISHED while the
+ * draft had unpublished changes would tell an operator their edits were live
+ * when students are still billed from the older version.
+ */
+
+export type FeeContractTone = "draft" | "unpublished" | "published"
+
+export type FeeContractStatus = {
+  /** The pill's text, in the canvas's own casing. */
+  text: string
+  tone: FeeContractTone
+}
+
+/**
+ * The three states, in the canvas's order of precedence.
+ *
+ * NOTHING PUBLISHED WINS FIRST. A contract at v0 always reads DRAFT, and it
+ * reads DRAFT whatever `hasUnpublishedChanges` says — the API answers true
+ * there (everything is unpublished when nothing is published), so testing the
+ * flag first would print "V0 LIVE · CHANGES UNPUBLISHED" for a school that has
+ * never published anything.
+ */
+export function feeContractStatus(
+  contract: Pick<WireFeeContract, "liveVersion" | "hasUnpublishedChanges">
+): FeeContractStatus {
+  if (contract.liveVersion === 0) {
+    return { text: "DRAFT · NOT PUBLISHED", tone: "draft" }
+  }
+
+  if (contract.hasUnpublishedChanges) {
+    return {
+      text: `V${contract.liveVersion} LIVE · CHANGES UNPUBLISHED`,
+      tone: "unpublished",
+    }
+  }
+
+  return { text: `V${contract.liveVersion} PUBLISHED`, tone: "published" }
+}
+
+/**
+ * The publish button's label — "Publish contract" at v0, else the next number.
+ *
+ * The next version is `liveVersion + 1`, which is what the API will write.
+ */
+export function publishLabel(liveVersion: number): string {
+  return liveVersion === 0 ? "Publish contract" : `Publish v${liveVersion + 1}`
+}
+
+/**
+ * Whether Publish is pressable, and what to say when it is not.
+ *
+ * TWO SEPARATE REASONS, and the canvas gives each its own sentence: a blocked
+ * checklist says "Fix the items marked ✕ first", and an unchanged contract
+ * says "Nothing changed since v{N}". The API refuses both as well
+ * (PUBLISH_BLOCKED and NOTHING_CHANGED), so this is the pane declining to make
+ * a call it knows will be refused — not the only thing standing in the way.
+ */
+export function publishState(
+  contract: Pick<
+    WireFeeContract,
+    "liveVersion" | "hasUnpublishedChanges" | "checklist"
+  >
+): { can: boolean; refusal: string | null } {
+  if (!contract.checklist.canPublish) {
+    return { can: false, refusal: "Fix the items marked ✕ first" }
+  }
+
+  if (contract.liveVersion !== 0 && !contract.hasUnpublishedChanges) {
+    return {
+      can: false,
+      refusal: `Nothing changed since v${contract.liveVersion}`,
+    }
+  }
+
+  return { can: true, refusal: null }
+}
+
+export type VersionRow = {
+  n: string
+  isLive: boolean
+  when: string
+  sub: string
+  /** Copy to draft is offered on any version that is not the live one as it stands. */
+  copyOn: boolean
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]
+
+/**
+ * One Versions row.
+ *
+ * THE DATE IS FORMATTED FROM THE ISO STRING THE API SENDS, in the canvas's
+ * "Published 14 Jan 2026 · A. Rivera" shape. `publishedBy` is already
+ * snapshotted server-side — the actor is a central `platform_users` row a
+ * tenant table cannot foreign-key — so this never resolves a name itself and
+ * cannot print the wrong one after somebody leaves.
+ *
+ * `publishedAt` CAN BE NULL on the wire, and a row with no date still has to
+ * draw: it names the version and says who, which is the part an operator is
+ * looking for.
+ */
+export function versionRow(
+  version: WireFrozenVersion,
+  hasUnpublishedChanges: boolean
+): VersionRow {
+  const by = version.publishedBy ?? "somebody no longer on the team"
+  const when =
+    version.publishedAt === null
+      ? `Published · ${by}`
+      : (() => {
+          const d = new Date(version.publishedAt)
+          return `Published ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${by}`
+        })()
+
+  const feesOn = `${version.feesOn} ${version.feesOn === 1 ? "fee" : "fees"} on`
+
+  return {
+    n: `v${version.version}`,
+    isLive: version.isLive,
+    when,
+    // The live row says so when the draft has moved past it — the one place
+    // the Versions card admits that what is published is not what is on screen.
+    sub:
+      version.isLive && hasUnpublishedChanges
+        ? `${feesOn} · draft has unpublished changes`
+        : feesOn,
+    copyOn: !version.isLive || hasUnpublishedChanges,
+  }
+}
