@@ -213,32 +213,30 @@ export function portalRoleFor(roles: string[]): PortalRole | null {
 }
 
 /**
- * The rail this shell draws, with the module-gated entries dropped.
+ * The rail this shell draws, BEFORE the module gate.
  *
- * The two conditions are the canvas's own
- * (`nv[0] !== "acc" || accOn`, `nv[0] !== "inst" || instOn`), and they are
- * what B123's "(if the module is on)" means for the bursary. Applied to every
- * shell, because an admin whose school has no accommodation module should not
- * be offered it either.
+ * Role selection only. B123's "(if the module is on)" for Instalments and
+ * Accommodation is not applied here, and deliberately: the shell already runs
+ * every rail through `visibleNav(nav, portalViewFlag, flags,
+ * PORTAL_SURFACE_BUILT)`, which answers the same question from the
+ * institution's flags AND from whether this build has the screen. Filtering
+ * here as well would be a second answer to one question — and the weaker of
+ * the two, since it knows nothing about surfaces that are flagged on but
+ * unbuilt.
+ *
+ * So the bursary's entries are gated by exactly the mechanism the admin's
+ * already were, and nothing about that mechanism changed.
  */
-export function portalNavFor(
-  role: PortalRole,
-  modules: { accOn: boolean; instOn: boolean }
-): NavEntry[] {
-  const base =
-    role === "lect"
-      ? NAV_LECTURER
-      : role === "bursary"
-        ? BURSARY_RAIL.map(
-            (view) => NAV_ADMIN.find((entry) => entry.view === view) as NavEntry
-          )
-        : NAV_ADMIN
+export function portalNavFor(role: PortalRole): NavEntry[] {
+  if (role === "lect") return NAV_LECTURER
 
-  return base.filter(
-    (entry) =>
-      (entry.view !== "acc" || modules.accOn) &&
-      (entry.view !== "inst" || modules.instOn)
-  )
+  if (role === "bursary") {
+    return BURSARY_RAIL.map(
+      (view) => NAV_ADMIN.find((entry) => entry.view === view) as NavEntry
+    )
+  }
+
+  return NAV_ADMIN
 }
 
 /**

@@ -22,8 +22,6 @@ import {
  * screens, and whose home in the legacy shell was /admin/finance/fees.
  */
 
-const ALL_ON = { accOn: true, instOn: true }
-
 describe("who gets which shell", () => {
   it("admits the bursary", () => {
     expect(portalRoleFor(["BURSARY"])).toBe("bursary")
@@ -61,12 +59,23 @@ describe("who gets which shell", () => {
   })
 })
 
+/**
+ * THE MODULE GATE IS NOT TESTED HERE, and that is deliberate.
+ *
+ * B123 marks Instalments and Accommodation "(if the module is on)", and the
+ * shell already runs every rail through `visibleNav(nav, portalViewFlag,
+ * flags, PORTAL_SURFACE_BUILT)` — which answers that from the institution's
+ * flags AND from whether this build has the screen, and has its own suite in
+ * moduleGate.test.ts. An earlier draft of portalNavFor filtered the two
+ * entries itself; that was a second answer to one question, and the weaker of
+ * the two, since it knew nothing about a surface flagged on but unbuilt.
+ */
 describe("the bursary's rail", () => {
   it("is B123's order and nothing else", () => {
     // Fee collection (`collect`, B115) is in B123's list and absent here
     // because this build has no such view. A rail entry in front of a missing
     // view is the defect fd507d4 fixed; it arrives with B115's own slice.
-    expect(portalNavFor("bursary", ALL_ON).map((e) => e.view)).toEqual([
+    expect(portalNavFor("bursary").map((e) => e.view)).toEqual([
       "billing",
       "inst",
       "acc",
@@ -81,7 +90,7 @@ describe("the bursary's rail", () => {
     // each key up in NAV_ADMIN, so a key with no match would yield undefined
     // and render a blank pill. This fails instead — including if somebody adds
     // "collect" before the view exists.
-    for (const entry of portalNavFor("bursary", ALL_ON)) {
+    for (const entry of portalNavFor("bursary")) {
       expect(entry, "a bursary rail key matched no admin entry").toBeDefined()
       expect(entry.label, "a bursary rail entry has no label").toBeTruthy()
       expect(NAV_ADMIN.some((a) => a.view === entry.view)).toBe(true)
@@ -90,7 +99,7 @@ describe("the bursary's rail", () => {
 
   it("hides what is not finance work, rather than refusing it", () => {
     // B123 — "these aren't finance work" — and B105's "hide, don't refuse".
-    const shown = portalNavFor("bursary", ALL_ON).map((e) => e.view)
+    const shown = portalNavFor("bursary").map((e) => e.view)
 
     for (const hidden of [
       "overview",
@@ -107,56 +116,14 @@ describe("the bursary's rail", () => {
   it("takes its labels and icons from the admin entries, not a copy", () => {
     // Derived rather than duplicated, as the canvas derives it, so a label
     // changed on an admin entry cannot drift from the same entry here.
-    const billing = portalNavFor("bursary", ALL_ON).find(
-      (e) => e.view === "billing"
-    )
+    const billing = portalNavFor("bursary").find((e) => e.view === "billing")
     const adminBilling = NAV_ADMIN.find((e) => e.view === "billing")
 
     expect(billing).toEqual(adminBilling)
   })
 
-  it("drops the module-gated entries when their module is off", () => {
-    // B123's "(if the module is on)", and the canvas's own two conditions.
-    const none = portalNavFor("bursary", { accOn: false, instOn: false }).map(
-      (e) => e.view
-    )
-
-    expect(none).toEqual(["billing", "students", "support", "settings"])
-  })
-
-  it("gates each module independently of the other", () => {
-    // The discriminating pair: one condition standing in for both would pass
-    // the all-on and all-off cases above and fail only here.
-    const accOnly = portalNavFor("bursary", {
-      accOn: true,
-      instOn: false,
-    }).map((e) => e.view)
-    const instOnly = portalNavFor("bursary", {
-      accOn: false,
-      instOn: true,
-    }).map((e) => e.view)
-
-    expect(accOnly).toContain("acc")
-    expect(accOnly).not.toContain("inst")
-    expect(instOnly).toContain("inst")
-    expect(instOnly).not.toContain("acc")
-  })
-
-  it("gates the same two entries for an administrator too", () => {
-    // A school without the accommodation module should not offer it to
-    // anybody, which is why the filter is applied to every shell and not
-    // only the bursary's.
-    const admin = portalNavFor("admin", { accOn: false, instOn: false }).map(
-      (e) => e.view
-    )
-
-    expect(admin).not.toContain("acc")
-    expect(admin).not.toContain("inst")
-    expect(admin).toContain("overview")
-  })
-
   it("leaves the lecturer's rail alone", () => {
-    expect(portalNavFor("lect", ALL_ON).map((e) => e.view)).toEqual(
+    expect(portalNavFor("lect").map((e) => e.view)).toEqual(
       NAV_LECTURER.map((e) => e.view)
     )
   })

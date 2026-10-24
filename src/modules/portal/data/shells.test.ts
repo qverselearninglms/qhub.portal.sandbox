@@ -243,7 +243,13 @@ describe("the pill, as the shell draws it", () => {
 
   it("sits beside the role tag, in one row (IP39:200)", () => {
     expect(shell).toMatch(/padding: "18px 14px 8px",/)
-    expect(shell).toMatch(/INSTITUTION ADMIN" : "LECTURER"/)
+    // The tag was a two-way ternary until B123 added the bursary shell, so
+    // this matches the three tags rather than the shape of the expression —
+    // which is what it was really asserting: that all of them are drawn here,
+    // in this row, beside the pill.
+    expect(shell).toMatch(/"INSTITUTION ADMIN"/)
+    expect(shell).toMatch(/"BURSARY"/)
+    expect(shell).toMatch(/"LECTURER"/)
   })
 })
 

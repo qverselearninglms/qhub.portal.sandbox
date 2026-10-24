@@ -9,8 +9,7 @@ import {
   type SessionWarningDialogProps,
 } from "@/lib/session/SessionWarningDialog"
 import {
-  NAV_ADMIN,
-  NAV_LECTURER,
+  portalNavFor,
   type PortalNotice,
   type PortalRole,
   type PortalView,
@@ -125,7 +124,9 @@ export function PortalShell({
   const [bellOpen, setBellOpen] = useState(false)
   const [read, setRead] = useState(false)
 
-  const nav = role === "admin" ? NAV_ADMIN : NAV_LECTURER
+  // B123 added a third shell, so which rail to draw is no longer a two-way.
+  // The module gate below is unchanged and still does its own work.
+  const nav = portalNavFor(role)
   /**
    * The rail. The role's nav minus the entries whose module this institution
    * does not have — README B75 GATING, "off → the menu item is removed in the
@@ -268,7 +269,11 @@ export function PortalShell({
                 color: "var(--txt4)",
               }}
             >
-              {role === "admin" ? "INSTITUTION ADMIN" : "LECTURER"}
+              {role === "admin"
+                ? "INSTITUTION ADMIN"
+                : role === "bursary"
+                  ? "BURSARY"
+                  : "LECTURER"}
             </div>
 
             {onSwitchRole !== undefined && (
@@ -645,7 +650,9 @@ export function PortalShell({
                   <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
                     {role === "admin"
                       ? "Institution admin"
-                      : "Computer Science"}
+                      : role === "bursary"
+                        ? "Bursary"
+                        : "Computer Science"}
                   </div>
                 </div>
               </button>
