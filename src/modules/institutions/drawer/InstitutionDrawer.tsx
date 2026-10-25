@@ -37,6 +37,7 @@ import { FeatureFlagsTab } from "@/modules/institutions/drawer/FeatureFlagsTab"
 import { MaintenanceTab } from "@/modules/institutions/drawer/MaintenanceTab"
 import { AuditTab } from "@/modules/institutions/drawer/AuditTab"
 import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
+import { PaymentsTab } from "@/modules/institutions/drawer/PaymentsTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
@@ -471,6 +472,7 @@ export function InstitutionDrawer({
                 short={institution.shortName ?? institution.name}
               />
             )}
+            {tab === "payments" && <PaymentsTab tenantId={institution.id} />}
             {tab === "media" && <MediaTab tenantId={institution.id} />}
             {tab === "audit" && <AuditTab tenantId={institution.id} />}
             {tab === "billing" && <BillingTab tenantId={institution.id} />}

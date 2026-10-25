@@ -1,0 +1,140 @@
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+/**
+ * Settlement accounts are the one thing a school cannot be PAID without:
+ * issuing any remittance statement is refused unless `remit_account_id` points
+ * at a VERIFIED account (`TenantStatementService:974 noRemitAccount`). Until
+ * this card, adding an account, verifying it and pointing at it were three
+ * separate curl calls with no screen anywhere, so an operator could not issue
+ * a pilot school's first statement.
+ *
+ * The case that carries the weight is the verified/unverified pair:
+ * "Remit here" must be offered on a verified account and NOT on an unverified
+ * one. Offering it on both would put the control in front of an operator and
+ * let the server refuse it; offering it on neither would look identical to a
+ * card that simply cannot route. Only the pair discriminates.
+ *
+ * Rendered to a string on the server — no DOM, no JSX in this file.
+ */
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
+}))
+
+vi.mock("@/lib/api-error", () => ({
+  envelopeMessage: (_error: unknown, fallback: string) => fallback,
+}))
+
+type Account = {
+  id: number
+  bankName: string
+  accountNumberMasked: string
+  accountName: string | null
+  label: string
+  verified: boolean
+  verifiedAt: string | null
+  removable: boolean
+}
+
+let answer: unknown
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: answer }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
+const account = (over: Partial<Account> = {}): Account => ({
+  id: 1,
+  bankName: "Zenith Bank",
+  accountNumberMasked: "******4411",
+  accountName: "Kaduna State University",
+  label: "Main fees account",
+  verified: false,
+  verifiedAt: null,
+  removable: true,
+  ...over,
+})
+
+async function render(state: unknown): Promise<string> {
+  answer = state
+  const { SettlementAccountsCard } = await import("./SettlementAccountsCard")
+
+  return renderToStaticMarkup(
+    createElement(SettlementAccountsCard, { tenantId: 7 })
+  )
+}
+
+describe("the settlement accounts card", () => {
+  it("tells a school with no accounts why it matters", async () => {
+    const html = await render({ migrated: true, accounts: [], terms: null })
+
+    expect(html).toContain("No accounts yet")
+    expect(html).toContain("cannot be issued")
+  })
+
+  /**
+   * "Not migrated" is a DIFFERENT answer from "no accounts" — saying the
+   * latter would invite an operator to add one into a table that is not there.
+   */
+  it("separates a school with no table from one with no accounts", async () => {
+    const html = await render({ migrated: false, accounts: [], terms: null })
+
+    expect(html).toContain("not been migrated")
+    expect(html).not.toContain("No accounts yet")
+  })
+
+  it("offers Verify on an unverified account and not the destination control", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ verified: false })],
+      terms: { remitAccountId: null },
+    })
+
+    expect(html).toContain("Verify")
+    expect(html).not.toContain("Remit here")
+  })
+
+  it("offers the destination control only once an account is verified", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [
+        account({ verified: true, verifiedAt: "2026-10-25T09:00:00Z" }),
+      ],
+      terms: { remitAccountId: null },
+    })
+
+    expect(html).toContain("✓ Verified")
+    expect(html).toContain("Remit here")
+  })
+
+  /** The chosen account says so, and is not offered again. */
+  it("marks the account money is remitted to", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ id: 9, verified: true })],
+      terms: { remitAccountId: 9 },
+    })
+
+    expect(html).toContain("remittance destination")
+    expect(html).not.toContain("Remit here")
+  })
+
+  it("shows the bank and the masked number, never a full one", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account()],
+      terms: null,
+    })
+
+    expect(html).toContain("Zenith Bank")
+    expect(html).toContain("******4411")
+  })
+
+  it("renders nothing until the read answers", async () => {
+    expect(await render(undefined)).toBe("")
+  })
+})

@@ -78,7 +78,6 @@ const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   "Fee collection",
   "Website",
   "Academic calendar",
-  "Payments",
 ]
 
 /**

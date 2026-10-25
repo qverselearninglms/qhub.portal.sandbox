@@ -12,6 +12,7 @@ export type DrawerTab =
   | "programmes"
   | "settlements"
   | "contract"
+  | "payments"
   | "media"
   | "features"
   | "maint"
@@ -124,6 +125,17 @@ const ITEMS: Array<{
     key: "contract",
     label: "Fees & contract",
     d: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5",
+  },
+  {
+    /*
+     * MI menuDefs places `payments` between `contract` and `media`, after
+     * `payments` in the canvas's own order — the drawn tab is `dTabPay`, the
+     * second-largest pane it draws. Only its Settlement accounts card ships
+     * today; see PaymentsTab for why the other five are not stubbed.
+     */
+    key: "payments",
+    label: "Payments",
+    d: "M3 7h18v10H3zM3 11h18M6.5 14.5h3",
   },
   {
     key: "media",
