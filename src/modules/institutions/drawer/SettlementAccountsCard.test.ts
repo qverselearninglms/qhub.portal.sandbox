@@ -98,7 +98,7 @@ describe("the settlement accounts card", () => {
     expect(html).not.toContain("Remit here")
   })
 
-  it("offers the destination control only once an account is verified", async () => {
+  it("marks a verified account and stops offering to verify it", async () => {
     const html = await render({
       migrated: true,
       accounts: [
@@ -108,7 +108,34 @@ describe("the settlement accounts card", () => {
     })
 
     expect(html).toContain("✓ Verified")
-    expect(html).toContain("Remit here")
+  })
+
+  /**
+   * THE DESTINATION IS A BADGE HERE, NOT A BUTTON. The canvas draws
+   * `a.remitOn` as a marker on the row; choosing it is a SELECT in Settlement
+   * terms, on the Settlements surface. An earlier version of this card had a
+   * "Remit here" button that was invented rather than drawn — this asserts it
+   * has not come back.
+   */
+  it("never offers a remit control the canvas does not draw", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ verified: true })],
+      terms: { remitAccountId: null },
+    })
+
+    expect(html).not.toContain("Remit here")
+  })
+
+  /** The canvas's own caption, which says how an account becomes payable. */
+  it("says accounts are checked by name enquiry", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account()],
+      terms: null,
+    })
+
+    expect(html).toContain("checked by name enquiry")
   })
 
   /** The chosen account says so, and is not offered again. */
@@ -119,7 +146,7 @@ describe("the settlement accounts card", () => {
       terms: { remitAccountId: 9 },
     })
 
-    expect(html).toContain("remittance destination")
+    expect(html).toContain("REMIT-TO")
     expect(html).not.toContain("Remit here")
   })
 

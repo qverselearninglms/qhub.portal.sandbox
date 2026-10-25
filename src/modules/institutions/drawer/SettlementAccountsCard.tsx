@@ -114,26 +114,6 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
       ),
   })
 
-  const remitTo = useMutation({
-    mutationFn: (accountId: number) =>
-      apiClient.put(
-        `/platform/tenants/${tenantId}/settlement/terms`,
-        { remitAccountId: accountId },
-        { access_token: true }
-      ),
-    onSuccess: () => {
-      refresh()
-      toast.success("Remittance will be paid to this account.")
-    },
-    onError: (error) =>
-      toast.error(
-        envelopeMessage(
-          error,
-          "That account could not be set as the destination."
-        )
-      ),
-  })
-
   if (!data) {
     return null
   }
@@ -162,6 +142,18 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
   return (
     <Section>
       <Label>SETTLEMENT ACCOUNTS</Label>
+
+      <div
+        style={{
+          fontSize: 12,
+          color: "var(--txt4)",
+          paddingTop: 8,
+          lineHeight: 1.6,
+        }}
+      >
+        The school&apos;s bank accounts. Each is checked by name enquiry before
+        it can receive money.
+      </div>
 
       {data.accounts.length === 0 ? (
         <div style={{ fontSize: 13, color: "var(--txt4)", paddingTop: 10 }}>
@@ -217,30 +209,49 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
                 ✓ Verified
               </span>
             ) : (
+              /*
+               * NOT DRAWN, AND KEPT ANYWAY — flagged rather than hidden.
+               *
+               * The caption above is the canvas's: accounts are "checked by
+               * name enquiry". No name-enquiry integration exists anywhere in
+               * the API (`rg nameEnquiry app/` finds nothing), and the server
+               * refuses to issue a statement to an unverified account — so
+               * without this button no account could ever become payable and
+               * no school could be paid at all.
+               *
+               * It is a manual stand-in for an automatic check, and it goes
+               * the moment name enquiry lands. Raised with Design.
+               */
               <button
                 type="button"
                 onClick={() => verify.mutate(account.id)}
                 disabled={verify.isPending}
                 style={ghost}
+                title="Manual stand-in until name enquiry is integrated"
               >
                 Verify
               </button>
             )}
 
             {/*
-              ONLY A VERIFIED ACCOUNT MAY BE THE DESTINATION, which is the
-              server's rule and is mirrored here so the control is not offered
-              and then refused. An unverified account shows Verify instead.
+              A BADGE, NOT A BUTTON. The canvas draws `a.remitOn` as a marker
+              on the row; choosing the destination is a SELECT in Settlement
+              terms, on the Settlements surface. An earlier version of this
+              card had a "Remit here" button, which was mine and not drawn.
             */}
-            {account.verified && !isDestination ? (
-              <button
-                type="button"
-                onClick={() => remitTo.mutate(account.id)}
-                disabled={remitTo.isPending}
-                style={ghost}
+            {isDestination ? (
+              <span
+                style={{
+                  fontFamily: "var(--mono, ui-monospace), monospace",
+                  fontSize: 10,
+                  letterSpacing: ".12em",
+                  color: "var(--accent)",
+                  border: "1px solid var(--accent-brd, var(--line-strong))",
+                  padding: "3px 7px",
+                }}
               >
-                Remit here
-              </button>
+                REMIT-TO
+              </span>
             ) : null}
           </div>
         )
