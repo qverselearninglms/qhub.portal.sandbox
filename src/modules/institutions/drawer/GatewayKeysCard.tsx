@@ -1,0 +1,275 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import { toast } from "sonner"
+
+import { envelopeMessage } from "@/lib/api-error"
+import apiClient from "@/lib/clients/apiClient"
+
+/**
+ * The gateway keys a school's checkouts actually run on — MI `dTabPay`, the
+ * Provider and Keys cards.
+ *
+ * ===================================================================
+ * THE SCREEN THAT EXISTED WAS REPORTING THE WRONG THING
+ * ===================================================================
+ * The one credentials surface in the console writes the legacy CREDO key set
+ * and reports "payments fully configured" from it. Credo is kept only so
+ * historical payments still verify; new checkouts run on Global Pay, whose
+ * keys had no screen at all. So an operator could read a green line on a
+ * school that could not take a payment — which is worse than a missing
+ * screen, because a missing one sends somebody looking.
+ *
+ * ===================================================================
+ * IT OFFERS ONLY WHAT THE SERVER WILL ACCEPT
+ * ===================================================================
+ * `GatewayKeys` marks every descriptor `owner: platform` or
+ * `owner: institution`, and PUT /gateway-config/{key} answers 422
+ * INSTITUTION_OWNED_KEY for the second kind. `globalpay_merchant_id` is one of
+ * those: it is the school's own merchant account, created on the school's App
+ * Config screen, and no amount of console UI can set it.
+ *
+ * So institution-owned rows are LISTED AND NOT EDITABLE, with who owns them
+ * said in words. Drawing an input that the server refuses would be the surface
+ * offering something and the API taking it away — the exact failure the
+ * project's disciplines name.
+ *
+ * ===================================================================
+ * WRITE-ONLY, SO "SET" IS ALL THERE IS TO SHOW
+ * ===================================================================
+ * Credentials are entered, stored encrypted and never shown again; replacing
+ * is the only edit. The card therefore shows whether a row exists, never a
+ * value, and a filled input is a replacement rather than a correction.
+ */
+
+type Descriptor = {
+  key: string
+  group: string
+  label: string
+  kind: string
+  owner: string
+  mode: string | null
+}
+
+type GatewayConfig = {
+  provider: string
+  hasAdapter: boolean
+  mode: string | null
+  descriptors: Descriptor[]
+  credentials: Record<string, unknown>
+  providers: {
+    provider: string
+    hasAdapter: boolean
+    opensCheckouts: boolean
+  }[]
+}
+
+const PLATFORM = "platform"
+
+export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
+  const queryClient = useQueryClient()
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+
+  const queryKey = ["institutions", tenantId, "gateway-config"]
+
+  const { data } = useQuery({
+    queryKey,
+    queryFn: () =>
+      apiClient.get<GatewayConfig>(
+        `/platform/tenants/${tenantId}/gateway-config`,
+        {
+          access_token: true,
+        }
+      ),
+  })
+
+  const save = useMutation({
+    mutationFn: ({ key, value }: { key: string; value: string }) =>
+      apiClient.put(
+        `/platform/tenants/${tenantId}/gateway-config/${key}`,
+        { value },
+        { access_token: true }
+      ),
+    onSuccess: (_result, { key }) => {
+      setDrafts((all) => {
+        const next = { ...all }
+        delete next[key]
+
+        return next
+      })
+      queryClient.invalidateQueries({ queryKey })
+      toast.success("Saved. It is stored encrypted and cannot be read back.")
+    },
+    onError: (error) =>
+      toast.error(envelopeMessage(error, "That key could not be saved.")),
+  })
+
+  if (!data) {
+    return null
+  }
+
+  const opensCheckouts =
+    data.providers.find((row) => row.provider === data.provider)
+      ?.opensCheckouts ?? false
+
+  return (
+    <section
+      style={{
+        border: "1px solid var(--line-strong)",
+        background: "var(--card)",
+        padding: "16px 18px",
+      }}
+    >
+      <div
+        style={{
+          fontFamily: "var(--mono, ui-monospace), monospace",
+          fontSize: 11,
+          letterSpacing: ".14em",
+          color: "var(--txt4)",
+        }}
+      >
+        PAYMENT GATEWAY
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 10,
+          paddingTop: 10,
+        }}
+      >
+        <span style={{ fontSize: 14, color: "var(--txt)", fontWeight: 600 }}>
+          {data.provider}
+        </span>
+        {data.mode ? (
+          <span style={{ fontSize: 12, color: "var(--txt4)" }}>
+            {data.mode}
+          </span>
+        ) : null}
+      </div>
+
+      {/*
+        THE ONE LINE AN OPERATOR MOST NEEDS. A school pointed at a provider
+        that does not open checkouts takes no money, and the existing card
+        would have called that configured.
+      */}
+      <div
+        style={{
+          fontSize: 12,
+          color: opensCheckouts ? "var(--txt4)" : "var(--neg)",
+          paddingTop: 6,
+          lineHeight: 1.6,
+        }}
+      >
+        {opensCheckouts
+          ? "New checkouts open on this provider."
+          : "This provider does not open new checkouts — it is kept so existing payments still verify."}
+      </div>
+
+      {data.descriptors.map((descriptor) => {
+        const isSet = Object.prototype.hasOwnProperty.call(
+          data.credentials,
+          descriptor.key
+        )
+        const ownedByInstitution = descriptor.owner !== PLATFORM
+        const draft = drafts[descriptor.key] ?? ""
+
+        return (
+          <div
+            key={descriptor.key}
+            style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 13, color: "var(--txt)" }}>
+                {descriptor.label}
+              </span>
+              <span
+                style={{
+                  fontFamily: "var(--mono, ui-monospace), monospace",
+                  fontSize: 11,
+                  color: "var(--txt4)",
+                }}
+              >
+                {descriptor.key}
+              </span>
+              <span
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 12,
+                  color: isSet ? "var(--accent)" : "var(--txt4)",
+                }}
+              >
+                {isSet ? "Set" : "Not set"}
+              </span>
+            </div>
+
+            {ownedByInstitution ? (
+              <div
+                style={{ fontSize: 12, color: "var(--txt4)", paddingTop: 6 }}
+              >
+                The school owns this one — it is set on their own App Config
+                screen and cannot be written from here.
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 8, paddingTop: 8 }}>
+                <input
+                  aria-label={descriptor.label}
+                  type={descriptor.kind === "secret" ? "password" : "text"}
+                  placeholder={isSet ? "Replace it" : "Enter it"}
+                  value={draft}
+                  onChange={(event) =>
+                    setDrafts((all) => ({
+                      ...all,
+                      [descriptor.key]: event.target.value,
+                    }))
+                  }
+                  style={{
+                    flex: 1,
+                    border: "1px solid var(--line-strong)",
+                    background: "var(--panel)",
+                    color: "var(--txt)",
+                    padding: "8px 10px",
+                    fontSize: 13,
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={draft.trim() === "" || save.isPending}
+                  onClick={() =>
+                    save.mutate({ key: descriptor.key, value: draft.trim() })
+                  }
+                  style={{
+                    border: "none",
+                    padding: "8px 15px",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: draft.trim() === "" ? "default" : "pointer",
+                    background:
+                      draft.trim() === "" ? "var(--panel)" : "var(--accent)",
+                    color: draft.trim() === "" ? "var(--txt4)" : "#fff",
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+
+      <div
+        style={{
+          fontSize: 12,
+          color: "var(--txt4)",
+          paddingTop: 12,
+          lineHeight: 1.6,
+        }}
+      >
+        Keys are stored encrypted and never shown again; replacing is the only
+        edit.
+      </div>
+    </section>
+  )
+}
