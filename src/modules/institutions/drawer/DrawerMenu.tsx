@@ -8,17 +8,47 @@ export type DrawerTab =
   | "lecturers"
   | "billing"
   | "tickets"
-  | "features"
-  | "maint"
-  | "import"
   | "infra"
   | "programmes"
   | "settlements"
   | "contract"
   | "media"
+  | "features"
+  | "maint"
+  | "import"
   | "audit"
 
-/** The draft's items, with its own icon paths. */
+/**
+ * The draft's items, with its own icon paths.
+ *
+ * ===================================================================
+ * THE ORDER IS THE CANVAS'S, WITH THE UNBUILT ITEMS SIMPLY ABSENT
+ * ===================================================================
+ * MI `menuDefs` runs: overview, students, lecturers, billing, tickets, infra,
+ * regform, stream, collect, site, progs, calendar, settle, contract, payments,
+ * media, features, maint, import, audit. Six of those have no tab yet —
+ * `regform`, `stream`, `collect`, `site`, `calendar`, `payments` — so they are
+ * missing here rather than misplaced, and each arrives with its tab and route
+ * together, as Programmes did.
+ *
+ * THE SCHOOL'S OWN THINGS FIRST, THE OPERATOR'S LEVERS LAST. Feature flags,
+ * Maintenance and Bulk import are drawn at 17-19, immediately above Audit log,
+ * below everything about the institution. That is what makes the drawer read
+ * as a school's record rather than as an ops panel with the school underneath.
+ *
+ * THEY WERE IN THE RIGHT PLACE AT THE FIRST LIFT AND DRIFTED AFTERWARDS. The
+ * original nine (e752e11) ended `…tickets, features, maint, import, audit`,
+ * which is exactly the canvas order once the unbuilt items are removed. Then
+ * 92955ea APPENDED Infrastructure and Media after `import` instead of placing
+ * them at 6 and 16, and the four insertions after it each reasoned correctly
+ * about their immediate neighbours while chaining off a block that was already
+ * in the wrong place.
+ *
+ * SO ADDING AN ITEM MEANS FINDING ITS CANVAS POSITION, NOT ITS NEIGHBOURS'.
+ * "Nearest drawn neighbour" is the right rule only when the list it is read
+ * against is itself in canvas order; appending to the end looks the same for
+ * one commit and is how this drifted for five.
+ */
 const ITEMS: Array<{
   key: DrawerTab
   label: string
@@ -50,21 +80,6 @@ const ITEMS: Array<{
     key: "tickets",
     label: "Tickets",
     d: "M4 6.5h16v4a2 2 0 000 4v4H4v-4a2 2 0 000-4z",
-  },
-  {
-    key: "features",
-    label: "Feature flags",
-    d: "M6 3v18M6 4h12l-2.5 4L18 12H6",
-  },
-  {
-    key: "maint",
-    label: "Maintenance",
-    d: "M14.5 6.5a4.5 4.5 0 00-6 6L3 18l3 3 5.5-5.5a4.5 4.5 0 006-6L14 13l-3-3z",
-  },
-  {
-    key: "import",
-    label: "Bulk import",
-    d: "M12 3v12M7 10l5 5 5-5M4 21h16",
   },
   {
     key: "infra",
@@ -114,6 +129,21 @@ const ITEMS: Array<{
     key: "media",
     label: "Media",
     d: "M3 5h18v14H3zM10 9.5l5 2.5-5 2.5z",
+  },
+  {
+    key: "features",
+    label: "Feature flags",
+    d: "M6 3v18M6 4h12l-2.5 4L18 12H6",
+  },
+  {
+    key: "maint",
+    label: "Maintenance",
+    d: "M14.5 6.5a4.5 4.5 0 00-6 6L3 18l3 3 5.5-5.5a4.5 4.5 0 006-6L14 13l-3-3z",
+  },
+  {
+    key: "import",
+    label: "Bulk import",
+    d: "M12 3v12M7 10l5 5 5-5M4 21h16",
   },
   {
     key: "audit",
