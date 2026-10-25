@@ -39,6 +39,8 @@ import type { Institution } from "@/modules/institutions/types"
  * lifecycle controls are NOT here — they live in the drawer's footer bar,
  * where the draft puts them.
  */
+import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
+
 export function OverviewTab({ institution }: { institution: Institution }) {
   const { data: detail } = useInstitutionObservability(institution.id)
   const { data: activity } = useInstitutionActivity(institution.id)
@@ -110,6 +112,7 @@ export function OverviewTab({ institution }: { institution: Institution }) {
             minWidth: 0,
           }}
         >
+          <ShortNameCard tenantId={institution.id} />
           <PrimaryAdminCard tenantId={institution.id} />
           <OpenIssues checks={detail?.checks ?? []} />
           <Integrations checks={detail?.checks ?? []} />
