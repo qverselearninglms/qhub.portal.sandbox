@@ -28,11 +28,20 @@ import { SettlementAccountsCard } from "@/modules/institutions/drawer/Settlement
  * broken feature rather than an absent one, so the tab says in one line what
  * it does not yet do.
  */
-export function PaymentsTab({ tenantId }: { tenantId: number }) {
+export function PaymentsTab({
+  tenantId,
+  schoolShortName,
+}: {
+  tenantId: number
+  schoolShortName: string
+}) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <GatewayKeysCard tenantId={tenantId} />
-      <SettlementAccountsCard tenantId={tenantId} />
+      <SettlementAccountsCard
+        tenantId={tenantId}
+        schoolShortName={schoolShortName}
+      />
 
       <div
         style={{

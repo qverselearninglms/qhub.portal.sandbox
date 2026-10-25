@@ -28,6 +28,10 @@ vi.mock("@/lib/api-error", () => ({
   envelopeMessage: (_error: unknown, fallback: string) => fallback,
 }))
 
+vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
+  useConfirm: () => vi.fn(async () => false),
+}))
+
 type Account = {
   id: number
   bankName: string
@@ -36,6 +40,7 @@ type Account = {
   label: string
   verified: boolean
   verifiedAt: string | null
+  verifiedByName: string | null
   removable: boolean
 }
 
@@ -55,6 +60,7 @@ const account = (over: Partial<Account> = {}): Account => ({
   label: "Main fees account",
   verified: false,
   verifiedAt: null,
+  verifiedByName: null,
   removable: true,
   ...over,
 })
@@ -64,7 +70,10 @@ async function render(state: unknown): Promise<string> {
   const { SettlementAccountsCard } = await import("./SettlementAccountsCard")
 
   return renderToStaticMarkup(
-    createElement(SettlementAccountsCard, { tenantId: 7 })
+    createElement(SettlementAccountsCard, {
+      tenantId: 7,
+      schoolShortName: "KASU",
+    })
   )
 }
 
@@ -128,14 +137,63 @@ describe("the settlement accounts card", () => {
   })
 
   /** The canvas's own caption, which says how an account becomes payable. */
-  it("says accounts are checked by name enquiry", async () => {
+  /**
+   * The re-drawn caption (B134 §1). Name enquiry is withdrawn from v1: a
+   * Qverse operator checks the account against the school's bank letter, and
+   * the caption says the four-eyes rule out loud so an operator meets it
+   * before the 409 does.
+   */
+  it("says how an account becomes payable, and who may not do it", async () => {
     const html = await render({
       migrated: true,
       accounts: [account()],
       terms: null,
     })
 
-    expect(html).toContain("checked by name enquiry")
+    expect(html).toContain("own bank letter")
+    expect(html).toContain("can&#x27;t verify it")
+    expect(html).not.toContain("name enquiry")
+  })
+
+  /**
+   * THE SECOND PAIR OF EYES IS NAMED ON THE ROW. A stored `verified_by`
+   * nobody displays proves the check to an auditor and to nobody else, which
+   * is most of what four eyes is for.
+   */
+  it("names who verified an account and when", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [
+        account({
+          verified: true,
+          verifiedAt: "2026-10-25T09:00:00Z",
+          verifiedByName: "amina",
+        }),
+      ],
+      terms: null,
+    })
+
+    expect(html).toContain("✓ Verified")
+    expect(html).toContain("amina")
+    expect(html).toContain("25 Oct 2026")
+  })
+
+  /** A verifier who has since been removed must not read as unchecked. */
+  it("still shows a verification whose operator cannot be resolved", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [
+        account({
+          verified: true,
+          verifiedAt: "2026-10-25T09:00:00Z",
+          verifiedByName: null,
+        }),
+      ],
+      terms: null,
+    })
+
+    expect(html).toContain("✓ Verified")
+    expect(html).toContain("25 Oct 2026")
   })
 
   /** The chosen account says so, and is not offered again. */

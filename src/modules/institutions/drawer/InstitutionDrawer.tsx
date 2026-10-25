@@ -472,7 +472,12 @@ export function InstitutionDrawer({
                 short={institution.shortName ?? institution.name}
               />
             )}
-            {tab === "payments" && <PaymentsTab tenantId={institution.id} />}
+            {tab === "payments" && (
+              <PaymentsTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
+            )}
             {tab === "media" && <MediaTab tenantId={institution.id} />}
             {tab === "audit" && <AuditTab tenantId={institution.id} />}
             {tab === "billing" && <BillingTab tenantId={institution.id} />}

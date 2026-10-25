@@ -5,6 +5,8 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
+import { dayYearWat } from "@/lib/datetime"
+import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -46,6 +48,7 @@ type Account = {
   label: string
   verified: boolean
   verifiedAt: string | null
+  verifiedByName: string | null
   removable: boolean
 }
 
@@ -57,7 +60,15 @@ type Settlement = {
 
 const NUBAN_DIGITS = 10
 
-export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
+export function SettlementAccountsCard({
+  tenantId,
+  schoolShortName,
+}: {
+  tenantId: number
+  /** For the confirm's "against {short}'s signed bank letter". */
+  schoolShortName: string
+}) {
+  const confirm = useConfirm()
   const queryClient = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [bank, setBank] = useState("")
@@ -114,6 +125,25 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
       ),
   })
 
+  /**
+   * The drawn confirm (B134 §1, B113.1's shape). Its body names the school
+   * whose letter is being checked and says what verifying commits to, because
+   * "are you sure?" asks nothing an operator can answer.
+   */
+  async function askThenVerify(account: Account): Promise<void> {
+    const last4 = account.accountNumberMasked.slice(-4)
+
+    const ok = await confirm({
+      title: `Verify ${account.bankName} ••••${last4}?`,
+      body: `Only verify after checking the account name and number against ${schoolShortName}'s signed bank letter. Statements will remit to it.`,
+      label: "Verify account",
+    })
+
+    if (ok) {
+      verify.mutate(account.id)
+    }
+  }
+
   if (!data) {
     return null
   }
@@ -151,8 +181,9 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
           lineHeight: 1.6,
         }}
       >
-        The school&apos;s bank accounts. Each is checked by name enquiry before
-        it can receive money.
+        The school&apos;s bank accounts. A Qverse operator checks each against
+        the school&apos;s own bank letter and marks it verified before it can
+        receive money. Whoever added an account can&apos;t verify it.
       </div>
 
       {data.accounts.length === 0 ? (
@@ -207,27 +238,36 @@ export function SettlementAccountsCard({ tenantId }: { tenantId: number }) {
             {account.verified ? (
               <span style={{ fontSize: 12, color: "var(--accent)" }}>
                 ✓ Verified
+                {account.verifiedByName ? ` · ${account.verifiedByName}` : ""}
+                {/*
+                  `dayYearWat`, NEVER toLocaleDateString — the console's own
+                  guard test forbids it, and rightly: an operator in Lagos and
+                  one in London must read the same verification date off the
+                  same row, and the browser's zone would give them two.
+                */}
+                {account.verifiedAt
+                  ? ` · ${dayYearWat(account.verifiedAt)}`
+                  : ""}
               </span>
             ) : (
               /*
-               * NOT DRAWN, AND KEPT ANYWAY — flagged rather than hidden.
+               * THE RULED CONTROL (B134 §1).
                *
-               * The caption above is the canvas's: accounts are "checked by
-               * name enquiry". No name-enquiry integration exists anywhere in
-               * the API (`rg nameEnquiry app/` finds nothing), and the server
-               * refuses to issue a statement to an unverified account — so
-               * without this button no account could ever become payable and
-               * no school could be paid at all.
+               * IT CONFIRMS FIRST, because the act is irreversible in the
+               * way that matters: the next statement remits to whatever this
+               * marks payable, and the dialog is where an operator is asked
+               * whether they have actually read the letter.
                *
-               * It is a manual stand-in for an automatic check, and it goes
-               * the moment name enquiry lands. Raised with Design.
+               * B134 §1 WITHDREW NAME ENQUIRY from v1 and made this the
+               * ruled control: verification IS a Qverse operator reading the
+               * school's signed bank letter. Name enquiry may return later as
+               * an automatic check BEFORE this one; it does not replace it.
                */
               <button
                 type="button"
-                onClick={() => verify.mutate(account.id)}
+                onClick={() => void askThenVerify(account)}
                 disabled={verify.isPending}
                 style={ghost}
-                title="Manual stand-in until name enquiry is integrated"
               >
                 Verify
               </button>
