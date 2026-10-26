@@ -12,6 +12,7 @@ export type DrawerTab =
   | "programmes"
   | "settlements"
   | "contract"
+  | "calendar"
   | "payments"
   | "media"
   | "features"
@@ -28,9 +29,15 @@ export type DrawerTab =
  * MI `menuDefs` runs: overview, students, lecturers, billing, tickets, infra,
  * regform, stream, collect, site, progs, calendar, settle, contract, payments,
  * media, features, maint, import, audit. Six of those have no tab yet —
- * `regform`, `stream`, `collect`, `site`, `calendar`, `payments` — so they are
- * missing here rather than misplaced, and each arrives with its tab and route
- * together, as Programmes did.
+ * `regform`, `stream`, `collect`, `site` — so they are missing here rather
+ * than misplaced, and each arrives with its tab and route together, as
+ * Programmes did.
+ *
+ * THAT LIST WAS SIX AND IS NOW FOUR. `payments` shipped with the gateway and
+ * settlement-account cards; `calendar` shipped once the console had a route
+ * that could SET a session's dates — provisioning writes a dateless DRAFT
+ * (B134 §4), and before that route only a tenant user could finish it, which
+ * a school being onboarded has not got.
  *
  * THE SCHOOL'S OWN THINGS FIRST, THE OPERATOR'S LEVERS LAST. Feature flags,
  * Maintenance and Bulk import are drawn at 17-19, immediately above Audit log,
@@ -100,6 +107,17 @@ const ITEMS: Array<{
     key: "programmes",
     label: "Programmes",
     d: "M3 8l9-4 9 4-9 4zM7 10v5c3 2 7 2 10 0v-5",
+  },
+  {
+    /*
+     * MI menuDefs places `calendar` at 12, between `progs` and `settle` —
+     * found by its CANVAS POSITION and not by its neighbours, which is the
+     * rule this file's head records after four insertions chained off a block
+     * already in the wrong place.
+     */
+    key: "calendar",
+    label: "Academic calendar",
+    d: "M7 3v3M17 3v3M4 9h16M5 6h14a1 1 0 011 1v12a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1z",
   },
   {
     // Drawn in the same menuDefs list as every item above it, between

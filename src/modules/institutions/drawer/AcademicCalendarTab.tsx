@@ -1,0 +1,470 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+
+import { serverWords } from "@/lib/api-error"
+import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import apiClient from "@/lib/clients/apiClient"
+
+/**
+ * THE ACADEMIC CALENDAR — `Academic Calendar.dc.html`, B134 §4 and B135 §1-2.
+ *
+ * ===================================================================
+ * WHY THIS TAB EXISTS AT ALL, WHICH IS A GAP THE BACKEND CREATED
+ * ===================================================================
+ * Provisioning used to write a session dated 1 September to 31 July — "a
+ * billing date nobody chose", and worse than that, because
+ * `SessionStartFeeSweeper` bills whichever session is `is_active` and never
+ * compares `start_date` to anything. B134 §4 replaced it with a DRAFT session
+ * carrying NO dates, gated so nothing bills until somebody agrees them.
+ *
+ * That left every newly provisioned school holding a session only a TENANT
+ * user could finish, through `PATCH /api/v1/academic/sessions/{id}` — and a
+ * school being onboarded is precisely the school whose registrar has not
+ * logged in yet. The console could read the calendar and not complete it.
+ *
+ * ===================================================================
+ * STATE AND STATUS ARE DIFFERENT COLUMNS AND DIFFERENT SENTENCES
+ * ===================================================================
+ * B135 §1 settles it: four STORED states — DRAFT, PENDING, REJECTED, APPROVED
+ * — and three DERIVED from an APPROVED row's dates — SCHEDULED, ACTIVE,
+ * CLOSED. "No column is ever called LIVE." The API sends both; this draws the
+ * derived one as the badge, which is what `calendar.js:116`'s six-badge map
+ * does.
+ */
+
+type WireSession = {
+  id: number
+  name: string
+  startDate: string | null
+  endDate: string | null
+  isActive: boolean
+  state: string
+  status: string
+  rejectionReason: string | null
+  drivesBilling: boolean
+}
+
+type WireCalendar = {
+  owner: string
+  ownerSetBy: string | null
+  ownerSetAt: string | null
+  sessions: WireSession[]
+}
+
+/**
+ * The three drawn owners, `C.OWNERS` at calendar.js:7 — key, name and the
+ * sentence under it, verbatim.
+ */
+const OWNERS: Array<[string, string, string]> = [
+  [
+    "qverse",
+    "Qverse staff",
+    "Only Qverse sets session dates, in the console. The school sees them read-only.",
+  ],
+  [
+    "school",
+    "The school's registry",
+    "The registry sets session dates in the portal. Qverse sees them and can step in.",
+  ],
+  [
+    "school_approve",
+    "The school, with Qverse approval",
+    "The registry proposes dates in the portal; a session only goes live once Qverse approves it.",
+  ],
+]
+
+/**
+ * `STT` at calendar.js:116 — the six badges, three of them derived.
+ *
+ * PENDING and REJECTED read as sentences rather than as their stored names:
+ * "AWAITING QVERSE" and "SENT BACK" are what an operator needs to see, and the
+ * column's own word would make them guess.
+ */
+const BADGES: Record<
+  string,
+  { label: string; color: string; background: string }
+> = {
+  ACTIVE: {
+    label: "ACTIVE",
+    color: "var(--accent)",
+    background: "var(--accent-soft)",
+  },
+  SCHEDULED: {
+    label: "SCHEDULED",
+    color: "var(--txt2)",
+    background: "var(--panel)",
+  },
+  CLOSED: { label: "CLOSED", color: "var(--txt4)", background: "var(--panel)" },
+  DRAFT: { label: "DRAFT", color: "var(--txt3)", background: "var(--panel)" },
+  PENDING: {
+    label: "AWAITING QVERSE",
+    color: "var(--warn)",
+    background: "var(--warn-bg)",
+  },
+  REJECTED: {
+    label: "SENT BACK",
+    color: "var(--neg)",
+    background: "var(--neg-bg)",
+  },
+}
+
+const CARD = {
+  border: "1px solid var(--line-strong)",
+  background: "var(--card)",
+  padding: "16px 18px",
+}
+
+export function AcademicCalendarTab({
+  tenantId,
+  schoolShortName,
+}: {
+  tenantId: number
+  schoolShortName: string
+}) {
+  const queryClient = useQueryClient()
+  const { can } = usePlatformPermissions()
+  const mayEdit = can("infrastructure.manage")
+
+  const [editing, setEditing] = useState<number | null>(null)
+  const [start, setStart] = useState("")
+  const [end, setEnd] = useState("")
+
+  const key = ["institutions", tenantId, "academic-calendar"]
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: key,
+    queryFn: () =>
+      apiClient.get<{ data: WireCalendar }>(
+        `/platform/tenants/${tenantId}/academic-calendar`,
+        { access_token: true }
+      ),
+  })
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
+
+  const setOwner = useMutation({
+    mutationFn: (owner: string) =>
+      apiClient.put(
+        `/platform/tenants/${tenantId}/academic-calendar/owner`,
+        { owner },
+        { access_token: true }
+      ),
+    onSuccess: refresh,
+  })
+
+  const setDates = useMutation({
+    mutationFn: ({ id }: { id: number }) =>
+      apiClient.put(
+        `/platform/tenants/${tenantId}/academic-calendar/sessions/${id}`,
+        { startDate: start, endDate: end },
+        { access_token: true }
+      ),
+    onSuccess: () => {
+      setEditing(null)
+      setStart("")
+      setEnd("")
+      refresh()
+    },
+  })
+
+  if (isLoading) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--txt3)" }}>
+        Reading the calendar…
+      </div>
+    )
+  }
+
+  if (error || !data) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--txt3)" }}>
+        {serverWords(error) ?? "That calendar could not be read."}
+      </div>
+    )
+  }
+
+  // `?? []` for the reason every card in this drawer carries it: a payload
+  // thinner than its type promised must not take the tab down.
+  const sessions = data.data?.sessions ?? []
+  const owner = data.data?.owner ?? ""
+  const ownerName = OWNERS.find(([key]) => key === owner)?.[1] ?? owner
+
+  /*
+   * THE GO-LIVE RULE, B135 §2: "Session and semesters set" stays unchecked
+   * while any ACTIVE session has a null date. Computed from the rows rather
+   * than asked of the server, because it is a statement about what is on this
+   * screen.
+   */
+  const unsetCurrent = sessions.find((s) => s.isActive && s.startDate === null)
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {unsetCurrent !== undefined && (
+        <div
+          style={{
+            ...CARD,
+            borderColor: "var(--warn)",
+            background: "var(--warn-bg)",
+            fontSize: 12.5,
+            lineHeight: 1.6,
+            color: "var(--txt)",
+          }}
+        >
+          <strong>Set this session&apos;s dates before go-live.</strong> This is{" "}
+          {schoolShortName}&apos;s current session, but its dates haven&apos;t
+          been agreed. Fees can&apos;t be billed to it until they&apos;re set
+          and approved.
+        </div>
+      )}
+
+      {/* --- who sets the dates --------------------------------------- */}
+      <section style={CARD}>
+        <div style={{ fontSize: 14, fontWeight: 600 }}>
+          Who sets session dates
+        </div>
+        <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+          Chosen by Qverse per school. Currently: {ownerName}.
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            marginTop: 12,
+          }}
+        >
+          {OWNERS.map(([value, name, blurb]) => {
+            const chosen = value === owner
+
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={chosen}
+                disabled={!mayEdit || setOwner.isPending}
+                onClick={() => setOwner.mutate(value)}
+                style={{
+                  appearance: "none",
+                  font: "inherit",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  borderRadius: 12,
+                  padding: "10px 12px",
+                  border: `1px solid ${chosen ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                  background: chosen ? "var(--accent-soft)" : "var(--panel)",
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: chosen ? 600 : 500 }}>
+                  {name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--txt4)",
+                    marginTop: 2,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {blurb}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        {setOwner.isError && (
+          <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
+            {serverWords(setOwner.error) ?? "That setting could not be saved."}
+          </div>
+        )}
+      </section>
+
+      {/* --- the sessions --------------------------------------------- */}
+      <section style={CARD}>
+        <div style={{ fontSize: 14, fontWeight: 600 }}>Sessions</div>
+
+        {sessions.length === 0 && (
+          <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 10 }}>
+            No sessions yet.
+          </div>
+        )}
+
+        {sessions.map((session) => {
+          const badge = BADGES[session.status] ?? BADGES.DRAFT!
+          const open = editing === session.id
+
+          return (
+            <div
+              key={session.id}
+              style={{
+                padding: "12px 0",
+                borderBottom: "1px solid var(--line)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                  {session.name}
+                </div>
+
+                <span
+                  style={{
+                    fontFamily: "'Geist Mono', monospace",
+                    fontSize: 9,
+                    letterSpacing: ".06em",
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    color: badge.color,
+                    background: badge.background,
+                  }}
+                >
+                  {/*
+                    B135 §2: `DRAFT · CURRENT` is the ONE badge that names
+                    `is_active`. Every other row stays as drawn — a school has
+                    exactly one current session and saying so on all of them
+                    would make the word meaningless.
+                  */}
+                  {session.isActive && session.status === "DRAFT"
+                    ? "DRAFT · CURRENT"
+                    : badge.label}
+                </span>
+              </div>
+
+              {/*
+                "Dates not set", in --warn and the same mono face as a dated
+                row — B135 §2, and not an em dash: "not set is an instruction,
+                a dash looks like data".
+              */}
+              <div
+                style={{
+                  fontFamily: "'Geist Mono', monospace",
+                  fontSize: 11,
+                  marginTop: 3,
+                  color:
+                    session.startDate === null ? "var(--warn)" : "var(--txt4)",
+                }}
+              >
+                {session.startDate === null
+                  ? "Dates not set"
+                  : `${session.startDate} → ${session.endDate ?? "—"}`}
+              </div>
+
+              {session.rejectionReason !== null && (
+                <div
+                  style={{ fontSize: 11.5, color: "var(--neg)", marginTop: 4 }}
+                >
+                  Sent back by Qverse: {session.rejectionReason}
+                </div>
+              )}
+
+              {mayEdit && !open && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(session.id)
+                    /*
+                     * EMPTY, WITH NO PREFILL — B135 §2, "so the operator must
+                     * type real dates". Seeding the inputs from a session that
+                     * has none would put today's date under the cursor and
+                     * invite exactly the click-past this whole change exists
+                     * to stop.
+                     */
+                    setStart(session.startDate ?? "")
+                    setEnd(session.endDate ?? "")
+                  }}
+                  style={{
+                    appearance: "none",
+                    font: "inherit",
+                    fontSize: 11.5,
+                    color: "var(--accent)",
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    marginTop: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  {session.startDate === null ? "Set dates" : "Change dates"}
+                </button>
+              )}
+
+              {open && (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    marginTop: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <input
+                    type="date"
+                    value={start}
+                    aria-label="Start date"
+                    onChange={(event) => setStart(event.target.value)}
+                    style={{
+                      background: "var(--panel)",
+                      border: "1px solid var(--line-strong)",
+                      borderRadius: 9,
+                      padding: "7px 9px",
+                      fontSize: 12,
+                      color: "var(--txt)",
+                    }}
+                  />
+                  <input
+                    type="date"
+                    value={end}
+                    aria-label="End date"
+                    onChange={(event) => setEnd(event.target.value)}
+                    style={{
+                      background: "var(--panel)",
+                      border: "1px solid var(--line-strong)",
+                      borderRadius: 9,
+                      padding: "7px 9px",
+                      fontSize: 12,
+                      color: "var(--txt)",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={setDates.isPending}
+                    onClick={() => setDates.mutate({ id: session.id })}
+                    style={{
+                      appearance: "none",
+                      font: "inherit",
+                      fontSize: 12,
+                      color: "var(--accent)",
+                      border: "1px solid var(--accent-brd)",
+                      borderRadius: 9,
+                      padding: "7px 10px",
+                      background: "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Save dates
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        {setDates.isError && (
+          <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
+            {serverWords(setDates.error) ?? "Those dates could not be saved."}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

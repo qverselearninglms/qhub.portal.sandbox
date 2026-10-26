@@ -37,6 +37,7 @@ import { FeatureFlagsTab } from "@/modules/institutions/drawer/FeatureFlagsTab"
 import { MaintenanceTab } from "@/modules/institutions/drawer/MaintenanceTab"
 import { AuditTab } from "@/modules/institutions/drawer/AuditTab"
 import { MediaTab } from "@/modules/institutions/drawer/MediaTab"
+import { AcademicCalendarTab } from "@/modules/institutions/drawer/AcademicCalendarTab"
 import { PaymentsTab } from "@/modules/institutions/drawer/PaymentsTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
@@ -455,6 +456,13 @@ export function InstitutionDrawer({
                 both. */}
             {tab === "programmes" && (
               <ProgrammesScreen tenantId={institution.id} />
+            )}
+
+            {tab === "calendar" && (
+              <AcademicCalendarTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
             )}
 
             {tab === "settlements" && (

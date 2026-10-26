@@ -77,7 +77,10 @@ const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   "Streaming",
   "Fee collection",
   "Website",
-  "Academic calendar",
+  // "Academic calendar" landed once the console gained a route that could SET
+  // a session's dates. Provisioning writes a dateless DRAFT (B134 §4) and
+  // until then only a TENANT user could finish it — which a school being
+  // onboarded has not got, so every new school arrived unfinishable.
 ]
 
 /**
