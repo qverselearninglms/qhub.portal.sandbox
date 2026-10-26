@@ -12,6 +12,7 @@ export type DrawerTab =
   | "programmes"
   | "settlements"
   | "contract"
+  | "stream"
   | "calendar"
   | "payments"
   | "media"
@@ -29,11 +30,11 @@ export type DrawerTab =
  * MI `menuDefs` runs: overview, students, lecturers, billing, tickets, infra,
  * regform, stream, collect, site, progs, calendar, settle, contract, payments,
  * media, features, maint, import, audit. Six of those have no tab yet —
- * `regform`, `stream`, `collect`, `site` — so they are missing here rather
+ * `regform`, `collect`, `site` — so they are missing here rather
  * than misplaced, and each arrives with its tab and route together, as
  * Programmes did.
  *
- * THAT LIST WAS SIX AND IS NOW FOUR. `payments` shipped with the gateway and
+ * THAT LIST WAS SIX AND IS NOW THREE. `payments` shipped with the gateway and
  * settlement-account cards; `calendar` shipped once the console had a route
  * that could SET a session's dates — provisioning writes a dateless DRAFT
  * (B134 §4), and before that route only a tenant user could finish it, which
@@ -93,6 +94,16 @@ const ITEMS: Array<{
     key: "infra",
     label: "Infrastructure",
     d: "M4 5h16v5H4zM4 14h16v5H4zM7 7.5h.01M7 16.5h.01",
+  },
+  {
+    /*
+     * MI menuDefs places `stream` at 8, between `regform` and `collect` —
+     * both still unbuilt, so its nearest MOUNTED neighbours are Infrastructure
+     * above and Programmes below. Placed by canvas position, not by those.
+     */
+    key: "stream",
+    label: "Streaming",
+    d: "M4 7h11a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zM19 10l3-2v8l-3-2z",
   },
   {
     // MI menuDefs:5516 — `{ key: "progs", label: "Programmes", d: "M3 8l9-4 9

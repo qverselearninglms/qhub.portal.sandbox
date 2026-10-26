@@ -74,7 +74,9 @@ const MENU_DEFS = [
  */
 const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   "Registration form",
-  "Streaming",
+  // "Streaming" landed with the broadcast-settings table and its two
+  // console routes. Phase 10 shipped the broadcast DELIVERY and nothing
+  // held the CHOICE, so the drawn screen had nothing to read until now.
   "Fee collection",
   "Website",
   // "Academic calendar" landed once the console gained a route that could SET
