@@ -41,6 +41,28 @@ function actMock(fn: ReturnType<typeof vi.fn>, isPending = false) {
   return { mutate: fn, isPending }
 }
 
+/*
+ * THE TERMS CARD IS STUBBED, NOT EXERCISED, because this file's subject is the
+ * tab — its strip, its month list, its statement pane — and the card has its
+ * own ten-case suite next door. It also makes its own react-query reads, and
+ * this file mocks the DOMAIN hooks rather than react-query, so the real card
+ * finds no QueryClient and takes every case here down with it.
+ *
+ * STUBBED TO A MARKER RATHER THAN TO NULL, and asserted below. A mock that
+ * rendered nothing would let the card be unwired from the tab entirely without
+ * one test noticing — which is the failure mocking a child usually introduces.
+ */
+vi.mock("@/modules/institutions/drawer/SettlementTermsCard", async () => {
+  // React is pulled INSIDE the factory: `vi.mock` is hoisted above the imports,
+  // so a `createElement` from the file's own import list is not in scope yet.
+  const { createElement } = await import("react")
+
+  return {
+    SettlementTermsCard: ({ schoolShortName }: { schoolShortName: string }) =>
+      createElement("div", { "data-testid": "terms-card" }, schoolShortName),
+  }
+})
+
 vi.mock("@/lib/auth/platform-permissions", () => ({
   usePlatformPermissions: () => ({
     permissions: mocks.grants.current,
@@ -643,6 +665,28 @@ describe("§ the settlements tab strip and month list", () => {
     ])
     expect(text()).toContain("Monthly statements")
     expect(mocks.statements).toHaveBeenCalledWith(7)
+  })
+
+  /**
+   * THE TERMS CARD IS ACTUALLY WIRED, which is the half a stub would otherwise
+   * hide: mocking a child to a marker and never looking for the marker lets the
+   * child be unmounted entirely without a single case going red.
+   *
+   * It carries the SHORT name, because every sentence the card draws about a
+   * school — "No settlement account for {short}", "{short}'s settlement account
+   * isn't verified yet" — is written with the short one.
+   *
+   * AND IT IS ON THE STATEMENTS HALF ONLY. The terms belong beside the month
+   * list; the estate revenue view crosses every school and has no single
+   * school's terms to show.
+   */
+  it("stands the settlement terms card beside the month list", async () => {
+    await mount(<SettlementsTab tenantId={7} shortName="KASU" />)
+
+    const card = host.querySelector('[data-testid="terms-card"]')
+
+    expect(card).not.toBeNull()
+    expect(card?.textContent).toBe("KASU")
   })
 
   /**

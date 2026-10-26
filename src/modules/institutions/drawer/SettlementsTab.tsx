@@ -3,6 +3,7 @@
 import { Fragment, useState, type ReactNode } from "react"
 
 import { errorMessage } from "@/lib/api-error"
+import { SettlementTermsCard } from "@/modules/institutions/drawer/SettlementTermsCard"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { RECOVERY_LINES } from "@/lib/auth/recovery"
 import {
@@ -2245,79 +2246,98 @@ function StatementsView({
         alignItems: "flex-start",
       }}
     >
+      {/*
+        THE LEFT COLUMN HOLDS TWO CARDS, which is how Settlements.dc.html draws
+        it: the month list, and Settlement terms beneath it. It used to be one
+        card wearing the column's own flex sizing, so a second card had nowhere
+        to go that was not BESIDE the month list rather than below it. The
+        sizing moves to the column; the card keeps only its own skin.
+      */}
       <div
         style={{
           flex: "1 1 250px",
           minWidth: 230,
           maxWidth: 320,
-          background: "var(--card)",
-          borderRadius: 18,
-          boxShadow: "var(--shadow-card)",
-          padding: 14,
+          display: "flex",
+          flexDirection: "column",
+          gap: 16,
         }}
       >
-        <div style={{ fontSize: 14, fontWeight: 600, padding: "2px 4px 10px" }}>
-          Monthly statements
-        </div>
+        <div
+          style={{
+            background: "var(--card)",
+            borderRadius: 18,
+            boxShadow: "var(--shadow-card)",
+            padding: 14,
+          }}
+        >
+          <div
+            style={{ fontSize: 14, fontWeight: 600, padding: "2px 4px 10px" }}
+          >
+            Monthly statements
+          </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {months.map((month) => {
-            const on = month.period === selected
-            const tone = statusTone(month.statusLabel)
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {months.map((month) => {
+              const on = month.period === selected
+              const tone = statusTone(month.statusLabel)
 
-            return (
-              <button
-                key={month.period}
-                type="button"
-                onClick={() => setPeriod(month.period)}
-                aria-current={on ? "true" : undefined}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  width: "100%",
-                  textAlign: "left",
-                  background: on ? "var(--accent-soft)" : "var(--panel)",
-                  border: `1px solid ${on ? "var(--accent-brd)" : "transparent"}`,
-                  borderRadius: 11,
-                  padding: "9px 11px",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  color: "var(--txt)",
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>
-                    {periodLabel(month.period)}
-                  </div>
-                  <div
-                    style={{
-                      fontFamily: "'Geist Mono', monospace",
-                      fontSize: 11,
-                      color: "var(--txt3)",
-                    }}
-                  >
-                    {periodNet(month.netMinor, shortName)}
-                  </div>
-                </div>
-
-                <span
+              return (
+                <button
+                  key={month.period}
+                  type="button"
+                  onClick={() => setPeriod(month.period)}
+                  aria-current={on ? "true" : undefined}
                   style={{
-                    fontFamily: "'Geist Mono', monospace",
-                    fontSize: 9,
-                    letterSpacing: ".06em",
-                    padding: "2px 7px",
-                    borderRadius: 999,
-                    color: tone.color,
-                    background: tone.background,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    width: "100%",
+                    textAlign: "left",
+                    background: on ? "var(--accent-soft)" : "var(--panel)",
+                    border: `1px solid ${on ? "var(--accent-brd)" : "transparent"}`,
+                    borderRadius: 11,
+                    padding: "9px 11px",
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                    color: "var(--txt)",
                   }}
                 >
-                  {month.statusLabel}
-                </span>
-              </button>
-            )
-          })}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                      {periodLabel(month.period)}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: "'Geist Mono', monospace",
+                        fontSize: 11,
+                        color: "var(--txt3)",
+                      }}
+                    >
+                      {periodNet(month.netMinor, shortName)}
+                    </div>
+                  </div>
+
+                  <span
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontSize: 9,
+                      letterSpacing: ".06em",
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      color: tone.color,
+                      background: tone.background,
+                    }}
+                  >
+                    {month.statusLabel}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
+
+        <SettlementTermsCard tenantId={tenantId} schoolShortName={shortName} />
       </div>
 
       <StatementPane
