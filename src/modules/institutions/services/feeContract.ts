@@ -266,6 +266,39 @@ export const feeContractService = {
       )
     ).data,
 
+  /**
+   * THE PER-ROW ON/OFF KNOB — `POST .../fees/{fee}/activation`.
+   *
+   * A VERB OF ITS OWN, not a field on `editFee`. The console's PATCH validates
+   * against the TENANT host's `UpdateFeeTypeRequest`, which carries no
+   * `isActive` deliberately — that host activates through its own guarded verb,
+   * and adding the key to the shared request would let a SCHOOL activate a
+   * Qverse-owned fee through `update`, past `refuseWhatQverseOwns()`.
+   *
+   * ONE ROUTE CARRYING `{ active }`, where the tenant host has `/activate` and
+   * `/deactivate` as separate paths: this is a knob, one thing the operator
+   * moves, and a knob whose two directions are different URLs is a knob the
+   * client has to reassemble.
+   *
+   * The server refuses an unpriced fee (FEE_ACTIVATION_NOT_PRICED) and that
+   * rule is NOT repeated here — "a second copy of it on the client is a second
+   * answer that can disagree", as FeesContractTab says of `inContract`.
+   */
+  setFeeActive: async (
+    tenantId: number,
+    feeTypeId: number,
+    active: boolean
+  ): Promise<void> => {
+    await apiClient.post<
+      { data: { id: number; isActive: boolean } },
+      { active: boolean }
+    >(
+      `${feeContractPath(tenantId)}/fees/${feeTypeId}/activation`,
+      { active },
+      AUTH
+    )
+  },
+
   removeFee: async (tenantId: number, feeTypeId: number): Promise<void> => {
     await apiClient.delete<{ data: { id: number; deleted: boolean } }>(
       `${feeContractPath(tenantId)}/fees/${feeTypeId}`,

@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   save: vi.fn(),
   publish: vi.fn(),
+  setActive: vi.fn(),
+  setActiveState: { isPending: false, isError: false, error: null as unknown },
 }))
 
 vi.mock("@/modules/institutions/hooks/use-fee-contract", () => ({
@@ -37,6 +39,10 @@ vi.mock("@/modules/institutions/hooks/use-fee-contract", () => ({
     mutate: mocks.publish,
     isPending: false,
     error: null,
+  }),
+  useSetFeeActive: () => ({
+    mutate: mocks.setActive,
+    ...mocks.setActiveState,
   }),
 }))
 
@@ -136,6 +142,188 @@ beforeEach(() => {
   mocks.read.mockReset()
   mocks.save.mockReset()
   mocks.publish.mockReset()
+  mocks.setActive.mockReset()
+  mocks.setActiveState.isPending = false
+  mocks.setActiveState.isError = false
+  mocks.setActiveState.error = null
+})
+
+describe("the per-row on/off knob", () => {
+  const knobs = () =>
+    Array.from(host?.querySelectorAll('[role="switch"]') ?? [])
+
+  /**
+   * THE KNOB THIS LIST'S HEADING HAS ALWAYS PROMISED. "Switch on what Qverse
+   * collects for {short}" — and until now nothing here could, so the console
+   * could author a fee and never activate it. Since B133 §2 seeds every new
+   * school three INACTIVE rows, that was the state it met first.
+   */
+  it("stands one switch per fee, reading its state", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [
+              {
+                feeTypeId: 1,
+                name: "Registration fee",
+                isActive: false,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Registration fee",
+              },
+              {
+                feeTypeId: 2,
+                name: "Access fee",
+                isActive: true,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Access fee",
+              },
+            ],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    const [off, on] = knobs()
+
+    expect(knobs()).toHaveLength(2)
+    expect(off?.getAttribute("aria-checked")).toBe("false")
+    expect(on?.getAttribute("aria-checked")).toBe("true")
+  })
+
+  /**
+   * A `role="switch"` AND NOT A STYLED DIV, which is what the canvas draws.
+   * The row beside it is already a real button for the same reason: a canvas
+   * has no keyboard and this surface does.
+   */
+  it("names what each switch would do, for a screen reader", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [
+              {
+                feeTypeId: 1,
+                name: "Registration fee",
+                isActive: false,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Registration fee",
+              },
+            ],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    expect(knobs()[0]?.getAttribute("aria-label")).toBe(
+      "Switch on Registration fee"
+    )
+  })
+
+  /**
+   * BOTH DIRECTIONS, AND THAT IS THE POINT OF THE PAIR.
+   *
+   * A single OFF fee cannot discriminate: `active: !fee.isActive` and a
+   * hard-coded `active: true` both send true for it, so the test would pass on
+   * a knob that could only ever switch things ON. The second fee is ON and
+   * must send false.
+   */
+  it("sends the fee and the direction it is being moved, both ways", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [
+              {
+                feeTypeId: 42,
+                name: "Registration fee",
+                isActive: false,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Registration fee",
+              },
+              {
+                feeTypeId: 43,
+                name: "Access fee",
+                isActive: true,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Access fee",
+              },
+            ],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    act(() => {
+      ;(knobs()[0] as HTMLButtonElement).click()
+    })
+
+    expect(mocks.setActive).toHaveBeenLastCalledWith({
+      feeTypeId: 42,
+      active: true,
+    })
+
+    act(() => {
+      ;(knobs()[1] as HTMLButtonElement).click()
+    })
+
+    expect(mocks.setActive).toHaveBeenLastCalledWith({
+      feeTypeId: 43,
+      active: false,
+    })
+  })
+
+  /**
+   * THE SERVER'S OWN SENTENCE, NOT A LOCAL GUESS. Activation is refused for an
+   * unpriced fee (FEE_ACTIVATION_NOT_PRICED), and since B133 §2 that is the
+   * state the console meets first — so the refusal has to be legible rather
+   * than silent. The rule is NOT re-derived here: a second copy of it on the
+   * client is a second answer that can disagree.
+   */
+  it("shows the server's words when a switch is refused", () => {
+    mocks.setActiveState.isError = true
+    mocks.setActiveState.error = {
+      response: {
+        data: {
+          message:
+            "This fee has no amount, so activating it would raise nothing.",
+        },
+      },
+    }
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [
+              {
+                feeTypeId: 1,
+                name: "Registration fee",
+                isActive: false,
+                inContract: true,
+                appliesTo: {},
+                familyLabel: "Registration fee",
+              },
+            ],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    expect(text()).toContain("activating it would raise nothing")
+  })
 })
 
 afterEach(() => {

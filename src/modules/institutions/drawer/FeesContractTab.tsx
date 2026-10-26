@@ -8,6 +8,7 @@ import {
   useFeeContract,
   usePublishContract,
   useSaveContractDraft,
+  useSetFeeActive,
 } from "@/modules/institutions/hooks/use-fee-contract"
 import {
   drawChecklist,
@@ -203,6 +204,7 @@ export function FeesContractTab({
           }}
         >
           <FeeList
+            tenantId={tenantId}
             contract={data}
             short={short}
             selected={selected}
@@ -362,17 +364,27 @@ function Header({
 }
 
 function FeeList({
+  tenantId,
   contract,
   short,
   selected,
   onSelect,
 }: {
+  tenantId: number
   contract: WireFeeContract
   short: string
   selected: number | null
   onSelect: (feeTypeId: number) => void
 }) {
   const fees = contract.live.fees
+
+  /*
+   * THE KNOB THIS LIST'S OWN HEADING HAS ALWAYS PROMISED. It says "Switch on
+   * what Qverse collects for {short}" and until now nothing here could: the
+   * console could author a fee and never activate it, which since B133 §2
+   * seeds every new school three INACTIVE rows is the state it meets first.
+   */
+  const setActive = useSetFeeActive(tenantId)
 
   return (
     <div style={CARD}>
@@ -388,6 +400,20 @@ function FeeList({
         Switch on what Qverse collects for {short}. Each fee says whose money it
         is, when it&apos;s raised and what it unlocks.
       </div>
+
+      {setActive.isError && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--neg)",
+            marginTop: 8,
+            lineHeight: 1.5,
+          }}
+        >
+          {serverWords(setActive.error) ??
+            "That fee could not be switched over."}
+        </div>
+      )}
 
       {fees.length === 0 && (
         <div
@@ -410,106 +436,177 @@ function FeeList({
           const scoped = isScoped(fee.appliesTo)
 
           return (
-            <button
-              key={fee.feeTypeId}
-              type="button"
-              aria-pressed={fee.feeTypeId === selected}
-              onClick={() => onSelect(fee.feeTypeId)}
-              style={{
-                /*
-                 * A BUTTON, not a clickable div. The row selects what the
-                 * editor shows, so it is a control and has to be reachable by
-                 * keyboard — the canvas draws an onClick div because a canvas
-                 * has no keyboard.
-                 */
-                textAlign: "left",
-                font: "inherit",
-                cursor: "pointer",
-                display: "block",
-                width: "100%",
-                background:
-                  fee.feeTypeId === selected
-                    ? "var(--accent-soft)"
-                    : "var(--panel)",
-                border: `1px solid ${
-                  fee.feeTypeId === selected
-                    ? "var(--accent-brd)"
-                    : "transparent"
-                }`,
-                borderRadius: 13,
-                padding: "11px 12px",
-                opacity: fee.isActive ? 1 : 0.6,
-              }}
-            >
-              <div
+            /*
+             * THE ROW IS WRAPPED SO THE KNOB CAN LIVE BESIDE THE BUTTON, NOT
+             * INSIDE IT.
+             *
+             * The canvas draws the knob as an onClick div within the row and
+             * stops propagation. That cannot be lifted literally: this row is a
+             * real <button> — "the canvas draws an onClick div because a canvas
+             * has no keyboard", as the note below says — and a button inside a
+             * button is invalid HTML that React refuses to nest meaningfully.
+             *
+             * So the selecting button keeps the whole row, and the knob is a
+             * sibling laid over its top-right corner. Both stay reachable by
+             * keyboard and neither swallows the other's click.
+             */
+            <div key={fee.feeTypeId} style={{ position: "relative" }}>
+              <button
+                type="button"
+                aria-pressed={fee.feeTypeId === selected}
+                onClick={() => onSelect(fee.feeTypeId)}
                 style={{
-                  fontSize: 13.5,
-                  fontWeight: 600,
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
+                  /*
+                   * A BUTTON, not a clickable div. The row selects what the
+                   * editor shows, so it is a control and has to be reachable by
+                   * keyboard — the canvas draws an onClick div because a canvas
+                   * has no keyboard.
+                   */
+                  textAlign: "left",
+                  font: "inherit",
+                  cursor: "pointer",
+                  display: "block",
+                  width: "100%",
+                  background:
+                    fee.feeTypeId === selected
+                      ? "var(--accent-soft)"
+                      : "var(--panel)",
+                  border: `1px solid ${
+                    fee.feeTypeId === selected
+                      ? "var(--accent-brd)"
+                      : "transparent"
+                  }`,
+                  borderRadius: 13,
+                  // Room on the right for the knob, which is laid over the row.
+                  padding: "11px 52px 11px 12px",
+                  opacity: fee.isActive ? 1 : 0.6,
                 }}
               >
-                {fee.name}
-              </div>
-              <div
-                style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 1 }}
-              >
-                {scoped
-                  ? `Applies to ${scopeLabel(fee.appliesTo, contract.scopes)}`
-                  : (fee.familyLabel ?? "Other fee")}
-              </div>
+                <div
+                  style={{
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {fee.name}
+                </div>
+                <div
+                  style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 1 }}
+                >
+                  {scoped
+                    ? `Applies to ${scopeLabel(fee.appliesTo, contract.scopes)}`
+                    : (fee.familyLabel ?? "Other fee")}
+                </div>
 
-              <div
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    marginTop: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "'Geist Mono', monospace",
+                      fontSize: 9,
+                      letterSpacing: ".07em",
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      color: tag.color,
+                      background: tag.background,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {tag.text}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: "var(--txt3)" }}>
+                    {fee.isActive
+                      ? amountRangeText(fee)
+                      : `Not collected for ${short}`}
+                  </span>
+                </div>
+
+                {/*
+                 * "In the contract" is the API's own `inContract`, not a thing
+                 * derived here: whether Qverse's books carry a fee is the
+                 * ownership rule's answer, and a second copy of it on the
+                 * client is a second answer that can disagree.
+                 */}
+                {fee.isActive && (
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      marginTop: 5,
+                      color: fee.inContract ? "var(--accent)" : "var(--txt4)",
+                    }}
+                  >
+                    {fee.inContract
+                      ? "In the contract"
+                      : `Recorded only — paid to ${short} directly`}
+                  </div>
+                )}
+              </button>
+
+              {/*
+              THE KNOB. 34×18, accent when on — Fee Contract Setup.dc.html's
+              `knob(on, toggle)`: `bg: on ? var(--accent) : var(--line-strong)`
+              with the dot at 18px or 2px.
+
+              A `role="switch"` rather than a styled div, so a keyboard and a
+              screen reader get the same control the mouse does.
+
+              IT DOES NOT CHECK WHETHER THE FEE IS PRICED. The server refuses an
+              unpriced activation with FEE_ACTIVATION_NOT_PRICED and its own
+              sentence; re-deriving that rule here would be the second answer
+              this file already warns about two comments down.
+            */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fee.isActive}
+                aria-label={`${fee.isActive ? "Switch off" : "Switch on"} ${fee.name}`}
+                disabled={setActive.isPending}
+                onClick={() =>
+                  setActive.mutate({
+                    feeTypeId: fee.feeTypeId,
+                    active: !fee.isActive,
+                  })
+                }
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginTop: 8,
-                  flexWrap: "wrap",
+                  position: "absolute",
+                  top: 12,
+                  right: 12,
+                  width: 34,
+                  height: 18,
+                  flex: "0 0 34px",
+                  borderRadius: 999,
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  background: fee.isActive
+                    ? "var(--accent)"
+                    : "var(--line-strong)",
                 }}
               >
                 <span
                   style={{
-                    fontFamily: "'Geist Mono', monospace",
-                    fontSize: 9,
-                    letterSpacing: ".07em",
-                    padding: "2px 7px",
+                    position: "absolute",
+                    top: 2,
+                    left: fee.isActive ? 18 : 2,
+                    width: 14,
+                    height: 14,
                     borderRadius: 999,
-                    color: tag.color,
-                    background: tag.background,
-                    whiteSpace: "nowrap",
+                    background: "var(--card)",
+                    display: "block",
                   }}
-                >
-                  {tag.text}
-                </span>
-                <span style={{ fontSize: 11.5, color: "var(--txt3)" }}>
-                  {fee.isActive
-                    ? amountRangeText(fee)
-                    : `Not collected for ${short}`}
-                </span>
-              </div>
-
-              {/*
-               * "In the contract" is the API's own `inContract`, not a thing
-               * derived here: whether Qverse's books carry a fee is the
-               * ownership rule's answer, and a second copy of it on the
-               * client is a second answer that can disagree.
-               */}
-              {fee.isActive && (
-                <div
-                  style={{
-                    fontSize: 10.5,
-                    marginTop: 5,
-                    color: fee.inContract ? "var(--accent)" : "var(--txt4)",
-                  }}
-                >
-                  {fee.inContract
-                    ? "In the contract"
-                    : `Recorded only — paid to ${short} directly`}
-                </div>
-              )}
-            </button>
+                />
+              </button>
+            </div>
           )
         })}
       </div>

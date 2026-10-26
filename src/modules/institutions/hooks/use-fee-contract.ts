@@ -75,6 +75,22 @@ export function useEditContractFee(tenantId: number) {
   })
 }
 
+/** The fee list's per-row knob. Refreshes the contract so the row redraws. */
+export function useSetFeeActive(tenantId: number) {
+  const refresh = useRefreshContract(tenantId)
+
+  return useMutation({
+    mutationFn: ({
+      feeTypeId,
+      active,
+    }: {
+      feeTypeId: number
+      active: boolean
+    }) => feeContractService.setFeeActive(tenantId, feeTypeId, active),
+    onSuccess: refresh,
+  })
+}
+
 export function useRemoveContractFee(tenantId: number) {
   const refresh = useRefreshContract(tenantId)
 
