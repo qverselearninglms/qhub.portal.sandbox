@@ -1564,7 +1564,13 @@ function ProvisioningTab({
 }
 
 /**
- * One onboarding in flight, followed to ten of ten.
+ * One onboarding in flight, followed to the last of its steps.
+ *
+ * Not "ten of ten", which this said while the catalogue held eleven and now
+ * holds twelve. The row's own rendering has always been data-driven
+ * (`Stage {completed + 1} of {total}`), so only the sentence was ever wrong —
+ * but it is the sentence a reader would trust when deciding whether the
+ * numbers below need touching after a step is added. They do not.
  *
  * Polls only while it is still running — a finished build that keeps asking is
  * just noise on the server.

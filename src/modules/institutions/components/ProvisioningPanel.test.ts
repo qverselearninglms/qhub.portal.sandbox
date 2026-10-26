@@ -65,10 +65,19 @@ describe("the failed state's title", () => {
     )
   })
 
-  /** Before the first poll answers there is no run to read at all. */
-  it("holds the shape while the first poll is in flight", () => {
+  /**
+   * Before the first poll answers there is no run to read at all — so there
+   * is no total either, and the title must not invent one.
+   *
+   * THIS ASSERTION USED TO LOCK A FALSEHOOD IN PLACE: it required
+   * "step 1 of 10" while the server's catalogue held eleven steps, so the one
+   * test covering the no-data path was pinning a denominator nothing else
+   * agreed with. A fallback the test asserts and the server never supplies
+   * cannot be caught by any amount of searching — it agrees with itself.
+   */
+  it("prints no denominator while the first poll is in flight", () => {
     expect(provisioningFailedTitle(undefined)).toBe(
-      "Provisioning failed at step 1 of 10"
+      "Provisioning failed at step 1"
     )
   })
 })

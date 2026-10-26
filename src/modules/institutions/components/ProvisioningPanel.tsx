@@ -25,8 +25,8 @@ import {
 /**
  * The failed state's title (MI:3550).
  *
- * The drawn title names the step as well as its number — "… of 11 —
- * {{ pvFailLabel }}" — because "step 7 of 11" on its own tells an operator
+ * The drawn title names the step as well as its number — "… of {total} —
+ * {{ pvFailLabel }}" — because "step 7 of 12" on its own tells an operator
  * nothing about what broke, and the whole point of this state is that it is
  * readable without opening the audit trail. The label comes off the run's own
  * step list, keyed on the step it stopped in, so it is the same wording as the
@@ -35,11 +35,32 @@ import {
  * A run that stopped without naming a step — a worker killed between two of
  * them — gets the number alone. A dash with nothing after it would read as a
  * missing label rather than as a run that never recorded one.
+ *
+ * ===================================================================
+ * AND WITH NO RUN TO READ, THERE IS NO DENOMINATOR TO PRINT
+ * ===================================================================
+ * This used to fall back to a hardcoded `?? 10`, which was WRONG BEFORE IT
+ * WAS EVER STALE: the server's catalogue already held eleven steps when this
+ * said ten, and it holds twelve now. Nobody drew "10" — it was invented here,
+ * and an operator reading "step 1 of 10" was being told a total no part of
+ * the system believed.
+ *
+ * Bumping it to 12 would buy exactly one append's worth of correctness and
+ * then lie again, silently, because no test can notice a fallback agreeing
+ * with a server it never asks. So the fallback is GONE: with no progress to
+ * read, the title prints the step alone.
+ *
+ * That is the rule the paragraph above already applies to the missing label —
+ * print what is known, omit what is not, rather than render a placeholder an
+ * operator cannot tell from data. The total is drawn whenever the poll has
+ * answered, which is every state except the first frame.
  */
 export function provisioningFailedTitle(data?: ProvisioningProgress): string {
-  const title = `Provisioning failed at step ${(data?.completed ?? 0) + 1} of ${
-    data?.total ?? 10
-  }`
+  const step = (data?.completed ?? 0) + 1
+  const title =
+    data === undefined
+      ? `Provisioning failed at step ${step}`
+      : `Provisioning failed at step ${step} of ${data.total}`
 
   const failedAt = data?.failedAt
   const label = data?.steps.find((s) => s.key === failedAt)?.label
@@ -426,8 +447,8 @@ export function ProvisioningPanel({
               PAUSED · WAITING FOR CREDENTIAL
             </span>
             <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-              step 1 of {data?.total ?? 10} · the tenant record exists, nothing
-              else has been built
+              step 1{data === undefined ? "" : ` of ${data.total}`} · the tenant
+              record exists, nothing else has been built
             </div>
           </div>
 
