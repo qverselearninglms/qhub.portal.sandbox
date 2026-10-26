@@ -186,14 +186,21 @@ export function SettlementAccountsCard({
         receive money. Whoever added an account can&apos;t verify it.
       </div>
 
-      {data.accounts.length === 0 ? (
+      {/*
+        `?? []` for the reason GatewayKeysCard now carries it: a card must not
+        white-screen a whole tab because a payload arrived thinner than its type
+        promised. Verified against the endpoint rather than assumed —
+        TenantSettlementService::describe() returns `accounts` at the top level
+        as a JSON list — so this is defence, not a fix.
+      */}
+      {(data.accounts ?? []).length === 0 ? (
         <div style={{ fontSize: 13, color: "var(--txt4)", paddingTop: 10 }}>
           No accounts yet. A statement cannot be issued until one is added,
           verified and chosen as the destination.
         </div>
       ) : null}
 
-      {data.accounts.map((account) => {
+      {(data.accounts ?? []).map((account) => {
         const isDestination = account.id === remitAccountId
 
         return (

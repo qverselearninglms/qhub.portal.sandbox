@@ -43,21 +43,40 @@ import apiClient from "@/lib/clients/apiClient"
  * value, and a filled input is a replacement rather than a correction.
  */
 
-type Descriptor = {
+/**
+ * ONE CREDENTIAL ROW, as `TenantGatewayConfigService::describe()` actually
+ * returns it.
+ *
+ * TYPED FROM THE ENDPOINT AND NOT FROM THE CANVAS, which is what went wrong
+ * the first time: this was written as `{ key, group, label, kind, owner, mode }`
+ * with the rows under `descriptors` and a separate `credentials` map, none of
+ * which the API has. The real payload is
+ * `{ provider, hasAdapter, providers, mode, modeLabel, status, webhookUrl,
+ * readiness, data }` with the rows under `data`, each carrying its own `set`.
+ * `data.descriptors.map` therefore read `undefined.map` and white-screened the
+ * whole Payments tab.
+ *
+ * `set` REPLACES THE OLD credentials LOOKUP. Whether a credential exists is the
+ * row's own fact, so there is nothing to cross-reference and no second shape to
+ * get wrong. The value is never sent back — `value` is null for a secret —
+ * which is why the input is a replacement rather than a correction.
+ */
+type CredentialRow = {
   key: string
-  group: string
   label: string
   kind: string
   owner: string
-  mode: string | null
+  requiredFor: string
+  set: boolean
+  value: string | null
 }
 
 type GatewayConfig = {
   provider: string
   hasAdapter: boolean
   mode: string | null
-  descriptors: Descriptor[]
-  credentials: Record<string, unknown>
+  /** The credential rows. Named `data` by the endpoint, aliased on use below. */
+  data: CredentialRow[]
   providers: {
     provider: string
     hasAdapter: boolean
@@ -168,11 +187,15 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
           : "This provider does not open new checkouts — it is kept so existing payments still verify."}
       </div>
 
-      {data.descriptors.map((descriptor) => {
-        const isSet = Object.prototype.hasOwnProperty.call(
-          data.credentials,
-          descriptor.key
-        )
+      {/*
+        `?? []` LIKE EVERY OTHER CARD IN THIS DRAWER (HeldPaymentsCard:171 is
+        `queue.data ?? []`). A card must not white-screen a whole tab because a
+        payload arrived thinner than its type promised — the type is a claim
+        about the server, and this is the one place that claim is cheap to
+        survive being wrong.
+      */}
+      {(data.data ?? []).map((descriptor) => {
+        const isSet = descriptor.set
         const ownedByInstitution = descriptor.owner !== PLATFORM
         const draft = drafts[descriptor.key] ?? ""
 

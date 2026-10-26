@@ -39,21 +39,41 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 
+/**
+ * THE FIXTURE IS THE ENDPOINT'S REAL PAYLOAD, AND IT DID NOT USED TO BE.
+ *
+ * This fixture previously carried `descriptors: [...]` and a separate
+ * `credentials: {}` map, with `group` and `mode` on each row. The endpoint
+ * returns none of that. `TenantGatewayConfigService::describe()` answers
+ * `{ provider, hasAdapter, providers, mode, modeLabel, status, webhookUrl,
+ * readiness, data }` with the credential rows under `data`, each shaped
+ * `{ key, label, kind, owner, requiredFor, set, value }`.
+ *
+ * So the card read `data.descriptors.map` on a payload with no `descriptors`
+ * key and white-screened the whole Payments tab in production — and THIS TEST
+ * PASSED THROUGHOUT, because it fed the card the same invented shape the card
+ * expected. The type did not catch it either: the type declared `descriptors`,
+ * so tsc was asserting the lie rather than checking it.
+ *
+ * That is the failure worth remembering: a fixture written from the same
+ * assumption as the code cannot discriminate. Verified by calling describe()
+ * against a real tenant, not by reading the service.
+ */
 const config = (over: Record<string, unknown> = {}) => ({
   provider: "globalpay",
   hasAdapter: true,
   mode: "live",
-  descriptors: [
+  data: [
     {
       key: "globalpay_public_key",
-      group: "globalpay",
       label: "Public key",
       kind: "public",
       owner: "platform",
-      mode: "live",
+      requiredFor: "checkout",
+      set: false,
+      value: null,
     },
   ],
-  credentials: {},
   providers: [
     { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
   ],
@@ -68,6 +88,36 @@ async function render(state: unknown): Promise<string> {
 }
 
 describe("the gateway keys card", () => {
+  /**
+   * THE CASE THAT WOULD HAVE CAUGHT THE PRODUCTION CRASH.
+   *
+   * A payload with no credential rows at all — which is what the card was
+   * effectively handed, because it was reading a key the endpoint never sends.
+   * Rendering must survive it. Asserted by rendering rather than by checking a
+   * guard exists, because the guard is not the point: not white-screening the
+   * Payments tab is.
+   *
+   * AND THE PAIR MATTERS. The next case renders the SAME card WITH rows and
+   * asserts a row is drawn — so this one cannot pass by the card having quietly
+   * stopped rendering rows altogether, which is the other way to never crash.
+   */
+  it("renders when the payload carries no credential rows", async () => {
+    const { data: _omitted, ...withoutRows } = config()
+
+    const html = await render(withoutRows)
+
+    // The card still draws, and its provider line is still there.
+    expect(html).toContain("globalpay")
+    expect(html).toContain("New checkouts open on this provider")
+  })
+
+  it("draws a credential row when the payload has one", async () => {
+    const html = await render(config())
+
+    expect(html).toContain("Public key")
+    expect(html).toContain("globalpay_public_key")
+  })
+
   it("says when the provider opens new checkouts", async () => {
     const html = await render(config())
 
@@ -100,7 +150,19 @@ describe("the gateway keys card", () => {
 
     const set = await render(
       config({
-        credentials: { globalpay_public_key: { key: "globalpay_public_key" } },
+        // `set` is the ROW's own fact now. There is no credentials map to
+        // cross-reference, which is one fewer shape to get wrong.
+        data: [
+          {
+            key: "globalpay_public_key",
+            label: "Public key",
+            kind: "public",
+            owner: "platform",
+            requiredFor: "checkout",
+            set: true,
+            value: null,
+          },
+        ],
       })
     )
     expect(set).toContain("Set")
@@ -115,14 +177,15 @@ describe("the gateway keys card", () => {
   it("lists an institution-owned key without offering to write it", async () => {
     const html = await render(
       config({
-        descriptors: [
+        data: [
           {
             key: "globalpay_merchant_id",
-            group: "globalpay",
             label: "Merchant ID",
             kind: "identifier",
             owner: "institution",
-            mode: "live",
+            requiredFor: "checkout",
+            set: false,
+            value: null,
           },
         ],
       })
