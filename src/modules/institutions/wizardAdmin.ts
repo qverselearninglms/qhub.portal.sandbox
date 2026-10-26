@@ -31,6 +31,32 @@ export type RollMethod = ProvisionInstitutionPayload["rollMethod"]
  * last step, which bundle 60 WIZARD sanctions ("5 steps is correct (admin
  * fields added a step)").
  *
+ * THAT SANCTION IS NARROWER THAN IT READS, re-checked 2026-10-26. The bundle
+ * 60 line continues "— canvas count updated next bundle": it was a correction
+ * TO a canvas that then had FOUR steps, not a cap at five. The canvas has
+ * since been updated to SIX (`Marketing Intelligence.dc.html:8790`:
+ * Identity & admin · Academics · Platform · Fees & contract · Website ·
+ * Review), so the quote settles the admin's own step and nothing about the
+ * two steps added since.
+ *
+ * BOTH OF THOSE WERE THEN RULED, by the user on 2026-10-26, and neither adds
+ * a pane here:
+ *  - FEES & CONTRACT stays in the institution drawer, post-provisioning.
+ *    `fee_contracts` is a TENANT table, so it does not exist until
+ *    provisioning builds the school's database — the canvas hides this
+ *    because its step 4 is an <iframe> whose state the wizard never reads.
+ *    `contract_published` is a go-live checklist item, so the sequence is
+ *    enforced without a wizard step.
+ *  - WEBSITE folds into step 3 (`ONBOARDING_GUIDE.md:36`), not the canvas's
+ *    own step 5. The API side ships: `siteTheme` and `siteHiddenSections` on
+ *    POST /platform/tenants, applied by `SiteProvisioner` and reported as the
+ *    `site_seeded` ("Deploying website") provisioning step. The PANE is not
+ *    drawn — the canvas's step 3 has no theme or section controls at all —
+ *    so the fields stay unsent until Design treats that block.
+ *
+ * So the five below are still right, and they are right for a reason the
+ * original note did not state.
+ *
  * THE PROVISIONING PANEL DRAWS NO DETAIL FOR THE INVITE STEP. MI39:4772's
  * detail ends "sent/failed lands in your bell either way", and nothing sends
  * a provisioning or invite outcome to the bell. D8 (a) (README39:859-862)
@@ -207,7 +233,8 @@ export function provisionedHost(
 }
 
 /**
- * The production wizard's steps. Not the canvas's four — see above.
+ * The production wizard's steps. The canvas now draws six, and neither of the
+ * two it added lands here — see the STEPS note above.
  */
 export const WIZARD_STEPS = [
   "Institution",
