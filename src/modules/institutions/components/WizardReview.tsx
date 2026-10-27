@@ -4,7 +4,14 @@ import {
   PROGRAM_CATEGORY_OPTIONS,
 } from "@/modules/institutions/components/onboarding-options"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
-import { HOST_LABEL, rollMethodLabel } from "@/modules/institutions/wizardAdmin"
+import {
+  DEFAULT_SITE_THEME,
+  HOST_LABEL,
+  rollMethodLabel,
+  SITE_BLOCK_LABEL,
+  siteReviewValue,
+} from "@/modules/institutions/wizardAdmin"
+import { HIDEABLE_SECTIONS, themeById } from "@/modules/platform-websites/types"
 
 /**
  * The onboarding wizard's Review step (MI:8127-8141, drawn at MI:3739-3747).
@@ -123,6 +130,8 @@ export type WizardReviewValues = Pick<
   | "dbHost"
   | "dbPort"
   | "dbSslCa"
+  | "siteTheme"
+  | "siteHiddenSections"
 >
 
 /** A value, or the em dash when the wizard holds nothing for it. */
@@ -222,6 +231,36 @@ export function reviewRows(
         )?.label
       ),
     },
+    /*
+     * MI39:8918, in its drawn place — after Calendar, before Database.
+     *
+     * THE THEME IS NAMED BY ITS DRAWN NAME, not by its id: the canvas looks it
+     * up in `QVSite.THEMES` and `themeById` is that lookup. An id read back
+     * raw would put "harmattan" on a review row whose every other value is
+     * written the way a person says it.
+     *
+     * THE COUNT IS DERIVED FROM THE HIDDEN LIST AND THE HIDEABLE SET, both
+     * from the same constant the toggles are drawn from. A literal 10 here
+     * would be a second place to change when a thirteenth section ships, and
+     * the one most likely to be missed — a stale count that happens to equal
+     * the new total reads as "all of them" and inverts the claim.
+     */
+    {
+      k: SITE_BLOCK_LABEL,
+      v: siteReviewValue(
+        themeById(values.siteTheme ?? DEFAULT_SITE_THEME).name,
+        HIDEABLE_SECTIONS.length - (values.siteHiddenSections ?? []).length,
+        HIDEABLE_SECTIONS.length
+      ),
+    },
+    /*
+     * THE CANVAS'S "Fees & contract" AND "Registration form" ROWS ARE
+     * WITHHELD, as the roll-method card's third sub-line is and for the same
+     * reason. Theirs read "Set in step 4" and "from the institution drawer →
+     * Registration form"; production has no step 4 fees pane and the drawer
+     * has no Registration form tab, so both rows would send an operator
+     * looking for a control that is not there. Each arrives with its surface.
+     */
     {
       k: "Database",
       v: options.dedicated

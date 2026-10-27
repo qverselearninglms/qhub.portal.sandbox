@@ -50,9 +50,16 @@ export type RollMethod = ProvisionInstitutionPayload["rollMethod"]
  *  - WEBSITE folds into step 3 (`ONBOARDING_GUIDE.md:36`), not the canvas's
  *    own step 5. The API side ships: `siteTheme` and `siteHiddenSections` on
  *    POST /platform/tenants, applied by `SiteProvisioner` and reported as the
- *    `site_seeded` ("Deploying website") provisioning step. The PANE is not
- *    drawn — the canvas's step 3 has no theme or section controls at all —
- *    so the fields stay unsent until Design treats that block.
+ *    `site_seeded` ("Deploying website") provisioning step.
+ *
+ *    THIS NOTE USED TO SAY THE PANE WAS NOT DRAWN. It is, and it was when
+ *    that was written: B137 §1 drew it at `Marketing Intelligence.dc.html`
+ *    :4170-4197, and the first read missed it because the state names are
+ *    `wizSiteTheme` / `wizSiteHide` rather than the `wizTemplate` /
+ *    `wizSection` the design request had guessed at. It is lifted onto the
+ *    BRANDING step, which is the second half of what production splits the
+ *    canvas's Platform step into — the block is a theme and a section list,
+ *    and Branding is where this wizard keeps how the school looks.
  *
  * So the five below are still right, and they are right for a reason the
  * original note did not state.
@@ -273,9 +280,109 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "supportEmail",
     "supportPhone",
     "branding",
+    "siteTheme",
+    "siteHiddenSections",
   ],
   ["adminName", "adminEmail"],
 ]
+
+/* ── The school's website, on the Branding step ──────────────────── */
+
+/**
+ * THE WEBSITE BLOCK (MI39:4170-4197, handler :8848-8851).
+ *
+ * ===================================================================
+ * THE PANE IS DRAWN NOW, AND THIS FILE SAID OTHERWISE
+ * ===================================================================
+ * The STEPS note above recorded that "the canvas's step 3 has no theme or
+ * section controls at all — so the fields stay unsent until Design treats
+ * that block". That was true of bundle 135 and is no longer: B137 §1 drew the
+ * block, and it was missed on the first read because the state names differ
+ * from the ones the design request guessed — `wizSiteTheme`, not
+ * `wizTemplate`. The wire shipped the same day the ruling landed, so what was
+ * missing was only this.
+ *
+ * ===================================================================
+ * NO LIVE PREVIEW HERE, AND IT IS NOT AN OMISSION
+ * ===================================================================
+ * `sites` is a TENANT table and this step runs BEFORE provisioning creates the
+ * school's database. The block cannot read or write a site; it collects two
+ * choices and `SiteProvisioner` applies them at the `site_seeded` step
+ * ("Deploying website"). Any preview drawn here would be of the template with
+ * placeholder content, which is not the school's page — so the canvas draws
+ * none and says so in the note under the toggles instead.
+ *
+ * NO TEMPLATE PICKER. One template exists ('campus', B114) and the canvas
+ * writes it as a caption, "Template · Campus", not a chooser. A picker with
+ * one option claims a decision nobody can make, and `siteTemplate` is not a
+ * key the API accepts.
+ */
+
+/** MI39:4171's heading and its caption. */
+export const SITE_BLOCK_LABEL = "Website"
+
+export const SITE_TEMPLATE_CAPTION = "Template · Campus"
+
+/** MI39:4173. */
+export const SITE_THEME_LABEL = "Colour theme"
+
+/** MI39:4186, with the count resolved. */
+export function siteSectionsLabel(shown: number, total: number): string {
+  return `Sections · ${shown} of ${total} shown`
+}
+
+/**
+ * MI39:4187's lock row, split at the bolded run so the markup can draw it as
+ * drawn: **Header and footer** then the rest of the sentence.
+ *
+ * The reason is functional and the sentence says so: those two carry the only
+ * routes to register and to sign in, so a page without them cannot be
+ * published. `setSectionVisible()` refuses to hide them, and an operator who
+ * met that refusal from a switch that looked switchable would be right to read
+ * it as a bug.
+ */
+export const SITE_LOCKED_SECTIONS_STRONG = "Header and footer"
+
+export const SITE_LOCKED_SECTIONS_REST =
+  " are always on — they carry Apply now and Student login."
+
+/** MI39:4194 — shown when hiding one more would leave the page empty. */
+export const SITE_MIN_SECTIONS =
+  "Keep at least one section between the header and footer."
+
+/** MI39:4196, the note under the toggles. */
+export const SITE_BLOCK_NOTE =
+  "The site is set up with template content when provisioning runs, and stays unpublished. Edit the words and photos, then publish, from Websites once the school exists."
+
+/** B114's reference look, and `sites.theme`'s column default. */
+export const DEFAULT_SITE_THEME = "harmattan"
+
+/**
+ * Whether switching this section off is refused.
+ *
+ * MI39:8850 does not hide the last remaining one — `if (nh.length >=
+ * opt.length) { setState({ wizSiteMin: true }); return; }`: the toggle does
+ * NOT move and the warn line appears instead. That is the same rule
+ * `SitePublishChecklist` enforces at publish time ("no visible content
+ * section"), raised at the moment of the choice rather than days later when
+ * somebody tries to publish.
+ */
+export function siteHidingWouldEmptyThePage(
+  hidden: ReadonlyArray<string>,
+  type: string,
+  hideableCount: number
+): boolean {
+  return !hidden.includes(type) && hidden.length + 1 >= hideableCount
+}
+
+/** MI39:8918's Review row, with the theme's drawn name and the count. */
+export function siteReviewValue(
+  themeName: string,
+  shown: number,
+  total: number
+): string {
+  return `Campus · ${themeName} theme · ${shown} of ${total} sections · set up unpublished — edit and publish from Websites`
+}
 
 /* ── Short name, on the Institution step ────────────────────────── */
 

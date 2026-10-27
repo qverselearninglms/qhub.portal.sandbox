@@ -284,6 +284,48 @@ export const SECTION_TYPES: Readonly<Record<string, SectionTypeSpec>> = {
  * are the canvas's own names: `dark` is the band, `deep` the darker band,
  * `accent` the one bright colour and `soft` the lighter band.
  */
+/**
+ * The twelve sections in their drawn order, and which two cannot be hidden.
+ *
+ * `SECTION_TYPES`' own key order is this order, and relying on that implicitly
+ * works until somebody re-sorts the object alphabetically for tidiness — at
+ * which point every surface that reads it draws a school's page in the wrong
+ * sequence and nothing fails. Stated once, here, so there is something to
+ * compare against.
+ *
+ * `SitePage::ORDER` and `SitePage::ALWAYS_ON` are the server's copies, and
+ * `website.js` marks the same two `locked: true`. The hideable set is what
+ * `setSectionVisible()` enforces and what `siteHiddenSections` is validated
+ * against: ORDER minus ALWAYS_ON, which INCLUDES the top bar — that one is
+ * merely pinned in place (`isPinned()`) and may be switched off.
+ */
+export const SECTION_ORDER: ReadonlyArray<string> = [
+  "topbar",
+  "header",
+  "hero",
+  "tiles",
+  "about",
+  "stats",
+  "news",
+  "ann",
+  "progs",
+  "training",
+  "voices",
+  "footer",
+]
+
+/**
+ * The header and the footer, which carry *Apply now* → the registration form
+ * and *Student login* → the LMS. A page without them cannot be published, so
+ * they are structural rather than switched on.
+ */
+export const ALWAYS_ON_SECTIONS: ReadonlyArray<string> = ["header", "footer"]
+
+/** The ten an operator may switch off, in drawn order. */
+export const HIDEABLE_SECTIONS: ReadonlyArray<string> = SECTION_ORDER.filter(
+  (type) => !ALWAYS_ON_SECTIONS.includes(type)
+)
+
 export interface SiteTheme {
   id: string
   name: string

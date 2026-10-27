@@ -33,6 +33,13 @@ import {
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
+import {
+  ALWAYS_ON_SECTIONS,
+  HIDEABLE_SECTIONS,
+  SECTION_ORDER,
+  SECTION_TYPES,
+  THEMES,
+} from "@/modules/platform-websites/types"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
 import {
   ADMIN_EMAIL_CAPTION,
@@ -50,6 +57,16 @@ import {
   shortNameHelp,
   shortNameState,
   shortNameUseLabel,
+  SITE_BLOCK_LABEL,
+  SITE_BLOCK_NOTE,
+  SITE_LOCKED_SECTIONS_REST,
+  SITE_LOCKED_SECTIONS_STRONG,
+  SITE_MIN_SECTIONS,
+  SITE_TEMPLATE_CAPTION,
+  SITE_THEME_LABEL,
+  siteHidingWouldEmptyThePage,
+  siteReviewValue,
+  siteSectionsLabel,
   typedShortName,
   ADMIN_NAME_LABEL,
   ADMIN_NAME_PLACEHOLDER,
@@ -122,6 +139,10 @@ const filled = (
     fontFamily: "",
   },
   staffEmailDomain: "unilag.edu.ng",
+  // The wizard's own website defaults (B137 §1): B114's reference look with
+  // every section shown, which is the site the seeder would have made anyway.
+  siteTheme: "harmattan",
+  siteHiddenSections: [],
   adminName: "R. Osei",
   adminEmail: "registrar@unilag.edu.ng",
   ...overrides,
@@ -1422,5 +1443,179 @@ describe("the schema's short name", () => {
     delete values.shortName
 
     expect(issuesAt(values, "shortName")).not.toEqual([])
+  })
+})
+
+/**
+ * ===================================================================
+ * THE WEBSITE BLOCK — B137 §1 (MI39:4170-4197)
+ * ===================================================================
+ * Two choices, collected before the school exists and applied by
+ * `SiteProvisioner`. `sites` is a tenant table, so there is nothing here to
+ * read or preview — which is why the block's own note says the site is set up
+ * when provisioning runs and stays unpublished.
+ */
+describe("the website block's drawn copy", () => {
+  it("is the canvas's, code point for code point", () => {
+    expect(SITE_BLOCK_LABEL).toBe("Website")
+    expect(SITE_TEMPLATE_CAPTION).toBe("Template · Campus")
+    expect(SITE_THEME_LABEL).toBe("Colour theme")
+    expect(SITE_LOCKED_SECTIONS_STRONG).toBe("Header and footer")
+    expect(SITE_LOCKED_SECTIONS_REST).toBe(
+      " are always on — they carry Apply now and Student login."
+    )
+    expect(SITE_MIN_SECTIONS).toBe(
+      "Keep at least one section between the header and footer."
+    )
+    expect(SITE_BLOCK_NOTE).toBe(
+      "The site is set up with template content when provisioning runs, and stays unpublished. Edit the words and photos, then publish, from Websites once the school exists."
+    )
+  })
+
+  it("counts the shown sections in the label (MI39:4186)", () => {
+    expect(siteSectionsLabel(10, 10)).toBe("Sections · 10 of 10 shown")
+    expect(siteSectionsLabel(7, 10)).toBe("Sections · 7 of 10 shown")
+  })
+})
+
+describe("the ten sections an operator may switch off", () => {
+  /**
+   * EXACTLY THE HEADER AND THE FOOTER ARE EXCLUDED, which means the TOP BAR
+   * IS NOT. That one is the case worth pinning: the obvious mistake is to use
+   * the set the page's own content() helper returns, which also drops the top
+   * bar — it is merely PINNED in place (`isPinned()`) and may be hidden, and
+   * `website.js` marks only two sections `locked: true`.
+   */
+  it("is the twelve minus the header and the footer, in drawn order", () => {
+    expect(HIDEABLE_SECTIONS).toEqual([
+      "topbar",
+      "hero",
+      "tiles",
+      "about",
+      "stats",
+      "news",
+      "ann",
+      "progs",
+      "training",
+      "voices",
+    ])
+
+    expect(HIDEABLE_SECTIONS).toContain("topbar")
+    expect(HIDEABLE_SECTIONS).not.toContain("header")
+    expect(HIDEABLE_SECTIONS).not.toContain("footer")
+  })
+
+  it("is drawn in the same order the twelve are, with nothing invented", () => {
+    expect(SECTION_ORDER).toHaveLength(12)
+    expect(ALWAYS_ON_SECTIONS).toEqual(["header", "footer"])
+    // Every hideable key has a drawn label and sub-line to put beside its
+    // toggle; a key with no spec would draw a switch with no name.
+    for (const type of HIDEABLE_SECTIONS) {
+      expect(SECTION_TYPES[type]?.label ?? "").not.toBe("")
+      expect(SECTION_TYPES[type]?.sub ?? "").not.toBe("")
+    }
+  })
+
+  /**
+   * HIDING THE LAST ONE IS REFUSED, and the toggle does not move (MI39:8850
+   * returns before setState). Asserted at the boundary from BOTH sides,
+   * because the rule is an off-by-one away from either refusing the ninth or
+   * permitting the tenth — and permitting the tenth produces a site whose
+   * only sections are the two that cannot be hidden, which
+   * `SitePublishChecklist` then blocks at publish time, days later.
+   */
+  it("refuses the switch that would leave the page empty, and permits the one before it", () => {
+    const nine = HIDEABLE_SECTIONS.slice(0, 9)
+    const last = HIDEABLE_SECTIONS[9]
+
+    expect(
+      siteHidingWouldEmptyThePage(nine, last, HIDEABLE_SECTIONS.length)
+    ).toBe(true)
+
+    expect(
+      siteHidingWouldEmptyThePage(
+        HIDEABLE_SECTIONS.slice(0, 8),
+        HIDEABLE_SECTIONS[8],
+        HIDEABLE_SECTIONS.length
+      )
+    ).toBe(false)
+  })
+
+  /** Switching one back ON is never refused, whatever the count. */
+  it("never refuses switching a hidden section back on", () => {
+    expect(
+      siteHidingWouldEmptyThePage(
+        HIDEABLE_SECTIONS.slice(0, 9),
+        HIDEABLE_SECTIONS[0],
+        HIDEABLE_SECTIONS.length
+      )
+    ).toBe(false)
+  })
+})
+
+describe("the Review step's Website row (MI39:8918)", () => {
+  it("names the theme the way a person says it, with the count", () => {
+    expect(siteReviewValue("Harmattan", 10, 10)).toBe(
+      "Campus · Harmattan theme · 10 of 10 sections · set up unpublished — edit and publish from Websites"
+    )
+  })
+
+  /**
+   * THE COUNT IS DERIVED, NOT LITERAL. A hard-coded 10 would be a second
+   * place to change when a thirteenth section ships — and the dangerous
+   * failure is a stale count that happens to equal the new total, which reads
+   * as "all of them" and inverts the claim.
+   */
+  it("moves with the hideable set rather than quoting a literal", () => {
+    expect(siteReviewValue("Savanna", 7, HIDEABLE_SECTIONS.length)).toContain(
+      `7 of ${HIDEABLE_SECTIONS.length} sections`
+    )
+  })
+})
+
+describe("the schema's website fields", () => {
+  it("accepts the eight themes and refuses anything else", () => {
+    for (const theme of THEMES) {
+      expect(issuesAt(filled({ siteTheme: theme.id }), "siteTheme")).toEqual([])
+    }
+
+    expect(THEMES).toHaveLength(8)
+    expect(
+      issuesAt(filled({ siteTheme: "midnight" }), "siteTheme")
+    ).not.toEqual([])
+    expect(issuesAt(filled({ siteTheme: "" }), "siteTheme")).not.toEqual([])
+  })
+
+  it("accepts every hideable section, the top bar included", () => {
+    expect(
+      issuesAt(
+        filled({ siteHiddenSections: [...HIDEABLE_SECTIONS] }),
+        "siteHiddenSections.0"
+      )
+    ).toEqual([])
+
+    // Named on its own, because this is the key a narrower set would drop.
+    expect(
+      issuesAt(
+        filled({ siteHiddenSections: ["topbar"] }),
+        "siteHiddenSections.0"
+      )
+    ).toEqual([])
+  })
+
+  /**
+   * AND REFUSES THE TWO THAT CARRY THE ROUTES. `setSectionVisible()` refuses
+   * them server-side; refusing them here as well means the operator is told
+   * which choice is wrong instead of having it silently dropped by the seeder.
+   */
+  it("refuses hiding the header or the footer", () => {
+    for (const locked of ALWAYS_ON_SECTIONS) {
+      expect(
+        issuesAt(
+          filled({ siteHiddenSections: [locked] }),
+          "siteHiddenSections.0"
+        )
+      ).not.toEqual([])
+    }
   })
 })

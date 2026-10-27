@@ -50,6 +50,10 @@ function values(over: Partial<WizardReviewValues> = {}): WizardReviewValues {
     levels: ["100L", "200L", "300L", "400L"],
     rollMethod: "CSV",
     calendarUnit: "SEMESTER",
+    // The wizard's own defaults for the website block (B137 §1): B114's
+    // reference look, with every section shown.
+    siteTheme: "harmattan",
+    siteHiddenSections: [],
     ...over,
   }
 }
@@ -108,6 +112,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Levels (groups)",
       "Student onboarding",
       "Calendar",
+      "Website",
       "Database",
     ])
   })
@@ -125,6 +130,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Levels (groups)",
       "Student onboarding",
       "Calendar",
+      "Website",
       "Database",
     ])
   })

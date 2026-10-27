@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { INSTANT_HOST_LABEL_MAX } from "@/lib/tenant/instantHost"
+import { HIDEABLE_SECTIONS, THEMES } from "@/modules/platform-websites/types"
 import {
   adminEmailRefusal,
   SHORT_NAME_MAX,
@@ -307,6 +308,29 @@ const provisionInstitutionFields = z.object({
    * request.
    */
   staffEmailDomain: z.string().trim().min(1).max(190),
+
+  /*
+   * The website, as the Branding step collects it (B137 §1, the user's ruling
+   * of 2026-10-26 folding Website into the canvas's Platform step).
+   *
+   * NO `siteTemplate`. One template exists and the API accepts no such key;
+   * the block writes "Template · Campus" as a caption rather than a chooser.
+   *
+   * THE THEME IS AN ALLOW-LIST, not free text: `SitePage::THEMES` is what the
+   * API validates against and `THEMES` is its browser-side copy, transcribed
+   * from the same `website.js` the canvas runs on. A theme id outside it has
+   * no palette to paint with.
+   *
+   * THE HIDEABLE SET EXCLUDES THE HEADER AND FOOTER AND NOTHING ELSE — which
+   * means it INCLUDES the top bar, because that one is merely pinned in place
+   * and may be switched off. Refused here as well as there so the operator is
+   * told which choice is wrong rather than having it silently dropped by the
+   * seeder.
+   */
+  siteTheme: z.enum(THEMES.map((theme) => theme.id) as [string, ...string[]]),
+  siteHiddenSections: z.array(
+    z.enum(HIDEABLE_SECTIONS as [string, ...string[]])
+  ),
 
   /*
    * The primary admin is INVITED (D8a): a name and a work email, and no

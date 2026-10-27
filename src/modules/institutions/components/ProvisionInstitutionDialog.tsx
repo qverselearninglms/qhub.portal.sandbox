@@ -54,6 +54,16 @@ import {
   SHORT_NAME_PLACEHOLDER,
   SHORT_NAME_SUGGESTED_PILL,
   shortNameState,
+  DEFAULT_SITE_THEME,
+  SITE_BLOCK_LABEL,
+  SITE_BLOCK_NOTE,
+  SITE_LOCKED_SECTIONS_REST,
+  SITE_LOCKED_SECTIONS_STRONG,
+  SITE_MIN_SECTIONS,
+  SITE_TEMPLATE_CAPTION,
+  SITE_THEME_LABEL,
+  siteHidingWouldEmptyThePage,
+  siteSectionsLabel,
   shortNameUseLabel,
   typedShortName,
   WIZARD_STEP_FIELDS,
@@ -69,6 +79,11 @@ import {
   REVIEW_STEP_LABEL,
   WizardReview,
 } from "@/modules/institutions/components/WizardReview"
+import {
+  HIDEABLE_SECTIONS,
+  SECTION_TYPES,
+  THEMES,
+} from "@/modules/platform-websites/types"
 import type { ProgramCategory } from "@/modules/program-setup/types"
 
 /**
@@ -126,6 +141,13 @@ export function ProvisionInstitutionDialog() {
       supportEmail: "",
       supportPhone: "",
       branding: { colors: { ...DEFAULT_BRAND_COLORS }, fontFamily: "" },
+      // B114's reference look, and `sites.theme`'s own column default, so an
+      // operator who never opens the block gets the same site the seeder
+      // would have made anyway.
+      siteTheme: DEFAULT_SITE_THEME,
+      // Every section shown. `SiteProvisioner` seeds all twelve visible, so
+      // an empty list is the state the school lands in without this block.
+      siteHiddenSections: [],
       staffEmailDomain: "",
       adminName: "",
       adminEmail: "",
@@ -164,6 +186,21 @@ export function ProvisionInstitutionDialog() {
   const [dedicated, setDedicated] = useState(false)
 
   const shortNameValue = useWatch({ control: form.control, name: "shortName" })
+
+  const siteTheme = useWatch({ control: form.control, name: "siteTheme" })
+  const siteHidden = useWatch({
+    control: form.control,
+    name: "siteHiddenSections",
+  })
+
+  /*
+   * MI39:8851's `wizSiteMin` — raised when a toggle was REFUSED, cleared by
+   * the next one that lands. Not derived from the hidden list: the refused
+   * switch does not move, so there is no state the list could be read from
+   * (`hidden.length` is one short of the count that would imply it), and the
+   * line has to survive until the operator does something about it.
+   */
+  const [siteMinHit, setSiteMinHit] = useState(false)
 
   const shortName = shortNameState({
     name: nameValue ?? "",
@@ -389,6 +426,7 @@ export function ProvisionInstitutionDialog() {
     setShortTouched(false)
     setShortConfirmed(false)
     setTriedStepOne(false)
+    setSiteMinHit(false)
     setDomainTouched(false)
     setProfileTouched(false)
     setDedicated(false)
@@ -1249,6 +1287,305 @@ export function ProvisionInstitutionDialog() {
                       placeholder="Optional — their portal's typeface"
                     />
                   </Field>
+
+                  {/*
+                    THE SCHOOL'S WEBSITE (MI39:4170-4197). Drawn at the end of
+                    the step behind a rule, as the canvas draws it, because it
+                    is a block rather than another field — and spanning both
+                    columns, because the swatch grid and the two-column
+                    section list need the width.
+
+                    There is no preview: `sites` is a tenant table and this
+                    step runs before the school's database exists, so these are
+                    two choices the provisioner applies, not a draft being
+                    edited. The note at the bottom is the canvas's own way of
+                    saying so.
+                  */}
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      borderTop: "1px solid var(--line)",
+                      paddingTop: 16,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "baseline",
+                        gap: 10,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ fontSize: 14, fontWeight: 600 }}>
+                        {SITE_BLOCK_LABEL}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+                        {SITE_TEMPLATE_CAPTION}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: "var(--txt3)",
+                          marginBottom: 8,
+                        }}
+                      >
+                        {SITE_THEME_LABEL}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fill, minmax(118px, 1fr))",
+                          gap: 8,
+                        }}
+                      >
+                        {THEMES.map((theme) => {
+                          const on = theme.id === (siteTheme ?? "")
+
+                          return (
+                            <button
+                              key={theme.id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() =>
+                                form.setValue("siteTheme", theme.id, {
+                                  shouldValidate: false,
+                                })
+                              }
+                              style={{
+                                border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+                                background: on
+                                  ? "var(--accent-soft)"
+                                  : "var(--panel)",
+                                borderRadius: 11,
+                                padding: "8px 10px",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                fontFamily: "inherit",
+                                textAlign: "left",
+                              }}
+                            >
+                              {/* The palette's own three stops, which is how
+                                  an operator tells Savanna from Lagoon. */}
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  display: "flex",
+                                  flex: "0 0 auto",
+                                  borderRadius: 6,
+                                  overflow: "hidden",
+                                  width: 34,
+                                  height: 20,
+                                }}
+                              >
+                                <span
+                                  style={{ flex: 1, background: theme.dark }}
+                                />
+                                <span
+                                  style={{ flex: 1, background: theme.soft }}
+                                />
+                                <span
+                                  style={{ flex: 1, background: theme.accent }}
+                                />
+                              </span>
+
+                              <span
+                                style={{
+                                  fontSize: 12.5,
+                                  fontWeight: on ? 600 : 500,
+                                  color: on ? "var(--txt)" : "var(--txt2)",
+                                }}
+                              >
+                                {theme.name}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: "var(--txt3)",
+                          marginBottom: 8,
+                        }}
+                      >
+                        {siteSectionsLabel(
+                          HIDEABLE_SECTIONS.length - (siteHidden?.length ?? 0),
+                          HIDEABLE_SECTIONS.length
+                        )}
+                      </div>
+
+                      {/* The two that are not optional, and why. Drawn as a
+                          statement rather than as two switched-on toggles, so
+                          nobody tries to switch them off and meets a refusal
+                          the control had implied was impossible. */}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "8px 12px",
+                          background: "var(--panel)",
+                          borderRadius: 10,
+                          fontSize: 12.5,
+                          color: "var(--txt2)",
+                        }}
+                      >
+                        <span aria-hidden="true" style={{ fontSize: 11 }}>
+                          🔒
+                        </span>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <b style={{ fontWeight: 600, color: "var(--txt)" }}>
+                            {SITE_LOCKED_SECTIONS_STRONG}
+                          </b>
+                          {SITE_LOCKED_SECTIONS_REST}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fill, minmax(230px, 1fr))",
+                          gap: "0 18px",
+                          marginTop: 4,
+                        }}
+                      >
+                        {HIDEABLE_SECTIONS.map((type) => {
+                          const spec = SECTION_TYPES[type]
+                          const hidden = siteHidden ?? []
+                          const on = !hidden.includes(type)
+
+                          return (
+                            <button
+                              key={type}
+                              type="button"
+                              role="switch"
+                              aria-checked={on}
+                              onClick={() => {
+                                if (
+                                  siteHidingWouldEmptyThePage(
+                                    hidden,
+                                    type,
+                                    HIDEABLE_SECTIONS.length
+                                  )
+                                ) {
+                                  setSiteMinHit(true)
+
+                                  return
+                                }
+
+                                setSiteMinHit(false)
+                                form.setValue(
+                                  "siteHiddenSections",
+                                  on
+                                    ? [...hidden, type]
+                                    : hidden.filter((x) => x !== type),
+                                  { shouldValidate: false }
+                                )
+                              }}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                                padding: "9px 2px",
+                                borderBottom: "1px solid var(--line)",
+                                borderTop: "none",
+                                borderLeft: "none",
+                                borderRight: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                fontFamily: "inherit",
+                                textAlign: "left",
+                              }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: "relative",
+                                  width: 30,
+                                  height: 16,
+                                  flex: "0 0 30px",
+                                  borderRadius: 999,
+                                  background: on
+                                    ? "var(--accent)"
+                                    : "var(--line-strong)",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    position: "absolute",
+                                    top: 2,
+                                    left: on ? 16 : 2,
+                                    width: 12,
+                                    height: 12,
+                                    borderRadius: 999,
+                                    background: "#fff",
+                                    boxShadow: "0 1px 3px rgba(8, 12, 18, 0.3)",
+                                  }}
+                                />
+                              </span>
+
+                              <span style={{ minWidth: 0 }}>
+                                <span
+                                  style={{
+                                    display: "block",
+                                    fontSize: 12.5,
+                                    color: on ? "var(--txt)" : "var(--txt3)",
+                                  }}
+                                >
+                                  {spec?.label ?? type}
+                                </span>
+                                <span
+                                  style={{
+                                    display: "block",
+                                    fontSize: 11,
+                                    color: "var(--txt4)",
+                                  }}
+                                >
+                                  {spec?.sub ?? ""}
+                                </span>
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {siteMinHit && (
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: "var(--warn)",
+                            marginTop: 8,
+                          }}
+                        >
+                          {SITE_MIN_SECTIONS}
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: "var(--txt4)",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {SITE_BLOCK_NOTE}
+                    </div>
+                  </div>
                 </div>
               )}
 
