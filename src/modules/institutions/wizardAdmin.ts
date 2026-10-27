@@ -256,7 +256,7 @@ export const WIZARD_STEPS = [
 export const WIZARD_STEP_FIELDS: ReadonlyArray<
   ReadonlyArray<keyof ProvisionInstitutionPayload>
 > = [
-  ["name", "slug", "staffEmailDomain", "domain", "plan"],
+  ["name", "shortName", "slug", "staffEmailDomain", "domain", "plan"],
   [
     "programCategories",
     "awardTypes",
@@ -276,6 +276,190 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
   ],
   ["adminName", "adminEmail"],
 ]
+
+/* ── Short name, on the Institution step ────────────────────────── */
+
+/**
+ * THE SHORT NAME, as step 1 draws it (MI39:4011-4016, handler :8875-8879).
+ *
+ * ===================================================================
+ * THE FACT BEING COLLECTED IS "SOMEBODY CHECKED", NOT "A FIELD HAS A VALUE"
+ * ===================================================================
+ * B105 §A1 made this a required onboarding field, and §2 makes the prefill a
+ * SUGGESTION that does not count until an operator edits it or presses
+ * "Use {SHORT}". The reason is one example: the capitals of "Kaduna State
+ * University" are KSU, and the institution is KASU. No rule reaches one from
+ * the other, so a prefill nobody looked at reproduces exactly the defect this
+ * closes — `tenants.short_name` is NULL for all 217 live tenants, and every
+ * short name in the estate has been those capitals, printed on statement
+ * references and, since B103 §5, pinned onto issued statements.
+ *
+ * So the drawn field has four states and Continue reads the third: a
+ * suggestion (warn pill, grey text, help naming the KASU/KSU trap), a
+ * confirmed value (✓ pill), a refusal, and — Continue pressed at a
+ * suggestion — a nudge to confirm it.
+ */
+
+export const SHORT_NAME_MIN = 2
+
+/** `tenants.short_name` is varchar(40); §A1's shape is narrower. */
+export const SHORT_NAME_MAX = 20
+
+/** MI39:4011. */
+export const SHORT_NAME_LABEL = "Short name"
+
+/** MI39:4012. */
+export const SHORT_NAME_PLACEHOLDER = "KASU"
+
+/** MI39:4013's warn pill. */
+export const SHORT_NAME_SUGGESTED_PILL = "Suggested — check with the school"
+
+/** MI39:4014's accent pill. */
+export const SHORT_NAME_CONFIRMED_PILL = "✓ Confirmed"
+
+/** MI39:4013's button, which is what makes a suggestion count. */
+export function shortNameUseLabel(short: string): string {
+  return `Use ${short}`
+}
+
+/** MI39:8878's `wizShortHelp`, shown only while the value is a suggestion. */
+export const SHORT_NAME_SUGGESTION_HELP =
+  "Initials of the name. Most schools use their own abbreviation (e.g. KASU, not KSU)."
+
+/**
+ * MI39:4015, with `{{ wizShortEx }}` resolved.
+ *
+ * The example segment is the typed value, or the placeholder while there is
+ * none (`wizShortEx: v || "KASU"`), so the line always reads as a reference
+ * somebody could quote down a phone line.
+ */
+export function shortNameHelp(suggested: boolean, example: string): string {
+  const prefix = suggested ? `${SHORT_NAME_SUGGESTION_HELP} ` : ""
+
+  return `${prefix}Used on statement references, receipts and reports, e.g. RS-${example}-202610. Can't be changed after the first statement is issued.`
+}
+
+/**
+ * MI39:8876's two refusals, which are ALSO the API's — `TenantShortName`'s
+ * `EMPTY_MESSAGE` and `SHAPE_MESSAGE`, code point for code point, en dash
+ * included. Read off the PHP rather than assumed: the whole value of them
+ * matching is that a refusal raised here and a 422 raised there read as one
+ * rule rather than two.
+ */
+export const SHORT_NAME_EMPTY = "Enter a short name."
+
+export const SHORT_NAME_SHAPE = "Use 2–20 capital letters or numbers."
+
+/**
+ * MI39:8877's `errS` nudge, which has no API counterpart and needs none: the
+ * server cannot tell a confirmed value from an unexamined one, because what
+ * reaches it is a string either way. Confirmation is the wizard's job alone,
+ * which is also why §2 puts it here.
+ */
+export const SHORT_NAME_UNCONFIRMED = "Confirm the short name to continue."
+
+/**
+ * What MI39:8875 upper-cases and strips as the operator types.
+ *
+ * WHITESPACE ONLY. The handler is `.toUpperCase().replace(/\s/g, "")`, and it
+ * leaves punctuation alone on purpose, so `KA-SU` survives to be REFUSED
+ * rather than silently becoming KASU — a short name the operator never typed,
+ * on a value that locks the moment a statement is issued. The API's
+ * `TenantShortName::normalise()` draws the same line for the same reason.
+ */
+export function typedShortName(raw: string): string {
+  return raw.toUpperCase().replace(/\s/g, "")
+}
+
+/**
+ * The capitals of the institution's name, which is the suggestion.
+ *
+ * MI39:8876's `((wiz.name||"").match(/\b[A-Z]/g)||[]).join("").slice(0,20)`.
+ * Word-initial capitals, so "Kaduna State University" gives KSU — which is
+ * wrong for that school, and saying so is the entire purpose of the warn pill
+ * drawn beside it.
+ */
+export function deriveShortName(name: string): string {
+  return (name.match(/\b[A-Z]/g) ?? []).join("").slice(0, SHORT_NAME_MAX)
+}
+
+/** §A1's shape, which is `TenantShortName::isValid()`'s regex. */
+export function shortNameHasShape(value: string): boolean {
+  return new RegExp(`^[A-Z0-9]{${SHORT_NAME_MIN},${SHORT_NAME_MAX}}$`).test(
+    value
+  )
+}
+
+/** Everything the drawn field and the Continue button read. */
+export interface ShortNameState {
+  /** What the input shows: the typed value once touched, else the suggestion. */
+  value: string
+  /** The `RS-{}-202610` segment in the help line. */
+  example: string
+  /** Warn pill and "Use {SHORT}" button showing. */
+  suggested: boolean
+  /** ✓ pill showing. */
+  confirmed: boolean
+  help: string
+  /** The sentence under the field, or "" for none. */
+  error: string
+  showError: boolean
+  /** Red border. The shape refusals only — NOT the confirm nudge. */
+  invalid: boolean
+  /** Continue does nothing, and pressing it reveals whichever refusal applies. */
+  blocksContinue: boolean
+}
+
+/**
+ * The drawn field's four states, resolved from MI39:8876-8879.
+ *
+ * Pure, and exported, because the dialog cannot be where this is pinned: the
+ * interesting cases are a suggestion nobody confirmed (which must block
+ * Continue and must NOT paint the border red) and the same suggestion once
+ * confirmed (which must do neither), and those two differ by one boolean that
+ * no rendered output distinguishes from the ordinary valid state.
+ *
+ * `invalid` FOLLOWS `error-from-shape` AND NOT THE NUDGE — MI39:8879's
+ * `wizShortBrd` reads `err`, not `errS`, so the confirm nudge is written under
+ * the field without colouring it. An unconfirmed suggestion is not a mistake;
+ * it is a question.
+ */
+export function shortNameState(input: {
+  /** The institution name, for the suggestion. */
+  name: string
+  /** What the operator typed, if they have. */
+  typed: string
+  /** They have edited the field themselves. */
+  touched: boolean
+  /** They pressed "Use {SHORT}". */
+  confirmed: boolean
+  /** They have pressed Continue at least once. */
+  tried: boolean
+}): ShortNameState {
+  const value = input.touched ? input.typed : deriveShortName(input.name)
+  const shaped = value !== "" && shortNameHasShape(value)
+
+  const refusal =
+    value === "" ? SHORT_NAME_EMPTY : shaped ? "" : SHORT_NAME_SHAPE
+
+  const suggested = !input.touched && !input.confirmed && value !== ""
+
+  const nudge = suggested && input.tried ? SHORT_NAME_UNCONFIRMED : ""
+  const said = refusal || nudge
+  const spoken = input.tried || input.touched
+
+  return {
+    value,
+    example: value || SHORT_NAME_PLACEHOLDER,
+    suggested,
+    confirmed: !suggested && shaped,
+    help: shortNameHelp(suggested, value || SHORT_NAME_PLACEHOLDER),
+    error: said,
+    showError: said !== "" && spoken,
+    invalid: refusal !== "" && spoken,
+    blocksContinue: !shaped || (!input.touched && !input.confirmed),
+  }
+}
 
 /* ── Levels (groups), on the Academic profile step ─────────────────────── */
 

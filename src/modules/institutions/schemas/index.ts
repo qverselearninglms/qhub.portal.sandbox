@@ -1,7 +1,12 @@
 import { z } from "zod"
 
 import { INSTANT_HOST_LABEL_MAX } from "@/lib/tenant/instantHost"
-import { adminEmailRefusal } from "@/modules/institutions/wizardAdmin"
+import {
+  adminEmailRefusal,
+  SHORT_NAME_MAX,
+  SHORT_NAME_MIN,
+  SHORT_NAME_SHAPE,
+} from "@/modules/institutions/wizardAdmin"
 
 /**
  * Mirrors the API's ProvisionTenantRequest rules. The slug pattern is
@@ -202,6 +207,27 @@ export const brandingSchema = z.object({
 
 const provisionInstitutionFields = z.object({
   name: z.string().min(2, "Institution name is required").max(200),
+
+  /*
+   * The short name, required since B105 §A1 — and the API requires it too.
+   *
+   * SHAPE REFUSED HERE IN §A1'S OWN SENTENCES, which are also
+   * `TenantShortName`'s: a value refused by the schema and a value refused by
+   * the server must read as one rule. The upper-casing is the field's, not the
+   * schema's (`typedShortName`, as MI39:8875 does it per keystroke), so by the
+   * time a value reaches here it is already upper-case — and a lower-case one
+   * posted by anything else is refused rather than quietly repaired, because
+   * repairing it would hand somebody a short name they never typed.
+   *
+   * NO UNIQUENESS. The clash names the OTHER school, which only the server can
+   * do; it arrives as a 422 on submit.
+   */
+  shortName: z
+    .string()
+    .trim()
+    .regex(new RegExp(`^[A-Z0-9]{${SHORT_NAME_MIN},${SHORT_NAME_MAX}}$`), {
+      message: SHORT_NAME_SHAPE,
+    }),
 
   /*
    * The dedicated database server, if they bring one.

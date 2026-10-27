@@ -49,6 +49,13 @@ import {
   ROLL_METHOD_CARDS,
   ROLL_METHOD_LABEL,
   ROLL_METHOD_NOTE,
+  SHORT_NAME_CONFIRMED_PILL,
+  SHORT_NAME_LABEL,
+  SHORT_NAME_PLACEHOLDER,
+  SHORT_NAME_SUGGESTED_PILL,
+  shortNameState,
+  shortNameUseLabel,
+  typedShortName,
   WIZARD_STEP_FIELDS,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
@@ -96,6 +103,12 @@ export function ProvisionInstitutionDialog() {
     mode: "onTouched",
     defaultValues: {
       name: "",
+      // Left empty, not seeded with the derived initials: the field SHOWS the
+      // suggestion (shortNameState resolves it from the name) and the form
+      // holds it only once the operator has made it theirs. A seeded default
+      // would be a value nobody looked at, which is the whole defect §A1
+      // closes.
+      shortName: "",
       slug: "",
       domain: "",
       plan: "",
@@ -135,9 +148,49 @@ export function ProvisionInstitutionDialog() {
   const domainValue = useWatch({ control: form.control, name: "domain" })
 
   const [slugTouched, setSlugTouched] = useState(false)
+
+  /*
+   * The short name's own two flags (B105.1 §2). They are not one flag: a
+   * value the operator TYPED and a value they ACCEPTED are both confirmed,
+   * but only the typed one came from them — and `touched` is also what stops
+   * the suggestion effect below overwriting what they wrote.
+   */
+  const [shortTouched, setShortTouched] = useState(false)
+  const [shortConfirmed, setShortConfirmed] = useState(false)
+  /** Continue has been pressed at least once (MI39's `wizTried`). */
+  const [triedStepOne, setTriedStepOne] = useState(false)
   const [domainTouched, setDomainTouched] = useState(false)
   const [profileTouched, setProfileTouched] = useState(false)
   const [dedicated, setDedicated] = useState(false)
+
+  const shortNameValue = useWatch({ control: form.control, name: "shortName" })
+
+  const shortName = shortNameState({
+    name: nameValue ?? "",
+    typed: shortNameValue ?? "",
+    touched: shortTouched,
+    confirmed: shortConfirmed,
+    tried: triedStepOne,
+  })
+
+  /*
+   * KEEP THE FORM'S VALUE EQUAL TO WHAT THE FIELD SHOWS.
+   *
+   * The input is rendered from `shortName.value`, which is the SUGGESTION
+   * until the operator touches or accepts it — and the schema validates the
+   * form, not the input. Without this the two disagree exactly where it
+   * matters: an operator presses "Use KSU", the pill turns ✓, and the POST
+   * carries "" because nothing ever wrote it.
+   *
+   * Guarded on inequality rather than on a flag, because the suggestion moves
+   * with the name: every keystroke in "Institution name" changes what the
+   * field shows, and the form has to follow it until the operator takes over.
+   */
+  useEffect(() => {
+    if (shortName.value !== (shortNameValue ?? "")) {
+      form.setValue("shortName", shortName.value, { shouldValidate: false })
+    }
+  }, [shortName.value, shortNameValue, form])
 
   // Set once the tenant record exists, which is when the wizard stops being a
   // form and becomes a progress panel. The run may finish, fail, or stop and
@@ -203,6 +256,26 @@ export function ProvisionInstitutionDialog() {
   // Validate only the current step, so an operator is not shown errors for
   // fields they have not reached yet.
   const goNext = async () => {
+    /*
+     * STEP 1 HAS A GATE THE SCHEMA CANNOT EXPRESS (MI39:8957).
+     *
+     * A short name that is still the derived SUGGESTION is a perfectly valid
+     * string, so zod passes it — and §2's whole point is that such a value
+     * does not count. The refusal is therefore raised here, by revealing the
+     * field's nudge, and the step does not advance. Pressed BEFORE the gate is
+     * read, so an operator sees the nudge on the first press rather than the
+     * second.
+     */
+    if (step === 0) {
+      setTriedStepOne(true)
+
+      if (shortName.blocksContinue) {
+        await form.trigger(WIZARD_STEP_FIELDS[step] as never)
+
+        return
+      }
+    }
+
     const valid = await form.trigger(WIZARD_STEP_FIELDS[step] as never)
 
     if (valid) setStep((s) => Math.min(s + 1, STEPS.length - 1))
@@ -294,6 +367,16 @@ export function ProvisionInstitutionDialog() {
      * operator never typed and cannot see the reason for.
      */
     setSlugTouched(prefill.values.slug !== undefined)
+    /*
+     * A RESTORED SHORT NAME IS ONE THE OPERATOR ALREADY CONFIRMED, so both
+     * flags go up: the suggestion effect must not overwrite it with the
+     * initials of the restored name, and the ✓ must not ask them to confirm
+     * a decision they made before the run lapsed. A run stored before §A1
+     * carries no short name, which leaves both flags down and the field back
+     * at a suggestion — which is exactly what it is.
+     */
+    setShortTouched(prefill.values.shortName !== undefined)
+    setShortConfirmed(prefill.values.shortName !== undefined)
     setDomainTouched(true)
     setProfileTouched(true)
     // A dedicated server is remembered by its host — the password never was.
@@ -303,6 +386,9 @@ export function ProvisionInstitutionDialog() {
   const close = () => {
     form.reset()
     setSlugTouched(false)
+    setShortTouched(false)
+    setShortConfirmed(false)
+    setTriedStepOne(false)
     setDomainTouched(false)
     setProfileTouched(false)
     setDedicated(false)
@@ -587,6 +673,125 @@ export function ProvisionInstitutionDialog() {
                       {...form.register("name")}
                       placeholder="e.g. University of Lagos"
                     />
+                  </Field>
+
+                  {/*
+                    THE SHORT NAME (MI39:4011-4016). Full width, under the
+                    institution name it is derived from, because the warn pill,
+                    the "Use {SHORT}" button and the help line do not fit a
+                    half-width column — which is how the canvas draws it
+                    (`grid-column:1 / -1`).
+                  */}
+                  <Field label={SHORT_NAME_LABEL} span>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 8,
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Text
+                        value={shortName.value}
+                        onChange={(event) => {
+                          setShortTouched(true)
+                          form.setValue(
+                            "shortName",
+                            typedShortName(event.target.value),
+                            { shouldValidate: false }
+                          )
+                        }}
+                        placeholder={SHORT_NAME_PLACEHOLDER}
+                        mono
+                        tracked
+                        invalid={shortName.invalid}
+                        muted={shortName.suggested}
+                        style={{ width: 220, maxWidth: "100%" }}
+                      />
+
+                      {shortName.suggested && (
+                        <>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              color: "var(--warn)",
+                              background: "var(--warn-bg)",
+                            }}
+                          >
+                            {SHORT_NAME_SUGGESTED_PILL}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setShortConfirmed(true)}
+                            style={{
+                              fontSize: 12.5,
+                              color: "var(--accent)",
+                              border: "1px solid var(--accent-brd)",
+                              borderRadius: 9,
+                              padding: "7px 11px",
+                              background: "transparent",
+                              cursor: "pointer",
+                              fontFamily: "inherit",
+                            }}
+                          >
+                            {shortNameUseLabel(shortName.value)}
+                          </button>
+                        </>
+                      )}
+
+                      {shortName.confirmed && (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: "4px 10px",
+                            borderRadius: 999,
+                            color: "var(--accent)",
+                            background: "var(--accent-soft)",
+                          }}
+                        >
+                          {SHORT_NAME_CONFIRMED_PILL}
+                        </span>
+                      )}
+                    </div>
+
+                    {/*
+                      THE HELP AND THE REFUSAL ARE BOTH DRAWN, which is why
+                      this field composes them itself rather than handing them
+                      to `Field`: that helper shows an error INSTEAD of a hint,
+                      and MI39:4015-4016 draws the help line and then the
+                      refusal under it. The help names the KASU/KSU trap while
+                      the value is a suggestion, and it is the sentence an
+                      operator reads to decide whether to confirm — hiding it
+                      behind the refusal would take the explanation away at the
+                      moment it is needed.
+                    */}
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: "var(--txt3)",
+                        marginTop: 6,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {shortName.help}
+                    </div>
+
+                    {shortName.showError && (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "var(--neg)",
+                          marginTop: 5,
+                        }}
+                      >
+                        {shortName.error}
+                      </div>
+                    )}
                   </Field>
 
                   <Field
@@ -1206,12 +1411,22 @@ function Field({
 const Text = function Text({
   mono,
   compact,
+  invalid,
+  muted,
+  tracked,
   ref,
+  style,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   mono?: boolean
   /** The primary admin's two inputs are drawn at 13px, 10px 13px (MI39:3591, 3595). */
   compact?: boolean
+  /** MI39:4012's `wizShortBrd` — the border a refused value is drawn in. */
+  invalid?: boolean
+  /** MI39:4012's `wizShortTxt` — a suggestion is written in `--txt3`. */
+  muted?: boolean
+  /** MI39:4012's `letter-spacing:.04em` on the short name. */
+  tracked?: boolean
   ref?: React.Ref<HTMLInputElement>
 }) {
   return (
@@ -1222,16 +1437,20 @@ const Text = function Text({
       style={{
         width: "100%",
         boxSizing: "border-box",
-        border: "1px solid var(--line-strong)",
+        border: `1px solid ${invalid === true ? "var(--neg)" : "var(--line-strong)"}`,
         borderRadius: 11,
         background: "var(--panel)",
         padding: compact === true ? "10px 13px" : "12px 14px",
         fontSize: compact === true ? 13 : 14,
-        color: "var(--txt)",
+        color: muted === true ? "var(--txt3)" : "var(--txt)",
+        letterSpacing: tracked === true ? ".04em" : undefined,
         // No inline `outline`: the ruled ring — "2px accent outline, 2px
         // offset" (bundle 65 ruling #8, README:1418-1419) — is a stylesheet
         // rule in platform-tokens.css, and an inline outline beats it outright.
         fontFamily: "inherit",
+        // Last, so a caller's width wins: the short name is drawn at 220px,
+        // not full width (MI39:4012).
+        ...style,
       }}
     />
   )

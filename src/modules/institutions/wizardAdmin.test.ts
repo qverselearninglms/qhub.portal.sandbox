@@ -38,6 +38,19 @@ import {
   ADMIN_EMAIL_CAPTION,
   ADMIN_EMAIL_LABEL,
   ADMIN_EMAIL_PLACEHOLDER,
+  deriveShortName,
+  SHORT_NAME_CONFIRMED_PILL,
+  SHORT_NAME_EMPTY,
+  SHORT_NAME_LABEL,
+  SHORT_NAME_PLACEHOLDER,
+  SHORT_NAME_SHAPE,
+  SHORT_NAME_SUGGESTED_PILL,
+  SHORT_NAME_SUGGESTION_HELP,
+  SHORT_NAME_UNCONFIRMED,
+  shortNameHelp,
+  shortNameState,
+  shortNameUseLabel,
+  typedShortName,
   ADMIN_NAME_LABEL,
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
@@ -86,6 +99,9 @@ const filled = (
   overrides: Record<string, unknown> = {}
 ): Record<string, unknown> => ({
   name: "University of Lagos",
+  // Required since B105 §A1. UNILAG and not the derived UNL: the point of the
+  // field is that the school's own abbreviation is not derivable.
+  shortName: "UNILAG",
   slug: "unilag",
   domain: "unilag.qhub.localhost",
   plan: "",
@@ -1191,5 +1207,220 @@ describe("Retry as-is, as a request", () => {
     const body = apiPost.mock.calls[0]?.[1] as ProvisionInstitutionPayload
     expect(body.slug).toBe("unilag")
     expect(body.domain).toBe("unilag.qhub.localhost")
+  })
+})
+
+/**
+ * ===================================================================
+ * THE SHORT NAME — B105 §A1's required onboarding field (MI39:4011-4016)
+ * ===================================================================
+ * The whole mechanism is that a PREFILL DOES NOT COUNT. "Kaduna State
+ * University" derives to KSU; the institution is KASU; no rule reaches one
+ * from the other. So the field has four states and three of them are
+ * indistinguishable from the rendered markup alone — a suggestion, a
+ * confirmed suggestion and a typed value all draw a value in a box — which
+ * is why `shortNameState` is pure and pinned here rather than asserted
+ * through the dialog.
+ */
+describe("the short name's four drawn states", () => {
+  const state = (over: Partial<Parameters<typeof shortNameState>[0]> = {}) =>
+    shortNameState({
+      name: "Kaduna State University",
+      typed: "",
+      touched: false,
+      confirmed: false,
+      tried: false,
+      ...over,
+    })
+
+  it("shows the derived initials as a SUGGESTION, and says they may be wrong", () => {
+    const first = state()
+
+    // KSU, which is the wrong name for this school. The field shows it anyway,
+    // with the warn pill, because an operator who knows the school is the only
+    // one who can say so.
+    expect(first.value).toBe("KSU")
+    expect(first.suggested).toBe(true)
+    expect(first.confirmed).toBe(false)
+    expect(first.help).toContain(SHORT_NAME_SUGGESTION_HELP)
+  })
+
+  /**
+   * THE CASE THE WHOLE FIELD EXISTS FOR. A suggestion is a valid string, so
+   * nothing about its shape can stop it — only the fact that nobody looked
+   * at it. Continue must refuse, and the refusal must be the nudge rather
+   * than a shape complaint.
+   */
+  it("blocks Continue while the value is only a suggestion", () => {
+    const pressed = state({ tried: true })
+
+    expect(pressed.blocksContinue).toBe(true)
+    expect(pressed.error).toBe(SHORT_NAME_UNCONFIRMED)
+    expect(pressed.showError).toBe(true)
+  })
+
+  /**
+   * AND IT DOES NOT PAINT THE BORDER RED (MI39:8879's `wizShortBrd` reads
+   * `err`, not `errS`). Asserted separately from the sentence above because
+   * the two come from different variables in the canvas and collapsing them
+   * is the obvious simplification: an unconfirmed suggestion is a question,
+   * not a mistake, and drawing it as a mistake tells an operator their
+   * school's name is wrong when it may be exactly right.
+   */
+  it("does not mark an unconfirmed suggestion invalid", () => {
+    expect(state({ tried: true }).invalid).toBe(false)
+  })
+
+  it("counts once the operator presses Use KSU", () => {
+    const used = state({ confirmed: true, tried: true })
+
+    expect(used.value).toBe("KSU")
+    expect(used.suggested).toBe(false)
+    expect(used.confirmed).toBe(true)
+    expect(used.blocksContinue).toBe(false)
+    expect(used.error).toBe("")
+    // The help drops the KASU/KSU line once the question is settled.
+    expect(used.help).not.toContain(SHORT_NAME_SUGGESTION_HELP)
+  })
+
+  it("counts once the operator types their own, and shows it", () => {
+    const typed = state({ typed: "KASU", touched: true })
+
+    expect(typed.value).toBe("KASU")
+    expect(typed.suggested).toBe(false)
+    expect(typed.confirmed).toBe(true)
+    expect(typed.blocksContinue).toBe(false)
+  })
+
+  /**
+   * A TYPED VALUE WINS OVER THE SUGGESTION, which is the half that makes the
+   * dialog's name-watching effect safe: the suggestion follows the
+   * institution name on every keystroke, and must stop the moment the
+   * operator takes the field over.
+   */
+  it("keeps the typed value when the institution name changes under it", () => {
+    expect(
+      state({ name: "Bayero University Kano", typed: "KASU", touched: true })
+        .value
+    ).toBe("KASU")
+  })
+
+  it("refuses an empty field in §A1's words, once the operator has pressed Continue", () => {
+    const empty = state({ name: "", tried: true })
+
+    expect(empty.value).toBe("")
+    expect(empty.error).toBe(SHORT_NAME_EMPTY)
+    expect(empty.invalid).toBe(true)
+    expect(empty.blocksContinue).toBe(true)
+    // The example segment falls back to the placeholder, so the help line
+    // still reads as a reference somebody could quote.
+    expect(empty.example).toBe(SHORT_NAME_PLACEHOLDER)
+  })
+
+  it("refuses a mis-shaped one in §A1's words", () => {
+    const hyphen = state({ typed: "KA-SU", touched: true })
+
+    expect(hyphen.error).toBe(SHORT_NAME_SHAPE)
+    expect(hyphen.invalid).toBe(true)
+    expect(hyphen.blocksContinue).toBe(true)
+  })
+
+  /**
+   * SAYS NOTHING BEFORE THE OPERATOR HAS DONE EITHER THING. A field that
+   * opened red would refuse a school nobody had started typing yet.
+   */
+  it("stays quiet until the field is touched or Continue is pressed", () => {
+    const fresh = state({ name: "" })
+
+    expect(fresh.error).toBe(SHORT_NAME_EMPTY)
+    expect(fresh.showError).toBe(false)
+    expect(fresh.invalid).toBe(false)
+  })
+
+  it("upper-cases and strips space as the operator types, and leaves punctuation to be refused", () => {
+    expect(typedShortName(" kasu ")).toBe("KASU")
+    expect(typedShortName("ka su")).toBe("KASU")
+    // NOT repaired: a silently-stripped hyphen is a short name the operator
+    // never typed, on a value that locks once a statement is issued.
+    expect(typedShortName("ka-su")).toBe("KA-SU")
+  })
+
+  it("derives word-initial capitals, capped at twenty", () => {
+    expect(deriveShortName("University of Lagos")).toBe("UL")
+    expect(deriveShortName("Kaduna State University")).toBe("KSU")
+    expect(deriveShortName("")).toBe("")
+    expect(deriveShortName("A B C D E F G H I J K L M N O P Q R S T U V")).toBe(
+      "ABCDEFGHIJKLMNOPQRST"
+    )
+  })
+})
+
+describe("the short name's drawn copy (MI39:4011-4016)", () => {
+  it("is the canvas's, code point for code point", () => {
+    expect(SHORT_NAME_LABEL).toBe("Short name")
+    expect(SHORT_NAME_PLACEHOLDER).toBe("KASU")
+    expect(SHORT_NAME_SUGGESTED_PILL).toBe("Suggested — check with the school")
+    expect(SHORT_NAME_CONFIRMED_PILL).toBe("✓ Confirmed")
+    expect(shortNameUseLabel("KSU")).toBe("Use KSU")
+    expect(SHORT_NAME_UNCONFIRMED).toBe("Confirm the short name to continue.")
+  })
+
+  /**
+   * THE TWO REFUSALS ARE THE API'S TOO — `TenantShortName::EMPTY_MESSAGE` and
+   * `::SHAPE_MESSAGE`. The en dash in "2–20" is the one that matters: an
+   * ASCII hyphen here would make a refusal raised in the browser and the same
+   * refusal raised by the server read as two different rules on the same
+   * field.
+   */
+  it("shares its two refusals with the API, en dash included", () => {
+    expect(SHORT_NAME_EMPTY).toBe("Enter a short name.")
+    expect(SHORT_NAME_SHAPE).toBe("Use 2–20 capital letters or numbers.")
+    expect(SHORT_NAME_SHAPE).toContain("–")
+  })
+
+  it("writes the help line with the example resolved (MI39:4015)", () => {
+    expect(shortNameHelp(false, "KASU")).toBe(
+      "Used on statement references, receipts and reports, e.g. RS-KASU-202610. Can't be changed after the first statement is issued."
+    )
+
+    expect(shortNameHelp(true, "KSU")).toBe(
+      `${SHORT_NAME_SUGGESTION_HELP} Used on statement references, receipts and reports, e.g. RS-KSU-202610. Can't be changed after the first statement is issued.`
+    )
+  })
+})
+
+describe("the schema's short name", () => {
+  it("accepts the shape §A1 permits", () => {
+    expect(issuesAt(filled({ shortName: "KASU" }), "shortName")).toEqual([])
+    expect(issuesAt(filled({ shortName: "AB" }), "shortName")).toEqual([])
+    expect(issuesAt(filled({ shortName: "A1B2C3" }), "shortName")).toEqual([])
+  })
+
+  it("refuses everything §A1 does, in §A1's own sentence", () => {
+    for (const bad of [
+      "",
+      "A",
+      "KA-SU",
+      "kasu",
+      "KA SU",
+      "ABCDEFGHIJKLMNOPQRSTU",
+    ]) {
+      expect(issuesAt(filled({ shortName: bad }), "shortName")).toEqual([
+        SHORT_NAME_SHAPE,
+      ])
+    }
+  })
+
+  /**
+   * AND A MISSING ONE IS REFUSED, not defaulted. The API requires it, so a
+   * wizard that let the key through absent would onboard a school whose
+   * go-live "Short name confirmed" row can never close from the wizard —
+   * which is the state this slice ends.
+   */
+  it("refuses a payload with no short name at all", () => {
+    const values = filled()
+    delete values.shortName
+
+    expect(issuesAt(values, "shortName")).not.toEqual([])
   })
 })
