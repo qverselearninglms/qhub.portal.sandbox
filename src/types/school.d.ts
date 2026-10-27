@@ -550,12 +550,7 @@ export interface ApiSingleResponse<T> {
 
 // ── Configuration / Settings ─────────────────
 
-export type SettingGroup =
-  | "university"
-  | "academic"
-  | "payment"
-  | "moodle"
-  | "system"
+export type SettingGroup = "university" | "academic" | "payment" | "system"
 
 export interface Setting {
   id: number

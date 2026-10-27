@@ -20,8 +20,6 @@ export type AuditEntityType =
   | "Tutor"
   | "Clearance"
   | "Payment"
-  | "MoodleUser"
-  | "MoodleEnrollment"
   | "Announcement"
   | "Document"
   | "User"

@@ -53,8 +53,6 @@ const ROUTE_FEATURE_RULES: RouteFeatureRule[] = [
   { prefix: "/manager/hostel", feature: "hostel_management" },
   { prefix: "/student/hostel", feature: "hostel_management" },
 
-  { prefix: "/admin/assessments/sync-status", feature: "course_sync" },
-
   {
     prefix: "/admin/academics/course-structure",
     feature: "program_management",

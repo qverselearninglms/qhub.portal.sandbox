@@ -91,7 +91,6 @@ const KEYS = [
   "live_sdk_key",
   "live_sdk_secret",
   "live_webhook_secret",
-  "moodle_api_token",
 ] as const
 
 let answer: SecretsRead = { data: [], health: "NONE_SET" }
@@ -219,12 +218,15 @@ describe("a value is never rendered after the save", () => {
     const stored = card(readAnswers(true, "ALL_SET"), "unilag.edu.ng")
 
     expect(stored).not.toContain(SECRET)
-    // Six rows, each saying the same three things and no fourth.
+    // One row per key, each saying the same three things and no fourth.
+    // Counted from KEYS rather than written as a literal: the card went from
+    // six rows to five when the LMS integration was removed, and a literal
+    // would have had to be found by hand.
     for (const key of KEYS) {
       expect(stored).toContain(key)
     }
     expect(stored.match(/Set · stored encrypted · never shown/g)?.length).toBe(
-      6
+      KEYS.length
     )
     expect(stored).toContain("Replace")
     expect(stored).not.toContain("Not set")
@@ -328,7 +330,7 @@ describe("the drawn rows", () => {
     for (const key of KEYS) {
       expect(drawn).toContain(key)
     }
-    expect(drawn.match(/Not set/g)?.length).toBe(6)
+    expect(drawn.match(/Not set/g)?.length).toBe(KEYS.length)
     expect(drawn).toContain("Enter")
   })
 

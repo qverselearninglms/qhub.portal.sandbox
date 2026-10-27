@@ -232,12 +232,6 @@ const tutorNav: NavGroup[] = [
         icon: CalendarCheck2,
       },
       {
-        title: "Assessments",
-        href: "/tutor/assessments",
-        matchExactOnly: true,
-        icon: ClipboardList,
-      },
-      {
         title: "Attendance",
         href: "/tutor/attendance",
         matchExactOnly: true,
@@ -634,24 +628,6 @@ const superAdminNav: NavGroup[] = [
         href: "/admin/academics/courses-management",
         matchExactOnly: true,
         icon: BookOpen,
-      },
-      {
-        title: "Assessments",
-        icon: ClipboardList,
-        children: [
-          {
-            title: "All Assessments",
-            href: "/admin/assessments",
-            matchExactOnly: true,
-            icon: ClipboardList,
-          },
-          {
-            title: "Sync Status",
-            href: "/admin/assessments/sync-status",
-            matchExactOnly: true,
-            icon: Database,
-          },
-        ],
       },
       {
         title: "Timetable",

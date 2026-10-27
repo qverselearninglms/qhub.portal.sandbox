@@ -101,30 +101,14 @@ const FEATURE_REGISTRY_RAW = [
     category: "academics",
     defaultEnabled: true,
   },
-  {
-    key: "moodle_lms",
-    label: "LMS Integration",
-    description: "Core connectivity for sync and LMS operations.",
-    category: "integrations",
-    defaultEnabled: true,
-    immutable: true,
-  },
-  {
-    key: "moodle_sso",
-    label: "LMS SSO",
-    description: "Single sign-on between portal and LMS.",
-    category: "integrations",
-    defaultEnabled: true,
-    dependencies: ["moodle_lms"],
-  },
-  {
-    key: "course_sync",
-    label: "Course Sync Management",
-    description: "Portal to LMS course and enrollment sync.",
-    category: "integrations",
-    defaultEnabled: true,
-    dependencies: ["moodle_lms"],
-  },
+  // The LMS integration's three features are gone with it. The API withdrew
+  // its own equivalents on 2026-09-25 (the withdraw_lms_integration migration
+  // dropped moodle_lms_integration, moodle_sso, course_sync and three more,
+  // with their flags and permissions), so these were already keys no API row
+  // could match. Two features in other categories declared a dependency on
+  // moodle_lms and have had it removed rather than left pointing at a key
+  // that is not in the registry: gamification, which never needed an LMS, and
+  // calendar_timetable_sync, which keeps session_semester.
   {
     key: "hostel_management",
     label: "Hostel Management",
@@ -161,7 +145,6 @@ const FEATURE_REGISTRY_RAW = [
     description: "Points, badges, and leaderboard mechanics.",
     category: "engagement",
     defaultEnabled: false,
-    dependencies: ["moodle_lms"],
   },
   {
     key: "notifications",
@@ -176,7 +159,7 @@ const FEATURE_REGISTRY_RAW = [
     description: "Calendar and timetable sync with the LMS and portal.",
     category: "integrations",
     defaultEnabled: true,
-    dependencies: ["moodle_lms", "session_semester"],
+    dependencies: ["session_semester"],
   },
   {
     key: "profile_settings",

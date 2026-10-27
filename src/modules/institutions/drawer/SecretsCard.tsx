@@ -63,9 +63,10 @@ export type SecretEntry = { key: string; value: string }
  * The health lines, one per code the API answers.
  *
  * The API names which line (W2-INF-4 returns a code, never copy); the console
- * draws the sentence. Q23 scopes the health table to payments and live only,
- * so the sixth key takes no part in it — there is no Moodle clause here and
- * no Moodle word anywhere on this card (D-17).
+ * draws the sentence. Q23 scopes the health table to payments and live only.
+ * There was a sixth key outside that scope — the LMS token — and it is gone
+ * with the integration, so the card now draws five rows, all of them in
+ * scope. D-17's "no LMS product name on this card" is satisfied by absence.
  *
  * Four are MI:6932-6937 verbatim. Two are not, for reasons that are rulings
  * rather than taste:

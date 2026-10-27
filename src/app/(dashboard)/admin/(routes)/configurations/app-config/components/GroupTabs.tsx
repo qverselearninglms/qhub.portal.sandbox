@@ -5,7 +5,6 @@ import {
   Building2,
   GraduationCap,
   CreditCard,
-  BookOpen,
   Settings2,
   LucideIcon,
 } from "lucide-react"
@@ -40,12 +39,6 @@ export const SETTING_GROUPS: {
     label: "Payment",
     icon: CreditCard,
     description: "Fees, gateway keys",
-  },
-  {
-    value: "moodle",
-    label: "LMS",
-    icon: BookOpen,
-    description: "LMS integration settings",
   },
   {
     value: "system",

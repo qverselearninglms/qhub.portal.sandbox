@@ -1,13 +1,6 @@
 "use client"
 
-import {
-  BarChart3,
-  Building2,
-  ShieldCheck,
-  UserCog,
-  Users,
-  WifiSyncIcon,
-} from "lucide-react"
+import { BarChart3, Building2, ShieldCheck, UserCog, Users } from "lucide-react"
 import RoleDashboard from "@/components/dashboard/RoleDashboard"
 import { usePlatformDashboardData } from "@/hooks/useManagerDashboard"
 
@@ -104,13 +97,6 @@ export default function ManagePage() {
           description: "Review student, tutor, and staff records.",
           icon: UserCog,
           tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-        },
-        {
-          title: "Sync status",
-          href: "/admin/moodle-sync/assessments",
-          description: "Check assessment sync health.",
-          icon: WifiSyncIcon,
-          tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
         },
         {
           title: "Review analytics",

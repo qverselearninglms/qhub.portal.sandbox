@@ -80,13 +80,16 @@ describe("visibleSettings", () => {
     const settings = [
       plain(1, "university_name", "University of Lagos"),
       secret(2, "credo_secret_key", true),
-      secret(3, "moodle_api_token", true),
+      // Two secrets, not one, so the assertion cannot pass by hiding only the
+      // first. This was moodle_api_token until the LMS integration was
+      // removed; live_webhook_secret is another real SECRET_KEYS entry.
+      secret(3, "live_webhook_secret", true),
     ]
 
     const listed = JSON.stringify(visibleSettings(settings))
 
     expect(listed).not.toContain("credo_secret_key")
-    expect(listed).not.toContain("moodle_api_token")
+    expect(listed).not.toContain("live_webhook_secret")
     expect(listed).not.toContain('"set"')
   })
 })

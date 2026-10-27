@@ -7,7 +7,6 @@ import {
   GraduationCap,
   Layers,
   Users,
-  WifiSyncIcon,
 } from "lucide-react"
 import RoleDashboard from "@/components/dashboard/RoleDashboard"
 import { useOperationsDashboardData } from "@/hooks/useAdminDashboard"
@@ -114,13 +113,6 @@ export default function AdminPage() {
           description: "Manage faculties, departments, and programs.",
           icon: Layers,
           tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-        },
-        {
-          title: "Sync status",
-          href: "/admin/moodle-sync/assessments",
-          description: "Check assessment sync health.",
-          icon: WifiSyncIcon,
-          tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
         },
         {
           title: "Publish announcements",

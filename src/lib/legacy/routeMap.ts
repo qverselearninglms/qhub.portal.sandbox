@@ -96,16 +96,6 @@ const ENTRIES: readonly Entry[] = [
     "the programme setup wizard has no drawn view",
   ],
   ["/admin/announcements", PORTAL, "the portal's Announcements view"],
-  [
-    "/admin/assessments",
-    KEEP,
-    "an admin browse over the Moodle mirror; no drawn admin assessments view",
-  ],
-  [
-    "/admin/assessments/sync-status",
-    KEEP,
-    "Moodle sync status has no drawn view",
-  ],
   ["/admin/audit", KEEP, "the institution has no drawn audit view"],
   ["/admin/audit/logs", KEEP, "the institution has no drawn audit view"],
   [
@@ -201,19 +191,6 @@ const ENTRIES: readonly Entry[] = [
     "kept with the rest of the legacy grades surface W4-LEG-1c repairs",
   ],
   ["/admin/hostels", KEEP, "hostels have no drawn view"],
-  ["/admin/moodle-sync", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/assessments", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/calendar", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/categories", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/courses", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/enrollments", KEEP, "Moodle sync has no drawn view"],
-  [
-    "/admin/moodle-sync/enrollments/errors",
-    KEEP,
-    "Moodle sync has no drawn view",
-  ],
-  ["/admin/moodle-sync/grades", KEEP, "Moodle sync has no drawn view"],
-  ["/admin/moodle-sync/users", KEEP, "Moodle sync has no drawn view"],
   [
     "/admin/notification",
     KEEP,
@@ -429,21 +406,6 @@ const ENTRIES: readonly Entry[] = [
   ],
   ["/student/hostel", KEEP, "hostels have no drawn view"],
   [
-    "/student/moodle/assessments/upcoming",
-    KEEP,
-    "the Moodle mirror has no drawn view; W4-LEG-1c repairs its calls",
-  ],
-  [
-    "/student/moodle/calendar",
-    KEEP,
-    "the Moodle mirror has no drawn view; W4-LEG-1c repairs its calls",
-  ],
-  [
-    "/student/moodle/grades",
-    KEEP,
-    "the Moodle mirror has no drawn view; W4-LEG-1c repairs its calls",
-  ],
-  [
     "/student/my-application",
     KEEP,
     "the applicant's own admission record, which this table leaves alone",
@@ -463,11 +425,6 @@ const ENTRIES: readonly Entry[] = [
 
   // ─── tutor ───────────────────────────────────────────────────────────────
   ["/tutor", PORTAL, "the portal's My teaching"],
-  [
-    "/tutor/assessments",
-    KEEP,
-    "a browse over the Moodle mirror, not the portal's own authored papers; W4-LEG-1c repairs its calls",
-  ],
   [
     "/tutor/attendance",
     PORTAL,

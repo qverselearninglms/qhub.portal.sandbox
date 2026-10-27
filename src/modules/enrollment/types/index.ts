@@ -78,13 +78,6 @@ export interface BulkAttendanceResult {
   errors: { studentId: number; message: string }[]
 }
 
-// One-time-use Moodle SSO redirect, minted fresh per click — see
-// enrollment.service.ts's launchMoodleCourse and
-// sandbox/schema-moodel-sync-refactor/api-v2.md §"Course Launch (SSO)".
-export interface MoodleLaunchResult {
-  redirectUrl: string
-}
-
 // Client-computed (no dedicated aggregate endpoint exists) — see
 // enrollment.service.ts's getAttendanceSummary for the exact composition.
 export interface AttendanceSummary {

@@ -10,9 +10,10 @@ import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
  * DIFFERENT CATALOGUE: `src/config/featureRegistry.ts` names 25 keys, and they
  * are not the API's. It has `payment` where the registry has `payments`,
  * `registration` where the registry has `user_registration`, `admission` where
- * the registry has `admissions`, and `moodle_lms` / `moodle_sso` /
- * `course_sync`, three of the six LMS-bridge features the API withdrew on
- * 25 Sep. It has no `installments` and no `accommodation` at all. Its
+ * the registry has `admissions`. The three LMS-bridge keys it used to carry
+ * beyond the API's catalogue — `moodle_lms`, `moodle_sso`, `course_sync`, of
+ * the six the API withdrew on 25 Sep — are now gone from it too, with the LMS
+ * integration. It has no `installments` and no `accommodation` at all. Its
  * `isFeatureEnabled` then resolves a key it cannot find to ENABLED, so every
  * one of those mismatches reads as "on" whatever the school owns — which is
  * why a gate on the drawn modules cannot be expressed in it. The two are

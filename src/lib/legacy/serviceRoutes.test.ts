@@ -25,15 +25,19 @@ const SERVICES = [
   "modules/student-grades/services/grades.service.ts",
   "modules/director/services/director.service.ts",
   "modules/enrollment/services/enrollment.service.ts",
-  "modules/moodle-sync/services/moodle-sync.service.ts",
   "modules/student-grades/services/grading-schemes.service.ts",
 ] as const
 
 /**
- * Every route the API registers under the five prefixes these services use,
+ * Every route the API registers under the four prefixes these services use,
  * with each parameter written `{}`. Transcribed from
- * qhub_backend_api/routes/api/{result,enrollment,moodle_sync,fee,academic}.php
+ * qhub_backend_api/routes/api/{result,enrollment,fee,academic}.php
  * — the same list `php artisan route:list` prints.
+ *
+ * `moodle_sync.php` was the fifth, and the LMS service the fifth entry in
+ * SERVICES. Both are gone: the API deleted that route file at 3b4a9a0a and
+ * the portal module went with the Moodle removal, so the 46 routes and the
+ * 5 KNOWN_MISSING fragments transcribed from it have no subject left.
  *
  * A real route that is missing from here will fail this test rather than pass
  * it, which is the safe direction: adding a call means coming back to say
@@ -71,49 +75,6 @@ const REGISTERED: readonly string[] = [
   "/enrollments/{}",
   "/enrollments/{}/drop",
 
-  // moodle_sync.php
-  "/moodle-sync/assessments",
-  "/moodle-sync/assessments/course/{}",
-  "/moodle-sync/assessments/pull-all",
-  "/moodle-sync/assessments/pull/{}",
-  "/moodle-sync/assessments/upcoming",
-  "/moodle-sync/calendar",
-  "/moodle-sync/calendar/course/{}",
-  "/moodle-sync/calendar/pull",
-  "/moodle-sync/calendar/pull/{}",
-  "/moodle-sync/calendar/upcoming",
-  "/moodle-sync/calendar/{}",
-  "/moodle-sync/categories",
-  "/moodle-sync/categories/pull",
-  "/moodle-sync/categories/pull/{}",
-  "/moodle-sync/categories/push",
-  "/moodle-sync/categories/push-hierarchy/{}",
-  "/moodle-sync/categories/{}",
-  "/moodle-sync/courses",
-  "/moodle-sync/courses/pull",
-  "/moodle-sync/courses/pull/{}",
-  "/moodle-sync/courses/push-bulk",
-  "/moodle-sync/courses/push/{}",
-  "/moodle-sync/courses/{}",
-  "/moodle-sync/enrollments",
-  "/moodle-sync/enrollments/errors",
-  "/moodle-sync/enrollments/pull/{}",
-  "/moodle-sync/enrollments/push-all",
-  "/moodle-sync/enrollments/push/{}",
-  "/moodle-sync/grades",
-  "/moodle-sync/grades/course/{}",
-  "/moodle-sync/grades/my",
-  "/moodle-sync/grades/pull-all",
-  "/moodle-sync/grades/pull/{}",
-  "/moodle-sync/grades/student/{}",
-  "/moodle-sync/users",
-  "/moodle-sync/users/pull",
-  "/moodle-sync/users/pull/{}",
-  "/moodle-sync/users/push-bulk",
-  "/moodle-sync/users/push/{}",
-  "/moodle-sync/users/user/{}",
-  "/moodle-sync/users/{}",
-
   // fee.php — the director composes its money figures out of these
   "/fees/invoices",
   "/fees/invoices/my",
@@ -149,11 +110,6 @@ const RETIRED: readonly string[] = [
   "/students/me/results",
   "/students/me/courses/",
   "/enrollments/trend",
-  "/moodle-sync/categories/needs-mapping",
-  "/moodle-sync/categories/push-subtree/",
-  "/moodle-sync/assessments/my",
-  "/moodle-sync/assessments/sync-status",
-  "/moodle-sync/assessments/ca-preview/",
   // gradingSchemesApi.addScale posted to `${BASE}/${schemeId}/scales`. The
   // fragment is what is distinctive: the old BASE was "/grading-schemes",
   // which is a substring of the real "/academic/grading-schemes" and so
@@ -199,7 +155,7 @@ describe("the legacy services W4-LEG-1c repaired", () => {
     source: readFileSync(join(SRC, path), "utf8"),
   }))
 
-  it("reads all five services", () => {
+  it("reads all four services", () => {
     // The guard against a path that quietly resolved to nothing.
     for (const { path, source } of sources) {
       expect(source.length, path).toBeGreaterThan(1000)
@@ -211,7 +167,11 @@ describe("the legacy services W4-LEG-1c repaired", () => {
     // passes vacuously — so it is asserted on its own first.
     const all = sources.flatMap(({ source }) => calledPaths(source))
 
-    expect(all.length).toBeGreaterThan(40)
+    // Was >40 across five services. The LMS service was the largest of them,
+    // and with it gone the four remaining make 26 calls — so the floor comes
+    // down to one that still fails if the extraction stops matching, rather
+    // than one calibrated to a service that no longer exists.
+    expect(all.length).toBeGreaterThan(20)
     expect(all).toContain("/results/grades/{}/submit")
     expect(all).toContain("/fees/reports/collections-trend")
     expect(all).toContain("/academic/grading-schemes")
@@ -260,9 +220,19 @@ describe("the legacy services W4-LEG-1c repaired", () => {
     // docblock says "Read-only for now". A re-added create() would post to
     // "/academic/grading-schemes", a path that IS in REGISTERED — the list
     // above does not know verbs — so the ban on writes is asserted directly.
-    const gradingSchemes = sources[4]
+    // Found by name, not by position. This was `sources[4]` and broke when
+    // the LMS service was removed from SERVICES and every later index shifted
+    // down — a silent off-by-one that happened to throw rather than assert
+    // against the wrong file.
+    const gradingSchemes = sources.find(({ path }) =>
+      path.includes("grading-schemes.service.ts")
+    )
 
-    expect(gradingSchemes.path).toContain("grading-schemes.service.ts")
+    expect(
+      gradingSchemes,
+      "grading-schemes.service.ts is not in SERVICES"
+    ).toBeDefined()
+    if (!gradingSchemes) return
 
     const code = codeOf(gradingSchemes.source)
 

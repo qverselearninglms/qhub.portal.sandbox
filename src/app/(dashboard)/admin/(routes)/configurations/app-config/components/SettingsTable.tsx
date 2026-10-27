@@ -36,7 +36,6 @@ const GROUP_VARIANTS: Record<
   university: "info",
   academic: "success",
   payment: "warning",
-  moodle: "purple",
   system: "orange",
 }
 

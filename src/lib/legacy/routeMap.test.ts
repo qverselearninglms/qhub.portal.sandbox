@@ -63,9 +63,19 @@ describe("the legacy (dashboard) route map", () => {
   })
 
   it("names no page that is not there", () => {
-    // W4-LEG-1d deletes this one outright in the same wave — the map may
-    // outlive it, and a decision for a page that has gone is harmless.
-    const deletedInThisWave = ["/admin/configurations/admission-config"]
+    // A decision for a page that has gone is harmless, and for a REDIRECTED
+    // one it is better than harmless: the entry is what still sends a reader
+    // to the replacement instead of a 404.
+    //
+    // W4-LEG-1d deletes the first outright in the same wave. The second is the
+    // Moodle removal: its page imported the deleted moodle-sync module, but
+    // the route is LEARN-redirected, so dropping the entry too would turn a
+    // working redirect into a 404. Every Moodle entry that was KEEP went with
+    // its page, because KEEP plus no page IS a 404.
+    const deletedInThisWave = [
+      "/admin/configurations/admission-config",
+      "/student/assessments/my-assessments/upcoming",
+    ]
 
     const strays = inMap.filter(
       (path) => !onDisk.includes(path) && !deletedInThisWave.includes(path)
@@ -210,7 +220,7 @@ describe("a redirected legacy page", () => {
   })
 
   it("leaves a kept page where it is", () => {
-    const response = on("unilag.qhub.test", "/admin/moodle-sync/grades")
+    const response = on("unilag.qhub.test", "/admin/audit/logs")
 
     expect(response.headers.get("location")).toBeNull()
     expect(response.headers.get("x-middleware-rewrite")).toBeNull()
