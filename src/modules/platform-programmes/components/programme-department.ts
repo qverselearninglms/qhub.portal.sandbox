@@ -101,6 +101,18 @@ export function departmentFacultyLine(
  * lecturers, Settlements & revenue — and there is no Departments screen. So
  * the second sentence, which would have sent an operator somewhere that does
  * not exist, is not drawn.
+ *
+ * STILL WITHHELD, RE-CHECKED 2026-10-27, and the reason has narrowed. The API
+ * now has the verbs — `POST /platform/tenants/{tenant}/faculties` and
+ * `/departments` — and `platform:set-structure` puts a whole structure in from
+ * a file, so the step is no longer impossible to perform. But the sentence
+ * names a DESTINATION an operator clicks to, and a console command is not one:
+ * pointing somebody at "Academics → Departments" would still send them looking
+ * for a screen that is not in the nav. `Programmes.dc.html` draws faculties
+ * and departments only as data CONSUMED — the select at :57 and :149, the
+ * derived faculty line at :58 — and nothing on the console canvas draws them
+ * being created. The second sentence returns when that screen is drawn, not
+ * when the capability exists.
  */
 export function noDepartmentsSentence(shortName: string): string {
   const short = shortName.trim() === "" ? "this institution" : shortName.trim()
