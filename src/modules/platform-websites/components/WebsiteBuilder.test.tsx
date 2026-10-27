@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+/**
+ * THE WEBSITE BUILDER — B114, in the console.
+ *
+ * What this suite is answerable for is the rules an operator can be hurt by:
+ * the pill's three states in B114's own words, that publishing is refused
+ * while the SERVER says it must be, that a section the server marks
+ * `alwaysOn` has no switch to hide it with, and that a reader can change
+ * nothing. The wire shape itself is the API's, and the hooks are mocked.
+ */
+const mocks = vi.hoisted(() => ({
+  site: vi.fn(),
+  can: vi.fn(),
+  reorder: vi.fn(),
+  visibility: vi.fn(),
+  publish: vi.fn(),
+}))
+
+vi.mock("../hooks/use-site", () => ({
+  useSite: () => mocks.site(),
+}))
+
+vi.mock("@/lib/auth/platform-permissions", () => ({
+  usePlatformPermissions: () => ({ can: mocks.can }),
+}))
+
+vi.mock("../hooks/use-site-mutations", () => ({
+  useReorderSections: () => ({ mutate: mocks.reorder, isPending: false }),
+  useSetSectionVisibility: () => ({
+    mutate: mocks.visibility,
+    isPending: false,
+  }),
+  useSaveSection: () => ({ mutate: vi.fn(), isPending: false }),
+  useSaveSettings: () => ({ mutate: vi.fn(), isPending: false }),
+  useUploadLogo: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoveLogo: () => ({ mutate: vi.fn(), isPending: false }),
+  usePublishSite: () => ({ mutate: mocks.publish, isPending: false }),
+  useCopyVersionToDraft: () => ({ mutate: vi.fn(), isPending: false }),
+  useUploadPhoto: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+import { WebsiteBuilder } from "./WebsiteBuilder"
+
+const section = (
+  type: string,
+  position: number,
+  extra: Record<string, unknown> = {}
+) => ({
+  type,
+  position,
+  visible: true,
+  alwaysOn: false,
+  pinned: false,
+  data: {},
+  ...extra,
+})
+
+/** The shape `TenantSiteService::show()` answers, trimmed to what is drawn. */
+const site = (over: Record<string, unknown> = {}) => ({
+  template: "campus",
+  templates: ["campus"],
+  theme: "harmattan",
+  themes: ["harmattan", "savanna"],
+  logoPath: null,
+  logoUrl: null,
+  contact: { phone: "0803 000 1122", email: "a@b.ng", address: "Kaduna" },
+  socials: {},
+  liveVersion: null,
+  status: "DRAFT_NOT_LIVE",
+  draftSavedAt: null,
+  sections: [
+    section("topbar", 1, { pinned: true }),
+    section("header", 2, { alwaysOn: true }),
+    section("hero", 3),
+    section("about", 4),
+    section("footer", 5, { alwaysOn: true }),
+  ],
+  domain: {
+    instant: { host: "kasu.qhub.qverselearning.org", enabled: true },
+    custom: null,
+    status: "none",
+  },
+  checklist: [],
+  versions: [],
+  ...over,
+})
+
+let host: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+
+async function mount(over: Record<string, unknown> = {}) {
+  mocks.site.mockReturnValue({
+    data: site(over),
+    isLoading: false,
+    isError: false,
+  })
+
+  await act(async () => {
+    root.render(<WebsiteBuilder tenantId={11} />)
+  })
+}
+
+const text = () => host.textContent ?? ""
+
+const buttonsNamed = (name: string) =>
+  Array.from(host.querySelectorAll("button")).filter((b) =>
+    (b.getAttribute("aria-label") ?? b.textContent ?? "").includes(name)
+  )
+
+beforeEach(() => {
+  host = document.createElement("div")
+  document.body.appendChild(host)
+  root = createRoot(host)
+  mocks.can.mockReturnValue(true)
+  mocks.reorder.mockReset()
+  mocks.visibility.mockReset()
+  mocks.publish.mockReset()
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.clearAllMocks()
+})
+
+describe("the status pill", () => {
+  it("says DRAFT · NOT LIVE before anything is published", async () => {
+    await mount()
+
+    expect(text()).toContain("DRAFT · NOT LIVE")
+  })
+
+  it("names the live version, and says so when the draft has moved past it", async () => {
+    await mount({ status: "LIVE_WITH_UNPUBLISHED_CHANGES", liveVersion: 3 })
+
+    expect(text()).toContain("V3 LIVE · CHANGES UNPUBLISHED")
+  })
+
+  it("says only the version when the draft and the live site agree", async () => {
+    await mount({ status: "LIVE", liveVersion: 4 })
+
+    expect(text()).toContain("V4 LIVE")
+    expect(text()).not.toContain("CHANGES UNPUBLISHED")
+  })
+})
+
+describe("publishing", () => {
+  it("is refused while the server reports a blocker, and says what it is", async () => {
+    await mount({
+      checklist: [{ level: "block", text: "The hero needs a headline." }],
+    })
+
+    await act(async () => {
+      buttonsNamed("Publish")[0].click()
+    })
+
+    expect(text()).toContain("The hero needs a headline.")
+
+    const confirm = buttonsNamed("Publish").find(
+      (b) => (b as HTMLButtonElement).disabled
+    )
+
+    expect(confirm).toBeTruthy()
+
+    await act(async () => {
+      ;(confirm as HTMLButtonElement).click()
+    })
+
+    expect(mocks.publish).not.toHaveBeenCalled()
+  })
+
+  it("goes ahead on a warning, which is not a refusal", async () => {
+    await mount({ checklist: [{ level: "warn", text: "No logo yet." }] })
+
+    await act(async () => {
+      buttonsNamed("Publish")[0].click()
+    })
+
+    expect(text()).toContain("No logo yet.")
+
+    const confirm = buttonsNamed("Publish").filter(
+      (b) => !(b as HTMLButtonElement).disabled
+    )
+
+    await act(async () => {
+      ;(confirm[confirm.length - 1] as HTMLButtonElement).click()
+    })
+
+    expect(mocks.publish).toHaveBeenCalled()
+  })
+
+  it("offers no Publish at all without the publish grant", async () => {
+    mocks.can.mockImplementation((p: string) => p !== "sites.publish")
+
+    await mount()
+
+    expect(buttonsNamed("Publish")).toHaveLength(0)
+  })
+})
+
+describe("the section list", () => {
+  /*
+   * B114: "Every section except the header and footer has a show/hide switch."
+   * The switch is ABSENT rather than disabled, because a disabled switch
+   * implies a state an operator could reach by getting permission — and no
+   * permission hides the header.
+   */
+  it("gives an always-on section no switch to hide it with", async () => {
+    await mount()
+
+    expect(buttonsNamed("Hide Header & navigation")).toHaveLength(0)
+    expect(buttonsNamed("Hide Footer")).toHaveLength(0)
+    expect(buttonsNamed("Hide Hero & news")).toHaveLength(1)
+  })
+
+  /* The top bar can be hidden but not moved: B114 says it stays first. */
+  it("lets the pinned top bar be hidden but not reordered", async () => {
+    await mount()
+
+    expect(buttonsNamed("Hide Top bar")).toHaveLength(1)
+    expect(buttonsNamed("Move Top bar")).toHaveLength(0)
+  })
+
+  /*
+   * THE WHOLE ORDER GOES UP, fixed rows included. `PUT /site/order` takes a
+   * sequence and reconciles positions from it, so an order that mentioned only
+   * the movable rows would be an order that omits sections the site holds.
+   */
+  it("sends the complete order, with the fixed sections in place", async () => {
+    await mount()
+
+    await act(async () => {
+      buttonsNamed("Move Hero & news down")[0].click()
+    })
+
+    expect(mocks.reorder).toHaveBeenCalledWith([
+      "topbar",
+      "header",
+      "about",
+      "hero",
+      "footer",
+    ])
+  })
+})
+
+describe("a reader", () => {
+  it("can see the builder and change nothing", async () => {
+    mocks.can.mockImplementation((p: string) => p === "sites.view")
+
+    await mount()
+
+    expect(text()).toContain("DRAFT · NOT LIVE")
+
+    const switches = buttonsNamed("Hide Hero & news")
+
+    expect(switches).toHaveLength(1)
+    expect((switches[0] as HTMLButtonElement).disabled).toBe(true)
+    expect(buttonsNamed("Move Hero & news")).toHaveLength(0)
+  })
+})

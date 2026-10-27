@@ -264,7 +264,10 @@ describe("the console sidebar", () => {
       // caption and a rule, which is a different thing from a longer nav.
       "Audit log",
       // ACADEMICS (MI:271-275), then FINANCE (MI:276-288) — the drawn order.
+      // Websites sits beside Programmes under ACADEMICS (B114), and must stay
+      // adjacent to it: the groups are runs, so a gap draws the caption twice.
       "Programmes & lecturers",
+      "Websites",
       "Settlements & revenue",
     ])
   })

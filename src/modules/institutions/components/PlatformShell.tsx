@@ -19,6 +19,7 @@ import {
   Building2,
   CreditCard,
   FileBarChart,
+  Globe,
   GraduationCap,
   ListChecks,
   Megaphone,
@@ -232,9 +233,14 @@ export const NAV: NavItem[] = [
   /*
    * --- ACADEMICS (MI:271-275) ---------------------------------------------
    *
-   * ONE ITEM, AND IT MUST STAY CONTIGUOUS. `consoleNavGroups` builds runs
-   * rather than buckets, so an ungrouped item slipped in below this one would
-   * draw the ACADEMICS caption twice.
+   * TWO ITEMS, AND THEY MUST STAY CONTIGUOUS. `consoleNavGroups` builds runs
+   * rather than buckets, so an ungrouped item slipped in between these two, or
+   * below them, would draw the ACADEMICS caption twice.
+   *
+   * Websites joined Programmes here when its console route landed. B114 puts
+   * it "under Academics", and the canvas's view map (MI:8468) points the entry
+   * at `Website Builder.dc.html` — so the nav item IS the builder, and
+   * `/platform/websites` mounts it.
    *
    * NO `badge`. `NavCounts` has no programmes key and `badge` is typed
    * `keyof NavCounts`, so there is nothing to point it at — and the canvas
@@ -245,6 +251,22 @@ export const NAV: NavItem[] = [
     label: "Programmes & lecturers",
     Icon: GraduationCap,
     permission: "programmes.read",
+    group: "ACADEMICS",
+  },
+
+  /*
+   * `sites.view` AND NOT `sites.manage`, which is the read/write split the
+   * seeder already mints: ONBOARDING holds all three site grants and SUPPORT
+   * holds `sites.view` alone (PlatformRbacSeeder.php:270, :291). So support
+   * staff reach the builder and change nothing — B114's `?ro=1`, expressed as
+   * a permission. Unlike the two FINANCE items below, this string is real and
+   * was checked against the seeder rather than taken from the canvas.
+   */
+  {
+    href: "/platform/websites",
+    label: "Websites",
+    Icon: Globe,
+    permission: "sites.view",
     group: "ACADEMICS",
   },
 

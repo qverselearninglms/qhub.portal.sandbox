@@ -1,0 +1,1421 @@
+"use client"
+
+import { useMemo, useState } from "react"
+
+import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import { dayTimeWat } from "@/lib/datetime"
+
+import { useSite } from "../hooks/use-site"
+import {
+  useCopyVersionToDraft,
+  usePublishSite,
+  useRemoveLogo,
+  useReorderSections,
+  useSaveSection,
+  useSaveSettings,
+  useSetSectionVisibility,
+  useUploadLogo,
+  useUploadPhoto,
+} from "../hooks/use-site-mutations"
+import {
+  ICONS,
+  SECTION_TYPES,
+  THEMES,
+  type Site,
+  type SiteSection,
+  themeById,
+} from "../types"
+
+/**
+ * The per-school website builder — B114, lifted from `Website Builder.dc.html`.
+ *
+ * ===================================================================
+ * WHY THIS IS A CONSOLE SURFACE AND NOT A SCHOOL ONE
+ * ===================================================================
+ * The canvas is drawn school-side, and B137 §3 nonetheless rules the builder
+ * console-side: "Website builder | **Console**: Qverse sets it up at
+ * onboarding and edits it after | None in v1; schools don't edit their site."
+ * The API agrees — every route is `/platform/tenants/{tenant}/site` behind
+ * `platform.can:sites.*`, with the school in the path. So this component takes
+ * a `tenantId` and the school never sees it.
+ *
+ * B132 §3 settles the placement with it: the institution drawer's Website pane
+ * is a SIGNPOST with "Open full screen ↗", and this is the full-screen route
+ * it points at. A tab whose route does not exist is withheld from the nav
+ * rather than drawn empty (B94 §1), which is why `DrawerMenu` has listed
+ * Website as UNBUILT until now.
+ *
+ * ===================================================================
+ * WHAT IS DELIBERATELY NOT HERE
+ * ===================================================================
+ * THE LIVE PREVIEW. B114's editing model has the preview scroll to a section
+ * and outline it, which needs an in-process renderer for all twelve section
+ * types — `University Site.dc.html`'s whole job. That is its own slice and is
+ * named as such rather than approximated: a half-faithful preview would be
+ * this file inventing how a school's site looks, which is exactly what the
+ * project disciplines forbid.
+ *
+ * THE DOMAIN WRITE. B114's Settings tab offers a custom domain with a CNAME
+ * and a four-state status. The API exposes the domain READ only — there is no
+ * write route — so the custom-domain control is absent rather than drawn
+ * inert. The instant host is shown because the read carries it.
+ *
+ * THE TEMPLATE PICKER. The settings PUT validates no `template` key; Campus is
+ * the only template and the wizard chooses it. Drawing a picker the backend
+ * would reject is the failure mode CLAUDE.md names.
+ */
+
+const PANEL: React.CSSProperties = {
+  background: "var(--card)",
+  border: "1px solid var(--line)",
+  borderRadius: 10,
+  boxShadow: "var(--shadow-card)",
+}
+
+const TABS = ["Sections", "Theme", "Settings", "Versions"] as const
+
+type TabName = (typeof TABS)[number]
+
+/** B114's three pill states, in its own words. */
+function pillCopy(site: Site): {
+  text: string
+  tone: "idle" | "warn" | "good"
+} {
+  if (site.status === "LIVE") {
+    return { text: `V${site.liveVersion} LIVE`, tone: "good" }
+  }
+
+  if (site.status === "LIVE_WITH_UNPUBLISHED_CHANGES") {
+    return {
+      text: `V${site.liveVersion} LIVE · CHANGES UNPUBLISHED`,
+      tone: "warn",
+    }
+  }
+
+  return { text: "DRAFT · NOT LIVE", tone: "idle" }
+}
+
+function StatusPill({ site }: { site: Site }) {
+  const { text, tone } = pillCopy(site)
+
+  const colour =
+    tone === "good"
+      ? { fg: "var(--accent)", bg: "var(--good-bg)", brd: "var(--accent-brd)" }
+      : tone === "warn"
+        ? { fg: "var(--warn)", bg: "var(--warn-bg)", brd: "var(--warn)" }
+        : { fg: "var(--txt3)", bg: "var(--panel)", brd: "var(--line-strong)" }
+
+  return (
+    <span
+      style={{
+        fontSize: 11,
+        fontWeight: 700,
+        letterSpacing: "0.04em",
+        padding: "4px 9px",
+        borderRadius: 999,
+        color: colour.fg,
+        background: colour.bg,
+        border: `1px solid ${colour.brd}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  )
+}
+
+/**
+ * The publish dialog — B113.1's confirm shape, with the SERVER's checklist.
+ *
+ * Blockers and warnings both come from `site.checklist`, which
+ * `SitePublishChecklist` computes. The client does not recompute them: a
+ * second implementation would be a second authority on whether a school's site
+ * may go live, and the two would eventually disagree about a list below its
+ * minimum. Publish is disabled while any `block` stands; warnings are shown
+ * and do not stop it.
+ */
+function PublishDialog({
+  site,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  site: Site
+  busy: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const blockers = site.checklist.filter((c) => c.level === "block")
+  const warnings = site.checklist.filter((c) => c.level === "warn")
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Publish this website"
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.38)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        zIndex: 60,
+      }}
+    >
+      <div style={{ ...PANEL, width: 520, maxWidth: "100%", padding: 18 }}>
+        <div style={{ fontSize: 16, fontWeight: 650 }}>
+          Publish this website
+        </div>
+        <div style={{ fontSize: 13, color: "var(--txt3)", marginTop: 4 }}>
+          {site.liveVersion === null
+            ? "This will make the site live for the first time."
+            : `This replaces version ${site.liveVersion} as the live site.`}
+        </div>
+
+        {blockers.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                color: "var(--neg)",
+              }}
+            >
+              MUST BE FIXED FIRST
+            </div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {blockers.map((c) => (
+                <li
+                  key={c.text}
+                  style={{ fontSize: 13, color: "var(--txt)", marginTop: 4 }}
+                >
+                  {c.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {warnings.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: "0.04em",
+                color: "var(--warn)",
+              }}
+            >
+              WORTH KNOWING
+            </div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {warnings.map((c) => (
+                <li
+                  key={c.text}
+                  style={{ fontSize: 13, color: "var(--txt2)", marginTop: 4 }}
+                >
+                  {c.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            gap: 8,
+            marginTop: 18,
+          }}
+        >
+          <Btn onClick={onCancel} kind="quiet">
+            Cancel
+          </Btn>
+          <Btn
+            onClick={onConfirm}
+            disabled={busy || blockers.length > 0}
+            title={
+              blockers.length > 0 ? "Fix what must be fixed first." : undefined
+            }
+          >
+            {busy ? "Publishing…" : "Publish"}
+          </Btn>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Btn({
+  children,
+  onClick,
+  disabled,
+  kind = "solid",
+  title,
+}: {
+  children: React.ReactNode
+  onClick?: () => void
+  disabled?: boolean
+  kind?: "solid" | "quiet"
+  title?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      style={{
+        fontSize: 13,
+        fontWeight: 600,
+        padding: "7px 13px",
+        borderRadius: 8,
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.55 : 1,
+        border:
+          kind === "solid"
+            ? "1px solid var(--accent-brd)"
+            : "1px solid var(--line-strong)",
+        background: kind === "solid" ? "var(--accent)" : "transparent",
+        color: kind === "solid" ? "#fff" : "var(--txt2)",
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Field({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <label style={{ display: "block", marginTop: 10 }}>
+      <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 4 }}>
+        {label}
+      </div>
+      {children}
+    </label>
+  )
+}
+
+const inputStyle: React.CSSProperties = {
+  width: "100%",
+  fontSize: 13,
+  padding: "7px 9px",
+  borderRadius: 7,
+  border: "1px solid var(--line-strong)",
+  background: "var(--panel)",
+  color: "var(--txt)",
+}
+
+/* =====================================================================
+ * SECTIONS
+ * ===================================================================== */
+
+/**
+ * The section list, its switches and its arrows.
+ *
+ * THE ARROWS SEND THE WHOLE ORDER, not a move: the server's `PUT /site/order`
+ * takes `order: string[]` and reconciles positions from it, so the row swap
+ * happens here and the sequence goes up as one write.
+ *
+ * WHAT CANNOT MOVE, and why the controls are withheld rather than disabled in
+ * one case and absent in the other. `alwaysOn` sections (header, footer) have
+ * no switch at all — B114 says every section EXCEPT those two has one, so
+ * drawing a disabled switch would imply a state an operator could reach. The
+ * top bar is `pinned`: it keeps its switch, because it can be hidden, but it
+ * has no arrows, because B114 says it stays first.
+ */
+function SectionsTab({
+  site,
+  tenantId,
+  readOnly,
+  selected,
+  onSelect,
+}: {
+  site: Site
+  tenantId: number
+  readOnly: boolean
+  selected: string | null
+  onSelect: (type: string) => void
+}) {
+  const reorder = useReorderSections(tenantId)
+  const setVisibility = useSetSectionVisibility(tenantId)
+
+  const ordered = useMemo(
+    () => [...site.sections].sort((a, b) => a.position - b.position),
+    [site.sections]
+  )
+
+  /** The rows the arrows may move: everything that is neither pinned nor fixed. */
+  const movable = ordered.filter((s) => !s.pinned && !s.alwaysOn)
+
+  const move = (type: string, delta: number) => {
+    const at = movable.findIndex((s) => s.type === type)
+    const to = at + delta
+
+    if (at < 0 || to < 0 || to >= movable.length) return
+
+    const shuffled = [...movable]
+    const [row] = shuffled.splice(at, 1)
+
+    shuffled.splice(to, 0, row)
+
+    /*
+     * The full sequence, with the fixed rows back in their own places: the
+     * server is sent an order, so anything left out of it is an order that
+     * does not mention a section it holds.
+     */
+    const fixedFirst = ordered.filter((s) => s.pinned || s.alwaysOn)
+    const header = fixedFirst.filter((s) => s.type !== "footer")
+    const footer = fixedFirst.filter((s) => s.type === "footer")
+
+    reorder.mutate([
+      ...header.map((s) => s.type),
+      ...shuffled.map((s) => s.type),
+      ...footer.map((s) => s.type),
+    ])
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {ordered.map((section) => {
+        const spec = SECTION_TYPES[section.type]
+        const canMove = !section.pinned && !section.alwaysOn
+        const at = movable.findIndex((s) => s.type === section.type)
+
+        return (
+          /*
+           * A ROW IS A CONTROL, SO IT ANSWERS A KEYBOARD. `clickable-elements`
+           * sweeps the repo for exactly this shape and caught it here: a bare
+           * `onClick` on a div is reachable by a mouse and by nothing else.
+           *
+           * NOT A `<button>`, because the row CONTAINS buttons — the arrows and
+           * the show/hide switch — and a button inside a button is invalid and
+           * breaks the inner one's activation. So the row takes the role, the
+           * tab stop and a key handler answering BOTH Enter and Space, which is
+           * what the guard requires of a non-native control.
+           */
+          <div
+            key={section.type}
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelect(section.type)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return
+
+              /*
+               * Space scrolls the page by default, and the row is in a list an
+               * operator is arrowing through, so the default has to go.
+               */
+              e.preventDefault()
+              onSelect(section.type)
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "9px 11px",
+              borderRadius: 8,
+              cursor: "pointer",
+              border:
+                selected === section.type
+                  ? "1px solid var(--accent)"
+                  : "1px solid var(--line)",
+              background:
+                selected === section.type
+                  ? "var(--accent-soft)"
+                  : "var(--card)",
+              opacity: section.visible ? 1 : 0.6,
+            }}
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{ fontSize: 13, fontWeight: 600, color: "var(--txt)" }}
+              >
+                {spec?.label ?? section.type}
+                {section.alwaysOn && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                      color: "var(--txt4)",
+                      marginLeft: 7,
+                    }}
+                  >
+                    ALWAYS ON
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 1 }}>
+                {spec?.sub ?? ""}
+              </div>
+            </div>
+
+            {canMove && !readOnly && (
+              <span style={{ display: "flex", gap: 2 }}>
+                <IconBtn
+                  label={`Move ${spec?.label ?? section.type} up`}
+                  disabled={at <= 0 || reorder.isPending}
+                  onClick={() => move(section.type, -1)}
+                >
+                  ↑
+                </IconBtn>
+                <IconBtn
+                  label={`Move ${spec?.label ?? section.type} down`}
+                  disabled={at >= movable.length - 1 || reorder.isPending}
+                  onClick={() => move(section.type, 1)}
+                >
+                  ↓
+                </IconBtn>
+              </span>
+            )}
+
+            {!section.alwaysOn && (
+              <button
+                type="button"
+                aria-label={`${section.visible ? "Hide" : "Show"} ${spec?.label ?? section.type}`}
+                disabled={readOnly || setVisibility.isPending}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setVisibility.mutate({
+                    type: section.type,
+                    visible: !section.visible,
+                  })
+                }}
+                style={{
+                  width: 38,
+                  height: 22,
+                  borderRadius: 999,
+                  border: "1px solid var(--line-strong)",
+                  background: section.visible
+                    ? "var(--accent)"
+                    : "var(--panel)",
+                  position: "relative",
+                  cursor: readOnly ? "not-allowed" : "pointer",
+                  flex: "0 0 auto",
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    left: section.visible ? 18 : 2,
+                    width: 16,
+                    height: 16,
+                    borderRadius: 999,
+                    background: "#fff",
+                    transition: "left 120ms",
+                  }}
+                />
+              </button>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function IconBtn({
+  children,
+  label,
+  onClick,
+  disabled,
+}: {
+  children: React.ReactNode
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 6,
+        border: "1px solid var(--line-strong)",
+        background: "var(--panel)",
+        color: "var(--txt2)",
+        fontSize: 12,
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+/* =====================================================================
+ * THE INSPECTOR
+ * ===================================================================== */
+
+/**
+ * One section's fields and its list, composed and saved whole.
+ *
+ * THE WHOLE `data` OBJECT GOES UP. `PUT /site/sections/{type}` replaces the
+ * JSON column, so a save that sent only the edited field would delete every
+ * other field on that section. The draft below is seeded from the section as
+ * read and sent complete.
+ *
+ * THE LIST'S MIN AND MAX ARE THE CANVAS'S. The server enforces neither on
+ * write — `data` is validated as `required|array` and persisted with
+ * `json_encode` — and enforces `min` only later, as a publish blocker. So the
+ * caps here are what stops an operator writing a list the site cannot render,
+ * and the floor is drawn as a reason rather than a silent disabled button.
+ */
+function Inspector({
+  site,
+  tenantId,
+  section,
+  readOnly,
+}: {
+  site: Site
+  tenantId: number
+  section: SiteSection
+  readOnly: boolean
+}) {
+  const spec = SECTION_TYPES[section.type]
+  const save = useSaveSection(tenantId)
+  const photo = useUploadPhoto(tenantId)
+
+  const [draft, setDraft] = useState<Record<string, unknown>>(() => ({
+    ...section.data,
+  }))
+  const [forType, setForType] = useState(section.type)
+
+  /*
+   * Re-seed when the operator selects a different section. A `key` on the
+   * element would do it too; this keeps the remount visible in one place and
+   * survives the parent choosing not to re-key.
+   */
+  if (forType !== section.type) {
+    setForType(section.type)
+    setDraft({ ...section.data })
+  }
+
+  if (!spec) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--txt3)" }}>
+        This section has no editor in this build.
+      </div>
+    )
+  }
+
+  const list = spec.list
+  const rows =
+    (list ? (draft[list.key] as unknown[] | undefined) : undefined) ?? []
+
+  const put = (key: string, value: unknown) =>
+    setDraft((d) => ({ ...d, [key]: value }))
+
+  const putRow = (index: number, key: string, value: unknown) =>
+    setDraft((d) => {
+      const next = [...((d[list!.key] as unknown[] | undefined) ?? [])]
+
+      next[index] = {
+        ...(next[index] as Record<string, unknown>),
+        [key]: value,
+      }
+
+      return { ...d, [list!.key]: next }
+    })
+
+  const pickPhoto = async (onPath: (path: string) => void) => {
+    const input = document.createElement("input")
+
+    input.type = "file"
+    input.accept = "image/png,image/jpeg,image/webp"
+    input.onchange = async () => {
+      const file = input.files?.[0]
+
+      if (!file) return
+
+      const stored = await photo.mutateAsync(file).catch(() => null)
+
+      if (stored) onPath(stored.path)
+    }
+    input.click()
+  }
+
+  const renderField = (
+    key: string,
+    label: string,
+    kind: string,
+    value: unknown,
+    set: (v: unknown) => void
+  ) => {
+    if (kind === "area") {
+      return (
+        <Field key={key} label={label}>
+          <textarea
+            rows={3}
+            disabled={readOnly}
+            value={String(value ?? "")}
+            onChange={(e) => set(e.target.value)}
+            style={{ ...inputStyle, resize: "vertical" }}
+          />
+        </Field>
+      )
+    }
+
+    if (kind === "img") {
+      return (
+        <Field key={key} label={label}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span
+              style={{
+                fontSize: 12,
+                color: value ? "var(--txt2)" : "var(--txt4)",
+                flex: 1,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {value ? String(value) : "No photo — a placeholder is shown"}
+            </span>
+            <Btn
+              kind="quiet"
+              disabled={readOnly || photo.isPending}
+              onClick={() => void pickPhoto((path) => set(path))}
+            >
+              {photo.isPending ? "Uploading…" : "Choose"}
+            </Btn>
+          </div>
+        </Field>
+      )
+    }
+
+    if (kind === "icon") {
+      return (
+        <Field key={key} label={label}>
+          <select
+            disabled={readOnly}
+            value={String(value ?? "")}
+            onChange={(e) => set(e.target.value)}
+            style={inputStyle}
+          >
+            <option value="">None</option>
+            {ICONS.map((icon) => (
+              <option key={icon} value={icon}>
+                {icon}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )
+    }
+
+    return (
+      <Field key={key} label={label}>
+        <input
+          type="text"
+          disabled={readOnly}
+          value={String(value ?? "")}
+          onChange={(e) => set(e.target.value)}
+          style={inputStyle}
+        />
+      </Field>
+    )
+  }
+
+  return (
+    <div>
+      <div style={{ fontSize: 14, fontWeight: 650 }}>{spec.label}</div>
+      <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+        {spec.sub}
+      </div>
+
+      {spec.fields.map((field) =>
+        renderField(field.key, field.label, field.kind, draft[field.key], (v) =>
+          put(field.key, v)
+        )
+      )}
+
+      {list && (
+        <div style={{ marginTop: 16 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 600 }}>{list.label}</div>
+            <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+              {rows.length} of {list.max}
+            </span>
+          </div>
+
+          {rows.map((row, index) => (
+            <div
+              key={index}
+              style={{
+                ...PANEL,
+                padding: 10,
+                marginTop: 8,
+                boxShadow: "none",
+                background: "var(--panel)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+                  {index + 1}
+                </span>
+                <span style={{ display: "flex", gap: 2 }}>
+                  <IconBtn
+                    label={`Move ${list.label} ${index + 1} up`}
+                    disabled={readOnly || index === 0}
+                    onClick={() =>
+                      setDraft((d) => {
+                        const next = [...((d[list.key] as unknown[]) ?? [])]
+                        const [r] = next.splice(index, 1)
+
+                        next.splice(index - 1, 0, r)
+
+                        return { ...d, [list.key]: next }
+                      })
+                    }
+                  >
+                    ↑
+                  </IconBtn>
+                  <IconBtn
+                    label={`Move ${list.label} ${index + 1} down`}
+                    disabled={readOnly || index >= rows.length - 1}
+                    onClick={() =>
+                      setDraft((d) => {
+                        const next = [...((d[list.key] as unknown[]) ?? [])]
+                        const [r] = next.splice(index, 1)
+
+                        next.splice(index + 1, 0, r)
+
+                        return { ...d, [list.key]: next }
+                      })
+                    }
+                  >
+                    ↓
+                  </IconBtn>
+                  <IconBtn
+                    label={`Remove ${list.label} ${index + 1}`}
+                    disabled={readOnly || rows.length <= list.min}
+                    onClick={() =>
+                      setDraft((d) => ({
+                        ...d,
+                        [list.key]: ((d[list.key] as unknown[]) ?? []).filter(
+                          (_, i) => i !== index
+                        ),
+                      }))
+                    }
+                  >
+                    ×
+                  </IconBtn>
+                </span>
+              </div>
+
+              {list.fields.map((field) =>
+                renderField(
+                  `${index}-${field.key}`,
+                  field.label,
+                  field.kind,
+                  (row as Record<string, unknown>)[field.key],
+                  (v) => putRow(index, field.key, v)
+                )
+              )}
+            </div>
+          ))}
+
+          <div style={{ marginTop: 8 }}>
+            <Btn
+              kind="quiet"
+              disabled={readOnly || rows.length >= list.max}
+              title={
+                rows.length >= list.max
+                  ? `${list.label} holds at most ${list.max}.`
+                  : undefined
+              }
+              onClick={() =>
+                setDraft((d) => ({
+                  ...d,
+                  [list.key]: [...((d[list.key] as unknown[]) ?? []), {}],
+                }))
+              }
+            >
+              Add
+            </Btn>
+            {rows.length <= list.min && list.min > 0 && (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  color: "var(--txt4)",
+                  marginLeft: 8,
+                }}
+              >
+                {list.label} needs at least {list.min}.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!readOnly && (
+        <div style={{ marginTop: 16 }}>
+          <Btn
+            disabled={save.isPending}
+            onClick={() => save.mutate({ type: section.type, data: draft })}
+          >
+            {save.isPending ? "Saving…" : "Save section"}
+          </Btn>
+          {site.draftSavedAt && (
+            <span
+              style={{ fontSize: 11.5, color: "var(--txt4)", marginLeft: 10 }}
+            >
+              Draft saved {dayTimeWat(site.draftSavedAt)}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* =====================================================================
+ * THEME / SETTINGS / VERSIONS
+ * ===================================================================== */
+
+/**
+ * The eight palettes and the logo.
+ *
+ * THE CHOICES COME FROM THE WIRE. `site.themes` is the server's list, and the
+ * swatch hexes come from the ported registry — so a theme the server adds
+ * appears here with a fallback name rather than vanishing, and a theme the
+ * server drops stops being offered without a frontend change.
+ */
+function ThemeTab({
+  site,
+  tenantId,
+  readOnly,
+}: {
+  site: Site
+  tenantId: number
+  readOnly: boolean
+}) {
+  const saveSettings = useSaveSettings(tenantId)
+  const uploadLogo = useUploadLogo(tenantId)
+  const removeLogo = useRemoveLogo(tenantId)
+
+  const pickLogo = () => {
+    const input = document.createElement("input")
+
+    input.type = "file"
+    // PNG or JPG per B114. SVG is refused server-side, by name.
+    input.accept = "image/png,image/jpeg"
+    input.onchange = () => {
+      const file = input.files?.[0]
+
+      if (file) uploadLogo.mutate(file)
+    }
+    input.click()
+  }
+
+  return (
+    <div>
+      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Palette</div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+          gap: 8,
+          marginTop: 8,
+        }}
+      >
+        {site.themes.map((id) => {
+          const theme = themeById(id)
+          const known = THEMES.some((t) => t.id === id)
+          const picked = site.theme === id
+
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={readOnly || saveSettings.isPending}
+              onClick={() => saveSettings.mutate({ theme: id })}
+              style={{
+                textAlign: "left",
+                padding: 9,
+                borderRadius: 9,
+                cursor: readOnly ? "not-allowed" : "pointer",
+                border: picked
+                  ? "2px solid var(--accent)"
+                  : "1px solid var(--line-strong)",
+                background: "var(--card)",
+              }}
+            >
+              <div style={{ display: "flex", gap: 4 }}>
+                {[theme.dark, theme.deep, theme.accent, theme.soft].map(
+                  (hex) => (
+                    <span
+                      key={hex}
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 5,
+                        background: hex,
+                        border: "1px solid rgba(0,0,0,0.12)",
+                      }}
+                    />
+                  )
+                )}
+              </div>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  marginTop: 7,
+                  color: "var(--txt)",
+                }}
+              >
+                {known ? theme.name : id}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 18 }}>Logo</div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          marginTop: 8,
+        }}
+      >
+        <span style={{ fontSize: 12.5, color: "var(--txt3)", flex: 1 }}>
+          {site.logoPath
+            ? site.logoPath
+            : "No logo — the school's short name is shown in its place."}
+        </span>
+        <Btn
+          kind="quiet"
+          disabled={readOnly || uploadLogo.isPending}
+          onClick={pickLogo}
+        >
+          {uploadLogo.isPending
+            ? "Uploading…"
+            : site.logoPath
+              ? "Replace"
+              : "Upload"}
+        </Btn>
+        {site.logoPath && (
+          <Btn
+            kind="quiet"
+            disabled={readOnly || removeLogo.isPending}
+            onClick={() => removeLogo.mutate(undefined)}
+          >
+            Remove
+          </Btn>
+        )}
+      </div>
+      <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 6 }}>
+        PNG or JPG, up to 300 KB.
+      </div>
+    </div>
+  )
+}
+
+function SettingsTab({
+  site,
+  tenantId,
+  readOnly,
+}: {
+  site: Site
+  tenantId: number
+  readOnly: boolean
+}) {
+  const saveSettings = useSaveSettings(tenantId)
+
+  const [phone, setPhone] = useState(site.contact.phone ?? "")
+  const [email, setEmail] = useState(site.contact.email ?? "")
+  const [address, setAddress] = useState(site.contact.address ?? "")
+  const [socials, setSocials] = useState<Record<string, string>>(() => ({
+    ...site.socials,
+  }))
+
+  const networks = Object.keys(site.socials).length
+    ? Object.keys(site.socials)
+    : ["facebook", "instagram", "linkedin", "x"]
+
+  return (
+    <div>
+      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact</div>
+      <Field label="Phone">
+        <input
+          type="text"
+          disabled={readOnly}
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          style={inputStyle}
+        />
+      </Field>
+      <Field label="Email">
+        <input
+          type="text"
+          disabled={readOnly}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          style={inputStyle}
+        />
+      </Field>
+      <Field label="Address">
+        <input
+          type="text"
+          disabled={readOnly}
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          style={inputStyle}
+        />
+      </Field>
+
+      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 16 }}>
+        Social links
+      </div>
+      <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 2 }}>
+        An empty link is hidden on the site.
+      </div>
+      {networks.map((network) => (
+        <Field key={network} label={network}>
+          <input
+            type="text"
+            disabled={readOnly}
+            value={socials[network] ?? ""}
+            onChange={(e) =>
+              setSocials((s) => ({ ...s, [network]: e.target.value }))
+            }
+            style={inputStyle}
+          />
+        </Field>
+      ))}
+
+      {!readOnly && (
+        <div style={{ marginTop: 14 }}>
+          <Btn
+            disabled={saveSettings.isPending}
+            onClick={() =>
+              saveSettings.mutate({
+                phone: phone.trim() || null,
+                email: email.trim() || null,
+                address: address.trim() || null,
+                socials,
+              })
+            }
+          >
+            {saveSettings.isPending ? "Saving…" : "Save settings"}
+          </Btn>
+        </div>
+      )}
+
+      {/*
+        THE ADDRESS, READ-ONLY. B114's Settings tab also offers a custom domain
+        with a CNAME and a NONE / WAITING FOR DNS / CONNECTED / INVALID status.
+        The API exposes the domain READ and no write, so the custom-domain
+        control is absent rather than drawn inert — and the instant host is
+        shown, because that is the address the site is live on either way.
+      */}
+      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 20 }}>
+        Address
+      </div>
+      <div style={{ fontSize: 13, color: "var(--txt2)", marginTop: 6 }}>
+        {site.domain.instant.host ?? "No instant address yet."}
+      </div>
+      {site.domain.custom && (
+        <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 6 }}>
+          {site.domain.custom.host} — {site.domain.custom.status}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function VersionsTab({
+  site,
+  tenantId,
+  readOnly,
+}: {
+  site: Site
+  tenantId: number
+  readOnly: boolean
+}) {
+  const copy = useCopyVersionToDraft(tenantId)
+  const [confirming, setConfirming] = useState<number | null>(null)
+
+  if (site.versions.length === 0) {
+    return (
+      <div style={{ fontSize: 13, color: "var(--txt3)" }}>
+        Nothing published yet. The public site says it isn&apos;t live until a
+        first version is published.
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {site.versions.map((version) => (
+        <div
+          key={version.version}
+          style={{
+            ...PANEL,
+            padding: "9px 11px",
+            boxShadow: "none",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>
+              Version {version.version}
+              {version.live && (
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    color: "var(--accent)",
+                    marginLeft: 7,
+                  }}
+                >
+                  LIVE
+                </span>
+              )}
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 1 }}>
+              {version.publishedAt ? dayTimeWat(version.publishedAt) : "—"}
+              {version.publishedByName ? ` · ${version.publishedByName}` : ""}
+            </div>
+          </div>
+
+          {!readOnly &&
+            (confirming === version.version ? (
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
+                  This replaces the draft.
+                </span>
+                <Btn
+                  disabled={copy.isPending}
+                  onClick={() => {
+                    copy.mutate(version.version)
+                    setConfirming(null)
+                  }}
+                >
+                  Confirm
+                </Btn>
+                <Btn kind="quiet" onClick={() => setConfirming(null)}>
+                  Cancel
+                </Btn>
+              </span>
+            ) : (
+              <Btn kind="quiet" onClick={() => setConfirming(version.version)}>
+                Copy to draft
+              </Btn>
+            ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* =====================================================================
+ * THE SHELL
+ * ===================================================================== */
+
+export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
+  const { data: site, isLoading, isError } = useSite(tenantId)
+  const { can } = usePlatformPermissions()
+  const publish = usePublishSite(tenantId)
+
+  const [tab, setTab] = useState<TabName>("Sections")
+  const [selected, setSelected] = useState<string | null>(null)
+  const [publishing, setPublishing] = useState(false)
+
+  /*
+   * `sites.manage` is the write grant and `sites.publish` is its own, so a
+   * reader sees the builder and can change nothing — B114's `?ro=1`, expressed
+   * as a permission rather than a query string, because the console already
+   * knows who is looking.
+   */
+  const readOnly = !can("sites.manage")
+
+  if (isLoading) {
+    return (
+      <div
+        style={{ ...PANEL, padding: 18, fontSize: 13, color: "var(--txt3)" }}
+      >
+        Loading this school&apos;s website…
+      </div>
+    )
+  }
+
+  if (isError || !site) {
+    return (
+      <div style={{ ...PANEL, padding: 18, fontSize: 13, color: "var(--neg)" }}>
+        This school&apos;s website could not be read.
+      </div>
+    )
+  }
+
+  const current =
+    selected === null
+      ? null
+      : (site.sections.find((s) => s.type === selected) ?? null)
+
+  const blockers = site.checklist.filter((c) => c.level === "block").length
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <StatusPill site={site} />
+        <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+          {site.template === "campus" ? "Campus" : site.template} ·{" "}
+          {themeById(site.theme).name} theme
+        </span>
+
+        <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+          {can("sites.publish") && (
+            <Btn
+              onClick={() => setPublishing(true)}
+              title={
+                blockers > 0
+                  ? `${blockers} thing${blockers === 1 ? "" : "s"} must be fixed first.`
+                  : undefined
+              }
+            >
+              Publish
+            </Btn>
+          )}
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: 4,
+          borderBottom: "1px solid var(--line)",
+        }}
+      >
+        {TABS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => setTab(name)}
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              padding: "8px 12px",
+              background: "transparent",
+              border: "none",
+              borderBottom:
+                tab === name
+                  ? "2px solid var(--accent)"
+                  : "2px solid transparent",
+              color: tab === name ? "var(--txt)" : "var(--txt3)",
+              cursor: "pointer",
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns:
+            tab === "Sections" ? "minmax(0, 1fr) 360px" : "1fr",
+          gap: 12,
+          alignItems: "start",
+        }}
+      >
+        <div style={{ ...PANEL, padding: 14, minWidth: 0 }}>
+          {tab === "Sections" && (
+            <SectionsTab
+              site={site}
+              tenantId={tenantId}
+              readOnly={readOnly}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          )}
+          {tab === "Theme" && (
+            <ThemeTab site={site} tenantId={tenantId} readOnly={readOnly} />
+          )}
+          {tab === "Settings" && (
+            <SettingsTab site={site} tenantId={tenantId} readOnly={readOnly} />
+          )}
+          {tab === "Versions" && (
+            <VersionsTab site={site} tenantId={tenantId} readOnly={readOnly} />
+          )}
+        </div>
+
+        {tab === "Sections" && (
+          <div style={{ ...PANEL, padding: 14, minWidth: 0 }}>
+            {current ? (
+              <Inspector
+                site={site}
+                tenantId={tenantId}
+                section={current}
+                readOnly={readOnly}
+              />
+            ) : (
+              <div style={{ fontSize: 13, color: "var(--txt3)" }}>
+                Choose a section to edit its words and photos.
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {publishing && (
+        <PublishDialog
+          site={site}
+          busy={publish.isPending}
+          onCancel={() => setPublishing(false)}
+          onConfirm={() => {
+            publish.mutate(undefined, {
+              onSuccess: () => setPublishing(false),
+            })
+          }}
+        />
+      )}
+    </div>
+  )
+}
