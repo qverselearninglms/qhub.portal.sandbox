@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { dayTimeWat } from "@/lib/datetime"
 
+import { SitePreview } from "./SitePreview"
 import { useSite } from "../hooks/use-site"
 import {
   useCopyVersionToDraft,
@@ -649,7 +650,19 @@ function Inspector({
 
       const stored = await photo.mutateAsync(file).catch(() => null)
 
-      if (stored) onPath(stored.path)
+      /*
+       * THE URL, NOT THE PATH. website.js holds a data URL in `img` — a
+       * RENDERABLE value — and the preview beside this inspector, plus any
+       * public renderer later, can do nothing with a storage path. The server
+       * answers both precisely so the caller can choose, and the field's own
+       * semantics choose for us.
+       *
+       * The trade-off, stated: an absolute URL goes stale if the disk moves,
+       * where a path would not. `SitePhoto::url()` is the only thing that
+       * resolves one, so the path is recoverable from the URL if that day
+       * comes — which is the cheaper of the two problems.
+       */
+      if (stored) onPath(stored.url)
     }
     input.click()
   }
@@ -1259,6 +1272,7 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
   const [tab, setTab] = useState<TabName>("Sections")
   const [selected, setSelected] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
+  const [device, setDevice] = useState<"Desktop" | "Mobile">("Desktop")
 
   /*
    * `sites.manage` is the write grant and `sites.publish` is its own, so a
@@ -1295,86 +1309,195 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/*
+        THE HEADER CARD, in the canvas's own order: the school's address, the
+        pill, the saved line, then the device toggle, the live link and
+        Publish.
+      */}
       <div
         style={{
+          ...PANEL,
+          padding: "12px 14px",
           display: "flex",
           alignItems: "center",
-          gap: 10,
+          gap: 12,
           flexWrap: "wrap",
         }}
       >
-        <StatusPill site={site} />
-        <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-          {site.template === "campus" ? "Campus" : site.template} ·{" "}
-          {themeById(site.theme).name} theme
-        </span>
-
-        <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-          {can("sites.publish") && (
-            <Btn
-              onClick={() => setPublishing(true)}
-              title={
-                blockers > 0
-                  ? `${blockers} thing${blockers === 1 ? "" : "s"} must be fixed first.`
-                  : undefined
-              }
-            >
-              Publish
-            </Btn>
-          )}
-        </span>
-      </div>
-
-      <div
-        style={{
-          display: "flex",
-          gap: 4,
-          borderBottom: "1px solid var(--line)",
-        }}
-      >
-        {TABS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            onClick={() => setTab(name)}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>
+            {site.template === "campus" ? "Campus" : site.template} ·{" "}
+            {themeById(site.theme).name} theme
+          </div>
+          <div
             style={{
-              fontSize: 13,
-              fontWeight: 600,
-              padding: "8px 12px",
-              background: "transparent",
-              border: "none",
-              borderBottom:
-                tab === name
-                  ? "2px solid var(--accent)"
-                  : "2px solid transparent",
-              color: tab === name ? "var(--txt)" : "var(--txt3)",
-              cursor: "pointer",
+              fontFamily: "var(--mono, ui-monospace), monospace",
+              fontSize: 11.5,
+              color: "var(--txt3)",
+              marginTop: 2,
             }}
           >
-            {name}
-          </button>
-        ))}
+            {site.domain.instant.host ?? "No address yet"}
+          </div>
+        </div>
+
+        <StatusPill site={site} />
+
+        <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+          {site.draftSavedAt
+            ? `Draft saved ${dayTimeWat(site.draftSavedAt)}`
+            : "Draft not saved yet"}
+        </span>
+
+        {/* The canvas's `devs` toggle. The preview is the only thing it moves,
+            so it lives with the preview's own width. */}
+        <span
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            gap: 2,
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: 3,
+          }}
+        >
+          {(["Desktop", "Mobile"] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => setDevice(name)}
+              style={{
+                fontSize: 12.5,
+                padding: "6px 12px",
+                borderRadius: 8,
+                border: "none",
+                cursor: "pointer",
+                background: device === name ? "var(--card)" : "transparent",
+                boxShadow: device === name ? "var(--shadow-sm)" : "none",
+                color: device === name ? "var(--txt)" : "var(--txt3)",
+                fontWeight: device === name ? 600 : 500,
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </span>
+
+        {site.status !== "DRAFT_NOT_LIVE" && site.domain.instant.host && (
+          <a
+            href={`https://${site.domain.instant.host}`}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              fontSize: 12.5,
+              whiteSpace: "nowrap",
+              color: "var(--accent)",
+            }}
+          >
+            Open live site ↗
+          </a>
+        )}
+
+        {can("sites.publish") && (
+          <Btn
+            onClick={() => setPublishing(true)}
+            title={
+              blockers > 0
+                ? `${blockers} thing${blockers === 1 ? "" : "s"} must be fixed first.`
+                : undefined
+            }
+          >
+            Publish
+          </Btn>
+        )}
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-            tab === "Sections" ? "minmax(0, 1fr) 360px" : "1fr",
-          gap: 12,
-          alignItems: "start",
-        }}
-      >
-        <div style={{ ...PANEL, padding: 14, minWidth: 0 }}>
-          {tab === "Sections" && (
-            <SectionsTab
-              site={site}
-              tenantId={tenantId}
-              readOnly={readOnly}
-              selected={selected}
-              onSelect={setSelected}
-            />
-          )}
+      {/* The drawn read-only notice, in its own words. */}
+      {readOnly && (
+        <div
+          style={{
+            background: "var(--warn-bg)",
+            color: "var(--warn)",
+            fontSize: 12.5,
+            padding: "9px 12px",
+            borderRadius: 10,
+          }}
+        >
+          View only — your role can&apos;t make changes here.
+        </div>
+      )}
+
+      {/* 340px rail, preview filling the rest — the canvas's own split. */}
+      <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+        <div
+          style={{
+            ...PANEL,
+            flex: "0 0 340px",
+            width: 340,
+            maxWidth: "100%",
+            padding: 12,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              gap: 2,
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: 3,
+            }}
+          >
+            {TABS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setTab(name)}
+                style={{
+                  flex: 1,
+                  textAlign: "center",
+                  fontSize: 12.5,
+                  padding: "7px 0",
+                  borderRadius: 8,
+                  border: "none",
+                  cursor: "pointer",
+                  background: tab === name ? "var(--card)" : "transparent",
+                  boxShadow: tab === name ? "var(--shadow-sm)" : "none",
+                  color: tab === name ? "var(--txt)" : "var(--txt3)",
+                  fontWeight: tab === name ? 600 : 500,
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+
+          {tab === "Sections" &&
+            (current ? (
+              <div>
+                <Btn kind="quiet" onClick={() => setSelected(null)}>
+                  ← All sections
+                </Btn>
+                <div style={{ marginTop: 10 }}>
+                  <Inspector
+                    site={site}
+                    tenantId={tenantId}
+                    section={current}
+                    readOnly={readOnly}
+                  />
+                </div>
+              </div>
+            ) : (
+              <SectionsTab
+                site={site}
+                tenantId={tenantId}
+                readOnly={readOnly}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            ))}
           {tab === "Theme" && (
             <ThemeTab site={site} tenantId={tenantId} readOnly={readOnly} />
           )}
@@ -1386,22 +1509,14 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           )}
         </div>
 
-        {tab === "Sections" && (
-          <div style={{ ...PANEL, padding: 14, minWidth: 0 }}>
-            {current ? (
-              <Inspector
-                site={site}
-                tenantId={tenantId}
-                section={current}
-                readOnly={readOnly}
-              />
-            ) : (
-              <div style={{ fontSize: 13, color: "var(--txt3)" }}>
-                Choose a section to edit its words and photos.
-              </div>
-            )}
-          </div>
-        )}
+        <div style={{ ...PANEL, flex: 1, minWidth: 0, padding: 10 }}>
+          <SitePreview
+            site={site}
+            selected={selected}
+            width={device === "Mobile" ? 390 : 1200}
+            scale={device === "Mobile" ? 0.9 : 0.42}
+          />
+        </div>
       </div>
 
       {publishing && (
