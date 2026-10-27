@@ -27,8 +27,14 @@ import { describe, expect, it, vi } from "vitest"
  * ===================================================================
  * HOW IT IS PINNED
  * ===================================================================
- * MENU_DEFS below is the canvas's full twenty, in order, with this app's
- * spellings. The menu must equal that list filtered to what is built — so:
+ * MENU_DEFS below is the canvas's full TWENTY-ONE, in order, with this app's
+ * spellings. It said twenty and was one short: `inst` ("Instalments",
+ * MI menuDefs:5600, drawn at 9 between Streaming and Fee collection) was
+ * absent from both this list and DrawerMenu's own note, so the census was
+ * counting against a canvas that has twenty-one items. Re-read off the canvas
+ * rather than off the previous reading.
+ *
+ * The menu must equal that list filtered to what is built — so:
  *
  *  - an item appended rather than placed fails;
  *  - an item not in the canvas at all fails, because it cannot be found;
@@ -53,6 +59,7 @@ const MENU_DEFS = [
   "Infrastructure",
   "Registration form",
   "Streaming",
+  "Instalments",
   "Fee collection",
   "Website",
   "Programmes",
@@ -77,8 +84,21 @@ const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   // "Streaming" landed with the broadcast-settings table and its two
   // console routes. Phase 10 shipped the broadcast DELIVERY and nothing
   // held the CHOICE, so the drawn screen had nothing to read until now.
+  //
+  // "Instalments" is drawn in this list and NOWHERE ELSE in the console
+  // canvas: `ledger.js:4` puts the surface in the school's own portal
+  // ("Portal → Instalments") and `Institution Portal.dc.html` names it
+  // thirteen times, while the console canvas names it none. Qverse's whole
+  // part is the feature flag, which Feature flags already carries. Whether the
+  // console mirrors it at all is an open ruling, so the item stays withheld.
+  "Instalments",
   "Fee collection",
-  "Website",
+  // "Website" landed once `/platform/websites` existed to signpost to, which
+  // is the condition B132 §3 attaches to it in as many words: "If production
+  // has no route yet, the tab is withheld from menuDefs, not drawn empty."
+  // The pane is a signpost, so the route is not an implementation detail of
+  // it — it IS the thing the tab exists to point at.
+  //
   // "Academic calendar" landed once the console gained a route that could SET
   // a session's dates. Provisioning writes a dateless DRAFT (B134 §4) and
   // until then only a TENANT user could finish it — which a school being

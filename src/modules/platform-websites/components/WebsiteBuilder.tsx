@@ -6,6 +6,7 @@ import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { dayTimeWat } from "@/lib/datetime"
 
 import { SitePreview } from "./SitePreview"
+import { SiteIdentity } from "./SiteIdentity"
 import { useSite } from "../hooks/use-site"
 import {
   useCopyVersionToDraft,
@@ -76,54 +77,6 @@ const PANEL: React.CSSProperties = {
 const TABS = ["Sections", "Theme", "Settings", "Versions"] as const
 
 type TabName = (typeof TABS)[number]
-
-/** B114's three pill states, in its own words. */
-function pillCopy(site: Site): {
-  text: string
-  tone: "idle" | "warn" | "good"
-} {
-  if (site.status === "LIVE") {
-    return { text: `V${site.liveVersion} LIVE`, tone: "good" }
-  }
-
-  if (site.status === "LIVE_WITH_UNPUBLISHED_CHANGES") {
-    return {
-      text: `V${site.liveVersion} LIVE · CHANGES UNPUBLISHED`,
-      tone: "warn",
-    }
-  }
-
-  return { text: "DRAFT · NOT LIVE", tone: "idle" }
-}
-
-function StatusPill({ site }: { site: Site }) {
-  const { text, tone } = pillCopy(site)
-
-  const colour =
-    tone === "good"
-      ? { fg: "var(--accent)", bg: "var(--good-bg)", brd: "var(--accent-brd)" }
-      : tone === "warn"
-        ? { fg: "var(--warn)", bg: "var(--warn-bg)", brd: "var(--warn)" }
-        : { fg: "var(--txt3)", bg: "var(--panel)", brd: "var(--line-strong)" }
-
-  return (
-    <span
-      style={{
-        fontSize: 11,
-        fontWeight: 700,
-        letterSpacing: "0.04em",
-        padding: "4px 9px",
-        borderRadius: 999,
-        color: colour.fg,
-        background: colour.bg,
-        border: `1px solid ${colour.brd}`,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {text}
-    </span>
-  )
-}
 
 /**
  * The publish dialog — B113.1's confirm shape, with the SERVER's checklist.
@@ -1324,24 +1277,11 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           flexWrap: "wrap",
         }}
       >
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>
-            {site.template === "campus" ? "Campus" : site.template} ·{" "}
-            {themeById(site.theme).name} theme
-          </div>
-          <div
-            style={{
-              fontFamily: "var(--mono, ui-monospace), monospace",
-              fontSize: 11.5,
-              color: "var(--txt3)",
-              marginTop: 2,
-            }}
-          >
-            {site.domain.instant.host ?? "No address yet"}
-          </div>
-        </div>
-
-        <StatusPill site={site} />
+        {/* The headline, the address and the pill. Shared with the drawer's
+            signpost pane (B132 §3), because two copies of a status pill is
+            two answers to "is this school's site live" and the one an operator
+            glances at would be the one to go stale. */}
+        <SiteIdentity site={site} />
 
         <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
           {site.draftSavedAt

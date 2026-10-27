@@ -9,6 +9,7 @@ export type DrawerTab =
   | "billing"
   | "tickets"
   | "infra"
+  | "site"
   | "programmes"
   | "settlements"
   | "contract"
@@ -28,17 +29,22 @@ export type DrawerTab =
  * THE ORDER IS THE CANVAS'S, WITH THE UNBUILT ITEMS SIMPLY ABSENT
  * ===================================================================
  * MI `menuDefs` runs: overview, students, lecturers, billing, tickets, infra,
- * regform, stream, collect, site, progs, calendar, settle, contract, payments,
- * media, features, maint, import, audit. Six of those have no tab yet —
- * `regform`, `collect`, `site` — so they are missing here rather
- * than misplaced, and each arrives with its tab and route together, as
- * Programmes did.
+ * regform, stream, inst, collect, site, progs, calendar, settle, contract,
+ * payments, media, features, maint, import, audit — TWENTY-ONE, and the list
+ * this note used to give had twenty: it dropped `inst` ("Instalments", at 9).
+ * Re-read off the canvas rather than off the previous reading.
  *
- * THAT LIST WAS SIX AND IS NOW THREE. `payments` shipped with the gateway and
- * settlement-account cards; `calendar` shipped once the console had a route
- * that could SET a session's dates — provisioning writes a dateless DRAFT
- * (B134 §4), and before that route only a tenant user could finish it, which
- * a school being onboarded has not got.
+ * Three of the twenty-one have no tab yet — `regform`, `inst`, `collect` — so
+ * they are missing here rather than misplaced, and each arrives with its tab
+ * and route together, as Programmes did.
+ *
+ * THAT LIST WAS SIX, THEN FOUR, AND IS NOW THREE. `payments` shipped with the
+ * gateway and settlement-account cards; `calendar` shipped once the console
+ * had a route that could SET a session's dates — provisioning writes a
+ * dateless DRAFT (B134 §4), and before that route only a tenant user could
+ * finish it, which a school being onboarded has not got; `site` shipped once
+ * `/platform/websites` existed to signpost to, which is the condition B132 §3
+ * attaches to it in as many words.
  *
  * THE SCHOOL'S OWN THINGS FIRST, THE OPERATOR'S LEVERS LAST. Feature flags,
  * Maintenance and Bulk import are drawn at 17-19, immediately above Audit log,
@@ -97,13 +103,27 @@ const ITEMS: Array<{
   },
   {
     /*
-     * MI menuDefs places `stream` at 8, between `regform` and `collect` —
-     * both still unbuilt, so its nearest MOUNTED neighbours are Infrastructure
-     * above and Programmes below. Placed by canvas position, not by those.
+     * MI menuDefs places `stream` at 8, between `regform` and `inst` — both
+     * still unbuilt, so its nearest MOUNTED neighbours are Infrastructure
+     * above and Website below. Placed by canvas position, not by those.
      */
     key: "stream",
     label: "Streaming",
     d: "M4 7h11a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2zM19 10l3-2v8l-3-2z",
+  },
+  {
+    /*
+     * MI menuDefs:5602 — `{ key: "site", label: "Website", d: "M3 5h18v14H3zM3
+     * 9h18M7 7h.01M10 7h.01", n: "" }`. Key, label and path lifted as drawn.
+     *
+     * At 11 in the canvas, between `collect` (unbuilt) and `progs`, which puts
+     * it between Streaming and Programmes here. B132 §3 withheld it from this
+     * list until production had a route to signpost to; `/platform/websites`
+     * is that route, so it arrives with its tab exactly as the rule says.
+     */
+    key: "site",
+    label: "Website",
+    d: "M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01",
   },
   {
     // MI menuDefs:5516 — `{ key: "progs", label: "Programmes", d: "M3 8l9-4 9

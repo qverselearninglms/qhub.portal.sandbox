@@ -1,12 +1,18 @@
 "use client"
 
 import { useState } from "react"
+import { useSearchParams } from "next/navigation"
 
+import { useInstitution } from "@/modules/institutions/hooks/use-institutions"
 import {
   InstitutionPicker,
   type PickableSchool,
 } from "@/modules/platform-shared/InstitutionPicker"
 import { WebsiteBuilder } from "@/modules/platform-websites/components/WebsiteBuilder"
+import {
+  tenantIdFromParam,
+  WEBSITE_TENANT_PARAM,
+} from "@/modules/platform-websites/signpost"
 
 /**
  * The console's Websites view — B114, and the full-screen route the
@@ -30,9 +36,58 @@ import { WebsiteBuilder } from "@/modules/platform-websites/components/WebsiteBu
  * is no estate-wide website to fall back to — a site belongs to exactly one
  * school — so the body is a sentence until a school is chosen rather than an
  * empty builder with no tenant.
+ *
+ * `?tenant=` SEEDS THE PICKER, for the drawer's signpost (B132 §3). An
+ * operator who followed "Open full screen ↗" from one institution's Website
+ * pane has already named the school; asking them to find it again in a
+ * typeahead would be asking twice. Nothing else about the view changes — it is
+ * still a builder for whichever school is picked, and the picker is still the
+ * only way to change which.
  */
 export default function PlatformWebsitesPage() {
-  const [school, setSchool] = useState<PickableSchool | null>(null)
+  const params = useSearchParams()
+  const linked = tenantIdFromParam(params.get(WEBSITE_TENANT_PARAM))
+
+  /*
+   * ONE SCHOOL BY ID, not the whole estate filtered.
+   *
+   * `InstitutionPicker` holds the pool for its own matching, but reading it
+   * here to resolve one id would make this view wait on a list it does not
+   * draw — and the pool is paged, so a school past the first page would not be
+   * in it and the link would silently do nothing.
+   */
+  const named = useInstitution(linked ?? 0)
+
+  /*
+   * THE LINKED SCHOOL IS DERIVED, NOT SEEDED INTO STATE.
+   *
+   * The obvious shape is an effect that calls `setSchool` once the read lands,
+   * and this repo's lint refuses it outright (`react-hooks/set-state-in-effect`)
+   * — rightly, because it renders once with nothing picked and once with the
+   * school, and the first of those draws the empty state at a school the
+   * operator already named.
+   *
+   * So `picked` holds only what somebody chose HERE, and it wins. An operator
+   * who follows the link and then picks a different school stays on their
+   * choice, which an effect guarded on emptiness would also have managed — but
+   * this way there is no second render and no state to keep in step with a URL
+   * this view never rewrites.
+   */
+  const [picked, setPicked] = useState<PickableSchool | null>(null)
+
+  const school: PickableSchool | null =
+    picked ??
+    (named.data === undefined
+      ? null
+      : {
+          id: named.data.id,
+          name: named.data.name,
+          slug: named.data.slug,
+          // Never null from the server: it resolves `tenants.short_name`, else
+          // the capitals of the name, else the name cut to twenty. The
+          // fallback is for the TYPE, not for a case that occurs.
+          shortName: named.data.shortName ?? named.data.name,
+        })
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -70,7 +125,7 @@ export default function PlatformWebsitesPage() {
             Institution
           </span>
           <div style={{ width: 260, maxWidth: "100%" }}>
-            <InstitutionPicker picked={school} onPick={setSchool} />
+            <InstitutionPicker picked={school} onPick={setPicked} />
           </div>
         </div>
       </div>
@@ -89,7 +144,12 @@ export default function PlatformWebsitesPage() {
             color: "var(--txt3)",
           }}
         >
-          Choose a school to edit its website.
+          {/* A link still resolving is not "choose a school": the operator
+              already chose one, and that sentence would read as though their
+              click had been dropped. */}
+          {linked !== null && named.isPending
+            ? "Opening this school's website…"
+            : "Choose a school to edit its website."}
         </div>
       )}
     </div>

@@ -47,6 +47,7 @@ import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
 import { InfrastructureTab } from "@/modules/institutions/drawer/InfrastructureTab"
+import { WebsiteTab } from "@/modules/institutions/drawer/WebsiteTab"
 
 /**
  * The institution profile drawer, lifted from the draft.
@@ -458,6 +459,10 @@ export function InstitutionDrawer({
             {tab === "programmes" && (
               <ProgrammesScreen tenantId={institution.id} />
             )}
+
+            {/* B132 §3's signpost, between Streaming and Programmes as the
+                canvas orders them. */}
+            {tab === "site" && <WebsiteTab tenantId={institution.id} />}
 
             {tab === "stream" && (
               <StreamingTab
