@@ -1,0 +1,51 @@
+/*
+ * THE CANVAS'S HELMET SHEET — `University Site.dc.html:15-20`, the part of it
+ * that inline styles cannot carry.
+ *
+ * The drawing's own `<style>` block holds four rules:
+ *
+ *     html, body { margin:0; padding:0; background:#fff; }
+ *     * { box-sizing:border-box; }
+ *     a { color:inherit; text-decoration:none; }
+ *     a:hover { text-decoration:underline; }
+ *
+ * THE FIRST TWO ARE ALREADY IN FORCE. Tailwind's preflight — loaded once by
+ * `src/app/globals.css` — sets `box-sizing: border-box` on every element and
+ * its pseudo-elements, and zeroes the body's margin. Writing them again here
+ * would be a second authority on a reset this app already has.
+ *
+ * `a { color: inherit }` IS ALSO PREFLIGHT'S, which sets `color: inherit` and
+ * `text-decoration: inherit` on every anchor. It is repeated below anyway, and
+ * scoped, for one reason: this page paints its own colours on its own ground
+ * (it is deliberately NOT themed by `platform-tokens.css`), and an anchor that
+ * picked up a portal colour on a school's footer would be a visible defect on
+ * the one surface in the product nobody can sign in to report.
+ *
+ * THE HOVER UNDERLINE IS THE ONE RULE THAT NEEDS A SHEET. `:hover` cannot be
+ * expressed as an inline style, so without this file it is simply lost — and
+ * it is drawn behaviour, not decoration: it is the only hover affordance the
+ * canvas gives any of its links.
+ *
+ * SCOPED TO `.qhub-site`, AND NOT GLOBAL. The canvas's rule is unscoped
+ * because its document holds nothing but the school's page. This sheet is
+ * loaded into an app whose other routes have their own link treatments, so it
+ * is scoped to the page's own root class (`SITE_ROOT_CLASS`) and reaches
+ * exactly the anchors the canvas's rule reaches — every anchor inside the
+ * school's page, and nothing else.
+ *
+ * NO FOCUS RULE IS WRITTEN HERE. The canvas draws no focus state for any of
+ * its controls, and this page has no `--accent` token to borrow the product's
+ * ruled 2px ring from, so authoring one would be a visual decision. Nothing
+ * inline defeats the browser's own ring either — the repo's two focus-ring
+ * sweeps hold that count at zero — so every link and button on a school's page
+ * keeps the UA ring until a treatment is designed. Reported as a gap.
+ */
+
+.qhub-site a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.qhub-site a:hover {
+  text-decoration: underline;
+}

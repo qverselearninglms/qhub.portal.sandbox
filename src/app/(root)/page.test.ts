@@ -8,14 +8,36 @@ import {
 } from "next/dist/client/components/redirect"
 import { isRedirectError } from "next/dist/client/components/redirect-error"
 import { NextRequest } from "next/server"
-import { describe, expect, it, vi } from "vitest"
+import type { ReactElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { TenantBranding } from "@/lib/tenant/types"
+import { OFFLINE_WITHHELD } from "@/modules/public-site/drawn"
+import type { PublicSite, PublicSiteSection } from "@/modules/public-site/types"
 
 // The platform host is read when the proxy module loads, so it is pinned first.
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_PLATFORM_HOST = "platform.test"
 })
 
-import TenantRootPage from "@/app/(root)/page"
+/**
+ * THE TWO READS THE PAGE COMPOSES, both host-resolved and both of which call
+ * `headers()` — which throws outside a request. Mocked at the module, so the
+ * real ones are never loaded and `next/headers` never runs.
+ */
+const site = vi.fn<() => Promise<PublicSite | null>>()
+const branding = vi.fn<() => Promise<TenantBranding | null>>()
+
+vi.mock("@/modules/public-site/services/public-site.server", () => ({
+  getPublicSite: () => site(),
+}))
+
+vi.mock("@/lib/tenant/branding.server", () => ({
+  getTenantBranding: () => branding(),
+}))
+
+import TenantRootPage, { generateMetadata } from "@/app/(root)/page"
 import proxy from "@/proxy"
 
 const on = (host: string, path: string) =>
@@ -26,9 +48,9 @@ const on = (host: string, path: string) =>
   )
 
 /** Where a server page sends the request, or null if it renders instead. */
-function redirectOf(render: () => unknown) {
+async function redirectOf(render: () => unknown) {
   try {
-    render()
+    await render()
   } catch (error) {
     if (isRedirectError(error)) {
       return {
@@ -43,6 +65,47 @@ function redirectOf(render: () => unknown) {
   return null
 }
 
+/** The school this fixture publishes as, named once. */
+const SCHOOL = "Kaduna State University"
+const SHORT = "KASU"
+
+const BRANDING = {
+  name: SCHOOL,
+  slug: "kasu",
+  logoUrl: null,
+  supportEmail: null,
+  supportPhone: null,
+  shortName: SHORT,
+} as TenantBranding
+
+const published = (sections: ReadonlyArray<PublicSiteSection>): PublicSite => ({
+  live: true,
+  version: 4,
+  publishedAt: "2026-10-27T09:00:00+01:00",
+  template: "campus",
+  theme: "harmattan",
+  logoPath: null,
+  logoUrl: null,
+  contact: { phone: "+234 800 000 0000", email: "hello@kasu.example" },
+  socials: {},
+  sections,
+})
+
+/** The not-live body, as `PublicSiteController::NOT_LIVE` sends it. */
+const unpublished: PublicSite = {
+  live: false,
+  message: "This website isn't live yet.",
+}
+
+const html = async (): Promise<string> =>
+  renderToStaticMarkup((await TenantRootPage()) as ReactElement)
+
+beforeEach(() => {
+  site.mockReset()
+  branding.mockReset()
+  branding.mockResolvedValue(BRANDING)
+})
+
 describe("GET / on a tenant host", () => {
   it("passes through the proxy to the root page", () => {
     const response = on("unilag.qhub.test", "/")
@@ -51,11 +114,93 @@ describe("GET / on a tenant host", () => {
     expect(response.headers.get("x-middleware-rewrite")).toBeNull()
   })
 
-  it("redirects to the students' sign-in at /learn", () => {
-    expect(redirectOf(() => TenantRootPage())).toEqual({
+  it("redirects to the students' sign-in when nothing is published", async () => {
+    site.mockResolvedValue(unpublished)
+
+    expect(await redirectOf(() => TenantRootPage())).toEqual({
       url: "/learn",
       status: 307,
     })
+  })
+
+  it("redirects the same way when the site cannot be read at all", async () => {
+    // An unrecognised host, an unreachable API or an unparseable body. None of
+    // them is a statement about the school and none of them has a drawing.
+    site.mockResolvedValue(null)
+
+    expect(await redirectOf(() => TenantRootPage())).toEqual({
+      url: "/learn",
+      status: 307,
+    })
+  })
+
+  it("never draws the canvas's offline card for the not-live case", async () => {
+    /*
+     * canvas:24-26 draws one, and it carries NO LINKS. Every school on the
+     * platform is unpublished today and this root is how their students reach
+     * sign-in, so the card is withheld rather than lifted — and the redirect
+     * above is the whole of the not-live behaviour. This asserts the card did
+     * not arrive by another route: the page must not render anything at all.
+     */
+    site.mockResolvedValue(unpublished)
+
+    await expect(TenantRootPage()).rejects.toSatisfy(isRedirectError)
+    expect(OFFLINE_WITHHELD).toBe(
+      "This website isn't live yet. Check back soon."
+    )
+  })
+
+  it("renders the published site, in the server's order", async () => {
+    site.mockResolvedValue(
+      published([
+        { type: "header", data: { nav: [{ l: "Admissions" }] } },
+        { type: "hero", data: { title: "Welcome to the 2026 session" } },
+        { type: "footer", data: { about: "A state university in Kaduna." } },
+      ])
+    )
+
+    const markup = await html()
+
+    expect(markup).toContain("Welcome to the 2026 session")
+    expect(markup).toContain("A state university in Kaduna.")
+    // The two links SitePage::ALWAYS_ON exists for, at the routes that ship.
+    expect(markup).toContain('href="/register"')
+    expect(markup).toContain('href="/learn"')
+    // And the second read's own contribution — this payload has no name on it.
+    expect(markup).toContain(SCHOOL)
+    expect(markup).toContain(SHORT)
+  })
+
+  it("still draws the page when the branding read fails", async () => {
+    /*
+     * The site was read; only the name was not. The sections that draw it
+     * collapse rather than the page failing — and nothing is substituted for
+     * the school's identity (`identity.ts` says why).
+     */
+    site.mockResolvedValue(
+      published([{ type: "footer", data: { about: "Still here." } }])
+    )
+    branding.mockResolvedValue(null)
+
+    const markup = await html()
+
+    expect(markup).toContain("Still here.")
+    expect(markup).toContain("© 2026")
+    expect(markup).not.toContain(SCHOOL)
+  })
+})
+
+describe("the page's own metadata", () => {
+  it("is the school's name and nothing else", async () => {
+    // No description, no OG block: the canvas carries no metadata at all, so
+    // anything beyond the name would be copy authored here.
+    expect(await generateMetadata()).toEqual({ title: SCHOOL })
+  })
+
+  it("falls back to the root layout's title when there is no name", async () => {
+    branding.mockResolvedValue(null)
+
+    expect(await generateMetadata()).toEqual({})
   })
 })
 
