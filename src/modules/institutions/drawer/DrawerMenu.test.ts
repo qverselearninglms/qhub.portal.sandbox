@@ -92,7 +92,11 @@ const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   // part is the feature flag, which Feature flags already carries. Whether the
   // console mirrors it at all is an open ruling, so the item stays withheld.
   "Instalments",
-  "Fee collection",
+  // "Fee collection" landed with `/platform/fee-collection` and the pane that
+  // signposts to it. Same withholding rule as Website below: the console half
+  // of `Fee Collection.dc.html` is a form that WRITES a school's collection
+  // mode, so the tab could not point at anything until that route existed.
+  //
   // "Website" landed once `/platform/websites` existed to signpost to, which
   // is the condition B132 §3 attaches to it in as many words: "If production
   // has no route yet, the tab is withheld from menuDefs, not drawn empty."

@@ -9,6 +9,7 @@ export type DrawerTab =
   | "billing"
   | "tickets"
   | "infra"
+  | "collect"
   | "site"
   | "programmes"
   | "settlements"
@@ -34,17 +35,18 @@ export type DrawerTab =
  * this note used to give had twenty: it dropped `inst` ("Instalments", at 9).
  * Re-read off the canvas rather than off the previous reading.
  *
- * Three of the twenty-one have no tab yet — `regform`, `inst`, `collect` — so
- * they are missing here rather than misplaced, and each arrives with its tab
- * and route together, as Programmes did.
+ * Two of the twenty-one have no tab yet — `regform` and `inst` — so they are
+ * missing here rather than misplaced, and each arrives with its tab and route
+ * together, as Programmes did.
  *
- * THAT LIST WAS SIX, THEN FOUR, AND IS NOW THREE. `payments` shipped with the
- * gateway and settlement-account cards; `calendar` shipped once the console
- * had a route that could SET a session's dates — provisioning writes a
+ * THAT LIST WAS SIX, THEN FOUR, THEN THREE, AND IS NOW TWO. `payments` shipped
+ * with the gateway and settlement-account cards; `calendar` shipped once the
+ * console had a route that could SET a session's dates — provisioning writes a
  * dateless DRAFT (B134 §4), and before that route only a tenant user could
  * finish it, which a school being onboarded has not got; `site` shipped once
  * `/platform/websites` existed to signpost to, which is the condition B132 §3
- * attaches to it in as many words.
+ * attaches to it in as many words; `collect` shipped the same way, once
+ * `/platform/fee-collection` existed for its pane to point at.
  *
  * THE SCHOOL'S OWN THINGS FIRST, THE OPERATOR'S LEVERS LAST. Feature flags,
  * Maintenance and Bulk import are drawn at 17-19, immediately above Audit log,
@@ -105,7 +107,7 @@ const ITEMS: Array<{
     /*
      * MI menuDefs places `stream` at 8, between `regform` and `inst` — both
      * still unbuilt, so its nearest MOUNTED neighbours are Infrastructure
-     * above and Website below. Placed by canvas position, not by those.
+     * above and Fee collection below. Placed by canvas position, not by those.
      */
     key: "stream",
     label: "Streaming",
@@ -113,11 +115,26 @@ const ITEMS: Array<{
   },
   {
     /*
+     * MI menuDefs:5601 — `{ key: "collect", label: "Fee collection", d: "M3 7h18v10H3zM7 12h.01M12 12a2 2 0 1 0 0 .01M17 12h.01", n: "" }`.
+     * Key, label and path lifted as drawn.
+     *
+     * At 10 in the canvas, between `inst` (unbuilt) and `site`, which puts it
+     * between Streaming and Website here. Withheld from this list until
+     * production had a route to signpost to, which is the condition B132 §3
+     * attaches to every pane of its kind; `/platform/fee-collection` is that
+     * route, so it arrives with its tab exactly as the rule says.
+     */
+    key: "collect",
+    label: "Fee collection",
+    d: "M3 7h18v10H3zM7 12h.01M12 12a2 2 0 1 0 0 .01M17 12h.01",
+  },
+  {
+    /*
      * MI menuDefs:5602 — `{ key: "site", label: "Website", d: "M3 5h18v14H3zM3
      * 9h18M7 7h.01M10 7h.01", n: "" }`. Key, label and path lifted as drawn.
      *
-     * At 11 in the canvas, between `collect` (unbuilt) and `progs`, which puts
-     * it between Streaming and Programmes here. B132 §3 withheld it from this
+     * At 11 in the canvas, between `collect` and `progs`, which puts it
+     * between Fee collection and Programmes here. B132 §3 withheld it from this
      * list until production had a route to signpost to; `/platform/websites`
      * is that route, so it arrives with its tab exactly as the rule says.
      */

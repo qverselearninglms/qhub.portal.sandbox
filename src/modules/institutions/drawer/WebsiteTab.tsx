@@ -111,6 +111,12 @@ export function WebsiteTab({ tenantId }: { tenantId: number }) {
            * in this drawer says one: `sites.view` is a grant an operator may
            * not hold, and "could not load" would send them looking for a
            * broken page instead of for a permission.
+           *
+           * AND NEITHER SENTENCE IS DESIGN'S — noted late, on the day the fee
+           * collection pane copied this slot. `Website Builder.dc.html` stores
+           * in `localStorage` and draws no loading or refused state, so there
+           * was nothing to lift; both are authored here and are the only copy
+           * on this pane Design did not write.
            */
           <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
             {site.isError

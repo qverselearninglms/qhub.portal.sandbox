@@ -48,6 +48,7 @@ import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
 import { InfrastructureTab } from "@/modules/institutions/drawer/InfrastructureTab"
 import { WebsiteTab } from "@/modules/institutions/drawer/WebsiteTab"
+import { FeeCollectionTab } from "@/modules/institutions/drawer/FeeCollectionTab"
 
 /**
  * The institution profile drawer, lifted from the draft.
@@ -460,8 +461,15 @@ export function InstitutionDrawer({
               <ProgrammesScreen tenantId={institution.id} />
             )}
 
-            {/* B132 §3's signpost, between Streaming and Programmes as the
-                canvas orders them. */}
+            {/* B132 §3's two signposts, in the canvas's own order: Fee
+                collection at 10, Website at 11. */}
+            {tab === "collect" && (
+              <FeeCollectionTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
+            )}
+
             {tab === "site" && <WebsiteTab tenantId={institution.id} />}
 
             {tab === "stream" && (
