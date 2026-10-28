@@ -1,6 +1,23 @@
+/**
+ * THESE TWO WRAPPED THE SAME LOGIC AS `photo.ts` AND DID NOT ESCAPE THE URL.
+ *
+ * Both functions built `url("<the url>")` by interpolating the address
+ * straight into a CSS string, while `photo.ts` — written by the other half of
+ * the same lift — runs it through `siteCssUrl()` first, for the reason its own
+ * docblock gives. So the five sections that import from here (news,
+ * announcements, programmes, training, testimonials) rendered a school's photo
+ * addresses unescaped, and the upper sections did not. A `"` in a stored photo
+ * path closed the CSS string early.
+ *
+ * They now DELEGATE. There is one implementation of the band, in `photo.ts`,
+ * and the escaping comes with it. These keep their names and their
+ * `CSSProperties` return so the five call sites — which spread the result —
+ * are untouched; collapsing the two files properly is a separate, larger
+ * change.
+ */
 import type { CSSProperties } from "react"
 
-import { BAND_LITE } from "./site-ink"
+import { sitePhotoFill, sitePhotoFillLight } from "../photo"
 
 /**
  * A PHOTO SLOT, AND WHAT IS DRAWN WHERE THERE IS NO PHOTO.
@@ -45,8 +62,6 @@ import { BAND_LITE } from "./site-ink"
  */
 
 /** The canvas's own truthiness test on a photo slot (`img ? … : …`). */
-const filled = (url: string | null | undefined): url is string =>
-  typeof url === "string" && url.length > 0
 
 /**
  * A themed slot — canvas:198's `ph(img, tone)`.
@@ -58,11 +73,7 @@ export function sitePhotoBand(
   url: string | null | undefined,
   tone: string
 ): CSSProperties {
-  return {
-    background: filled(url)
-      ? `url("${url}") center / cover no-repeat`
-      : `repeating-linear-gradient(135deg, rgba(255,255,255,.06) 0 14px, rgba(255,255,255,0) 14px 28px), ${tone}`,
-  }
+  return { background: sitePhotoFill(url, tone) }
 }
 
 /**
@@ -74,9 +85,5 @@ export function sitePhotoBand(
 export function siteLitePhotoBand(
   url: string | null | undefined
 ): CSSProperties {
-  return {
-    background: filled(url)
-      ? `url("${url}") center / cover no-repeat`
-      : `repeating-linear-gradient(135deg, rgba(20,28,45,.05) 0 14px, rgba(20,28,45,0) 14px 28px), ${BAND_LITE}`,
-  }
+  return { background: sitePhotoFillLight(url) }
 }
