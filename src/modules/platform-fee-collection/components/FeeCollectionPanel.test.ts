@@ -574,6 +574,22 @@ describe("§6a · what the panel gained", () => {
     expect(text()).toContain("Not set yet · Qverse collects online by default")
   })
 
+  /*
+   * AND SO DOES A CONSOLE SERVED AHEAD OF THE API THAT ANSWERS THESE.
+   *
+   * Both fields arrive with one API deploy; before it they are `undefined`,
+   * not null, and `undefined === null` is false — so a strict check would
+   * reach `setByLine(undefined, …)` and draw "Set by undefined" on a live
+   * school's drawer. There is no ordering in which that is acceptable, so the
+   * check is nullish and this is the case that holds it there.
+   */
+  it("says nobody has chosen when the API has not shipped the fields yet", async () => {
+    await mount({ setAt: undefined, setBy: undefined })
+
+    expect(text()).toContain("Not set yet · Qverse collects online by default")
+    expect(text()).not.toContain("undefined")
+  })
+
   it("names who chose it and when, in the console's own date spelling", async () => {
     await mount({
       setAt: "2025-09-11T09:00:00+00:00",

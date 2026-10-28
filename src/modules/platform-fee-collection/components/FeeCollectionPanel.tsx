@@ -252,6 +252,26 @@ export function FeeCollectionPanel({
 
   const bankError = drawnBankError(bank)
 
+  /*
+   * §6a item 4's line, resolved here so the two fields can be narrowed.
+   *
+   * NULLISH AND NOT `=== null`, which is about the deploy order rather than
+   * about tidiness. Both fields arrive with the API that answers them; a
+   * console served ahead of that API gets `undefined`, and `undefined ===
+   * null` is false — so a strict check would walk into
+   * `setByLine(undefined, …)` and draw "Set by undefined" on a live school's
+   * drawer. Falling back to the never-set line is what an answer that cannot
+   * say who chose it actually means.
+   */
+  const setByText = ((): string => {
+    const at = data.setAt ?? null
+    const by = data.setBy ?? null
+
+    return at === null || by === null
+      ? SET_BY_NEVER
+      : setByLine(by, dayYearTimeWat(at))
+  })()
+
   const commitBank = (field: (typeof BANK_FIELDS)[number], typed: string) => {
     const body = bankFieldBody(field.wire, typed)
 
@@ -387,11 +407,7 @@ export function FeeCollectionPanel({
         Drawn whether or not the operator may change it: a reader who cannot
         set the mode still needs to know whose decision they are looking at.
       */}
-      <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-        {data.setAt === null || data.setBy === null
-          ? SET_BY_NEVER
-          : setByLine(data.setBy, dayYearTimeWat(data.setAt))}
-      </div>
+      <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>{setByText}</div>
 
       <div style={{ fontSize: 13, color: "var(--txt2)", lineHeight: 1.6 }}>
         {modeLine(data.mode, short)}
