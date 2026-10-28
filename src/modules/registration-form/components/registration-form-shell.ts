@@ -13,11 +13,26 @@ import type { RegistrationVersionsRead } from "../types"
  *
  *   the submissions count     The canvas puts "{N} submissions" in the head
  *                             line (`:427`) and a badge on the Submissions
- *                             tab (`:429`). THERE IS NO STAFF ENDPOINT: the
- *                             word "submission" does not occur in
+ *                             tab (`:429`).
+ *
+ *                             THE REASON RECORDED HERE IS NO LONGER TRUE, and
+ *                             the sentence is kept so the correction is
+ *                             legible: it read "THERE IS NO STAFF ENDPOINT:
+ *                             the word 'submission' does not occur in
  *                             `routes/api/registration_form.php` at all, and
- *                             the read is priced under S9A.10 — one slice
- *                             after the shell that wants it.
+ *                             the read is priced under S9A.10". S9A.10 has
+ *                             since shipped — that file now carries
+ *                             `GET /submissions`, `GET /submissions/export`
+ *                             and `GET /submissions/{submission}`
+ *                             (`RegistrationSubmissionsController`), and the
+ *                             badge wiring below already has a slot for the
+ *                             figure.
+ *
+ *                             So this is now a DRAWN LIFT NOBODY HAS DONE
+ *                             rather than a thing that cannot be computed.
+ *                             The test asserting its absence still stands and
+ *                             still has to be removed deliberately, which is
+ *                             what this note is for.
  *
  *   "CHANGES UNPUBLISHED"     The chip's middle state and the publish
  *   and "Publish v{n+1}"      button's middle label both key off `changed`,
