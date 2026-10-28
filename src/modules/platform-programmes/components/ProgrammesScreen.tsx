@@ -4,13 +4,22 @@ import { useState } from "react"
 
 import { LecturersTab } from "@/modules/platform-programmes/components/LecturersTab"
 import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
+import { StructureTab } from "@/modules/platform-structure/components/StructureTab"
 
 /**
- * The Programmes screen's two tabs — `Programmes.dc.html:32-34`.
+ * The Programmes screen's three tabs — `Programmes.dc.html:32-34`, whose own
+ * list is
+ * `[["prog","Programmes"],["struct","Faculties & departments"],["lec","Lecturers & teaching load"]]`.
  *
  * THE ROW ARRIVES WITH THE SECOND TAB. S8.15 shipped the Programmes tab alone
  * and drew no row, because a two-tab row with one tab that does nothing is
  * worse than no row. Lecturers & teaching load now exists, so the row does.
+ *
+ * AND THE THIRD IS INSERTED IN THE MIDDLE — B139 §6b: "Programmes gains a
+ * Faculties & departments tab, the SECOND of three, beside Programmes and
+ * 'Lecturers & teaching load'." The position is the ruling's and the canvas's,
+ * not a preference: structure is what a programme needs before it can be
+ * created, so it sits between the thing it blocks and the people who teach it.
  *
  * MOUNTED BY BOTH SURFACES. The console view and the institution drawer draw
  * different chrome around this — a title and a picker in one, the drawer's own
@@ -25,8 +34,11 @@ import { ProgrammesTab } from "@/modules/platform-programmes/components/Programm
 
 const TABS = [
   { key: "programmes" as const, label: "Programmes" },
+  { key: "structure" as const, label: "Faculties & departments" },
   { key: "lecturers" as const, label: "Lecturers & teaching load" },
 ]
+
+type TabKey = (typeof TABS)[number]["key"]
 
 export function ProgrammesScreen({
   tenantId,
@@ -36,7 +48,7 @@ export function ProgrammesScreen({
   /** Passed through for ruling 1's empty-state sentence, which names it. */
   shortName?: string
 }) {
-  const [tab, setTab] = useState<"programmes" | "lecturers">("programmes")
+  const [tab, setTab] = useState<TabKey>("programmes")
 
   return (
     <div>
@@ -82,13 +94,24 @@ export function ProgrammesScreen({
 
       {/*
         EACH TAB IS MOUNTED ONLY WHILE IT IS THE ONE SHOWING, not hidden with
-        CSS. Both read from the API, and a hidden tab would hold a live query
-        against the same school — two requests where the operator asked for
-        one, and a stale table the moment they switch back.
+        CSS. All three read from the API, and a hidden tab would hold a live
+        query against the same school — three requests where the operator asked
+        for one, and a stale table the moment they switch back.
+
+        THREE EXPLICIT TESTS, NOT A TERNARY WITH AN ELSE. The two-tab version
+        fell through to the lecturers tab for any state that was not
+        "programmes", which with a third key would have drawn the wrong body
+        for the new one.
       */}
-      {tab === "programmes" ? (
+      {tab === "programmes" && (
         <ProgrammesTab tenantId={tenantId} shortName={shortName} />
-      ) : (
+      )}
+
+      {tab === "structure" && (
+        <StructureTab tenantId={tenantId} shortName={shortName} />
+      )}
+
+      {tab === "lecturers" && (
         <LecturersTab tenantId={tenantId} shortName={shortName} />
       )}
     </div>

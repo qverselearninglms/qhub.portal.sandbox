@@ -154,24 +154,38 @@ describe("the faculty line", () => {
 
 describe("the empty state", () => {
   /**
-   * ENDS AT "yet." — the ruling's ⚠ said to stop there if Academics →
-   * Departments is not a console destination, and it is not. This assertion is
-   * what stops the second sentence coming back in a later edit.
+   * BOTH SENTENCES NOW — B139 §6b.
+   *
+   * B107 ruling 1's ⚠ said to stop at "yet." unless the destination existed
+   * as a console screen, and this assertion used to be what held it there.
+   * §6b drew the screen — the Faculties & departments tab, in the row directly
+   * above this dialog — and says the refusal now points at it, so the
+   * assertion flips: it is now what stops the second half being dropped again.
+   *
+   * CHARACTER FOR CHARACTER FROM `Programmes.dc.html:219`.
    */
-  it("names the school and sends the operator nowhere", () => {
+  it("names the school and the tab that fixes it", () => {
     expect(noDepartmentsSentence("Kano Poly")).toBe(
-      "No departments set up for Kano Poly yet."
+      "No departments set up for Kano Poly yet. Add them under Faculties & departments, then choose one here."
     )
   })
 
-  it("does not point at a screen the console has no route for", () => {
+  /**
+   * IT NAMES THE TAB, NOT THE NAV. "Academics → Departments" was B107's
+   * guessed destination and has never existed; the real one is a tab on the
+   * screen the operator is already looking at, which is why the sentence says
+   * "under" and not "in".
+   */
+  it("does not point at the destination that was never built", () => {
     expect(noDepartmentsSentence("Kano Poly")).not.toContain("Academics")
-    expect(noDepartmentsSentence("Kano Poly")).not.toContain("Departments")
+    expect(noDepartmentsSentence("Kano Poly")).toContain(
+      "Faculties & departments"
+    )
   })
 
   it("stands in for a missing short name", () => {
     expect(noDepartmentsSentence("  ")).toBe(
-      "No departments set up for this institution yet."
+      "No departments set up for this institution yet. Add them under Faculties & departments, then choose one here."
     )
   })
 })

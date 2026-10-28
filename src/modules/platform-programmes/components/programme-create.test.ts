@@ -171,7 +171,7 @@ describe("the credit-units prefill", () => {
 describe("the refusal order", () => {
   it("names the missing departments before anything else", () => {
     expect(createRefusal(ready(), existing, [], "Kano Poly")).toBe(
-      "No departments set up for Kano Poly yet."
+      "No departments set up for Kano Poly yet. Add them under Faculties & departments, then choose one here."
     )
   })
 

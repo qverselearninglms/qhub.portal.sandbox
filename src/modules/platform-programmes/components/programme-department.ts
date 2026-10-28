@@ -91,33 +91,38 @@ export function departmentFacultyLine(
 }
 
 /**
- * The empty-state sentence when the school has no departments — ruling 1.
+ * The empty-state sentence when the school has no departments — B107 ruling 1,
+ * COMPLETE AGAIN as of B139 §6b.
  *
- * ENDS AT "yet." BY THE RULING'S OWN ⚠: it told us to verify that
- * "Academics → Departments" exists as a console destination and to stop the
- * sentence there if it does not. Every console nav destination was enumerated
- * — Systems Overview, Institutions, Tickets, Announcements, Billing, My
- * Tasks, Reports, Roles & Permissions, Media library, Audit log, Programmes &
- * lecturers, Settlements & revenue — and there is no Departments screen. So
- * the second sentence, which would have sent an operator somewhere that does
- * not exist, is not drawn.
+ * ===================================================================
+ * WHY ITS SECOND HALF WAS WITHHELD, AND WHAT CHANGED
+ * ===================================================================
+ * B107 ruling 1 drew two sentences and marked the second with a ⚠: verify
+ * that its destination exists as a console screen, and stop at "yet." if it
+ * does not. It did not. Every console nav destination was enumerated — Systems
+ * Overview, Institutions, Tickets, Announcements, Billing, My Tasks, Reports,
+ * Roles & Permissions, Media library, Audit log, Programmes & lecturers,
+ * Settlements & revenue — and there was no screen anywhere that created a
+ * faculty or a department. The API had the verbs and `platform:set-structure`
+ * could put a whole structure in from a file, but a console command is not a
+ * place an operator clicks to, so the half-sentence stayed out rather than
+ * sending somebody looking for a screen that was not in the nav.
  *
- * STILL WITHHELD, RE-CHECKED 2026-10-27, and the reason has narrowed. The API
- * now has the verbs — `POST /platform/tenants/{tenant}/faculties` and
- * `/departments` — and `platform:set-structure` puts a whole structure in from
- * a file, so the step is no longer impossible to perform. But the sentence
- * names a DESTINATION an operator clicks to, and a console command is not one:
- * pointing somebody at "Academics → Departments" would still send them looking
- * for a screen that is not in the nav. `Programmes.dc.html` draws faculties
- * and departments only as data CONSUMED — the select at :57 and :149, the
- * derived faculty line at :58 — and nothing on the console canvas draws them
- * being created. The second sentence returns when that screen is drawn, not
- * when the capability exists.
+ * B139 §6b DRAWS THAT SCREEN: Programmes gains a Faculties & departments tab,
+ * the second of three, and §6b says in terms that "the programme dialog's
+ * refusal now points at this tab". So the destination the sentence names is
+ * now one tab away from the dialog the sentence appears in, and the second
+ * half is restored — from the canvas, `Programmes.dc.html:219`, character for
+ * character.
+ *
+ * IT NAMES THE TAB AND NOT A NAV ROUTE, which is why it reads "under" rather
+ * than "in Programmes →": the operator is already on the Programmes screen
+ * when they see this, with the tab in the row above them.
  */
 export function noDepartmentsSentence(shortName: string): string {
   const short = shortName.trim() === "" ? "this institution" : shortName.trim()
 
-  return `No departments set up for ${short} yet.`
+  return `No departments set up for ${short} yet. Add them under Faculties & departments, then choose one here.`
 }
 
 /**

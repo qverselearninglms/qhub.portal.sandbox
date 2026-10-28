@@ -4,13 +4,14 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
- * The two-tab row — `Programmes.dc.html:32-34`.
+ * The three-tab row — `Programmes.dc.html:32-34`, `:229`.
  *
- * Both bodies are mocked: this file is about the row and about which body is
- * mounted, not about either body's contents.
+ * All three bodies are mocked: this file is about the row and about which body
+ * is mounted, not about any body's contents.
  */
 const mocks = vi.hoisted(() => ({
   programmes: vi.fn(),
+  structure: vi.fn(),
   lecturers: vi.fn(),
 }))
 
@@ -24,6 +25,19 @@ vi.mock("@/modules/platform-programmes/components/ProgrammesTab", () => ({
   }) => {
     mocks.programmes(tenantId, shortName)
     return <div data-testid="programmes-body" />
+  },
+}))
+
+vi.mock("@/modules/platform-structure/components/StructureTab", () => ({
+  StructureTab: ({
+    tenantId,
+    shortName,
+  }: {
+    tenantId?: number
+    shortName?: string
+  }) => {
+    mocks.structure(tenantId, shortName)
+    return <div data-testid="structure-body" />
   },
 }))
 
@@ -50,6 +64,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   mocks.programmes.mockReset()
+  mocks.structure.mockReset()
   mocks.lecturers.mockReset()
 })
 
@@ -83,6 +98,7 @@ describe("the tab row", () => {
 
     expect(tabs().map((b) => b.textContent?.trim())).toEqual([
       "Programmes",
+      "Faculties & departments",
       "Lecturers & teaching load",
     ])
   })
@@ -99,7 +115,25 @@ describe("the tab row", () => {
     await press("Lecturers & teaching load")
 
     expect(host.querySelector("[data-testid='lecturers-body']")).toBeTruthy()
+    expect(tabs()[2]?.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  /**
+   * B139 §6b — THE SECOND OF THREE, and the position is the ruling's own
+   * word. A tab appended to the end would pass every other assertion in this
+   * file.
+   */
+  it("puts Faculties & departments second, and opens it", async () => {
+    await open()
+
+    expect(tabs()[1]?.textContent?.trim()).toBe("Faculties & departments")
+
+    await press("Faculties & departments")
+
+    expect(host.querySelector("[data-testid='structure-body']")).toBeTruthy()
     expect(tabs()[1]?.getAttribute("aria-pressed")).toBe("true")
+    expect(host.querySelector("[data-testid='programmes-body']")).toBeNull()
+    expect(host.querySelector("[data-testid='lecturers-body']")).toBeNull()
   })
 
   /**
@@ -112,17 +146,26 @@ describe("the tab row", () => {
   it("mounts only the tab that is showing", async () => {
     await open()
 
+    expect(mocks.structure).not.toHaveBeenCalled()
     expect(mocks.lecturers).not.toHaveBeenCalled()
+    expect(host.querySelector("[data-testid='structure-body']")).toBeNull()
     expect(host.querySelector("[data-testid='lecturers-body']")).toBeNull()
 
     await press("Lecturers & teaching load")
 
     expect(host.querySelector("[data-testid='programmes-body']")).toBeNull()
+    expect(host.querySelector("[data-testid='structure-body']")).toBeNull()
   })
 
   /** Exactly one tab reads as pressed, whichever it is. */
   it("presses exactly one tab", async () => {
     await open()
+
+    expect(
+      tabs().filter((b) => b.getAttribute("aria-pressed") === "true")
+    ).toHaveLength(1)
+
+    await press("Faculties & departments")
 
     expect(
       tabs().filter((b) => b.getAttribute("aria-pressed") === "true")
@@ -139,6 +182,10 @@ describe("the tab row", () => {
     await open(41)
 
     expect(mocks.programmes).toHaveBeenCalledWith(41, "Kano Poly")
+
+    await press("Faculties & departments")
+
+    expect(mocks.structure).toHaveBeenCalledWith(41, "Kano Poly")
 
     await press("Lecturers & teaching load")
 
@@ -209,5 +256,31 @@ describe("the short name reaches the lecturers body too", () => {
     await press("Lecturers & teaching load")
 
     expect(mocks.lecturers).toHaveBeenCalledWith(undefined, undefined)
+  })
+})
+
+/**
+ * THE SHORT NAME'S THIRD HOP — B139 §6b.
+ *
+ * The Faculties card's own sentence names the school ("Use {short}'s own
+ * names."), which is the same hop that SURVIVED a mutation twice before on
+ * this screen: the tab's own test supplies the prop itself, so only this file
+ * can assert that the screen passes it.
+ */
+describe("the short name reaches the structure body", () => {
+  it("hands it down with the id", async () => {
+    await open(7)
+    await press("Faculties & departments")
+
+    expect(mocks.structure).toHaveBeenCalledWith(7, "Kano Poly")
+  })
+
+  it("is undefined when the page has no school yet", async () => {
+    await act(async () => {
+      root.render(<ProgrammesScreen />)
+    })
+    await press("Faculties & departments")
+
+    expect(mocks.structure).toHaveBeenCalledWith(undefined, undefined)
   })
 })

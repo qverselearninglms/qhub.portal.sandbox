@@ -1543,13 +1543,18 @@ describe("the department picker", () => {
     })
 
     /**
-     * The ruling's ⚠: the second sentence would have sent an operator to
-     * "Academics → Departments", and the console has no such destination.
+     * B139 §6b: the refusal now names the tab that fixes it, which is one
+     * click away in the row above. What it must still never name is B107's
+     * guessed "Academics → Departments", a console destination that has never
+     * existed.
      */
-    it("does not send the operator to a screen that does not exist", async () => {
+    it("names the tab that fixes it, and not the screen that never existed", async () => {
       await open()
 
       expect(host.textContent).not.toContain("Academics")
+      expect(host.textContent).toContain(
+        "Add them under Faculties & departments, then choose one here."
+      )
     })
   })
 })
