@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { INSTANT_HOST_LABEL_MAX } from "@/lib/tenant/instantHost"
+import { CONTRACT_FAMILIES } from "@/modules/institutions/components/wizardContract"
 import { HIDEABLE_SECTIONS, THEMES } from "@/modules/platform-websites/types"
 import {
   adminEmailRefusal,
@@ -24,6 +25,20 @@ import {
  * governs the wizard, which only ever creates.
  */
 export const INSTITUTION_SLUG_PATTERN = /^[a-z][a-z0-9]{1,19}$/
+
+/**
+ * One contract fee's answers, as step 4 collects them.
+ *
+ * The owner is the COLUMN's alphabet and not the canvas's: `revenue_owner`
+ * stores `QVERSE` / `SCHOOL` / `SPLIT` where the canvas draws `qverse` /
+ * `school` / `split`, and `feeContractChips` is where that lift happens. A
+ * value in the canvas's spelling is one the API refuses.
+ */
+const contractFeeTermSchema = z.object({
+  isActive: z.boolean(),
+  amount: z.number().min(0).nullable(),
+  revenueOwner: z.enum(["QVERSE", "SCHOOL", "SPLIT"]),
+})
 
 export const institutionStatusSchema = z.enum([
   "PROVISIONING",
@@ -340,6 +355,32 @@ const provisionInstitutionFields = z.object({
    */
   adminName: z.string().trim().min(1).max(200),
   adminEmail: z.string().trim().email("Enter a valid email").max(200),
+
+  /*
+   * The contract, as step 4 collects it (B140 §1 and §4; `wizardContract.ts`
+   * for why the step holds answers rather than mounting the builder).
+   *
+   * THREE FACTS PER FAMILY and no more: §4's Review line names the switch, the
+   * amount and the owner, and the trigger it names fourth is already ruled per
+   * family server-side. Everything else the builder draws belongs to the
+   * builder, which §4 points at.
+   *
+   * NAIRA AND NULLABLE. `fee_types.amount` is a decimal naira column, and null
+   * is "unpriced" — a different fact from zero, which is "free" (B96 r4): the
+   * server reads a null as FEE_HAS_NO_AMOUNT and blocks, and a zero as
+   * FEE_IS_FREE and merely warns. A `0` default would have turned every fee
+   * nobody priced into a free one.
+   *
+   * NOT `.optional()`. The form always holds all three, so the keys are always
+   * present and `activeFeeRows` can read them without a per-key guard; a fee
+   * nobody touched travels as switched off and unpriced, which is exactly what
+   * the seeder would have written anyway.
+   */
+  contractFees: z.object({
+    reg: contractFeeTermSchema,
+    acc: contractFeeTermSchema,
+    tui: contractFeeTermSchema,
+  }),
 })
 
 /**
@@ -356,6 +397,28 @@ export const provisionInstitutionSchema =
 
     if (refusal !== null) {
       ctx.addIssue({ code: "custom", path: ["adminEmail"], message: refusal })
+    }
+
+    /*
+     * AN ACTIVE FEE NEEDS A PRICE — the same refusal the API makes, in the
+     * same words, on the amount's own path.
+     *
+     * "{name} has no amount." is the console's drawn sentence for
+     * FEE_HAS_NO_AMOUNT (`feeContractChecks.ts:92`), which is the block a
+     * school provisioned into this state can never clear. Raised here as well
+     * as there so the operator is told at step 4 rather than at submit, four
+     * screens later, with a 422.
+     */
+    for (const family of CONTRACT_FAMILIES) {
+      const term = values.contractFees[family.key]
+
+      if (term.isActive && term.amount === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["contractFees", family.key, "amount"],
+          message: `${family.name} has no amount.`,
+        })
+      }
     }
   })
 

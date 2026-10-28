@@ -3,6 +3,10 @@ import {
   CALENDAR_UNIT_OPTIONS,
   PROGRAM_CATEGORY_OPTIONS,
 } from "@/modules/institutions/components/onboarding-options"
+import {
+  activeFeeRows,
+  CONTRACT_DRAFT_AT_REVIEW,
+} from "@/modules/institutions/components/wizardContract"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
 import {
   DEFAULT_SITE_THEME,
@@ -132,6 +136,8 @@ export type WizardReviewValues = Pick<
   | "dbSslCa"
   | "siteTheme"
   | "siteHiddenSections"
+  | "contractFees"
+  | "shortName"
 >
 
 /** A value, or the em dash when the wizard holds nothing for it. */
@@ -254,12 +260,37 @@ export function reviewRows(
       ),
     },
     /*
-     * THE CANVAS'S "Fees & contract" AND "Registration form" ROWS ARE
-     * WITHHELD, as the roll-method card's third sub-line is and for the same
-     * reason. Theirs read "Set in step 4" and "from the institution drawer →
-     * Registration form"; production has no step 4 fees pane and the drawer
-     * has no Registration form tab, so both rows would send an operator
-     * looking for a control that is not there. Each arrives with its surface.
+     * B140 §4 · THE CONTRACT, IN ITS DRAWN PLACE — after Website, before
+     * Database, which is where the canvas lists it (:8971).
+     *
+     * ONE LINE PER ACTIVE FEE, which is §4's rule and not a layout choice: a
+     * fee nobody switched on has no amount, no settled owner and nothing for
+     * the operator to confirm, so it is not a choice to list back. With none
+     * switched on the publish-state row below is the whole of the section,
+     * which is the truthful reading of a contract nobody has priced.
+     *
+     * §4's four facts are the row: the fee's name in the label column, where
+     * every other row puts its subject, and the amount, the owner and the
+     * trigger as the value.
+     */
+    ...activeFeeRows(values.contractFees, values.shortName ?? ""),
+    /*
+     * THE PUBLISH STATE, and only the half this step can be in.
+     *
+     * §4 draws a pair — "Contract: published v1" or the draft line — and the
+     * published half cannot be true here: publishing writes to a tenant table
+     * and this is the step before the tenant exists. §4 settles it in the next
+     * sentence: "Provisioning doesn't need a published contract; go-live
+     * does."
+     */
+    { k: "Fees & contract", v: CONTRACT_DRAFT_AT_REVIEW },
+    /*
+     * THE CANVAS'S "Registration form" ROW IS STILL WITHHELD, as the
+     * roll-method card's third sub-line is and for the same reason. It reads
+     * "brand and publish it from the institution drawer → Registration form"
+     * and the drawer has no Registration form tab, so the row would send an
+     * operator looking for a control that is not there. It arrives with its
+     * surface (B139 §6c).
      */
     {
       k: "Database",

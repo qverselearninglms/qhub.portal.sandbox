@@ -5,10 +5,11 @@ import type {
   ProvisioningProgress,
   ProvisionInstitutionPayload,
 } from "@/modules/institutions/types"
-import {
-  domainRule,
-  offDomainRefusal,
-} from "@/modules/portal/data/inviteLecturer"
+// `offDomainRefusal` is deliberately NOT imported: since B140 §2 the wizard
+// has its own sentence (`adminOffDomain`) and that one stays the lecturer
+// invite modal's. The comparison is still shared, which is what `domainRule`
+// is.
+import { domainRule } from "@/modules/portal/data/inviteLecturer"
 
 /** One of the seven drawn level chips, as the request carries it. */
 export type InstitutionLevel = ProvisionInstitutionPayload["levels"][number]
@@ -240,15 +241,39 @@ export function provisionedHost(
 }
 
 /**
- * The production wizard's steps. The canvas now draws six, and neither of the
- * two it added lands here — see the STEPS note above.
+ * THE FOUR STEPS THAT COLLECT ANSWERS — B140 §1's first four, in its words.
+ *
+ * ===================================================================
+ * WHAT THIS REPLACED, AND WHY THE OLD SHAPE WAS A DEFECT
+ * ===================================================================
+ * Production drew SEVEN chips — Institution · Academic profile ·
+ * Infrastructure · Branding · Administrator · Review · Fees & contract — over
+ * a footer that read "Step 1 of 6", because the bar and the counter were built
+ * from different lists. B140 §1 names five steps and says the footer "is
+ * computed from the same list the bar draws, so the two can't disagree again".
+ * `STEPS` in ProvisionInstitutionDialog is that one list: this array plus
+ * Review, and the bar and the footer both read it.
+ *
+ * ===================================================================
+ * THE TWO MERGES ARE RULED, NOT TIDYING
+ * ===================================================================
+ *  - §2 puts Administrator INTO step 1, because the admin's email must be on
+ *    the official domain and that domain is entered on the same screen: "with
+ *    both on one screen, the email can be checked as it's typed. Split across
+ *    steps, a mismatch only surfaces at Review."
+ *  - §3 puts Branding INTO step 3, because branding IS the website's theme and
+ *    sections (B137 §1): "there's one place to choose how the school looks."
+ *
+ * The labels are §1's table verbatim. "Platform & website" and not the
+ * canvas's bare "Platform" (`Marketing Intelligence.dc.html:8890`): §1 says
+ * "the labels are exactly as written in the table", and the walkthrough's own
+ * tip 3 agrees with the table (:5161).
  */
 export const WIZARD_STEPS = [
-  "Institution",
-  "Academic profile",
-  "Infrastructure",
-  "Branding",
-  "Administrator",
+  "Identity & admin",
+  "Academics",
+  "Platform & website",
+  "Fees & contract",
 ] as const
 
 /**
@@ -263,7 +288,18 @@ export const WIZARD_STEPS = [
 export const WIZARD_STEP_FIELDS: ReadonlyArray<
   ReadonlyArray<keyof ProvisionInstitutionPayload>
 > = [
-  ["name", "shortName", "slug", "staffEmailDomain", "domain", "plan"],
+  // §2's order within step 1: the institution, then its addresses, then the
+  // plan, then the administrator whose address is held to the domain above.
+  [
+    "name",
+    "shortName",
+    "slug",
+    "staffEmailDomain",
+    "domain",
+    "plan",
+    "adminName",
+    "adminEmail",
+  ],
   [
     "programCategories",
     "awardTypes",
@@ -272,8 +308,13 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "periodsPerSession",
     "levels",
   ],
-  ["dbHost", "dbPort", "dbUsername", "dbSslCa", "rollMethod"],
+  // §3: the modules and the database, then the website block Branding became.
   [
+    "dbHost",
+    "dbPort",
+    "dbUsername",
+    "dbSslCa",
+    "rollMethod",
     "tagline",
     "websiteUrl",
     "logoUrl",
@@ -283,7 +324,7 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "siteTheme",
     "siteHiddenSections",
   ],
-  ["adminName", "adminEmail"],
+  ["contractFees"],
 ]
 
 /* ── Fees & contract, the canvas's fourth step ───────────────────── */
@@ -453,8 +494,23 @@ export const SHORT_NAME_MAX = 20
 /** MI39:4011. */
 export const SHORT_NAME_LABEL = "Short name"
 
-/** MI39:4012. */
-export const SHORT_NAME_PLACEHOLDER = "KASU"
+/**
+ * THE SHORT NAME'S EXAMPLE — B140 §5 (B106 §A1).
+ *
+ * MI39:4012 drew "KASU" as the grey placeholder. §5 refuses it on two counts:
+ * "it reads as a value already entered, and it names a different school."
+ *
+ * TWO CONSTANTS AND NOT ONE, because the same word is read in two places that
+ * need different shapes. The placeholder is prefixed, matching the name field
+ * above it ("e.g. University of Lagos"); the statement-reference line quotes
+ * the token bare, inside `RS-{SHORT}-{YYYYMM}` — and "RS-e.g. UNILAG-202610"
+ * is what one constant would have produced there. Derived from each other so
+ * a later change cannot move one and leave the other behind.
+ */
+export const SHORT_NAME_EXAMPLE = "UNILAG"
+
+/** MI39:4012, with B140 §5's school and §5's "e.g." prefix. */
+export const SHORT_NAME_PLACEHOLDER = `e.g. ${SHORT_NAME_EXAMPLE}`
 
 /** MI39:4013's warn pill. */
 export const SHORT_NAME_SUGGESTED_PILL = "Suggested — check with the school"
@@ -595,10 +651,12 @@ export function shortNameState(input: {
 
   return {
     value,
-    example: value || SHORT_NAME_PLACEHOLDER,
+    // The typed value, or §5's example while there is none — the EXAMPLE and
+    // not the placeholder, which carries an "e.g." the reference cannot hold.
+    example: value || SHORT_NAME_EXAMPLE,
     suggested,
     confirmed: !suggested && shaped,
-    help: shortNameHelp(suggested, value || SHORT_NAME_PLACEHOLDER),
+    help: shortNameHelp(suggested, value || SHORT_NAME_EXAMPLE),
     error: said,
     showError: said !== "" && spoken,
     invalid: refusal !== "" && spoken,
@@ -847,13 +905,14 @@ export function adminEmailPlaceholder(
  * The inline refusal under the work-email field (bundle 60 WIZARD: "off-domain
  * refusal inline under the email field").
  *
- * A STAND-IN, NOT A LIFT. MI39 draws no sentence and no state for it, so
- * IP39:1444's invite-modal refusal — drawn for the PORTAL's lecturer invite,
- * not for the console's primary admin — is reused with the official domain
- * interpolated; it is the same sentence the API sends
- * (StaffEmailRule::OFF_DOMAIN) for the same rule. While it shows it also
- * replaces MI39:3596's drawn caption, because the field draws one line under
- * the input. Both are for Design (design gap).
+ * DRAWN, SINCE B140 §2. It used to be a stand-in: MI39 drew no sentence, so
+ * IP39:1444's invite-modal refusal — written for the PORTAL's lecturer invite,
+ * not for the console's primary admin — was reused. §2 draws a line for this
+ * reader, and the API answers with the same one
+ * (`ProvisionTenantRequest::ADMIN_OFF_DOMAIN`), so the inline check and the
+ * 422 cannot read differently. While it shows it still replaces MI39:3596's
+ * drawn caption, because the field draws one line under the input (design
+ * gap).
  *
  * The comparison is the API's: exact on the domain part, case-insensitive, a
  * subdomain refused. Null while there is no domain to compare — no rule typed
@@ -872,7 +931,19 @@ export function adminEmailRefusal(
   const at = address.lastIndexOf("@")
   if (at <= 0 || at === address.length - 1) return null
 
-  return address.slice(at + 1) === rule ? null : offDomainRefusal(rule)
+  return address.slice(at + 1) === rule ? null : adminOffDomain(rule)
+}
+
+/**
+ * B140 §2, verbatim, with the official domain interpolated.
+ *
+ * NOT `offDomainRefusal`, which is the lecturer modal's sentence and stays the
+ * lecturer modal's. Keeping the two apart is the point of §2's wording: one
+ * tells a registrar about somebody else's address, the other tells an operator
+ * what to type next.
+ */
+export function adminOffDomain(rule: string): string {
+  return `Use an address on ${rule} — admin accounts must use the school's domain.`
 }
 
 /**

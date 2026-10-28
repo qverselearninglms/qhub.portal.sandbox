@@ -68,7 +68,6 @@ import {
   shortNameUseLabel,
   typedShortName,
   WIZARD_STEP_FIELDS,
-  FEES_STEP_LABEL,
   feesStepNote,
   PROVISIONED_DONE,
   WIZARD_STEPS,
@@ -89,36 +88,42 @@ import {
   THEMES,
 } from "@/modules/platform-websites/types"
 import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
+import { WizardFeesStep } from "@/modules/institutions/components/WizardFeesStep"
+import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
 import type { ProgramCategory } from "@/modules/program-setup/types"
 
 /**
- * The five production steps, then the canvas's own Review (MI:8073) as the
- * final step before submit. The 5-step split of the canvas's first three is
- * sanctioned (README:1302-1303); the Review is the step that split displaced,
- * and it goes back on the end rather than folding into any of them.
+ * THE FIVE STEPS — B140 §1, and the ONE list everything reads.
+ *
+ * ===================================================================
+ * THE BAR AND THE COUNTER CANNOT DISAGREE AGAIN
+ * ===================================================================
+ * Production drew seven chips over a footer that read "Step 1 of 6", because
+ * the bar read `STEPPER` and the counter read `STEPS` and the two were
+ * different arrays. §1 rules the footer "is computed from the same list the
+ * bar draws", so there is now one list: the four collecting steps plus
+ * Review. The bar maps it, the footer counts it, `WIZARD_STEP_FIELDS` is
+ * indexed by it, and `isLastStep` is its end.
+ *
+ * ===================================================================
+ * FEES & CONTRACT IS A REAL STEP NOW, NOT A TRAILING CHIP
+ * ===================================================================
+ * It was a chip outside the form because the step had nothing it could do
+ * before the tenant existed — `fee_contracts` is a tenant table — so it ran
+ * after provisioning and the bar drew it last to keep it visible.
+ *
+ * §4 changed what the step has to do rather than when the tables appear: it
+ * COLLECTS the three facts Review then lists back ("{Fee} · {amount} ·
+ * {owner} · {when raised}"), and `ContractFeeProvisioner` applies them as it
+ * creates the rows. Collecting answers needs no tenant, so the step joins the
+ * form at §1's position and Review is last — "always last, and the only step
+ * with Provision tenant".
+ *
+ * The real builder still mounts the instant the run succeeds, which is where
+ * the sections the wizard does not collect are set and where the contract is
+ * published. §4's own sentence is the signpost for it.
  */
 const STEPS = [...WIZARD_STEPS, REVIEW_STEP_LABEL]
-
-/**
- * What the stepper DRAWS, which is one more than the form navigates.
- *
- * `STEPS` is the form: it indexes `WIZARD_STEP_FIELDS`, it decides
- * `isLastStep`, and submit lives on its last entry. Fees & contract is NOT one
- * of those — it runs after provisioning, on a tenant that does not exist until
- * Review submits (see `feesStepNote`). So it must not join `STEPS` or every
- * per-step validation would renumber and submit would move.
- *
- * But it has to be SEEN. The canvas draws it as a step, and the first lift of
- * this omitted the chip on the reasoning that the stepper is replaced by the
- * provisioning panel by the time the step runs. That reasoning does not
- * survive an operator: a step you cannot see until you have already finished
- * is a step nobody knows exists, which is exactly how it was reported missing.
- *
- * Drawn here as a trailing chip. `step` never reaches this index, so it stays
- * in the future state throughout the form — visible as the path's last stop,
- * and not clickable before there is a school to bill.
- */
-const STEPPER = [...STEPS, FEES_STEP_LABEL]
 
 /**
  * Onboards an institution, lifted from the draft.
@@ -177,6 +182,9 @@ export function ProvisionInstitutionDialog() {
       staffEmailDomain: "",
       adminName: "",
       adminEmail: "",
+      // Every fee switched off and unpriced, on the arrangement the canvas's
+      // own default contract draws — see `defaultContractFees`.
+      contractFees: defaultContractFees(),
     },
   })
 
@@ -194,6 +202,12 @@ export function ProvisionInstitutionDialog() {
     name: "staffEmailDomain",
   })
   const domainValue = useWatch({ control: form.control, name: "domain" })
+  // Watched rather than read with getValues, so a chip or a knob repaints the
+  // step it was pressed on.
+  const contractFees = useWatch({
+    control: form.control,
+    name: "contractFees",
+  })
 
   const [slugTouched, setSlugTouched] = useState(false)
 
@@ -772,7 +786,7 @@ export function ProvisionInstitutionDialog() {
           ) : (
             <>
               <div style={{ display: "flex", gap: 6, marginBottom: 22 }}>
-                {STEPPER.map((label, i) => (
+                {STEPS.map((label, i) => (
                   <div key={label} style={{ flex: 1 }}>
                     <div
                       style={{
@@ -1280,12 +1294,22 @@ export function ProvisionInstitutionDialog() {
                 </div>
               )}
 
-              {step === 3 && (
+              {/*
+                §3 · BRANDING IS THE WEBSITE'S, SO IT IS ON THE SAME STEP.
+                
+                "Branding is the website's colour theme and sections (B137
+                §1). Step 3 is 'Platform & website': modules switched on, then
+                the website block… There's one place to choose how the school
+                looks." Declared after the Infrastructure block so it follows
+                it on screen, as §3 orders.
+              */}
+              {step === 2 && (
                 <div
                   style={{
                     display: "grid",
                     gridTemplateColumns: "1fr 1fr",
                     gap: "16px 18px",
+                    marginTop: 18,
                   }}
                 >
                   <Field label="Tagline" span error={errors.tagline?.message}>
@@ -1691,12 +1715,28 @@ export function ProvisionInstitutionDialog() {
                 </div>
               )}
 
-              {step === 4 && (
+              {/*
+                §2 · THE SCHOOL ADMINISTRATOR, ON STEP 1.
+                
+                Fourth in §2's order within the step, after the institution,
+                its addresses and the plan. It is on this screen rather than
+                one of its own because the email must be on the official
+                domain entered three fields above: "with both on one screen,
+                the email can be checked as it's typed. Split across steps, a
+                mismatch only surfaces at Review."
+                
+                Declared here rather than inside step 1's own block so the
+                grid above keeps its two-column shape and this keeps its own —
+                every other step's block is false while `step` is 0, so on
+                screen it follows the institution's fields directly.
+              */}
+              {step === 0 && (
                 <div
                   style={{
                     display: "grid",
                     gridTemplateColumns: "1fr 1fr",
                     gap: "16px 18px",
+                    marginTop: 18,
                   }}
                 >
                   {/* D8a: invited — no operator-typed password (MI39:3588) */}
@@ -1723,6 +1763,35 @@ export function ProvisionInstitutionDialog() {
                     />
                   </Field>
                 </div>
+              )}
+
+              {/*
+                §1's STEP 4 · Fees & contract. `WizardFeesStep` carries the
+                reasoning for why it collects answers rather than mounting the
+                builder, and `wizardContract.ts` for what it leaves to it.
+              */}
+              {step === 3 && (
+                <WizardFeesStep
+                  terms={contractFees ?? defaultContractFees()}
+                  short={shortName.value}
+                  errors={{
+                    reg: errors.contractFees?.reg?.amount?.message,
+                    acc: errors.contractFees?.acc?.amount?.message,
+                    tui: errors.contractFees?.tui?.amount?.message,
+                  }}
+                  onPatch={(key, patch) => {
+                    const current = form.getValues("contractFees")
+
+                    form.setValue(
+                      "contractFees",
+                      { ...current, [key]: { ...current[key], ...patch } },
+                      // Re-validated on the spot so switching a fee on with no
+                      // price says so there, and pricing it clears the line
+                      // without waiting for Continue.
+                      { shouldValidate: true }
+                    )
+                  }}
+                />
               )}
 
               {/*
@@ -1794,10 +1863,15 @@ export function ProvisionInstitutionDialog() {
                     fontFamily: "inherit",
                   }}
                 >
+                  {/*
+                    §1: "On step 5 the button reads 'Provision tenant'." The
+                    canvas agrees (`wizNextLabel`, MI:9034); production read
+                    "Provision institution".
+                  */}
                   {provision.isPending
                     ? "Provisioning…"
                     : isLastStep
-                      ? "Provision institution"
+                      ? "Provision tenant"
                       : "Continue"}
                 </button>
               </div>

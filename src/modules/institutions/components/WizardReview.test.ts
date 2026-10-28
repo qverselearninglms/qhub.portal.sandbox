@@ -5,6 +5,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
+import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
 import {
   parseInstantEnabled,
   PROVISIONING_NOTE,
@@ -54,7 +55,23 @@ function values(over: Partial<WizardReviewValues> = {}): WizardReviewValues {
     // reference look, with every section shown.
     siteTheme: "harmattan",
     siteHiddenSections: [],
+    shortName: "UNILAG",
+    // The step opens with the three switched off, so the fixture's default
+    // Review has no fee lines — which is the state most of this file asserts.
+    contractFees: defaultContractFees(),
     ...over,
+  }
+}
+
+/** The three with one switched on and priced, as step 4 would leave them. */
+function priced(
+  key: "reg" | "acc" | "tui",
+  amount: number,
+  owner: "QVERSE" | "SCHOOL" | "SPLIT" = "SCHOOL"
+) {
+  return {
+    ...defaultContractFees(),
+    [key]: { isActive: true, amount, revenueOwner: owner },
   }
 }
 
@@ -113,6 +130,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Student onboarding",
       "Calendar",
       "Website",
+      "Fees & contract",
       "Database",
     ])
   })
@@ -131,6 +149,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Student onboarding",
       "Calendar",
       "Website",
+      "Fees & contract",
       "Database",
     ])
   })
@@ -177,6 +196,79 @@ describe("the drawn rows, in the drawn order", () => {
     expect(value("Student onboarding", { rollMethod: "SCHOOL_SIS" })).toBe(
       "School's own API / SIS · roll arrives after go-live"
     )
+  })
+})
+
+describe("B140 §4 · the contract rows", () => {
+  /*
+   * THE PAIR THAT DISCRIMINATES. A fee switched on gets a line; the two left
+   * alone get none. Asserting only the first would pass if every family were
+   * listed, and only the second would pass if the section were never built.
+   */
+  it("lists one line per active fee and none for a fee nobody switched on", () => {
+    const listed = labels({ contractFees: priced("acc", 12500, "QVERSE") })
+
+    expect(listed).toContain("Access fee")
+    expect(listed).not.toContain("Registration fee")
+    expect(listed).not.toContain("Tuition fee")
+  })
+
+  it("is §4's four facts, with the fee's name as the row", () => {
+    expect(
+      value("Access fee", { contractFees: priced("acc", 12500, "QVERSE") })
+    ).toBe("₦12,500 · Qverse revenue · At LMS account creation")
+  })
+
+  /*
+   * THE SCHOOL IS NAMED, because `ownerChips` composes the school-owned
+   * labels around its short name. A row that read "'s — collected on its
+   * behalf" is what a missing short name looks like.
+   */
+  it("names the school in a school-owned line", () => {
+    expect(
+      value("Registration fee", { contractFees: priced("reg", 7500, "SCHOOL") })
+    ).toBe(
+      "₦7,500 · UNILAG's — collected on its behalf · After the registration form"
+    )
+  })
+
+  /*
+   * NAIRA IN, KOBO TO THE FORMATTER. `fee_types.amount` is a decimal naira
+   * column and `naira()` takes minor units, so the fifty kobo below is the
+   * case that catches a missing conversion in either direction: ×100 omitted
+   * draws "₦250", and a double conversion draws "₦2,500,050".
+   */
+  it("draws the kobo part of a priced fee", () => {
+    expect(
+      value("Tuition fee", { contractFees: priced("tui", 25000.5) })
+    ).toContain("₦25,000.50")
+  })
+
+  /*
+   * THE PUBLISH STATE IS THE DRAFT HALF AND ONLY THAT HALF. Publishing writes
+   * to a tenant table and this step runs before the tenant exists, so a
+   * "published" line here would be a claim nothing could have made true.
+   */
+  it("says the contract is a draft, and where to publish it", () => {
+    expect(value("Fees & contract")).toBe(
+      "Contract: draft — publish it from the drawer after provisioning"
+    )
+    expect(reads()).not.toContain("published v1")
+  })
+
+  it("keeps the section when no fee is switched on", () => {
+    // The row that is always there is the publish state: a contract nobody
+    // priced is still a draft, and the operator is still told where it goes.
+    expect(labels()).toContain("Fees & contract")
+    expect(labels()).not.toContain("Access fee")
+  })
+
+  /*
+   * STILL WITHHELD. The drawer has no Registration form tab, so the canvas's
+   * row would send an operator looking for a control that is not there.
+   */
+  it("still withholds the Registration form row", () => {
+    expect(labels()).not.toContain("Registration form")
   })
 })
 

@@ -32,6 +32,7 @@ import {
   useRetryProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
+import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
 import {
   ALWAYS_ON_SECTIONS,
@@ -49,6 +50,7 @@ import {
   SHORT_NAME_CONFIRMED_PILL,
   SHORT_NAME_EMPTY,
   SHORT_NAME_LABEL,
+  SHORT_NAME_EXAMPLE,
   SHORT_NAME_PLACEHOLDER,
   SHORT_NAME_SHAPE,
   SHORT_NAME_SUGGESTED_PILL,
@@ -145,6 +147,9 @@ const filled = (
   siteHiddenSections: [],
   adminName: "R. Osei",
   adminEmail: "registrar@unilag.edu.ng",
+  // Step 4's answers as the step opens them (B140 §4): every fee switched
+  // off and unpriced, on the canvas's own default arrangement.
+  contractFees: defaultContractFees(),
   ...overrides,
 })
 
@@ -277,16 +282,47 @@ describe("the drawn copy", () => {
 })
 
 describe("the steps", () => {
-  it("stays the sanctioned 5-step production split, admin last", () => {
+  /**
+   * B140 §1's four collecting steps, in §1's order and §1's words. Review is
+   * the fifth and is added by the dialog, which is what makes one list serve
+   * the bar, the footer and the field groups at once.
+   */
+  it("is B140 §1's four collecting steps, with Fees & contract fourth", () => {
     expect([...WIZARD_STEPS]).toEqual([
-      "Institution",
-      "Academic profile",
-      "Infrastructure",
-      "Branding",
-      "Administrator",
+      "Identity & admin",
+      "Academics",
+      "Platform & website",
+      "Fees & contract",
     ])
     expect(WIZARD_STEP_FIELDS).toHaveLength(WIZARD_STEPS.length)
-    expect([...WIZARD_STEP_FIELDS[4]]).toEqual(["adminName", "adminEmail"])
+    expect([...WIZARD_STEP_FIELDS[3]]).toEqual(["contractFees"])
+  })
+
+  /**
+   * §2 · THE ADMINISTRATOR IS VALIDATED WHERE THE DOMAIN IS TYPED.
+   *
+   * It had a step of its own, and §2 moved it: "the admin's email must be on
+   * the institution's official domain, and that domain is entered in step 1.
+   * With both on one screen, the email can be checked as it's typed. Split
+   * across steps, a mismatch only surfaces at Review." The pairing is the
+   * point, so it is the pairing this asserts.
+   */
+  it("checks the primary admin on the same step as the domain their address is held to", () => {
+    expect(WIZARD_STEP_FIELDS[0]).toContain("adminEmail")
+    expect(WIZARD_STEP_FIELDS[0]).toContain("adminName")
+    expect(WIZARD_STEP_FIELDS[0]).toContain("staffEmailDomain")
+  })
+
+  /**
+   * §3 · BRANDING IS VALIDATED WITH THE PLATFORM, for the same reason: it IS
+   * the website's theme and sections, so there is one step on which how the
+   * school looks is decided.
+   */
+  it("checks the website block on the platform step", () => {
+    expect(WIZARD_STEP_FIELDS[2]).toContain("siteTheme")
+    expect(WIZARD_STEP_FIELDS[2]).toContain("siteHiddenSections")
+    expect(WIZARD_STEP_FIELDS[2]).toContain("branding")
+    expect(WIZARD_STEP_FIELDS[2]).toContain("dbHost")
   })
 
   it("checks the official domain and the host on step 1, where they are typed", () => {
@@ -351,7 +387,7 @@ describe("the request schema", () => {
       )
     ).toEqual([
       codePoints(
-        "That address is not on unilag.edu.ng — personal addresses cannot hold a staff account."
+        "Use an address on unilag.edu.ng — admin accounts must use the school's domain."
       ),
     ])
     // Nowhere else: the sentence belongs under the email field.
@@ -380,8 +416,17 @@ describe("the request schema", () => {
 })
 
 describe("adminEmailRefusal", () => {
+  /*
+   * B140 §2, composed here rather than imported, so a change to the drawn
+   * sentence has to be made twice — once in the module and once against the
+   * ruling's own words — instead of a test that reads the value it checks.
+   *
+   * IT IS NOT `offDomainRefusal`. That one is the lecturer invite modal's
+   * line (IP39:1444) and stays the lecturer's; §2 draws a different sentence
+   * for a different reader, and the pair is asserted apart below.
+   */
   const refusal = (domain: string) =>
-    `That address is not on ${domain} — personal addresses cannot hold a staff account.`
+    `Use an address on ${domain} — admin accounts must use the school's domain.`
 
   it("accepts an address on the domain, whatever its case", () => {
     expect(
@@ -392,7 +437,7 @@ describe("adminEmailRefusal", () => {
     ).toBeNull()
   })
 
-  it("refuses another domain, naming the rule as the API stores it", () => {
+  it("refuses another domain in B140 §2's words, naming the rule", () => {
     expect(adminEmailRefusal("r.osei@gmail.com", " Unilag.Edu.Ng ")).toBe(
       refusal("unilag.edu.ng")
     )
@@ -1333,9 +1378,16 @@ describe("the short name's four drawn states", () => {
     expect(empty.error).toBe(SHORT_NAME_EMPTY)
     expect(empty.invalid).toBe(true)
     expect(empty.blocksContinue).toBe(true)
-    // The example segment falls back to the placeholder, so the help line
-    // still reads as a reference somebody could quote.
-    expect(empty.example).toBe(SHORT_NAME_PLACEHOLDER)
+    /*
+     * The example segment falls back to B140 §5's school, so the help line
+     * still reads as a reference somebody could quote.
+     *
+     * THE EXAMPLE AND NOT THE PLACEHOLDER, which is the pair §5 forced apart:
+     * the placeholder carries an "e.g." so it cannot read as a value already
+     * entered, and "RS-e.g. UNILAG-202610" is what reusing it here produced.
+     */
+    expect(empty.example).toBe(SHORT_NAME_EXAMPLE)
+    expect(empty.example).not.toBe(SHORT_NAME_PLACEHOLDER)
   })
 
   it("refuses a mis-shaped one in §A1's words", () => {
@@ -1379,7 +1431,15 @@ describe("the short name's four drawn states", () => {
 describe("the short name's drawn copy (MI39:4011-4016)", () => {
   it("is the canvas's, code point for code point", () => {
     expect(SHORT_NAME_LABEL).toBe("Short name")
-    expect(SHORT_NAME_PLACEHOLDER).toBe("KASU")
+    /*
+     * B140 §5 · NO OTHER SCHOOL'S NAME AS PLACEHOLDER (B106 §A1). MI39:4012
+     * drew "KASU", which §5 refuses on two counts: "it reads as a value
+     * already entered, and it names a different school."
+     */
+    expect(SHORT_NAME_PLACEHOLDER).toBe("e.g. UNILAG")
+    expect(SHORT_NAME_EXAMPLE).toBe("UNILAG")
+    // Derived from each other, so one cannot move and leave the other behind.
+    expect(SHORT_NAME_PLACEHOLDER).toContain(SHORT_NAME_EXAMPLE)
     expect(SHORT_NAME_SUGGESTED_PILL).toBe("Suggested — check with the school")
     expect(SHORT_NAME_CONFIRMED_PILL).toBe("✓ Confirmed")
     expect(shortNameUseLabel("KSU")).toBe("Use KSU")
