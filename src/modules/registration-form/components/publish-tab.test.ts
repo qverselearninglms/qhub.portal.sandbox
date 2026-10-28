@@ -284,6 +284,50 @@ describe("checklistLines", () => {
     expect(lines[0]?.tone).toBe("var(--warn)")
   })
 
+  /**
+   * B139's fee-contract warn — Registration Form Builder.dc.html:569.
+   *
+   * MARK AND TONE ARE ASSERTED WITH THE TEXT, not just the text: `sentenceFor`
+   * never sees which of the three lists an entry came from, so a text-only
+   * assertion passes even when the entry is fixtured into the wrong one. The
+   * level is the whole difference between "you may publish over this" and "you
+   * may not".
+   */
+  it("warns that an unpublished fee contract would quote the standard fees", () => {
+    const lines = checklistLines(
+      card({ warns: [{ code: "CONTRACT_NOT_PUBLISHED", context: {} }] }),
+      DRAFT
+    )
+
+    expect(lines[0]?.text).toBe(
+      "KASU's fee contract isn't published — students would see the standard fees. Publish it in Fees & contract."
+    )
+    expect(lines[0]?.mark).toBe("!")
+    expect(lines[0]?.tone).toBe("var(--warn)")
+  })
+
+  /*
+   * The canvas's own apostrophes are straight (U+0027) and its dash is an em
+   * dash (U+2014) with a space either side. A lift through an editor that
+   * curls quotes, or one that typed a hyphen, is a different string from the
+   * one Design drew — and it reads correctly on screen, so nothing else
+   * catches it.
+   */
+  it("carries the canvas's own punctuation", () => {
+    const text =
+      checklistLines(
+        card({ warns: [{ code: "CONTRACT_NOT_PUBLISHED", context: {} }] }),
+        DRAFT
+      )[0]?.text ?? ""
+
+    expect(text).toContain("KASU's")
+    expect(text).not.toContain("\u2019")
+    expect(text).toContain(" — ")
+    expect(text).not.toContain(" - ")
+    expect(text).toContain("Fees & contract.")
+    expect(text).not.toContain("&amp;")
+  })
+
   it("informs about a missing logo, using the entry's own short name", () => {
     const lines = checklistLines(
       card({ informs: [{ code: "NO_LOGO", context: { short: "FUTA" } }] }),

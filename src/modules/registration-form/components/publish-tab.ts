@@ -15,10 +15,21 @@ import type {
  * THE PUBLISH & SHARE TAB — S9A.9, canvas `:282-305`.
  *
  * ===================================================================
- * ALL TWELVE CODES ARE DRAWN
+ * EVERY CODE THE SERVER EMITS IS DRAWN
  * ===================================================================
- * `RegistrationFormChecklist` emits twelve codes — ten blocks, one warn, one
- * inform. The twelfth, `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES`, had no sentence
+ * `RegistrationFormChecklist` emits fourteen codes — eleven blocks, two warns
+ * and one inform — and there is a `case` arm for each.
+ *
+ * THE COUNT IS NOT KEPT HERE ANY MORE, because it was wrong twice: this
+ * paragraph said "twelve — ten blocks, one warn, one inform" while the switch
+ * had thirteen arms (`FIELD_RANGE_INVERTED` arrived later, as the note below
+ * records), and the fourteenth is `CONTRACT_NOT_PUBLISHED`. The guard that
+ * actually holds the correspondence is in the other repo, where a code is
+ * added: `tests/Feature/EveryChecklistCodeHasADrawnSentenceTest.php` fails the
+ * moment the server's list changes and says to come here and write the
+ * sentence. A figure in a comment reads as verified and is not.
+ *
+ * `LATE_WINDOW_ENDS_BEFORE_IT_CLOSES` had no sentence
  * anywhere in the bundle and drew no line; RULINGS_S9A_READINESS §5 asked
  * Design rather than reuse the Settings control's inline note (a different
  * thing) or collapse it into a generic fallback. B111 §1 answered it.
@@ -170,6 +181,26 @@ function sentenceFor(
 
     case "CONDITION_HAS_NO_VALUE":
       return `${quoted(context.label)}: pick the answer it depends on, or it never shows.`
+
+    case "CONTRACT_NOT_PUBLISHED":
+      /* Registration Form Builder.dc.html:569, lifted byte for byte: straight
+         apostrophes in both "'s" and "isn't", an em dash with a space either
+         side, a literal ampersand (the canvas's is a JS string, not markup)
+         and a terminal full stop. No middle dot anywhere in it.
+
+         THE SHORT NAME IS INTERPOLATED RATHER THAN GUARDED, which is a choice
+         and not a copy of the neighbour above. An absent `short` renders a
+         leading apostrophe — visibly wrong — where returning null renders
+         NOTHING, and nothing is the worse failure here: this card drops
+         sentence-less entries, `canPublish` keys off blocks alone, and a
+         warn-only card with no lines draws an enabled "Publish" button over
+         an empty panel. A broken line is read and reported; silence is
+         published through. `short` comes off the draft, so its absence means
+         a malformed draft rather than a missing operand.
+
+         The server sends no context: the drawn sentence's only operand is the
+         short name, which this function already holds. */
+      return `${short}'s fee contract isn't published — students would see the standard fees. Publish it in Fees & contract.`
 
     case "CLOSES_BEFORE_IT_OPENS":
       /* The canvas composes this one from the Settings control's own error
