@@ -2,8 +2,11 @@
 
 import Link from "next/link"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { CollectionIdentity } from "@/modules/platform-fee-collection/components/CollectionIdentity"
+import {
+  READ_FAILED_BUTTON,
+  readState,
+} from "@/modules/platform-fee-collection/drawn"
 import { useFeeCollection } from "@/modules/platform-fee-collection/hooks/use-fee-collection"
 import {
   feeCollectionRouteFor,
@@ -60,6 +63,10 @@ export function FeeCollectionTab({
    */
   const collection = useFeeCollection(tenantId)
 
+  // §6a's three states, resolved once rather than at the slot, so the branch
+  // is the same expression the full screen uses.
+  const paneState = readState(collection.error, collection.isError)
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div
@@ -112,25 +119,34 @@ export function FeeCollectionTab({
           />
         ) : (
           /*
-           * A refusal is said in the SERVER's words, the way every other tab in
-           * this drawer says one: `infrastructure.read` is a grant an operator
-           * may not hold, and "could not load" would send them looking for a
-           * broken page instead of for a permission.
+           * §6a's THREE READ STATES, and they are Design's now.
            *
-           * AND THESE TWO SENTENCES ARE NOT DESIGN'S. The canvas stores in
-           * `localStorage`, so it draws neither a loading nor a refused state
-           * and there was nothing to lift. They are authored here, in the slot
-           * and shape `WebsiteTab` established, and they are the only copy on
-           * this surface that Design did not write — so they are the first
-           * thing to replace if it ever treats these states.
+           * The two sentences that stood here recorded themselves as "the only
+           * copy on this surface that Design did not write — so they are the
+           * first thing to replace if it ever treats these states". B139 §6a
+           * treats them, and `readState` is the single place the choice between
+           * them is made, so this pane and the full screen cannot drift.
            */
           <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-            {collection.isError
-              ? envelopeMessage(
-                  collection.error,
-                  "This school's fee collection is unreadable."
-                )
-              : "Reading how this school collects its fees…"}
+            {paneState.text}
+            {paneState.retry && (
+              <button
+                type="button"
+                onClick={() => void collection.refetch()}
+                style={{
+                  marginLeft: 8,
+                  fontSize: 12.5,
+                  fontFamily: "inherit",
+                  color: "var(--accent)",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                {READ_FAILED_BUTTON}
+              </button>
+            )}
           </span>
         )}
       </div>

@@ -1,14 +1,27 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  accessRateRefusal,
+  API_COMING_SOON_SUFFIX,
+  API_COMING_SOON_TOAST,
   bankFieldBody,
   effectsDrawn,
+  GRANT_LABELS,
+  grantRefusal,
   minorFromTypedNaira,
   modeLine,
+  PAID_LIST_PLACEHOLDER_NOTE,
+  READ_FAILED,
+  READ_FAILED_BUTTON,
+  READ_LOADING,
+  readState,
+  SET_BY_NEVER,
+  setByLine,
   toggleWaysToPay,
   BANK_FIELDS,
   MODE_PILLS,
 } from "./drawn"
+import { MODE_LABELS } from "./types"
 
 /**
  * THE FEE-COLLECTION SCREEN'S COMPOSED COPY, pinned against the canvas.
@@ -296,5 +309,154 @@ describe("reading the rate field back as kobo (:152)", () => {
     // 0 is a real arrangement — the controller permits it in as many words —
     // so it must not be read as "nothing typed, leave it alone".
     expect(minorFromTypedNaira("₦0")).toBe(0)
+  })
+})
+
+/* ------------------------------------------------ B139 §6a · the open ends */
+
+describe("§6a item 1 · the payment-API mode is not selectable yet", () => {
+  /*
+   * COMPOSED, NOT RETYPED. §6a's chip reads "School collects · payment API ·
+   * coming soon" — the first half is the canvas's label for the stored mode
+   * and the suffix is §6a's, so composing them is what keeps the canvas's half
+   * the canvas's. A retyped whole would drift the moment the canvas renamed a
+   * mode.
+   */
+  it("adds §6a's suffix to the canvas's own label", () => {
+    expect(MODE_LABELS.api + API_COMING_SOON_SUFFIX).toBe(
+      "School collects · payment API · coming soon"
+    )
+    expect(API_COMING_SOON_SUFFIX).toContain("·")
+  })
+
+  it("toasts §6a's sentence, character for character", () => {
+    expect(API_COMING_SOON_TOAST).toBe(
+      "The payment API option opens when Qverse can read a school's system. Use the paid list until then."
+    )
+  })
+})
+
+describe("§6a item 2 · the paid list has no endpoint yet", () => {
+  it("is §6a's note, with the address a list can be sent to", () => {
+    expect(PAID_LIST_PLACEHOLDER_NOTE).toBe(
+      "Uploading the paid list opens in the next Qverse update. Until then, send the list to support@qverselearning.org."
+    )
+  })
+})
+
+describe("§6a item 3 · the access rate's refusal", () => {
+  /*
+   * THE CEILING IS THE SERVER'S, which is why this is a function of it. §6a:
+   * "The access fee can't be more than {ceiling}. Nothing was saved." — and
+   * "the canvas ceiling is ₦10,000; use the server's ceiling."
+   */
+  it("names the ceiling it is handed, through the one money formatter", () => {
+    expect(accessRateRefusal(100_000_000)).toBe(
+      "The access fee can't be more than ₦1,000,000. Nothing was saved."
+    )
+  })
+
+  /*
+   * KOBO IN. A refusal built from naira would name a figure a hundred times
+   * too small, and "₦10,000" is exactly the canvas figure §6a told the lift
+   * not to use — so getting this backwards would look like obedience.
+   */
+  it("reads its ceiling as kobo and not as naira", () => {
+    expect(accessRateRefusal(1_000_000)).toContain("₦10,000.")
+    expect(accessRateRefusal(1_000_000)).not.toContain("₦1,000,000")
+  })
+
+  it("says nothing was saved, because nothing was", () => {
+    expect(accessRateRefusal(100_000_000)).toContain("Nothing was saved.")
+  })
+})
+
+describe("§6a item 4 · who set the mode, and when", () => {
+  it("is §6a's line with the name and the drawn instant", () => {
+    expect(setByLine("T. Banda", "11 Sep 2025 · 10:00")).toBe(
+      "Set by T. Banda · 11 Sep 2025 · 10:00"
+    )
+  })
+
+  it("has §6a's other half for a school nobody has chosen for", () => {
+    expect(SET_BY_NEVER).toBe("Not set yet · Qverse collects online by default")
+  })
+})
+
+describe("§6a · the three read states", () => {
+  it("is §6a's loading line, one ellipsis character and no other copy", () => {
+    expect(READ_LOADING).toBe("Loading…")
+    expect(READ_LOADING).not.toContain("...")
+  })
+
+  /*
+   * THE TWO GRANT LABELS §6a NAMES, and no third. A grant it did not name has
+   * no drawn label, and `grantRefusal` answers null so the caller falls through
+   * to the generic failure rather than inventing one.
+   */
+  it("names the two grants §6a drew labels for", () => {
+    expect(GRANT_LABELS["infrastructure.read"]).toBe("Infrastructure · view")
+    expect(GRANT_LABELS["sites.view"]).toBe("Websites · view")
+    expect(Object.keys(GRANT_LABELS).sort()).toEqual([
+      "infrastructure.read",
+      "sites.view",
+    ])
+  })
+
+  it("composes §6a's refusal around the drawn label", () => {
+    expect(grantRefusal("infrastructure.read")).toBe(
+      "Your role can't see this. Ask a platform owner for Infrastructure · view."
+    )
+    expect(grantRefusal("sites.view")).toBe(
+      "Your role can't see this. Ask a platform owner for Websites · view."
+    )
+  })
+
+  it("has no sentence for a grant nobody drew a label for", () => {
+    expect(grantRefusal("institutions.create")).toBeNull()
+  })
+
+  it("is §6a's failure line and its button", () => {
+    expect(READ_FAILED).toBe("This didn't load. Try again.")
+    expect(READ_FAILED_BUTTON).toBe("Try again")
+  })
+})
+
+describe("which read state a query is in", () => {
+  const refusal = (permission: string) => ({
+    status: 403,
+    data: { error: { code: "MISSING_PERMISSION", permission } },
+  })
+
+  it("is loading before the answer arrives", () => {
+    expect(readState(null, false)).toEqual({
+      text: "Loading…",
+      retry: false,
+    })
+  })
+
+  /*
+   * THE REFUSAL IS CHECKED FIRST, AND IT OFFERS NO RETRY. A 403 is not fixed
+   * by asking again — the operator needs a platform owner, not a button — so
+   * the order of these two branches is the behaviour, not a detail.
+   */
+  it("names the grant and offers no retry when one is missing", () => {
+    expect(readState(refusal("sites.view"), true)).toEqual({
+      text: "Your role can't see this. Ask a platform owner for Websites · view.",
+      retry: false,
+    })
+  })
+
+  it("falls through to the retry for a grant with no drawn label", () => {
+    expect(readState(refusal("institutions.create"), true)).toEqual({
+      text: "This didn't load. Try again.",
+      retry: true,
+    })
+  })
+
+  it("offers the retry for any other failure", () => {
+    expect(
+      readState({ status: 500, data: { message: "Server Error" } }, true)
+    ).toEqual({ text: "This didn't load. Try again.", retry: true })
   })
 })

@@ -3,8 +3,11 @@
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { SITE_BLOCK_LABEL } from "@/modules/institutions/wizardAdmin"
+import {
+  READ_FAILED_BUTTON,
+  readState,
+} from "@/modules/platform-fee-collection/drawn"
 import { SiteIdentity } from "@/modules/platform-websites/components/SiteIdentity"
 import { websiteKeys } from "@/modules/platform-websites/hooks/query-keys"
 import { platformWebsitesService } from "@/modules/platform-websites/services/platform-websites.service"
@@ -60,6 +63,9 @@ export function WebsiteTab({ tenantId }: { tenantId: number }) {
     enabled: Number.isFinite(tenantId) && tenantId > 0,
   })
 
+  // §6a's three states, resolved once rather than at the slot.
+  const paneState = readState(site.error, site.isError)
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div
@@ -107,21 +113,38 @@ export function WebsiteTab({ tenantId }: { tenantId: number }) {
           <SiteIdentity site={site.data} />
         ) : (
           /*
-           * A refusal is said in the SERVER's words, the way every other tab
-           * in this drawer says one: `sites.view` is a grant an operator may
-           * not hold, and "could not load" would send them looking for a
-           * broken page instead of for a permission.
+           * §6a's THREE READ STATES, and they are Design's now.
            *
-           * AND NEITHER SENTENCE IS DESIGN'S — noted late, on the day the fee
-           * collection pane copied this slot. `Website Builder.dc.html` stores
-           * in `localStorage` and draws no loading or refused state, so there
-           * was nothing to lift; both are authored here and are the only copy
-           * on this pane Design did not write.
+           * The two sentences that stood here recorded themselves as "the only
+           * copy on this pane Design did not write". B139 §6a draws all three
+           * — a loading line, a refusal naming the grant to ask a platform
+           * owner for, and a retry for anything else — and names `sites.view`
+           * as one of its two grant labels, which is this pane's.
+           *
+           * `readState` lives in the fee-collection module because that is
+           * where §6a wrote it down; it is not fee-collection-specific, and a
+           * second copy here would be a second answer to the same question.
            */
           <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-            {site.isError
-              ? envelopeMessage(site.error, "This school's site is unreadable.")
-              : "Reading this school's site…"}
+            {paneState.text}
+            {paneState.retry && (
+              <button
+                type="button"
+                onClick={() => void site.refetch()}
+                style={{
+                  marginLeft: 8,
+                  fontSize: 12.5,
+                  fontFamily: "inherit",
+                  color: "var(--accent)",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                {READ_FAILED_BUTTON}
+              </button>
+            )}
           </span>
         )}
       </div>

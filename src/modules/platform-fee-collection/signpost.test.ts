@@ -21,8 +21,13 @@ describe("the signpost's drawn copy", () => {
   it("is MI:3349's, code point for code point", () => {
     expect(COLLECTION_PANE_TITLE).toBe("Fee collection")
 
+    /*
+     * B139 §6a item 5's line, which REPLACED MI:3349's. The drawn one promised
+     * the gateway and split behind each fee and today's collection status;
+     * neither is this surface's, and nothing answers the second at all.
+     */
     expect(COLLECTION_PANE_PURPOSE).toBe(
-      "Who collects each of this school's fees, the gateway and split behind them, and today's collection status."
+      "Who collects this school's fees, and how a fee is marked paid when the school collects it. Set by Qverse."
     )
 
     /*
@@ -46,14 +51,25 @@ describe("the signpost's drawn copy", () => {
   })
 
   /**
-   * AND ALL THREE CLAUSES. The purpose line promises who collects, the gateway
-   * and split, and today's status — the pane itself draws only the first, and
-   * says in its own docblock why the other two are not invented. Trimming the
-   * line to what was built would be editing Design's copy to fit the lift.
+   * AND IT IS NOT THE LINE IT REPLACED, which is the half that discriminates.
+   *
+   * This case used to assert the opposite: that the purpose line kept all
+   * three of MI:3349's clauses, on the reasoning that "trimming the line to
+   * what was built would be editing Design's copy to fit the lift". That was
+   * right at the time — the lift must not edit Design's copy — and §6a is
+   * Design doing the editing, having been shown that two of the three clauses
+   * pointed at controls this surface does not have.
+   *
+   * So the two clauses must be GONE, not merely absent from the assertion: a
+   * revert that restored the old sentence would pass a test that only checked
+   * the new one's presence.
    */
-  it("is the whole drawn sentence and not the part that was built", () => {
-    expect(COLLECTION_PANE_PURPOSE).toContain("the gateway and split behind")
-    expect(COLLECTION_PANE_PURPOSE).toContain("today's collection status")
+  it("is §6a's replacement and not the line it replaced", () => {
+    expect(COLLECTION_PANE_PURPOSE).toContain("Set by Qverse.")
+    expect(COLLECTION_PANE_PURPOSE).not.toContain(
+      "the gateway and split behind"
+    )
+    expect(COLLECTION_PANE_PURPOSE).not.toContain("today's collection status")
   })
 })
 

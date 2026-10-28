@@ -1,4 +1,5 @@
 import { naira } from "@/modules/institutions/drawer/feeContractMoney"
+import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 
 import { SAY_A_WAY_TO_PAY } from "./schemas"
 import {
@@ -298,4 +299,157 @@ export function bankFieldBody(
     case "bankAccountName":
       return { bankAccountName: next }
   }
+}
+
+/* ------------------------------------------------ B139 §6a · the open ends */
+
+/**
+ * THE SEVEN OPEN ENDS §6a CLOSES, and the three sentences it draws for states
+ * the canvas never had.
+ *
+ * Every string below is B139 §6a's, quoted from the ruling rather than
+ * composed here, with one exception noted at `setByLine`.
+ */
+
+/**
+ * §6a item 1 · the payment-API chip, which cannot be chosen yet.
+ *
+ * "The chip reads 'School collects · payment API · coming soon' in muted ink.
+ * Pressing it changes nothing and toasts… A school already set to `api` keeps
+ * it and shows the card, read-only. The API card isn't drawn disabled."
+ *
+ * COMPOSED FROM `MODE_LABELS.api` rather than retyped, so the two halves of
+ * the chip cannot drift: the first is the canvas's label for the stored mode
+ * and the suffix is §6a's.
+ */
+export const API_COMING_SOON_SUFFIX = " · coming soon"
+
+/** §6a item 1's toast, verbatim. */
+export const API_COMING_SOON_TOAST =
+  "The payment API option opens when Qverse can read a school's system. Use the paid list until then."
+
+/**
+ * §6a item 2 · the paid list has no endpoint yet, and the mode may still be
+ * chosen.
+ *
+ * ABOVE THE EFFECTS CARDS, which is where §6a's own wiring section puts it
+ * ("the paid-list placeholder note is above the effects cards"). Item 2's
+ * prose says "below the effects list"; the two disagree inside one bundle and
+ * the wiring section is the one written for the lift, so it is the one
+ * followed. Worth a word from Design if the prose was the intended one.
+ */
+export const PAID_LIST_PLACEHOLDER_NOTE =
+  "Uploading the paid list opens in the next Qverse update. Until then, send the list to support@qverselearning.org."
+
+/**
+ * §6a item 3 · the access rate's refusal, in the bank card's error slot.
+ *
+ * "The access fee can't be more than {ceiling}. Nothing was saved." — and
+ * §6a says the ceiling is the SERVER's, not the canvas's ₦10,000, which is
+ * why this takes it rather than holding one. It arrives as
+ * `accessRateCeilingMinor`, kobo, from the same constant that bounds the rule.
+ *
+ * "Nothing was saved" is the whole point of the sentence: the figure stays in
+ * the field, as §6a says it must, so the operator corrects their own value
+ * rather than finding the stored one back under a toast.
+ */
+export function accessRateRefusal(ceilingMinor: number): string {
+  return `The access fee can't be more than ${naira(ceilingMinor)}. Nothing was saved.`
+}
+
+/**
+ * §6a item 4 · who chose the mode and when, under the mode selector.
+ *
+ * THE DATE IS THE CONSOLE'S SPELLING, WHICH IS THE ONE DEPARTURE BELOW. §6a
+ * writes "{d Mon yyyy, HH:MM}" — a comma — where every other console surface
+ * writes "11 Sep 2025 · 10:00" through `dayYearTimeWat`, a form bundles 60 and
+ * 63 ruled and a repo-wide sweep holds. Spelling one timestamp differently
+ * from every other would be the drift the whole date module exists to prevent,
+ * so the shared formatter is used and the comma is not. For Design to confirm
+ * (design gap).
+ */
+export function setByLine(name: string, drawnAt: string): string {
+  return `Set by ${name} · ${drawnAt}`
+}
+
+/** §6a item 4's other half, for a school nobody has chosen for. */
+export const SET_BY_NEVER = "Not set yet · Qverse collects online by default"
+
+/*
+ * §6a item 5's purpose line is NOT here. It replaces a constant that
+ * already existed — `COLLECTION_PANE_PURPOSE` in `signpost.ts`, read by
+ * the drawer's pane AND by the full screen — so it is replaced there
+ * rather than added here beside it. Two constants for one line is how the
+ * two surfaces end up saying different things.
+ */
+
+/* ------------------------------------- §6a · the six loading and refused lines */
+
+/**
+ * THE THREE READ STATES, now Design's rather than authored.
+ *
+ * `FeeCollectionPanel` and the drawer's `FeeCollectionTab` each held two
+ * sentences of their own, both recording in their docblocks that they were
+ * "the only copy on this surface that Design did not write — so they are the
+ * first thing to replace if it ever treats these states". §6a treats them.
+ */
+
+/** "Loading…", with no other copy. One character: U+2026, not three dots. */
+export const READ_LOADING = "Loading…"
+
+/**
+ * The grant labels §6a names, keyed by the grant the server refuses with.
+ *
+ * Keyed by the permission string because that is what the refusal carries; a
+ * grant not listed here has no drawn label and must not be given an invented
+ * one — `grantRefusal` answers the generic failure instead.
+ */
+export const GRANT_LABELS: Record<string, string> = {
+  "infrastructure.read": "Infrastructure · view",
+  "sites.view": "Websites · view",
+}
+
+/** §6a's refusal for a grant the operator does not hold. */
+export function grantRefusal(grant: string): string | null {
+  const label = GRANT_LABELS[grant]
+
+  return label === undefined
+    ? null
+    : `Your role can't see this. Ask a platform owner for ${label}.`
+}
+
+/** §6a's sentence for any other read failure, with its button. */
+export const READ_FAILED = "This didn't load. Try again."
+
+export const READ_FAILED_BUTTON = "Try again"
+
+/**
+ * WHICH OF §6a's THREE READ STATES A QUERY IS IN.
+ *
+ * Returned as data rather than as markup so both surfaces that need it — the
+ * full screen and the drawer's pane — say the same sentence while keeping
+ * their own type sizes and colours, and so the choice is assertable without
+ * rendering either of them.
+ *
+ * THE ORDER IS THE POINT. A refusal for want of a grant is a DIFFERENT answer
+ * from a read that failed: one tells the operator what to ask a platform owner
+ * for, the other offers a retry. Checking the grant first is what keeps
+ * "This didn't load. Try again." off a 403 that retrying cannot fix.
+ *
+ * A grant with no drawn label falls through to the generic failure rather than
+ * being given an invented label — §6a names two, and a third is a design gap,
+ * not a default.
+ */
+export function readState(
+  error: unknown,
+  isError: boolean
+): { text: string; retry: boolean } {
+  if (!isError) return { text: READ_LOADING, retry: false }
+
+  const grant = missingPermission(error)
+  const refused = grant === null ? null : grantRefusal(grant)
+
+  return refused === null
+    ? { text: READ_FAILED, retry: true }
+    : { text: refused, retry: false }
 }

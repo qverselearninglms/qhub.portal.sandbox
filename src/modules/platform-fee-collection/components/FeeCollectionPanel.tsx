@@ -3,15 +3,23 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
+import { dayYearTimeWat } from "@/lib/datetime"
 import { naira } from "@/modules/institutions/drawer/feeContractMoney"
 import {
+  accessRateRefusal,
+  API_COMING_SOON_SUFFIX,
+  API_COMING_SOON_TOAST,
   BANK_FIELDS,
   bankFieldBody,
   effectsDrawn,
   minorFromTypedNaira,
   modeLine,
+  PAID_LIST_PLACEHOLDER_NOTE,
+  READ_FAILED_BUTTON,
+  readState,
+  SET_BY_NEVER,
+  setByLine,
   toggleWaysToPay,
   type BankWireKey,
 } from "@/modules/platform-fee-collection/drawn"
@@ -87,6 +95,7 @@ function Chip({
   disabled,
   choose,
   onPress,
+  muted = false,
 }: {
   label: string
   on: boolean
@@ -94,6 +103,12 @@ function Chip({
   /** One of a set, or any of a set — the aria, never the drawing. */
   choose: "one" | "many"
   onPress: () => void
+  /**
+   * §6a item 1's "muted ink" — a chip that is drawn, is pressable, and is not
+   * a choice yet. NOT `disabled`: §6a says "the API card isn't drawn
+   * disabled", and a disabled button cannot raise the toast that explains why.
+   */
+  muted?: boolean
 }) {
   return (
     <button
@@ -108,7 +123,7 @@ function Chip({
         font: "inherit",
         fontSize: 12.5,
         fontWeight: on ? 600 : 500,
-        color: on ? "var(--txt)" : "var(--txt2)",
+        color: muted ? "var(--txt4)" : on ? "var(--txt)" : "var(--txt2)",
         background: on ? "var(--accent-soft)" : "var(--panel)",
         border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
         padding: "7px 12px",
@@ -166,25 +181,50 @@ export function FeeCollectionPanel({
   >({})
   const [rateDraft, setRateDraft] = useState<string | null>(null)
 
+  /*
+   * §6a item 3 · whether the figure in the rate field is over the ceiling.
+   *
+   * HELD BESIDE THE DRAFT AND NOT DERIVED FROM IT, because the refusal is
+   * about a commit that was refused rather than about what the field says: the
+   * sentence ends "Nothing was saved.", and it must stop being true the moment
+   * the operator corrects the figure and it does save.
+   */
+  const [rateRefused, setRateRefused] = useState(false)
+
   if (collection.data === undefined) {
     /*
-     * A refusal is said in the SERVER's words — `infrastructure.read` is a
-     * grant an operator may not hold, and "could not load" would send them
-     * looking for a broken page instead of for a permission.
+     * §6a's THREE READ STATES, and they are Design's now.
      *
-     * NEITHER SENTENCE IS DESIGN'S. The canvas stores in `localStorage`, so it
-     * draws no loading or refused state and there was nothing to lift. Both are
-     * authored here, in the slot `WebsiteTab` established, and they are the
-     * only copy on this screen Design did not write.
+     * This slot used to hold two sentences of its own, recorded in the
+     * docblock that was here as "the only copy on this screen Design did not
+     * write" and "the first thing to replace if it ever treats these states".
+     * B139 §6a treats them: a loading line, a refusal that names the grant to
+     * ask a platform owner for, and a retry for anything else. `readState`
+     * carries the reasoning for the order.
      */
+    const state = readState(collection.error, collection.isError)
+
     return (
       <div style={{ fontSize: 13, color: "var(--txt3)" }}>
-        {collection.isError
-          ? envelopeMessage(
-              collection.error,
-              "This school's fee collection is unreadable."
-            )
-          : "Reading how this school collects its fees…"}
+        {state.text}
+        {state.retry && (
+          <button
+            type="button"
+            onClick={() => void collection.refetch()}
+            style={{
+              marginLeft: 8,
+              fontSize: 13,
+              fontFamily: "inherit",
+              color: "var(--accent)",
+              background: "transparent",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+            }}
+          >
+            {READ_FAILED_BUTTON}
+          </button>
+        )}
       </div>
     )
   }
@@ -231,6 +271,24 @@ export function FeeCollectionPanel({
    */
   const commitRate = (typed: string) => {
     const minor = minorFromTypedNaira(typed)
+
+    /*
+     * §6a item 3 · OVER THE CEILING IS REFUSED HERE, against the SERVER's
+     * figure off the wire rather than against a client copy of it.
+     *
+     * Checked before the shape rule below so the drawn sentence is the one an
+     * operator who typed a large number sees — the shape rule would refuse the
+     * same value silently, which is what it did before §6a drew a sentence for
+     * it. The draft is deliberately left alone: §6a says the figure stays in
+     * the field, so what they typed is still in front of them to correct.
+     */
+    if (minor > data.accessRateCeilingMinor) {
+      setRateRefused(true)
+
+      return
+    }
+
+    setRateRefused(false)
 
     if (!accessRateMinorSchema.safeParse(minor).success) return
     if (minor === data.accessRateMinor) {
@@ -279,18 +337,61 @@ export function FeeCollectionPanel({
           role="radiogroup"
           aria-label={`Who collects ${short}'s fees`}
         >
-          {data.modes.map((mode) => (
-            <Chip
-              key={mode}
-              label={MODE_LABELS[mode]}
-              on={mode === data.mode}
-              disabled={save.isPending}
-              choose="one"
-              onPress={() => save.mutate({ mode })}
-            />
-          ))}
+          {data.modes.map((mode) => {
+            /*
+             * §6a item 1 · THE PAYMENT-API MODE IS NOT SELECTABLE YET.
+             *
+             * The puller that would read a school's own system does not exist,
+             * so choosing this mode would stop every student's fee being
+             * marked paid by anything. §6a keeps the chip — "the API card
+             * isn't drawn disabled" — gives it the "coming soon" suffix in
+             * muted ink, and has the press toast instead of writing.
+             *
+             * A SCHOOL ALREADY ON `api` KEEPS IT, which is why this is keyed
+             * on what the chip WOULD set and not on the stored mode: the chip
+             * for the mode a school is already in stays drawn and selected,
+             * and nothing here can take it away from them.
+             */
+            const comingSoon = mode === "api" && data.mode !== "api"
+
+            return (
+              <Chip
+                key={mode}
+                label={
+                  comingSoon
+                    ? MODE_LABELS[mode] + API_COMING_SOON_SUFFIX
+                    : MODE_LABELS[mode]
+                }
+                on={mode === data.mode}
+                muted={comingSoon}
+                disabled={save.isPending}
+                choose="one"
+                onPress={() => {
+                  if (comingSoon) {
+                    toast.error(API_COMING_SOON_TOAST)
+
+                    return
+                  }
+
+                  save.mutate({ mode })
+                }}
+              />
+            )
+          })}
         </div>
       )}
+
+      {/*
+        §6a item 4 · WHO CHOSE IT, as the sibling line under the selector.
+        
+        Drawn whether or not the operator may change it: a reader who cannot
+        set the mode still needs to know whose decision they are looking at.
+      */}
+      <div style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+        {data.setAt === null || data.setBy === null
+          ? SET_BY_NEVER
+          : setByLine(data.setBy, dayYearTimeWat(data.setAt))}
+      </div>
 
       <div style={{ fontSize: 13, color: "var(--txt2)", lineHeight: 1.6 }}>
         {modeLine(data.mode, short)}
@@ -447,8 +548,50 @@ export function FeeCollectionPanel({
                   />
                 </div>
               )}
+
+              {/*
+                §6a item 3 · THE RATE'S REFUSAL, in the bank card's error slot.
+                
+                Said before the write rather than after it, which is what lets
+                the sentence end "Nothing was saved." and be true: the figure
+                is over the ceiling the server enforces, `commitRate` does not
+                send it, and the operator's own value stays in the field to be
+                corrected.
+                
+                THE CEILING IS THE SERVER'S, off the wire, so this cannot name
+                one figure while the rule refuses at another.
+              */}
+              {data.accessVia === "invoice" && rateRefused && (
+                <div style={{ fontSize: 12, color: "var(--neg)" }}>
+                  {accessRateRefusal(data.accessRateCeilingMinor)}
+                </div>
+              )}
             </div>
           </div>
+
+          {/*
+            §6a item 2 · THE PAID LIST HAS NO ENDPOINT YET.
+            
+            The mode may still be chosen — a school that banks its own fees
+            banks them whether or not Qverse can read a spreadsheet — so the
+            note says where to send the list meanwhile. Drawn for the two modes
+            where a list is how a fee gets marked paid, and not on `qverse`,
+            where there is no list.
+          */}
+          {data.mode !== "qverse" && (
+            <div
+              style={{
+                fontSize: 12,
+                color: "var(--warn)",
+                background: "var(--warn-bg)",
+                borderRadius: 10,
+                padding: "9px 12px",
+                lineHeight: 1.5,
+              }}
+            >
+              {PAID_LIST_PLACEHOLDER_NOTE}
+            </div>
+          )}
 
           {/* :47 — what the choice does, in the canvas's four cards. */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

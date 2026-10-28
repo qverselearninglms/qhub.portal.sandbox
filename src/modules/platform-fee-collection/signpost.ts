@@ -46,9 +46,18 @@ export { tenantIdFromParam } from "@/modules/platform-websites/signpost"
 /** MI:3349's pane title. */
 export const COLLECTION_PANE_TITLE = "Fee collection"
 
-/** MI:3349's purpose line, verbatim. */
+/**
+ * THE PURPOSE LINE — B139 §6a item 5's, which REPLACED MI:3349's.
+ *
+ * The drawn one promised three things: "who collects each of this school's
+ * fees, the gateway and split behind them, and today's collection status".
+ * The middle clause is the Fees & contract tab's subject and the last is a
+ * payments figure `…/fee-collection` does not answer, so two thirds of it
+ * pointed at controls this surface does not have. §6a replaces it with what
+ * the surface is, and says who decides it.
+ */
 export const COLLECTION_PANE_PURPOSE =
-  "Who collects each of this school's fees, the gateway and split behind them, and today's collection status."
+  "Who collects this school's fees, and how a fee is marked paid when the school collects it. Set by Qverse."
 
 /**
  * §3's third element, which B94 §12 puts on drawer tabs and nowhere else — the

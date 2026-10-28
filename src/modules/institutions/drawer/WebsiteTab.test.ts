@@ -22,9 +22,12 @@ vi.mock("@/lib/clients/apiClient", () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 
-vi.mock("@/lib/api-error", () => ({
-  envelopeMessage: (_error: unknown, fallback: string) => fallback,
-}))
+/*
+ * `@/lib/api-error` IS NOT MOCKED, and that is the point since B139 §6a: the
+ * refusal below is chosen by reading the server's envelope, so a stub that
+ * returned the fallback would make every fixture look like a read that merely
+ * failed. The module is pure.
+ */
 
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
@@ -148,18 +151,49 @@ describe("the signpost", () => {
    * will meet, and an empty card would send somebody looking for a broken page
    * instead of for a permission.
    */
-  it("says so when the site cannot be read", async () => {
-    answer = { data: undefined, isError: true, error: new Error("403") }
+  /*
+   * B139 §6a's THREE READ STATES, which replaced the two this pane authored.
+   * §6a names `sites.view` as one of its two grant labels, and this is the
+   * pane that grant guards.
+   */
+  it("names the grant when the read is refused for want of one", async () => {
+    answer = {
+      data: undefined,
+      isError: true,
+      error: {
+        status: 403,
+        data: {
+          error: { code: "MISSING_PERMISSION", permission: "sites.view" },
+        },
+      },
+    }
 
     const html = await render()
 
-    expect(html).toContain("This school&#x27;s site is unreadable.")
+    expect(html).toContain(
+      "Your role can&#x27;t see this. Ask a platform owner for Websites · view."
+    )
+    // No retry on a refusal: asking again cannot grant a permission.
+    expect(html).not.toContain("Try again")
     // The link stays: an operator who cannot read it here may still be sent
     // to the view that names the grant.
     expect(html).toContain('href="/platform/websites?tenant=42"')
   })
 
-  it("says it is reading before the answer arrives", async () => {
-    expect(await render()).toContain("Reading this school&#x27;s site…")
+  it("offers a retry for a read that merely failed", async () => {
+    answer = {
+      data: undefined,
+      isError: true,
+      error: { status: 500, data: { message: "Server Error" } },
+    }
+
+    const html = await render()
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again")
+  })
+
+  it("says §6a's loading line before the answer arrives", async () => {
+    expect(await render()).toContain("Loading…")
   })
 })

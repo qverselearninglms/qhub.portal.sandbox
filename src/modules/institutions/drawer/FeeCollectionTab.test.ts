@@ -23,9 +23,15 @@ vi.mock("@/lib/clients/apiClient", () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 
-vi.mock("@/lib/api-error", () => ({
-  envelopeMessage: (_error: unknown, fallback: string) => fallback,
-}))
+/*
+ * `@/lib/api-error` IS NOT MOCKED, and that is the point since B139 §6a.
+ *
+ * It used to be stubbed to return the fallback, because the pane's own
+ * authored sentence was the fallback. §6a's refusal is chosen by reading the
+ * server's envelope — `error.code` and `error.permission` — so a stub would
+ * make every fixture below look like a read that merely failed, and the
+ * refusal case would pass while testing nothing. The module is pure.
+ */
 
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
@@ -58,6 +64,10 @@ const collection = (over: Record<string, unknown> = {}) => ({
   waysToPay: ["transfer", "cash", "pos"],
   allWaysToPay: ["transfer", "cash", "pos"],
   setAt: null,
+  setBy: null,
+  // Kobo. ₦1,000,000 — the bound `accessRateMinor`'s own rule enforces,
+  // echoed so the refusal can quote the server's figure (B139 §6a item 3).
+  accessRateCeilingMinor: 100000000,
   ...over,
 })
 
@@ -87,7 +97,7 @@ describe("the signpost", () => {
     // `renderToStaticMarkup` escapes the apostrophe; the string itself is
     // straight, which its own suite pins by code point.
     expect(html).toContain(
-      "Who collects each of this school&#x27;s fees, the gateway and split behind them, and today&#x27;s collection status."
+      "Who collects this school&#x27;s fees, and how a fee is marked paid when the school collects it. Set by Qverse."
     )
 
     /*
@@ -160,20 +170,52 @@ describe("the signpost", () => {
    * surface will meet, and an empty card would send somebody looking for a
    * broken page instead of for a permission.
    */
-  it("says so when the setting cannot be read", async () => {
-    answer = { data: undefined, isError: true, error: new Error("403") }
+  /*
+   * B139 §6a's THREE READ STATES, which replaced the two sentences this pane
+   * used to author. The pane and the full screen resolve them through one
+   * function, so these cases are about this pane DRAWING what it resolves.
+   */
+  it("names the grant when the read is refused for want of one", async () => {
+    answer = {
+      data: undefined,
+      isError: true,
+      error: {
+        status: 403,
+        data: {
+          error: {
+            code: "MISSING_PERMISSION",
+            permission: "infrastructure.read",
+          },
+        },
+      },
+    }
 
     const html = await render()
 
-    expect(html).toContain("This school&#x27;s fee collection is unreadable.")
+    expect(html).toContain(
+      "Your role can&#x27;t see this. Ask a platform owner for Infrastructure · view."
+    )
+    // No retry on a refusal: asking again cannot grant a permission.
+    expect(html).not.toContain("Try again")
     // The link stays: an operator who cannot read it here may still be sent to
     // the view that names the grant.
     expect(html).toContain('href="/platform/fee-collection?tenant=42"')
   })
 
-  it("says it is reading before the answer arrives", async () => {
-    expect(await render()).toContain(
-      "Reading how this school collects its fees…"
-    )
+  it("offers a retry for a read that merely failed", async () => {
+    answer = {
+      data: undefined,
+      isError: true,
+      error: { status: 500, data: { message: "Server Error" } },
+    }
+
+    const html = await render()
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again")
+  })
+
+  it("says §6a's loading line before the answer arrives", async () => {
+    expect(await render()).toContain("Loading…")
   })
 })

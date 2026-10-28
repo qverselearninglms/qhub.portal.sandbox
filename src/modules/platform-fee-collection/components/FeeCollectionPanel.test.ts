@@ -61,6 +61,10 @@ const collection = (over: Record<string, unknown> = {}) => ({
   waysToPay: ["transfer", "cash", "pos"],
   allWaysToPay: ["transfer", "cash", "pos"],
   setAt: null,
+  setBy: null,
+  // Kobo. ₦1,000,000 — the bound `accessRateMinor`'s own rule enforces,
+  // echoed so the refusal can quote the server's figure (B139 §6a item 3).
+  accessRateCeilingMinor: 100000000,
   ...over,
 })
 
@@ -100,6 +104,42 @@ const typeAndLeave = async (input: HTMLInputElement, value: string) => {
   })
 }
 
+/**
+ * The same, with the keystroke React would have seen.
+ *
+ * `typeAndLeave` sets `.value` and blurs, which is enough for every commit on
+ * this screen — they all read the typed string off the event rather than off
+ * the draft. It is NOT enough to observe what the FIELD holds afterwards: with
+ * no `input` event the controlled value never reaches `rateDraft`, so a
+ * re-render puts the stored figure back and a test would read a revert the
+ * browser never performs.
+ *
+ * B139 §6a item 3 says the refused figure stays in the field, so the one case
+ * that asserts it has to type the way a person does.
+ */
+const keyInAndLeave = async (input: HTMLInputElement, value: string) => {
+  /*
+   * THROUGH THE PROTOTYPE'S SETTER, because React tracks the last value it
+   * wrote on the node itself. Assigning `input.value` updates that tracker as
+   * well, so React compares the new value with itself, decides nothing
+   * changed and never calls onChange — which is why the plain assignment above
+   * leaves `rateDraft` null.
+   */
+  const setValue = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value"
+  )?.set
+
+  await act(async () => {
+    setValue?.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+  })
+}
+
 beforeEach(() => {
   host = document.createElement("div")
   document.body.appendChild(host)
@@ -123,6 +163,14 @@ describe("who collects the fees", () => {
     expect(text()).toContain("SCHOOL COLLECTS · MANUAL")
   })
 
+  /*
+   * THE CANVAS'S ORDER AND WORDS, with §6a's suffix on the third.
+   *
+   * B139 §6a item 1 keeps the API chip drawn and adds "· coming soon" to it,
+   * because the puller that would read a school's own system does not exist
+   * yet. The suffix is composed onto `MODE_LABELS.api` rather than retyped, so
+   * the canvas's half of the label stays the canvas's.
+   */
   it("offers the three modes in the canvas's order and words", async () => {
     await mount()
 
@@ -133,7 +181,7 @@ describe("who collects the fees", () => {
     ).toEqual([
       "Qverse collects online",
       "School collects · uploads a paid list",
-      "School collects · payment API",
+      "School collects · payment API · coming soon",
     ])
   })
 
@@ -141,10 +189,55 @@ describe("who collects the fees", () => {
     await mount()
 
     await act(async () => {
-      buttonsNamed("School collects · payment API")[0]?.click()
+      buttonsNamed("School collects · uploads a paid list")[0]?.click()
     })
 
-    expect(mocks.save.mock.calls[0]?.[0]).toEqual({ mode: "api" })
+    expect(mocks.save.mock.calls[0]?.[0]).toEqual({ mode: "manual" })
+  })
+
+  /**
+   * §6a item 1 · THE API MODE CANNOT BE CHOSEN YET.
+   *
+   * "Pressing it changes nothing and toasts." Nothing is what matters: the
+   * mode decides whether anything marks a student's fee paid at all, and
+   * choosing one whose reader does not exist would stop every gate clearing.
+   *
+   * NOT DISABLED, which §6a says in as many words — "the API card isn't drawn
+   * disabled" — and a disabled button could not raise the toast that explains
+   * itself.
+   */
+  it("refuses the payment-API mode with a toast and writes nothing", async () => {
+    await mount()
+
+    await act(async () => {
+      buttonsNamed("School collects · payment API · coming soon")[0]?.click()
+    })
+
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "The payment API option opens when Qverse can read a school's system. Use the paid list until then."
+    )
+  })
+
+  /**
+   * AND A SCHOOL ALREADY ON IT KEEPS IT.
+   *
+   * §6a: "A school already set to `api` keeps it and shows the card,
+   * read-only." So the suffix is keyed on what the chip WOULD set, not on the
+   * stored mode — the chip for the mode a school is already in stays plain and
+   * selected, and nothing here can take it away from them.
+   */
+  it("leaves the chip alone for a school already on the payment API", async () => {
+    await mount({ mode: "api" })
+
+    const api = Array.from(host.querySelectorAll('[role="radio"]')).filter(
+      (chip) => chip.textContent?.startsWith("School collects · payment API")
+    )
+
+    expect(api.map((chip) => chip.textContent)).toEqual([
+      "School collects · payment API",
+    ])
+    expect(api[0]?.getAttribute("aria-checked")).toBe("true")
   })
 
   /**
@@ -458,8 +551,100 @@ describe("a reader with no grant", () => {
   })
 })
 
+/**
+ * B139 §6a's THREE READ STATES.
+ *
+ * This slot held two sentences this file wrote, and both docblocks said so:
+ * "the only copy on this screen Design did not write — so they are the first
+ * thing to replace if it ever treats these states". §6a treats them, and the
+ * three cases below are the three it draws.
+ */
+/**
+ * B139 §6a items 2, 3 and 4 — the three the panel draws rather than says.
+ */
+describe("§6a · what the panel gained", () => {
+  /*
+   * ITEM 4 · WHO CHOSE IT. The pair is what discriminates: a school nobody has
+   * chosen for says so, and one that has been names the account and the
+   * instant. Either alone would pass with the line hard-coded.
+   */
+  it("says nobody has chosen when nobody has", async () => {
+    await mount({ setAt: null, setBy: null })
+
+    expect(text()).toContain("Not set yet · Qverse collects online by default")
+  })
+
+  it("names who chose it and when, in the console's own date spelling", async () => {
+    await mount({
+      setAt: "2025-09-11T09:00:00+00:00",
+      setBy: "T. Banda",
+    })
+
+    // 10:00 in Lagos, which is the only clock this console prints.
+    expect(text()).toContain("Set by T. Banda · 11 Sep 2025 · 10:00")
+  })
+
+  /*
+   * ITEM 3 · THE RATE'S REFUSAL. Over the server's ceiling, nothing is sent
+   * and the sentence says so — which is the whole reason it can end "Nothing
+   * was saved." and be true.
+   */
+  it("refuses a rate over the ceiling without sending it", async () => {
+    await mount()
+
+    await keyInAndLeave(field("access-rate")!, "₦2,000,000")
+
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(text()).toContain(
+      "The access fee can't be more than ₦1,000,000. Nothing was saved."
+    )
+    // §6a: "The figure stays in the field." A field put back to the stored
+    // value would leave the operator reading ₦7,500 under a sentence about a
+    // number they can no longer see.
+    expect(field("access-rate")?.value).toBe("₦2,000,000")
+  })
+
+  it("sends a rate at the ceiling, which is not over it", async () => {
+    await mount()
+
+    await typeAndLeave(field("access-rate")!, "₦1,000,000")
+
+    expect(mocks.save.mock.calls[0]?.[0]).toEqual({
+      accessRateMinor: 100000000,
+    })
+    expect(text()).not.toContain("Nothing was saved.")
+  })
+
+  /*
+   * ITEM 2 · THE PAID LIST HAS NO ENDPOINT YET. Drawn where a list is how a
+   * fee gets marked paid, and not on `qverse`, where there is no list — the
+   * pair again, since a note drawn everywhere would pass the first half.
+   */
+  it("says where to send the paid list while the school collects", async () => {
+    await mount({ mode: "manual" })
+
+    expect(text()).toContain(
+      "Uploading the paid list opens in the next Qverse update. Until then, send the list to support@qverselearning.org."
+    )
+  })
+
+  it("says nothing about a paid list while Qverse holds the money", async () => {
+    await mount({ mode: "qverse", schoolCollects: false })
+
+    expect(text()).not.toContain("Uploading the paid list")
+  })
+})
+
 describe("before the answer arrives", () => {
-  it("says it is reading", async () => {
+  const render = async () => {
+    await act(async () => {
+      root.render(
+        createElement(FeeCollectionPanel, { tenantId: 11, short: "KASU" })
+      )
+    })
+  }
+
+  it("says §6a's loading line, and nothing else", async () => {
     mocks.collection.mockReturnValue({
       data: undefined,
       isPending: true,
@@ -467,32 +652,58 @@ describe("before the answer arrives", () => {
       error: null,
     })
 
-    await act(async () => {
-      root.render(
-        createElement(FeeCollectionPanel, { tenantId: 11, short: "KASU" })
-      )
-    })
+    await render()
 
-    expect(text()).toContain("Reading how this school collects its fees…")
+    // "Loading…", with no other copy — §6a's words for the whole state.
+    expect(text()).toBe("Loading…")
   })
 
-  it("says so in the server's words when the read is refused", async () => {
+  /*
+   * THE GRANT IS READ OFF THE ENVELOPE, which is why the fixture carries one:
+   * `EnsurePlatformPermission` answers `error.code = MISSING_PERMISSION` with
+   * `error.permission` beside it, and a fixture holding only a `message` would
+   * have exercised the generic failure while appearing to test the refusal.
+   */
+  it("names the grant to ask a platform owner for", async () => {
     mocks.collection.mockReturnValue({
       data: undefined,
       isPending: false,
       isError: true,
       error: {
         status: 403,
-        data: { message: "You do not have the infrastructure.read grant." },
+        data: {
+          message: "This action requires the infrastructure.read permission.",
+          error: {
+            code: "MISSING_PERMISSION",
+            permission: "infrastructure.read",
+          },
+        },
       },
     })
 
-    await act(async () => {
-      root.render(
-        createElement(FeeCollectionPanel, { tenantId: 11, short: "KASU" })
-      )
+    await render()
+
+    expect(text()).toBe(
+      "Your role can't see this. Ask a platform owner for Infrastructure · view."
+    )
+  })
+
+  /*
+   * AND ANYTHING ELSE OFFERS A RETRY, which the refusal above must not: a 403
+   * is not fixed by asking again, and a button that implied otherwise would
+   * send an operator round a loop instead of to a platform owner.
+   */
+  it("offers a retry for a read that merely failed", async () => {
+    mocks.collection.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: { status: 500, data: { message: "Server Error" } },
     })
 
-    expect(text()).toBe("You do not have the infrastructure.read grant.")
+    await render()
+
+    expect(text()).toContain("This didn't load. Try again.")
+    expect(text()).toContain("Try again")
   })
 })

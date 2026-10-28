@@ -140,6 +140,29 @@ export interface FeeCollection {
 
   /** ISO 8601, or null while no human has chosen. */
   setAt: string | null
+
+  /**
+   * The console's spelling of whoever chose the mode, or null when nobody has
+   * — B139 §6a item 4's "{name}".
+   *
+   * COMPOSED SERVER-SIDE, not a column: `platform_users` holds `first_name`
+   * and `last_name`, both nullable, and `PlatformPersonName` is the one rule
+   * every platform surface composes "T. Banda" by. A client that composed its
+   * own would be a fourth spelling of the same colleague.
+   */
+  setBy: string | null
+
+  /**
+   * The most Qverse may invoice per registered student per session, in kobo —
+   * the bound `accessRateMinor`'s own rule enforces, echoed so the refusal can
+   * quote it.
+   *
+   * ON THE WIRE AND NOT A CONSTANT HERE, because §6a item 3 says the refusal
+   * names the SERVER's ceiling, not the canvas's ₦10,000. A client copy would
+   * name one figure while the server refused at another, and the operator
+   * would be told the wrong one.
+   */
+  accessRateCeilingMinor: number
 }
 
 /**
