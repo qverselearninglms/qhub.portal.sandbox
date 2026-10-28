@@ -68,6 +68,7 @@ import {
   shortNameUseLabel,
   typedShortName,
   WIZARD_STEP_FIELDS,
+  FEES_STEP_LABEL,
   feesStepNote,
   PROVISIONED_DONE,
   WIZARD_STEPS,
@@ -97,6 +98,27 @@ import type { ProgramCategory } from "@/modules/program-setup/types"
  * and it goes back on the end rather than folding into any of them.
  */
 const STEPS = [...WIZARD_STEPS, REVIEW_STEP_LABEL]
+
+/**
+ * What the stepper DRAWS, which is one more than the form navigates.
+ *
+ * `STEPS` is the form: it indexes `WIZARD_STEP_FIELDS`, it decides
+ * `isLastStep`, and submit lives on its last entry. Fees & contract is NOT one
+ * of those — it runs after provisioning, on a tenant that does not exist until
+ * Review submits (see `feesStepNote`). So it must not join `STEPS` or every
+ * per-step validation would renumber and submit would move.
+ *
+ * But it has to be SEEN. The canvas draws it as a step, and the first lift of
+ * this omitted the chip on the reasoning that the stepper is replaced by the
+ * provisioning panel by the time the step runs. That reasoning does not
+ * survive an operator: a step you cannot see until you have already finished
+ * is a step nobody knows exists, which is exactly how it was reported missing.
+ *
+ * Drawn here as a trailing chip. `step` never reaches this index, so it stays
+ * in the future state throughout the form — visible as the path's last stop,
+ * and not clickable before there is a school to bill.
+ */
+const STEPPER = [...STEPS, FEES_STEP_LABEL]
 
 /**
  * Onboards an institution, lifted from the draft.
@@ -750,7 +772,7 @@ export function ProvisionInstitutionDialog() {
           ) : (
             <>
               <div style={{ display: "flex", gap: 6, marginBottom: 22 }}>
-                {STEPS.map((label, i) => (
+                {STEPPER.map((label, i) => (
                   <div key={label} style={{ flex: 1 }}>
                     <div
                       style={{

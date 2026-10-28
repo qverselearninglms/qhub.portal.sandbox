@@ -115,9 +115,23 @@ describe("what it did not disturb", () => {
     expect(REVIEW_STEP_LABEL).toBe("Review")
   })
 
-  it("adds no step chip, because this phase is outside the stepper", () => {
-    // The stepper renders inside the else-branch of the provisioning ternary,
-    // so by the time this phase shows there is no stepper on screen to label.
-    expect(dialog).not.toContain("FEES_STEP_LABEL")
+  /*
+   * THE CHIP IS DRAWN, and the first lift of this got it wrong.
+   *
+   * It shipped with no chip, on the reasoning that the stepper is replaced by
+   * the provisioning panel by the time the step runs. True, and beside the
+   * point: the operator walks the form first, and a step that appears only
+   * after they have finished is one they never knew was coming. It was
+   * reported missing within the hour.
+   *
+   * So the stepper draws one more entry than the form navigates. The split is
+   * the thing to pin: `STEPS` stays the form's, `STEPPER` is what is drawn.
+   */
+  it("draws the step as the path's last chip, without joining the form's steps", () => {
+    expect(dialog).toContain("const STEPPER = [...STEPS, FEES_STEP_LABEL]")
+    expect(dialog).toContain("{STEPPER.map((label, i) => (")
+
+    // Navigation still reads the shorter list: submit must not move.
+    expect(dialog).toContain("const isLastStep = step === STEPS.length - 1")
   })
 })
