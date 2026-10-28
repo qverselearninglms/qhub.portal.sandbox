@@ -7,6 +7,7 @@ import { Controller, useForm, useWatch } from "react-hook-form"
 
 import {
   useProvisionInstitution,
+  useProvisioningProgress,
   useRetryProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { ProvisioningPanel } from "@/modules/institutions/components/ProvisioningPanel"
@@ -67,6 +68,8 @@ import {
   shortNameUseLabel,
   typedShortName,
   WIZARD_STEP_FIELDS,
+  feesStepNote,
+  PROVISIONED_DONE,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
 import {
@@ -84,6 +87,7 @@ import {
   SECTION_TYPES,
   THEMES,
 } from "@/modules/platform-websites/types"
+import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import type { ProgramCategory } from "@/modules/program-setup/types"
 
 /**
@@ -233,6 +237,16 @@ export function ProvisionInstitutionDialog() {
   // form and becomes a progress panel. The run may finish, fail, or stop and
   // wait for a credential; all three are the panel's business, not the form's.
   const [provisioningId, setProvisioningId] = useState<number | null>(null)
+
+  /*
+   * THE CANVAS'S FEES & CONTRACT STEP, held until the tenant exists.
+   *
+   * Set from the provisioning panel's own Done button once the run has
+   * SUCCEEDED — see `feesStepNote` in wizardAdmin for why it cannot run where
+   * the canvas draws it. Null means the step is not showing, which is every
+   * state before a successful run and after the operator finishes.
+   */
+  const [feesFor, setFeesFor] = useState<number | null>(null)
   // The new institution's primary host, from the POST's answer, for the run's
   // done state (MI40:3571).
   const [provisionedDomain, setProvisionedDomain] = useState("")
@@ -240,6 +254,14 @@ export function ProvisionInstitutionDialog() {
   // "Retry as-is" re-runs the run the tenant already has. It takes the tenant
   // id and nothing else — the wizard's answers are the API's to remember.
   const retry = useRetryProvisioning(provisioningId)
+
+  /*
+   * The SAME query the panel polls (`["platform", "provisioning", id]`), so
+   * reading it here costs no extra request — TanStack dedupes by key. Only the
+   * status is wanted: whether the run got far enough for a contract to exist.
+   */
+  const provisioned =
+    useProvisioningProgress(provisioningId).data?.status === "SUCCEEDED"
 
   // Suggest a slug from the name until the operator edits it themselves — the
   // slug becomes the database name AND the institution's address (D5), so a
@@ -633,13 +655,71 @@ export function ProvisionInstitutionDialog() {
             and courses.
           </div>
 
-          {provisioningId !== null ? (
+          {feesFor !== null ? (
+            /*
+             * THE CANVAS'S STEP 4 (MI:4203-4206), at the first moment it can
+             * run. The canvas draws a one-line note and then an <iframe> of
+             * the Fees & contract screen; production cannot frame a console
+             * route, so it mounts the real one — the same component the
+             * institution drawer's Fees & contract tab mounts, against the
+             * tenant the run just created.
+             */
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--txt3)",
+                  lineHeight: 1.5,
+                }}
+              >
+                {feesStepNote(form.getValues("name"))}
+              </div>
+
+              <FeesContractTab
+                tenantId={feesFor}
+                school={form.getValues("name")}
+                short={shortName.value}
+              />
+
+              <div style={{ display: "flex", marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={close}
+                  style={{
+                    marginLeft: "auto",
+                    background: "var(--accent)",
+                    color: "#fff",
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    padding: "11px 22px",
+                    borderRadius: 11,
+                    border: 0,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {PROVISIONED_DONE}
+                </button>
+              </div>
+            </div>
+          ) : provisioningId !== null ? (
             <ProvisioningPanel
               tenantId={provisioningId}
               name={form.getValues("name")}
               host={form.getValues("dbHost") ?? null}
               domain={provisionedDomain}
-              onDone={close}
+              /*
+               * The panel's drawn success button keeps its label and only
+               * changes destination: on a SUCCEEDED run it opens the canvas's
+               * Fees & contract step instead of closing. Every other state —
+               * failed, paused, timed out — still closes, because there is no
+               * tenant with a contract to set.
+               */
+              onDone={
+                provisioned && provisioningId !== null
+                  ? () => setFeesFor(provisioningId)
+                  : close
+              }
               onBackToForm={() => {
                 setProvisioningId(null)
                 setStep(0)

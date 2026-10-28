@@ -286,6 +286,44 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
   ["adminName", "adminEmail"],
 ]
 
+/* ── Fees & contract, the canvas's fourth step ───────────────────── */
+
+/**
+ * THE CANVAS'S STEP 4, AND WHY IT RUNS WHERE IT DOES.
+ *
+ * `Marketing Intelligence.dc.html` draws five wizard steps — "Identity &
+ * admin", "Academics", "Platform", "Fees & contract", "Review" — and the
+ * fourth is an `<iframe>` of the Fees & contract screen, carrying the line
+ * below. Production had no equivalent at all.
+ *
+ * IT CANNOT RUN WHERE IT IS DRAWN. `fee_contracts` is a TENANT table, and the
+ * school's database does not exist until provisioning builds it — which the
+ * canvas's own Review step triggers AFTER this one ("Provisioning creates a
+ * live, empty tenant"). `ContractFeeProvisioner` is what seeds the three fee
+ * rows, during that run. So at the moment the canvas draws this step there is
+ * nothing to author a contract against.
+ *
+ * So it runs at the first moment it can: the instant the run SUCCEEDS, still
+ * inside the wizard, on the tenant that now exists. The operator sets the fees
+ * without leaving the flow, which is what the drawn line promises — and its
+ * own second half promises the alternative, publishing later from the drawer,
+ * which is exactly what happens if they close instead.
+ *
+ * Ruled by the user on 2026-10-27 after this was put to them as a choice
+ * between running it here, drawing it where the canvas has it and leaving it
+ * dead, or reducing it to a signpost.
+ */
+export const FEES_STEP_LABEL = "Fees & contract"
+
+/** MI:4204, verbatim. `{school}` is the name the operator just typed. */
+export function feesStepNote(school: string): string {
+  return (
+    `Pick the fees Qverse collects for ${school}: whose money each one is, ` +
+    "when it's raised and what it unlocks. Publish here, or continue with a " +
+    "draft and publish from the institution drawer → Fees & contract."
+  )
+}
+
 /* ── The school's website, on the Branding step ──────────────────── */
 
 /**
