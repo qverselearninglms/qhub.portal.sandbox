@@ -6,6 +6,7 @@ import { errorCode } from "@/lib/api-error"
 
 import { previewColour } from "@/modules/registration-form/components/branding-tab"
 import { restoreRefusalSaid } from "@/modules/registration-form/components/locked-fields"
+import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
 import {
   BEFORE_PUBLISHING,
   BUTTON_CODE_HEADING,
@@ -409,7 +410,7 @@ export function PublishTab({
                       onError: (error: unknown) =>
                         toast.error(
                           restoreRefusalSaid(errorCode(error), key) ??
-                            "That field was not restored."
+                            REFUSAL_FALLBACK
                         ),
                     })
                   }
@@ -440,7 +441,7 @@ export function PublishTab({
             publish.mutate(undefined, {
               onSuccess: (row) =>
                 toast.success(publishedToast(row.version, publicUrl)),
-              onError: () => toast.error("That form was not published."),
+              onError: () => toast.error(REFUSAL_FALLBACK),
             })
           }
           style={{

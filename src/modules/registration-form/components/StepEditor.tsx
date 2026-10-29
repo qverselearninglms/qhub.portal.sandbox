@@ -9,9 +9,7 @@ import {
   confirmStepRemove,
 } from "@/modules/registration-form/components/confirm-dialog"
 
-import { envelopeMessage } from "@/lib/api-error"
-
-import { stepRefusalSaid } from "@/modules/registration-form/components/refusal-copy"
+import { stepRefusalSentence } from "@/modules/registration-form/components/refusal-copy"
 import {
   PALETTE_HEADING,
   addableChips,
@@ -94,34 +92,26 @@ export function StepEditor({
   const [description, setDescription] = useState(step.description ?? "")
 
   /**
-   * THE DRAWN SENTENCE WHERE THERE IS ONE (B110), and the generic line where
-   * there is not.
+   * THE DRAWN SENTENCE WHERE THERE IS ONE (B110), AND §A5's ONE LINE WHERE
+   * THERE IS NOT.
    *
    * REORDERING FIELDS CAN RAISE THE SAME CONDITIONAL REFUSAL AS REORDERING
    * STEPS: `reassertConditions()` runs over the whole form for both, so a
    * field moved above the answer it depends on is refused here too, and it
-   * earns the same sentence. A framework 422 — a stale step id, a malformed
-   * body — still carries words of its own worth showing.
+   * earns the same sentence.
+   *
+   * B144 §A5 TOOK THE SECOND LINE AWAY, and with it the four headlines this
+   * helper used to be handed ("That step was not saved." and its siblings). A
+   * framework 422 — a stale step id, a malformed body — does carry words of
+   * its own, but they are the server's, and §A5(b) is explicit that those
+   * never reach a registrar.
    */
-  const refused = (said: string) => (error: unknown) => {
-    const drawn = stepRefusalSaid(error, steps)
-
-    if (drawn !== null) {
-      toast.error(drawn)
-
-      return
-    }
-
-    toast.error(said, {
-      description: envelopeMessage(error, "Nothing was changed."),
-    })
+  const refused = (error: unknown) => {
+    toast.error(stepRefusalSentence(error, steps))
   }
 
   const commit = (patch: { title?: string; description?: string | null }) => {
-    update.mutate(
-      { stepId: step.id, patch },
-      { onError: refused("That step was not saved.") }
-    )
+    update.mutate({ stepId: step.id, patch }, { onError: refused })
   }
 
   const moveField = (fieldId: number, direction: "up" | "down") => {
@@ -132,10 +122,7 @@ export function StepEditor({
       return
     }
 
-    reorderFields.mutate(
-      { stepId: step.id, fieldIds },
-      { onError: refused("Those fields were not reordered.") }
-    )
+    reorderFields.mutate({ stepId: step.id, fieldIds }, { onError: refused })
   }
 
   const note = lockedFieldsNote(step)
@@ -428,7 +415,7 @@ export function StepEditor({
 
                   addField.mutate(
                     { stepId: step.id, body: newFieldPayload(row) },
-                    { onError: refused("That field was not added.") }
+                    { onError: refused }
                   )
                 }}
                 style={{
@@ -470,7 +457,7 @@ export function StepEditor({
                   onSelect(next)
                 }
               },
-              onError: refused("That step was not removed."),
+              onError: refused,
             }
           )
         }}

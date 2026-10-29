@@ -2,9 +2,7 @@
 
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
-
-import { stepRefusalSaid } from "@/modules/registration-form/components/refusal-copy"
+import { stepRefusalSentence } from "@/modules/registration-form/components/refusal-copy"
 import {
   ADD_STEP_LABEL,
   NEW_STEP_TITLE,
@@ -51,28 +49,19 @@ export function StepStrip({
   const review = reviewRow(steps, selectedId)
 
   /**
-   * THE DRAWN SENTENCE WHERE THERE IS ONE, and the generic line where there
-   * is not (B110).
+   * THE DRAWN SENTENCE WHERE THERE IS ONE (B110), AND §A5's ONE LINE WHERE
+   * THERE IS NOT.
    *
-   * The sentence REPLACES the headline rather than sitting under it: B110
+   * The sentence IS the whole toast rather than a line under a headline: B110
    * words these as the whole toast ("A form needs at least one step."), and a
-   * generic headline above it would say the same thing twice. Where no
-   * sentence is drawn — a framework 422 from a stale step id, a malformed
-   * body — the old shape stands, and `envelopeMessage` does have words to
-   * show for those.
+   * generic headline above it would say the same thing twice.
+   *
+   * B144 §A5 SETTLED THE OTHER HALF. Where no sentence is drawn — a framework
+   * 422 from a stale step id, a malformed body — the toast is §A5's single
+   * line, and the server's own words are not shown under it (§A5(b)).
    */
-  const refused = (said: string) => (error: unknown) => {
-    const drawn = stepRefusalSaid(error, steps)
-
-    if (drawn !== null) {
-      toast.error(drawn)
-
-      return
-    }
-
-    toast.error(said, {
-      description: envelopeMessage(error, "Nothing was changed."),
-    })
+  const refused = (error: unknown) => {
+    toast.error(stepRefusalSentence(error, steps))
   }
 
   const move = (stepId: number, direction: "up" | "down") => {
@@ -100,7 +89,7 @@ export function StepStrip({
          * would strand rather than only saying the move failed. The generic
          * line below is what a framework 422 still gets.
          */
-        onError: refused("Those steps were not reordered."),
+        onError: refused,
       }
     )
   }
@@ -325,7 +314,7 @@ export function StepStrip({
                     onSelect(landed)
                   }
                 },
-                onError: refused("That step was not added."),
+                onError: refused,
               }
             )
           }

@@ -3,12 +3,12 @@
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import {
   GRANT_LABELS,
   grantRefusal,
 } from "@/modules/platform-fee-collection/drawn"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
+import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
 import {
   admissionListIsWritable,
   useRegistrationFormHost,
@@ -195,10 +195,18 @@ export function AdmissionListTab({
   const headings = Object.values(columns)
 
   /**
-   * THE DRAWN SENTENCE ON THE CARD WHERE THERE IS ONE, and the module's
-   * generic toast where there is not. A whole-file refusal the canvas words is
-   * part of the card (`:320`); one it does not word would otherwise be
-   * silent, so it falls back to the convention every other tab here uses.
+   * THE DRAWN SENTENCE ON THE CARD WHERE THERE IS ONE, and a one-line toast
+   * where there is not. A whole-file refusal the canvas words is part of the
+   * card (`:320`); one it does not word would otherwise be silent.
+   *
+   * B144 §A5(b) TOOK THE SECOND LINE AWAY. This used to show the server's own
+   * sentence under the headline, which §A5 forbids reaching a registrar.
+   *
+   * THE HEADLINE IS STILL A PARAMETER, for one reason: §A5 rules on form-
+   * builder WRITE failures, and only one of this tab's two uses is a write.
+   * The import passes §A5's sentence; the dry-run check that reads a chosen
+   * file changes nothing, so §A5(a)'s substitution does not reach it and it
+   * keeps a line no bundle has yet worded.
    */
   const refusedBy = (said: string) => (error: unknown) => {
     setChosen(null)
@@ -209,9 +217,7 @@ export function AdmissionListTab({
     setRefused(drawn)
 
     if (drawn === null) {
-      toast.error(said, {
-        description: envelopeMessage(error, "Nothing was changed."),
-      })
+      toast.error(said)
     }
   }
 
@@ -601,7 +607,7 @@ export function AdmissionListTab({
                           setChosen(null)
                           toast.success(importedToast(answer.upload.counts))
                         },
-                        onError: refusedBy("That list was not imported."),
+                        onError: refusedBy(REFUSAL_FALLBACK),
                       }
                     )
                   }}

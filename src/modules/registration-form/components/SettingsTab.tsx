@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
 import {
   ADMISSION_CHECK,
   AFTER_SUBMITTING,
@@ -99,9 +100,9 @@ export function SettingsTab({
          * NO SENTENCE TO SHOW. The settings write answers either a framework
          * validation 422 (clearing one of the three boxes that are `string`
          * without `nullable`) or a guard refusal, and neither carries drawn
-         * copy for this surface.
+         * copy for this surface — so it falls to B144 §A5's one line.
          */
-        toast.error("That setting was not saved."),
+        toast.error(REFUSAL_FALLBACK),
     })
 
   const dates = dateError(settings)

@@ -48,8 +48,27 @@ import { lockedFieldName } from "./locked-fields"
  * this file's.
  */
 
-/** What an unrecognised refusal says. */
-export const REFUSAL_FALLBACK = "That change did not save."
+/**
+ * WHAT ANYTHING UNWORDED SAYS — B144 §A5(a), and §B7 on the contraction.
+ *
+ * ONE SENTENCE, NO SECOND LINE. §A5 collapses the builder's eleven
+ * engineer-authored failure titles — "That step was not saved.", "That logo
+ * was not saved.", "Those fields were not reordered.", "That form was not
+ * published." and the rest — into this one, and §A5(b) forbids the server's
+ * own `message` from being shown under it, untyped framework 422s included.
+ * A typed refusal still earns its drawn sentence; only the unworded lands
+ * here.
+ *
+ * §B7 WITHDREW B110's "did not" in as many words, for the reason that the
+ * estate uses contractions. The sentence carries §A5's "Try again." because
+ * §A5 is the ruling for this screen; §B7's shorter form is the fee-collection
+ * surface's, where it already ships.
+ *
+ * IT IS THE INLINE FALLBACK TOO. The inspector renders `refusalSentence`
+ * under the field rather than as a toast, and a second catch-all on the same
+ * screen is the drift §A5 exists to remove.
+ */
+export const REFUSAL_FALLBACK = "That change didn't save. Try again."
 
 /**
  * The sentence for a min/max pair that can never be satisfied (B110 §2).

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
 import {
   BRAND_COLOUR_HEADING,
   BRAND_SWATCHES,
@@ -152,7 +153,7 @@ export function BrandingTab({
 
   const commit = (patch: Record<string, unknown>) =>
     save.mutate(patch, {
-      onError: () => toast.error("That change was not saved."),
+      onError: () => toast.error(REFUSAL_FALLBACK),
     })
 
   return (
@@ -211,7 +212,7 @@ export function BrandingTab({
 
               upload.mutate(
                 { file },
-                { onError: () => toast.error("That logo was not saved.") }
+                { onError: () => toast.error(REFUSAL_FALLBACK) }
               )
             }}
           />

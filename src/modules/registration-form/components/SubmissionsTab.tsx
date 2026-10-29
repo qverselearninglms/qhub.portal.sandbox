@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import {
   SUBMISSION_COLUMNS,
   SUBMISSION_EMPTY,
@@ -107,10 +106,16 @@ export function SubmissionsTab({
 
         toast.success(submissionsExportedToast(summary?.submitted ?? 0))
       },
-      onError: (error) =>
-        toast.error("The export did not run.", {
-          description: envelopeMessage(error, "Nothing was exported."),
-        }),
+      /*
+       * NO SECOND LINE — B144 §A5(b). This used to show the server's own
+       * sentence under the headline.
+       *
+       * THE HEADLINE IS NOT §A5's. An export is not a write, and "That change
+       * didn't save" would describe something this action never tried to do.
+       * No bundle has worded an export failure, so this stays the engineer's
+       * line until one does.
+       */
+      onError: () => toast.error("The export did not run."),
     })
   }
 

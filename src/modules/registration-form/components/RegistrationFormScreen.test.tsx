@@ -939,9 +939,12 @@ describe("the admission list tab", () => {
 
     await choose(new File(["x"], "roll.csv", { type: "text/csv" }))
 
-    expect(toast.error).toHaveBeenCalledWith("That file was not read.", {
-      description: "Nothing was changed.",
-    })
+    /*
+     * ONE ARGUMENT — B144 §A5(b). The second line used to carry the server's
+     * own sentence. The headline is not §A5's, because reading a chosen file
+     * to check it is not a write (see `refusedBy`).
+     */
+    expect(toast.error).toHaveBeenCalledWith("That file was not read.")
   })
 
   it("clears a drawn refusal when the next file is chosen", async () => {
@@ -1851,7 +1854,7 @@ describe("the publish & share tab", () => {
         "LOCKED_FIELD_NOT_SEEDED",
         "This version doesn't include “Matric number”, so it can't be restored. Start a new draft from the latest version to get it back.",
       ],
-      ["SOMETHING_NEW", "That field was not restored."],
+      ["SOMETHING_NEW", "That change didn't save. Try again."],
     ] as const) {
       lockedFieldRestored.mockImplementation(
         (_key: string, opts: { onError?: (e: unknown) => void }) =>
@@ -2012,7 +2015,9 @@ describe("the publish & share tab", () => {
 
     await act(async () => inCard("Before publishing", "Publish v2")?.click())
 
-    expect(toast.error).toHaveBeenCalledWith("That form was not published.")
+    expect(toast.error).toHaveBeenCalledWith(
+      "That change didn't save. Try again."
+    )
   })
 
   /** The hole ruling §5 left, now filled by B111 §1. */
@@ -3470,7 +3475,7 @@ describe("the settings tab", () => {
     expect(host.textContent).not.toContain("Semesters this session")
   })
 
-  it("says a setting was not saved when the write is refused", async () => {
+  it("withholds the server's words when a setting write is refused", async () => {
     withSettings()
     settingsSaved.mockImplementation(
       (_patch: unknown, opts: { onError?: (e: unknown) => void }) =>
@@ -3489,7 +3494,14 @@ describe("the settings tab", () => {
 
     await choose(byLabel("Opens") as HTMLElement, "2026-09-15")
 
-    expect(toast.error).toHaveBeenCalledWith("That setting was not saved.")
+    /*
+     * THE MOCK ANSWERS "The given data was invalid." and the registrar never
+     * reads it — B144 §A5(b) on untyped framework 422s. One argument, so the
+     * assertion fails if a second line comes back.
+     */
+    expect(toast.error).toHaveBeenCalledWith(
+      "That change didn't save. Try again."
+    )
   })
 
   it("gives a reader every control disabled and no Clear", async () => {
@@ -3984,7 +3996,7 @@ describe("the step strip", () => {
       )
     })
 
-    it("keeps the generic line for a refusal with no drawn sentence", async () => {
+    it("falls to §A5's one line, with the server's words withheld", async () => {
       withNamedField()
       fail({ status: 500, data: { message: "Server error" } })
 
@@ -3998,8 +4010,7 @@ describe("the step strip", () => {
       await act(async () => byLabel("Move Education up")?.click())
 
       expect(toast.error).toHaveBeenCalledWith(
-        "Those steps were not reordered.",
-        { description: "Server error" }
+        "That change didn't save. Try again."
       )
     })
   })
@@ -4433,7 +4444,7 @@ describe("a refused field reorder", () => {
     )
   })
 
-  it("keeps the generic line where no sentence is drawn", async () => {
+  it("falls to §A5's one line where no sentence is drawn", async () => {
     withTwoFields()
     fieldsReordered.mockImplementation(
       (_vars: unknown, opts: { onError?: (e: unknown) => void }) =>
@@ -4450,8 +4461,7 @@ describe("a refused field reorder", () => {
     await act(async () => byLabel("Move Your hostel choice up")?.click())
 
     expect(toast.error).toHaveBeenCalledWith(
-      "Those fields were not reordered.",
-      { description: "Server error" }
+      "That change didn't save. Try again."
     )
   })
 })
@@ -5855,7 +5865,7 @@ describe("the field inspector", () => {
 
       /* No drawn sentence for this code, so the catch-all — but it must be
        * drawn in the right place. */
-      expect(alert.textContent).toBe("That change did not save.")
+      expect(alert.textContent).toBe("That change didn't save. Try again.")
       expect(inFooter(alert)).toBe(true)
     })
 
@@ -5994,7 +6004,7 @@ describe("the field inspector", () => {
       await type(box, "Something")
       await blur(box)
 
-      expect(alerts()).toEqual(["That change did not save."])
+      expect(alerts()).toEqual(["That change didn't save. Try again."])
     })
 
     it("names the type from a validation 422, which carries no code", async () => {
