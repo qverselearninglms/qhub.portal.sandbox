@@ -7,7 +7,9 @@ import {
   bankFieldBody,
   effectsDrawn,
   GRANT_LABELS,
+  GRANT_UNLABELLED,
   grantRefusal,
+  grantRefusalOrNull,
   minorFromTypedNaira,
   modeLine,
   PAID_LIST_PLACEHOLDER_NOTE,
@@ -390,29 +392,40 @@ describe("§6a · the three read states", () => {
   })
 
   /*
-   * THE FIVE GRANT LABELS DESIGN HAS DRAWN, and no sixth — §6a's two plus
-   * B143 §4's three. A grant neither ruling named has no drawn label, and
-   * `grantRefusal` answers null so the caller falls through to the generic
-   * failure rather than inventing one.
+   * THE LABELS §6a AND B143 §4 DREW — two plus three. B144 §A2's sixth
+   * (`institutions.update`) is asserted on its own below, and the CLOSED SET
+   * now belongs to `platform-shared/grants.labelled.test.ts`, which owns §A2's
+   * "a test asserts there are no gaps" and checks the table against the 43
+   * grants a console route actually gates on.
    *
-   * THE CLOSED SET IS THE ASSERTION. Each label on its own would pass against
-   * a table that had quietly grown a sixth entry somebody authored, which is
-   * the way an invented grant label would actually arrive.
+   * THE COUNT IS DERIVED, NOT WRITTEN. This block asserted a hard-coded five,
+   * and §A2's sixth label made it fail — correctly, but the kind of failure
+   * where the fix is to retype a number. Counting the entries this test names
+   * keeps the two in step.
    */
-  it("names the five grants Design drew labels for", () => {
-    expect(GRANT_LABELS["infrastructure.read"]).toBe("Infrastructure · view")
-    expect(GRANT_LABELS["sites.view"]).toBe("Websites · view")
-    expect(GRANT_LABELS["regforms.read"]).toBe("Registration forms · view")
-    expect(GRANT_LABELS["regforms.manage"]).toBe("Registration forms · manage")
-    expect(GRANT_LABELS["contracts.read"]).toBe("Fees & contracts · view")
+  it("names the grants §6a and B143 §4 drew labels for", () => {
+    const drawnHere = {
+      /* §6a */
+      "infrastructure.read": "Infrastructure · view",
+      "sites.view": "Websites · view",
+      /* B143 §4 */
+      "regforms.read": "Registration forms · view",
+      "regforms.manage": "Registration forms · manage",
+      "contracts.read": "Fees & contracts · view",
+    } as const
 
-    expect(Object.keys(GRANT_LABELS).sort()).toEqual([
-      "contracts.read",
-      "infrastructure.read",
-      "regforms.manage",
-      "regforms.read",
-      "sites.view",
-    ])
+    for (const [grant, label] of Object.entries(drawnHere)) {
+      expect(GRANT_LABELS[grant]).toBe(label)
+    }
+
+    /*
+     * AND NOTHING ELSE SNUCK IN BESIDE THEM. The table may only hold these
+     * five plus labels a LATER ruling drew — which today is §A2's one — so a
+     * sixth entry nobody ruled still reddens here.
+     */
+    expect(Object.keys(GRANT_LABELS).length).toBe(
+      Object.keys(drawnHere).length + 1
+    )
   })
 
   it("composes §6a's refusal around the drawn label", () => {
@@ -453,8 +466,68 @@ describe("§6a · the three read states", () => {
     }
   })
 
-  it("has no sentence for a grant nobody drew a label for", () => {
-    expect(grantRefusal("institutions.create")).toBeNull()
+  /**
+   * B144 §A2 — THE WRITE ARM. "Your role can't change this." for a refused
+   * press, against "can't see this" for a refused read.
+   *
+   * §6a drew the read arm only, and a write refused for want of a grant was
+   * reaching it — telling an operator they could not SEE a control they could
+   * see perfectly well and had just pressed.
+   */
+  it("says can't CHANGE this for a write, and can't SEE this for a read", () => {
+    expect(grantRefusal("contracts.read", "write")).toBe(
+      "Your role can't change this. Ask a platform owner for Fees & contracts · view."
+    )
+
+    expect(grantRefusal("contracts.read", "read")).toBe(
+      "Your role can't see this. Ask a platform owner for Fees & contracts · view."
+    )
+
+    /* Read is the default, so §6a's shipped callers are untouched. */
+    expect(grantRefusal("contracts.read")).toBe(
+      grantRefusal("contracts.read", "read")
+    )
+  })
+
+  /** §A2's own label for the console's main write grant. */
+  it("labels institutions.update", () => {
+    expect(GRANT_LABELS["institutions.update"]).toBe("Institutions · edit")
+  })
+
+  /**
+   * B144 §A2 — AN UNLABELLED GRANT NOW GETS A SENTENCE, which §A2 calls "a
+   * bug, but a sentence anyway": a bug because §A2 also rules every console
+   * grant must have a label, and 37 do not yet.
+   *
+   * THIS IS A BEHAVIOUR CHANGE, so both halves are asserted: the composer
+   * answers the sentence, and the `OrNull` twin still answers null. The twin
+   * exists for `readState` alone, which needs the distinction to decide
+   * whether Try again is offered — §6a offers a retry for a read that FAILED
+   * and never for one that was REFUSED.
+   */
+  it("gives an unlabelled grant a sentence, and keeps null for readState", () => {
+    expect(grantRefusal("institutions.suspend")).toBe(GRANT_UNLABELLED)
+    expect(GRANT_UNLABELLED).toBe(
+      "Your role can't do this. Ask a platform owner to check your role."
+    )
+
+    expect(grantRefusalOrNull("institutions.suspend")).toBeNull()
+    expect(grantRefusalOrNull("contracts.read")).toBe(
+      grantRefusal("contracts.read")
+    )
+  })
+
+  it("still offers Try again for a refusal it cannot name", () => {
+    const refused = {
+      data: {
+        error: {
+          code: "MISSING_PERMISSION",
+          permission: "institutions.suspend",
+        },
+      },
+    }
+
+    expect(readState(refused, true)).toEqual({ text: READ_FAILED, retry: true })
   })
 
   it("is §6a's failure line and its button", () => {

@@ -4,7 +4,10 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
-import { GRANT_LABELS } from "@/modules/platform-fee-collection/drawn"
+import {
+  GRANT_LABELS,
+  grantRefusal,
+} from "@/modules/platform-fee-collection/drawn"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   admissionListIsWritable,
@@ -12,7 +15,6 @@ import {
 } from "@/modules/registration-form/host"
 import {
   type AdmissionCheck,
-  admissionListRefused,
   CANCEL_LABEL,
   CHECK_HEADING,
   CHECK_OFF_WARNING,
@@ -264,7 +266,13 @@ export function AdmissionListTab({
             lineHeight: 1.55,
           }}
         >
-          {admissionListRefused(refusedLabel)}
+          {/*
+            B144 §A2 — the SHARED composer, not this surface's own sentence.
+            `refusedLabel` is still what gates the branch (an unlabelled grant
+            falls through to the ordinary body, §6a's rule), but the words come
+            from one place now.
+          */}
+          {grantRefusal(refusedGrant as string)}
         </div>
       </div>
     )

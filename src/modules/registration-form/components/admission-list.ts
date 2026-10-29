@@ -910,54 +910,32 @@ export function templateFilename(slug: string): string {
 }
 
 /* ------------------------------------------------------------------ *
- * B143 §5 — the console operator who does not hold `contracts.read`
+ * B143 §5, as B144 §A2 re-rules it
  * ------------------------------------------------------------------ */
 
-/**
- * §5's card body: "Neither an empty list nor a zero: it's a refusal that names
- * the grant, the same as every other grant-gated read."
- *
- * ===================================================================
- * WHY THE EMPTY LIST WAS THE WRONG ANSWER, IN THIS SURFACE'S OWN TERMS
- * ===================================================================
- * `NO_STUDENTS_MATCH` is an ASSERTION — it says the school's registrar has
- * uploaded nobody who matches. Drawn over a 403 it tells an operator something
- * false about the school, and the operator's next move is to ask the registrar
- * to re-upload a list that is already there. §5's sentence instead names the
- * one thing that is actually true and the one action that fixes it.
- *
- * ===================================================================
- * THE GATE IS `contracts.read`, WHICH IS NOT THIS TAB'S FAMILY
- * ===================================================================
- * `routes/api/platform.php:1166` reads: "`contracts.read` AND NOT A GRANT OF
- * ITS OWN. This is the source a waiver is written against — a Qverse actor
- * picks the student from it — so it is part of the Fees & contracts surface
- * B93 ruling 9 put on platform permissions". §5 keeps that gate (✓ existing)
- * and does NOT grant it to SUPPORT.
- *
- * So the refusal names a grant from a DIFFERENT family than the tab it sits
- * in — which is exactly why the sentence spells the grant out rather than
- * saying "this tab". An operator who holds `regforms.manage` and can edit
- * every other pane has no reason to guess that the admission list is fees.
- *
- * THE LABEL COMES FROM `GRANT_LABELS`, not from this string. B143 §4 added
- * `contracts.read` to that table in the same bundle, and it is what an
- * operator repeats to a platform owner — two spellings of a grant's name is
- * one of them being wrong.
- */
-export function admissionListRefused(label: string): string {
-  return `You need ${label} to see the admission list. Ask a platform owner for it.`
-}
-
 /*
- * §5's "There's no Try again." is an ABSENCE, so it has no constant here.
+ * THE SENTENCE THAT WAS HERE IS WITHDRAWN — B144 §A2.
  *
- * A `const ADMISSION_REFUSAL_HAS_RETRY = false` was the first attempt and was
- * dead code: nothing could read it, because the thing it describes is a
- * button that is not rendered. The absence is asserted where it is real — the
- * suite scans the refusal branch of `AdmissionListTab` for a `<button>` and
- * for `READ_FAILED_BUTTON`, which is a signal that reddens if one is ever
- * added. `readState` offers a retry for every OTHER read failure, and a button
- * on a 403 invites an operator to press it until they conclude the platform is
- * broken.
+ * B143 §5 quoted a body of its own, "You need {label} to see the admission
+ * list. Ask a platform owner for it.", while calling it "the standard
+ * grant-refusal card" — and B143 §4, in the same bundle, said `grantRefusal()`
+ * "then composes its existing sentence". Two answers for one moment; the
+ * request raised it as B5 and §A2 settles it: "Withdrawn: B105 §B1 and B143
+ * §5's own wordings. They call the composer."
+ *
+ * So `admissionListRefused()` is gone and `AdmissionListTab` calls
+ * `grantRefusal("contracts.read")`, which answers "Your role can't see this.
+ * Ask a platform owner for Fees & contracts · view."
+ *
+ * WHAT IS LOST, AND IT IS DELIBERATE: the withdrawn sentence named the
+ * SURFACE ("to see the admission list"), which the composer's does not. §5's
+ * own reasoning for naming it was that the gate is `contracts.read` — a grant
+ * from a different family than the tab it sits in — so an operator holding
+ * `regforms.manage` has no reason to guess that the admission list is fees.
+ * The composer keeps the LABEL, which is the part that tells them what to ask
+ * for; only the surface's name goes. §A2 prefers one sentence everywhere to a
+ * per-surface one, and that is the trade it makes.
+ *
+ * §5's "There's no Try again." survives unchanged: the card renders one
+ * sentence and no button, and the suite scans the refusal branch for both.
  */

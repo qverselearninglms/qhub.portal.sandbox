@@ -430,15 +430,78 @@ export const GRANT_LABELS: Record<string, string> = {
    * in.
    */
   "contracts.read": "Fees & contracts · view",
+
+  /*
+   * B144 §A2 — the console's main WRITE grant, and the first label drawn for
+   * one.
+   *
+   * Every label above guards a READ. This one is what a refused press
+   * reports, which is why §A2 pairs it with the composer's write arm: the
+   * drawer's own writes (the school's profile, its primary admin, its custom
+   * domain) all gate on it, and until now a refusal naming it had no label at
+   * all and fell through to the generic failure.
+   */
+  "institutions.update": "Institutions · edit",
 }
 
-/** §6a's refusal for a grant the operator does not hold. */
-export function grantRefusal(grant: string): string | null {
+/**
+ * B144 §A2 — WHAT THE OPERATOR IS TOLD, FOR A READ AND FOR A WRITE.
+ *
+ * ===================================================================
+ * TWO VERBS, BECAUSE "see" IS WRONG ABOUT A REFUSED PRESS
+ * ===================================================================
+ * §6a drew the read arm only, and it is the one that shipped. A write refused
+ * for want of a grant was reaching the same sentence — "Your role can't see
+ * this" — about a control the operator could see perfectly well and had just
+ * pressed. §A2 draws the pair.
+ *
+ * ===================================================================
+ * AND A SENTENCE FOR A GRANT WITH NO LABEL, WHICH §A2 CALLS "a bug"
+ * ===================================================================
+ * It is a bug because §A2 also rules that "every grant a console route checks
+ * gets a label". Until that is true the fallback is reachable, and §A2 words
+ * it rather than leaving the operator with nothing: "a bug, but a sentence
+ * anyway".
+ *
+ * THIS REPLACES `null`. The old composer answered null for an unlabelled
+ * grant and every caller then fell through to its own generic failure — which
+ * for a read meant "This didn't load. Try again." on a 403 that retrying
+ * cannot fix, the exact reading §6a's ordering exists to prevent.
+ *
+ * `grantRefusalOrNull` keeps the old behaviour for the one caller that needs
+ * it: `readState` has to tell a labelled refusal from an unlabelled one to
+ * decide whether to offer Try again.
+ */
+export const GRANT_UNLABELLED =
+  "Your role can't do this. Ask a platform owner to check your role."
+
+export function grantRefusal(
+  grant: string,
+  mode: "read" | "write" = "read"
+): string {
   const label = GRANT_LABELS[grant]
 
-  return label === undefined
-    ? null
+  if (label === undefined) return GRANT_UNLABELLED
+
+  return mode === "write"
+    ? `Your role can't change this. Ask a platform owner for ${label}.`
     : `Your role can't see this. Ask a platform owner for ${label}.`
+}
+
+/**
+ * The composer's answer, or null when the grant has no drawn label.
+ *
+ * ONLY `readState` SHOULD WANT THIS. The distinction it carries is not about
+ * words but about the Try again button: §6a offers a retry for a read that
+ * FAILED and not for one that was REFUSED, and an unlabelled grant used to be
+ * indistinguishable from a failure. It still is, pending §A2's 37 missing
+ * labels — see the escalation in `grants.labelled.test.ts`.
+ */
+export function grantRefusalOrNull(
+  grant: string,
+  mode: "read" | "write" = "read"
+): string | null {
+  return GRANT_LABELS[grant] === undefined ? null : grantRefusal(grant, mode)
 }
 
 /** §6a's sentence for any other read failure, with its button. */
@@ -470,7 +533,7 @@ export function readState(
   if (!isError) return { text: READ_LOADING, retry: false }
 
   const grant = missingPermission(error)
-  const refused = grant === null ? null : grantRefusal(grant)
+  const refused = grant === null ? null : grantRefusalOrNull(grant)
 
   return refused === null
     ? { text: READ_FAILED, retry: true }

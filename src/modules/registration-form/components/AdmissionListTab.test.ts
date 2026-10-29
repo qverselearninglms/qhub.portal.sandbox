@@ -63,7 +63,6 @@ import {
   NO_STUDENTS_MATCH,
   UPLOAD_HEADING,
   UPLOAD_HISTORY_HEADING,
-  admissionListRefused,
 } from "@/modules/registration-form/components/admission-list"
 import {
   REGISTRY_HOST,
@@ -74,6 +73,7 @@ import {
   GRANT_LABELS,
   READ_FAILED,
   READ_FAILED_BUTTON,
+  grantRefusal,
 } from "@/modules/platform-fee-collection/drawn"
 
 const SOURCE = readFileSync(
@@ -129,7 +129,7 @@ beforeEach(() => {
   mocks.list.current = { data: SERVED, isError: false, error: null }
 })
 
-describe("B143 §5 · the operator without contracts.read", () => {
+describe("B143 §5, as B144 §A2 re-rules it · no contracts.read", () => {
   /**
    * §5's FIRST LINE is the whole ruling: "Neither an empty list nor a zero:
    * it's a refusal that names the grant."
@@ -144,7 +144,7 @@ describe("B143 §5 · the operator without contracts.read", () => {
 
     const markup = text(tab(consoleHost(7)))
 
-    expect(markup).toContain(admissionListRefused("Fees & contracts · view"))
+    expect(markup).toContain(grantRefusal("contracts.read"))
 
     expect(markup).not.toContain(NO_STUDENTS_MATCH)
     expect(markup).not.toContain(UPLOAD_HEADING)
@@ -156,16 +156,26 @@ describe("B143 §5 · the operator without contracts.read", () => {
   })
 
   /**
-   * THE LABEL IS `GRANT_LABELS`', not a second spelling. B143 §4 added
-   * `contracts.read` to that table in the same bundle, and the label is what
-   * an operator repeats to a platform owner.
+   * B144 §A2 — THE SHARED COMPOSER'S WORDS, and not this surface's own.
+   *
+   * §5 quoted a body naming the surface ("…to see the admission list") while
+   * calling it "the standard grant-refusal card"; §4, same bundle, said the
+   * composer composes. §A2 withdraws §5's wording.
+   *
+   * BOTH HALVES ARE ASSERTED: the composer's sentence is present, AND the
+   * withdrawn one is gone — the second is what proves the withdrawal
+   * happened rather than the two being rendered together.
    */
-  it("spells the grant the way the one table spells it", () => {
+  it("says what the shared composer says, and not §5's own wording", () => {
     mocks.list.current = { data: undefined, isError: true, error: REFUSED }
 
-    expect(text(tab(consoleHost(7)))).toContain(
-      `You need ${GRANT_LABELS["contracts.read"]} to see the admission list.`
+    const markup = text(tab(consoleHost(7)))
+
+    expect(markup).toContain(
+      `Your role can't see this. Ask a platform owner for ${GRANT_LABELS["contracts.read"]}.`
     )
+
+    expect(markup).not.toContain("to see the admission list")
   })
 
   /** §5 — "There's no Try again." It is an absence, so it is scanned for. */
@@ -192,16 +202,32 @@ describe("B143 §5 · the operator without contracts.read", () => {
    * main write grant and it has no entry in `GRANT_LABELS`.
    */
   it("falls through for a grant nobody drew a label for", () => {
+    /*
+     * `institutions.suspend`, NOT `institutions.update` — and the swap is the
+     * point.
+     *
+     * This test used `institutions.update` as its unlabelled example, with a
+     * comment calling it "the live example: it is the console's main write
+     * grant and it has no entry in `GRANT_LABELS`". B144 §A2 gave it one
+     * ("Institutions · edit"), so the example stopped being unlabelled and
+     * this test would have gone on passing for the wrong reason — the branch
+     * it guards would now be taken, not skipped.
+     *
+     * `institutions.suspend` is one of the 37 grants a console route checks
+     * that §A2 rules must have a label and that B144 does not word. See
+     * `grants.labelled.test.ts`, which pins that list so this example stays
+     * honest as Design words them.
+     */
     mocks.list.current = {
       data: undefined,
       isError: true,
       error: {
         status: 403,
         data: {
-          message: "This action requires the institutions.update permission.",
+          message: "This action requires the institutions.suspend permission.",
           error: {
             code: "MISSING_PERMISSION",
-            permission: "institutions.update",
+            permission: "institutions.suspend",
           },
         },
       },
@@ -209,9 +235,8 @@ describe("B143 §5 · the operator without contracts.read", () => {
 
     const markup = text(tab(consoleHost(7)))
 
-    expect(GRANT_LABELS["institutions.update"]).toBeUndefined()
-    expect(markup).not.toContain("to see the admission list")
-    expect(markup).not.toContain("Ask a platform owner for it.")
+    expect(GRANT_LABELS["institutions.suspend"]).toBeUndefined()
+    expect(markup).not.toContain("Ask a platform owner")
   })
 
   /**
