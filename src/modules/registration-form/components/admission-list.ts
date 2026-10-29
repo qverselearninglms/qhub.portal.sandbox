@@ -205,6 +205,33 @@ export const UPLOAD_HISTORY_HEADING = "Upload history"
  */
 export const NO_UPLOADS_YET =
   "No lists uploaded yet. Each import is listed here with who uploaded it and what changed."
+
+/**
+ * WHY THE CONSOLE CANNOT UPLOAD THE LIST — B144 §E6.
+ *
+ * §E6: "the tab shows the list read-only. Note: 'Uploading from the console
+ * comes in a later update. {short}'s registry can upload the list in its own
+ * portal now.'"
+ *
+ * THE NOTE IS THE WITHHELD AFFORDANCE'S REPLACEMENT, which is why it exists
+ * at all. §7 withholds the console's three write cards rather than disabling
+ * them — it has no `check`, `import` or `uploads` route to satisfy them — and
+ * a column that is simply absent reads as a screen that forgot something. The
+ * note says which of the two hosts does this today, so an operator stops
+ * looking.
+ *
+ * NULL WITHOUT A SHORT NAME, because the second sentence names the school and
+ * "'s registry can upload the list in its own portal now" is not a sentence.
+ * The first half would still be true on its own, and it is still not shipped
+ * alone: half of a drawn sentence is a wording nobody drew.
+ */
+export function consoleUploadNote(shortName: string): string | null {
+  const short = shortName.trim()
+
+  return short === ""
+    ? null
+    : `Uploading from the console comes in a later update. ${short}'s registry can upload the list in its own portal now.`
+}
 export const SEARCH_PLACEHOLDER = "Search matric or name"
 export const NO_STUDENTS_MATCH = "No students match."
 
@@ -782,9 +809,23 @@ export function uploadLine(upload: AdmissionUpload): UploadLine {
   const who = (upload.uploadedBy ?? "").trim()
   const when = uploadedAtLine(upload.uploadedAt)
 
+  /*
+   * "Uploaded by {name} · {d Mon yyyy} · {HH:MM}" — B144 §C2(c), which
+   * changes two things at once: the name is PREFIXED, and it comes BEFORE the
+   * date. The shipped line had the date first and the bare name after it,
+   * which read as two timestamps to anyone who did not already know the
+   * second part was a person.
+   *
+   * `uploadedBy` IS NULLABLE and the part is still dropped rather than left
+   * as a gap — §C2(c) words only the populated case, and "Uploaded by  · 21
+   * Oct 2026" is worse than the date alone. An import by a job rather than a
+   * person is the real source of the null.
+   */
+  const by = who === "" ? "" : `Uploaded by ${who}`
+
   return {
     line: `${upload.file.name} · ${what}`,
-    sub: [when, who, tail.join(", ")].filter((part) => part !== "").join(" · "),
+    sub: [by, when, tail.join(", ")].filter((part) => part !== "").join(" · "),
   }
 }
 
@@ -860,48 +901,31 @@ export function filterChipLabel(label: string, count: number): string {
  * row cannot drift from what the importer matches — which is the ruling's own
  * requirement and the reason that list is served.
  *
- * THE SAMPLE ROW IS THE INSTITUTION'S OWN, not the canvas's. The canvas
- * hardcodes `Science,100 Level,Degree,Microbiology` against a demo
- * catalogue, and a template teaching values a school does not have is a
- * template that teaches a skipped row. The matric comes from the served
- * `matricExample` and the three dimensions from the form's own pinned
- * options; where any of them is unavailable the row is DROPPED and the
- * template is headings alone, which is still a correct template.
+ * ===================================================================
+ * NO SAMPLE ROW — B144 §C2(a), AND IT IS A SAFETY FIX
+ * ===================================================================
+ * §C2(a): "No sample row. It would be imported as a student. The template is
+ * the header row only."
+ *
+ * It would, and that is the whole point. The template used to append a row
+ * built from the school's own `matricExample` and its pinned faculty, level
+ * and programme type — which made it a BETTER example than the canvas's demo
+ * values, and that is exactly what made it dangerous. A registrar downloads
+ * the template, types their intake under the example and uploads it, and the
+ * example goes up with the rest: a student with the matric number the form
+ * shows every applicant as a specimen, admitted.
+ *
+ * The earlier reasoning — "a template teaching values a school does not have
+ * is a template that teaches a skipped row" — was answering the wrong
+ * question. A skipped row is a line in a report. An imported one is a person
+ * on the admission list who can register.
+ *
+ * WHICH IS WHY `headings` IS NOW THE WHOLE SIGNATURE, rather than the sample
+ * being made optional: an optional sample is one call site away from coming
+ * back.
  */
-export function templateCsv(
-  headings: string[],
-  sample: {
-    matric: string
-    faculty: string
-    level: string
-    programmeType: string
-  }
-): string {
-  const header = headings.join(",")
-
-  const complete =
-    sample.matric !== "" &&
-    sample.faculty !== "" &&
-    sample.level !== "" &&
-    sample.programmeType !== ""
-
-  if (!complete) {
-    return `${header}\n`
-  }
-
-  /* Column order follows the headings, which follow the parser's own. */
-  const row = [
-    sample.matric,
-    "",
-    "",
-    "",
-    sample.faculty,
-    sample.level,
-    sample.programmeType,
-    "",
-  ]
-
-  return `${header}\n${row.join(",")}\n`
+export function templateCsv(headings: string[]): string {
+  return `${headings.join(",")}\n`
 }
 
 /** The file the template downloads as. */

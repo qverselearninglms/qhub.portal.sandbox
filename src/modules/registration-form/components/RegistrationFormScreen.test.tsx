@@ -1448,7 +1448,8 @@ describe("the admission list tab", () => {
     expect(host.textContent).toContain("Upload history")
     expect(host.textContent).toContain("roll.csv · replaced the list")
     expect(host.textContent).toContain(
-      "21 Oct 2026 · 14:32 · Amina Rivera · 2 added, 1 updated"
+      /* B144 §C2(c) — the uploader first, and named. */
+      "Uploaded by Amina Rivera · 21 Oct 2026 · 14:32 · 2 added, 1 updated"
     )
   })
 

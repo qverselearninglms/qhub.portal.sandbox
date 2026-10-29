@@ -107,11 +107,17 @@ const SERVED = {
   limit: 60,
 }
 
-function tab(host: RegistrationFormHost = REGISTRY_HOST) {
+function tab(
+  host: RegistrationFormHost = REGISTRY_HOST,
+  draft: unknown = undefined
+) {
   mocks.host.current = host
 
   return renderToStaticMarkup(
-    createElement(AdmissionListTab, { draft: undefined, mayWrite: true })
+    createElement(AdmissionListTab, {
+      draft: draft as never,
+      mayWrite: true,
+    })
   )
 }
 
@@ -321,5 +327,82 @@ describe("the order the refusal is checked in", () => {
     expect(refusal).toBeGreaterThan(-1)
     expect(derived).toBeGreaterThan(-1)
     expect(refusal).toBeLessThan(derived)
+  })
+})
+
+/**
+ * B144 §E6's note — the console's withheld upload column, explained.
+ *
+ *   "the tab shows the list read-only. Note: 'Uploading from the console comes
+ *    in a later update. {short}'s registry can upload the list in its own
+ *    portal now.'"
+ *
+ * §7 WITHHOLDS THE THREE WRITE CARDS rather than disabling them, because the
+ * console has no `check`, `import` or `uploads` route to satisfy them — and a
+ * column that is simply absent reads as a screen that forgot something. The
+ * note is what makes the absence legible, so it belongs in the same place the
+ * withholding does.
+ */
+describe("B144 §C2(a) — the template's one line", () => {
+  /**
+   * THE HEADINGS ARE THE SERVER'S, and a source guard is what holds it.
+   *
+   * The download builds a Blob and clicks a link, so nothing a static render
+   * can read says what went into the file — a mutant that handed `templateCsv`
+   * a literal instead of `headings` survived every test in this suite, and
+   * the file it produced would have had the wrong columns with the button
+   * still working.
+   *
+   * `headings` is `Object.values(columns)` from `meta.fields`, which is why
+   * the header row cannot drift from what the importer matches.
+   */
+  it("builds the file from the served headings and nothing else", () => {
+    const code = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/modules/registration-form/components/AdmissionListTab.tsx"
+      ),
+      "utf8"
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+
+    expect(code).toContain("const body = templateCsv(headings)")
+
+    /* And the sample row's inputs are gone with it. */
+    expect(code).not.toContain("matricExample")
+    expect(code).not.toContain('pinned("faculty")')
+  })
+})
+
+describe("B144 §E6 — why the console cannot upload", () => {
+  const DRAFT = { short: "KASU", settings: {}, steps: [] }
+
+  it("tells a console operator which host does this today", () => {
+    const markup = text(tab(consoleHost(7), DRAFT))
+
+    expect(markup).toContain(
+      "Uploading from the console comes in a later update. KASU's registry can upload the list in its own portal now."
+    )
+  })
+
+  it("says nothing of the kind to the registry, which can upload", () => {
+    const markup = text(tab(REGISTRY_HOST, DRAFT))
+
+    expect(markup).not.toContain("comes in a later update")
+    /* The registry's own upload card is the proof it is not withheld there. */
+    expect(markup).toContain("Download template")
+  })
+
+  /**
+   * NULL WITHOUT A SHORT NAME, because the second sentence names the school.
+   * The first half would still be true on its own and is still not shipped
+   * alone: half of a drawn sentence is a wording nobody drew.
+   */
+  it("draws nothing rather than half the sentence", () => {
+    const markup = text(tab(consoleHost(7), { short: "  ", steps: [] }))
+
+    expect(markup).not.toContain("comes in a later update")
+    expect(markup).not.toContain("'s registry can upload")
   })
 })

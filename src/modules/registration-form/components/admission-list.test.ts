@@ -1,36 +1,37 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  type AdmissionCheck,
-  type AdmissionStudent,
-  type AdmissionUpload,
   CHOOSE_FILE,
   IMPORT_MODES,
   LIST_FILTERS,
   LIST_LIMIT,
-  NO_UPLOADS_YET,
   MAX_UPLOAD_MB,
+  NO_UPLOADS_YET,
   UPLOAD_ACCEPT,
   UPLOAD_EXTENSIONS,
   UPLOAD_INTRO,
-  fileRefusalSaid,
   checkCounts,
   checkFileLine,
   checkRowLines,
+  consoleUploadNote,
+  fileRefusalSaid,
   filterChipLabel,
   importButton,
   importedToast,
   listCapNote,
   modeNote,
-  oversizeUpload,
   overflowCount,
+  oversizeUpload,
   programmeTypeLabel,
+  readableUpload,
   reasonLine,
   reasonSentence,
-  readableUpload,
   studentLine,
   templateCsv,
   templateFilename,
+  type AdmissionCheck,
+  type AdmissionStudent,
+  type AdmissionUpload,
   uploadLine,
   uploadedAtLine,
 } from "@/modules/registration-form/components/admission-list"
@@ -1062,18 +1063,35 @@ describe("uploadLine", () => {
     )
   })
 
-  it("stamps who and when, with the counts", () => {
+  /**
+   * "Uploaded by {name} · {d Mon yyyy} · {HH:MM}" — B144 §C2(c), which
+   * changes TWO things: the name is prefixed, and it comes BEFORE the date.
+   *
+   * The shipped line was "21 Oct 2026 · 14:32 · Amina Rivera · …" — the date
+   * first and a bare name after it, which reads as two timestamps to anyone
+   * who does not already know the third part is a person.
+   */
+  it("names the uploader first, and says that is what it is", () => {
     expect(uploadLine(upload()).sub).toBe(
-      "21 Oct 2026 · 14:32 · Amina Rivera · 2 added, 1 updated"
+      "Uploaded by Amina Rivera · 21 Oct 2026 · 14:32 · 2 added, 1 updated"
     )
   })
 
+  /**
+   * §C2(c) WORDS ONLY THE POPULATED CASE, and the part is still dropped
+   * rather than left as a gap: "Uploaded by  · 21 Oct 2026" is worse than the
+   * date alone, and an import by a job rather than a person is the real
+   * source of the null (`uploadedBy: string | null`).
+   */
   it("leaves out a part it does not have rather than an empty gap", () => {
     expect(uploadLine(upload({ uploadedBy: null })).sub).toBe(
       "21 Oct 2026 · 14:32 · 2 added, 1 updated"
     )
+    expect(uploadLine(upload({ uploadedBy: null })).sub).not.toContain(
+      "Uploaded by"
+    )
     expect(uploadLine(upload({ uploadedAt: null })).sub).toBe(
-      "Amina Rivera · 2 added, 1 updated"
+      "Uploaded by Amina Rivera · 2 added, 1 updated"
     )
   })
 
@@ -1263,62 +1281,85 @@ describe("templateCsv", () => {
     "Department",
   ]
 
-  const SAMPLE = {
-    matric: "KASU/2026/10234",
-    faculty: "Science",
-    level: "100 Level",
-    programmeType: "Degree",
-  }
-
   it("heads the file with the server's own column names", () => {
-    expect(templateCsv(HEADINGS, SAMPLE).split("\n")[0]).toBe(
+    expect(templateCsv(HEADINGS).split("\n")[0]).toBe(
       "Matric number,JAMB number,Surname,First name,Faculty,Level,Programme type,Department"
     )
   })
 
   /**
-   * THE SAMPLE ROW IS THE INSTITUTION'S OWN. The canvas hardcodes
-   * `Science,100 Level,Degree,Microbiology` against a demo catalogue, and a
-   * template teaching values a school does not have teaches a skipped row.
+   * NO SAMPLE ROW — B144 §C2(a): "It would be imported as a student. The
+   * template is the header row only."
+   *
+   * FOUR TESTS WERE DELETED TO GET HERE, and what they asserted is worth
+   * recording, because it was all true and it was the problem. The template
+   * appended a row built from the school's own `matricExample` and its pinned
+   * faculty, level and programme type — a better example than the canvas's
+   * demo values, which is exactly what made it dangerous. A registrar
+   * downloads the template, types their intake under the example and uploads
+   * it; the example goes up with the rest, and a student with the matric
+   * number the form shows every applicant as a specimen is admitted.
+   *
+   * The reasoning those tests carried — "a template teaching values a school
+   * does not have teaches a skipped row" — was answering the wrong question.
+   * A skipped row is a line in a report. An imported one is a person on the
+   * admission list who can register.
    */
-  it("fills the sample from the institution's own values", () => {
-    const row = templateCsv(HEADINGS, SAMPLE).split("\n")[1]
+  it("carries one line and no data row", () => {
+    const csv = templateCsv(HEADINGS)
 
-    expect(row).toBe("KASU/2026/10234,,,,Science,100 Level,Degree,")
+    expect(csv.trim().split("\n")).toHaveLength(1)
+    expect(csv).toBe(
+      "Matric number,JAMB number,Surname,First name,Faculty,Level,Programme type,Department\n"
+    )
   })
 
-  it("puts each sample value under its own heading", () => {
-    const [header, row] = templateCsv(HEADINGS, SAMPLE).split("\n")
-    const columns = (header ?? "").split(",")
-    const values = (row ?? "").split(",")
-
-    expect(values[columns.indexOf("Faculty")]).toBe("Science")
-    expect(values[columns.indexOf("Level")]).toBe("100 Level")
-    expect(values[columns.indexOf("Programme type")]).toBe("Degree")
-    expect(values[columns.indexOf("JAMB number")]).toBe("")
+  /**
+   * AND IT TAKES NOTHING BUT THE HEADINGS, which is the half a wording test
+   * cannot hold: an optional sample parameter is one call site away from
+   * coming back, and a template with a row in it looks correct.
+   */
+  it("takes the headings and nothing else", () => {
+    expect(templateCsv).toHaveLength(1)
   })
 
-  it("drops the sample row rather than teaching a value the school lacks", () => {
-    /* Headings alone are still a correct template. */
-    const only = templateCsv(HEADINGS, { ...SAMPLE, faculty: "" })
+  it("names no student the school has, example or otherwise", () => {
+    const csv = templateCsv(HEADINGS)
 
-    expect(only.trim().split("\n")).toHaveLength(1)
-    expect(only).toContain("Matric number")
+    for (const value of ["KASU/2026/10234", "Science", "100 Level", "Degree"]) {
+      expect(csv).not.toContain(value)
+    }
   })
 
-  it("drops it for a missing matric example too", () => {
-    expect(
-      templateCsv(HEADINGS, { ...SAMPLE, matric: "" })
-        .trim()
-        .split("\n")
-    ).toHaveLength(1)
-  })
-
-  it("ends with a newline so the last row is terminated", () => {
-    expect(templateCsv(HEADINGS, SAMPLE).endsWith("\n")).toBe(true)
+  it("ends with a newline so the header is terminated", () => {
+    expect(templateCsv(HEADINGS).endsWith("\n")).toBe(true)
   })
 
   it("names the file after the institution", () => {
     expect(templateFilename("kasu")).toBe("kasu-admission-list-template.csv")
+  })
+})
+
+describe("consoleUploadNote — B144 §E6", () => {
+  it("is §E6's sentence, with the school named", () => {
+    expect(consoleUploadNote("KASU")).toBe(
+      "Uploading from the console comes in a later update. KASU's registry can upload the list in its own portal now."
+    )
+  })
+
+  /**
+   * NULL WITHOUT A NAME. The second sentence names the school, and "'s
+   * registry can upload the list in its own portal now" is not a sentence —
+   * so the whole note is withheld rather than half of it shipped, which is
+   * the same rule `goLiveManaged` and the portal's 403 composer apply to
+   * their own `{short}`.
+   */
+  it("says nothing rather than half of it", () => {
+    expect(consoleUploadNote("")).toBeNull()
+    expect(consoleUploadNote("   ")).toBeNull()
+  })
+
+  it("trims, so a padded short name does not double the space", () => {
+    expect(consoleUploadNote(" KASU ")).toContain("KASU's registry")
   })
 })

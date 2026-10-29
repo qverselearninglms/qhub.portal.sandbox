@@ -14,7 +14,6 @@ import {
   useRegistrationFormHost,
 } from "@/modules/registration-form/host"
 import {
-  type AdmissionCheck,
   CANCEL_LABEL,
   CHECK_HEADING,
   CHECK_OFF_WARNING,
@@ -24,19 +23,21 @@ import {
   IMPORT_MODES,
   LIST_COLUMNS,
   LIST_FILTERS,
+  MAX_UPLOAD_MB,
   NO_STUDENTS_MATCH,
   NO_UPLOADS_YET,
   SEARCH_PLACEHOLDER,
-  MAX_UPLOAD_MB,
   UNREADABLE_FILE,
   UPLOAD_ACCEPT,
   UPLOAD_HEADING,
   UPLOAD_HISTORY_HEADING,
   UPLOAD_INTRO,
+  type AdmissionCheck,
   checkCounts,
   checkFileLine,
   checkRowLines,
   columnsNote,
+  consoleUploadNote,
   fileRefusalSaid,
   filterChipLabel,
   importButton,
@@ -222,17 +223,13 @@ export function AdmissionListTab({
   }
 
   const download = () => {
-    const pinned = (locked: string) =>
-      (draft?.steps ?? [])
-        .flatMap((step) => step.fields)
-        .find((field) => field.locked === locked)?.options?.[0] ?? ""
-
-    const body = templateCsv(headings, {
-      matric: draft?.settings?.matricExample ?? "",
-      faculty: pinned("faculty"),
-      level: pinned("level"),
-      programmeType: pinned("ptype"),
-    })
+    /*
+     * HEADINGS ALONE — B144 §C2(a). The `pinned()` helper that read the
+     * form's faculty, level and programme-type options is gone with the
+     * sample row it fed; see `templateCsv`'s own note for why an example
+     * built from the school's real values was the dangerous version.
+     */
+    const body = templateCsv(headings)
 
     const url = URL.createObjectURL(new Blob([body], { type: "text/csv" }))
     const link = document.createElement("a")
@@ -674,7 +671,39 @@ export function AdmissionListTab({
             })}
           </div>
         </div>
-      ) : null}
+      ) : (
+        /*
+          B144 §E6's NOTE, which is the withheld column's replacement. §7
+          withholds the console's three write cards rather than disabling
+          them — it has no `check`, `import` or `uploads` route — and a
+          column that is simply absent reads as a screen that forgot
+          something. Drawn in the same note treatment the tab already uses
+          for `CHECK_OFF_WARNING`.
+        */
+        /*
+          COMPOSED HERE AND NOT ABOVE. A `writable ? null : …` beside the
+          other derivations was a SECOND gate on the fact this branch already
+          decides, and a redundant gate is one that drifts: a mutant that
+          deleted it changed nothing, because the note still only renders in
+          this arm.
+        */
+        consoleUploadNote(draft?.short ?? "") !== null && (
+          <div
+            style={{
+              flex: "1 1 100%",
+              minWidth: 0,
+              fontSize: 12,
+              color: "var(--txt2)",
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              lineHeight: 1.5,
+            }}
+          >
+            {consoleUploadNote(draft?.short ?? "")}
+          </div>
+        )
+      )}
 
       <div
         style={{
