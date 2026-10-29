@@ -467,7 +467,11 @@ export function InstitutionDrawer({
                 mounting surface's, and in here the drawer already supplies
                 both. */}
             {tab === "programmes" && (
-              <ProgrammesScreen tenantId={institution.id} />
+              <ProgrammesScreen
+                tenantId={institution.id}
+                /* B144 §B1's link: "the Lecturers tab" is this drawer's. */
+                onOpenLecturers={() => setTab("lecturers")}
+              />
             )}
 
             {/* B132 §3's two signposts, in the canvas's own order: Fee

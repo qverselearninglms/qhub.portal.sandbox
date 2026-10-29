@@ -3,10 +3,9 @@
 import { envelopeMessage } from "@/lib/api-error"
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
+  ADD_A_LECTURER_LINK,
   lecturerDepartment,
   lecturerFigure,
-  ADDING_LECTURERS_NOTE,
-  addingLecturersLine,
   lecturerSubLineSegments,
   lecturerTeaching,
   lecturerUnitTone,
@@ -56,11 +55,17 @@ const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
 
 export function LecturersTab({
   tenantId,
-  shortName,
+  onOpenLecturers,
 }: {
   tenantId?: number
   /** For B109 §1's card, which names the school. */
-  shortName?: string
+  /**
+   * Switch the institution drawer to its Lecturers tab — B144 §B1's link.
+   *
+   * ABSENT ON THE STANDALONE MOUNT, where there is no drawer and so no tab to
+   * switch to, and the sentence is drawn as plain guidance instead.
+   */
+  onOpenLecturers?: () => void
 }) {
   const school = tenantId ?? null
   const directory = useTenantDirectory(school ?? 0, { kind: "lecturers" })
@@ -116,7 +121,10 @@ export function LecturersTab({
   const rows = directory.data?.data ?? []
 
   return (
-    /* `:127` — the two-column row, holding one column. */
+    /*
+      `:127` — the row, now holding ONE column: B144 §B1 deleted the card that
+      filled the second, so the assignments table takes the width.
+    */
     <div
       style={{
         display: "flex",
@@ -227,40 +235,34 @@ export function LecturersTab({
           Units turn amber above 18 per session. Lecturers are the school&apos;s
           staff accounts with the Lecturer role.
         </div>
-      </div>
 
-      {/* B109 §1's card, filling the column the held form left empty. */}
-      <div
-        style={{
-          flex: "1 1 300px",
-          minWidth: 0,
-          background: "var(--card)",
-          borderRadius: 18,
-          boxShadow: "var(--shadow-card)",
-          padding: "16px 18px",
-        }}
-      >
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Adding lecturers</div>
-        <div
-          style={{
-            fontSize: 12.5,
-            color: "var(--txt2)",
-            marginTop: 6,
-            lineHeight: 1.55,
-          }}
-        >
-          {addingLecturersLine(shortName ?? "")}
-        </div>
-        <div
-          style={{
-            fontSize: 11.5,
-            color: "var(--txt4)",
-            marginTop: 10,
-            lineHeight: 1.5,
-          }}
-        >
-          {ADDING_LECTURERS_NOTE}
-        </div>
+        {/*
+          B144 §B1's link, in the footnote's own treatment — see
+          `ADD_A_LECTURER_LINK` for why it sits here and why it is a button
+          only on the mount that has a tab to switch to.
+        */}
+        {onOpenLecturers === undefined ? (
+          <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 6 }}>
+            {ADD_A_LECTURER_LINK}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenLecturers}
+            style={{
+              fontSize: 11.5,
+              marginTop: 6,
+              color: "var(--accent)",
+              background: "none",
+              border: "none",
+              padding: 0,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            {ADD_A_LECTURER_LINK}
+          </button>
+        )}
       </div>
     </div>
   )

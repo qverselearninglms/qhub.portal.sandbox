@@ -189,7 +189,13 @@ describe("the tab row", () => {
 
     await press("Lecturers & teaching load")
 
-    expect(mocks.lecturers).toHaveBeenCalledWith(41, "Kano Poly")
+    /*
+     * THE LECTURERS TAB STOPPED NEEDING IT — B144 §B1. Its only reader was
+     * the withdrawn "Adding lecturers" card, whose sentence named the school
+     * ("{short} adds lecturers in its own portal…"). §B1 deleted the card, so
+     * the prop went with it rather than being passed to nothing.
+     */
+    expect(mocks.lecturers).toHaveBeenCalledWith(41, undefined)
   })
 
   /** The tabs are real buttons with an inherited font, like every control here. */
@@ -242,11 +248,12 @@ describe("the school's short name", () => {
 describe("the short name reaches the lecturers body too", () => {
   /* The body mounts only once its tab is pressed — the screen opens on the
      programmes one. */
-  it("hands it down with the id", async () => {
+  it("hands the id down, and no longer the short name", async () => {
     await open(7)
     await press("Lecturers & teaching load")
 
-    expect(mocks.lecturers).toHaveBeenCalledWith(7, "Kano Poly")
+    /* B144 §B1 — see the note on the tab-row test above. */
+    expect(mocks.lecturers).toHaveBeenCalledWith(7, undefined)
   })
 
   it("is undefined when the page has no school yet", async () => {

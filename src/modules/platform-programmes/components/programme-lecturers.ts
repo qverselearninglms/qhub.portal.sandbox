@@ -46,23 +46,45 @@ export function lecturerSubLineSegments(
 }
 
 /**
- * B109 §1's "Adding lecturers" card, which replaces the drawn "Add a
- * lecturer" form.
+ * B144 §B1 — WHERE A CONSOLE OPERATOR ADDS A LECTURER NOW.
  *
- * THE FORM IS NOT BUILT AND WILL NOT BE, from here: creating and inviting a
- * lecturer are TENANT routes on `lecturers.manage`, and B109 §1 rules that
- * they stay there. So the card says where the school does it instead, rather
- * than leaving the second column empty with no explanation.
+ * §B1 withdraws B109 §1 outright: "The console has Add lecturer in the
+ * drawer's Lecturers tab (confirmed, as you built). The read-only 'Adding
+ * lecturers' card: deleted. Programmes → Lecturers & teaching load: shows
+ * assignments only, with a link 'Add a lecturer in the Lecturers tab →'."
+ *
+ * ===================================================================
+ * WHAT WAS DELETED, AND WHY IT EXISTED
+ * ===================================================================
+ * Two lines and a heading — "Adding lecturers", then a sentence naming the
+ * school's own portal ("{short} adds lecturers in its own portal under Staff →
+ * Lecturers…") and the canvas's note about staff numbers and designations.
+ * B109 §1 had ruled that creating and inviting a lecturer were tenant routes
+ * and would stay there, so the card existed to explain an empty column rather
+ * than leave it blank. The console can do it now, so the explanation is a lie
+ * and the column is gone with it.
+ *
+ * ===================================================================
+ * §B1 GIVES THE WORDS AND NOT THE PLACEMENT
+ * ===================================================================
+ * It says "a link", not where. The column the card filled is removed, so the
+ * only line-level slot on this tab is beside the footnote at the foot of the
+ * assignments card (`:131`, "Units turn amber above 18 per session…") — and
+ * that is this surface's own shipped treatment for a line of guidance, which
+ * is what the sentence is. Reusing it rather than inventing a placement is the
+ * same judgement `inviteLecturer.ts` records for its two field labels.
+ *
+ * ===================================================================
+ * IT IS A CONTROL ONLY WHERE THERE IS SOMEWHERE TO GO
+ * ===================================================================
+ * "The Lecturers tab" is the institution drawer's, and this screen is mounted
+ * TWICE: inside that drawer, where the tab is a sibling, and standalone at
+ * /platform/programmes, where no drawer is open. In the drawer it is a button
+ * that switches tabs. Standalone it is the same sentence as plain text, which
+ * still tells an operator where to go — a control that looked pressable and
+ * did nothing would be worse than a signpost that reads as one.
  */
-export function addingLecturersLine(shortName: string): string {
-  const short = shortName.trim() === "" ? "This institution" : shortName.trim()
-
-  return `${short} adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here.`
-}
-
-/** The card's second line, from the canvas. */
-export const ADDING_LECTURERS_NOTE =
-  'Each needs a staff number (up to 30 characters, unique at the school) and a designation such as "Senior Lecturer". New lecturers appear here, ready to assign to courses.'
+export const ADD_A_LECTURER_LINK = "Add a lecturer in the Lecturers tab →"
 
 /**
  * `:234` — the DEPARTMENT column, which the canvas composes as

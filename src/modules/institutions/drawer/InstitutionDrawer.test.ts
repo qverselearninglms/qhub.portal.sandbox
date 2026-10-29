@@ -475,6 +475,17 @@ describe("the drawer's Programmes tab", () => {
      * key the dispatch compares, and the id it hands over.
      */
     expect(source).toContain('{tab === "programmes" && (')
-    expect(source).toContain("<ProgrammesScreen tenantId={institution.id} />")
+    expect(source).toContain("<ProgrammesScreen")
+    expect(source).toContain("tenantId={institution.id}")
+
+    /*
+     * AND B144 §B1's LINK IS WIRED. The sentence names "the Lecturers tab",
+     * which only this drawer has — so the drawer is the only mount that can
+     * honour it, and the standalone /platform/programmes page draws the same
+     * sentence as plain guidance. A screen mounted here WITHOUT the callback
+     * would show a signpost to a tab that is one click away and not offer the
+     * click.
+     */
+    expect(source).toContain('onOpenLecturers={() => setTab("lecturers")}')
   })
 })

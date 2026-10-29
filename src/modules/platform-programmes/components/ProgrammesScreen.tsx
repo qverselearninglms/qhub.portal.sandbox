@@ -43,10 +43,19 @@ type TabKey = (typeof TABS)[number]["key"]
 export function ProgrammesScreen({
   tenantId,
   shortName,
+  onOpenLecturers,
 }: {
   tenantId?: number
   /** Passed through for ruling 1's empty-state sentence, which names it. */
   shortName?: string
+  /**
+   * Switch the surrounding institution drawer to its Lecturers tab — B144
+   * §B1's link, which names a tab only the drawer has.
+   *
+   * Omitted by the standalone /platform/programmes mount, where §B1's sentence
+   * is drawn as plain guidance rather than as a control with nowhere to go.
+   */
+  onOpenLecturers?: () => void
 }) {
   const [tab, setTab] = useState<TabKey>("programmes")
 
@@ -112,7 +121,7 @@ export function ProgrammesScreen({
       )}
 
       {tab === "lecturers" && (
-        <LecturersTab tenantId={tenantId} shortName={shortName} />
+        <LecturersTab tenantId={tenantId} onOpenLecturers={onOpenLecturers} />
       )}
     </div>
   )

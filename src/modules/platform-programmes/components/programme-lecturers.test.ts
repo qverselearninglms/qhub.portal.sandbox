@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
 
+import * as drawn from "@/modules/platform-programmes/components/programme-lecturers"
+
 import {
-  ADDING_LECTURERS_NOTE,
+  ADD_A_LECTURER_LINK,
   LECTURER_UNIT_CEILING,
-  addingLecturersLine,
   lecturerDepartment,
   lecturerFigure,
   lecturerSubLineSegments,
@@ -114,30 +115,36 @@ describe("the row's sub-line", () => {
   })
 })
 
-/** B109 §1's card, which replaces the held "Add a lecturer" form. */
-describe("the adding-lecturers card", () => {
-  it("names the school and where it adds them", () => {
-    expect(addingLecturersLine("KASU")).toBe(
-      "KASU adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
-    )
+/**
+ * B144 §B1's link, which REPLACED B109 §1's read-only card.
+ *
+ * The card said the console could not add a lecturer and named the school's
+ * own portal instead. §B1 withdrew B109 §1 and the card with it, because the
+ * console can: "The console has Add lecturer in the drawer's Lecturers tab."
+ */
+describe("B144 §B1 — the add-a-lecturer link", () => {
+  it("is worded exactly as §B1 words it, arrow included", () => {
+    expect(ADD_A_LECTURER_LINK).toBe("Add a lecturer in the Lecturers tab →")
   })
 
-  it("stands in for a missing short name", () => {
-    expect(addingLecturersLine("  ")).toBe(
-      "This institution adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
+  /**
+   * THE WITHDRAWN CARD'S SENTENCES MUST NOT COME BACK, and they are named
+   * here rather than only deleted: the card told an operator the console
+   * could not do a thing the console now does, which is worse than saying
+   * nothing. Asserted on this module's whole export surface so a sibling
+   * cannot quietly reintroduce them.
+   */
+  it("keeps none of the withdrawn card's copy", () => {
+    const exported = JSON.stringify(
+      Object.fromEntries(
+        Object.entries(drawn).filter(([, v]) => typeof v === "string")
+      )
     )
-  })
 
-  /** The 30 and the uniqueness are the shipped rules, per B109 §1. */
-  it("says what each lecturer needs", () => {
-    expect(ADDING_LECTURERS_NOTE).toBe(
-      'Each needs a staff number (up to 30 characters, unique at the school) and a designation such as "Senior Lecturer". New lecturers appear here, ready to assign to courses.'
-    )
-  })
-
-  /** B108's withdrawn bounds must not come back. */
-  it("does not quote B108's withdrawn maximum", () => {
-    expect(ADDING_LECTURERS_NOTE).not.toContain("20 characters")
+    expect(exported).not.toContain("Adding lecturers")
+    expect(exported).not.toContain("adds lecturers in its own portal")
+    expect(exported).not.toContain("Senior Lecturer")
+    expect(exported).not.toContain("20 characters")
   })
 })
 

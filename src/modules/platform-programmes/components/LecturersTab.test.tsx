@@ -65,7 +65,14 @@ afterEach(() => {
 
 async function open(tenantId: number = 7) {
   await act(async () => {
-    root.render(<LecturersTab tenantId={tenantId} shortName="KASU" />)
+    root.render(<LecturersTab tenantId={tenantId} />)
+  })
+}
+
+/** The drawer's mount, which has a Lecturers tab to switch to (B144 §B1). */
+async function openInDrawer(onOpenLecturers: () => void) {
+  await act(async () => {
+    root.render(<LecturersTab tenantId={7} onOpenLecturers={onOpenLecturers} />)
   })
 }
 
@@ -135,30 +142,73 @@ describe("the table", () => {
   })
 
   /**
-   * B109 §1's card fills the column the held "Add a lecturer" form left
-   * empty. It is a card and not a form on purpose: creating and inviting stay
-   * on the tenant, so a submit here would have nothing to call.
+   * B144 §B1 DELETED B109 §1's read-only card and left a link in its place:
+   * "shows assignments only, with a link 'Add a lecturer in the Lecturers tab
+   * →'". The card had existed to explain a column the held form left empty,
+   * and said the console could not add a lecturer — which it now can.
    */
-  describe("the adding-lecturers card", () => {
-    it("names the school and where it adds them", async () => {
+  describe("B144 §B1 — the link that replaced the card", () => {
+    it("ships none of the withdrawn card", async () => {
       await open()
 
-      expect(host.textContent).toContain("Adding lecturers")
-      expect(host.textContent).toContain(
-        "KASU adds lecturers in its own portal under Staff → Lecturers, by inviting them or creating their account. Qverse staff assign them to courses here."
-      )
-      expect(host.textContent).toContain(
-        "Each needs a staff number (up to 30 characters, unique at the school)"
-      )
+      expect(host.textContent).not.toContain("Adding lecturers")
+      expect(host.textContent).not.toContain("adds lecturers in its own portal")
+
+      /*
+       * "Senior Lecturer" IS NOT ASSERTED HERE, though the withdrawn card
+       * quoted it: it is also a real DESIGNATION, and this suite's fixture
+       * lecturer holds it. The copy assertion lives in
+       * `programme-lecturers.test.ts`, over the module's exported strings,
+       * where no row's own data can satisfy it.
+       */
     })
 
-    /** No control, which is the whole point of the ruling. */
-    it("offers no form", async () => {
+    it("still offers no form on this tab", async () => {
       await open()
 
+      /*
+       * THE RULING MOVED THE FORM, IT DID NOT PUT ONE HERE. Add lecturer is
+       * the drawer's Lecturers tab; this tab shows assignments and points at
+       * it.
+       */
       expect(host.querySelector("input, select, textarea")).toBeNull()
       expect(host.textContent).not.toContain("Add & invite")
-      expect(host.textContent).not.toContain("Add a lecturer")
+    })
+
+    /**
+     * STANDALONE: THE SENTENCE, AND NOT A CONTROL. /platform/programmes mounts
+     * this screen with no drawer open, so there is no Lecturers tab to switch
+     * to. A button that looked pressable and did nothing would be worse than
+     * a signpost that reads as one.
+     */
+    it("draws the sentence as plain guidance with no drawer around it", async () => {
+      await open()
+
+      expect(host.textContent).toContain(
+        "Add a lecturer in the Lecturers tab →"
+      )
+      expect(
+        Array.from(host.querySelectorAll("button")).map((b) => b.textContent)
+      ).not.toContain("Add a lecturer in the Lecturers tab →")
+    })
+
+    /** In the drawer: the same sentence, and it switches tabs. */
+    it("switches the drawer to its Lecturers tab when pressed", async () => {
+      const opened = vi.fn()
+
+      await openInDrawer(opened)
+
+      const link = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Add a lecturer in the Lecturers tab →"
+      )
+
+      expect(link).toBeDefined()
+
+      await act(async () => {
+        link?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      })
+
+      expect(opened).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -287,18 +337,29 @@ describe("the two ways this read fails", () => {
   })
 })
 
-describe("the held add-a-lecturer panel", () => {
+describe("the add-a-lecturer panel is still not on THIS tab", () => {
   /**
    * The drawn tab's right-hand column creates a staff account and sends an
-   * invitation (`:133-146`). Both are TENANT routes; the console has neither,
-   * so the panel is not drawn and a test says so rather than leaving it to be
-   * noticed.
+   * invitation (`:133-146`). Both were tenant routes when this test was
+   * written, so the panel was not drawn at all.
+   *
+   * B144 §B1 MOVED IT RATHER THAN BUILDING IT HERE: the console's Add lecturer
+   * is the institution drawer's Lecturers tab, and this tab "shows assignments
+   * only, with a link". So the panel is still absent — but the words "Add a
+   * lecturer" now appear, inside §B1's link, and the old assertion matched
+   * them. It asserted the absence of the panel by its HEADING, which the
+   * ruling has since turned into a signpost; the controls are what actually
+   * say the panel is not here.
    */
-  it("is not drawn", async () => {
+  it("draws no form, only the link", async () => {
     await open()
 
-    expect(host.textContent).not.toContain("Add a lecturer")
     expect(host.querySelectorAll("input")).toHaveLength(0)
+    expect(host.querySelectorAll("select")).toHaveLength(0)
+    expect(host.querySelectorAll("textarea")).toHaveLength(0)
+    expect(host.textContent).not.toContain("Add & invite")
+
+    /* The standalone mount has no tab to switch to, so not even a button. */
     expect(host.querySelectorAll("button")).toHaveLength(0)
   })
 })
