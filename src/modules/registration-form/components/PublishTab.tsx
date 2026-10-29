@@ -12,6 +12,7 @@ import {
   CODE_COPIED,
   COPY_CODE_LABEL,
   COPY_LABEL,
+  COPY_REFUSED,
   LINK_COPIED,
   LIVE_LINK_PENDING,
   LIVE_BADGE,
@@ -149,7 +150,7 @@ export function PublishTab({
       await navigator.clipboard.writeText(text)
       toast.success(said)
     } catch {
-      toast.error("Could not copy — select the line and copy it manually")
+      toast.error(COPY_REFUSED)
     }
   }
 

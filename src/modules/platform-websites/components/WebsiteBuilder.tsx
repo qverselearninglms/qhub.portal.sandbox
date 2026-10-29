@@ -76,6 +76,17 @@ const PANEL: React.CSSProperties = {
 
 const TABS = ["Sections", "Theme", "Settings", "Versions"] as const
 
+/**
+ * B144 §G2 — the instant address a school has not been given yet.
+ *
+ * NO FULL STOP, AND THAT IS THE RULING. §G2 lists four strings and punctuates
+ * them inconsistently: "No description yet." and "No message set yet." take a
+ * stop, "No address yet" and this one do not. Reproduced as drawn rather than
+ * normalised — §G2 names each string on its own, so the difference is Design's
+ * to withdraw.
+ */
+export const NO_INSTANT_ADDRESS = "No instant address yet"
+
 type TabName = (typeof TABS)[number]
 
 /**
@@ -1114,7 +1125,14 @@ function SettingsTab({
         Address
       </div>
       <div style={{ fontSize: 13, color: "var(--txt2)", marginTop: 6 }}>
-        {site.domain.instant.host ?? "No instant address yet."}
+        {/*
+          B144 §G2 — "No instant address yet", drawn WITHOUT a full stop while
+          its three siblings in the same list take one ("No description yet."
+          · "No message set yet."). The mixed punctuation is reproduced as
+          ruled rather than tidied: §G2 lists each string separately, so the
+          difference is Design's to withdraw, not ours to normalise.
+        */}
+        {site.domain.instant.host ?? NO_INSTANT_ADDRESS}
       </div>
       {site.domain.custom && (
         <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 6 }}>

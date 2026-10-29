@@ -95,6 +95,19 @@ export const REGFORM_PANE_OPEN_FULL_SCREEN = "Open full screen ↗"
  * through the console and the other is a link that leaves the drawer; the
  * canvas distinguishes them and so does this.
  */
+/**
+ * B144 §G10 — the full-screen route with no school chosen yet.
+ *
+ * "institution" AND "open", replacing "Choose a school to see its
+ * registration form." The neighbouring line at the same slot — "Opening this
+ * school's registration form…", for a drawer link still resolving — is NOT
+ * ruled by §G10 and is left as it is; it says "school" where this now says
+ * "institution", which is a question for Design rather than a licence to
+ * reword an unruled sentence.
+ */
+export const CHOOSE_AN_INSTITUTION =
+  "Choose an institution to open its registration form."
+
 export const REGISTRATION_FORM_AT_REVIEW =
   "A standard form is ready · brand and publish it from the institution " +
   "drawer → Registration form"

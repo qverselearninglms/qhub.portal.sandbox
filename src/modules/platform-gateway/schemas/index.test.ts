@@ -24,7 +24,7 @@ const CARD = {
   readiness: [
     {
       code: "checkout_key",
-      sentence_key: "gateway.readiness.checkout_key",
+      sentenceKey: "gateway.readiness.checkout_key",
       owner: "platform",
       blocks: "checkout",
       state: "met",
@@ -140,7 +140,14 @@ describe("a readiness clause", () => {
     // which is why no checklist renders from this register yet.
     const parsed = readinessClauseSchema.parse(CARD.readiness[0])
 
-    expect(parsed.sentence_key).toBe("gateway.readiness.checkout_key")
+    /*
+     * CAMELCASE, because that is what the console's endpoint sends —
+     * `TenantGatewayConfigService.php:920` maps the server register's
+     * `sentence_key` to `sentenceKey` on the way out. The fixture and the
+     * schema agreed with each other and with neither the wire nor B144 §C1's
+     * card, which reads this field for every one of its eleven rows.
+     */
+    expect(parsed.sentenceKey).toBe("gateway.readiness.checkout_key")
     expect(parsed).not.toHaveProperty("sentence")
     expect(parsed).not.toHaveProperty("text")
   })

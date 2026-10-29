@@ -83,6 +83,7 @@ vi.mock("@/modules/registration-form/host", async (importOriginal) => {
 
 import PlatformRegistrationFormPage from "./page"
 import { CONSOLE_TAB_KEYS } from "@/modules/registration-form/components/registration-form-shell"
+import { CHOOSE_AN_INSTITUTION } from "@/modules/platform-regform/signpost"
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -208,7 +209,14 @@ describe("the host", () => {
 
     expect(mocks.screen).not.toHaveBeenCalled()
     expect(mocks.provider).not.toHaveBeenCalled()
-    expect(host.textContent).toContain("Choose a school")
+    /*
+     * B144 §G10 — "Choose an institution to open its registration form.",
+     * through the constant. Note the SIBLING state is deliberately untouched:
+     * a drawer link still resolving says "Opening this school's registration
+     * form…", which §G10 does not rule, so it still says "school" where this
+     * says "institution".
+     */
+    expect(host.textContent).toContain(CHOOSE_AN_INSTITUTION)
   })
 
   /**

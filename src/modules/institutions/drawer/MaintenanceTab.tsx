@@ -14,6 +14,15 @@ import {
 import type { Institution } from "@/modules/institutions/types"
 
 /**
+ * B144 §G2 — the never-set maintenance message.
+ *
+ * "yet" IS THE RULING: §G2 approves these empty states "with 'yet' where it's
+ * a never-set state". A window whose message has never been written is that,
+ * and the old "No message set." read as a decision rather than a gap.
+ */
+export const NO_MESSAGE_SET = "No message set yet."
+
+/**
  * Maintenance windows, lifted from the draft.
  *
  * Two states that are easy to conflate and must not be: ANNOUNCED shows a
@@ -105,7 +114,7 @@ export function MaintenanceTab({ institution }: { institution: Institution }) {
               lineHeight: 1.55,
             }}
           >
-            &quot;{window.message ?? "No message set."}&quot;
+            &quot;{window.message ?? NO_MESSAGE_SET}&quot;
           </div>
 
           {/* What their learners and staff actually see. */}

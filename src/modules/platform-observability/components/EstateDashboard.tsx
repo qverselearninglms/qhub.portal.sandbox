@@ -87,7 +87,7 @@ export function EstateDashboard() {
           <span className="ml-auto text-xs text-muted-foreground">
             {data?.lastCapturedAt
               ? `Last capture ${clockWat(data.lastCapturedAt)}`
-              : "No captures yet"}
+              : "No captures yet."}
           </span>
         </div>
       )}

@@ -192,6 +192,20 @@ export function showsTenantPicker(drawerTenantId: number | null): boolean {
 export const CHOOSE_INSTITUTION = "Choose an institution…"
 
 /**
+ * B144 §G2 — the never-set role description.
+ *
+ * "yet" IS THE RULING. §G2 approves the console's empty states "with 'yet'
+ * where it's a never-set state", and a role that has never been described is
+ * exactly that: the old "No description." read as a finding about the role
+ * rather than a gap waiting to be filled.
+ *
+ * ONE CONSTANT FOR FOUR SITES. The sentence was inline at four places in this
+ * file, which is how the four drifted apart in the first place — hoisting it
+ * while touching them is what `platform-structure/drawn.ts` does for its copy.
+ */
+export const NO_DESCRIPTION = "No description yet."
+
+/**
  * The tabs the tier can honestly answer (MI:6783).
  *
  * All three on the platform tier, as drawn. The institution tier withholds
@@ -1017,7 +1031,7 @@ function RoleCards({
                 minHeight: 38,
               }}
             >
-              {role.description ?? "No description."}
+              {role.description ?? NO_DESCRIPTION}
             </div>
 
             <div
@@ -1636,7 +1650,7 @@ function Matrix({
               padding: "6px 22px 14px",
             }}
           >
-            {role.description ?? "No description."}
+            {role.description ?? NO_DESCRIPTION}
           </div>
 
           {/* Superuser renders no checkboxes at all. It is a bypass flag, not
@@ -3379,7 +3393,7 @@ function TenantRoleCards({
               minHeight: 38,
             }}
           >
-            {role.description ?? "No description."}
+            {role.description ?? NO_DESCRIPTION}
           </div>
 
           <div
@@ -3570,7 +3584,7 @@ function TenantMatrix({
               padding: "6px 22px 14px",
             }}
           >
-            {role.description ?? "No description."}
+            {role.description ?? NO_DESCRIPTION}
           </div>
 
           {modules.map((group) => {

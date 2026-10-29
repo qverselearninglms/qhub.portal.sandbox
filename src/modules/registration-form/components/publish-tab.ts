@@ -80,6 +80,27 @@ export const VERSIONS_NOTE =
 export const BUTTON_CODE_HEADING = "Button code for the school's web team"
 export const COPY_LABEL = "Copy"
 export const COPY_CODE_LABEL = "Copy code"
+
+/**
+ * B144 §G10 — what the copy button says when the browser refuses the
+ * clipboard.
+ *
+ * REPLACES A BORROWED SENTENCE. The tab had been using the custom-domain
+ * card's "Could not copy — select the line and copy it manually", which this
+ * file's own docblock recorded as "the repo's own" and un-ruled. §G10 words it.
+ *
+ * TWO THINGS TO RAISE RATHER THAN SOLVE HERE:
+ *
+ *  - ONE HANDLER, TWO BUTTONS. On the registry's host this tab's `copy()`
+ *    serves the public address AND the embed snippet, so "the address" is
+ *    wrong for the second. B143 §6 removed the snippet from the CONSOLE only.
+ *  - THE CUSTOM-DOMAIN CARD KEEPS THE OLD SENTENCE, because §G10 rules the
+ *    registration form and that card copies a DNS record, not an address. The
+ *    two now differ, which is right per the ruling's scope and worth Design
+ *    knowing.
+ */
+export const COPY_REFUSED =
+  "Couldn't copy — select the address and copy it yourself."
 /**
  * What stands in for "Open the live form ↗" until S9B.1 (B111 §6).
  *

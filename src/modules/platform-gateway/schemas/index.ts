@@ -73,7 +73,26 @@ export const CLAUSE_OWNERS = ["platform", "institution", "ops"] as const
 export const readinessClauseSchema = z
   .object({
     code: z.string(),
-    sentence_key: z.string(),
+    /*
+     * `sentenceKey`, NOT `sentence_key` — B144 §C1's prerequisite.
+     *
+     * The server's own register names it `sentence_key`
+     * (`GatewayReadiness.php:473`), and this schema copied that spelling. But
+     * the CONSOLE's service camelCases it on the way out, deliberately:
+     * `TenantGatewayConfigService.php:920` maps `'sentenceKey' =>
+     * $clause['sentence_key']`, because "a response carrying `sentence_key`
+     * beside `requiredFor` would" be inconsistent with the rest of the
+     * envelope. So the wire this schema describes sends camelCase.
+     *
+     * A TYPE LIE RATHER THAN A THROW, which is why it survived. Nothing
+     * `.parse()`s a response with this schema — it is consumed only through
+     * `z.infer` (`types/index.ts:19`) and the service casts the body
+     * (`platform-gateway.service.ts:22`). So TypeScript promised a `string`
+     * and the runtime held `undefined`, and every row of B144 §C1's
+     * eleven-key readiness card would have rendered a blank sentence with
+     * both halves of the code looking well-formed.
+     */
+    sentenceKey: z.string(),
     owner: z.string(),
     blocks: z.string(),
     state: z.string(),

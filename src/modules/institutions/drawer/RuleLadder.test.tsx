@@ -340,7 +340,17 @@ describe("a school with nothing to key a rule on — B127 §8", () => {
     expect(text()).toContain(
       "Unilag has no faculties, levels or programme types recorded"
     )
-    expect(text()).toContain("Add them in Institutions → Unilag → Academics")
+    /*
+     * B144 §G12 — the destination is "Programmes → Faculties & departments"
+     * now. B127 §8's "Institutions → {short} → Academics" named no console
+     * destination any ruling drew; B139 §6b built the real one.
+     *
+     * THE SHORT NAME LEAVES THE PATH WITH IT, which is why this assertion
+     * also stops naming Unilag: the path is the same for every school, so
+     * interpolating one read as though each had its own.
+     */
+    expect(text()).toContain("Add them in Programmes → Faculties & departments")
+    expect(text()).not.toContain("Institutions → Unilag")
   })
 
   /**

@@ -75,6 +75,7 @@ vi.mock("sonner", () => ({
 
 import { AdmissionListTab } from "@/modules/registration-form/components/AdmissionListTab"
 import { RegistrationFormScreen } from "@/modules/registration-form/components/RegistrationFormScreen"
+import { COPY_REFUSED } from "@/modules/registration-form/components/publish-tab"
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -1714,9 +1715,12 @@ describe("the publish & share tab", () => {
     await act(async () => named("Copy")?.click())
     await act(async () => Promise.resolve())
 
-    expect(toast.error).toHaveBeenCalledWith(
-      "Could not copy — select the line and copy it manually"
-    )
+    /*
+     * B144 §G10's sentence, asserted through the constant rather than a
+     * literal so the two cannot drift. The borrowed custom-domain sentence it
+     * replaces is still correct on that card, which copies a DNS record.
+     */
+    expect(toast.error).toHaveBeenCalledWith(COPY_REFUSED)
   })
 
   it("says nothing is published yet with no versions", async () => {

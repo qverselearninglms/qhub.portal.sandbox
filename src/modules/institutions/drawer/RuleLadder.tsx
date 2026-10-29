@@ -197,7 +197,7 @@ export function RuleLadder({
         >
           Only <b style={{ fontWeight: 600 }}>State of origin</b> can carry a
           rule yet — {short} has no faculties, levels or programme types
-          recorded. Add them in Institutions &rarr; {short} &rarr; Academics,
+          recorded. Add them in Programmes &rarr; Faculties &amp; departments,
           then come back to price by them.
         </div>
       )}

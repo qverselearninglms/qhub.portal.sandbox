@@ -12,6 +12,7 @@ import {
 import { CONSOLE_TAB_KEYS } from "@/modules/registration-form/components/registration-form-shell"
 import { RegistrationFormScreen } from "@/modules/registration-form/components/RegistrationFormScreen"
 import {
+  CHOOSE_AN_INSTITUTION,
   REGFORM_PANE_TITLE,
   REGFORM_TENANT_PARAM,
   tenantIdFromParam,
@@ -170,7 +171,7 @@ export default function PlatformRegistrationFormPage() {
               click had been dropped. */}
           {linked !== null && named.isPending
             ? "Opening this school's registration form…"
-            : "Choose a school to see its registration form."}
+            : CHOOSE_AN_INSTITUTION}
         </div>
       )}
     </div>
