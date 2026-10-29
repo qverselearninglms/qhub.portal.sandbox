@@ -12,6 +12,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
 const mocks = vi.hoisted(() => ({
+  host: {
+    current: { kind: "registry" } as
+      | { kind: "registry" }
+      | { kind: "console"; tenantId: number },
+  },
   list: {
     current: {
       data: undefined as unknown,
@@ -24,6 +29,26 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
 
 vi.mock("sonner", () => ({ toast: { error: () => {}, success: () => {} } }))
+
+/**
+ * THE HOST IS MOCKED AT THE CONTEXT READ, not supplied through the provider.
+ *
+ * `createElement(Provider, { host, children })` was the first shape and it is
+ * a lint error (`react/no-children-prop`); passing the child as the third
+ * argument instead is a TYPE error, because React's `createElement` overload
+ * requires every prop of P — `children` included — in the props object.
+ *
+ * `importOriginal` resolves both and keeps the thing actually under test
+ * REAL: only `useRegistrationFormHost` is replaced, so
+ * `admissionListIsWritable` and the two base functions still run their own
+ * code against the host these tests name.
+ */
+vi.mock("@/modules/registration-form/host", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/modules/registration-form/host")>()
+
+  return { ...actual, useRegistrationFormHost: () => mocks.host.current }
+})
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
   useAdmissionList: () => mocks.list.current,
@@ -42,8 +67,8 @@ import {
 } from "@/modules/registration-form/components/admission-list"
 import {
   REGISTRY_HOST,
-  RegistrationFormHostProvider,
   consoleHost,
+  type RegistrationFormHost,
 } from "@/modules/registration-form/host"
 import {
   GRANT_LABELS,
@@ -82,15 +107,11 @@ const SERVED = {
   limit: 60,
 }
 
-function tab(host = REGISTRY_HOST) {
+function tab(host: RegistrationFormHost = REGISTRY_HOST) {
+  mocks.host.current = host
+
   return renderToStaticMarkup(
-    createElement(RegistrationFormHostProvider, {
-      host,
-      children: createElement(AdmissionListTab, {
-        draft: undefined,
-        mayWrite: true,
-      }),
-    })
+    createElement(AdmissionListTab, { draft: undefined, mayWrite: true })
   )
 }
 

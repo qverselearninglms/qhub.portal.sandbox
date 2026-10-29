@@ -28,6 +28,7 @@ import {
   versionLine,
 } from "@/modules/registration-form/components/publish-tab"
 import { registrationDisplayUrl } from "@/modules/registration-form/components/registration-form-shell"
+import { useRegistrationFormHost } from "@/modules/registration-form/host"
 import {
   usePublishVersion,
   useRestoreLockedField,
@@ -84,6 +85,35 @@ export function PublishTab({
 }) {
   const publish = usePublishVersion()
 
+  /*
+   * B143 §6 — WHAT A CONSOLE OPERATOR SEES LESS OF.
+   *
+   * Two removals, both of them about handing a school HTML for its own
+   * website:
+   *
+   *  - the EMBED SNIPPET and its copy button. "Handing a school HTML for its
+   *    own website is the registry's job. The console's website is published
+   *    from Website (B137), whose Apply now button already links to the form."
+   *  - the note under the address line. §6 names it by the canvas's two
+   *    strings — "Shows v{N}" / "Shows 'not open yet' until you publish" —
+   *    with the reason "The address line already says it."
+   *
+   * THE SECOND ONE NEEDS CARE, because what ships in that slot is not what §6
+   * quotes. B111 §6 already replaced the canvas's anchor and its note with one
+   * plain statement, `LIVE_LINK_PENDING`, "because a dead link is worse than
+   * none". §6 is removing the SLOT — the gloss under the address — and that
+   * slot's shipped occupant is `LIVE_LINK_PENDING`. Its reason carries over
+   * unchanged: the address line plus the Versions card's own "not published
+   * yet" already tell a console operator the link is not live.
+   *
+   * KEPT, EXPLICITLY: the public address and its copy-link button — "An
+   * operator sends the link during onboarding (test registration, B141 §2.3)"
+   * — the Versions list read-only, and the Publish button with its checklist,
+   * "the console's job before go-live".
+   */
+  const host = useRegistrationFormHost()
+  const isConsole = host.kind === "console"
+
   const short = draft?.short ?? ""
   const publicUrl = versions?.publicUrl ?? ""
   const restore = useRestoreLockedField()
@@ -92,11 +122,19 @@ export function PublishTab({
   const button = publishButton(checklist, versions?.liveVersion ?? 0)
   const rows = versions?.rows ?? []
 
-  const snippet = embedSnippet(
-    publicUrl,
-    previewColour(draft?.brand),
-    draft?.settings?.session ?? ""
-  )
+  /*
+   * COMPOSED ONLY WHERE IT IS DRAWN. On the console the snippet is not
+   * rendered, so building it would be a string assembled from a school's brand
+   * colour and session for nobody to read — and `embedSnippet` would stay a
+   * live dependency of a surface that no longer shows its output.
+   */
+  const snippet = isConsole
+    ? ""
+    : embedSnippet(
+        publicUrl,
+        previewColour(draft?.brand),
+        draft?.settings?.session ?? ""
+      )
 
   /**
    * Copy, and say so — or say it could not.
@@ -178,7 +216,7 @@ export function PublishTab({
           NOTHING TAKES ITS PLACE once published. The anchor returns only at
           S9B.1, because "a dead link is worse than none" (B111 §6).
         */}
-        {rows.length === 0 ? (
+        {rows.length === 0 && !isConsole ? (
           <div
             style={{
               fontSize: 12,
@@ -191,39 +229,43 @@ export function PublishTab({
           </div>
         ) : null}
 
-        <div style={{ ...SUB, marginTop: 16 }}>{BUTTON_CODE_HEADING}</div>
-        <div
-          style={{
-            fontFamily: "var(--font-geist-mono), monospace",
-            fontSize: 11.5,
-            color: "var(--txt2)",
-            background: "var(--panel)",
-            border: "1px solid var(--line-strong)",
-            borderRadius: 11,
-            padding: "10px 12px",
-            overflowWrap: "anywhere",
-            lineHeight: 1.6,
-          }}
-        >
-          {snippet}
-        </div>
-        <button
-          type="button"
-          onClick={() => void copy(snippet, CODE_COPIED)}
-          style={{
-            marginTop: 8,
-            fontSize: 12.5,
-            fontWeight: 500,
-            color: "var(--accent)",
-            background: "none",
-            border: "none",
-            padding: 0,
-            cursor: "pointer",
-            fontFamily: "inherit",
-          }}
-        >
-          {COPY_CODE_LABEL}
-        </button>
+        {isConsole ? null : (
+          <>
+            <div style={{ ...SUB, marginTop: 16 }}>{BUTTON_CODE_HEADING}</div>
+            <div
+              style={{
+                fontFamily: "var(--font-geist-mono), monospace",
+                fontSize: 11.5,
+                color: "var(--txt2)",
+                background: "var(--panel)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 11,
+                padding: "10px 12px",
+                overflowWrap: "anywhere",
+                lineHeight: 1.6,
+              }}
+            >
+              {snippet}
+            </div>
+            <button
+              type="button"
+              onClick={() => void copy(snippet, CODE_COPIED)}
+              style={{
+                marginTop: 8,
+                fontSize: 12.5,
+                fontWeight: 500,
+                color: "var(--accent)",
+                background: "none",
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {COPY_CODE_LABEL}
+            </button>
+          </>
+        )}
       </div>
 
       <div style={CARD}>
