@@ -624,16 +624,34 @@ describe("versionLine", () => {
 })
 
 describe("publishedAtLine", () => {
-  it("stamps the canvas's own format", () => {
-    const at = new Date(2026, 9, 21, 14, 32)
-
-    expect(publishedAtLine(at.toISOString())).toBe("21 Oct 2026 · 14:32")
+  /**
+   * THE STAMP IS IN LAGOS, AND THESE TESTS USED TO ASSERT OTHERWISE.
+   *
+   * They built the instant with `new Date(2026, 9, 21, 14, 32)` — the test
+   * RUNNER's zone — and expected "14:32" back, which only held because the
+   * formatter read the runner's clock too. Both sides moved together, so the
+   * pair agreed about a time neither had any business choosing: on a machine
+   * in Lagos it passed, and on one six hours behind it passed while showing a
+   * registrar the wrong hour.
+   *
+   * The instants are now explicit UTC, and the expectations are WAT (UTC+1).
+   */
+  it("stamps the canvas's own format, in Lagos", () => {
+    expect(publishedAtLine("2026-10-21T13:32:00Z")).toBe("21 Oct 2026 · 14:32")
   })
 
   it("pads the clock", () => {
-    const at = new Date(2026, 0, 5, 9, 7)
+    expect(publishedAtLine("2026-01-05T08:07:00Z")).toBe("5 Jan 2026 · 09:07")
+  })
 
-    expect(publishedAtLine(at.toISOString())).toBe("5 Jan 2026 · 09:07")
+  /**
+   * AND IT IS THE SCHOOL'S DAY, NOT THE READER'S. 23:30 UTC is already the
+   * next day in Lagos, which is the case that tells the two formatters apart:
+   * the local-zone version this replaced would have printed 21 Oct west of
+   * Greenwich.
+   */
+  it("rolls to the school's own day", () => {
+    expect(publishedAtLine("2026-10-21T23:30:00Z")).toBe("22 Oct 2026 · 00:30")
   })
 
   it("says nothing for a missing or unreadable stamp", () => {

@@ -1,4 +1,4 @@
-import { fmtDayYear } from "@/lib/datetime"
+import { dayYearTimeWat, fmtDayYear } from "@/lib/datetime"
 
 import {
   lockedFieldMissingLine,
@@ -233,12 +233,15 @@ function sentenceFor(
        * no other sentence here spends a date. `CLOSES_BEFORE_IT_OPENS` is
        * served `opensOn` and `closesOn` and names neither.
        *
-       * SO IT TAKES THE HOUSE HELPER rather than this module's own. The two
-       * local `MONTHS` arrays, here and in admission-list.ts, read their
-       * operand through `new Date(iso)` and local-zone getters, which for a
-       * bare `2026-11-01` lands on UTC midnight and renders the previous day
-       * west of Greenwich. `fmtDayYear` does arithmetic on the string's own
-       * parts. Raised with Design as a choice rather than a lookup.
+       * SO IT TAKES THE HOUSE HELPER rather than this module's own. When this
+       * was written the module had two local `MONTHS` arrays, here and in
+       * admission-list.ts, reading their operand through `new Date(iso)` and
+       * local-zone getters — which for a bare `2026-11-01` lands on UTC
+       * midnight and renders the previous day west of Greenwich. BOTH ARE NOW
+       * GONE and their stamps delegate to `dayYearTimeWat`, so the module has
+       * one clock. `fmtDayYear` does arithmetic on the string's own parts,
+       * which is what a date with no time needs. Raised with Design as a
+       * choice rather than a lookup.
        */
       const late = fmtDayYear(textOf(context.lateUntil))
       const closes = fmtDayYear(textOf(context.closesOn))
@@ -374,37 +377,13 @@ export type VersionLine = {
   live: boolean
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
 /** The canvas's own stamp — `D Mon YYYY · HH:MM`, in the reader's zone. */
 export function publishedAtLine(iso: string | null): string {
   if (iso === null || iso === "") {
     return ""
   }
 
-  const at = new Date(iso)
-
-  if (Number.isNaN(at.getTime())) {
-    return ""
-  }
-
-  const hours = String(at.getHours()).padStart(2, "0")
-  const minutes = String(at.getMinutes()).padStart(2, "0")
-
-  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} · ${hours}:${minutes}`
+  return dayYearTimeWat(iso)
 }
 
 /**

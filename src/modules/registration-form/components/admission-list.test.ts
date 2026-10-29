@@ -1050,7 +1050,7 @@ describe("uploadLine", () => {
     file: { name: "roll.csv" },
     mode: "MERGE",
     uploadedBy: "Amina Rivera",
-    uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+    uploadedAt: "2026-10-21T13:32:00Z",
     counts: { rowsInSheet: 3, added: 2, updated: 1, removed: 0, skipped: 0 },
     ...over,
   })
@@ -1095,10 +1095,18 @@ describe("uploadLine", () => {
 })
 
 describe("uploadedAtLine", () => {
-  it("stamps the canvas's format", () => {
-    expect(uploadedAtLine(new Date(2026, 0, 5, 9, 7).toISOString())).toBe(
-      "5 Jan 2026 · 09:07"
-    )
+  /**
+   * IN LAGOS, AND THE INSTANT IS EXPLICIT. This asserted the test runner's
+   * own clock back — see `publishedAtLine`'s block in publish-tab.test.ts for
+   * the full reason the pair agreed about the wrong hour.
+   */
+  it("stamps the canvas's format, in Lagos", () => {
+    expect(uploadedAtLine("2026-01-05T08:07:00Z")).toBe("5 Jan 2026 · 09:07")
+  })
+
+  /** The upload that lands after midnight WAT is stamped the next day. */
+  it("rolls to the school's own day", () => {
+    expect(uploadedAtLine("2026-01-05T23:30:00Z")).toBe("6 Jan 2026 · 00:30")
   })
 
   it("says nothing for a missing or unreadable stamp", () => {

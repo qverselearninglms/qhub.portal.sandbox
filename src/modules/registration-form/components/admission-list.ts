@@ -1,3 +1,4 @@
+import { dayYearTimeWat } from "@/lib/datetime"
 import { errorCode, errorEnvelope } from "@/lib/api-error"
 import { PROGRAMME_CATEGORY_LABELS } from "@/modules/platform-programmes/components/programme-list"
 
@@ -724,37 +725,35 @@ export type UploadLine = {
   sub: string
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-]
-
-/** The canvas's stamp — `D Mon YYYY · HH:MM`. */
+/**
+ * The canvas's stamp — `D Mon YYYY · HH:MM`, IN LAGOS.
+ *
+ * ===================================================================
+ * THE HOUSE HELPER, BECAUSE THE LOCAL ONE READ THE WRONG CLOCK
+ * ===================================================================
+ * This was a local `MONTHS` array over `new Date(iso)` and `getDate()`,
+ * `getMonth()`, `getFullYear()`, `getHours()`, `getMinutes()` — every one of
+ * them the READER's zone. `publish-tab.ts` already recorded the consequence
+ * when it reached for the house helper for its own first date: a bare
+ * `2026-11-01` "lands on UTC midnight and renders the previous day west of
+ * Greenwich".
+ *
+ * `dayYearTimeWat` renders the same format — "11 Sep 2025 · 10:00" — in the
+ * zone the university keeps, which is the only clock a registrar's upload
+ * history can sensibly be stamped in.
+ *
+ * AND IT IS NOW LOAD-BEARING FOR THE CONSOLE. `console-dates.test.ts` walks
+ * the console's import graph and allows no local-zone getter beyond a
+ * two-entry list reserved for machine formats. Once a console route mounts the
+ * builder these files are console files, so the getters would fail that sweep
+ * — and the failure would present as the route's fault.
+ */
 export function uploadedAtLine(iso: string | null): string {
   if (iso === null || iso === "") {
     return ""
   }
 
-  const at = new Date(iso)
-
-  if (Number.isNaN(at.getTime())) {
-    return ""
-  }
-
-  const hours = String(at.getHours()).padStart(2, "0")
-  const minutes = String(at.getMinutes()).padStart(2, "0")
-
-  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} · ${hours}:${minutes}`
+  return dayYearTimeWat(iso)
 }
 
 /**

@@ -1158,7 +1158,7 @@ describe("the admission list tab", () => {
             file: { name: "roll.csv" },
             mode: "REPLACE",
             uploadedBy: "Amina Rivera",
-            uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+            uploadedAt: "2026-10-21T13:32:00Z",
             counts: {
               rowsInSheet: 3,
               added: 2,
@@ -1426,7 +1426,7 @@ describe("the admission list tab", () => {
           file: { name: "roll.csv" },
           mode: "REPLACE",
           uploadedBy: "Amina Rivera",
-          uploadedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+          uploadedAt: "2026-10-21T13:32:00Z",
           counts: {
             rowsInSheet: 3,
             added: 2,
@@ -1734,7 +1734,7 @@ describe("the publish & share tab", () => {
         {
           version: 2,
           live: true,
-          publishedAt: new Date(2026, 9, 21, 14, 32).toISOString(),
+          publishedAt: "2026-10-21T13:32:00Z",
           publishedBy: 47,
           publishedByName: "Amina Rivera",
           stepCount: 4,
