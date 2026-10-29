@@ -39,6 +39,7 @@ import {
   facultySubLine,
   codeAlreadyUsed,
   codeHelper,
+  codeToSend,
 } from "@/modules/platform-structure/drawn"
 import {
   useCreateDepartment,
@@ -345,14 +346,23 @@ export function StructureTab({
     const name = facultyTyped.trim()
 
     /*
-     * THE CODE GOES UP AS TYPED. No upper-casing here — see the note on §6 in
-     * `PermanentCode`: the school's own write path uppercases and §6 says to
-     * keep the case as typed, and that contradiction is Design's to settle.
-     * Blank and too-long are refused above now, in Design's words, so nothing
-     * unvalidated reaches the server.
+     * THE CODE GOES UP UPPERCASE — B144 §B3, which settled the contradiction
+     * this comment used to record: B142 §6 said to keep the case as typed
+     * while the school's own write path uppercased, so one code typed in two
+     * places became two codes. §6 is withdrawn.
+     *
+     * UPPERCASED AGAIN HERE, not only in the box. The box is where an
+     * operator sees it; this is the guarantee. A paste that bypassed the
+     * change handler, or a future control that set the state directly, would
+     * otherwise send mixed case to a column the uniqueness check assumes is
+     * uppercase.
+     *
+     * ANY CHARACTERS UP TO 10, per §B3 — "CSC-BSC stays legal" — so there is
+     * no charset filter here and never was. Blank and too-long are refused
+     * above, in Design's words.
      */
     addFaculty.mutate(
-      { tenantId: school, name, code: facultyCodeTyped },
+      { tenantId: school, name, code: codeToSend(facultyCodeTyped) },
       {
         onSuccess: () => {
           setFacultyTyped("")
@@ -399,7 +409,13 @@ export function StructureTab({
     const faculty = faculties.find((entry) => entry.id === facultyId)
 
     addDepartment.mutate(
-      { tenantId: school, facultyId, name, code: departmentCodeTyped },
+      {
+        tenantId: school,
+        facultyId,
+        name,
+        /* §B3, as above. */
+        code: codeToSend(departmentCodeTyped),
+      },
       {
         onSuccess: () => {
           /* `:240` — the name clears and the faculty stays chosen, so a run
@@ -518,10 +534,22 @@ export function StructureTab({
             same `FIELD` object as the name box beside it, narrower by its
             flex basis alone and by nothing else.
           */}
+          {/*
+            UPPERCASED AS YOU TYPE — B144 §B3, in as many words: "Codes are
+            uppercased on the way in, on both hosts, as the six server call
+            sites already do. The console box uppercases as you type."
+
+            This settles the contradiction this file recorded: §6 said to keep
+            the case as typed while the school's own write path uppercased, so
+            the same code typed in two places became two codes. Uppercasing in
+            the BOX and not only on the way out is what makes the duplicate
+            check legible — an operator typing "csc" sees the value that will
+            be compared.
+          */}
           <input
             value={facultyCodeTyped}
             onChange={(event) => {
-              setFacultyCodeTyped(event.target.value)
+              setFacultyCodeTyped(event.target.value.toUpperCase())
               setFacultyError(null)
             }}
             maxLength={STRUCTURE_CODE_MAX}
@@ -675,10 +703,11 @@ export function StructureTab({
           />
 
           {/* The same deviation, in the same shape, name first. */}
+          {/* The same, per B144 §B3. */}
           <input
             value={departmentCodeTyped}
             onChange={(event) => {
-              setDepartmentCodeTyped(event.target.value)
+              setDepartmentCodeTyped(event.target.value.toUpperCase())
               setDepartmentError(null)
             }}
             maxLength={STRUCTURE_CODE_MAX}

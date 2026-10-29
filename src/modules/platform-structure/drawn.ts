@@ -400,6 +400,34 @@ export function departmentRefusal(
 }
 
 /**
+ * WHAT GOES ON THE WIRE — B144 §B3: "Codes are uppercased on the way in, on
+ * both hosts, as the six server call sites already do."
+ *
+ * ===================================================================
+ * A SEPARATE FUNCTION, BECAUSE THE BOX ALREADY DOES IT
+ * ===================================================================
+ * §B3 also says "the console box uppercases as you type", and it does — so
+ * `code.trim().toUpperCase()` written inline at the two mutate calls was
+ * unobservable: every path into the state goes through the uppercasing change
+ * handler, and a mutant that deleted it survived every test.
+ *
+ * The line is kept rather than deleted, because the box is where an operator
+ * SEES the value and this is the guarantee: a paste the change handler never
+ * saw, or a future control that set the state directly, would otherwise send
+ * mixed case to a column whose uniqueness check assumes uppercase. Extracting
+ * it is what makes the guarantee assertable on its own.
+ *
+ * TRIMMED TOO, to agree with `codeRefusal()`, which validates the trimmed
+ * value: a code that passed the length check would otherwise be stored with
+ * the spaces the check ignored.
+ *
+ * NO CHARSET FILTER. §B3: "any characters up to 10; 'CSC-BSC' stays legal."
+ */
+export function codeToSend(typed: string): string {
+  return typed.trim().toUpperCase()
+}
+
+/**
  * B142 §2's two code refusals, in the order the box can fail.
  *
  * LAST IN BOTH ROWS, AND DELIBERATELY. There is one error slot per add row,

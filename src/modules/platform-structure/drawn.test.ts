@@ -43,6 +43,7 @@ import {
   codeAlreadyUsed,
   codeHelper,
   codeRefusal,
+  codeToSend,
 } from "@/modules/platform-structure/drawn"
 import type { StructureFaculty } from "@/modules/platform-structure/types"
 
@@ -655,5 +656,33 @@ describe("the Code box, drawn by B142 §2 and §3", () => {
     ]) {
       expect(refusal.toLowerCase()).not.toContain("code")
     }
+  })
+})
+
+describe("codeToSend — B144 §B3's guarantee on the wire", () => {
+  /**
+   * SEPARATE FROM THE BOX, AND THAT IS THE POINT. The console's code box
+   * uppercases as you type (§B3's own clause), so the same call written inline
+   * at the two mutate sites was unobservable through any render: a mutant that
+   * deleted it survived every test in the module. The guarantee is what a
+   * paste the change handler never saw, or a control that set the state
+   * directly, would otherwise break.
+   */
+  it("uppercases whatever it is handed", () => {
+    expect(codeToSend("agric")).toBe("AGRIC")
+    expect(codeToSend("Csc")).toBe("CSC")
+    expect(codeToSend("SCI")).toBe("SCI")
+  })
+
+  /** Trimmed, to agree with `codeRefusal()`, which validates the trimmed value. */
+  it("trims, so a code is not stored with the spaces the check ignored", () => {
+    expect(codeToSend("  csc  ")).toBe("CSC")
+    expect(codeRefusal("  csc  ")).toBeNull()
+  })
+
+  /** §B3: "any characters up to 10; 'CSC-BSC' stays legal." */
+  it("filters nothing out", () => {
+    expect(codeToSend("csc-bsc")).toBe("CSC-BSC")
+    expect(codeToSend("b.sc/1")).toBe("B.SC/1")
   })
 })

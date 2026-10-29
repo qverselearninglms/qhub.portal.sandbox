@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -531,20 +534,49 @@ describe("adding a faculty", () => {
   })
 
   /**
-   * NOT NORMALISED AND NOT DERIVED. The second assertion is the deleted
-   * derivation's own answer for this name ("Agricultural Economics" → AE):
-   * if anything starts deriving again, this is where it shows.
+   * UPPERCASED, AND STILL NOT DERIVED — B144 §B3.
+   *
+   * THIS TEST USED TO ASSERT THE OPPOSITE, and said why: B142 §6 ruled the
+   * case was kept as typed, while the school's own write path uppercased —
+   * so the same code typed in two places became two codes, and this file
+   * recorded the contradiction as Design's to settle. §B3 settled it: "Codes
+   * are uppercased on the way in, on both hosts."
+   *
+   * BOTH HALVES ARE ASSERTED. The box uppercases as you type (§B3's own
+   * clause) and the payload is uppercase whatever the box holds — a version
+   * that did only the first would send mixed case from a paste the change
+   * handler never saw.
+   *
+   * The last assertion is the deleted derivation's own answer for this name
+   * ("Agricultural Economics" → AE): if anything starts deriving again, this
+   * is where it shows.
    */
-  it("sends a lower-case code unchanged and derives nothing from the name", async () => {
+  it("uppercases the code in the box and on the wire, deriving nothing", async () => {
     await mount()
     await type("Add faculty", "Agricultural Economics")
     await type("Faculty code", "agric")
+
+    expect(inputNamed("Faculty code")?.value).toBe("AGRIC")
+
     await press("Add faculty")
 
     const sent = mocks.addFaculty.mock.calls[0]?.[0] as { code: string }
 
-    expect(sent.code).toBe("agric")
+    expect(sent.code).toBe("AGRIC")
+    expect(sent.code).not.toBe("agric")
     expect(sent.code).not.toBe("AE")
+  })
+
+  /** §B3: "any characters up to 10; 'CSC-BSC' stays legal." */
+  it("keeps a hyphen, and the ten characters around it", async () => {
+    await mount()
+    await type("Add faculty", "B.Sc. Computer Science")
+    await type("Faculty code", "csc-bsc")
+    await press("Add faculty")
+
+    expect((mocks.addFaculty.mock.calls[0]?.[0] as { code: string }).code).toBe(
+      "CSC-BSC"
+    )
   })
 
   /**
@@ -891,5 +923,38 @@ describe("the controls themselves", () => {
     await mount()
 
     expect(buttonNamed("Active")?.getAttribute("aria-pressed")).toBe("true")
+  })
+})
+
+describe("B144 §B3 — the guarantee on the wire", () => {
+  /**
+   * BOTH PAYLOADS GO THROUGH `codeToSend`, asserted off the shipped source.
+   *
+   * THIS IS A SOURCE GUARD BECAUSE NOTHING RENDERED CAN TELL. The code box
+   * uppercases as you type (§B3's own clause), so by the time a payload is
+   * composed the state is already uppercase and `codeToSend` is redundant
+   * through every path a test can drive — mutants that deleted it from both
+   * mutate calls survived the whole module.
+   *
+   * The call is kept because the box is where an operator SEES the value and
+   * this is the guarantee: a paste the change handler never saw, or a control
+   * that set the state directly, would otherwise send mixed case to a column
+   * whose uniqueness check assumes uppercase. `codeToSend`'s own behaviour is
+   * pinned in `drawn.test.ts`; this is the wiring.
+   */
+  it("sends both codes through codeToSend and never the raw state", () => {
+    const source = readFileSync(
+      path.join(
+        process.cwd(),
+        "src/modules/platform-structure/components/StructureTab.tsx"
+      ),
+      "utf8"
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+
+    expect(source.match(/code: codeToSend\(/gu)?.length).toBe(2)
+    expect(source).not.toContain("code: facultyCodeTyped")
+    expect(source).not.toContain("code: departmentCodeTyped")
   })
 })
