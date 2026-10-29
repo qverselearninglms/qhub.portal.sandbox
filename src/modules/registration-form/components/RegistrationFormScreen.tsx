@@ -67,6 +67,7 @@ const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
  */
 export function RegistrationFormScreen({
   mayWrite = true,
+  visibleTabs,
 }: {
   /**
    * Whether this operator may change the form.
@@ -76,8 +77,22 @@ export function RegistrationFormScreen({
    * API enforces in-controller. The prop exists so a read-only mode can be
    * passed in without this component reaching for a second source of truth
    * about the same grant.
+   *
+   * THE CONSOLE MUST PASS IT, and the default is why. On that host every write
+   * route is gated on `regforms.manage`, which SUPPORT does not hold while
+   * holding `regforms.read` — so a console mount that let this default would
+   * offer fifteen write controls to an operator the API refuses, which is
+   * precisely the failure this project's own rules name. The console page
+   * passes `can("regforms.manage")`.
    */
   mayWrite?: boolean
+  /**
+   * Which of the seven tabs this host draws — B141 §1.1.
+   *
+   * Omitted means all seven, which is the registry. The console passes
+   * `CONSOLE_TAB_KEYS`, the six without Submissions.
+   */
+  visibleTabs?: readonly RegistrationTabKey[]
 }) {
   const [tab, setTab] = useState<RegistrationTabKey>("build")
   /** Which step the Build tab is editing — a stored id, or the review step. */
@@ -164,10 +179,14 @@ export function RegistrationFormScreen({
       : (stored.find((step) => step.id === stepId) ?? stored[0])
 
   const chip = registrationStatusChip(versions.data?.liveVersion ?? 0)
-  const rows = registrationTabs(tab, {
-    ...(admits.data === undefined ? {} : { admits: admits.data }),
-    ...(subs.data === undefined ? {} : { subs: subs.data.summary.submitted }),
-  })
+  const rows = registrationTabs(
+    tab,
+    {
+      ...(admits.data === undefined ? {} : { admits: admits.data }),
+      ...(subs.data === undefined ? {} : { subs: subs.data.summary.submitted }),
+    },
+    visibleTabs
+  )
 
   return (
     /*

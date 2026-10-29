@@ -88,6 +88,28 @@ export const REGISTRATION_TABS: {
   { key: "subs", label: "Submissions", badge: true },
 ]
 
+/**
+ * THE SIX THE CONSOLE DRAWS — B141 §1.1.
+ *
+ * "Submissions is not in the console. It's student data, and it belongs to the
+ * registry." Every other tab is shared.
+ *
+ * A SEPARATE LIST RATHER THAN A SHORTER `REGISTRATION_TABS`. That array is the
+ * canvas's seven in the canvas's order and its suite asserts members by
+ * POSITION — `REGISTRATION_TABS[5]?.label` is "Publish & share" — so removing
+ * an entry for one host would renumber the other host's assertions. `subs`
+ * also stays in `RegistrationTabKey`: the Screen's `tab` state is only ever
+ * set by pressing a rendered row, so an unrendered key is unreachable.
+ */
+export const CONSOLE_TAB_KEYS: readonly RegistrationTabKey[] = [
+  "build",
+  "brand",
+  "settings",
+  "preview",
+  "admits",
+  "publish",
+]
+
 export type RegistrationTabRow = {
   key: RegistrationTabKey
   label: string
@@ -112,28 +134,37 @@ export type RegistrationTabRow = {
  */
 export function registrationTabs(
   active: RegistrationTabKey,
-  counts: { admits?: number; subs?: number }
+  counts: { admits?: number; subs?: number },
+  visible: readonly RegistrationTabKey[] = REGISTRATION_TABS.map((t) => t.key)
 ): RegistrationTabRow[] {
-  return REGISTRATION_TABS.map((tab) => {
-    const on = tab.key === active
-    const count =
-      tab.key === "admits"
-        ? counts.admits
-        : tab.key === "subs"
-          ? counts.subs
-          : undefined
+  /*
+   * FILTERED, NOT RE-ORDERED. The canvas's order is `REGISTRATION_TABS`'s and
+   * a host chooses only which of them it draws — so a host that listed its
+   * keys in another order would still get the drawn order, which is the
+   * behaviour a tab strip wants.
+   */
+  return REGISTRATION_TABS.filter((tab) => visible.includes(tab.key)).map(
+    (tab) => {
+      const on = tab.key === active
+      const count =
+        tab.key === "admits"
+          ? counts.admits
+          : tab.key === "subs"
+            ? counts.subs
+            : undefined
 
-    return {
-      key: tab.key,
-      label: tab.label,
-      active: on,
-      count: tab.badge && count !== undefined ? String(count) : null,
-      background: on ? "var(--card)" : "transparent",
-      boxShadow: on ? "var(--shadow-nav)" : "none",
-      color: on ? "var(--txt)" : "var(--txt3)",
-      fontWeight: on ? 600 : 500,
+      return {
+        key: tab.key,
+        label: tab.label,
+        active: on,
+        count: tab.badge && count !== undefined ? String(count) : null,
+        background: on ? "var(--card)" : "transparent",
+        boxShadow: on ? "var(--shadow-nav)" : "none",
+        color: on ? "var(--txt)" : "var(--txt3)",
+        fontWeight: on ? 600 : 500,
+      }
     }
-  })
+  )
 }
 
 export type RegistrationStatusChip = {
