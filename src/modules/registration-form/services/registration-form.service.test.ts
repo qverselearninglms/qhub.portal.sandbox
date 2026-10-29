@@ -22,6 +22,7 @@ import {
   registrationFormKeys,
   registrationFormService,
 } from "@/modules/registration-form/services/registration-form.service"
+import { REGISTRY_HOST } from "@/modules/registration-form/host"
 
 const AUTH = { access_token: true }
 
@@ -411,18 +412,22 @@ describe("the admission-list count", () => {
 
 describe("the cache keys", () => {
   it("share one root so the module can be invalidated whole", () => {
-    expect(registrationFormKeys.draft()[0]).toBe("registration-form")
-    expect(registrationFormKeys.versions()[0]).toBe("registration-form")
-    expect(registrationFormKeys.admissionListCount()[0]).toBe(
+    expect(registrationFormKeys.draft(REGISTRY_HOST)[0]).toBe(
+      "registration-form"
+    )
+    expect(registrationFormKeys.versions(REGISTRY_HOST)[0]).toBe(
+      "registration-form"
+    )
+    expect(registrationFormKeys.admissionListCount(REGISTRY_HOST)[0]).toBe(
       "registration-form"
     )
   })
 
   it("keeps the three reads apart", () => {
     const keys = [
-      registrationFormKeys.draft(),
-      registrationFormKeys.versions(),
-      registrationFormKeys.admissionListCount(),
+      registrationFormKeys.draft(REGISTRY_HOST),
+      registrationFormKeys.versions(REGISTRY_HOST),
+      registrationFormKeys.admissionListCount(REGISTRY_HOST),
     ].map((k) => JSON.stringify(k))
 
     expect(new Set(keys).size).toBe(3)
@@ -434,7 +439,9 @@ describe("the cache keys", () => {
    * something that has only one.
    */
   it("carries no tenant id", () => {
-    expect(JSON.stringify(registrationFormKeys.draft())).not.toMatch(/\d/)
+    expect(
+      JSON.stringify(registrationFormKeys.draft(REGISTRY_HOST))
+    ).not.toMatch(/\d/)
   })
 })
 

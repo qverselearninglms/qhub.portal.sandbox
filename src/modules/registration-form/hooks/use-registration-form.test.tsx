@@ -31,19 +31,36 @@ vi.mock(
   async (importOriginal) => {
     const actual = (await importOriginal()) as Record<string, unknown>
 
+    /*
+     * THE FACTORY IS MOCKED, NOT THE SINGLETON — B141 §1.2.
+     *
+     * The hooks used to call `registrationFormService` directly, so mocking
+     * that export was enough. They now build their own instance per host
+     * through `createRegistrationFormService(host)`, which closes the base
+     * path over the host — so a mock on the singleton is simply bypassed and
+     * these tests issue real fetches. That is how this failed: fourteen
+     * ApiClientErrors against `http://localhost:3000/api/v1/...`.
+     *
+     * The singleton stays mocked too, for any caller that still reaches for
+     * it, and both return the same object so a test cannot accidentally
+     * assert against one while the hook used the other.
+     */
+    const stub = {
+      addStep: mocks.addStep,
+      removeStep: mocks.removeStep,
+      duplicateField: mocks.duplicateField,
+      moveFieldToStep: mocks.moveFieldToStep,
+      removeField: mocks.removeField,
+      updateSettings: mocks.updateSettings,
+      updateBranding: mocks.updateBranding,
+      uploadLogo: mocks.uploadLogo,
+      publishVersion: mocks.publishVersion,
+    }
+
     return {
       ...actual,
-      registrationFormService: {
-        addStep: mocks.addStep,
-        removeStep: mocks.removeStep,
-        duplicateField: mocks.duplicateField,
-        moveFieldToStep: mocks.moveFieldToStep,
-        removeField: mocks.removeField,
-        updateSettings: mocks.updateSettings,
-        updateBranding: mocks.updateBranding,
-        uploadLogo: mocks.uploadLogo,
-        publishVersion: mocks.publishVersion,
-      },
+      createRegistrationFormService: () => stub,
+      registrationFormService: stub,
     }
   }
 )
@@ -60,6 +77,7 @@ import {
   useRemoveField,
   useRemoveStep,
 } from "@/modules/registration-form/hooks/use-registration-form"
+import { REGISTRY_HOST } from "@/modules/registration-form/host"
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -124,7 +142,7 @@ function mount(use: () => { mutateAsync: (args: never) => Promise<unknown> }) {
 
 describe("a builder write's cache merge", () => {
   it("replaces the draft and the checklist", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.addStep.mockResolvedValue(writeAnswer())
 
     const box = mount(useAddStep as never)
@@ -134,7 +152,7 @@ describe("a builder write's cache merge", () => {
     })
 
     const held = client.getQueryData(
-      registrationFormKeys.draft()
+      registrationFormKeys.draft(REGISTRY_HOST)
     ) as ReturnType<typeof heldDraft>
 
     expect(held.draft.steps[0]?.title).toBe("Renamed")
@@ -147,7 +165,7 @@ describe("a builder write's cache merge", () => {
    * the whole merge exists for.
    */
   it("keeps the palette and the locked fields, which a write never resends", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.addStep.mockResolvedValue(writeAnswer())
 
     const box = mount(useAddStep as never)
@@ -157,7 +175,7 @@ describe("a builder write's cache merge", () => {
     })
 
     const held = client.getQueryData(
-      registrationFormKeys.draft()
+      registrationFormKeys.draft(REGISTRY_HOST)
     ) as ReturnType<typeof heldDraft>
 
     expect(held.palette).toEqual([{ type: "text", addable: true }])
@@ -165,7 +183,7 @@ describe("a builder write's cache merge", () => {
   })
 
   it("merges a removal the same way", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.removeStep.mockResolvedValue(writeAnswer())
 
     const box = mount(useRemoveStep as never)
@@ -175,7 +193,7 @@ describe("a builder write's cache merge", () => {
     })
 
     const held = client.getQueryData(
-      registrationFormKeys.draft()
+      registrationFormKeys.draft(REGISTRY_HOST)
     ) as ReturnType<typeof heldDraft>
 
     expect(held.draft.steps[0]?.title).toBe("Renamed")
@@ -197,7 +215,9 @@ describe("a builder write's cache merge", () => {
       await box.run?.({ title: "New step" } as never)
     })
 
-    expect(client.getQueryData(registrationFormKeys.draft())).toBeUndefined()
+    expect(
+      client.getQueryData(registrationFormKeys.draft(REGISTRY_HOST))
+    ).toBeUndefined()
   })
 
   /** It does not refetch: the server has just sent the new state. */
@@ -211,7 +231,7 @@ describe("a builder write's cache merge", () => {
    * with an empty string survived the whole suite before these.
    */
   it("forwards both the field and the label to a duplicate", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.duplicateField.mockResolvedValue(writeAnswer())
 
     const box = mount(useDuplicateField as never)
@@ -225,7 +245,7 @@ describe("a builder write's cache merge", () => {
 
   it("forwards both the field and the step to a move", async () => {
     /* 11 and 2 differ, so a hook passing the same argument twice is visible. */
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.moveFieldToStep.mockResolvedValue(writeAnswer())
 
     const box = mount(useMoveFieldToStep as never)
@@ -240,7 +260,7 @@ describe("a builder write's cache merge", () => {
   it("deletes exactly the field it was handed", async () => {
     /* A single-argument hook still forwards a VALUE, and an off-by-one or a
      * swapped id deletes the wrong row — irreversibly, on this route. */
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.removeField.mockResolvedValue(writeAnswer())
 
     const box = mount(useRemoveField as never)
@@ -253,7 +273,7 @@ describe("a builder write's cache merge", () => {
   })
 
   it("merges a duplicate's answer like every other write", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.duplicateField.mockResolvedValue(writeAnswer())
 
     const box = mount(useDuplicateField as never)
@@ -263,7 +283,7 @@ describe("a builder write's cache merge", () => {
     })
 
     const held = client.getQueryData(
-      registrationFormKeys.draft()
+      registrationFormKeys.draft(REGISTRY_HOST)
     ) as ReturnType<typeof heldDraft>
 
     expect(held.draft.steps[0]?.title).toBe("Renamed")
@@ -273,7 +293,7 @@ describe("a builder write's cache merge", () => {
   it("hands the chosen file straight through", async () => {
     /* The one hook whose argument is a File. A mutation replacing it with an
      * empty one typechecks and uploads nothing a registrar chose. */
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.uploadLogo.mockResolvedValue(writeAnswer())
 
     const file = new File(["x"], "mark.png", { type: "image/png" })
@@ -287,7 +307,7 @@ describe("a builder write's cache merge", () => {
   })
 
   it("hands the branding patch straight through", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.updateBranding.mockResolvedValue(writeAnswer())
 
     const box = mount(useUpdateBranding as never)
@@ -300,7 +320,7 @@ describe("a builder write's cache merge", () => {
   })
 
   it("merges an upload's answer like every other write", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.uploadLogo.mockResolvedValue(writeAnswer())
 
     const box = mount(useUploadLogo as never)
@@ -310,7 +330,7 @@ describe("a builder write's cache merge", () => {
     })
 
     const held = client.getQueryData(
-      registrationFormKeys.draft()
+      registrationFormKeys.draft(REGISTRY_HOST)
     ) as ReturnType<typeof heldDraft>
 
     expect(held.draft.steps[0]?.title).toBe("Renamed")
@@ -320,7 +340,7 @@ describe("a builder write's cache merge", () => {
   it("hands the settings patch straight through", async () => {
     /* The one builder write whose argument IS the body — every other hook
      * takes a named shape and composes. */
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.updateSettings.mockResolvedValue(writeAnswer())
 
     const box = mount(useUpdateSettings as never)
@@ -339,7 +359,7 @@ describe("a builder write's cache merge", () => {
    * tab's list are all derived from the versions read, which must be refetched.
    */
   it("invalidates the versions read after publishing", async () => {
-    client.setQueryData(registrationFormKeys.versions(), {
+    client.setQueryData(registrationFormKeys.versions(REGISTRY_HOST), {
       liveVersion: 1,
       publicUrl: "x",
       rows: [],
@@ -361,11 +381,11 @@ describe("a builder write's cache merge", () => {
       await box.run?.(undefined as never)
     })
 
-    expect(seen).toEqual([registrationFormKeys.versions()])
+    expect(seen).toEqual([registrationFormKeys.versions(REGISTRY_HOST)])
   })
 
   it("does not invalidate the draft it just replaced", async () => {
-    client.setQueryData(registrationFormKeys.draft(), heldDraft())
+    client.setQueryData(registrationFormKeys.draft(REGISTRY_HOST), heldDraft())
     mocks.addStep.mockResolvedValue(writeAnswer())
 
     const invalidate = vi.spyOn(client, "invalidateQueries")

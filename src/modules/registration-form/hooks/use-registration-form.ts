@@ -1,11 +1,13 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMemo } from "react"
 
 import {
+  createRegistrationFormService,
   registrationFormKeys,
-  registrationFormService,
 } from "../services/registration-form.service"
+import { useRegistrationFormHost } from "@/modules/registration-form/host"
 import type { SubmissionFilter } from "../components/submissions"
 import type {
   RegistrationFormDraftRead,
@@ -15,14 +17,22 @@ import type {
 /**
  * The draft, the palette, the locked fields and the checklist — S9A.1.
  *
- * NO TENANT ARGUMENT. The builder's routes are tenant-host, so the host the
- * portal is already on decides whose form this is. A tenant id in the key
- * would be a second source of truth for something the request cannot vary.
+ * THE HOST COMES FROM CONTEXT — B141 §1.2. This used to say "NO TENANT
+ * ARGUMENT … a tenant id in the key would be a second source of truth for
+ * something the request cannot vary", which was true while the builder only
+ * ran on the school's own host: there, the host IS the tenant.
+ *
+ * The console mounts the same screen for any school, so the request varies
+ * and the key has to say which one. `host.tsx` carries the whole argument,
+ * including what went wrong without it.
  */
 export function useRegistrationFormDraft() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.draft(),
-    queryFn: () => registrationFormService.draft(),
+    queryKey: registrationFormKeys.draft(host),
+    queryFn: () => service.draft(),
   })
 }
 
@@ -34,9 +44,12 @@ export function useRegistrationFormDraft() {
  * draft is the larger read and the chip does not wait on it.
  */
 export function useRegistrationFormVersions() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.versions(),
-    queryFn: () => registrationFormService.versions(),
+    queryKey: registrationFormKeys.versions(host),
+    queryFn: () => service.versions(),
   })
 }
 
@@ -49,9 +62,12 @@ export function useRegistrationFormVersions() {
  * that tab's list is capped.
  */
 export function useAdmissionListCount() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.admissionListCount(),
-    queryFn: () => registrationFormService.admissionListCount(),
+    queryKey: registrationFormKeys.admissionListCount(host),
+    queryFn: () => service.admissionListCount(),
   })
 }
 
@@ -77,13 +93,20 @@ export function useAdmissionListCount() {
 function useBuilderWrite<TArgs>(
   act: (args: TArgs) => Promise<RegistrationFormWriteRead>
 ) {
+  /*
+   * THE HOST, BUT NOT A SERVICE. This hook is handed the write to perform —
+   * each caller has already bound its own service method — so all it needs
+   * the host for is the cache key it merges the answer into.
+   */
+  const host = useRegistrationFormHost()
+
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: act,
     onSuccess: (answer) => {
       queryClient.setQueryData<RegistrationFormDraftRead>(
-        registrationFormKeys.draft(),
+        registrationFormKeys.draft(host),
         (held) =>
           held === undefined
             ? held
@@ -95,13 +118,19 @@ function useBuilderWrite<TArgs>(
 
 /** Add a step — it lands last among the stored steps. */
 export function useAddStep() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(({ title }: { title: string }) =>
-    registrationFormService.addStep(title)
+    service.addStep(title)
   )
 }
 
 /** Rename a step, or change its one-line description. */
 export function useUpdateStep() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({
       stepId,
@@ -109,26 +138,35 @@ export function useUpdateStep() {
     }: {
       stepId: number
       patch: { title?: string | null; description?: string | null }
-    }) => registrationFormService.updateStep(stepId, patch)
+    }) => service.updateStep(stepId, patch)
   )
 }
 
 /** Reorder the steps — the whole order, which is what the server takes. */
 export function useReorderSteps() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(({ stepIds }: { stepIds: number[] }) =>
-    registrationFormService.reorderSteps(stepIds)
+    service.reorderSteps(stepIds)
   )
 }
 
 /** Remove a step and its fields. Not undoable; see the service. */
 export function useRemoveStep() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(({ stepId }: { stepId: number }) =>
-    registrationFormService.removeStep(stepId)
+    service.removeStep(stepId)
   )
 }
 
 /** Add a field to a step — it lands last in it. */
 export function useAddField() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({
       stepId,
@@ -144,15 +182,18 @@ export function useAddField() {
         accept?: string[]
         maxMB?: number
       }
-    }) => registrationFormService.addField(stepId, body)
+    }) => service.addField(stepId, body)
   )
 }
 
 /** Reorder one step's fields — the whole order, which is what the server takes. */
 export function useReorderFields() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({ stepId, fieldIds }: { stepId: number; fieldIds: number[] }) =>
-      registrationFormService.reorderFields(stepId, fieldIds)
+      service.reorderFields(stepId, fieldIds)
   )
 }
 
@@ -170,9 +211,12 @@ export function useReorderFields() {
  * own — and so a typed search does not discard the unfiltered list behind it.
  */
 export function useAdmissionList(filter: string, search: string) {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.admissionList(filter, search),
-    queryFn: () => registrationFormService.admissionList(filter, search),
+    queryKey: registrationFormKeys.admissionList(host, filter, search),
+    queryFn: () => service.admissionList(filter, search),
   })
 }
 
@@ -192,9 +236,12 @@ export function useAdmissionList(filter: string, search: string) {
  * change, not a client one.
  */
 export function useSubmissions(filter: SubmissionFilter, search: string) {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.submissions(filter, search),
-    queryFn: () => registrationFormService.submissions(filter, search),
+    queryKey: registrationFormKeys.submissions(host, filter, search),
+    queryFn: () => service.submissions(filter, search),
   })
 }
 
@@ -206,9 +253,12 @@ export function useSubmissions(filter: SubmissionFilter, search: string) {
  * until the modal is on screen.
  */
 export function useSubmission(id: number | null) {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.submission(id ?? 0),
-    queryFn: () => registrationFormService.submission(id as number),
+    queryKey: registrationFormKeys.submission(host, id ?? 0),
+    queryFn: () => service.submission(id as number),
     enabled: id !== null,
   })
 }
@@ -223,15 +273,21 @@ export function useSubmission(id: number | null) {
  * second export that nobody asked for.
  */
 export function useExportSubmissions() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useMutation({
-    mutationFn: () => registrationFormService.exportSubmissions(),
+    mutationFn: () => service.exportSubmissions(),
   })
 }
 
 export function useAdmissionUploads() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useQuery({
-    queryKey: registrationFormKeys.admissionUploads(),
-    queryFn: () => registrationFormService.admissionUploads(),
+    queryKey: registrationFormKeys.admissionUploads(host),
+    queryFn: () => service.admissionUploads(),
   })
 }
 
@@ -240,9 +296,11 @@ export function useAdmissionUploads() {
  * nothing, and must not be replayed from a cache.
  */
 export function useCheckAdmissionList() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useMutation({
-    mutationFn: ({ file }: { file: File }) =>
-      registrationFormService.checkAdmissionList(file),
+    mutationFn: ({ file }: { file: File }) => service.checkAdmissionList(file),
   })
 }
 
@@ -254,33 +312,39 @@ export function useCheckAdmissionList() {
  * The draft is untouched — an import writes students, not the form.
  */
 export function useImportAdmissionList() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: ({ file, mode }: { file: File; mode: "MERGE" | "REPLACE" }) =>
-      registrationFormService.importAdmissionList(file, mode),
+      service.importAdmissionList(file, mode),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: registrationFormKeys.admissionListAll(),
+        queryKey: registrationFormKeys.admissionListAll(host),
       })
       void queryClient.invalidateQueries({
-        queryKey: registrationFormKeys.admissionUploads(),
+        queryKey: registrationFormKeys.admissionUploads(host),
       })
       void queryClient.invalidateQueries({
-        queryKey: registrationFormKeys.admissionListCount(),
+        queryKey: registrationFormKeys.admissionListCount(host),
       })
     },
   })
 }
 
 export function usePublishVersion() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () => registrationFormService.publishVersion(),
+    mutationFn: () => service.publishVersion(),
     onSuccess: () =>
       void queryClient.invalidateQueries({
-        queryKey: registrationFormKeys.versions(),
+        queryKey: registrationFormKeys.versions(host),
       }),
   })
 }
@@ -295,52 +359,72 @@ export function usePublishVersion() {
  * in any bundle.
  */
 export function useRestoreLockedField() {
-  return useBuilderWrite((key: string) =>
-    registrationFormService.restoreLockedField(key)
-  )
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
+  return useBuilderWrite((key: string) => service.restoreLockedField(key))
 }
 
 export function useUploadLogo() {
-  return useBuilderWrite(({ file }: { file: File }) =>
-    registrationFormService.uploadLogo(file)
-  )
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
+  return useBuilderWrite(({ file }: { file: File }) => service.uploadLogo(file))
 }
 
 export function useUpdateBranding() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite((patch: Record<string, unknown>) =>
-    registrationFormService.updateBranding(patch)
+    service.updateBranding(patch)
   )
 }
 
 export function useUpdateSettings() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite((patch: Record<string, unknown>) =>
-    registrationFormService.updateSettings(patch)
+    service.updateSettings(patch)
   )
 }
 
 export function useDuplicateField() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({ fieldId, label }: { fieldId: number; label: string }) =>
-      registrationFormService.duplicateField(fieldId, label)
+      service.duplicateField(fieldId, label)
   )
 }
 
 export function useRemoveField() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(({ fieldId }: { fieldId: number }) =>
-    registrationFormService.removeField(fieldId)
+    service.removeField(fieldId)
   )
 }
 
 export function useMoveFieldToStep() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({ fieldId, stepId }: { fieldId: number; stepId: number }) =>
-      registrationFormService.moveFieldToStep(fieldId, stepId)
+      service.moveFieldToStep(fieldId, stepId)
   )
 }
 
 export function useUpdateField() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
   return useBuilderWrite(
     ({ fieldId, patch }: { fieldId: number; patch: Record<string, unknown> }) =>
-      registrationFormService.updateField(fieldId, patch)
+      service.updateField(fieldId, patch)
   )
 }
