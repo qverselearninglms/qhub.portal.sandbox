@@ -24,19 +24,22 @@ import { z } from "zod"
  * is worse than no bound at all.
  *
  * ===================================================================
- * AND `code` HAS NO FLOOR, WHICH IS THE WHOLE POINT
+ * `code` NOW HAS ITS FLOOR BACK, BECAUSE B142 §2 DREW THE SENTENCE
  * ===================================================================
- * `code` is typed by the operator and has NO drawn refusal in front of it —
- * Design has not written one. A `min(1)` here would stop a blank code in the
- * client, with a ZodError that carries no sentence, and the add row would fall
- * back to "That change did not save." for a field the operator can see is
- * empty. So a blank code travels, the server's `required` refusal comes back
- * with its own words, and `envelopeMessage` renders them in the drawn slot.
- * That is the same channel the duplicate refusal ("The code has already been
- * taken.") already uses, and it is the only one with words in it.
+ * This block used to say `code` deliberately had no `min(1)`: there was no
+ * drawn refusal in front of it, so a client-side floor would have thrown a
+ * ZodError with no sentence and the add row would have fallen back to "That
+ * change did not save." for a field the operator could see was empty. The
+ * blank code travelled instead, and the server's own English came back.
  *
- * `name` keeps its floor because `facultyRefusal`/`departmentRefusal` refuse
- * an empty name first, in Design's words, so the floor is never what speaks.
+ * That reasoning expired with B142 §2, which draws "Add a code." and "Keep
+ * the code to 10 characters or fewer.". `codeRefusal()` runs those before any
+ * request is made, so the floor here is never what speaks — exactly the
+ * position `name` has always been in, and for the same reason.
+ *
+ * SO THE SERVER'S ENGLISH NO LONGER REACHES THE OPERATOR on this row, which
+ * is what §3's last line requires: "No server English reaches the operator.
+ * Every 422 on these rows maps to a drawn sentence."
  */
 
 /**
@@ -51,7 +54,7 @@ export const STRUCTURE_CODE_MAX = 10
 
 const name = z.string().trim().min(1).max(200)
 
-const code = z.string().trim().max(STRUCTURE_CODE_MAX)
+const code = z.string().trim().min(1).max(STRUCTURE_CODE_MAX)
 
 export const createFacultySchema = z.object({ name, code })
 

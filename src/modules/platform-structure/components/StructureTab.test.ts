@@ -12,14 +12,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
  * what each control actually sends, and that a server refusal is rendered in
  * the server's words rather than from a copy kept here.
  *
- * AND THE ONE CONTROL THE CANVAS DOES NOT DRAW. Each add row carries a Code
- * box — a deviation the user sanctioned, because both creates require `code`
- * and the school's own dialogs collect it. What is asserted below is that the
- * EXACT value typed reaches the mutation (nothing derives, uppercases or
- * disambiguates it, as a deleted earlier pass did), that a blank one is NOT
- * refused here but travels so the server's words can land in the drawn slot,
- * that both boxes clear together on success, and that the drawn refusals still
- * run first.
+ * AND THE CODE BOX, WHICH B142 §2 AND §3 NOW DRAW. It began as a deviation
+ * the user sanctioned, because both creates require `code` and the school's
+ * own dialogs collect it; §2 then replaced our placeholders, drew a helper
+ * line and gave blank and too-long their sentences, and §3 gave the taken
+ * code three. What is asserted below is that the EXACT value typed reaches
+ * the mutation (nothing derives, uppercases or disambiguates it, as a deleted
+ * earlier pass did), that a blank one is now refused HERE in Design's words
+ * instead of travelling, that both boxes clear together on success, and that
+ * the name's refusal still wins the single error slot.
+ *
+ * AND THAT NO 422 REACHES THE OPERATOR IN THE SERVER'S WORDS. §3's last line
+ * is "Never `message` from the response", so the two tests that used to prove
+ * the opposite — rendering "The code field is required." and "The code has
+ * already been taken." — now prove it cannot happen.
  *
  * Mounted for real rather than matched against its own source: a component can
  * hold the right string and still throw on mount, and a regex over the file
@@ -56,6 +62,7 @@ vi.mock("sonner", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }))
 
+import { codeHelper } from "@/modules/platform-structure/drawn"
 import { StructureTab } from "@/modules/platform-structure/components/StructureTab"
 
 /** The shape `TenantStructureService::read()` answers. */
@@ -70,7 +77,8 @@ const department = (over: Record<string, unknown> = {}) => ({
 
 const faculty = (over: Record<string, unknown> = {}) => ({
   id: 1,
-  name: "Agriculture",
+  /* B142 §4 — the stored name is the whole name. */
+  name: "Faculty of Agriculture",
   code: "AGR",
   isActive: true,
   departments: [department()],
@@ -360,7 +368,9 @@ describe("Remove", () => {
   })
 
   it("names the faculty in the drawn toast", async () => {
-    await mount({ data: [faculty({ name: "Law", departments: [] })] })
+    await mount({
+      data: [faculty({ name: "Faculty of Law", departments: [] })],
+    })
     await press("Remove")
     await settle(mocks.removeFaculty, "onSuccess")
 
@@ -449,13 +459,39 @@ describe("adding a faculty", () => {
     expect(text()).toContain("Enter the faculty's name.")
   })
 
-  it("refuses a duplicate", async () => {
+  /**
+   * THE WHOLE NAME IS COMPARED NOW — B142 §4. This typed "agriculture" and
+   * matched, because `typedFacultyName()` normalised both sides to the bare
+   * word. §4 compares the stored name as typed, so the duplicate is the whole
+   * "faculty of agriculture" — and the case-insensitivity is what is still
+   * being asserted here.
+   */
+  it("refuses a duplicate, whatever its case", async () => {
     await mount()
-    await type("Add faculty", "agriculture")
+    await type("Add faculty", "faculty of agriculture")
     await press("Add faculty")
 
     expect(mocks.addFaculty).not.toHaveBeenCalled()
     expect(text()).toContain("That faculty already exists.")
+  })
+
+  /**
+   * AND A BARE NAME IS A DIFFERENT FACULTY, which is the behaviour change §4
+   * brings rather than an accident of it. Nothing on either host strips a
+   * prefix any more, so a school really can hold both — and the console must
+   * not refuse the second as a duplicate of the first.
+   */
+  it("treats a bare name as a different faculty", async () => {
+    await mount()
+    await type("Add faculty", "Agriculture")
+    await type("Faculty code", "AGR2")
+    await press("Add faculty")
+
+    expect(mocks.addFaculty.mock.calls[0]?.[0]).toEqual({
+      tenantId: 11,
+      name: "Agriculture",
+      code: "AGR2",
+    })
   })
 
   /** A code typed does not buy a blank name a request. */
@@ -469,21 +505,27 @@ describe("adding a faculty", () => {
   })
 
   /**
-   * THE NAME GOES UP BARE AND THE CODE GOES UP AS TYPED.
+   * THE WHOLE NAME GOES UP, AND THE CODE AS TYPED.
    *
    * The exact value, not "a code was sent": the pass this replaced derived one
    * from the name out of sight, and an assertion that something arrived would
    * have gone green on the derivation too.
    */
-  it("sends the stripped name and the exact code the operator typed", async () => {
+  it("sends the whole name and the exact code the operator typed", async () => {
     await mount()
     await type("Add faculty", "Faculty of Law")
     await type("Faculty code", "LAW")
     await press("Add faculty")
 
+    /*
+     * "Faculty of Law", NOT "Law" — B142 §4. This assertion was the strip's:
+     * `typedFacultyName()` removed the prefix so the stored name stayed bare.
+     * §4 overturned that, so the strip is gone and this is the test that
+     * catches its return.
+     */
     expect(mocks.addFaculty.mock.calls[0]?.[0]).toEqual({
       tenantId: 11,
-      name: "Law",
+      name: "Faculty of Law",
       code: "LAW",
     })
   })
@@ -506,56 +548,99 @@ describe("adding a faculty", () => {
   })
 
   /**
-   * A BLANK CODE IS NOT REFUSED HERE. §6b has no sentence for a field it does
-   * not draw, so none is written: the request goes with an empty code, and the
-   * server's own refusal is what the drawn slot shows.
+   * A BLANK CODE IS REFUSED HERE NOW — B142 §2.
+   *
+   * This test used to assert the opposite, and said why: §6b drew no code
+   * field, so there was no sentence for a blank one and the request travelled
+   * with an empty code so that Laravel's "The code field is required." could
+   * land in the drawn slot. §2 drew "Add a code.", so nothing is sent and the
+   * server's English never gets the chance.
+   *
+   * THE REQUEST NOT BEING MADE IS HALF THE ASSERTION. A version that showed
+   * the sentence AND sent the request would look identical on screen.
    */
-  it("sends a blank code rather than refusing it, and renders the server's words", async () => {
+  it("refuses a blank code in Design's words and sends nothing", async () => {
     await mount()
-    await type("Add faculty", "Law")
+    await type("Add faculty", "Faculty of Law")
     await press("Add faculty")
 
-    expect(mocks.addFaculty).toHaveBeenCalledTimes(1)
-    expect(mocks.addFaculty.mock.calls[0]?.[0]).toEqual({
-      tenantId: 11,
-      name: "Law",
-      code: "",
-    })
-    /* Nothing of ours was said about the code before the request. */
-    expect(text()).not.toMatch(/code/i)
-
-    await settle(mocks.addFaculty, "onError", {
-      status: 422,
-      data: { message: "The code field is required." },
-    })
-
-    expect(text()).toContain("The code field is required.")
+    expect(mocks.addFaculty).not.toHaveBeenCalled()
+    expect(text()).toContain("Add a code.")
   })
 
   it("clears the name and the code on success", async () => {
     await mount()
-    await type("Add faculty", "Law")
+    await type("Add faculty", "Faculty of Law")
     await type("Faculty code", "LAW")
     await press("Add faculty")
     await settle(mocks.addFaculty, "onSuccess")
 
     expect(inputNamed("Add faculty")?.value).toBe("")
     expect(inputNamed("Faculty code")?.value).toBe("")
+
+    /*
+     * THE RENDERED SENTENCE IS UNCHANGED, and that is the point of §4's
+     * template edit: "Faculty of" came out of `facultyAdded` and arrived in
+     * the stored name instead.
+     */
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Faculty of Law added.")
   })
 
-  /** The taken-code refusal is the server's too, in the same slot. */
-  it("puts a server refusal in the same slot", async () => {
+  /**
+   * THE TAKEN-CODE REFUSAL IS DRAWN NOW, COMPOSED FROM THE SERVER'S OPERANDS
+   * — B142 §3. This used to render the server's `message` verbatim, which was
+   * Laravel's "The code has already been taken." and named no holder.
+   */
+  it("composes the drawn sentence from the refusal's operands", async () => {
     await mount()
-    await type("Add faculty", "Law")
+    await type("Add faculty", "Faculty of Fine Art")
     await type("Faculty code", "AGR")
     await press("Add faculty")
     await settle(mocks.addFaculty, "onError", {
       status: 422,
-      data: { message: "The code has already been taken." },
+      data: {
+        message: "Another faculty already uses AGR.",
+        error: {
+          code: "CODE_ALREADY_USED",
+          subject: "faculty",
+          value: "AGR",
+          holder: "Faculty of Agriculture",
+        },
+      },
     })
 
-    expect(text()).toContain("The code has already been taken.")
+    expect(text()).toContain("AGR is already used by Faculty of Agriculture.")
+
+    /*
+     * AND THE SERVER'S OWN SENTENCE IS NOT ON SCREEN. §3: "Never `message`
+     * from the response." The envelope carries one and it must not be shown —
+     * without this assertion, a component that rendered `message` instead
+     * would still contain the holder's name and pass the line above.
+     */
+    expect(text()).not.toContain("Another faculty already uses AGR.")
+  })
+
+  /**
+   * AND AN UNMAPPED 422 GETS THE DRAWN CATCH-ALL, never the server's words.
+   *
+   * This is the half of §3 that is easy to leave out: mapping the one code
+   * and letting `envelopeMessage` handle the rest would pass the test above
+   * and still put Laravel's English on screen for every other refusal.
+   */
+  it("shows the drawn catch-all for any other refusal", async () => {
+    await mount()
+    await type("Add faculty", "Faculty of Law")
+    await type("Faculty code", "LAW")
+    await press("Add faculty")
+    await settle(mocks.addFaculty, "onError", {
+      status: 422,
+      data: { message: "The name field is required." },
+    })
+
+    expect(text()).toContain(
+      "That didn't save. Try again, or raise a ticket if it keeps happening."
+    )
+    expect(text()).not.toContain("The name field is required.")
   })
 })
 
@@ -622,27 +707,15 @@ describe("adding a department", () => {
     })
   })
 
-  /** The same as the faculty row: no client refusal, the server's words. */
-  it("sends a blank code rather than refusing it, and renders the server's words", async () => {
+  /** The same as the faculty row, and for the same reason — B142 §2. */
+  it("refuses a blank code in Design's words and sends nothing", async () => {
     await mount()
     await type("Add department", "Soil Science")
     await pick("1")
     await press("Add department")
 
-    expect(mocks.addDepartment).toHaveBeenCalledTimes(1)
-    expect(mocks.addDepartment.mock.calls[0]?.[0]).toEqual({
-      tenantId: 11,
-      facultyId: 1,
-      name: "Soil Science",
-      code: "",
-    })
-
-    await settle(mocks.addDepartment, "onError", {
-      status: 422,
-      data: { message: "The code field is required." },
-    })
-
-    expect(text()).toContain("The code field is required.")
+    expect(mocks.addDepartment).not.toHaveBeenCalled()
+    expect(text()).toContain("Add a code.")
   })
 
   /**
@@ -661,8 +734,9 @@ describe("adding a department", () => {
     expect(inputNamed("Add department")?.value).toBe("")
     expect(inputNamed("Department code")?.value).toBe("")
     expect(host.querySelector("select")?.value).toBe("1")
+    /* §4 — the prefix is in the stored name, so the rendering is unchanged. */
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      "Soil Science added to the Faculty of Agriculture."
+      "Soil Science added to Faculty of Agriculture."
     )
   })
 
@@ -740,16 +814,48 @@ describe("the two code boxes", () => {
     expect(inputNamed("Department code")?.getAttribute("maxlength")).toBe("10")
   })
 
-  /** The two code boxes carry the authored placeholders and nothing else. */
-  it("draw the authored placeholders", async () => {
+  /** B142 §2's placeholders, which replaced the two we had authored. */
+  it("draw the drawn placeholders", async () => {
     await mount()
 
     expect(inputNamed("Faculty code")?.getAttribute("placeholder")).toBe(
-      "e.g. AGR"
+      "e.g. SCI"
     )
     expect(inputNamed("Department code")?.getAttribute("placeholder")).toBe(
-      "e.g. AEC"
+      "e.g. CSC"
     )
+  })
+
+  /**
+   * §2's HELPER LINE IS ON SCREEN, under both boxes.
+   *
+   * It is the only thing that warns an operator the code is permanent before
+   * they commit to one — §5 makes the server refuse a change afterwards — so
+   * a line that exists in `drawn.ts` and never mounts would ship the refusal
+   * with no warning in front of it.
+   */
+  it("draw the helper line that warns the code is permanent", async () => {
+    await mount()
+
+    /*
+     * COMPOSED BY THE DRAWN FUNCTION, not retyped here, so the sentence
+     * cannot drift between this assertion and the screen. The mount's school
+     * is KASU, and §2's line names the school.
+     */
+    const helper = codeHelper("KASU")
+
+    expect(helper).toContain("can't be changed later")
+
+    /* TWICE — once under each add row, as §2 says ("under both boxes"). */
+    expect(text().split(helper).length - 1).toBe(2)
+  })
+
+  /** And it names the school, so a school with none still gets the warning. */
+  it("stands in for a school with no short name rather than dropping the line", async () => {
+    await mount({}, { shortName: undefined })
+
+    expect(text()).toContain(codeHelper(null))
+    expect(text()).toContain("can't be changed later")
   })
 })
 

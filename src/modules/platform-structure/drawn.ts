@@ -1,3 +1,4 @@
+import { STRUCTURE_CODE_MAX } from "@/modules/platform-structure/schemas"
 import type {
   DepartmentRow,
   StructureDepartment,
@@ -74,9 +75,7 @@ export const DEPARTMENTS_TITLE = "Departments"
  * mounts the Programmes screen with the school's id alone.
  */
 export function facultiesNote(shortName: string): string {
-  const short = shortName.trim() === "" ? "this institution" : shortName.trim()
-
-  return `Use ${short}'s own names. A faculty with departments can't be removed.`
+  return `Use ${standInShortName(shortName)}'s own names. A faculty with departments can't be removed.`
 }
 
 /** `:48` — drawn in the template, not quoted in the ruling. */
@@ -108,8 +107,15 @@ export const NO_DEPARTMENTS =
  * The add rows
  * ------------------------------------------------------------------ */
 
-/** `:44` */
-export const FACULTY_PLACEHOLDER = "e.g. Agriculture"
+/**
+ * `:44`, with B142 §4's own example in it.
+ *
+ * §4 names the placeholder explicitly — "e.g. Faculty of Science" — and it
+ * has to carry the prefix, because under §4 the placeholder is the ONLY thing
+ * that tells an operator the whole name is wanted. It read "e.g. Agriculture"
+ * while the stored name was bare.
+ */
+export const FACULTY_PLACEHOLDER = "e.g. Faculty of Science"
 
 /** `:53` */
 export const DEPARTMENT_PLACEHOLDER = "e.g. Agricultural Economics"
@@ -151,9 +157,30 @@ export const DEPARTMENT_EXISTS =
  * does not quote
  * ------------------------------------------------------------------ */
 
-/** §6b, and `:240`. */
+/**
+ * §6b, and `:240`.
+ *
+ * THE PREFIX MOVED, IT DID NOT GO — B142 §4. These three toasts were written
+ * when the stored faculty name was bare, so "the Faculty of {faculty}" was
+ * the DISPLAY form composed inside the sentence. §4 moves that composition
+ * into the stored value: `faculties.name` now holds "Faculty of Science" as
+ * the school's own dialog collects it. Interpolating the stored name into the
+ * old sentence would read "added to the Faculty of Faculty of Science".
+ *
+ * So the words "the Faculty of" come out of the template and arrive in the
+ * operand instead, and the rendered sentence is unchanged for every faculty
+ * the school named conventionally. It is also now CORRECT for the ones §4
+ * exists for — a College of Medicine reads "added to College of Medicine"
+ * rather than "added to the Faculty of Medicine", which no prefix rule could
+ * have produced.
+ *
+ * REPORTED TO DESIGN rather than assumed: §4 rules the storage and the
+ * console's add row but does not restate these three sentences, and dropping
+ * three words from drawn copy is a copy change even when it preserves the
+ * rendering.
+ */
 export function departmentAdded(name: string, facultyName: string): string {
-  return `${name} added to the Faculty of ${facultyName}.`
+  return `${name} added to ${facultyName}.`
 }
 
 /**
@@ -174,14 +201,14 @@ export function departmentMadeActive(name: string): string {
   return `${name} made active.`
 }
 
-/** `:236` */
+/** `:236`, with the prefix now in the name — see `departmentAdded`. */
 export function facultyAdded(name: string): string {
-  return `Faculty of ${name} added.`
+  return `${name} added.`
 }
 
-/** `:233` */
+/** `:233`, with the prefix now in the name — see `departmentAdded`. */
 export function facultyRemoved(name: string): string {
-  return `Faculty of ${name} removed.`
+  return `${name} removed.`
 }
 
 /* ------------------------------------------------------------------ *
@@ -189,29 +216,27 @@ export function facultyRemoved(name: string): string {
  * ------------------------------------------------------------------ */
 
 /**
- * §6b: "The 'Faculty of' prefix is added ON DISPLAY."
+ * B142 §4 — THE STORED NAME IS THE WHOLE NAME, AND THIS DRESSES NOTHING.
  *
- * So the stored name is bare and this is the only place that dresses it —
- * which is what keeps the write and the read agreeing about what a faculty is
- * called. A prefix stored instead would give "Faculty of Faculty of Law" the
- * first time somebody re-read their own row.
+ * §6b used to rule the opposite: store "Science", add "Faculty of" on
+ * display. That broke against the school's own dialog, whose name placeholder
+ * is literally "Faculty of Science" (`FacultyFormDialog.tsx:101`) — so a
+ * faculty a registrar created in their own portal arrived here stored with
+ * the prefix and rendered "Faculty of Faculty of Science". One column, two
+ * conventions, and the console was the half that doubled it.
+ *
+ * §4 overturns §6b and keeps the school's convention, with a reason better
+ * than the one we reported: "'Faculty of' was never universal: colleges and
+ * schools exist, and a blanket prefix was wrong for them too." A College of
+ * Medicine cannot be stored as "Medicine" and displayed correctly by any
+ * prefix rule at all.
+ *
+ * THE FUNCTION STAYS rather than its call sites reading `.name` directly.
+ * There are six of them, and a pass-through named for what it means is what
+ * makes the next convention change one edit instead of six.
  */
 export function facultyDisplayName(name: string): string {
-  return `Faculty of ${name}`
-}
-
-/**
- * A FACULTY THE OPERATOR TYPED, normalised — `:236`'s
- * `.replace(/^faculty of\s+/i, "")`.
- *
- * An operator reading a list of "Faculty of …" rows types "Faculty of
- * Agriculture" into the field below it, which is a reasonable thing to do and
- * must not store a name that displays as "Faculty of Faculty of Agriculture".
- * The strip is case-insensitive and needs the trailing space, so a faculty
- * genuinely called "Faculty of" keeps its name.
- */
-export function typedFacultyName(typed: string): string {
-  return typed.trim().replace(/^faculty of\s+/i, "")
+  return name
 }
 
 /** `:233` — the line under a faculty's name. */
@@ -305,9 +330,17 @@ export function facultyOptions(
  */
 export function facultyRefusal(
   typed: string,
-  faculties: StructureFaculty[]
+  faculties: StructureFaculty[],
+  code = ""
 ): string | null {
-  const name = typedFacultyName(typed)
+  /*
+   * NO STRIP ANY MORE — B142 §4. `typedFacultyName()` used to remove a leading
+   * "Faculty of " here, because the stored name was bare. The stored name is
+   * now the whole name, so stripping it would store "Science" for a faculty
+   * the operator correctly called "Faculty of Science" and the row would read
+   * wrong beside the ones the school's own dialog created.
+   */
+  const name = typed.trim()
 
   if (name === "") {
     return FACULTY_NAME_REQUIRED
@@ -321,7 +354,7 @@ export function facultyRefusal(
     return FACULTY_EXISTS
   }
 
-  return null
+  return codeRefusal(code)
 }
 
 /**
@@ -335,7 +368,8 @@ export function facultyRefusal(
 export function departmentRefusal(
   typed: string,
   facultyId: number | null,
-  faculties: StructureFaculty[]
+  faculties: StructureFaculty[],
+  code = ""
 ): string | null {
   if (faculties.length === 0) {
     return FACULTY_FIRST
@@ -362,62 +396,167 @@ export function departmentRefusal(
     return DEPARTMENT_EXISTS
   }
 
+  return codeRefusal(code)
+}
+
+/**
+ * B142 §2's two code refusals, in the order the box can fail.
+ *
+ * LAST IN BOTH ROWS, AND DELIBERATELY. There is one error slot per add row,
+ * so if the name and the code are both wrong only one sentence shows. The
+ * name is the field the operator filled first and the one the row is named
+ * for, so its sentence wins — which is also the canvas's own order, with the
+ * code box drawn after the name.
+ *
+ * THE LENGTH CHECK CAN ONLY FIRE FROM A PASTE. Both boxes carry
+ * `maxLength={STRUCTURE_CODE_MAX}`, so typing an eleventh character does
+ * nothing. A paste is not bounded by `maxLength` in every browser, and the
+ * schema's `.max()` would otherwise refuse it with a ZodError that has no
+ * sentence in it — which the row renders as "That change did not save." for a
+ * field the operator can see is too long.
+ */
+export function codeRefusal(code: string): string | null {
+  const value = code.trim()
+
+  if (value === "") {
+    return CODE_REQUIRED
+  }
+
+  if (value.length > STRUCTURE_CODE_MAX) {
+    return CODE_TOO_LONG
+  }
+
   return null
 }
 
+/**
+ * B142 §3 — the sentence for a code another row already holds.
+ *
+ * THREE SENTENCES, CHOSEN BY WHAT THE SERVER COULD READ. The faculty form
+ * names the holder; the department form names the holder and its faculty,
+ * because `departments.code` is unique across the whole SCHOOL and the
+ * collision is therefore often in a faculty the operator is not looking at.
+ * The fallback covers the race where the holding row was removed between the
+ * server's check and this render.
+ *
+ * `value` AND NOT `code` is the server's operand name, and the reason is on
+ * `TenantStructureRefused::codeAlreadyUsed()`: the envelope is
+ * `['code' => $refusalCode] + $context`, so a context key called `code`
+ * would be dropped by PHP's `+` and this would compose around an undefined.
+ * B142 names it `code`; the mismatch is reported to Design rather than
+ * papered over, and this is the one place that has to know.
+ */
+export function codeAlreadyUsed(
+  operands: {
+    subject?: unknown
+    value?: unknown
+    holder?: unknown
+    holderFaculty?: unknown
+  },
+  shortName: string | null
+): string | null {
+  const value = typeof operands.value === "string" ? operands.value : ""
+  const holder = typeof operands.holder === "string" ? operands.holder : ""
+  const holderFaculty =
+    typeof operands.holderFaculty === "string" ? operands.holderFaculty : ""
+  const subject = operands.subject === "department" ? "department" : "faculty"
+
+  /*
+   * NULL MEANS "USE THE CATCH-ALL", and it is returned rather than a sentence
+   * with a hole in it. All three sentences need `value`, which is the one
+   * operand with no stand-in: "is already used by Faculty of Science." names
+   * no code at all.
+   *
+   * THE SHORT NAME DOES HAVE A STAND-IN, and it is this screen's own rather
+   * than a new one — `facultiesNote`, `addingLecturersLine` and
+   * `noDepartmentsSentence` all say "this institution" when the drawer mounts
+   * Programmes with the school's id alone. The central `tenants.short_name`
+   * is nullable, so without that convention the fallback would read "Another
+   * faculty at  already uses SCI.".
+   */
+  if (value === "") {
+    return null
+  }
+
+  if (holder === "") {
+    return `Another ${subject} at ${standInShortName(shortName)} already uses ${value}.`
+  }
+
+  if (subject === "department" && holderFaculty !== "") {
+    return `${value} is already used by ${holder}, in ${holderFaculty}.`
+  }
+
+  return `${value} is already used by ${holder}.`
+}
+
 /* ================================================================== *
- * AUTHORED HERE — NOT DRAWN, AND OWED A DRAWING
+ * THE CODE BOX — DRAWN BY B142 §2, WHICH REPLACED WHAT WE AUTHORED
  * ================================================================== *
  *
- * EVERYTHING ABOVE THIS FENCE IS DESIGN'S. EVERYTHING BELOW IT IS NOT.
+ * §6b drew one text box and one select in each add row
+ * (`Programmes.dc.html:44/:53`) and NO code field, while both create requests
+ * declare `'code' => ['required', 'string', 'max:10', 'unique:…']` and the
+ * column is NOT NULL — so a row could not be added without one. Four strings
+ * were authored to make the box usable and were fenced off here as owed a
+ * drawing.
  *
- * §6b draws one text box and one select in each add row
- * (`Programmes.dc.html:44/:53`) and no CODE field anywhere — but both create
- * requests declare `'code' => ['required', 'string', 'max:10', 'unique:…']`
- * and the column is NOT NULL, so a row cannot be added without one. An
- * earlier pass derived the code from the name out of sight; measured against
- * real names that rule gave "Agriculture" → AGRICULTUR and "Computer Science"
- * → CS, which disagrees with the school's own documented convention in both of
- * the only two examples that exist ("Faculty of Science (code: SCI)",
- * "Department of Computer Science (code: CSC)"), and the value is permanent
- * and displayed by the school's own screens
- * (`academics/_components/course-structure/components/FacultiesPanel.tsx:164`
- * renders `{faculty.code}`).
+ * B142 §2 ANSWERED, AND CHANGED THE SHAPE RATHER THAN JUST THE WORDS:
  *
- * So THE OPERATOR TYPES IT. The user sanctioned a Code input in each add row
- * as a deviation from the canvas, on the grounds that the school's own
- * equivalent dialogs collect the same value. That input is the only control
- * added, and these four strings are the only copy authored for it: two
- * placeholders and the two accessible names, since this repo gives every form
- * control one and these two boxes have no visible label.
+ *  - The box starts EMPTY. B141 had ruled a prefill from the name's initials
+ *    ("FOS for Faculty of Science"); measured against the only three worked
+ *    examples in the estate — "Faculty of Science (code: SCI)", "Department of
+ *    Computer Science (code: CSC)", "B.Sc. Computer Science (code: CSC-BSC)" —
+ *    initials disagree with all three. §2 withdrew it: "A suggestion that
+ *    looks authoritative and can't be changed later is worse than an empty
+ *    box."
+ *  - The placeholders are Design's now, and follow those examples.
+ *  - There is a helper line, which is where the permanence warning lives.
+ *  - Blank and too-long have drawn sentences, so `codeRefusal()` exists and
+ *    the schema no longer has to stay silent about a blank code.
  *
- * THE PLACEHOLDERS FOLLOW THE DRAWN PATTERN AND THE SCHOOL'S CONVENTION:
- * "e.g. …", as `FACULTY_PLACEHOLDER` and `DEPARTMENT_PLACEHOLDER` are written,
- * and three letters, as SCI and CSC are. They are examples of the school's own
- * convention and are NOT a rule the client enforces — nothing here uppercases,
- * truncates or pads what is typed.
- *
- * TWO SENTENCES DESIGN STILL OWES, and neither is authored here:
- *
- *   - A BLANK CODE. §6b has no refusal for a field it does not draw, so none
- *     is written: the request goes, the server's `required` refusal comes back
- *     with its own words, and `envelopeMessage` renders them in the add row's
- *     drawn error slot (`:45`/`:54`). There is deliberately no
- *     "Enter the faculty's code." or sibling in this file.
- *   - A TAKEN CODE. Both columns are UNIQUE and the server answers "The code
- *     has already been taken." — the server's words, in the same slot, for the
- *     same reason the removal refusal is not copied here.
- *
- * The four drawn client-side refusals still run FIRST and are unchanged, so a
- * blank name or an unchosen faculty is still refused in Design's words before
- * any request is made.
+ * WHAT IS STILL AUTHORED is the two accessible names, because neither box has
+ * a visible label and this repo gives every control one. §2 gave placeholders
+ * and a helper line but no label text, so these are the last authored strings
+ * in the file and they are marked.
  */
 
-/** AUTHORED. The faculty add row's code box. */
-export const FACULTY_CODE_PLACEHOLDER = "e.g. AGR"
+/** DRAWN. B142 §2 — the faculty add row's code box. */
+export const FACULTY_CODE_PLACEHOLDER = "e.g. SCI"
 
-/** AUTHORED. The department add row's code box. */
-export const DEPARTMENT_CODE_PLACEHOLDER = "e.g. AEC"
+/** DRAWN. B142 §2 — the department add row's code box. */
+export const DEPARTMENT_CODE_PLACEHOLDER = "e.g. CSC"
+
+/** DRAWN. B142 §2 — blank. */
+export const CODE_REQUIRED = "Add a code."
+
+/** DRAWN. B142 §2 — over `STRUCTURE_CODE_MAX`. */
+export const CODE_TOO_LONG = "Keep the code to 10 characters or fewer."
+
+/**
+ * DRAWN. B142 §2 — the line under both boxes.
+ *
+ * THE SHORT NAME IS THE CENTRAL ONE, `tenants.short_name`, which is what the
+ * console means by `{short}` everywhere. It is nullable — 217 live tenants
+ * once had none — so the caller passes the school's display name when it is
+ * absent rather than printing "undefined uses on transcripts".
+ */
+export function codeHelper(shortName: string | null): string {
+  return `The short code ${standInShortName(shortName)} uses on transcripts and timetables. It can't be changed later.`
+}
+
+/**
+ * THIS SCREEN'S OWN STAND-IN for a school whose short name is not known here.
+ *
+ * `facultiesNote` has carried it since §6b and two sentences on the sibling
+ * Programmes tabs use the same words; this just gives them one home now that
+ * a third and fourth sentence need it. Not new copy — the alternative is a
+ * sentence with a blank in the middle of it.
+ */
+function standInShortName(shortName: string | null): string {
+  const short = (shortName ?? "").trim()
+
+  return short === "" ? "this institution" : short
+}
 
 /** AUTHORED. The two boxes' accessible names — neither has a visible label. */
 export const FACULTY_CODE_LABEL = "Faculty code"

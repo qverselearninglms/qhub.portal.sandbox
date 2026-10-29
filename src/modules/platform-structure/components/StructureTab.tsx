@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
+import { envelopeMessage, errorCode, errorEnvelope } from "@/lib/api-error"
 import {
   ADD_DEPARTMENT,
   ADD_FACULTY,
@@ -36,7 +36,8 @@ import {
   facultyRemovable,
   facultyRemoved,
   facultySubLine,
-  typedFacultyName,
+  codeAlreadyUsed,
+  codeHelper,
 } from "@/modules/platform-structure/drawn"
 import {
   useCreateDepartment,
@@ -195,7 +196,17 @@ const ERROR_SLOT: React.CSSProperties = {
  * delete that did not run. Reusing them keeps the three tabs of one screen
  * failing in one voice, and adds no copy Design has not seen.
  */
-const DID_NOT_SAVE = "That change did not save."
+/*
+ * B142 §3's last line — "Anything unmapped shows [this]. Never `message` from
+ * the response."
+ *
+ * THIS REPLACED "That change did not save.", which was ours. §3 both widened
+ * the sentence (it now says what to do if it keeps happening) and made the
+ * rule explicit: no 422 on these rows may reach the operator in the server's
+ * words. `addRowRefusal` below is what keeps that true.
+ */
+const DID_NOT_SAVE =
+  "That didn't save. Try again, or raise a ticket if it keeps happening."
 
 const DID_NOT_RUN = "That delete did not run."
 
@@ -279,8 +290,42 @@ export function StructureTab({
     removeFaculty.isPending ||
     setActive.isPending
 
+  /*
+   * B142 §3 — "Every 422 on these rows maps to a drawn sentence. Anything
+   * unmapped shows [the catch-all]. Never `message` from the response."
+   *
+   * SO THIS IS NOT `envelopeMessage`, and that is the whole point. The two
+   * add rows used to render `envelopeMessage(error, DID_NOT_SAVE)`, which
+   * reads the server's `message` and shows it — and the server's message for
+   * a taken code was Laravel's own "The code has already been taken.", which
+   * is exactly what §3 was written to remove. The only mapped code is
+   * CODE_ALREADY_USED; everything else, including a request that never
+   * reached the server, gets the drawn catch-all.
+   *
+   * THE SHORT NAME FALLS BACK TO THE SCHOOL'S DISPLAY NAME. `{short}` is the
+   * central `tenants.short_name` and it is nullable, so the fallback sentence
+   * would otherwise read "Another faculty at  already uses SCI."
+   */
+  const addRowRefusal = (error: unknown): string => {
+    if (errorCode(error) !== "CODE_ALREADY_USED") {
+      return DID_NOT_SAVE
+    }
+
+    return (
+      codeAlreadyUsed(
+        errorEnvelope<{
+          subject?: unknown
+          value?: unknown
+          holder?: unknown
+          holderFaculty?: unknown
+        }>(error) ?? {},
+        shortName ?? null
+      ) ?? DID_NOT_SAVE
+    )
+  }
+
   const submitFaculty = () => {
-    const refusal = facultyRefusal(facultyTyped, faculties)
+    const refusal = facultyRefusal(facultyTyped, faculties, facultyCodeTyped)
 
     if (refusal !== null) {
       setFacultyError(refusal)
@@ -288,13 +333,19 @@ export function StructureTab({
       return
     }
 
-    const name = typedFacultyName(facultyTyped)
+    /*
+     * NO STRIP — B142 §4. This used to be `typedFacultyName(facultyTyped)`,
+     * which removed a leading "Faculty of " because the stored name was bare.
+     * §4 stores the whole name, so what the operator typed is what goes up.
+     */
+    const name = facultyTyped.trim()
 
     /*
-     * THE CODE GOES UP AS TYPED. No upper-casing, no trimming beyond the
-     * schema's own (which is Laravel's TrimStrings), no fallback when it is
-     * blank: a blank one is the server's refusal to make, with the server's
-     * words.
+     * THE CODE GOES UP AS TYPED. No upper-casing here — see the note on §6 in
+     * `PermanentCode`: the school's own write path uppercases and §6 says to
+     * keep the case as typed, and that contradiction is Design's to settle.
+     * Blank and too-long are refused above now, in Design's words, so nothing
+     * unvalidated reaches the server.
      */
     addFaculty.mutate(
       { tenantId: school, name, code: facultyCodeTyped },
@@ -306,8 +357,7 @@ export function StructureTab({
           toast.success(facultyAdded(name))
         },
         /* The add row's own slot, which is where the canvas puts a refusal. */
-        onError: (error) =>
-          setFacultyError(envelopeMessage(error, DID_NOT_SAVE)),
+        onError: (error) => setFacultyError(addRowRefusal(error)),
       }
     )
   }
@@ -315,7 +365,12 @@ export function StructureTab({
   const submitDepartment = () => {
     const facultyId =
       departmentFaculty === "" ? null : Number(departmentFaculty)
-    const refusal = departmentRefusal(departmentTyped, facultyId, faculties)
+    const refusal = departmentRefusal(
+      departmentTyped,
+      facultyId,
+      faculties,
+      departmentCodeTyped
+    )
 
     if (refusal !== null) {
       setDepartmentError(refusal)
@@ -352,8 +407,7 @@ export function StructureTab({
           setDepartmentError(null)
           toast.success(departmentAdded(name, faculty?.name ?? ""))
         },
-        onError: (error) =>
-          setDepartmentError(envelopeMessage(error, DID_NOT_SAVE)),
+        onError: (error) => setDepartmentError(addRowRefusal(error)),
       }
     )
   }
@@ -477,6 +531,9 @@ export function StructureTab({
             {ADD_FACULTY}
           </button>
         </div>
+
+        {/* B142 §2's helper line, under the boxes it describes. */}
+        <div style={CARD_NOTE}>{codeHelper(shortName ?? null)}</div>
 
         {/* `:45` — the card's one error slot. */}
         {facultyError !== null ? (
@@ -639,6 +696,9 @@ export function StructureTab({
             {ADD_DEPARTMENT}
           </button>
         </div>
+
+        {/* B142 §2's helper line, under the boxes it describes. */}
+        <div style={CARD_NOTE}>{codeHelper(shortName ?? null)}</div>
 
         {/* `:54` */}
         {departmentError !== null ? (
