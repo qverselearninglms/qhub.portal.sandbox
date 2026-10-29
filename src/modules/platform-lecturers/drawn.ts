@@ -94,7 +94,7 @@ export const STAFF_NUMBER_PLACEHOLDER = "Staff number"
 export const DEPARTMENT_PLACEHOLDER = "Department"
 
 /**
- * `:340` — the Title select's options, in the canvas's order.
+ * `:340` — the Title select's options: B144 §B2's EIGHT, in B124's order.
  *
  * THE LABEL IS DESIGN'S AND THE KEY IS THE API's. `lecturers.title` stores
  * `DR`; "Dr." is its rendering, and B124 is emphatic that the stops and the
@@ -102,11 +102,29 @@ export const DEPARTMENT_PLACEHOLDER = "Department"
  * not become data. So the pairing is declared once, here, beside the order it
  * has to keep — and the key is NOT derived from the label, because
  * `label.toUpperCase().replace(".", "")` gives `DR` and `PROF` correctly and
- * would quietly give `ENGR`/`ARC`/`BARR` wrong the day those three land.
+ * gives `ENGR`/`ARC`/`BARR` wrong.
+ *
+ * ===================================================================
+ * §B2 WITHDREW THE CANVAS'S FIVE, AND ITS ORDER WITH THEM
+ * ===================================================================
+ * §6d drew five (Dr., Prof., Mr, Mrs, Ms) with Dr. first; §B2 is one line:
+ * "eight titles. B139 §6d's five are withdrawn." So Engr., Arc. and Barr.
+ * join them, and the order is B124's own, which `LecturerTitles::LABELS`
+ * states is load-bearing twice: "the order of the registry's select (academic
+ * titles first, then professional, then courtesy), and the order the import's
+ * refusal sentence names them in". Two orders for one vocabulary is what a
+ * lecturer would read as two different lists.
+ *
+ * THE DEFAULT STAYS "Dr." — `:341`, and §B2 does not touch it. It is no
+ * longer the first option, which is the canvas's own choice and not a drift:
+ * the select opens on a value rather than on an empty row.
  */
 export const TITLE_OPTIONS = [
-  { key: "DR", label: "Dr." },
   { key: "PROF", label: "Prof." },
+  { key: "DR", label: "Dr." },
+  { key: "ENGR", label: "Engr." },
+  { key: "ARC", label: "Arc." },
+  { key: "BARR", label: "Barr." },
   { key: "MR", label: "Mr" },
   { key: "MRS", label: "Mrs" },
   { key: "MS", label: "Ms" },

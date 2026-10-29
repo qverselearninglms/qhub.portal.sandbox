@@ -364,12 +364,24 @@ describe("what goes on the wire", () => {
   /**
    * A TITLE THE SELECT CANNOT OFFER IS REFUSED BEFORE THE REQUEST. The schema
    * builds its enum from `TITLE_OPTIONS`, so the box and the wire cannot
-   * drift — and B124's other three keys are not sendable while the select does
-   * not draw them.
+   * drift.
+   *
+   * B144 §B2 WIDENED BOTH AT ONCE. `ENGR` used to be the example of a key
+   * B124 names and this select did not draw; §B2 withdrew §6d's five, so it
+   * is sendable now and the test would have gone on passing for the wrong
+   * reason. The refused example is a key no bundle has ever drawn.
    */
-  it("refuses a title outside the drawn options, without a request", async () => {
+  it("sends every one of B124's eight, and nothing else", async () => {
+    for (const option of TITLE_OPTIONS) {
+      mocks.sent.current = null
+      await platformLecturersService.invite(7, { ...FILLED, title: option.key })
+      expect(mocks.sent.current).not.toBeNull()
+    }
+
+    mocks.sent.current = null
+
     await expect(
-      platformLecturersService.invite(7, { ...FILLED, title: "ENGR" })
+      platformLecturersService.invite(7, { ...FILLED, title: "SIR" })
     ).rejects.toThrow()
 
     expect(mocks.sent.current).toBeNull()
@@ -386,18 +398,60 @@ describe("the card the console draws", () => {
     expect(markup).toContain(addLecturerNote("KASU"))
   })
 
-  /** `:340` — the five labels, in the canvas's order, with their keys as values. */
-  it("offers the drawn titles, label and key paired", () => {
+  /**
+   * `:340` under B144 §B2 — B124's EIGHT labels, in B124's order, with their
+   * keys as values.
+   *
+   * THE ORDER IS ASSERTED PAIRWISE AND ADJACENT, not just at its ends. B124
+   * states the order is load-bearing — "academic titles first, then
+   * professional, then courtesy" — and a single first-versus-last assertion
+   * survives every swap in between.
+   */
+  it("offers B124's eight titles, label and key paired, in order", () => {
     const markup = card()
+
+    expect(TITLE_OPTIONS.map((option) => option.key)).toEqual([
+      "PROF",
+      "DR",
+      "ENGR",
+      "ARC",
+      "BARR",
+      "MR",
+      "MRS",
+      "MS",
+    ])
 
     for (const option of TITLE_OPTIONS) {
       expect(markup).toContain(`value="${option.key}"`)
       expect(markup).toContain(option.label)
     }
 
-    expect(markup.indexOf('value="DR"')).toBeLessThan(
-      markup.indexOf('value="PROF"')
-    )
+    const at = (key: string) => markup.indexOf(`value="${key}"`)
+
+    for (let i = 1; i < TITLE_OPTIONS.length; i += 1) {
+      expect(at(TITLE_OPTIONS[i - 1].key)).toBeLessThan(
+        at(TITLE_OPTIONS[i].key)
+      )
+    }
+  })
+
+  /**
+   * THE STOPS ARE B124's BRITISH CONVENTION and must not be tidied: five
+   * labels carry a full stop and three do not. The obvious "fix" is three
+   * added stops, which would change copy on every surface that renders a
+   * lecturer's name.
+   */
+  it("keeps the five stops and the three omissions", () => {
+    expect(TITLE_OPTIONS.map((option) => option.label)).toEqual([
+      "Prof.",
+      "Dr.",
+      "Engr.",
+      "Arc.",
+      "Barr.",
+      "Mr",
+      "Mrs",
+      "Ms",
+    ])
   })
 
   /**
