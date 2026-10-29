@@ -15,6 +15,7 @@ import {
   SITE_BLOCK_LABEL,
   siteReviewValue,
 } from "@/modules/institutions/wizardAdmin"
+import { REGISTRATION_FORM_AT_REVIEW } from "@/modules/platform-regform/signpost"
 import { HIDEABLE_SECTIONS, themeById } from "@/modules/platform-websites/types"
 
 /**
@@ -285,13 +286,17 @@ export function reviewRows(
      */
     { k: "Fees & contract", v: CONTRACT_DRAFT_AT_REVIEW },
     /*
-     * THE CANVAS'S "Registration form" ROW IS STILL WITHHELD, as the
-     * roll-method card's third sub-line is and for the same reason. It reads
-     * "brand and publish it from the institution drawer → Registration form"
-     * and the drawer has no Registration form tab, so the row would send an
-     * operator looking for a control that is not there. It arrives with its
-     * surface (B139 §6c).
+     * THE CANVAS'S "Registration form" ROW, NO LONGER WITHHELD — MI:9019.
+     *
+     * It was held back because it reads "brand and publish it from the
+     * institution drawer → Registration form" and the drawer had no such tab,
+     * so the row would have sent an operator looking for a control that was
+     * not there. The tab landed in this commit, and the row is lifted verbatim
+     * in the same one — a withheld affordance and the thing it waits on have
+     * to move together, or one commit ships a row pointing at nothing and the
+     * next ships a tab nobody is told about.
      */
+    { k: "Registration form", v: REGISTRATION_FORM_AT_REVIEW },
     {
       k: "Database",
       v: options.dedicated

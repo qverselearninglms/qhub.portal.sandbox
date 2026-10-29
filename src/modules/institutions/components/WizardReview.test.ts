@@ -131,6 +131,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Calendar",
       "Website",
       "Fees & contract",
+      "Registration form",
       "Database",
     ])
   })
@@ -150,6 +151,7 @@ describe("the drawn rows, in the drawn order", () => {
       "Calendar",
       "Website",
       "Fees & contract",
+      "Registration form",
       "Database",
     ])
   })
@@ -263,12 +265,26 @@ describe("B140 §4 · the contract rows", () => {
     expect(labels()).not.toContain("Access fee")
   })
 
-  /*
-   * STILL WITHHELD. The drawer has no Registration form tab, so the canvas's
-   * row would send an operator looking for a control that is not there.
+  /**
+   * NO LONGER WITHHELD — the tab it points at landed in the same commit.
+   *
+   * The row was held back because it reads "brand and publish it from the
+   * institution drawer → Registration form" and the drawer had no such tab,
+   * so it would have sent an operator looking for a control that was not
+   * there. This assertion is the thing that said so, and reversing it here
+   * rather than in a later commit is the point: a withheld affordance and the
+   * thing it waits on move together, or one commit ships a row pointing at
+   * nothing and the next ships a tab nobody is told about.
+   *
+   * THE SENTENCE IS MI:9019's, VERBATIM, including the "→" — which is a path
+   * through the console, not the signpost link's "↗" that leaves the drawer.
    */
-  it("still withholds the Registration form row", () => {
-    expect(labels()).not.toContain("Registration form")
+  it("draws the Registration form row now that the drawer has the tab", () => {
+    expect(labels()).toContain("Registration form")
+
+    expect(value("Registration form")).toBe(
+      "A standard form is ready · brand and publish it from the institution drawer → Registration form"
+    )
   })
 })
 

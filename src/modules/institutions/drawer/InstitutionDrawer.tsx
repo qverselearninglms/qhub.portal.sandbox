@@ -47,6 +47,7 @@ import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
 import { InfrastructureTab } from "@/modules/institutions/drawer/InfrastructureTab"
+import { RegformTab } from "@/modules/institutions/drawer/RegformTab"
 import { WebsiteTab } from "@/modules/institutions/drawer/WebsiteTab"
 import { FeeCollectionTab } from "@/modules/institutions/drawer/FeeCollectionTab"
 
@@ -471,6 +472,8 @@ export function InstitutionDrawer({
             )}
 
             {tab === "site" && <WebsiteTab tenantId={institution.id} />}
+
+            {tab === "regform" && <RegformTab tenantId={institution.id} />}
 
             {tab === "stream" && (
               <StreamingTab

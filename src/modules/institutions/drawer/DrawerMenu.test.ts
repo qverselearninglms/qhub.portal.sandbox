@@ -80,7 +80,13 @@ const MENU_DEFS = [
  * Mounting one means deleting its line here.
  */
 const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
-  "Registration form",
+  // "Registration form" landed with `/platform/registration-form` and the
+  // pane that signposts to it. Same withholding rule as Website and Fee
+  // collection: the console half of `Registration Form Builder.dc.html` is a
+  // BUILDER that writes a school's form, so the tab could not point at
+  // anything until those seventeen platform routes existed. B143 §1 withdrew
+  // the canvas's in-pane iframe in favour of the route.
+  //
   // "Streaming" landed with the broadcast-settings table and its two
   // console routes. Phase 10 shipped the broadcast DELIVERY and nothing
   // held the CHOICE, so the drawn screen had nothing to read until now.

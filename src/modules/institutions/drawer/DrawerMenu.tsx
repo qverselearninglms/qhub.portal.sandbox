@@ -9,6 +9,7 @@ export type DrawerTab =
   | "billing"
   | "tickets"
   | "infra"
+  | "regform"
   | "collect"
   | "site"
   | "programmes"
@@ -35,11 +36,12 @@ export type DrawerTab =
  * this note used to give had twenty: it dropped `inst` ("Instalments", at 9).
  * Re-read off the canvas rather than off the previous reading.
  *
- * Two of the twenty-one have no tab yet — `regform` and `inst` — so they are
- * missing here rather than misplaced, and each arrives with its tab and route
- * together, as Programmes did.
+ * ONE of the twenty-one has no tab yet — `inst` — so it is missing here
+ * rather than misplaced, and each item arrives with its tab and route
+ * together, as Programmes did. `regform` was the other until today: its route
+ * is `/platform/registration-form` and its pane signposts to it (B143 §1).
  *
- * THAT LIST WAS SIX, THEN FOUR, THEN THREE, AND IS NOW TWO. `payments` shipped
+ * THAT LIST WAS SIX, THEN FOUR, THEN THREE, THEN TWO, AND IS NOW ONE. `payments` shipped
  * with the gateway and settlement-account cards; `calendar` shipped once the
  * console had a route that could SET a session's dates — provisioning writes a
  * dateless DRAFT (B134 §4), and before that route only a tenant user could
@@ -105,9 +107,28 @@ const ITEMS: Array<{
   },
   {
     /*
-     * MI menuDefs places `stream` at 8, between `regform` and `inst` — both
-     * still unbuilt, so its nearest MOUNTED neighbours are Infrastructure
-     * above and Fee collection below. Placed by canvas position, not by those.
+     * MI menuDefs:5673 — `{ key: "regform", label: "Registration form",
+     * d: "M5 3h14v18H5zM8 7h8M8 11h8M8 15h5", n: "" }`. Key, label and path
+     * lifted as drawn.
+     *
+     * AT 7, WHICH IS ITS CANVAS POSITION, between Infrastructure and
+     * Streaming — and for once the canvas position and the nearest mounted
+     * neighbours agree, so this is the easy case of the rule the head states.
+     *
+     * IT ARRIVES WITH ITS ROUTE, as every item here has: the pane is a
+     * signpost to `/platform/registration-form?tenant={id}` (B143 §1), which
+     * is why this could not land before today.
+     */
+    key: "regform",
+    label: "Registration form",
+    d: "M5 3h14v18H5zM8 7h8M8 11h8M8 15h5",
+  },
+  {
+    /*
+     * MI menuDefs places `stream` at 8, between `regform` and `inst`.
+     * `regform` is MOUNTED now, directly above, so the canvas position and
+     * the nearest mounted neighbour finally coincide here; `inst` below is
+     * still unbuilt.
      */
     key: "stream",
     label: "Streaming",

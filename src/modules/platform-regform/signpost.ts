@@ -84,6 +84,22 @@ export const REGFORM_PANE_PURPOSE =
 export const REGFORM_PANE_OPEN_FULL_SCREEN = "Open full screen ↗"
 
 /**
+ * THE WIZARD'S REVIEW ROW — `MI:9019`, lifted verbatim.
+ *
+ * It was withheld while the drawer had no Registration form tab, because it
+ * sends an operator there in as many words. It lives HERE rather than in the
+ * wizard because the tab it names is this module's, so the sentence and the
+ * route it points at cannot drift apart.
+ *
+ * THE ARROW IS THE CANVAS'S "→", not the signpost link's "↗". One is a path
+ * through the console and the other is a link that leaves the drawer; the
+ * canvas distinguishes them and so does this.
+ */
+export const REGISTRATION_FORM_AT_REVIEW =
+  "A standard form is ready · brand and publish it from the institution " +
+  "drawer → Registration form"
+
+/**
  * Where the drawer's pane sends an operator.
  *
  * ONE COMPOSER FOR BOTH ENDS. The tab builds the href from this and the page

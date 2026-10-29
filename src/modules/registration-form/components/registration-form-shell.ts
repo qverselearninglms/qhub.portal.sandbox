@@ -1,3 +1,5 @@
+import { dayYearWat } from "@/lib/datetime"
+
 import type { RegistrationVersionsRead } from "../types"
 
 /**
@@ -165,6 +167,93 @@ export function registrationTabs(
       }
     }
   )
+}
+
+/**
+ * THE FORM'S STATE, IN ONE SENTENCE — B143 §2.
+ *
+ * ===================================================================
+ * ONE FUNCTION, BECAUSE TWO WOULD BE TWO ANSWERS
+ * ===================================================================
+ * §2: "extract it as `registrationFormStatus(read)`. The builder header and
+ * the drawer signpost both call it, and nobody composes their own."
+ *
+ * B141 §1.3 had asked the signpost for its own wording — "Draft" /
+ * "Published v{n} · {date}" — against the chip's shipped "DRAFT · NOT
+ * PUBLISHED" / "V{n} LIVE". Two sentences for one state is the drift
+ * `CollectionIdentity` was extracted to prevent, whose docblock puts it best:
+ * the copy in the pane an operator glances at would be the one to go stale.
+ * §2 settled it in the shipped wording's favour.
+ *
+ * ===================================================================
+ * THE DATE IS THE SIGNPOST'S ALONE
+ * ===================================================================
+ * §2: "Date, in the signpost only … The header doesn't show it, because the
+ * Versions tab already does. On a draft the second line is omitted."
+ *
+ * So it is returned beside the chip rather than inside it, and a caller that
+ * does not want it simply does not read it. `publishedAt` is the LIVE
+ * version's, which is why this takes the rows rather than just the number: the
+ * live version is the one flagged `live`, not merely the highest, and the two
+ * can only differ if a publish is in flight — but reading the flag is free and
+ * means this never has to assume.
+ *
+ * `dayYearWat` AND NOT `fmtDayYear`, WHICH WOULD HAVE DROPPED THE LINE.
+ * §2 asks for "Published {d Mon yyyy}" — a day, no time — and `fmtDayYear` is
+ * the formatter for that shape. But it takes a BARE ISO DAY, as a `date`
+ * column arrives, and `publishedAt` is a full instant: handed one it answers
+ * "" and the line would simply never appear. Not an error, just a sentence
+ * that never showed — which is the failure mode worth naming, because nothing
+ * on screen would have looked wrong.
+ *
+ * `dayYearWat` is the instant form of the same thing and reads Lagos, which
+ * is this module's rule since both its stamps were corrected off the reader's
+ * clock.
+ */
+export type RegistrationFormStatus = {
+  chip: RegistrationStatusChip
+  /** "Published 11 Sep 2025", or null on a draft and when unreadable. */
+  publishedLine: string | null
+}
+
+export function registrationFormStatus(read: {
+  liveVersion: number
+  rows: ReadonlyArray<{ live: boolean; publishedAt: string | null }>
+}): RegistrationFormStatus {
+  const chip = registrationStatusChip(read.liveVersion)
+
+  if (read.liveVersion <= 0) {
+    return { chip, publishedLine: null }
+  }
+
+  const live = read.rows.find((row) => row.live)
+  const day = live?.publishedAt == null ? "" : dayYearWat(live.publishedAt)
+
+  return {
+    chip,
+    publishedLine: day === "" ? null : `Published ${day}`,
+  }
+}
+
+/**
+ * "{n} things to fix before publishing" — B143 §2, singular and plural.
+ *
+ * NULL WHEN THERE IS NOTHING TO FIX, because §2 says the line is omitted
+ * rather than reading "0 things to fix" — which an operator would have to
+ * parse to learn that everything is fine.
+ *
+ * COUNTS BLOCKS ONLY. `canPublish` is "no blocks", so the warns and informs
+ * are not things that stop a publish, and a count that included them would
+ * send an operator looking for a problem the button does not have.
+ */
+export function registrationIssueCount(blocks: number): string | null {
+  if (blocks <= 0) {
+    return null
+  }
+
+  return blocks === 1
+    ? "1 thing to fix before publishing"
+    : `${blocks} things to fix before publishing`
 }
 
 export type RegistrationStatusChip = {
