@@ -43,9 +43,19 @@ vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
   useConfirm: () => mocks.confirm,
 }))
 
-vi.mock("@/modules/platform-shared/MissingPermissionBanner", () => ({
-  reportRefusal: vi.fn(),
-}))
+/*
+ * PARTIALLY MOCKED, because B144 §A1's composer reads the real
+ * `missingPermission` off the error envelope: a refusal that names a grant
+ * gets §A2's sentence instead of §A1's, and a mock that dropped the export
+ * made every failing write in this suite throw.
+ */
+vi.mock(
+  import("@/modules/platform-shared/MissingPermissionBanner"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    reportRefusal: vi.fn(),
+  })
+)
 
 vi.mock("sonner", () => ({
   toast: { error: mocks.toastError, success: mocks.toastSuccess },
@@ -1749,9 +1759,9 @@ describe("changing the duration", () => {
       })
     )
 
-    expect(mocks.toastError).toHaveBeenCalledWith("That change did not save.", {
-      description: "Students are enrolled.",
-    })
+    /* One argument — B144 §A1. The refusal's own sentence is the toast, and
+     * "That change did not save." was B110's catch-all, withdrawn by §B7. */
+    expect(mocks.toastError).toHaveBeenCalledWith("Students are enrolled.")
   })
 })
 
@@ -2293,6 +2303,14 @@ describe("unassigning a course from the programme", () => {
    * THE WORD IS NEVER "REMOVE", on either path. A course's own deactivation
    * is a Courses-console act and is not offered from this screen, so copy
    * that says "removed" would describe something this control cannot do.
+   *
+   * BOTH PATHS ARE FIRED, which they were not before. "unassigned" used to be
+   * matched off the REFUSAL headline ("That course was not unassigned."), and
+   * B144 §A1 deleted that headline along with the other 47 — an unworded
+   * failure now names no action at all, which is §A1's point. The vocabulary
+   * is carried by the success sentence and the control's own title, so the
+   * test reads both and the "removed" half still covers everything either
+   * path can say.
    */
   it("never says removed, on success or on refusal", async () => {
     mocks.ladder.mockReturnValue({ data: LADDER_ONE })
@@ -2307,6 +2325,7 @@ describe("unassigning a course from the programme", () => {
       onError: (error: unknown) => void
     }
 
+    await act(async () => options.onSuccess())
     await act(async () => options.onError({ status: 500, data: {} }))
 
     const words = [

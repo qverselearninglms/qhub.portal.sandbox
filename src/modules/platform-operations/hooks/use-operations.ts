@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -8,7 +9,6 @@ import {
   operationsKeys,
   operationsService,
 } from "@/modules/platform-operations/services/operations.service"
-import { errorMessage } from "@/lib/api-error"
 
 export function useTenantDirectory(
   tenantId: number,
@@ -25,10 +25,7 @@ export function usePreviewCourseImport(tenantId: number) {
   return useMutation({
     mutationFn: (file: File) =>
       operationsService.previewCourseImport(tenantId, file),
-    onError: (error) =>
-      toast.error("Could not read that file", {
-        description: errorMessage(error, "Check the format and try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -45,9 +42,6 @@ export function useImportCourses(tenantId: number) {
       // are stale.
       queryClient.invalidateQueries({ queryKey: observabilityKeys.all })
     },
-    onError: (error) =>
-      toast.error("Import failed", {
-        description: errorMessage(error, "Nothing was written."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }

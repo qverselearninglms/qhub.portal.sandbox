@@ -104,7 +104,13 @@ describe("the header's Download", () => {
 
     await expect(downloadRun(RUN)).resolves.toBeUndefined()
 
-    expect(error).toHaveBeenCalledWith("That file could not be downloaded.")
+    /*
+     * B144 §A1's READ arm. `new Error("network")` is not one of the axios
+     * codes and carries no status, so it is a failure rather than a dropped
+     * connection — "This didn't load. Try again." and not the connection
+     * sentence, which this asserts by naming the exact words.
+     */
+    expect(error).toHaveBeenCalledWith("This didn't load. Try again.")
   })
 })
 

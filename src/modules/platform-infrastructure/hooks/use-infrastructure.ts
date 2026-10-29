@@ -1,9 +1,8 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-
-import { envelopeMessage } from "@/lib/api-error"
 
 import {
   infrastructureKeys,
@@ -62,10 +61,7 @@ export function useInfrastructureOperation(tenantId: number) {
         queryKey: infrastructureKeys.tenant(tenantId),
       })
     },
-    onError: (error) =>
-      toast.error("That operation did not run", {
-        description: envelopeMessage(error, "Nothing was changed."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -103,12 +99,7 @@ export function useRestoreBackup(tenantId: number) {
       void queryClient.invalidateQueries()
     },
     onError: (error) => {
-      toast.error("That restore did not complete", {
-        description: envelopeMessage(
-          error,
-          "The audit trail says where it stopped."
-        ),
-      })
+      toast.error(writeFailure(error))
       // Both arms, for the same reason and more so: a restore that failed
       // part-way changed the backup history (the safety copy it took is in
       // it) and may have got some way into loading the dump before it
@@ -142,10 +133,7 @@ export function useMigrateStorage(tenantId: number) {
         queryKey: ["platform-infrastructure", tenantId],
       })
     },
-    onError: (error) =>
-      toast.error("Could not start that move", {
-        description: envelopeMessage(error, "Nothing was moved."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -162,10 +150,7 @@ export function useRetryDomain(tenantId: number) {
         queryKey: ["platform-infrastructure", tenantId],
       })
     },
-    onError: (error) =>
-      toast.error("Could not request a certificate", {
-        description: envelopeMessage(error, "Nothing changed."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -192,10 +177,7 @@ export function useComputeGate(tenantId: number) {
         queryKey: infrastructureKeys.tenant(tenantId),
       })
     },
-    onError: (error) =>
-      toast.error("Compute writes were not opened", {
-        description: envelopeMessage(error, "The gate is unchanged."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -211,9 +193,6 @@ export function useSetStorageQuota(tenantId: number) {
         queryKey: infrastructureKeys.tenant(tenantId),
       })
     },
-    onError: (error) =>
-      toast.error("Could not set that quota", {
-        description: envelopeMessage(error, "The ceiling is unchanged."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }

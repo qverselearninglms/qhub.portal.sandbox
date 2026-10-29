@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -7,7 +8,7 @@ import {
   billingKeys,
   billingService,
 } from "@/modules/billing/services/billing.service"
-import { envelopeMessage, errorCode, errorMessage } from "@/lib/api-error"
+import { errorCode } from "@/lib/api-error"
 
 export function usePlans() {
   return useQuery({
@@ -51,10 +52,7 @@ export function useCreatePlan() {
       toast.success("Plan created")
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not create that plan", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -72,10 +70,7 @@ export function useUpdatePlan(id: number) {
       })
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not update that plan", {
-        description: errorMessage(error, "The change was not applied."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -88,10 +83,7 @@ export function useCreateSubscription() {
       toast.success("Subscription started")
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not start that subscription", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -107,7 +99,7 @@ export function useCancelSubscription() {
       toast.success("Subscription cancelled — their portal goes read-only")
       void queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: () => toast.error("Could not cancel that subscription"),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -124,10 +116,7 @@ export function useUpdateSubscription(id: number) {
       toast.success("Subscription updated")
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not update that subscription", {
-        description: errorMessage(error, "The change was not applied."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -148,10 +137,7 @@ export function useSetRate(id: number) {
       )
       void queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not set that rate", {
-        description: errorMessage(error, "The rate was not changed."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -161,10 +147,7 @@ export function usePreviewPerHead() {
       tenantId: number
       metric?: "students" | "active_students"
     }) => billingService.previewPerHead(payload),
-    onError: (error) =>
-      toast.error("Could not count that institution's roll", {
-        description: errorMessage(error, "Nothing was billed."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -193,9 +176,7 @@ export function useRaisePerHead() {
       // operator clicking a button that silently did nothing.
       if (code === "ROLL_MOVED") return
 
-      toast.error("Could not raise that bill", {
-        description: errorMessage(error, "Nothing was billed."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -217,9 +198,7 @@ export function useRecordPayment(invoiceId: number) {
     onError: (error) =>
       // The API refuses an overpayment rather than absorbing it, and that
       // refusal is the useful message — surface it rather than a generic one.
-      toast.error("Could not record that payment", {
-        description: errorMessage(error, "Try again."),
-      }),
+      toast.error(writeFailure(error)),
   })
 }
 
@@ -233,10 +212,7 @@ export function useVoidInvoice(invoiceId: number) {
       toast.success("Invoice voided")
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not void that invoice", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -261,10 +237,7 @@ export function useRunBilling() {
       )
       queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error("The billing run did not complete", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -283,7 +256,6 @@ export function useSendReminder() {
       toast.success("Reminder sent.")
       void queryClient.invalidateQueries({ queryKey: billingKeys.all })
     },
-    onError: (error) =>
-      toast.error(envelopeMessage(error, "That reminder could not be sent.")),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }

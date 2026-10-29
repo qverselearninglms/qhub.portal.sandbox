@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { clockWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import { instantHost } from "@/lib/tenant/instantHost"
@@ -56,8 +56,7 @@ export function SupportSessionDialog({
       onOpened(session)
       onClose()
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That session could not be opened.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const ready = reason.trim().length > 0

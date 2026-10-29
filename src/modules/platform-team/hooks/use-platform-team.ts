@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -18,7 +19,6 @@ import type {
   CreatePlatformUserPayload,
   PlatformAuditEntry,
 } from "@/modules/platform-team/types"
-import { errorMessage } from "@/lib/api-error"
 import {
   missingPermission,
   reportRefusal,
@@ -208,9 +208,7 @@ export function useCreatePlatformUser() {
     onError: (error) => {
       if (raisedAsRefusal(error)) return
 
-      toast.error("Could not add that account", {
-        description: errorMessage(error, "Check the details and try again."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -235,9 +233,7 @@ export function useUpdatePlatformUser() {
 
       // The lockout guard returns 409 with a specific explanation — surfacing
       // the API's own message is the whole value here.
-      toast.error("Could not update that account", {
-        description: errorMessage(error, "The change was not applied."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -258,9 +254,7 @@ export function useCreateRole() {
     onError: (error) => {
       if (raisedAsRefusal(error)) return
 
-      toast.error("Could not create that role", {
-        description: errorMessage(error, "Try again."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -286,9 +280,7 @@ export function useUpdateRole() {
 
       // The API refuses renaming a built-in role and says why; that reason is
       // more useful than a generic failure.
-      toast.error("Could not update that role", {
-        description: errorMessage(error, "The change was not applied."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -305,9 +297,7 @@ export function useDeleteRole() {
     onError: (error) => {
       if (raisedAsRefusal(error)) return
 
-      toast.error("Could not delete that role", {
-        description: errorMessage(error, "Try again."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -330,9 +320,7 @@ export function useUpdateRolePermissions() {
     onError: (error) => {
       if (raisedAsRefusal(error)) return
 
-      toast.error("Could not save permissions", {
-        description: errorMessage(error, "The change was not applied."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }

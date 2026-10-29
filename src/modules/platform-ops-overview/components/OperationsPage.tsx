@@ -1,5 +1,11 @@
 "use client"
 
+import { noConnection } from "@/lib/api-error"
+import {
+  NO_CONNECTION,
+  READ_FAILED,
+  writeFailure,
+} from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -7,7 +13,6 @@ import { toast } from "sonner"
 
 import { dayTimeWat, dayWat, relDayTimeWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
-import { errorMessage } from "@/lib/api-error"
 import {
   useConfirm,
   type ConfirmRequest,
@@ -101,9 +106,9 @@ export function SystemsOverviewPage() {
         description: "Rows as filtered · the download is in the audit log.",
       })
     } catch (error) {
-      toast.error("Could not export that view", {
-        description: errorMessage(error, "Nothing was downloaded."),
-      })
+      /* B144 §A1's READ arm — an export that failed is a file that did not
+       * arrive, not a change that did not land. */
+      toast.error(noConnection(error) ? NO_CONNECTION : READ_FAILED)
     }
   }
   // 3M, as the draft opens on — a quarter is where a trend becomes visible.
@@ -584,10 +589,7 @@ function HealthTab() {
         queryKey: ["platform-observability"],
       })
     },
-    onError: (error) =>
-      toast.error("That did not work", {
-        description: errorMessage(error, "Nothing changed."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   return (

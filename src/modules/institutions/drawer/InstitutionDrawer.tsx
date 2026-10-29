@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { dayWat, dayYearWat } from "@/lib/datetime"
 import {
@@ -118,7 +118,7 @@ export function InstitutionDrawer({
         queryKey: ["platform-observability"],
       })
     },
-    onError: (e) => toast.error(envelopeMessage(e, "That did not work.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   // Mounted closed, then opened on the next frame, so the transform actually

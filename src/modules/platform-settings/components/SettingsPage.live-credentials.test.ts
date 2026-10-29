@@ -397,17 +397,18 @@ describe("a write sends the key, and the value is never answered back", () => {
       },
     })
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: "The write was not recorded, so nothing was stored.",
-    })
+    /* One argument — B144 §A1. */
+    expect(toast.error).toHaveBeenCalledWith(
+      "The write was not recorded, so nothing was stored."
+    )
   })
 
-  it("falls back to its own words when the refusal said none", () => {
+  it("says §A1's connection sentence when the request never left", () => {
     opts().onError(new Error("Network Error"))
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: "Nothing was changed.",
-    })
+    expect(toast.error).toHaveBeenCalledWith(
+      "Couldn't reach Qverse. Check your connection and try again."
+    )
   })
 
   it("renders no value anywhere once the rows come back set", () => {

@@ -1,9 +1,8 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-
-import { envelopeMessage } from "@/lib/api-error"
 
 import {
   platformTaskKeys,
@@ -49,8 +48,7 @@ export function useAssignableAdmins() {
 /** Everything that changes a task invalidates the same tree. */
 function useTaskMutation<TVars, TData = unknown>(
   fn: (vars: TVars) => Promise<TData>,
-  success: (vars: TVars, data: TData) => string,
-  fallback: string
+  success: (vars: TVars, data: TData) => string
 ) {
   const queryClient = useQueryClient()
 
@@ -65,7 +63,7 @@ function useTaskMutation<TVars, TData = unknown>(
         queryKey: ["platform", "notifications"],
       })
     },
-    onError: (e) => toast.error(envelopeMessage(e, fallback)),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -89,8 +87,7 @@ export function useCreateTask() {
     PlatformTask
   >(
     ({ payload }) => platformTasksService.create(payload),
-    ({ receipt }, task) => receipt(task),
-    "That task could not be created."
+    ({ receipt }, task) => receipt(task)
   )
 }
 
@@ -100,40 +97,35 @@ export function useAcceptTask() {
     ({ timeline }) =>
       timeline
         ? `Accepted — due in ${timeline}. Your assigner has been told.`
-        : "Accepted. Your assigner has been told.",
-    "That task could not be accepted."
+        : "Accepted. Your assigner has been told."
   )
 }
 
 export function useResolveTask() {
   return useTaskMutation<number>(
     (id) => platformTasksService.resolve(id),
-    () => "Marked resolved.",
-    "That task could not be resolved."
+    () => "Marked resolved."
   )
 }
 
 export function useCancelTask() {
   return useTaskMutation<{ id: number; reason?: string }>(
     ({ id, reason }) => platformTasksService.cancel(id, reason),
-    () => "Task cancelled.",
-    "That task could not be cancelled."
+    () => "Task cancelled."
   )
 }
 
 export function useAddTaskStep() {
   return useTaskMutation<{ id: number; body: string }>(
     ({ id, body }) => platformTasksService.addStep(id, body),
-    () => "Step added.",
-    "That step could not be added."
+    () => "Step added."
   )
 }
 
 export function useCompleteTaskStep() {
   return useTaskMutation<number>(
     (stepId) => platformTasksService.completeStep(stepId),
-    () => "Step ticked — the assigner has been told, with the time.",
-    "That step could not be ticked."
+    () => "Step ticked — the assigner has been told, with the time."
   )
 }
 
@@ -141,7 +133,6 @@ export function useTagColleague() {
   return useTaskMutation<{ id: number; platformUserId: number; note?: string }>(
     ({ id, platformUserId, note }) =>
       platformTasksService.tag(id, platformUserId, note),
-    () => "Tagged — they have been notified.",
-    "That person could not be tagged."
+    () => "Tagged — they have been notified."
   )
 }

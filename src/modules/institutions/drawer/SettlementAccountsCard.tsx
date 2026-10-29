@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import apiClient from "@/lib/clients/apiClient"
@@ -104,8 +104,7 @@ export function SettlementAccountsCard({
         "Account added. Verify it before it can receive remittance."
       )
     },
-    onError: (error) =>
-      toast.error(envelopeMessage(error, "That account could not be added.")),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   const verify = useMutation({
@@ -119,10 +118,7 @@ export function SettlementAccountsCard({
       refresh()
       toast.success("Account verified — it can now receive remittance.")
     },
-    onError: (error) =>
-      toast.error(
-        envelopeMessage(error, "That account could not be verified.")
-      ),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   /**

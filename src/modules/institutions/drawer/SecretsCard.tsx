@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -328,10 +328,7 @@ export function storeOptions({
     // audit row could not be written, and that second one is the difference
     // between "nothing was stored" and "something was stored untraceably".
     // The panel stays open, holding what was pasted, so a retry costs a click.
-    onError: (error: unknown) =>
-      toast.error("That operation did not run", {
-        description: envelopeMessage(error, "Nothing was changed."),
-      }),
+    onError: (error: unknown) => toast.error(writeFailure(error)),
 
     // However the write settles. The plaintext the write was holding is
     // dropped whether the server took it or not; and the read is re-asked on

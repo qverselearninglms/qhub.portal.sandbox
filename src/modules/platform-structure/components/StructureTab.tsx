@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage, errorCode, errorEnvelope } from "@/lib/api-error"
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import {
   ADD_DEPARTMENT,
   ADD_FACULTY,
@@ -189,12 +190,17 @@ const ERROR_SLOT: React.CSSProperties = {
 }
 
 /**
- * The fallbacks for a failure that carried no words of its own.
+ * The fallback for a failure that carried no words of its own.
  *
- * NOT NEW SENTENCES. All three are already this screen's, shipped in
- * `ProgrammesTab` for exactly these moments — a write that did not save, and a
- * delete that did not run. Reusing them keeps the three tabs of one screen
- * failing in one voice, and adds no copy Design has not seen.
+ * NOT A NEW SENTENCE — B142 §3 drew it, and B144 §B7's contraction rule does
+ * not reach it (§3's wording is already "didn't").
+ *
+ * ITS SIBLING IS GONE. There used to be a second constant here, "That delete
+ * did not run.", justified by being "already this screen's, shipped in
+ * `ProgrammesTab` for exactly these moments". B144 §A1 deleted ProgrammesTab's
+ * copy along with the console's other 85 per-verb strings, which left that
+ * justification pointing at nothing — so the delete row takes §A1's sentence
+ * through `writeFailure` instead.
  */
 /*
  * B142 §3's last line — "Anything unmapped shows [this]. Never `message` from
@@ -207,8 +213,6 @@ const ERROR_SLOT: React.CSSProperties = {
  */
 const DID_NOT_SAVE =
   "That didn't save. Try again, or raise a ticket if it keeps happening."
-
-const DID_NOT_RUN = "That delete did not run."
 
 export function StructureTab({
   tenantId,
@@ -470,9 +474,13 @@ export function StructureTab({
                        * and this module keeps no copy of it: the count this
                        * card drew is stale the moment somebody else adds a
                        * department, and the refusal is the authority.
+                       *
+                       * `writeFailure` ASKS FOR THEM FIRST, so that holds;
+                       * what changed under B144 §A1 is the sentence a refusal
+                       * with no words of its own earns, and that it now names
+                       * the grant where one was missing.
                        */
-                      onError: (error) =>
-                        toast.error(envelopeMessage(error, DID_NOT_RUN)),
+                      onError: (error) => toast.error(writeFailure(error)),
                     }
                   )
                 }
@@ -617,8 +625,16 @@ export function StructureTab({
                           ? departmentMadeInactive(row.name)
                           : departmentMadeActive(row.name)
                       ),
+                    /*
+                     * B142 §3's DRAWN catch-all, passed to B144 §A1's
+                     * composer rather than replaced by it: §A1's sentence is
+                     * the default for a console write that had none drawn, and
+                     * this screen has one. The arms ahead of the fallback — a
+                     * dropped connection, a grant refusal — now apply here
+                     * too.
+                     */
                     onError: (error) =>
-                      toast.error(envelopeMessage(error, DID_NOT_SAVE)),
+                      toast.error(writeFailure(error, DID_NOT_SAVE)),
                   }
                 )
               }

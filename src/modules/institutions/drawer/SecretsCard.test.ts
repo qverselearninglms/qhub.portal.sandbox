@@ -596,20 +596,28 @@ describe("the write's own options", () => {
       refusal("The write was not recorded, so nothing was stored. Try again.")
     )
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description:
-        "The write was not recorded, so nothing was stored. Try again.",
-    })
+    /* ONE ARGUMENT — B144 §A1. The refusal's own sentence IS the toast now;
+     * "That operation did not run" was one of the 48 per-verb headlines §A1
+     * deleted, and it sat above the only words that said anything. */
+    expect(toast.error).toHaveBeenCalledWith(
+      "The write was not recorded, so nothing was stored. Try again."
+    )
   })
 
-  it("falls back to the tab's own words when the refusal said none", () => {
+  it("says §A1's connection sentence when the request never left", () => {
     const { opts } = harness()
 
     opts.onError(new Error("Network Error"))
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: "Nothing was changed.",
-    })
+    /*
+     * THIS USED TO SAY "Nothing was changed." — true, and no help. B144 §A1
+     * words a dropped connection, and `writeFailure` checks for one before it
+     * asks the server what it said, because a request that never arrived has
+     * no words to give.
+     */
+    expect(toast.error).toHaveBeenCalledWith(
+      "Couldn't reach Qverse. Check your connection and try again."
+    )
   })
 })
 
@@ -636,9 +644,7 @@ describe("the options the card actually opened", () => {
   it("speaks the API's words on a refusal", () => {
     options().onError(refusal("Confirm the key you are storing."))
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: "Confirm the key you are storing.",
-    })
+    expect(toast.error).toHaveBeenCalledWith("Confirm the key you are storing.")
   })
 
   it("re-asks this tenant's read when the write settles", () => {

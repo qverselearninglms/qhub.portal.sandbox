@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -396,9 +397,7 @@ export function ProgrammesTab({
             return
           }
 
-          toast.error("That change did not save.", {
-            description: envelopeMessage(error, "Nothing was changed."),
-          })
+          toast.error(writeFailure(error))
         },
       }
     )
@@ -430,9 +429,7 @@ export function ProgrammesTab({
           toast.success(`Semester → ${to === 1 ? "1st" : "2nd"}.`),
         onError: (error: unknown) => {
           reportRefusal(error)
-          toast.error("That change did not save.", {
-            description: envelopeMessage(error, "Nothing was changed."),
-          })
+          toast.error(writeFailure(error))
         },
       }
     )
@@ -457,9 +454,7 @@ export function ProgrammesTab({
           toast.success(`${code} unassigned from this programme.`),
         onError: (error: unknown) => {
           reportRefusal(error)
-          toast.error("That course was not unassigned.", {
-            description: envelopeMessage(error, "Nothing was changed."),
-          })
+          toast.error(writeFailure(error))
         },
       }
     )
@@ -545,9 +540,7 @@ export function ProgrammesTab({
         },
         onError: (error: unknown) => {
           reportRefusal(error)
-          toast.error("That move did not run.", {
-            description: envelopeMessage(error, "The programme is unchanged."),
-          })
+          toast.error(writeFailure(error))
         },
       }
     )
@@ -582,12 +575,7 @@ export function ProgrammesTab({
       onSuccess: () => toast.success(said),
       onError: (error: unknown) => {
         reportRefusal(error)
-        toast.error(
-          take
-            ? "That lecturer was not removed."
-            : "That lecturer was not assigned.",
-          { description: envelopeMessage(error, "Nothing was changed.") }
-        )
+        toast.error(writeFailure(error))
       },
     }
 
@@ -633,9 +621,7 @@ export function ProgrammesTab({
         },
         onError: (error: unknown) => {
           reportRefusal(error)
-          toast.error("That delete did not run.", {
-            description: envelopeMessage(error, "The programme is unchanged."),
-          })
+          toast.error(writeFailure(error))
         },
       }
     )

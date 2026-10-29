@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "next-auth/react"
 import { toast } from "sonner"
@@ -51,16 +52,14 @@ export function useChangePassword() {
         })
       }
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That password could not be changed.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
 export function useBeginMfa() {
   return useMutation({
     mutationFn: () => platformSettingsService.beginMfa(),
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "Enrolment could not be started.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -97,8 +96,7 @@ export function useEndSession() {
         queryKey: platformSettingsKeys.sessions(),
       })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That session could not be ended.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -129,7 +127,7 @@ export function useSignOutEverywhere() {
         queryKey: platformSettingsKeys.sessions(),
       })
     },
-    onError: (e) => toast.error(envelopeMessage(e, "That did not work.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -147,7 +145,6 @@ export function useSetNotificationPreference() {
         queryKey: platformSettingsKeys.notifications(),
       })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That preference could not be saved.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }

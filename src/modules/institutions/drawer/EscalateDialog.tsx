@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { useInstitutionObservability } from "@/modules/platform-observability/hooks/use-observability"
 
@@ -59,8 +59,7 @@ export function EscalateDialog({
         { access_token: true }
       ),
     onSuccess: (res) => setDone(res.data),
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "The escalation was not raised.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const ready = detail.trim().length > 0 && !submit.isPending

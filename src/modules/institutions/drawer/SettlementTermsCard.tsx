@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import apiClient from "@/lib/clients/apiClient"
 
@@ -44,7 +44,7 @@ import apiClient from "@/lib/clients/apiClient"
  * `settlements.issue` (B133 §2 is explicit — deciding who RECEIVES a statement
  * is part of issuing one). So an operator can hold one half and not the other,
  * and the card does not hide either: a refusal surfaces as the API's own
- * sentence through `envelopeMessage`, the same way its siblings handle it. The
+ * sentence through `writeFailure`, the same way its siblings handle it. The
  * canvas draws a "View only — your role can't make changes here" state for the
  * whole screen, which belongs to the screen rather than to this card.
  */
@@ -157,8 +157,7 @@ export function SettlementTermsCard({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: settlementKey })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "Those terms could not be saved.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const addContact = useMutation({
@@ -175,8 +174,7 @@ export function SettlementTermsCard({
       queryClient.invalidateQueries({ queryKey: contactsKey })
       toast.success("Bursary contact added")
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That contact could not be added.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const removeContact = useMutation({
@@ -188,8 +186,7 @@ export function SettlementTermsCard({
       queryClient.invalidateQueries({ queryKey: contactsKey })
       toast.success("Contact removed")
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That contact could not be removed.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   if (!data) {

@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -38,7 +39,7 @@ export function NoteDialog({
       void queryClient.invalidateQueries({ queryKey: ["platform"] })
       onClose()
     },
-    onError: () => toast.error("The note was not saved"),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   const ready = body.trim().length > 0

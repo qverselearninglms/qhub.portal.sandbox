@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { usePlans } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
@@ -208,10 +208,7 @@ export function ChangePlanDialog({
       void queryClient.invalidateQueries({ queryKey: ["platform-billing"] })
       onClose()
     },
-    onError: (e) =>
-      toast.error("Could not change that plan", {
-        description: envelopeMessage(e, "The subscription is unchanged."),
-      }),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const choices = (plans ?? []).filter(

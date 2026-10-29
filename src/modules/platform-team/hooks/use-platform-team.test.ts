@@ -149,14 +149,16 @@ describe("a console mutation that fails for any other reason", () => {
       expect(toastError, what).toHaveBeenCalledTimes(1)
       expect(reportRefusal, what).not.toHaveBeenCalled()
 
-      const [title, options] = toastError.mock.calls[0] as [
-        string,
-        { description: string },
-      ]
+      const [said] = toastError.mock.calls[0] as [string]
 
-      expect(title).toContain(what)
-      // The server's own words, not the status text.
-      expect(options.description).toBe("The last owner cannot be deactivated.")
+      /*
+       * THE SERVER'S OWN WORDS, AND NOTHING ABOVE THEM — B144 §A1. Each of
+       * these six mutations used to put a per-verb headline ("Could not add
+       * that account") over the sentence that actually explained the refusal;
+       * §A1 deleted the headlines, so the refusal is the toast.
+       */
+      expect(said, what).toBe("The last owner cannot be deactivated.")
+      expect(toastError.mock.calls[0], what).toHaveLength(1)
     }
   })
 

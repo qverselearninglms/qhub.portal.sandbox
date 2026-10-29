@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -8,7 +9,6 @@ import {
   controlKeys,
   controlsService,
 } from "@/modules/platform-controls/services/controls.service"
-import { errorMessage } from "@/lib/api-error"
 
 export function useInstitutionFeatures(tenantId: number) {
   return useQuery({
@@ -39,9 +39,7 @@ export function useSetFeature(tenantId: number) {
     onError: (error) =>
       // The API refuses changes that would break the dependency graph, and its
       // refusal names what to do first — that message is the useful one.
-      toast.error("Could not change that feature", {
-        description: errorMessage(error, "Try again."),
-      }),
+      toast.error(writeFailure(error)),
   })
 }
 
@@ -59,10 +57,7 @@ export function useScheduleMaintenance(tenantId: number) {
       toast.success("Maintenance scheduled")
       queryClient.invalidateQueries({ queryKey: institutionKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not schedule that", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -77,9 +72,6 @@ export function useClearMaintenance(tenantId: number) {
       })
       queryClient.invalidateQueries({ queryKey: institutionKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not clear that", {
-        description: errorMessage(error, "Try again."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }

@@ -1,9 +1,13 @@
 "use client"
 
+import {
+  NO_CONNECTION,
+  READ_FAILED,
+} from "@/modules/platform-fee-collection/drawn"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { errorMessage } from "@/lib/api-error"
+import { errorMessage, noConnection } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import {
   useReportRun,
@@ -550,8 +554,11 @@ export async function downloadRun(
 ): Promise<void> {
   try {
     await platformReportsService.download(run)
-  } catch {
-    toast.error("That file could not be downloaded.")
+  } catch (error) {
+    /* B144 §A1's READ arm. The error is bound now because the composer needs
+     * it: a download that never left the laptop earns §A1's connection
+     * sentence, not a report about our side. */
+    toast.error(noConnection(error) ? NO_CONNECTION : READ_FAILED)
   }
 }
 

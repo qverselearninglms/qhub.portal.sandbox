@@ -1,5 +1,6 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -14,7 +15,6 @@ import type {
 import { PROVISIONING_QUEUED_TOAST } from "@/modules/institutions/wizardAdmin"
 import { observabilityKeys } from "@/modules/platform-observability/services/observability.service"
 import apiClient from "@/lib/clients/apiClient"
-import { envelopeMessage, errorMessage } from "@/lib/api-error"
 
 export function useProvisionInstitution() {
   const queryClient = useQueryClient()
@@ -33,9 +33,7 @@ export function useProvisionInstitution() {
     onError: (error) => {
       // Provisioning failures are the interesting ones — surface the API's
       // reason (which step failed) rather than a generic message.
-      toast.error("Provisioning failed", {
-        description: errorMessage(error, "Could not create the institution."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -58,9 +56,7 @@ export function useUpdateInstitutionStatus() {
       queryClient.invalidateQueries({ queryKey: institutionKeys.all })
     },
     onError: (error) => {
-      toast.error("Could not change status", {
-        description: errorMessage(error, "The change was not applied."),
-      })
+      toast.error(writeFailure(error))
     },
   })
 }
@@ -146,12 +142,7 @@ export function useRetryProvisioning(tenantId: number | null) {
       // so the list behind the dialog is stale either way.
       void queryClient.invalidateQueries({ queryKey: institutionKeys.lists() })
     },
-    onError: (error) =>
-      toast.error("Could not retry provisioning", {
-        // The refusal's own words, which sit only inside the error envelope —
-        // as with resume, whose refusals this endpoint is gated beside.
-        description: envelopeMessage(error, "The run is unchanged."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -167,12 +158,7 @@ export function useResumeProvisioning(tenantId: number | null) {
         queryKey: ["platform", "provisioning", tenantId],
       })
     },
-    onError: (error) =>
-      toast.error("Could not resume provisioning", {
-        // The refusal's own words (PROVISIONING_NOT_RESUMABLE), which sit
-        // only inside the error envelope.
-        description: envelopeMessage(error, "The run is unchanged."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 

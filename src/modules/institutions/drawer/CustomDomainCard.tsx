@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { dayYearWat } from "@/lib/datetime"
 import { instantHost } from "@/lib/tenant/instantHost"
@@ -500,7 +500,19 @@ export function domainRefusal(
 
   if (permission !== null) return { permission }
 
-  const said = envelopeMessage(error, "Nothing was changed.")
+  /*
+   * B144 §A1 CHOOSES THE BASE SENTENCE NOW, and the ruled mapping still sits
+   * on top of it. The old base was "Nothing was changed." — one of §A1's 48
+   * deleted per-verb strings — so an unworded failure here said nothing about
+   * what to do; it now says §A1's sentence, and a dropped connection says
+   * §A1's connection sentence instead of the server's absent words.
+   *
+   * THE MAPPING IS NOT OPTIONAL. README:1539-1540 gives this state the
+   * ruling's words, and the API keeps answering in its own ("must contain a
+   * dot") to its other callers. Joining them here is the whole reason this
+   * function exists.
+   */
+  const said = writeFailure(error)
 
   return { words: said === API_NOT_A_DOMAIN ? RULE_COPY.invalid : said }
 }
@@ -661,7 +673,7 @@ export function StaffEmailDomainRow({
         return
       }
 
-      toast.error("That operation did not run", { description: shown.words })
+      toast.error(shown.words)
     },
   })
 

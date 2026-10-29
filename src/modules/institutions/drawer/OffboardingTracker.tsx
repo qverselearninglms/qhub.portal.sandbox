@@ -1,11 +1,11 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "next-auth/react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { dayYearWat } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import {
@@ -229,7 +229,7 @@ export function OffboardingTracker({ tenantId }: { tenantId: number }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["platform"] })
     },
-    onError: (e) => toast.error(envelopeMessage(e, "That step could not run.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   if (!data || data.status === "CANCELLED") return null

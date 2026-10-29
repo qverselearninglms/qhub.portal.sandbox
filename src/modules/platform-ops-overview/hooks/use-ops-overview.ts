@@ -1,9 +1,8 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-
-import { envelopeMessage } from "@/lib/api-error"
 
 import {
   opsOverviewKeys,
@@ -41,10 +40,7 @@ export function useLogUpgrade() {
       toast.success("Upgrade logged")
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not log that upgrade", {
-        description: envelopeMessage(error, "Nothing was recorded."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -59,10 +55,7 @@ export function useOpenIncident() {
       toast.success("Incident opened — affected institutions are notified")
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not open that incident", {
-        description: envelopeMessage(error, "Nothing was recorded."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 
@@ -76,10 +69,7 @@ export function useAcknowledgeAnomaly() {
       toast.success("Acknowledged — recorded as seen and judged expected.")
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
-    onError: (e) =>
-      toast.error(
-        envelopeMessage(e, "That anomaly could not be acknowledged.")
-      ),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -92,6 +82,6 @@ export function useDetectAnomalies() {
       toast.success("Detection run.")
       void queryClient.invalidateQueries({ queryKey: opsOverviewKeys.all })
     },
-    onError: (e) => toast.error(envelopeMessage(e, "Detection could not run.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }

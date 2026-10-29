@@ -1,12 +1,12 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
 import QRCode from "qrcode"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { dayTimeWat, dayWat } from "@/lib/datetime"
 import {
@@ -1049,10 +1049,7 @@ export function platformStoreOptions({
     // difference between "nothing was stored" and "something was stored
     // untraceably". The panel stays open, holding what was pasted, so a retry
     // costs a click.
-    onError: (error: unknown) =>
-      toast.error("That operation did not run", {
-        description: envelopeMessage(error, "Nothing was changed."),
-      }),
+    onError: (error: unknown) => toast.error(writeFailure(error)),
 
     onSettled: () => {
       dropPending()

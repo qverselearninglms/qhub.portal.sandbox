@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { errorMessage } from "@/lib/api-error"
 import {
   MONTHS_SHORT,
   addDays,
@@ -338,10 +338,7 @@ export function RaiseInvoiceDialog({
       void queryClient.invalidateQueries({ queryKey: billingKeys.all })
       onRaised()
     },
-    onError: (error) =>
-      toast.error("Could not raise that invoice", {
-        description: errorMessage(error, "Nothing was invoiced."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   const targets = useMemo(

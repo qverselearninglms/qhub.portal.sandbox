@@ -1,9 +1,8 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-
-import { envelopeMessage } from "@/lib/api-error"
 
 import {
   platformReportKeys,
@@ -86,8 +85,7 @@ export function useGenerateReport() {
       )
       void queryClient.invalidateQueries({ queryKey: platformReportKeys.all })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That report could not be generated.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -111,8 +109,7 @@ export function useCreateSchedule() {
       )
       void queryClient.invalidateQueries({ queryKey: platformReportKeys.all })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That schedule could not be created.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -135,8 +132,7 @@ export function useRerunReport() {
       )
       void queryClient.invalidateQueries({ queryKey: platformReportKeys.all })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That re-run could not start.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -149,8 +145,7 @@ export function useDeleteReport() {
       toast.success("Report deleted, along with its file.")
       void queryClient.invalidateQueries({ queryKey: platformReportKeys.all })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That report could not be deleted.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }
 
@@ -168,7 +163,6 @@ export function useToggleSchedule() {
         queryKey: platformReportKeys.schedules(),
       })
     },
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "That schedule could not change.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 }

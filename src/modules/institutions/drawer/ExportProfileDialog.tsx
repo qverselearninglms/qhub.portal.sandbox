@@ -1,9 +1,9 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { dayTimeWat } from "@/lib/datetime"
 
@@ -85,8 +85,7 @@ export function useProfileExport(tenantId: number): ProfileExport {
         {},
         { access_token: true }
       ),
-    onError: (e) =>
-      toast.error(envelopeMessage(e, "The export was not prepared.")),
+    onError: (e) => toast.error(writeFailure(e)),
   })
 
   const link = prepare.data?.data ?? null

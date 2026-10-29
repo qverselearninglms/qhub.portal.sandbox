@@ -1,9 +1,9 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { errorMessage } from "@/lib/api-error"
 import { mediaService } from "@/modules/platform-media/services/media.service"
 
 export const mediaKeys = {
@@ -61,10 +61,7 @@ export function useUploadMedia() {
       })
       void queryClient.invalidateQueries({ queryKey: mediaKeys.all })
     },
-    onError: (error) =>
-      toast.error("Could not upload that", {
-        description: errorMessage(error, "Nothing was saved."),
-      }),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 }
 

@@ -666,9 +666,8 @@ describe("the staff email-domain rule", () => {
 
     mounted().onError(notADomain)
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: RULED_INVALID,
-    })
+    /* One argument — B144 §A1 deleted the headline this sat under. */
+    expect(toast.error).toHaveBeenCalledWith(RULED_INVALID)
   })
 
   it("never puts the API's own sentence in front of an operator", () => {
@@ -678,9 +677,13 @@ describe("the staff email-domain rule", () => {
 
     mounted().onError(notADomain)
 
-    expect(toast.error).not.toHaveBeenCalledWith("That operation did not run", {
-      description: "must contain a dot",
-    })
+    /*
+     * ASSERTED AGAINST THE API'S SENTENCE ITSELF, not against the shape it
+     * used to arrive in. Pinning the deleted headline here would have made
+     * this pass the moment §A1 changed the shape, while the API's words were
+     * free to reach an operator through the new one.
+     */
+    expect(toast.error).not.toHaveBeenCalledWith("must contain a dot")
   })
 
   /*
@@ -704,9 +707,9 @@ describe("the staff email-domain rule", () => {
 
     mounted().onError(tooLong)
 
-    expect(toast.error).toHaveBeenCalledWith("That operation did not run", {
-      description: "A staff email domain is at most 190 characters.",
-    })
+    expect(toast.error).toHaveBeenCalledWith(
+      "A staff email domain is at most 190 characters."
+    )
   })
 
   /*

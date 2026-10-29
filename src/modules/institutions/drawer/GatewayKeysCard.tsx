@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -120,8 +120,7 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
       queryClient.invalidateQueries({ queryKey })
       toast.success("Saved. It is stored encrypted and cannot be read back.")
     },
-    onError: (error) =>
-      toast.error(envelopeMessage(error, "That key could not be saved.")),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   if (!data) {

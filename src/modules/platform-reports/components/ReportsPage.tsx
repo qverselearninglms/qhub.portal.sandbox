@@ -1,5 +1,10 @@
 "use client"
 
+import { noConnection } from "@/lib/api-error"
+import {
+  NO_CONNECTION,
+  READ_FAILED,
+} from "@/modules/platform-fee-collection/drawn"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -688,8 +693,9 @@ function RunRow({
             <Ghost
               tone="accent"
               onClick={() => {
-                void platformReportsService.download(run).catch(() => {
-                  toast.error("That file could not be downloaded.")
+                void platformReportsService.download(run).catch((error) => {
+                  /* §A1's READ arm, as in ReportViewer. */
+                  toast.error(noConnection(error) ? NO_CONNECTION : READ_FAILED)
                 })
               }}
             >

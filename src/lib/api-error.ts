@@ -134,6 +134,53 @@ export function errorStatus(error: unknown): number | null {
   return typeof status === "number" ? status : null
 }
 
+/**
+ * Whether a failure never reached the server at all.
+ *
+ * ===================================================================
+ * WHY IT LIVES HERE AND NOT BESIDE THE SENTENCE IT CHOOSES
+ * ===================================================================
+ * B144 §A1 gives a dropped connection its own words ("Couldn't reach Qverse.
+ * Check your connection and try again."), which means something has to tell a
+ * dropped connection from a server that answered. That is a question about
+ * the error's SHAPE, like `errorStatus` beside it — and this file is the one
+ * place allowed to read a failure's `.message`, which the suite next door
+ * enforces across the whole tree.
+ *
+ * ===================================================================
+ * A NULL STATUS IS NOT ENOUGH ON ITS OWN
+ * ===================================================================
+ * It means "no HTTP response", which covers a dropped connection AND our own
+ * client-side throws — `new Error("Pick a file first")`, whose words someone
+ * wrote to be read. So the axios code decides it (`apiClient.normalizeError`
+ * keeps the raw error on `.original`), and the message is only a fallback for
+ * the shapes an older call site or a test hands in.
+ */
+const OFFLINE_CODES = new Set([
+  "ERR_NETWORK",
+  "ERR_CONNECTION_REFUSED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ECONNABORTED",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+])
+
+export function noConnection(error: unknown): boolean {
+  if (errorStatus(error) !== null) return false
+
+  const code = (error as { original?: { code?: unknown } } | null)?.original
+    ?.code
+
+  if (typeof code === "string" && OFFLINE_CODES.has(code)) return true
+
+  const said = (error as { message?: unknown } | null)?.message
+
+  return (
+    said === "Network Error" ||
+    (typeof said === "string" && said.startsWith("timeout of "))
+  )
+}
+
 /** The typed error envelope itself, for callers that need its other fields. */
 export function errorEnvelope<T = Record<string, unknown>>(
   error: unknown

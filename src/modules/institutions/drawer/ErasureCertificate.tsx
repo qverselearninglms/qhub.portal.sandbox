@@ -1,8 +1,12 @@
 "use client"
 
+import { noConnection } from "@/lib/api-error"
+import {
+  NO_CONNECTION,
+  READ_FAILED,
+} from "@/modules/platform-fee-collection/drawn"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 import { dayYearTimeWat } from "@/lib/datetime"
 import { useEscape } from "@/modules/learn/useEscape"
@@ -68,9 +72,13 @@ export function ErasureCertificate({
     try {
       await downloadCertificate(offboardingId, certificate)
     } catch (error) {
-      toast.error("Could not download the certificate", {
-        description: envelopeMessage(error, "Nothing was downloaded."),
-      })
+      /*
+       * B144 §A1's READ arm. A certificate download is a read, so a failure
+       * earns "This didn't load. Try again." and not the write sentence,
+       * which would promise that nothing changed — true, but beside the
+       * point for a file that did not arrive.
+       */
+      toast.error(noConnection(error) ? NO_CONNECTION : READ_FAILED)
     }
   }
 

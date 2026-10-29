@@ -1,10 +1,10 @@
 "use client"
 
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 
-import { envelopeMessage } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -78,8 +78,7 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
     },
     // The server composes this one: its refusals name the other school that
     // holds the name, which this screen cannot see.
-    onError: (error) =>
-      toast.error(envelopeMessage(error, "That short name was refused.")),
+    onError: (error) => toast.error(writeFailure(error)),
   })
 
   if (isLoading || !data) {

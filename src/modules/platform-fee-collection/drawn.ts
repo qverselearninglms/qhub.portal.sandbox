@@ -1,3 +1,4 @@
+import { envelopeMessage, noConnection } from "@/lib/api-error"
 import { naira } from "@/modules/institutions/drawer/feeContractMoney"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 
@@ -539,3 +540,86 @@ export function readState(
     ? { text: READ_FAILED, retry: true }
     : { text: refused, retry: false }
 }
+
+/**
+ * B144 §A1 — THE CONSOLE'S FAILURE VOICE: ONE SENTENCE EACH.
+ *
+ *   "A write the server failed (5xx or an unmapped code): 'Something went
+ *    wrong on our side — nothing changed. Try again.' A read that failed:
+ *    'This didn't load. Try again.' No connection: 'Couldn't reach Qverse.
+ *    Check your connection and try again.' Typed refusals keep their own
+ *    drawn sentences. Only the unexpected falls to these three."
+ *
+ * ===================================================================
+ * THE READ ARM ALREADY SHIPPED; NEITHER OF THE OTHER TWO DID
+ * ===================================================================
+ * `READ_FAILED` above is §A1's read sentence, drawn by §6a and wired through
+ * `readState`. §A1 marks the write sentence ✓ existing too, and it is — in
+ * `src/lib/auth/recovery.ts` and one portal screen. Measured across the
+ * console: of 92 `toast.error` sites, NOT ONE used it. Forty-eight distinct
+ * per-verb strings stood in its place ("Could not change that plan", "Could
+ * not raise that invoice", "Provisioning failed", …), with a further set
+ * living as `envelopeMessage` fallbacks.
+ *
+ * ===================================================================
+ * WHY THE SERVER'S OWN SENTENCE IS STILL PREFERRED
+ * ===================================================================
+ * §A1's last line is the operative one: "Typed refusals keep their own drawn
+ * sentences." In the console those sentences ARE the server's, by a decision
+ * this repo records in two places — `use-fee-collection-mutations.ts` ("THE
+ * REFUSAL COPY IS THE SERVER'S") and `api-error.ts` ("The backend has spent a
+ * lot of care on refusals that say exactly what went wrong and what to do
+ * next, and none of it was reaching anybody"). So the composer asks for those
+ * words first and falls to §A1's sentence only when the refusal carried none.
+ *
+ * This is NOT §A5(b), which forbids server English reaching a REGISTRAR. The
+ * console's audience is the platform team.
+ *
+ * ===================================================================
+ * THE ORDER, WHICH IS THE WHOLE DESIGN
+ * ===================================================================
+ *  1. never reached the server      → NO_CONNECTION  (retrying is the fix,
+ *                                     but not until the connection is back)
+ *  2. refused for want of a grant   → §A2's write arm, which names the grant
+ *  3. the refusal carried words     → those words, verbatim
+ *  4. anything else                 → WRITE_FAILED
+ *
+ * 1 BEFORE 4 because "Something went wrong on our side" is a lie about a
+ * dropped connection, and 2 BEFORE 3 because a 403's body says "This action
+ * is unauthorized" where §A2 says which grant to ask for.
+ */
+export const WRITE_FAILED =
+  "Something went wrong on our side — nothing changed. Try again."
+
+export const NO_CONNECTION =
+  "Couldn't reach Qverse. Check your connection and try again."
+
+/**
+ * What a console write says when it fails — §A1's four arms, in order.
+ *
+ * `drawn` IS FOR A SURFACE WHOSE CANVAS WORDED ITS OWN LAST RESORT, and there
+ * is one: the fee screen's `act()` drew "That change didn't save." for exactly
+ * this moment, and §B7 re-words it rather than withdrawing it. §A1's sentence
+ * is the default for the console's other 90-odd writes, which had no drawn
+ * fallback at all — only an engineer's.
+ *
+ * It is NOT a way to keep a per-verb string: §A1 deleted those. A caller
+ * passing something here is asserting that Design drew it for this surface,
+ * and the citation belongs beside the call.
+ */
+export function writeFailure(error: unknown, drawn: string = WRITE_FAILED) {
+  if (noConnection(error)) return NO_CONNECTION
+
+  const grant = missingPermission(error)
+
+  if (grant !== null) return grantRefusal(grant, "write")
+
+  return envelopeMessage(error, drawn)
+}
+
+/**
+ * The fee screen's own last resort — `Fee Collection.dc.html`'s `act()` at
+ * :137, re-worded by B144 §B7 ("the estate uses contractions"; B110's "did
+ * not" is withdrawn).
+ */
+export const CHANGE_NOT_SAVED = "That change didn't save."
