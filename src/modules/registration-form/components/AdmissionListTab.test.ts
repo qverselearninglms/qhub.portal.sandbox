@@ -180,6 +180,41 @@ describe("B143 §5 · the operator without contracts.read", () => {
   })
 
   /**
+   * AND A GRANT WITH NO DRAWN LABEL FALLS THROUGH, which is §6a's rule in its
+   * own words: such a grant "falls through to the generic failure rather than
+   * being given an invented label".
+   *
+   * MEASURED, NOT ASSUMED. Mutating the gate to hand an unlabelled grant the
+   * card with an empty label SURVIVED every other test in this file — so the
+   * rule the refactor was written to preserve was not asserted anywhere, and
+   * the card would have rendered "You need  to see the admission list." with a
+   * hole in it. `institutions.update` is the live example: it is the console's
+   * main write grant and it has no entry in `GRANT_LABELS`.
+   */
+  it("falls through for a grant nobody drew a label for", () => {
+    mocks.list.current = {
+      data: undefined,
+      isError: true,
+      error: {
+        status: 403,
+        data: {
+          message: "This action requires the institutions.update permission.",
+          error: {
+            code: "MISSING_PERMISSION",
+            permission: "institutions.update",
+          },
+        },
+      },
+    }
+
+    const markup = text(tab(consoleHost(7)))
+
+    expect(GRANT_LABELS["institutions.update"]).toBeUndefined()
+    expect(markup).not.toContain("to see the admission list")
+    expect(markup).not.toContain("Ask a platform owner for it.")
+  })
+
+  /**
    * AND A REFUSAL IS NOT EVERY FAILURE. An unreadable school database, a 500
    * or a dropped connection carries no `permission`, so §5's card must not be
    * drawn over it — the operator would be told to ask for a grant they already
@@ -255,7 +290,7 @@ describe("the order the refusal is checked in", () => {
    * computed a page of claims about a roll nobody was allowed to read.
    */
   it("computes the refusal before the derived list state", () => {
-    const refusal = CODE.indexOf("const grantRefused")
+    const refusal = CODE.indexOf("const refusedGrant")
     const derived = CODE.indexOf("const columns = list.data")
 
     expect(refusal).toBeGreaterThan(-1)

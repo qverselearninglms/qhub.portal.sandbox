@@ -4,10 +4,7 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
-import {
-  GRANT_LABELS,
-  grantRefusal,
-} from "@/modules/platform-fee-collection/drawn"
+import { GRANT_LABELS } from "@/modules/platform-fee-collection/drawn"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   admissionListIsWritable,
@@ -159,7 +156,20 @@ export function AdmissionListTab({
    * nothing and the tab would draw as a school with no admitted students.
    */
   const refusedGrant = list.isError ? missingPermission(list.error) : null
-  const grantRefused = refusedGrant === null ? null : grantRefusal(refusedGrant)
+
+  /*
+   * THE GATE IS THE LABEL, not `grantRefusal()`'s sentence.
+   *
+   * This read `grantRefusal(refusedGrant)` and used only its null-ness, which
+   * is the same behaviour — §6a's composer answers null for a grant with no
+   * drawn label, and such a grant "falls through to the generic failure rather
+   * than being given an invented label". But it COMPOSED §6a's sentence and
+   * threw it away, next to a branch that renders §5's instead, and a careful
+   * reader took the discarded one for the rendered one. Reading the table
+   * directly says what it means and keeps one lookup.
+   */
+  const refusedLabel =
+    refusedGrant === null ? undefined : GRANT_LABELS[refusedGrant]
 
   /*
    * §7 / `platform.php:1166` — the console has no write verb for this list at
@@ -238,7 +248,7 @@ export function AdmissionListTab({
    * ONE SENTENCE AND NO BUTTON. `ADMISSION_REFUSAL_HAS_RETRY` is false; a
    * retry on a 403 cannot clear it.
    */
-  if (grantRefused !== null) {
+  if (refusedLabel !== undefined) {
     return (
       <div style={{ ...CARD, maxWidth: 560 }}>
         {/*
@@ -254,7 +264,7 @@ export function AdmissionListTab({
             lineHeight: 1.55,
           }}
         >
-          {admissionListRefused(GRANT_LABELS[refusedGrant as string] ?? "")}
+          {admissionListRefused(refusedLabel)}
         </div>
       </div>
     )
