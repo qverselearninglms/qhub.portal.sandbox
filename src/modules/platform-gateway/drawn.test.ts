@@ -1,0 +1,274 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+import {
+  READINESS_ORDER,
+  READINESS_READY,
+  READINESS_REMEDY,
+  READINESS_SENTENCES,
+  readinessHead,
+  readinessSaid,
+} from "@/modules/platform-gateway/drawn"
+
+/**
+ * B144 §C1 — the gateway readiness register's copy.
+ *
+ * `GatewayReadiness` carries a `sentence_key` and no sentence, by design
+ * (:87: "NOTHING HERE WRITES COPY"), and there was no copy behind those keys
+ * anywhere in either repo. This suite is what pins the copy that fills them,
+ * and what pins the three rows that still cannot be filled.
+ */
+
+/** A clause as the console's envelope sends one. */
+const clause = (code: string, state: string) => ({ code, state })
+
+/** §C1's own table, transcribed — the eleven codes in the server's order. */
+const ELEVEN = [
+  "provider_supported",
+  "checkout_key",
+  "business_code",
+  "fee_bearer",
+  "payment_channels",
+  "return_url",
+  "verify_key",
+  "webhook_address",
+  "live_keys",
+  "settlement_routing",
+  "verified_accounts",
+]
+
+describe("the eleven keys", () => {
+  /**
+   * ASSERTED AGAINST THE API'S OWN REGISTER, not just against §C1's table.
+   *
+   * §C1 says "the eleven REAL gateway keys, in server order", and the thing
+   * that makes it true is `GatewayReadiness::REGISTER`. The portal cannot
+   * import PHP, so the fixture above is §C1's table and this test reads the
+   * API's constants out of the sibling checkout — which is where the two
+   * agreeing or disagreeing actually shows.
+   *
+   * It SKIPS rather than fails when the checkout is absent, because a
+   * contributor with only this repo cloned has not broken anything.
+   */
+  it("matches the API's register, in its order", () => {
+    const register = path.resolve(
+      process.cwd(),
+      "../qhub_backend_api/app/Modules/Fee/Support/GatewayReadiness.php"
+    )
+
+    let php: string
+
+    try {
+      php = readFileSync(register, "utf8")
+    } catch {
+      return
+    }
+
+    const codes = [
+      ...php.matchAll(/public const CLAUSE_[A-Z_]+ = '([a-z_]+)';/gu),
+    ].map((m) => m[1])
+
+    expect(codes).toEqual(ELEVEN)
+  })
+
+  it("keeps §C1's order, and sends each one somewhere", () => {
+    expect(READINESS_ORDER).toEqual(ELEVEN)
+    expect(Object.keys(READINESS_REMEDY)).toEqual(ELEVEN)
+
+    for (const code of ELEVEN) {
+      expect(READINESS_REMEDY[code]).not.toBe("")
+    }
+  })
+
+  /**
+   * THE TWO §C1 MOVED OUT are not in the server's register either, which is
+   * what "re-paired to the eleven REAL keys" means: they were in the canvas's
+   * own `checks()` list, and B141 §2 already lists them on the go-live
+   * checklist.
+   */
+  it("carries neither of the two §C1 moved to go-live", () => {
+    expect(READINESS_REMEDY.bursary_contact).toBeUndefined()
+    expect(READINESS_REMEDY.contract).toBeUndefined()
+    expect(READINESS_SENTENCES.bursary_contact).toBeUndefined()
+    expect(READINESS_SENTENCES.contract).toBeUndefined()
+  })
+})
+
+describe("the eight sentences that need nothing but the clause", () => {
+  it("words each met and unmet pair exactly as §C1 words it", () => {
+    expect(READINESS_SENTENCES).toEqual({
+      provider_supported: {
+        met: "Global Pay chosen",
+        unmet: "No payment processor chosen — choose Global Pay",
+      },
+      checkout_key: { met: "Checkout key set", unmet: "Checkout key not set" },
+      business_code: {
+        met: "Business code set",
+        unmet:
+          "Business code not set — it's on Global Pay's merchant welcome email",
+      },
+      return_url: {
+        met: "Return address set",
+        unmet: "Return address not set",
+      },
+      verify_key: { met: "Verify key set", unmet: "Verify key not set" },
+      webhook_address: {
+        met: "Webhook address registered with Global Pay",
+        unmet:
+          "Webhook address not registered — copy it into Global Pay's dashboard",
+      },
+      live_keys: { met: "Live keys set", unmet: "Still on test keys" },
+      verified_accounts: {
+        met: "A verified settlement account",
+        unmet:
+          "No verified settlement account — add one and have a second person verify it",
+      },
+    })
+  })
+
+  it("picks met or unmet by the clause's state", () => {
+    expect(readinessSaid(clause("live_keys", "met"))).toBe("Live keys set")
+    expect(readinessSaid(clause("live_keys", "unmet"))).toBe(
+      "Still on test keys"
+    )
+  })
+
+  /**
+   * THE SERVER HAS TWO OTHER STATES and §C1 words neither.
+   * `pending_slice` means "nothing has established this clause", which is not
+   * the same claim as either met or unmet — a card that spelled it as one
+   * would be asserting a setup state nobody measured.
+   */
+  it("says nothing for not_applicable or pending_slice", () => {
+    expect(readinessSaid(clause("live_keys", "not_applicable"))).toBeNull()
+    expect(readinessSaid(clause("live_keys", "pending_slice"))).toBeNull()
+  })
+
+  it("says nothing for a code outside the eleven", () => {
+    expect(readinessSaid(clause("bursary_contact", "unmet"))).toBeNull()
+  })
+})
+
+describe("the three that interpolate what the wire does not carry", () => {
+  /**
+   * THE UNMET HALF OF EACH IS PLAIN, and ships. It is only the met sentence
+   * of two of them, and the unmet sentence of the third, that needs an
+   * operand — which is why these three are not simply absent.
+   */
+  it("ships every half that needs no operand", () => {
+    expect(readinessSaid(clause("fee_bearer", "unmet"))).toBe(
+      "Gateway fee payer not chosen"
+    )
+    expect(readinessSaid(clause("payment_channels", "unmet"))).toBe(
+      "No payment method switched on — students would have no way to pay"
+    )
+    expect(readinessSaid(clause("settlement_routing", "met"))).toBe(
+      "Every fee category is routed"
+    )
+  })
+
+  it("composes each one when it is handed its operand", () => {
+    expect(
+      readinessSaid(clause("fee_bearer", "met"), { feeBearer: "school" })
+    ).toBe("Gateway fee borne by the school")
+    expect(
+      readinessSaid(clause("fee_bearer", "met"), { feeBearer: "qverse" })
+    ).toBe("Gateway fee borne by Qverse")
+
+    expect(
+      readinessSaid(clause("payment_channels", "met"), {
+        channels: ["card", "transfer", "USSD"],
+      })
+    ).toBe("Payment methods on: card · transfer · USSD")
+
+    expect(
+      readinessSaid(clause("settlement_routing", "unmet"), {
+        unroutedCategories: 3,
+      })
+    ).toBe("3 fee categories aren't routed to an account")
+  })
+
+  /** The canvas's own pluralisation (`gateway.js:89`), which §C1 does not restate. */
+  it("uses the canvas's singular for one unrouted category", () => {
+    expect(
+      readinessSaid(clause("settlement_routing", "unmet"), {
+        unroutedCategories: 1,
+      })
+    ).toBe("1 fee category isn't routed to an account")
+  })
+
+  /**
+   * NULL, NOT A HALF-SENTENCE — the point of the whole file.
+   *
+   * The clause schema records what this prevents: a type promised a `string`
+   * where the runtime held `undefined`, and "every row of B144 §C1's
+   * eleven-key readiness card would have rendered a blank sentence with both
+   * halves of the code looking well-formed". "Gateway fee borne by ." on a
+   * readiness card is worse than a row that is visibly not there, because the
+   * card's whole job is to be believed about what is set up.
+   */
+  it("answers null rather than a sentence with a hole in it", () => {
+    expect(readinessSaid(clause("fee_bearer", "met"))).toBeNull()
+    expect(readinessSaid(clause("payment_channels", "met"))).toBeNull()
+    expect(
+      readinessSaid(clause("payment_channels", "met"), { channels: [] })
+    ).toBeNull()
+    expect(readinessSaid(clause("settlement_routing", "unmet"))).toBeNull()
+    expect(
+      readinessSaid(clause("settlement_routing", "unmet"), {
+        unroutedCategories: 0,
+      })
+    ).toBeNull()
+  })
+})
+
+describe("§C1's header", () => {
+  it("counts the unmet rows and pluralises them", () => {
+    expect(
+      readinessHead([clause("live_keys", "unmet"), clause("verify_key", "met")])
+    ).toBe("1 thing to fix before payments open")
+
+    expect(
+      readinessHead([
+        clause("live_keys", "unmet"),
+        clause("verify_key", "unmet"),
+        clause("return_url", "unmet"),
+      ])
+    ).toBe("3 things to fix before payments open")
+  })
+
+  it("says so when there is nothing to fix", () => {
+    expect(readinessHead([clause("live_keys", "met")])).toBe(
+      "Ready to take payments"
+    )
+    expect(readinessHead([])).toBe(READINESS_READY)
+  })
+
+  /**
+   * "FROM THIS SET ONLY" IS THE OPERATIVE CLAUSE, and this is the assertion
+   * that holds it. The register grows, and `GatewayReadiness::compose()` folds
+   * go-live blockers in as well — a header that counted those would send an
+   * operator looking for a row the card does not draw.
+   */
+  it("counts nothing outside the eleven", () => {
+    expect(
+      readinessHead([
+        clause("bursary_contact", "unmet"),
+        clause("contract", "unmet"),
+        clause("live_keys", "met"),
+      ])
+    ).toBe(READINESS_READY)
+  })
+
+  /** Only `unmet` counts: a pending clause has not been established either way. */
+  it("counts neither not_applicable nor pending_slice", () => {
+    expect(
+      readinessHead([
+        clause("live_keys", "pending_slice"),
+        clause("verified_accounts", "not_applicable"),
+      ])
+    ).toBe(READINESS_READY)
+  })
+})
