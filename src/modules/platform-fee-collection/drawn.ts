@@ -361,13 +361,17 @@ export function accessRateRefusal(ceilingMinor: number): string {
 /**
  * §6a item 4 · who chose the mode and when, under the mode selector.
  *
- * THE DATE IS THE CONSOLE'S SPELLING, WHICH IS THE ONE DEPARTURE BELOW. §6a
- * writes "{d Mon yyyy, HH:MM}" — a comma — where every other console surface
- * writes "11 Sep 2025 · 10:00" through `dayYearTimeWat`, a form bundles 60 and
- * 63 ruled and a repo-wide sweep holds. Spelling one timestamp differently
- * from every other would be the drift the whole date module exists to prevent,
- * so the shared formatter is used and the comma is not. For Design to confirm
- * (design gap).
+ * THE MIDDLE DOT IS RULED NOW — B144 §B7, which closes the gap this docblock
+ * used to record: "The set-by line: 'Set by {name} · {d Mon yyyy} · {HH:MM}'.
+ * Middle dots throughout, no comma."
+ *
+ * §6a had written "{d Mon yyyy, HH:MM}" — a comma — where every other console
+ * surface writes "11 Sep 2025 · 10:00" through `dayYearTimeWat`, a form
+ * bundles 60 and 63 ruled and a repo-wide sweep holds. The shared formatter
+ * was used anyway, on the reasoning that spelling one timestamp differently
+ * from every other is the drift the whole date module exists to prevent, and
+ * the departure was flagged for Design to confirm. §B7 confirms it and
+ * withdraws the comma by name, so this is no longer a departure at all.
  */
 export function setByLine(name: string, drawnAt: string): string {
   return `Set by ${name} · ${drawnAt}`

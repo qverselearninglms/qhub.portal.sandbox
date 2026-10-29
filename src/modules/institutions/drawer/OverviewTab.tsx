@@ -18,6 +18,7 @@ import {
   useInstitutionActivity,
   useInstitutionObservability,
 } from "@/modules/platform-observability/hooks/use-observability"
+import { healthLabel } from "@/modules/platform-observability/health"
 import type {
   HealthCheck,
   HealthStatus,
@@ -913,15 +914,22 @@ function Integrations({ checks }: { checks: HealthCheck[] }) {
             <Row
               key={row.key}
               label={row.label}
-              value={
-                status === "OK"
-                  ? "Healthy"
-                  : status === "WARN"
-                    ? "Degraded"
-                    : status === "FAIL"
-                      ? "Failing"
-                      : "Not measured"
-              }
+              /*
+                B144 §B6's FOUR WORDS, through the shared composer — except
+                the no-verdict case, which keeps its own drawn one.
+
+                This row used to hold a fourth copy of the health vocabulary,
+                and the worst of the four: it mapped WARN to "Degraded", the
+                word §B6 withdraws, while the Operations page mapped FAIL to
+                "DEGRADED". One word for two different statuses on two
+                surfaces of one console is exactly the drift §B6 names.
+
+                "Not measured" is NOT replaced by "Unknown". It is drawn for a
+                check that has never run (README:1538-1539, and the portal's
+                own Settings card cites it), and it is the more precise of the
+                two for a row whose value is null rather than unrecognised.
+              */
+              value={status === null ? "Not measured" : healthLabel(status)}
               color={
                 status === "OK"
                   ? "var(--accent)"

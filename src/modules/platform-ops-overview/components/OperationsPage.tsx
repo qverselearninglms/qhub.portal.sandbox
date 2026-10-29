@@ -27,6 +27,7 @@ import {
   useEstateOverview,
   useEstateTrends,
 } from "@/modules/platform-observability/hooks/use-observability"
+import { healthLabel } from "@/modules/platform-observability/health"
 import type {
   EstateInstitution,
   HealthStatus,
@@ -2626,13 +2627,6 @@ function healthTone(health: HealthStatus) {
   }
 
   return { color: "var(--accent)", background: "var(--accent-soft)" }
-}
-
-function healthLabel(health: HealthStatus): string {
-  if (health === "FAIL") return "DEGRADED"
-  if (health === "WARN") return "WARNING"
-
-  return "HEALTHY"
 }
 
 function Kpi({

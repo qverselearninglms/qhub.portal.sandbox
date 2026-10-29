@@ -263,7 +263,19 @@ const OUTSTANDING_CONTROLS = [
   "src/app/(dashboard)/admin/(routes)/audit/_components/AuditGroupedView.tsx:135",
   "src/modules/academics/_components/academic-year/components/SetupStepper.tsx:81",
   "src/modules/academics/_components/academic-year/components/SetupStepper.tsx:122",
-  "src/modules/institutions/components/InstitutionsView.tsx:776",
+  /*
+   * RE-INDEXED, NOT NEWLY EXEMPTED — B144 §B6 added one import line to this
+   * file and every line below it moved by one. The control is the same
+   * `onClick={onOpen}` row on the institutions table that was acknowledged
+   * here before, and it is still bare.
+   *
+   * That this list is keyed by LINE NUMBER is the fragility: any edit above a
+   * named control re-points its entry, and the guard then reports the same
+   * defect twice — once as unlisted and once as gone. The two halves caught it
+   * correctly, which is the design working; it is the maintenance that is
+   * expensive. Worth replacing with a content key.
+   */
+  "src/modules/institutions/components/InstitutionsView.tsx:777",
   "src/modules/institutions/drawer/BulkImportTab.tsx:178",
 ]
 

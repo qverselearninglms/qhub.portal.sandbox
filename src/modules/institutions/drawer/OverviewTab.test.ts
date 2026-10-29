@@ -725,4 +725,30 @@ describe("the Integrations card's rows", () => {
   it("names no LMS vendor anywhere the tab draws", () => {
     expect(code).not.toMatch(/moodle/i)
   })
+
+  /**
+   * B144 §B6's four words, and the one word that is NOT one of them.
+   *
+   * This card used to hold a fourth copy of the health vocabulary, and the
+   * worst of the four: it mapped WARN to "Degraded" — the word §B6 withdraws
+   * — while the Operations page mapped FAIL to "DEGRADED". One word for two
+   * different statuses on two surfaces of one console.
+   *
+   * "Not measured" SURVIVES THE UNIFICATION and is asserted here, because
+   * nothing else would notice its loss: a version that sent a null status
+   * through `healthLabel` too would render "Unknown" and pass every other
+   * test in this file. It is drawn for a check that has never run
+   * (README:1538-1539, and the portal's Settings card cites it), and it is
+   * more precise than "Unknown" for a row whose value is absent rather than
+   * unrecognised.
+   */
+  it("takes §B6's words from the composer and keeps the drawn no-verdict one", () => {
+    expect(code).toContain(
+      'value={status === null ? "Not measured" : healthLabel(status)}'
+    )
+
+    for (const word of ["Degraded", "DEGRADED", "Healthy", "Failing"]) {
+      expect(code).not.toContain(`"${word}"`)
+    }
+  })
 })

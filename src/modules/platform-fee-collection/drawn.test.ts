@@ -380,6 +380,23 @@ describe("§6a item 4 · who set the mode, and when", () => {
     )
   })
 
+  /**
+   * B144 §B7 — "Middle dots throughout, no comma."
+   *
+   * §6a had written the instant with a comma ("{d Mon yyyy, HH:MM}") and the
+   * lift used the estate's shared `dayYearTimeWat` spelling instead, recording
+   * the departure as a gap for Design. §B7 closes it in the lift's favour and
+   * withdraws the comma by name, so the comma is now a regression rather than
+   * a difference of opinion — asserted, because nothing else would catch
+   * somebody "correcting" the line back to the canvas.
+   */
+  it("carries no comma anywhere in the line", () => {
+    const said = setByLine("T. Banda", "11 Sep 2025 · 10:00")
+
+    expect(said).not.toContain(",")
+    expect(said.match(/·/gu)).toHaveLength(2)
+  })
+
   it("has §6a's other half for a school nobody has chosen for", () => {
     expect(SET_BY_NEVER).toBe("Not set yet · Qverse collects online by default")
   })

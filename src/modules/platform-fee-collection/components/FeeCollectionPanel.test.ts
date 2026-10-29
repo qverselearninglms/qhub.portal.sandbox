@@ -723,3 +723,48 @@ describe("before the answer arrives", () => {
     expect(text()).toContain("Try again")
   })
 })
+
+/**
+ * B144 §B7's second bullet — "The paid-list note sits ABOVE the effects
+ * cards."
+ *
+ * It already does, and nothing asserted it, which is the only reason this
+ * exists: the note and the four effects cards are siblings in one column, so
+ * the order is a line's position in a JSX fragment and an edit anywhere near
+ * it can swap them silently. §B7 rules the order, so it is pinned.
+ *
+ * ORDER READ OFF THE RENDERED TREE, not off the source: a source scan would
+ * pass on a fragment that never renders, and this note is drawn only for the
+ * two modes where a paid list is how a fee gets marked paid.
+ */
+describe("B144 §B7 — where the paid-list note sits", () => {
+  const seen = (said: string) => text().indexOf(said)
+
+  it("comes before the effects cards", async () => {
+    await mount({ mode: "manual" })
+
+    const note = seen("Uploading the paid list opens in the next Qverse update")
+
+    expect(note).toBeGreaterThan(-1)
+
+    /*
+     * THE FIRST EFFECTS CARD'S OWN TITLE, so the assertion survives a change
+     * to the note's wording and to the other three cards. `effectsDrawn`
+     * composes the four from the mode, and "Students pay the school" is the
+     * first in the canvas's order.
+     */
+    const firstCard = seen("Students pay the school")
+
+    expect(firstCard).toBeGreaterThan(-1)
+    expect(note).toBeLessThan(firstCard)
+  })
+
+  it("is not drawn at all when Qverse collects", async () => {
+    /* No list exists on `qverse`, so there is nothing to sit above. */
+    await mount({ mode: "qverse" })
+
+    expect(text()).not.toContain(
+      "Uploading the paid list opens in the next Qverse update"
+    )
+  })
+})
