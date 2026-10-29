@@ -1,5 +1,6 @@
 "use client"
 
+import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 import { useState } from "react"
 
 import "@/modules/registration-form/components/registration-form-builder-tokens.css"
@@ -501,6 +502,17 @@ export function RegistrationFormScreen({
           checklist={draft.data?.checklist}
           versions={versions.data}
           mayWrite={mayWrite}
+          /*
+            B144 §E1's admission-list row. The count is the same read the tab
+            bar's badge uses, and the grant is read off its ERROR the way
+            `AdmissionListTab` reads it — a 403 naming a permission is how the
+            console learns the operator does not hold `contracts.read`.
+          */
+          admissionList={{
+            students: admits.data ?? null,
+            mayRead:
+              !admits.isError || missingPermission(admits.error) === null,
+          }}
         />
       ) : tab === "preview" ? (
         <PreviewTab draft={draft.data?.draft} />

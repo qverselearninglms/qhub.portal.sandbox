@@ -5,6 +5,11 @@ import { toast } from "sonner"
 import { errorCode } from "@/lib/api-error"
 
 import { previewColour } from "@/modules/registration-form/components/branding-tab"
+import {
+  GO_LIVE_HEADING,
+  GO_LIVE_MARKS,
+  goLiveStrip,
+} from "@/modules/registration-form/components/go-live-strip"
 import { restoreRefusalSaid } from "@/modules/registration-form/components/locked-fields"
 import { REFUSAL_FALLBACK } from "@/modules/registration-form/components/refusal-copy"
 import {
@@ -29,7 +34,10 @@ import {
   publishedToast,
   versionLine,
 } from "@/modules/registration-form/components/publish-tab"
-import { registrationDisplayUrl } from "@/modules/registration-form/components/registration-form-shell"
+import {
+  registrationDisplayUrl,
+  registrationIssueCount,
+} from "@/modules/registration-form/components/registration-form-shell"
 import { useRegistrationFormHost } from "@/modules/registration-form/host"
 import {
   usePublishVersion,
@@ -79,11 +87,21 @@ export function PublishTab({
   checklist,
   versions,
   mayWrite,
+  admissionList,
 }: {
   draft: RegistrationDraft | undefined
   checklist: RegistrationChecklist | undefined
   versions: RegistrationVersionsRead | undefined
   mayWrite: boolean
+  /**
+   * B144 §E1's admission-list row, from the screen that already holds the
+   * read: the count the tab bar's badge uses, and whether this operator may
+   * make it at all.
+   *
+   * OPTIONAL, because the registry host does not draw the strip — §E1 is the
+   * console's, and the canvas gates it on `glStripOn`.
+   */
+  admissionList?: { students: number | null; mayRead: boolean }
 }) {
   const publish = usePublishVersion()
 
@@ -155,8 +173,84 @@ export function PublishTab({
     }
   }
 
+  /*
+   * B144 §E1 — THE GO-LIVE STRIP, AND ONLY ON THE CONSOLE.
+   *
+   * "one card at the top of the tab, headed 'Go-live'. Two rows, each
+   * '{label} · {mark} · {detail}' with ✓, ✕ or — (none-ink)." The canvas gates
+   * it on `glStripOn` and labels it "console-only go-live strip"; the registry
+   * host has no reason for a readiness summary of the school it IS.
+   *
+   * `live` IS FALSE AND CANNOT YET BE ANYTHING ELSE. §E1's "Once live: the
+   * card body is replaced by 'Live · managed by {short}'s registry'" needs
+   * `tenants.live_at` from B141 §2, which exists nowhere in either repo —
+   * `TenantRegistrationFormService.php:653` says so at the write path that
+   * would be gated on it: "the switch that makes a real gate possible, and it
+   * is not built yet." Deriving it from the publish state is the mistake that
+   * same docblock exists to prevent.
+   */
+  const strip = goLiveStrip({
+    live: false,
+    shortName: short,
+    liveVersion: versions?.liveVersion ?? 0,
+    issueCount: registrationIssueCount(checklist?.blocks?.length ?? 0),
+    mayReadList: admissionList?.mayRead ?? false,
+    students: admissionList?.students ?? null,
+  })
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {isConsole && (
+        <div style={CARD}>
+          <div
+            style={{
+              fontSize: 10.5,
+              letterSpacing: ".09em",
+              color: "var(--txt4)",
+              fontWeight: 600,
+            }}
+          >
+            {GO_LIVE_HEADING}
+          </div>
+
+          {strip.managed === null ? (
+            strip.rows.map((row) => (
+              <div
+                key={row.label}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 13,
+                }}
+              >
+                <span style={{ fontWeight: 500, minWidth: 140 }}>
+                  {row.label}
+                </span>
+                <span
+                  style={{
+                    width: 14,
+                    fontWeight: 700,
+                    color: GO_LIVE_MARKS[row.state].tone,
+                  }}
+                >
+                  {GO_LIVE_MARKS[row.state].mark}
+                </span>
+                <span style={{ color: GO_LIVE_MARKS[row.state].detailTone }}>
+                  {row.detail}
+                </span>
+              </div>
+            ))
+          ) : (
+            <div style={{ fontSize: 13, color: "var(--txt2)", marginTop: 8 }}>
+              {strip.managed}
+            </div>
+          )}
+        </div>
+      )}
+
       <div style={CARD}>
         <div style={HEADING}>{linkHeading(short)}</div>
 

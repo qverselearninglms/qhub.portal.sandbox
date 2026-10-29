@@ -30,7 +30,7 @@ import type { ReadinessClause } from "@/modules/platform-gateway/types"
  * copy.
  *
  * ===================================================================
- * EIGHT OF THE ELEVEN SHIP. THREE NEED OPERANDS THE WIRE DOES NOT CARRY
+ * SEVEN OF THE ELEVEN SHIP WHOLE. FOUR NEED AN OPERAND
  * ===================================================================
  * A clause arrives as `{ code, sentenceKey, owner, blocks, state, key }`, and
  * the envelope around it as `{ provider, hasAdapter, providers, mode,
@@ -87,10 +87,6 @@ export const READINESS_SENTENCES: Record<
   string,
   { met: string; unmet: string }
 > = {
-  provider_supported: {
-    met: "Global Pay chosen",
-    unmet: "No payment processor chosen — choose Global Pay",
-  },
   checkout_key: {
     met: "Checkout key set",
     unmet: "Checkout key not set",
@@ -126,6 +122,17 @@ export const READINESS_SENTENCES: Record<
 
 /** The operands the other three need, none of which is on the wire today. */
 export type ReadinessOperands = {
+  /**
+   * `provider_supported`: the school's stored provider pointer.
+   *
+   * §C1 words this row's met half as the literal "Global Pay chosen", and the
+   * server's clause is provider-AGNOSTIC — `$declares ? MET : UNMET`
+   * (`GatewayReadiness.php:657`), where `declaresKeys()` is true for Credo
+   * too (`GatewayKeys::DECLARATIONS` carries a `credo` entry). A Credo-pointed
+   * school therefore answers MET, and the literal would have told its
+   * operator that Global Pay was chosen.
+   */
+  provider?: string
   /** `fee_bearer` met: who bears the gateway fee. */
   feeBearer?: "school" | "qverse"
   /** `payment_channels` met: the channels switched on, in the server's order. */
@@ -158,6 +165,33 @@ export function readinessSaid(
     if (clause.state === "unmet") return plain.unmet
 
     return null
+  }
+
+  if (clause.code === "provider_supported") {
+    if (clause.state === "unmet") {
+      return "No payment processor chosen — choose Global Pay"
+    }
+    if (clause.state !== "met") return null
+
+    /*
+     * §C1's SENTENCE NAMES ONE PROVIDER, AND THE CLAUSE IT LABELS DOES NOT.
+     *
+     * "Global Pay chosen" is drawn as a literal (`gateway.js:80`) and is only
+     * true where the pointer says so. Credo is still a selectable provider
+     * that declares its own rows, so the server answers MET for a Credo
+     * school — and a literal lift would have reported the wrong processor to
+     * the one operator whose job is to know which it is.
+     *
+     * NULL RATHER THAN "Credo chosen", which no bundle has drawn. The unmet
+     * half is unaffected: §C1 words it as advice ("— choose Global Pay"),
+     * which is true whatever the pointer currently holds.
+     *
+     * A slug→name map DOES exist and is rendered — `PROVIDER_NAMES` in
+     * `portal/data/billing.ts`, built from the canvas's own
+     * `PROVIDERS`/`LEGACY` pair — so interpolating is possible the moment
+     * Design words the sentence with a slot in it. Raised.
+     */
+    return operands.provider === "globalpay" ? "Global Pay chosen" : null
   }
 
   if (clause.code === "fee_bearer") {

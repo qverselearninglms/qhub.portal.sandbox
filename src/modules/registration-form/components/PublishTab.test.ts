@@ -92,15 +92,25 @@ const VERSIONS = {
   limit: 5,
 } as unknown as RegistrationVersionsRead
 
-function tab(host: RegistrationFormHost, versions = VERSIONS) {
+function tab(
+  host: RegistrationFormHost,
+  versions = VERSIONS,
+  over: {
+    checklist?: RegistrationChecklist
+    admissionList?: { students: number | null; mayRead: boolean }
+  } = {}
+) {
   mocks.host.current = host
 
   return renderToStaticMarkup(
     createElement(PublishTab, {
       draft: DRAFT,
-      checklist: CHECKLIST,
+      checklist: over.checklist ?? CHECKLIST,
       versions,
       mayWrite: true,
+      ...(over.admissionList === undefined
+        ? {}
+        : { admissionList: over.admissionList }),
     })
   )
 }
@@ -230,5 +240,104 @@ describe("B143 §6 · what the console keeps", () => {
     } as unknown as RegistrationVersionsRead
 
     expect(text(tab(REGISTRY_HOST, published))).not.toContain(LIVE_LINK_PENDING)
+  })
+})
+
+/**
+ * B144 §E1 — the go-live strip.
+ *
+ *   "one card at the top of the tab, headed 'Go-live'. Two rows, each
+ *    '{label} · {mark} · {detail}' with ✓, ✕ or — (none-ink)."
+ *
+ * THE CANVAS GATES IT ON `glStripOn` AND CALLS IT "console-only", which is
+ * why the host is the first thing each of these asserts: the registry host is
+ * the school looking at its own form, and a readiness summary of itself is
+ * not a thing it needs.
+ *
+ * `go-live-strip.test.ts` pins every row's words. This pins that the card is
+ * drawn, where, and for whom — which a composer test cannot say.
+ */
+describe("B144 §E1 — the console's go-live strip", () => {
+  const LIVE = {
+    ...VERSIONS,
+    liveVersion: 4,
+  } as unknown as RegistrationVersionsRead
+
+  it("draws the card on the console, headed as the canvas heads it", () => {
+    const onConsole = text(
+      tab(consoleHost(7), LIVE, {
+        admissionList: { students: 412, mayRead: true },
+      })
+    )
+
+    expect(onConsole).toContain("GO-LIVE")
+    expect(onConsole).toContain("Registration form")
+    expect(onConsole).toContain("published v4")
+    expect(onConsole).toContain("Admission list")
+    expect(onConsole).toContain("412 students")
+  })
+
+  it("draws no strip for the registry", () => {
+    const onRegistry = text(
+      tab(REGISTRY_HOST, LIVE, {
+        admissionList: { students: 412, mayRead: true },
+      })
+    )
+
+    expect(onRegistry).not.toContain("GO-LIVE")
+    expect(onRegistry).not.toContain("412 students")
+  })
+
+  /**
+   * AT THE TOP OF THE TAB, which §E1 says and nothing else would catch: the
+   * card is a sibling of the link card, so its position is a line's place in
+   * a fragment.
+   */
+  it("puts the card above the link card", () => {
+    const onConsole = text(
+      tab(consoleHost(7), LIVE, {
+        admissionList: { students: 1, mayRead: true },
+      })
+    )
+
+    expect(onConsole.indexOf("GO-LIVE")).toBeGreaterThan(-1)
+    expect(onConsole.indexOf("GO-LIVE")).toBeLessThan(onConsole.indexOf("KASU"))
+  })
+
+  /**
+   * THE UNPUBLISHED ROW CARRIES THE SIGNPOST'S OWN COUNT — §E1: "the same
+   * function as the signpost, on purpose."
+   */
+  it("counts the blocks when the form is not published", () => {
+    const onConsole = text(
+      tab(consoleHost(7), VERSIONS, {
+        checklist: {
+          blocks: [{ code: "A" }, { code: "B" }],
+          warns: [],
+          informs: [],
+          canPublish: false,
+        } as unknown as RegistrationChecklist,
+        admissionList: { students: 0, mayRead: true },
+      })
+    )
+
+    expect(onConsole).toContain("2 things to fix before publishing")
+    expect(onConsole).toContain("not uploaded")
+  })
+
+  /**
+   * AND NAMES THE GRANT RATHER THAN DRAWING A ZERO — B143 §5's reasoning for
+   * the tab, applied to the strip: "Neither an empty list nor a zero."
+   */
+  it("names the grant when the operator cannot read the list", () => {
+    const onConsole = text(
+      tab(consoleHost(7), LIVE, {
+        admissionList: { students: null, mayRead: false },
+      })
+    )
+
+    /* `text()` has already turned React's `&amp;` back into an ampersand. */
+    expect(onConsole).toContain("needs Fees & contracts · view")
+    expect(onConsole).not.toContain("not uploaded")
   })
 })

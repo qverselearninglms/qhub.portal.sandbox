@@ -96,13 +96,9 @@ describe("the eleven keys", () => {
   })
 })
 
-describe("the eight sentences that need nothing but the clause", () => {
+describe("the seven sentences that need nothing but the clause", () => {
   it("words each met and unmet pair exactly as §C1 words it", () => {
     expect(READINESS_SENTENCES).toEqual({
-      provider_supported: {
-        met: "Global Pay chosen",
-        unmet: "No payment processor chosen — choose Global Pay",
-      },
       checkout_key: { met: "Checkout key set", unmet: "Checkout key not set" },
       business_code: {
         met: "Business code set",
@@ -148,6 +144,54 @@ describe("the eight sentences that need nothing but the clause", () => {
 
   it("says nothing for a code outside the eleven", () => {
     expect(readinessSaid(clause("bursary_contact", "unmet"))).toBeNull()
+  })
+})
+
+describe("provider_supported, whose sentence names one provider", () => {
+  /**
+   * §C1 WORDS THIS ROW'S MET HALF AS A LITERAL — "Global Pay chosen" — AND
+   * THE CLAUSE IT LABELS IS PROVIDER-AGNOSTIC.
+   *
+   * The server answers `$declares ? MET : UNMET`
+   * (`GatewayReadiness.php:657`), and `GatewayKeys::DECLARATIONS` carries a
+   * `credo` entry, so `declaresKeys('credo')` is true and a Credo-pointed
+   * school answers MET. A literal lift would have told that school's operator
+   * that Global Pay was chosen — the wrong processor, to the one person whose
+   * job is to know which it is.
+   *
+   * This test exists because the literal WAS shipped, in the first version of
+   * this file, and nothing here caught it: the sentence was right against
+   * §C1's words and wrong against the clause's meaning.
+   */
+  it("says §C1's sentence only where the pointer agrees with it", () => {
+    expect(
+      readinessSaid(clause("provider_supported", "met"), {
+        provider: "globalpay",
+      })
+    ).toBe("Global Pay chosen")
+  })
+
+  it("says nothing rather than naming a provider Design has not worded", () => {
+    expect(
+      readinessSaid(clause("provider_supported", "met"), { provider: "credo" })
+    ).toBeNull()
+    expect(readinessSaid(clause("provider_supported", "met"))).toBeNull()
+  })
+
+  /**
+   * THE UNMET HALF IS UNAFFECTED. §C1 words it as advice — "— choose Global
+   * Pay" — which is true whatever the pointer currently holds, so it needs no
+   * operand and ships for every provider.
+   */
+  it("gives the same advice when no processor is chosen", () => {
+    expect(readinessSaid(clause("provider_supported", "unmet"))).toBe(
+      "No payment processor chosen — choose Global Pay"
+    )
+    expect(
+      readinessSaid(clause("provider_supported", "unmet"), {
+        provider: "credo",
+      })
+    ).toBe("No payment processor chosen — choose Global Pay")
   })
 })
 
