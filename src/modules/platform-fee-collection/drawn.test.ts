@@ -390,15 +390,27 @@ describe("§6a · the three read states", () => {
   })
 
   /*
-   * THE TWO GRANT LABELS §6a NAMES, and no third. A grant it did not name has
-   * no drawn label, and `grantRefusal` answers null so the caller falls through
-   * to the generic failure rather than inventing one.
+   * THE FIVE GRANT LABELS DESIGN HAS DRAWN, and no sixth — §6a's two plus
+   * B143 §4's three. A grant neither ruling named has no drawn label, and
+   * `grantRefusal` answers null so the caller falls through to the generic
+   * failure rather than inventing one.
+   *
+   * THE CLOSED SET IS THE ASSERTION. Each label on its own would pass against
+   * a table that had quietly grown a sixth entry somebody authored, which is
+   * the way an invented grant label would actually arrive.
    */
-  it("names the two grants §6a drew labels for", () => {
+  it("names the five grants Design drew labels for", () => {
     expect(GRANT_LABELS["infrastructure.read"]).toBe("Infrastructure · view")
     expect(GRANT_LABELS["sites.view"]).toBe("Websites · view")
+    expect(GRANT_LABELS["regforms.read"]).toBe("Registration forms · view")
+    expect(GRANT_LABELS["regforms.manage"]).toBe("Registration forms · manage")
+    expect(GRANT_LABELS["contracts.read"]).toBe("Fees & contracts · view")
+
     expect(Object.keys(GRANT_LABELS).sort()).toEqual([
+      "contracts.read",
       "infrastructure.read",
+      "regforms.manage",
+      "regforms.read",
       "sites.view",
     ])
   })
@@ -410,6 +422,35 @@ describe("§6a · the three read states", () => {
     expect(grantRefusal("sites.view")).toBe(
       "Your role can't see this. Ask a platform owner for Websites · view."
     )
+  })
+
+  /**
+   * B143 §4 — "`grantRefusal()` then composes its existing sentence, and Try
+   * again isn't offered."
+   *
+   * BOTH HALVES. The sentence is the existing composer's, and `readState`
+   * returning `retry: false` is what makes the second half true: a 403 is not
+   * a failure a button can clear.
+   */
+  it("composes the same sentence for §4's three, with no retry", () => {
+    for (const [grant, label] of [
+      ["regforms.read", "Registration forms · view"],
+      ["regforms.manage", "Registration forms · manage"],
+      ["contracts.read", "Fees & contracts · view"],
+    ] as const) {
+      const refused = {
+        data: { error: { code: "MISSING_PERMISSION", permission: grant } },
+      }
+
+      expect(grantRefusal(grant)).toBe(
+        `Your role can't see this. Ask a platform owner for ${label}.`
+      )
+
+      expect(readState(refused, true)).toEqual({
+        text: `Your role can't see this. Ask a platform owner for ${label}.`,
+        retry: false,
+      })
+    }
   })
 
   it("has no sentence for a grant nobody drew a label for", () => {

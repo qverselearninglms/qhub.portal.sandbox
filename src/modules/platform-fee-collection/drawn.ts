@@ -398,15 +398,38 @@ export const SET_BY_NEVER = "Not set yet · Qverse collects online by default"
 export const READ_LOADING = "Loading…"
 
 /**
- * The grant labels §6a names, keyed by the grant the server refuses with.
+ * The grant labels Design has drawn, keyed by the grant the server refuses
+ * with.
  *
  * Keyed by the permission string because that is what the refusal carries; a
  * grant not listed here has no drawn label and must not be given an invented
  * one — `grantRefusal` answers the generic failure instead.
+ *
+ * §6a drew the first two. B143 §4 adds the last three, "in the same form", for
+ * the registration-form surfaces: without them an operator refused the form
+ * read was told "This didn't load. Try again." for a 403 that retrying cannot
+ * fix, which is the exact reading §6a's ordering was written to prevent.
+ *
+ * THE TABLE LIVES HERE AND NOT BESIDE EACH SURFACE. It is already read by the
+ * fee screen, its drawer pane and the drawer's registration-form pane; a
+ * second table would be a second answer to "what is this grant called", and
+ * the labels are what an operator repeats to a platform owner.
  */
 export const GRANT_LABELS: Record<string, string> = {
+  /* §6a */
   "infrastructure.read": "Infrastructure · view",
   "sites.view": "Websites · view",
+
+  /* B143 §4 */
+  "regforms.read": "Registration forms · view",
+  "regforms.manage": "Registration forms · manage",
+  /*
+   * NEEDED BY §5, not by the form read: the admission list is gated on
+   * `contracts.read` — B93 ruling 9's reasoning, unchanged by B143 — so a
+   * refusal there names a grant from a different family than the tab it sits
+   * in.
+   */
+  "contracts.read": "Fees & contracts · view",
 }
 
 /** §6a's refusal for a grant the operator does not hold. */
