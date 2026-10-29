@@ -1,5 +1,6 @@
 "use client"
 
+import { PLATFORM_MFA_CODE_REFUSED } from "@/lib/auth/platformSetPassword"
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "next-auth/react"
@@ -74,9 +75,22 @@ export function useConfirmMfa() {
       })
     },
     onError: (e) =>
-      toast.error(
-        envelopeMessage(e, "That code is not right. Try the next one.")
-      ),
+      /*
+       * B144 §G6 CLOSED §A1's ONE EXCEPTION, and closed it properly.
+       *
+       * This was the single console toast still composing its own fallback.
+       * §A1's sentence would have told somebody who mistyped a code that
+       * something went wrong on our side, and no bundle had worded the real
+       * outcome — so the site was listed as an exception rather than swept.
+       *
+       * §G6 WORDS IT, which means the fallback is now DRAWN, and a drawn
+       * fallback is exactly what `writeFailure(error, drawn)` takes. So the
+       * site joins the composer instead of keeping a private call: a dropped
+       * connection on the confirm now says §A1's connection sentence rather
+       * than reporting a wrong code, which is what `envelopeMessage` alone
+       * would have done to a request that never arrived.
+       */
+      toast.error(writeFailure(e, PLATFORM_MFA_CODE_REFUSED)),
   })
 }
 

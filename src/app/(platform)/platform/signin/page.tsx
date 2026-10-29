@@ -12,7 +12,11 @@ import {
   requestPlatformPasswordReset,
   type PlatformSigninNext,
 } from "@/lib/auth/platformAuth"
-import { startPlatformEnrolment } from "@/lib/auth/platformSetPassword"
+import {
+  PLATFORM_MFA_CODE_NAME,
+  PLATFORM_MFA_CODE_REFUSED,
+  startPlatformEnrolment,
+} from "@/lib/auth/platformSetPassword"
 import { SessionEndedBanner } from "@/lib/session/SessionEndedBanner"
 import { clearSessionStart } from "@/lib/session/store"
 import { useSessionEndBanner } from "@/lib/session/useSessionTimeout"
@@ -465,7 +469,7 @@ export default function PlatformSigninPage() {
               placeholder="••••••"
               inputMode="numeric"
               autoComplete="one-time-code"
-              aria-label="Six-digit authenticator code"
+              aria-label={PLATFORM_MFA_CODE_NAME}
               style={{
                 ...fieldStyle,
                 fontSize: 18,
@@ -483,8 +487,7 @@ export default function PlatformSigninPage() {
                   marginTop: 12,
                 }}
               >
-                That code is not right. Check your authenticator and try the
-                next one.
+                {PLATFORM_MFA_CODE_REFUSED}
               </div>
             )}
             <button

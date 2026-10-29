@@ -1,5 +1,6 @@
 "use client"
 
+import { PLATFORM_MFA_CODE_NAME } from "@/lib/auth/platformSetPassword"
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
@@ -596,7 +597,7 @@ function MfaSection() {
               placeholder="••••••"
               inputMode="numeric"
               autoComplete="one-time-code"
-              aria-label="Six-digit code from your authenticator"
+              aria-label={PLATFORM_MFA_CODE_NAME}
               className="qhub-mono"
               style={{ ...field, fontSize: 17, letterSpacing: ".3em" }}
             />

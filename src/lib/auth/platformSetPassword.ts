@@ -115,8 +115,21 @@ export const PLATFORM_ENROL_VERIFY_BUTTON = "VERIFY & CONTINUE"
 
 /** "Your recovery codes" step (MI43:130-135). */
 export const PLATFORM_RECOVERY_TITLE = "Your recovery codes"
+
+/**
+ * B144 §G6's enrolled sentence, which REPLACES MI43:130-135's warning.
+ *
+ * The shipped line was "Shown once — never again, to anyone, including us.
+ * Each works one time if you lose the authenticator." §G6 words the state in
+ * one sentence instead, and it adds something the warning did not say: that
+ * the authenticator is now added. The drawn title stays; this is the body.
+ *
+ * WHAT §G6 DROPS, so the loss is recorded rather than discovered: "to anyone,
+ * including us" — which "won't be shown again" covers — and "if you lose the
+ * authenticator", which is what a recovery code is for.
+ */
 export const PLATFORM_RECOVERY_WARNING =
-  "Shown once — never again, to anyone, including us. Each works one time if you lose the authenticator."
+  "Authenticator added. Save these recovery codes — each works once, and they won't be shown again."
 export const PLATFORM_RECOVERY_DONE_BUTTON =
   "I'VE SAVED THEM — OPEN THE CONSOLE"
 
@@ -128,6 +141,37 @@ export const PLATFORM_RECOVERY_DONE_BUTTON =
  */
 export const PLATFORM_ENROLMENT_REFUSED =
   "That enrolment is no longer valid. Sign in again to start it."
+
+/**
+ * B144 §G6's wrong-code sentence, for every surface that reports one.
+ *
+ * It replaces two different sentences for one refusal — the sign-in step's
+ * "That code is not right. Check your authenticator and try the next one."
+ * and the Settings hook's "That code is not right. Try the next one." — and
+ * it names the commonest cause, which neither of those did: an authenticator
+ * whose clock has drifted produces a code that is genuinely right for the
+ * wrong second, and "try the next one" sends the reader round a loop that
+ * cannot end.
+ *
+ * ALSO THE ONE OPEN EXCEPTION B144 §A1 LEFT. The Settings hook's copy was the
+ * single console toast still composing its own fallback, left there because
+ * §A1's "Something went wrong on our side" would misreport a mistyped code
+ * and no bundle had worded it. §G6 words it, so the exception closes.
+ */
+export const PLATFORM_MFA_CODE_REFUSED =
+  "That code didn't work. Check your phone's clock and try again."
+
+/**
+ * The accessible name on every console MFA code box — the canvas's own, and
+ * the only `aria-label` in `Marketing Intelligence.dc.html`
+ * (`aria-label="Authenticator code"`), which B144 §G6's last clause asks for.
+ *
+ * It replaces two spellings of the same thing: "Six-digit authenticator code"
+ * on the sign-in step and "Six-digit code from your authenticator" in
+ * Settings. The digit count is in the visible prompt, where a sighted reader
+ * has it too; repeating it in the name only makes the name longer to hear.
+ */
+export const PLATFORM_MFA_CODE_NAME = "Authenticator code"
 
 /** Digits only, at most six (MI43:6429). */
 export const enrolmentCodeInput = (raw: string): string =>

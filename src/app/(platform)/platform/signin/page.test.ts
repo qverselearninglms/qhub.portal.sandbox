@@ -382,3 +382,44 @@ describe("a sign-in answered 202 mfaEnrolmentRequired", () => {
     expect(text).not.toContain(SET_PASSWORD_PREFIX.trim())
   })
 })
+
+/**
+ * B144 §G6's wrong-code sentence, on the step that shows it.
+ *
+ * READ OFF THE SOURCE, with comments stripped, because the step is
+ * unreachable from a static render: it needs `mode === "mfa"` and
+ * `error === "plain"`, which only a password attempt against an MFA account
+ * produces, and this suite has no DOM to drive one. A test that rendered the
+ * page in its default mode would assert nothing and pass.
+ *
+ * §G6 REPLACED TWO SENTENCES FOR ONE REFUSAL — this step's "Check your
+ * authenticator and try the next one." and the Settings hook's "Try the next
+ * one." — with one that names the cause both of them missed: an authenticator
+ * whose clock has drifted gives a code that is right for the wrong second,
+ * and "try the next one" sends the reader round a loop that cannot end.
+ */
+describe("B144 §G6 — the code step's refusal", () => {
+  const code = readFileSync(
+    path.resolve(process.cwd(), "src/app/(platform)/platform/signin/page.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+
+  it("shows the shared sentence and composes none of its own", () => {
+    expect(code).toContain("{PLATFORM_MFA_CODE_REFUSED}")
+
+    for (const withdrawn of [
+      "That code is not right",
+      "try the next one",
+      "Check your authenticator and",
+    ]) {
+      expect(code).not.toContain(withdrawn)
+    }
+  })
+
+  it("names the code box as the canvas names it", () => {
+    expect(code).toContain("aria-label={PLATFORM_MFA_CODE_NAME}")
+    expect(code).not.toContain('aria-label="Six-digit authenticator code"')
+  })
+})

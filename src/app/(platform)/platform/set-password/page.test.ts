@@ -44,6 +44,8 @@ import {
   PLATFORM_ENROLMENT_REFUSED,
   PLATFORM_RECOVERY_DONE_BUTTON,
   PLATFORM_RECOVERY_TITLE,
+  PLATFORM_MFA_CODE_NAME,
+  PLATFORM_MFA_CODE_REFUSED,
   PLATFORM_RECOVERY_WARNING,
   platformConsoleDestination,
   platformSetPasswordCopy,
@@ -112,8 +114,17 @@ const CANVAS = {
     0x59, 0x6f, 0x75, 0x72, 0x20, 0x72, 0x65, 0x63, 0x6f, 0x76, 0x65, 0x72,
     0x79, 0x20, 0x63, 0x6f, 0x64, 0x65, 0x73,
   ],
-  // MI43:131
-  RECOVERY_WARNING: [
+  /*
+   * MI43:131 — WITHDRAWN BY B144 §G6, and kept here as an absence.
+   *
+   * The codepoints stay because they are the thing that must no longer ship:
+   * §G6 words the enrolled state in one sentence of its own, and a test that
+   * simply stopped checking this line would pass just as well if somebody put
+   * it back. The canvas still carries it, which is why it is not edited into
+   * §G6's words — the fixture is what the canvas SAYS, and the ruling is what
+   * production does.
+   */
+  WITHDRAWN_RECOVERY_WARNING: [
     0x53, 0x68, 0x6f, 0x77, 0x6e, 0x20, 0x6f, 0x6e, 0x63, 0x65, 0x20, 0x2014,
     0x20, 0x6e, 0x65, 0x76, 0x65, 0x72, 0x20, 0x61, 0x67, 0x61, 0x69, 0x6e,
     0x2c, 0x20, 0x74, 0x6f, 0x20, 0x61, 0x6e, 0x79, 0x6f, 0x6e, 0x65, 0x2c,
@@ -219,13 +230,61 @@ describe("the drawn copy", () => {
       CANVAS.ENROL_VERIFY_BUTTON
     )
     expect(codePoints(PLATFORM_RECOVERY_TITLE)).toEqual(CANVAS.RECOVERY_TITLE)
-    expect(codePoints(PLATFORM_RECOVERY_WARNING)).toEqual(
-      CANVAS.RECOVERY_WARNING
-    )
     expect(codePoints(PLATFORM_RECOVERY_DONE_BUTTON)).toEqual(
       CANVAS.RECOVERY_DONE_BUTTON
     )
     expect(codePoints(PLATFORM_ENROL_NEXT_LINE)).toEqual(CANVAS.ENROL_NEXT_LINE)
+  })
+
+  /**
+   * B144 §G6's enrolled sentence, which replaces MI43:131's warning.
+   *
+   * ASSERTED BOTH WAYS. The words themselves, because this is the only place
+   * that says what they are; and the withdrawn line's codepoints, because a
+   * test that merely stopped checking the old one would pass if somebody put
+   * it back — the canvas still carries it, so somebody will.
+   *
+   * WHAT §G6 DROPS is recorded in the constant's own docblock: "to anyone,
+   * including us", which "won't be shown again" covers, and "if you lose the
+   * authenticator", which is what a recovery code is for.
+   */
+  it("replaces the canvas's recovery warning with §G6's sentence", () => {
+    expect(PLATFORM_RECOVERY_WARNING).toBe(
+      "Authenticator added. Save these recovery codes — each works once, and they won't be shown again."
+    )
+    expect(codePoints(PLATFORM_RECOVERY_WARNING)).not.toEqual(
+      CANVAS.WITHDRAWN_RECOVERY_WARNING
+    )
+  })
+
+  /**
+   * §G6's wrong-code sentence, which replaced TWO sentences for one refusal
+   * — the sign-in step's "Check your authenticator and try the next one." and
+   * the Settings hook's "Try the next one." — and names the cause neither of
+   * them did. A code from an authenticator whose clock has drifted is right
+   * for the wrong second, and "try the next one" sends the reader round a
+   * loop that cannot end.
+   */
+  it("words a wrong code as §G6 words it, naming the clock", () => {
+    expect(PLATFORM_MFA_CODE_REFUSED).toBe(
+      "That code didn't work. Check your phone's clock and try again."
+    )
+    expect(PLATFORM_MFA_CODE_REFUSED).toContain("clock")
+    expect(PLATFORM_MFA_CODE_REFUSED).not.toContain("try the next one")
+  })
+
+  /**
+   * §G6's last clause — "plus an accessible name on the code box" — and the
+   * canvas's own, which is the ONLY `aria-label` in
+   * `Marketing Intelligence.dc.html`.
+   *
+   * It replaced two spellings of one thing: "Six-digit authenticator code" on
+   * the sign-in step and "Six-digit code from your authenticator" in
+   * Settings. The digit count is in the visible prompt, where a sighted
+   * reader has it too.
+   */
+  it("names the code box as the canvas names it", () => {
+    expect(PLATFORM_MFA_CODE_NAME).toBe("Authenticator code")
   })
 
   it("promises enrolment on an invitation, never on a reset", () => {
@@ -651,7 +710,9 @@ describe("the recovery codes", () => {
 
     for (const code of TEN_CODES) expect(text).toContain(code)
     expect(text).toContain(canvas("RECOVERY_TITLE"))
-    expect(text).toContain(canvas("RECOVERY_WARNING"))
+    /* §G6's sentence, not the canvas's withdrawn warning. */
+    expect(text).toContain(PLATFORM_RECOVERY_WARNING)
+    expect(text).not.toContain(canvas("WITHDRAWN_RECOVERY_WARNING"))
     expect(text).toContain(canvas("RECOVERY_DONE_BUTTON"))
     expect(mocks.replace).not.toHaveBeenCalled()
   })

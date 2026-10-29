@@ -51,24 +51,27 @@ import {
  *    :137), re-worded by §B7 and therefore not withdrawn.
  *
  * ===================================================================
- * AND ONE THAT IS STILL OPEN, LISTED SO IT CANNOT BE FORGOTTEN
+ * AND THE EXCEPTION LIST IS NOW EMPTY
  * ===================================================================
- * `COMPOSED_ELSEWHERE` holds the console toasts that still compose their own
- * fallback instead of taking §A1's. There is exactly one:
+ * `COMPOSED_ELSEWHERE` held the console toasts that composed their own
+ * fallback instead of taking §A1's. Both entries are gone, and neither was
+ * removed by sweeping it:
  *
- *  - `use-platform-settings.ts` — "That code is not right. Try the next one."
- *    names an OUTCOME (a wrong MFA code), not a generic failure. §A1's "went
- *    wrong on our side — nothing changed" would misreport a code the operator
- *    simply mistyped. It is a question for Design, not a string to sweep.
+ *  - `StructureTab`'s delete row said "That delete did not run.", justified
+ *    only by ProgrammesTab shipping the same sentence — which §A1 deleted. Its
+ *    sibling, B142 §3's DRAWN `DID_NOT_SAVE`, is passed INTO the composer as
+ *    the surface's own last resort rather than used instead of it.
+ *  - `use-platform-settings.ts` said "That code is not right. Try the next
+ *    one." for a wrong MFA code. §A1's "went wrong on our side — nothing
+ *    changed" would have misreported a mistyped code, and no bundle had
+ *    worded the real outcome, so the site was listed rather than swept. B144
+ *    §G6 words it — "That code didn't work. Check your phone's clock and try
+ *    again." — which makes the fallback DRAWN, and a drawn fallback is what
+ *    `writeFailure(error, drawn)` takes. The site joined the composer.
  *
- * `StructureTab` was a second entry and is not any more: its delete row's
- * "That delete did not run." was justified only by ProgrammesTab shipping the
- * same sentence, which §A1 deleted, and B142 §3's drawn `DID_NOT_SAVE` is now
- * passed INTO the composer as the surface's own last resort rather than used
- * instead of it.
- *
- * The list is a ratchet: it may shrink, and anything new added to the console
- * has to be argued for here first.
+ * An empty list is the ratchet at rest, not the test going quiet: the
+ * assertion below is still exact, so the first console toast to compose its
+ * own fallback again reddens it and has to be argued for here.
  */
 
 const CONSOLE = path.join(process.cwd(), "src/modules")
@@ -160,7 +163,7 @@ export function toastCalls(source: string): string[][] {
 }
 
 /** The toasts that still compose a fallback of their own — see the docblock. */
-const COMPOSED_ELSEWHERE = ["platform-settings/hooks/use-platform-settings.ts"]
+const COMPOSED_ELSEWHERE: string[] = []
 
 /** The 86 per-verb strings §A1 deleted. */
 const DELETED = [
@@ -320,13 +323,17 @@ describe("B144 §A1 — the console's failure voice", () => {
     expect([...new Set(composing)].sort()).toEqual(COMPOSED_ELSEWHERE)
   })
 
-  it("passes the one drawn fallback at the one surface that has one", () => {
+  it("passes a drawn fallback only where one is drawn", () => {
     /*
      * §A1's composer takes an optional sentence for a surface whose canvas
-     * drew its own last resort. Exactly one console write does, and this pins
-     * both halves: that the fee screen still passes it, and that nothing else
-     * has quietly started to — which would be a per-verb string again, wearing
-     * the composer's clothes.
+     * drew its own last resort, and this pins the closed set of them: that
+     * each still passes it, and that nothing else has quietly started to —
+     * which would be a per-verb string again, wearing the composer's clothes.
+     *
+     * THE THIRD ENTRY ARRIVED WITH B144 §G6. The MFA confirm used to be §A1's
+     * one exception, composing privately because no bundle had worded a wrong
+     * code; §G6 worded it, so its fallback is drawn and it joined the
+     * composer rather than staying listed.
      */
     const passing = consoleSources()
       .flatMap((full) =>
@@ -338,6 +345,7 @@ describe("B144 §A1 — the console's failure voice", () => {
 
     expect(passing).toEqual([
       "platform-fee-collection/hooks/use-fee-collection-mutations.ts  writeFailure(error, CHANGE_NOT_SAVED)",
+      "platform-settings/hooks/use-platform-settings.ts  writeFailure(e, PLATFORM_MFA_CODE_REFUSED)",
       "platform-structure/components/StructureTab.tsx  writeFailure(error, DID_NOT_SAVE)",
     ])
   })
