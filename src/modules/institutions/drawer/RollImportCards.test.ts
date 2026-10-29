@@ -21,19 +21,69 @@ vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
 
 const { answer } = vi.hoisted(() => ({ answer: { current: null as unknown } }))
 
+/**
+ * B139 §6d's "Add lecturer" renders inside the Lecturers tab now, and it reads
+ * the operator's grants. Mocked HOLDING `institutions.update`, so these tests
+ * exercise the tab as the operator who can actually invite sees it — the
+ * card's own suite is where the refusal posture is asserted.
+ */
+vi.mock("@/lib/auth/platform-permissions", () => ({
+  usePlatformPermissions: () => ({
+    permissions: ["institutions.update"],
+    can: (permission: string) => permission === "institutions.update",
+  }),
+}))
+
+/**
+ * AND ITS DEPARTMENT SELECT'S READ. Both suites drive `useQuery` by CALLING
+ * `queryFn`, so the card's own read runs here against a stubbed `apiClient`
+ * that has no `get` — mocked at the service, as the operations read beside it
+ * already is.
+ */
+vi.mock(
+  "@/modules/platform-programmes/services/platform-programmes.service",
+  () => ({
+    platformProgrammesService: { departments: () => Promise.resolve([]) },
+    platformProgrammeKeys: {
+      all: ["platform-programmes"] as const,
+      departments: (tenantId: number) =>
+        ["platform-programmes", "departments", tenantId] as const,
+    },
+  })
+)
+
 vi.mock("@tanstack/react-query", () => ({
   // The card's only query is the run it is watching; calling the function is
   // what proves it asks for nothing when it has no run to ask about.
-  useQuery: ({ queryFn }: { queryFn: () => unknown }) => {
+  /*
+   * KEYED NOW, because the Lecturers tab holds a SECOND read — B139 §6d's
+   * department select, under `["platform-programmes", …]`. Handing that one
+   * the directory's envelope would give the card an object where it expects a
+   * list, and the tab would throw rather than fail an assertion.
+   */
+  useQuery: ({
+    queryKey,
+    queryFn,
+  }: {
+    queryKey: readonly unknown[]
+    queryFn: () => unknown
+  }) => {
     queryFn()
 
     return {
-      data: answer.current,
+      data: queryKey[0] === "platform-programmes" ? [] : answer.current,
       isPending: false,
       isError: false,
       error: null,
     }
   },
+  /*
+   * §6d's invite is a mutation, and the card calls both of these at render.
+   * Stubbed rather than driven: what the invite DOES is asserted in the
+   * card's own suite, and these tests are about the tab around it.
+   */
+  useMutation: () => ({ mutate: () => {}, isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: () => {} }),
 }))
 
 vi.mock("@/modules/platform-operations/services/operations.service", () => ({
@@ -601,7 +651,9 @@ describe("the cards over the Students tab", () => {
       },
     }
 
-    return renderToStaticMarkup(createElement(PeopleTab, { tenantId: 7, kind }))
+    return renderToStaticMarkup(
+      createElement(PeopleTab, { tenantId: 7, kind, shortName: "KASU" })
+    )
   }
 
   it("draws the import above the roll, not inside it", () => {

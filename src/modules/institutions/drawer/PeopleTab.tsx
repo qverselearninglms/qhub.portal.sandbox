@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { dayWat, isTodayWat, watDay } from "@/lib/datetime"
 import { RollImportCards } from "@/modules/institutions/drawer/RollImportCards"
+import { AddLecturerCard } from "@/modules/platform-lecturers/components/AddLecturerCard"
 import { operationsService } from "@/modules/platform-operations/services/operations.service"
 import type {
   DirectoryPage,
@@ -220,9 +221,20 @@ export function rollPending(
 export function PeopleTab({
   tenantId,
   kind,
+  shortName,
 }: {
   tenantId: number
   kind: "students" | "lecturers"
+  /**
+   * The school as §6d's note names it — "After go-live, {short} adds its own
+   * lecturers in its portal."
+   *
+   * RESOLVED BY THE DRAWER, which already hands every other per-school card
+   * `shortName ?? name`. A sentence with a blank in the middle of it is worse
+   * than the school's full name, and this tab has no second read to get one
+   * from.
+   */
+  shortName: string
 }) {
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("")
@@ -308,6 +320,17 @@ export function PeopleTab({
     <>
       {kind === "students" && (
         <RollImportCards tenantId={tenantId} rollPending={pending} />
+      )}
+
+      {/*
+        B139 §6d — "a platform-host 'Add lecturer' in the drawer's Lecturers
+        tab". ABOVE the table, like the assisted import above the roll: it is
+        what the tab is for while a school being onboarded has no teaching
+        staff, and the table under it is the thing it fills. The card withholds
+        itself without `institutions.update`.
+      */}
+      {kind === "lecturers" && (
+        <AddLecturerCard tenantId={tenantId} shortName={shortName} />
       )}
 
       <div

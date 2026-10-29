@@ -428,10 +428,18 @@ export function InstitutionDrawer({
             {tab === "overview" && <OverviewTab institution={institution} />}
 
             {tab === "students" && (
-              <PeopleTab tenantId={institution.id} kind="students" />
+              <PeopleTab
+                tenantId={institution.id}
+                kind="students"
+                shortName={institution.shortName ?? institution.name}
+              />
             )}
             {tab === "lecturers" && (
-              <PeopleTab tenantId={institution.id} kind="lecturers" />
+              <PeopleTab
+                tenantId={institution.id}
+                kind="lecturers"
+                shortName={institution.shortName ?? institution.name}
+              />
             )}
 
             {tab === "features" && (
