@@ -5,7 +5,17 @@ import { toast } from "sonner"
 
 import { envelopeMessage } from "@/lib/api-error"
 import {
+  GRANT_LABELS,
+  grantRefusal,
+} from "@/modules/platform-fee-collection/drawn"
+import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
+import {
+  admissionListIsWritable,
+  useRegistrationFormHost,
+} from "@/modules/registration-form/host"
+import {
   type AdmissionCheck,
+  admissionListRefused,
   CANCEL_LABEL,
   CHECK_HEADING,
   CHECK_OFF_WARNING,
@@ -133,10 +143,30 @@ export function AdmissionListTab({
   const [refused, setRefused] = useState<string | null>(null)
   const picker = useRef<HTMLInputElement | null>(null)
 
+  const host = useRegistrationFormHost()
   const list = useAdmissionList(filter, search)
   const uploads = useAdmissionUploads()
   const runCheck = useCheckAdmissionList()
   const runImport = useImportAdmissionList()
+
+  /*
+   * B143 §5 — THE REFUSAL, CHECKED BEFORE ANYTHING IS DERIVED FROM THE READ.
+   *
+   * The order matters the way `readState`'s does: a refusal for want of a
+   * grant is a DIFFERENT answer from a read that failed, and every line below
+   * this point reads `list.data` — which is `undefined` on a 403, so the cap
+   * note, the column headings and the empty state would all compose from
+   * nothing and the tab would draw as a school with no admitted students.
+   */
+  const refusedGrant = list.isError ? missingPermission(list.error) : null
+  const grantRefused = refusedGrant === null ? null : grantRefusal(refusedGrant)
+
+  /*
+   * §7 / `platform.php:1166` — the console has no write verb for this list at
+   * all, so its three write cards are WITHHELD rather than disabled. See
+   * `admissionListIsWritable`.
+   */
+  const writable = admissionListIsWritable(host)
 
   const columns = list.data?.fields ?? {}
   const rows = checkRowLines(check, {
@@ -195,6 +225,41 @@ export function AdmissionListTab({
     URL.revokeObjectURL(url)
   }
 
+  /*
+   * B143 §5's BODY — "the standard grant-refusal card", and nothing else on
+   * the tab.
+   *
+   * THE WHOLE BODY AND NOT A BANNER OVER THE LIST. §5 opens "Neither an empty
+   * list nor a zero", so the list, its filters, its search and its column
+   * headings all go: each of them is a claim about a roll this operator was
+   * not allowed to read. The TAB ITSELF stays in the bar — §5 is explicit, and
+   * gives the reason: "Hiding it would make the tab count change by role."
+   *
+   * ONE SENTENCE AND NO BUTTON. `ADMISSION_REFUSAL_HAS_RETRY` is false; a
+   * retry on a 403 cannot clear it.
+   */
+  if (grantRefused !== null) {
+    return (
+      <div style={{ ...CARD, maxWidth: 560 }}>
+        {/*
+          NO HEADING AND NO BUTTON, which is what "the STANDARD grant-refusal
+          card" is: the fee screen's pane renders `readState().text` and, only
+          where `retry` is true, the Try again button beside it. §5 says there
+          is no Try again here, so the card is one sentence.
+        */}
+        <div
+          style={{
+            fontSize: 13,
+            color: "var(--txt2)",
+            lineHeight: 1.55,
+          }}
+        >
+          {admissionListRefused(GRANT_LABELS[refusedGrant as string] ?? "")}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       style={{
@@ -204,379 +269,398 @@ export function AdmissionListTab({
         alignItems: "flex-start",
       }}
     >
-      <div
-        style={{
-          flex: "1 1 340px",
-          minWidth: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-        }}
-      >
-        <div style={CARD}>
-          <div style={HEADING}>{UPLOAD_HEADING}</div>
-          <div
-            style={{
-              fontSize: 12,
-              color: "var(--txt3)",
-              marginTop: 3,
-              lineHeight: 1.55,
-            }}
-          >
-            {UPLOAD_INTRO}
-          </div>
-
-          <input
-            ref={picker}
-            type="file"
-            accept={UPLOAD_ACCEPT}
-            /* No aria-label: `display: none` takes this out of the
-               accessibility tree, so the labelled control is the button. */
-            style={{ display: "none" }}
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-
-              /* Cleared either way, so choosing the same file twice still
-                 fires a change. */
-              event.target.value = ""
-
-              if (file === undefined) {
-                return
-              }
-
-              /*
-               * THE SIZE IS CHECKED FIRST, which is the ORDER and not just
-               * the rule. The canvas tests size before extension (`:564`) and
-               * so does the server — `tooLarge()` runs ahead of the `mimes`
-               * validation — so an oversize PDF has to earn the size sentence
-               * on all three. Checking the extension first said "that file
-               * couldn't be read" about a file whose only problem was its
-               * weight, and sent the registrar to convert it.
-               *
-               * IT IS ALSO THE CHEAPER REFUSAL: the server refuses an
-               * oversize file only after receiving all of it, which over a
-               * mobile connection is the whole upload before being told no.
-               */
-              if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
-                setChosen(null)
-                setCheck(undefined)
-                setRefused(oversizeUpload(MAX_UPLOAD_MB))
-
-                return
-              }
-
-              /*
-               * THEN THE EXTENSION. `accept` only filters the dialog, and the
-               * server's refusal for a file that walks past it is Laravel's
-               * own untyped 422 — no code, so no drawn sentence. B113 §7
-               * words this case and the parser case with the same sentence.
-               */
-              if (!readableUpload(file.name)) {
-                setChosen(null)
-                setCheck(undefined)
-                setRefused(UNREADABLE_FILE)
-
-                return
-              }
-
-              setChosen(file)
-              setRefused(null)
-              runCheck.mutate(
-                { file },
-                {
-                  onSuccess: (answer) => setCheck(answer),
-                  onError: refusedBy("That file was not read."),
-                }
-              )
-            }}
-          />
-
-          <div
-            style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}
-          >
-            <button
-              type="button"
-              disabled={!mayWrite || runCheck.isPending}
-              onClick={() => picker.current?.click()}
-              style={{
-                background: "var(--accent)",
-                color: "#fff",
-                fontSize: 13,
-                fontWeight: 500,
-                padding: "10px 15px",
-                borderRadius: 10,
-                border: "none",
-                cursor: mayWrite ? "pointer" : "default",
-                fontFamily: "inherit",
-              }}
-            >
-              {CHOOSE_FILE}
-            </button>
-            <button
-              type="button"
-              onClick={download}
-              /*
-               * NOT OFFERED UNTIL THE SERVER'S HEADINGS ARE IN HAND. Without
-               * them there is no template certain to match what the importer
-               * accepts, and no drawn sentence says so — a disabled control is
-               * the honest state rather than an invented one.
-               */
-              disabled={headings.length === 0}
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt2)",
-                border: "1px solid var(--line-strong)",
-                borderRadius: 10,
-                padding: "9px 13px",
-                whiteSpace: "nowrap",
-                background: "none",
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              {DOWNLOAD_TEMPLATE}
-            </button>
-          </div>
-
-          {columnsNote(headings) === null ? null : (
-            <div style={NOTE}>{columnsNote(headings)}</div>
-          )}
-
-          {refused === null ? null : (
-            <div
-              style={{
-                background: "var(--neg-bg)",
-                color: "var(--neg)",
-                borderRadius: 10,
-                padding: "9px 12px",
-                fontSize: 12.5,
-                marginTop: 12,
-                lineHeight: 1.5,
-              }}
-            >
-              {refused}
-            </div>
-          )}
-        </div>
-
-        {check === undefined ? null : (
+      {/*
+        §7 — the console's three write cards are withheld, not disabled: it has
+        no `check`, `import` or `uploads` route to satisfy them.
+      */}
+      {writable ? (
+        <div
+          style={{
+            flex: "1 1 340px",
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+          }}
+        >
           <div style={CARD}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "baseline",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={HEADING}>{CHECK_HEADING}</div>
-              <span style={{ ...MONO, fontSize: 11.5, color: "var(--txt3)" }}>
-                {checkFileLine(check)}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, 1fr)",
-                gap: 8,
-                marginTop: 12,
-              }}
-            >
-              {counts.map((count) => (
-                <div
-                  key={count.label}
-                  style={{
-                    background: "var(--panel)",
-                    borderRadius: 10,
-                    padding: "10px 12px",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 18,
-                      fontWeight: 600,
-                      color: count.tone,
-                    }}
-                  >
-                    {count.value}
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--txt3)" }}>
-                    {count.label}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {rows.map((line) => (
-              <div
-                key={`${line.row}-${line.matric}`}
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  padding: "7px 0",
-                  borderBottom: "1px solid var(--line)",
-                  fontSize: 12,
-                  lineHeight: 1.5,
-                }}
-              >
-                <span
-                  style={{
-                    ...MONO,
-                    color: "var(--txt4)",
-                    flex: "0 0 46px",
-                  }}
-                >
-                  row {line.row}
-                </span>
-                <span style={{ ...MONO, ...CLIPPED, flex: "0 0 130px" }}>
-                  {line.matric}
-                </span>
-                <span
-                  style={{
-                    color: line.refusing ? "var(--neg)" : "var(--warn)",
-                    minWidth: 0,
-                  }}
-                >
-                  {line.message}
-                </span>
-              </div>
-            ))}
-
+            <div style={HEADING}>{UPLOAD_HEADING}</div>
             <div
               style={{
                 fontSize: 12,
                 color: "var(--txt3)",
-                margin: "14px 0 6px",
+                marginTop: 3,
+                lineHeight: 1.55,
               }}
             >
-              {HOW_TO_IMPORT}
+              {UPLOAD_INTRO}
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {IMPORT_MODES.map((each) => (
-                <button
-                  key={each.value}
-                  type="button"
-                  aria-pressed={mode === each.value}
-                  disabled={!mayWrite}
-                  onClick={() => setMode(each.value)}
-                  style={CHIP(mode === each.value)}
-                >
-                  {each.label}
-                </button>
-              ))}
-            </div>
-            <div style={{ ...NOTE, marginTop: 6 }}>{modeNote(mode)}</div>
 
-            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <input
+              ref={picker}
+              type="file"
+              accept={UPLOAD_ACCEPT}
+              /* No aria-label: `display: none` takes this out of the
+               accessibility tree, so the labelled control is the button. */
+              style={{ display: "none" }}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+
+                /* Cleared either way, so choosing the same file twice still
+                 fires a change. */
+                event.target.value = ""
+
+                if (file === undefined) {
+                  return
+                }
+
+                /*
+                 * THE SIZE IS CHECKED FIRST, which is the ORDER and not just
+                 * the rule. The canvas tests size before extension (`:564`) and
+                 * so does the server — `tooLarge()` runs ahead of the `mimes`
+                 * validation — so an oversize PDF has to earn the size sentence
+                 * on all three. Checking the extension first said "that file
+                 * couldn't be read" about a file whose only problem was its
+                 * weight, and sent the registrar to convert it.
+                 *
+                 * IT IS ALSO THE CHEAPER REFUSAL: the server refuses an
+                 * oversize file only after receiving all of it, which over a
+                 * mobile connection is the whole upload before being told no.
+                 */
+                if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+                  setChosen(null)
+                  setCheck(undefined)
+                  setRefused(oversizeUpload(MAX_UPLOAD_MB))
+
+                  return
+                }
+
+                /*
+                 * THEN THE EXTENSION. `accept` only filters the dialog, and the
+                 * server's refusal for a file that walks past it is Laravel's
+                 * own untyped 422 — no code, so no drawn sentence. B113 §7
+                 * words this case and the parser case with the same sentence.
+                 */
+                if (!readableUpload(file.name)) {
+                  setChosen(null)
+                  setCheck(undefined)
+                  setRefused(UNREADABLE_FILE)
+
+                  return
+                }
+
+                setChosen(file)
+                setRefused(null)
+                runCheck.mutate(
+                  { file },
+                  {
+                    onSuccess: (answer) => setCheck(answer),
+                    onError: refusedBy("That file was not read."),
+                  }
+                )
+              }}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                marginTop: 12,
+                flexWrap: "wrap",
+              }}
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setCheck(undefined)
-                  setChosen(null)
-                }}
+                disabled={!mayWrite || runCheck.isPending}
+                onClick={() => picker.current?.click()}
                 style={{
+                  background: "var(--accent)",
+                  color: "#fff",
                   fontSize: 13,
-                  color: "var(--txt2)",
-                  padding: "10px 6px",
-                  background: "none",
+                  fontWeight: 500,
+                  padding: "10px 15px",
+                  borderRadius: 10,
                   border: "none",
+                  cursor: mayWrite ? "pointer" : "default",
+                  fontFamily: "inherit",
+                }}
+              >
+                {CHOOSE_FILE}
+              </button>
+              <button
+                type="button"
+                onClick={download}
+                /*
+                 * NOT OFFERED UNTIL THE SERVER'S HEADINGS ARE IN HAND. Without
+                 * them there is no template certain to match what the importer
+                 * accepts, and no drawn sentence says so — a disabled control is
+                 * the honest state rather than an invented one.
+                 */
+                disabled={headings.length === 0}
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--txt2)",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 10,
+                  padding: "9px 13px",
+                  whiteSpace: "nowrap",
+                  background: "none",
                   cursor: "pointer",
                   fontFamily: "inherit",
                 }}
               >
-                {CANCEL_LABEL}
-              </button>
-              <button
-                type="button"
-                disabled={
-                  !mayWrite ||
-                  !button.enabled ||
-                  chosen === null ||
-                  runImport.isPending
-                }
-                onClick={() => {
-                  if (chosen === null) {
-                    return
-                  }
-
-                  runImport.mutate(
-                    { file: chosen, mode },
-                    {
-                      onSuccess: (answer) => {
-                        setCheck(undefined)
-                        setChosen(null)
-                        toast.success(importedToast(answer.upload.counts))
-                      },
-                      onError: refusedBy("That list was not imported."),
-                    }
-                  )
-                }}
-                style={{
-                  marginLeft: "auto",
-                  fontSize: 13,
-                  fontWeight: 500,
-                  padding: "10px 16px",
-                  borderRadius: 10,
-                  border: "none",
-                  fontFamily: "inherit",
-                  color: button.enabled ? "#fff" : "var(--txt4)",
-                  background: button.enabled ? "var(--accent)" : "var(--panel)",
-                  cursor: button.enabled && mayWrite ? "pointer" : "default",
-                }}
-              >
-                {button.label}
+                {DOWNLOAD_TEMPLATE}
               </button>
             </div>
-          </div>
-        )}
 
-        <div style={CARD}>
-          <div style={HEADING}>{UPLOAD_HISTORY_HEADING}</div>
-          {history.length === 0 ? (
-            <div
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt4)",
-                padding: "10px 0 2px",
-                lineHeight: 1.5,
-              }}
-            >
-              {NO_UPLOADS_YET}
-            </div>
-          ) : null}
+            {columnsNote(headings) === null ? null : (
+              <div style={NOTE}>{columnsNote(headings)}</div>
+            )}
 
-          {history.map((upload, at) => {
-            const line = uploadLine(upload)
-
-            return (
+            {refused === null ? null : (
               <div
-                key={`${upload.file.name}-${upload.uploadedAt ?? at}`}
                 style={{
-                  padding: "9px 0",
-                  borderBottom: "1px solid var(--line)",
+                  background: "var(--neg-bg)",
+                  color: "var(--neg)",
+                  borderRadius: 10,
+                  padding: "9px 12px",
                   fontSize: 12.5,
+                  marginTop: 12,
+                  lineHeight: 1.5,
                 }}
               >
-                <div>{line.line}</div>
+                {refused}
+              </div>
+            )}
+          </div>
+
+          {check === undefined ? null : (
+            <div style={CARD}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={HEADING}>{CHECK_HEADING}</div>
+                <span style={{ ...MONO, fontSize: 11.5, color: "var(--txt3)" }}>
+                  {checkFileLine(check)}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: 8,
+                  marginTop: 12,
+                }}
+              >
+                {counts.map((count) => (
+                  <div
+                    key={count.label}
+                    style={{
+                      background: "var(--panel)",
+                      borderRadius: 10,
+                      padding: "10px 12px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 18,
+                        fontWeight: 600,
+                        color: count.tone,
+                      }}
+                    >
+                      {count.value}
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--txt3)" }}>
+                      {count.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {rows.map((line) => (
                 <div
+                  key={`${line.row}-${line.matric}`}
                   style={{
-                    fontSize: 11,
-                    color: "var(--txt4)",
-                    marginTop: 2,
+                    display: "flex",
+                    gap: 10,
+                    padding: "7px 0",
+                    borderBottom: "1px solid var(--line)",
+                    fontSize: 12,
+                    lineHeight: 1.5,
                   }}
                 >
-                  {line.sub}
+                  <span
+                    style={{
+                      ...MONO,
+                      color: "var(--txt4)",
+                      flex: "0 0 46px",
+                    }}
+                  >
+                    row {line.row}
+                  </span>
+                  <span style={{ ...MONO, ...CLIPPED, flex: "0 0 130px" }}>
+                    {line.matric}
+                  </span>
+                  <span
+                    style={{
+                      color: line.refusing ? "var(--neg)" : "var(--warn)",
+                      minWidth: 0,
+                    }}
+                  >
+                    {line.message}
+                  </span>
                 </div>
+              ))}
+
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt3)",
+                  margin: "14px 0 6px",
+                }}
+              >
+                {HOW_TO_IMPORT}
               </div>
-            )
-          })}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {IMPORT_MODES.map((each) => (
+                  <button
+                    key={each.value}
+                    type="button"
+                    aria-pressed={mode === each.value}
+                    disabled={!mayWrite}
+                    onClick={() => setMode(each.value)}
+                    style={CHIP(mode === each.value)}
+                  >
+                    {each.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ ...NOTE, marginTop: 6 }}>{modeNote(mode)}</div>
+
+              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheck(undefined)
+                    setChosen(null)
+                  }}
+                  style={{
+                    fontSize: 13,
+                    color: "var(--txt2)",
+                    padding: "10px 6px",
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  {CANCEL_LABEL}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !mayWrite ||
+                    !button.enabled ||
+                    chosen === null ||
+                    runImport.isPending
+                  }
+                  onClick={() => {
+                    if (chosen === null) {
+                      return
+                    }
+
+                    runImport.mutate(
+                      { file: chosen, mode },
+                      {
+                        onSuccess: (answer) => {
+                          setCheck(undefined)
+                          setChosen(null)
+                          toast.success(importedToast(answer.upload.counts))
+                        },
+                        onError: refusedBy("That list was not imported."),
+                      }
+                    )
+                  }}
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 13,
+                    fontWeight: 500,
+                    padding: "10px 16px",
+                    borderRadius: 10,
+                    border: "none",
+                    fontFamily: "inherit",
+                    color: button.enabled ? "#fff" : "var(--txt4)",
+                    background: button.enabled
+                      ? "var(--accent)"
+                      : "var(--panel)",
+                    cursor: button.enabled && mayWrite ? "pointer" : "default",
+                  }}
+                >
+                  {button.label}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div style={CARD}>
+            <div style={HEADING}>{UPLOAD_HISTORY_HEADING}</div>
+            {history.length === 0 ? (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--txt4)",
+                  padding: "10px 0 2px",
+                  lineHeight: 1.5,
+                }}
+              >
+                {NO_UPLOADS_YET}
+              </div>
+            ) : null}
+
+            {history.map((upload, at) => {
+              const line = uploadLine(upload)
+
+              return (
+                <div
+                  key={`${upload.file.name}-${upload.uploadedAt ?? at}`}
+                  style={{
+                    padding: "9px 0",
+                    borderBottom: "1px solid var(--line)",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div>{line.line}</div>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--txt4)",
+                      marginTop: 2,
+                    }}
+                  >
+                    {line.sub}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div
         style={{
-          flex: "2 1 520px",
+          /*
+           * `2 1 520px` BESIDE THE WRITE CARDS, and the whole row without
+           * them. The canvas draws a two-column tab; the console's is a
+           * one-column one, and a 520px basis in a flex row with no sibling
+           * leaves the list in a narrow strip with the page empty beside it.
+           */
+          flex: writable ? "2 1 520px" : "1 1 100%",
           minWidth: 0,
           background: "var(--card)",
           borderRadius: 18,

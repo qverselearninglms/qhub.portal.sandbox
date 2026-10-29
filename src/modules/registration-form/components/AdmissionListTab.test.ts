@@ -1,0 +1,244 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+/**
+ * THE ADMISSION LIST ON THE CONSOLE — B143 §5, plus the two things that had to
+ * be true before §5's card could mean anything.
+ *
+ * Rendered to a string on the server — no DOM, no JSX in this file.
+ */
+const mocks = vi.hoisted(() => ({
+  list: {
+    current: {
+      data: undefined as unknown,
+      isError: false,
+      error: null as unknown,
+    },
+  },
+}))
+
+vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
+
+vi.mock("sonner", () => ({ toast: { error: () => {}, success: () => {} } }))
+
+vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
+  useAdmissionList: () => mocks.list.current,
+  useAdmissionUploads: () => ({ data: [], isError: false }),
+  useCheckAdmissionList: () => ({ mutate: () => {}, isPending: false }),
+  useImportAdmissionList: () => ({ mutate: () => {}, isPending: false }),
+}))
+
+import { AdmissionListTab } from "@/modules/registration-form/components/AdmissionListTab"
+import {
+  LIST_COLUMNS,
+  NO_STUDENTS_MATCH,
+  UPLOAD_HEADING,
+  UPLOAD_HISTORY_HEADING,
+  admissionListRefused,
+} from "@/modules/registration-form/components/admission-list"
+import {
+  REGISTRY_HOST,
+  RegistrationFormHostProvider,
+  consoleHost,
+} from "@/modules/registration-form/host"
+import {
+  GRANT_LABELS,
+  READ_FAILED,
+  READ_FAILED_BUTTON,
+} from "@/modules/platform-fee-collection/drawn"
+
+const SOURCE = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/registration-form/components/AdmissionListTab.tsx"
+  ),
+  "utf8"
+)
+
+/** The source with every comment dropped and its wrapping flattened. */
+const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/^[ \t]*\/\/.*$/gm, "")
+  .replace(/\s+/g, " ")
+
+/** The refused read, exactly as `EnsurePlatformPermission` sends it. */
+const REFUSED = {
+  status: 403,
+  data: {
+    message: "This action requires the contracts.read permission.",
+    error: { code: "MISSING_PERMISSION", permission: "contracts.read" },
+  },
+}
+
+const SERVED = {
+  students: [],
+  total: 0,
+  registered: 0,
+  matching: 0,
+  fields: { matric: "Matric no" },
+  limit: 60,
+}
+
+function tab(host = REGISTRY_HOST) {
+  return renderToStaticMarkup(
+    createElement(RegistrationFormHostProvider, {
+      host,
+      children: createElement(AdmissionListTab, {
+        draft: undefined,
+        mayWrite: true,
+      }),
+    })
+  )
+}
+
+/** The markup with the entities React writes turned back into characters. */
+function text(markup: string): string {
+  return markup
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+}
+
+beforeEach(() => {
+  mocks.list.current = { data: SERVED, isError: false, error: null }
+})
+
+describe("B143 §5 · the operator without contracts.read", () => {
+  /**
+   * §5's FIRST LINE is the whole ruling: "Neither an empty list nor a zero:
+   * it's a refusal that names the grant."
+   *
+   * THE DISCRIMINATING PAIR. Asserting the sentence appears would pass even if
+   * the empty list were drawn underneath it; asserting the empty line is
+   * ABSENT is what proves the body was replaced. `NO_STUDENTS_MATCH` is an
+   * assertion about the school's roll, and over a 403 it is false.
+   */
+  it("replaces the body with a refusal that names the grant", () => {
+    mocks.list.current = { data: undefined, isError: true, error: REFUSED }
+
+    const markup = text(tab(consoleHost(7)))
+
+    expect(markup).toContain(admissionListRefused("Fees & contracts · view"))
+
+    expect(markup).not.toContain(NO_STUDENTS_MATCH)
+    expect(markup).not.toContain(UPLOAD_HEADING)
+
+    /* The column headings are a claim about a roll too — all four go. */
+    for (const column of LIST_COLUMNS) {
+      expect(markup).not.toContain(`>${column}<`)
+    }
+  })
+
+  /**
+   * THE LABEL IS `GRANT_LABELS`', not a second spelling. B143 §4 added
+   * `contracts.read` to that table in the same bundle, and the label is what
+   * an operator repeats to a platform owner.
+   */
+  it("spells the grant the way the one table spells it", () => {
+    mocks.list.current = { data: undefined, isError: true, error: REFUSED }
+
+    expect(text(tab(consoleHost(7)))).toContain(
+      `You need ${GRANT_LABELS["contracts.read"]} to see the admission list.`
+    )
+  })
+
+  /** §5 — "There's no Try again." It is an absence, so it is scanned for. */
+  it("offers no retry, because a 403 is not a failure a button clears", () => {
+    mocks.list.current = { data: undefined, isError: true, error: REFUSED }
+
+    const markup = tab(consoleHost(7))
+
+    expect(markup).not.toContain("<button")
+    expect(markup).not.toContain(READ_FAILED_BUTTON)
+    expect(markup).not.toContain(READ_FAILED)
+  })
+
+  /**
+   * AND A REFUSAL IS NOT EVERY FAILURE. An unreadable school database, a 500
+   * or a dropped connection carries no `permission`, so §5's card must not be
+   * drawn over it — the operator would be told to ask for a grant they already
+   * hold. The ordinary body comes back.
+   */
+  it("draws the ordinary body for a failure that names no grant", () => {
+    mocks.list.current = {
+      data: undefined,
+      isError: true,
+      error: { status: 500, data: { message: "Server error (500)" } },
+    }
+
+    const markup = text(tab(consoleHost(7)))
+
+    expect(markup).not.toContain("Ask a platform owner for it.")
+  })
+})
+
+describe("§7 · the console has no write verb for this list", () => {
+  /**
+   * WITHHELD, NOT DISABLED. `platform.php:1166`: "READ ONLY, deliberately. The
+   * console does not import a school's admission list and does not edit it".
+   * There is no `check`, `import` or `uploads` route on that host at all, so a
+   * disabled Choose file would be an affordance no backend could ever satisfy
+   * — which is a different fact from `mayWrite = false`, where the verb exists
+   * and this operator may not use it.
+   */
+  it("draws the three write cards on the registry and none on the console", () => {
+    const registry = text(tab(REGISTRY_HOST))
+
+    expect(registry).toContain(UPLOAD_HEADING)
+    expect(registry).toContain(UPLOAD_HISTORY_HEADING)
+
+    const onConsole = text(tab(consoleHost(7)))
+
+    expect(onConsole).not.toContain(UPLOAD_HEADING)
+    expect(onConsole).not.toContain(UPLOAD_HISTORY_HEADING)
+  })
+
+  /**
+   * AND THE LIST TAKES THE ROW WHEN THEY GO. The canvas draws a two-column
+   * tab; a `2 1 520px` basis with no sibling leaves the list in a narrow
+   * strip with the page empty beside it.
+   */
+  it("gives the list the full width with no write column beside it", () => {
+    expect(tab(consoleHost(7))).toContain("flex:1 1 100%")
+    expect(tab(REGISTRY_HOST)).toContain("flex:2 1 520px")
+  })
+
+  /** Both hosts still read the list itself — §5 gates it, §7 does not. */
+  it("reads the list on both hosts", () => {
+    for (const host of [REGISTRY_HOST, consoleHost(7)]) {
+      const markup = text(tab(host))
+
+      for (const column of LIST_COLUMNS) {
+        expect(markup).toContain(`>${column}<`)
+      }
+
+      expect(markup).toContain(NO_STUDENTS_MATCH)
+    }
+  })
+})
+
+describe("the order the refusal is checked in", () => {
+  /**
+   * THE GRANT CHECK RUNS BEFORE ANYTHING IS DERIVED FROM THE READ, which is
+   * the same ordering `readState` keeps and for the same reason. Every line
+   * after it reads `list.data` — `undefined` on a 403 — so the cap note, the
+   * column headings and the empty state would each compose from nothing.
+   *
+   * Scanned in the source because the consequence is not visible in either
+   * rendering: with the check late, the card still appears, having already
+   * computed a page of claims about a roll nobody was allowed to read.
+   */
+  it("computes the refusal before the derived list state", () => {
+    const refusal = CODE.indexOf("const grantRefused")
+    const derived = CODE.indexOf("const columns = list.data")
+
+    expect(refusal).toBeGreaterThan(-1)
+    expect(derived).toBeGreaterThan(-1)
+    expect(refusal).toBeLessThan(derived)
+  })
+})

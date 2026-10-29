@@ -2,6 +2,8 @@ import apiClient from "@/lib/clients/apiClient"
 
 import {
   REGISTRY_HOST,
+  admissionListBase,
+  admissionListIsWritable,
   registrationFormBase,
   registrationFormScope,
   type RegistrationFormHost,
@@ -52,6 +54,28 @@ const AUTH = { access_token: true } as const
  */
 export function createRegistrationFormService(host: RegistrationFormHost) {
   const BASE = registrationFormBase(host)
+
+  /*
+   * THE ADMISSION LIST HAS ITS OWN BASE, because it is the one path family
+   * that is NOT the registry's under a prefix — `admissionListBase`'s docblock
+   * has both route tables and what the composed-from-BASE version did (a 404
+   * that drew as an empty list, the exact reading B143 §5 forbids).
+   */
+  const ADMITS = admissionListBase(host)
+
+  /*
+   * AND ITS WRITE VERBS DO NOT EXIST ON THE CONSOLE AT ALL. Refused here as
+   * well as withheld in the tab: a request to a route that is not on this
+   * host answers 404, and a 404 reads to an operator as "the server is
+   * broken" rather than "this host cannot do that".
+   */
+  const writable = admissionListIsWritable(host)
+
+  const noWriteHere = (verb: string): never => {
+    throw new Error(
+      `The admission list cannot be ${verb} from the console — the registrar owns that list (routes/api/platform.php:1166).`
+    )
+  }
 
   return {
     /**
@@ -438,6 +462,8 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
      * registrar meets.
      */
     checkAdmissionList: (file: File): Promise<AdmissionCheck> => {
+      if (!writable) noWriteHere("checked")
+
       const body = new FormData()
 
       body.append("file", file)
@@ -446,7 +472,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: AdmissionCheck },
           FormData
-        >(`${BASE}/admission-list/check`, body, { ...AUTH, headers: { Accept: "application/json" } })
+        >(`${ADMITS}/check`, body, { ...AUTH, headers: { Accept: "application/json" } })
         .then((answer) => answer.data)
     },
 
@@ -464,6 +490,8 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
       file: File,
       mode: "MERGE" | "REPLACE"
     ): Promise<{ upload: AdmissionUpload; rows: AdmissionCheckRow[] }> => {
+      if (!writable) noWriteHere("imported")
+
       const body = new FormData()
 
       body.append("file", file)
@@ -473,7 +501,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: { upload: AdmissionUpload; rows: AdmissionCheckRow[] } },
           FormData
-        >(`${BASE}/admission-list/import`, body, {
+        >(`${ADMITS}/import`, body, {
           ...AUTH,
           headers: { Accept: "application/json" },
         })
@@ -503,7 +531,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
             limit: number
           }
         }>(
-          `${BASE}/admission-list?filter=${encodeURIComponent(filter)}` +
+          `${ADMITS}?filter=${encodeURIComponent(filter)}` +
             (search === "" ? "" : `&search=${encodeURIComponent(search)}`),
           AUTH
         )
@@ -523,13 +551,22 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
           limit: Number(answer.meta?.limit ?? 60),
         })),
 
-    /** The upload history card, newest first. */
+    /** The upload history card, newest first. Registry only. */
     admissionUploads: (): Promise<AdmissionUpload[]> =>
-      apiClient
-        .get<{
-          data: AdmissionUpload[]
-        }>(`${BASE}/admission-list/uploads`, AUTH)
-        .then((answer) => answer.data ?? []),
+      writable
+        ? apiClient
+            .get<{
+              data: AdmissionUpload[]
+            }>(`${ADMITS}/uploads`, AUTH)
+            .then((answer) => answer.data ?? [])
+        : /*
+           * AN EMPTY HISTORY AND NOT A THROW, unlike the two write verbs
+           * above. The tab withholds the card on the console, so this is
+           * unreachable from the UI — but the hook is unconditional and a
+           * rejected query would paint a failure on a host where there is
+           * simply nothing to show.
+           */
+          Promise.resolve([]),
 
     /**
      * How many students are on the admission list — the one tab badge that has
@@ -541,7 +578,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
      */
     admissionListCount: (): Promise<number> =>
       apiClient
-        .get<{ meta: { total: number } }>(`${BASE}/admission-list`, AUTH)
+        .get<{ meta: { total: number } }>(ADMITS, AUTH)
         .then((answer) => Number(answer.meta.total ?? 0)),
 
     /**

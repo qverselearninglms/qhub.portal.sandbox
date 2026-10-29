@@ -67,6 +67,63 @@ export function registrationFormBase(host: RegistrationFormHost): string {
 }
 
 /**
+ * THE ONE PATH FAMILY THAT IS *NOT* THE REGISTRY'S UNDER A PREFIX.
+ *
+ * `registrationFormBase`'s docblock above claims the console's routes are the
+ * registry's under a prefix. That is true of twenty-one of the twenty-two call
+ * sites and FALSE of the admission list, which was measured rather than
+ * assumed by reading both route tables:
+ *
+ *  - registry: `/registration-forms/admission-list`
+ *    (`routes/api.php:170` mounts `registration_form.php` under that prefix,
+ *    and `registration_form.php:57` groups `admission-list` inside it)
+ *  - console:  `/platform/tenants/{id}/admission-list`
+ *    (`routes/api/platform.php:1166`) — OUTSIDE the registration-form prefix,
+ *    because the list is "the source a waiver is written against" and the
+ *    route's own comment puts it on the Fees & contracts surface B93 ruling 9
+ *    defined, gated on `contracts.read` rather than `regforms.read`.
+ *
+ * So composing it from `registrationFormBase` asked the console for
+ * `/platform/tenants/{id}/registration-forms/admission-list`, which is not a
+ * route on that host: the tab 404'd, and the badge counting the list 404'd
+ * with it. The 404 drew as an empty admission list, which is exactly the
+ * reading B143 §5 opens by forbidding — "neither an empty list nor a zero".
+ *
+ * A SECOND FUNCTION AND NOT A SPECIAL CASE INSIDE THE FIRST, because the two
+ * prefixes differ in the grant they are behind as well as in their spelling.
+ * A caller reaching for this is reaching for the Fees & contracts surface.
+ */
+export function admissionListBase(host: RegistrationFormHost): string {
+  return host.kind === "registry"
+    ? "/registration-forms/admission-list"
+    : `/platform/tenants/${host.tenantId}/admission-list`
+}
+
+/**
+ * WHETHER THIS HOST CAN WRITE THE ADMISSION LIST AT ALL.
+ *
+ * NOT A POLICY DECISION TAKEN HERE — a reading of the route table. The
+ * registry has `admission-list/check`, `/import` and `/uploads`; the console
+ * has none of the three, and `platform.php:1166`'s own comment says why in
+ * those words: "READ ONLY, deliberately. The console does not import a
+ * school's admission list and does not edit it: the registrar owns that list,
+ * and the two writing verbs stay on the tenant host where the registrar is."
+ *
+ * B143 §7 confirms it for this slice — "Not building, confirmed: Submissions
+ * and the admission-list writes" — and schedules the pre-go-live write of
+ * B139 §6e with the go-live verb, which needs `tenants.live_at` and does not
+ * exist yet.
+ *
+ * SO THE CONSOLE WITHHOLDS THE WRITE CARDS rather than disabling them. A
+ * disabled Choose file is a drawn affordance that no backend could ever
+ * satisfy on this host; `mayWrite = false` is for an operator who lacks a
+ * grant on a verb that exists, which is a different fact.
+ */
+export function admissionListIsWritable(host: RegistrationFormHost): boolean {
+  return host.kind === "registry"
+}
+
+/**
  * The cache scope — the segment every query key carries.
  *
  * ===================================================================

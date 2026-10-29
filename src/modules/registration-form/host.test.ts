@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import {
   REGISTRY_HOST,
+  admissionListBase,
+  admissionListIsWritable,
   consoleHost,
   registrationFormBase,
   registrationFormScope,
@@ -38,6 +40,58 @@ describe("the builder's base path", () => {
     expect(registrationFormBase(consoleHost(42))).toBe(
       `/platform/tenants/42${registrationFormBase(REGISTRY_HOST)}`
     )
+  })
+})
+
+describe("the admission list's base, which is the exception", () => {
+  /**
+   * THE PREMISE ABOVE IS FALSE FOR EXACTLY ONE PATH FAMILY, and it shipped
+   * broken because of it.
+   *
+   * `registrationFormBase`'s own docblock asserts "the console's routes are
+   * the registry's under a prefix". Twenty-one of the twenty-two call sites
+   * are. The admission list is not: the console's is
+   * `/platform/tenants/{id}/admission-list` (`routes/api/platform.php:1166`),
+   * OUTSIDE the registration-form prefix, because the route's comment puts the
+   * list on the Fees & contracts surface and gates it on `contracts.read`.
+   *
+   * Composed from `registrationFormBase` the console asked for
+   * `…/registration-forms/admission-list`, which is not a route there. The
+   * 404 drew as an empty admission list — the exact reading B143 §5 opens by
+   * forbidding, "neither an empty list nor a zero".
+   */
+  it("is the registry's, inside the registration-form prefix", () => {
+    expect(admissionListBase(REGISTRY_HOST)).toBe(
+      `${registrationFormBase(REGISTRY_HOST)}/admission-list`
+    )
+  })
+
+  /**
+   * AND THE CONSOLE'S IS *NOT* THAT PATH UNDER A PREFIX. Both halves: the
+   * literal the route table gives, AND that it differs from what the generic
+   * base would have produced — which is the assertion that reddens if somebody
+   * "simplifies" this back into `registrationFormBase`.
+   */
+  it("is outside that prefix on the console", () => {
+    expect(admissionListBase(consoleHost(42))).toBe(
+      "/platform/tenants/42/admission-list"
+    )
+
+    expect(admissionListBase(consoleHost(42))).not.toBe(
+      `${registrationFormBase(consoleHost(42))}/admission-list`
+    )
+  })
+
+  /**
+   * THE CONSOLE CANNOT WRITE THIS LIST, and that is a reading of the route
+   * table rather than a policy taken in the client: the registry has
+   * `check`, `import` and `uploads`; the console has none of the three, and
+   * `platform.php:1166` says so in those words. B143 §7 confirms it for this
+   * slice.
+   */
+  it("is writable on the registry and not on the console", () => {
+    expect(admissionListIsWritable(REGISTRY_HOST)).toBe(true)
+    expect(admissionListIsWritable(consoleHost(42))).toBe(false)
   })
 })
 
