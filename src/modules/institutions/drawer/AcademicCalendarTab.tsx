@@ -34,6 +34,15 @@ import apiClient from "@/lib/clients/apiClient"
  * does.
  */
 
+type WireSemester = {
+  id: number
+  academicSessionId: number
+  name: string
+  startDate: string | null
+  endDate: string | null
+  isActive: boolean
+}
+
 type WireSession = {
   id: number
   name: string
@@ -44,6 +53,17 @@ type WireSession = {
   status: string
   rejectionReason: string | null
   drivesBilling: boolean
+  /*
+   * ALREADY ON THE WIRE, AND UNTIL NOW UNREAD. The read has carried
+   * `with('semesters')` since the PUT beside it shipped, and the controller
+   * says why in as many words: "the console cannot address a semester it has
+   * not been told the id of … until this line the only way to learn that id
+   * was a database client — a route nobody could call."
+   *
+   * This is that caller. `?? []` on every use, as every card in this drawer
+   * does: a payload thinner than its type promised must not take the tab down.
+   */
+  semesters?: WireSemester[]
 }
 
 type WireCalendar = {
@@ -131,6 +151,18 @@ export function AcademicCalendarTab({
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
 
+  /*
+   * THE PERIOD EDITOR HAS ITS OWN THREE, NOT THE SESSION'S.
+   *
+   * Session and semester ids are both integers from different tables, so one
+   * `editing` would open a semester row whose id happened to match the
+   * session's — and sharing the two date fields would carry whatever was
+   * typed for a session into the period form beneath it.
+   */
+  const [editingPeriod, setEditingPeriod] = useState<number | null>(null)
+  const [periodStart, setPeriodStart] = useState("")
+  const [periodEnd, setPeriodEnd] = useState("")
+
   const key = ["institutions", tenantId, "academic-calendar"]
 
   const { data, isLoading, error } = useQuery({
@@ -165,6 +197,37 @@ export function AcademicCalendarTab({
       setEditing(null)
       setStart("")
       setEnd("")
+      refresh()
+    },
+  })
+
+  /*
+   * `PUT .../academic-calendar/semesters/{semester}` — B134 §4's route, which
+   * has shipped since `32533fa1` with nothing calling it.
+   *
+   * WHY THIS COMPLETES A GO-LIVE CLAUSE. `session_and_semesters` counts only
+   * semesters with a non-null start AND end, and
+   * `InstituteProfileSeeder::seedAcademicCalendar` inserts the period ROWS
+   * dateless. So a freshly provisioned school had periods that nothing in the
+   * console could date, and the clause could not be ticked from here at all.
+   *
+   * NAME IS NOT SENT. The route accepts `sometimes` on all three, and the
+   * canvas's per-period editor draws a name field — but renaming a period is
+   * not what a blocked clause needs, and a field that wrote `semesters.name`
+   * would be the console's first write to a value the school's own timetable
+   * prints. Dates only, and the omission is deliberate.
+   */
+  const setPeriodDates = useMutation({
+    mutationFn: ({ id }: { id: number }) =>
+      apiClient.put(
+        `/platform/tenants/${tenantId}/academic-calendar/semesters/${id}`,
+        { startDate: periodStart, endDate: periodEnd },
+        { access_token: true }
+      ),
+    onSuccess: () => {
+      setEditingPeriod(null)
+      setPeriodStart("")
+      setPeriodEnd("")
       refresh()
     },
   })
@@ -455,6 +518,158 @@ export function AcademicCalendarTab({
                   </button>
                 </div>
               )}
+
+              {/*
+                THE SESSION'S PERIODS, indented under it.
+                `session_and_semesters` counts only periods with both dates,
+                so this is the half of that clause the console could not
+                reach.
+              */}
+              {(session.semesters ?? []).length > 0 && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    marginLeft: 12,
+                    paddingLeft: 10,
+                    borderLeft: "1px solid var(--line)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  {(session.semesters ?? []).map((period) => {
+                    const openPeriod = editingPeriod === period.id
+
+                    return (
+                      <div key={period.id}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "baseline",
+                            gap: 8,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div style={{ fontSize: 12.5 }}>{period.name}</div>
+
+                          {/*
+                            THE SAME "Dates not set" AS THE SESSION ABOVE, in
+                            --warn and the same mono face — B135 §2, and not an
+                            em dash: "not set is an instruction, a dash looks
+                            like data".
+                          */}
+                          <div
+                            style={{
+                              fontFamily: "'Geist Mono', monospace",
+                              fontSize: 10.5,
+                              color:
+                                period.startDate === null ||
+                                period.endDate === null
+                                  ? "var(--warn)"
+                                  : "var(--txt4)",
+                            }}
+                          >
+                            {period.startDate === null ||
+                            period.endDate === null
+                              ? "Dates not set"
+                              : `${period.startDate} → ${period.endDate}`}
+                          </div>
+
+                          {mayEdit && !openPeriod && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPeriod(period.id)
+                                setPeriodStart(period.startDate ?? "")
+                                setPeriodEnd(period.endDate ?? "")
+                              }}
+                              style={{
+                                appearance: "none",
+                                font: "inherit",
+                                fontSize: 11,
+                                color: "var(--accent)",
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                marginLeft: "auto",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {period.startDate === null
+                                ? "Set dates"
+                                : "Change dates"}
+                            </button>
+                          )}
+                        </div>
+
+                        {openPeriod && (
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 6,
+                              marginTop: 6,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <input
+                              type="date"
+                              value={periodStart}
+                              aria-label={`${period.name} start date`}
+                              onChange={(event) =>
+                                setPeriodStart(event.target.value)
+                              }
+                              style={{
+                                background: "var(--panel)",
+                                border: "1px solid var(--line-strong)",
+                                borderRadius: 9,
+                                padding: "6px 8px",
+                                fontSize: 11.5,
+                                color: "var(--txt)",
+                              }}
+                            />
+                            <input
+                              type="date"
+                              value={periodEnd}
+                              aria-label={`${period.name} end date`}
+                              onChange={(event) =>
+                                setPeriodEnd(event.target.value)
+                              }
+                              style={{
+                                background: "var(--panel)",
+                                border: "1px solid var(--line-strong)",
+                                borderRadius: 9,
+                                padding: "6px 8px",
+                                fontSize: 11.5,
+                                color: "var(--txt)",
+                              }}
+                            />
+                            <button
+                              type="button"
+                              disabled={setPeriodDates.isPending}
+                              onClick={() =>
+                                setPeriodDates.mutate({ id: period.id })
+                              }
+                              style={{
+                                appearance: "none",
+                                font: "inherit",
+                                fontSize: 11.5,
+                                color: "var(--accent)",
+                                border: "1px solid var(--accent-brd)",
+                                borderRadius: 9,
+                                padding: "6px 9px",
+                                background: "none",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Save dates
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )
         })}
@@ -462,6 +677,18 @@ export function AcademicCalendarTab({
         {setDates.isError && (
           <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
             {serverWords(setDates.error) ?? "Those dates could not be saved."}
+          </div>
+        )}
+
+        {/*
+          ITS OWN SLOT, not the session's. The route's own range refusal names
+          the period, and rendering it where the session's errors go would put
+          a sentence about "Second Semester" under a session nobody touched.
+        */}
+        {setPeriodDates.isError && (
+          <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 8 }}>
+            {serverWords(setPeriodDates.error) ??
+              "Those dates could not be saved."}
           </div>
         )}
       </section>

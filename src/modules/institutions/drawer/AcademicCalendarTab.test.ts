@@ -56,6 +56,16 @@ const session = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
+const period = (over: Record<string, unknown> = {}) => ({
+  id: 10,
+  academicSessionId: 1,
+  name: "First Semester",
+  startDate: null,
+  endDate: null,
+  isActive: true,
+  ...over,
+})
+
 const calendar = (over: Record<string, unknown> = {}) => ({
   data: {
     owner: "qverse",
@@ -217,5 +227,126 @@ describe("the academic calendar tab", () => {
 
     expect(html).toContain("No sessions yet.")
     expect(html).toContain("Who sets session dates")
+  })
+
+  /**
+   * B134 §4's SEMESTER ROUTE FINALLY HAS A CALLER.
+   *
+   * `PUT .../academic-calendar/semesters/{semester}` shipped with the session
+   * route and nothing called it, so a freshly provisioned school held periods
+   * that no console screen could date — and `session_and_semesters` counts
+   * only periods with a non-null start AND end, so the clause could not be
+   * ticked from here at all.
+   */
+  it("draws each session's periods, with their own dates-not-set line", async () => {
+    const html = await render(
+      calendar({ sessions: [session({ semesters: [period()] })] })
+    )
+
+    expect(html).toContain("First Semester")
+
+    /* The session and the period are BOTH undated, so twice. */
+    expect(html.split("Dates not set").length - 1).toBe(2)
+  })
+
+  it("shows a dated period as a range", async () => {
+    const html = await render(
+      calendar({
+        sessions: [
+          session({
+            startDate: "2026-09-01",
+            endDate: "2027-07-31",
+            semesters: [
+              period({ startDate: "2026-09-01", endDate: "2027-01-31" }),
+            ],
+          }),
+        ],
+      })
+    )
+
+    expect(html).toContain("2026-09-01 → 2027-01-31")
+    expect(html).not.toContain("Dates not set")
+  })
+
+  /**
+   * HALF-DATED IS NOT DATED. The clause counts periods with BOTH dates, so a
+   * period with a start and no end must read as an instruction rather than as
+   * a range ending in nothing — which is the shape the session row uses an em
+   * dash for and B135 §2 forbids for an unset value.
+   */
+  it("treats a period with one date as not set", async () => {
+    const html = await render(
+      calendar({
+        sessions: [
+          session({
+            startDate: "2026-09-01",
+            endDate: "2027-07-31",
+            /*
+             * A DISTINCT START, deliberately. The first version of this test
+             * gave the period the session's own start date and asserted that
+             * date absent — which failed on the SESSION's range line, where it
+             * belongs. The dates have to differ for the assertion to be about
+             * the period at all.
+             */
+            semesters: [period({ startDate: "2026-10-05", endDate: null })],
+          }),
+        ],
+      })
+    )
+
+    /* The session is dated, so this line can only be the period's. */
+    expect(html.split("Dates not set").length - 1).toBe(1)
+    expect(html).not.toContain("2026-10-05 →")
+    expect(html).toContain("2026-09-01 → 2027-07-31")
+  })
+
+  /**
+   * THE EDITOR IS BEHIND THE SAME GRANT AS THE SESSION'S, which is the one
+   * the route enforces — `infrastructure.manage`.
+   */
+  it("offers no period editor to a reader", async () => {
+    const html = await render(
+      calendar({ sessions: [session({ semesters: [period()] })] }),
+      ["infrastructure.read"]
+    )
+
+    expect(html).toContain("First Semester")
+    expect(html).not.toContain("Set dates")
+  })
+
+  /**
+   * AND A SESSION WITH NO PERIODS DRAWS NO EMPTY RAIL. The indent and its
+   * border are the periods' container, so rendering it for a session that has
+   * none would leave a line under the row pointing at nothing.
+   */
+  it("draws nothing for a session with no periods", async () => {
+    const html = await render(calendar({ sessions: [session()] }))
+
+    expect(html).not.toContain("First Semester")
+    expect(html).not.toContain("borderLeft")
+  })
+
+  /**
+   * THE OPENED EDITOR IS NOT ASSERTED HERE, and that is a limit of this
+   * harness rather than a choice.
+   *
+   * `renderToStaticMarkup` draws one pass with no interaction, and both date
+   * editors are behind an `editing`/`editingPeriod` state that only a press
+   * sets — so the inputs never render. The session editor above has never been
+   * asserted either, for the same reason.
+   *
+   * What it would catch, if this file ever gains a DOM: the period's two
+   * `type=date` inputs carry `aria-label="{period} start date"` and
+   * `"{period} end date"`, because a session editor and a period editor open
+   * together would otherwise read "Start date" twice to a screen reader. The
+   * labels are in the component; nothing here proves they reach the page.
+   */
+  it("offers a period editor to an operator who may edit", async () => {
+    const html = await render(
+      calendar({ sessions: [session({ semesters: [period()] })] })
+    )
+
+    /* Two "Set dates" presses: the session's and its period's. */
+    expect(html.split(">Set dates<").length - 1).toBe(2)
   })
 })
