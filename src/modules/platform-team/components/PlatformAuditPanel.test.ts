@@ -19,7 +19,6 @@ import {
   FLEET_AUDIT_CLEARED,
   auditFleetFiltered,
   auditFleetQuery,
-  readable,
   type FleetAuditFilters,
 } from "@/modules/platform-team/components/PlatformAuditPanel"
 import { shouldStreamAudit } from "@/modules/platform-team/store/audit-live"
@@ -51,77 +50,46 @@ describe("the actor-class segments", () => {
   })
 })
 
-describe("the ACTION column's sentences", () => {
+/*
+ * THE ACTION COLUMN'S SENTENCES MOVED TO `audit-sentence.test.ts`, with the
+ * composer, when B144 §G3 gave three of them an operand. What stays here is
+ * the one thing that is this FILE's subject rather than the composer's: §G3's
+ * fallback is a shape, not a string, and only the row can draw it.
+ */
+describe("B144 §G3's fallback is drawn in mono", () => {
+  const panelSource = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-team/components/PlatformAuditPanel.tsx"
+    ),
+    "utf8"
+  )
+
   /*
-   * The machine-name fallback, which every action without a sentence of its
-   * own still gets.
+   * COMMENTS STRIPPED, because the row's own comment QUOTES the ruling —
+   * `"Recorded \`{event}\`", with the event name in mono` — and a scan that
+   * read prose would match the explanation of the rule instead of the code
+   * obeying it. It failed exactly that way before the strip went in.
    */
-  it("makes an unnamed action readable", () => {
-    expect(readable("TENANT_DATA_EXPORT")).toBe("Tenant data export")
-    expect(readable("PLATFORM_ROLE_PERMISSIONS_UPDATED")).toBe(
-      "Platform role permissions updated"
+  const panel = panelSource
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+
+  /*
+   * "Recorded `{event}`, with the event name in mono." A composer returning a
+   * string could not carry that, so the row draws the two kinds apart. Pinned
+   * as source because this file has no DOM: it renders nothing.
+   */
+  it("sets the machine name in the mono face, not the body face", () => {
+    expect(panel).toContain(
+      '{AUDIT_RECORDED} <span className="qhub-mono">{said.event}</span>'
     )
   })
 
-  /* MI:5240 and MI:5100 both write the acronym; the fallback wrote "Mfa". */
-  it("writes MFA as an acronym", () => {
-    expect(readable("MFA_POLICY_SCAN")).toBe("MFA policy scan")
-    expect(readable("MFA_POLICY_SCAN")).not.toContain("Mfa")
-  })
-
-  /*
-   * The count in the drawn row — "MFA policy scan — 2 admin accounts flagged
-   * without MFA" — is in the audit row's new_values, which neither the paged
-   * fleet read nor the cursor feed serves. A sentence is allowed to say less
-   * than the canvas; it is not allowed to state a number nothing measured.
-   */
-  it("does not invent the flagged count", () => {
-    expect(readable("MFA_POLICY_SCAN")).not.toMatch(/\d/)
-  })
-
-  /*
-   * The four provisioning events, which had no sentence at all: the table
-   * read them as "Tenant provisioning started" and the rest of the machine
-   * names.
-   */
-  it("says what each provisioning event was", () => {
-    expect(readable("TENANT_PROVISIONING_STARTED")).toBe("Provisioning started")
-    expect(readable("TENANT_PRIMARY_ADMIN_INVITED")).toBe(
-      "Invited the primary admin"
-    )
-    expect(readable("TENANT_PROVISIONED")).toBe("Provisioning completed")
-    expect(readable("TENANT_PROVISIONING_FAILED")).toBe("Provisioning failed")
-  })
-
-  /*
-   * A started run and a finished one must not read the same, which is the
-   * only failure here that would mislead an operator reading the trail.
-   */
-  it("keeps the four provisioning sentences distinct", () => {
-    const sentences = [
-      readable("TENANT_PROVISIONING_STARTED"),
-      readable("TENANT_PRIMARY_ADMIN_INVITED"),
-      readable("TENANT_PROVISIONED"),
-      readable("TENANT_PROVISIONING_FAILED"),
-    ]
-
-    expect(new Set(sentences).size).toBe(4)
-  })
-
-  it("names the two actions whose category moved", () => {
-    expect(readable("PLATFORM_INVITE_REVOKED")).toBe(
-      "Revoked a platform invitation"
-    )
-    expect(readable("TENANT_SECRET_SET")).toBe("Stored a tenant secret")
-  })
-
-  /*
-   * The row prints the entity after the sentence — "· Tenant 12", "· Setting
-   * credo_secret_key" — so a sentence that named it too would say it twice.
-   */
-  it("leaves the entity to the row", () => {
-    expect(readable("TENANT_SECRET_SET")).not.toContain("credo")
-    expect(readable("TENANT_PROVISIONED")).not.toContain("Tenant")
+  /* The word itself comes from the composer, so the two cannot drift apart. */
+  it("takes the word from the composer rather than spelling it", () => {
+    expect(panel).not.toContain('"Recorded ')
+    expect(panel).toContain("AUDIT_RECORDED")
   })
 })
 

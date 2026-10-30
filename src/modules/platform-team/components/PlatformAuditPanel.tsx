@@ -1,6 +1,10 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import {
+  AUDIT_RECORDED,
+  auditSentence,
+} from "@/modules/platform-team/audit-sentence"
 
 import { addDays, clockSecondsWat, todayWat } from "@/lib/datetime"
 import {
@@ -909,6 +913,12 @@ export function PlatformAuditPanel() {
  */
 function Row({ entry, fresh }: { entry: PlatformAuditEntry; fresh: boolean }) {
   const tone = categoryTone(entry.category)
+  /*
+   * B144 §G3's sentence for this row. It names the school, which the TENANT
+   * column above also prints — the ruling asks the sentence to name it, so
+   * the repetition is the ruling's and not this row's.
+   */
+  const said = auditSentence(entry.action, entry.institution)
 
   return (
     <div
@@ -974,7 +984,18 @@ function Row({ entry, fresh }: { entry: PlatformAuditEntry; fresh: boolean }) {
           textOverflow: "ellipsis",
         }}
       >
-        {readable(entry.action)}
+        {said.kind === "said" ? (
+          said.text
+        ) : (
+          <>
+            {/*
+              §G3's machine-name fallback: "Recorded `{event}`", with the
+              event name in mono. The backticks in the ruling are the mono,
+              not characters to print.
+            */}
+            {AUDIT_RECORDED} <span className="qhub-mono">{said.event}</span>
+          </>
+        )}
         {entry.entityType !== null && (
           <span style={{ color: "var(--txt4)" }}>
             {" "}
@@ -1081,66 +1102,6 @@ function categoryTone(category: string): {
       return { color: "var(--accent)", background: "var(--accent-soft)" }
     default:
       return { color: "var(--txt3)", background: "var(--panel)" }
-  }
-}
-
-/**
- * The sentence the ACTION column reads.
- *
- * The canvas writes each row's verb out by hand and in the active past tense,
- * with the institution left to the TENANT column and the person to the ACTOR
- * column — "Rotated production API key · old key expires in 24h", "Invited 3
- * departmental admin accounts", "MFA policy scan — 2 admin accounts flagged
- * without MFA" (MI:5228-5240). None of the twelve drawn rows is one of these
- * actions, so each sentence below continues that pattern on the same surface
- * rather than waiting for a row to be drawn for it.
- *
- * Everything with no sentence of its own falls back to the machine name made
- * readable (TENANT_DATA_EXPORT → Tenant data export), which is what the whole
- * table used to do.
- */
-export function readable(action: string): string {
-  switch (action) {
-    /*
-     * The acronym, not "Mfa policy scan" — MI:5240 and MI:5100 both write it
-     * as MFA.
-     *
-     * The drawn row carries the finding as well: "MFA policy scan — 2 admin
-     * accounts flagged without MFA". The count is in the row's new_values
-     * (MfaPolicyScan writes `flagged` and `activeAccounts`), and neither the
-     * paged fleet read nor the cursor feed serves that column, so the clause
-     * is left off rather than written with a number this table does not have.
-     */
-    case "MFA_POLICY_SCAN":
-      return "MFA policy scan"
-
-    // The four provisioning events. Each names the tenant it is about in
-    // entityType/entityId, which the row already prints after the sentence,
-    // so none of them repeats the institution.
-    case "TENANT_PROVISIONING_STARTED":
-      return "Provisioning started"
-    case "TENANT_PRIMARY_ADMIN_INVITED":
-      return "Invited the primary admin"
-    case "TENANT_PROVISIONED":
-      return "Provisioning completed"
-    case "TENANT_PROVISIONING_FAILED":
-      return "Provisioning failed"
-
-    // "Revoke" is the control's own label on the console People row (D-28),
-    // in the drawn active past tense here.
-    case "PLATFORM_INVITE_REVOKED":
-      return "Revoked a platform invitation"
-
-    // Which secret it was is the entity the row already prints — the setting
-    // key, credo_secret_key and the rest (D-22).
-    case "TENANT_SECRET_SET":
-      return "Stored a tenant secret"
-
-    default: {
-      const words = action.toLowerCase().replace(/_/g, " ")
-
-      return words.charAt(0).toUpperCase() + words.slice(1)
-    }
   }
 }
 
