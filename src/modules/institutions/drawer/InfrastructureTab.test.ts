@@ -62,6 +62,24 @@ vi.mock("@/lib/clients/apiClient", () => ({
   default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }))
 
+// The primary admin line reads and writes through react-query directly, and
+// B144 §G12 moved it onto this tab — so this suite, which stands up no
+// QueryClient, now has one component in its tree that needs the three hooks.
+//
+// MOCKED RATHER THAN STUBBED TO NULL, which is how the two other react-query
+// cards above are handled: the card is the subject of §G12's assertion at the
+// foot of this file, so it has to actually render. Mocking the hooks is the
+// same answer OverviewTab.test.ts gives in this directory, and it keeps the
+// no-DOM rule — nothing here mounts a provider.
+//
+// The answers are the row's opening state: no invitation read yet, no press
+// out, nothing to invalidate. Its states are pinned in OverviewTab.test.ts.
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: undefined, isError: false, error: undefined }),
+  useMutation: () => ({ mutate: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
 import {
   BackupsCard,
   InfrastructureTab,
@@ -106,6 +124,17 @@ const hookSource = readFileSync(
   path.resolve(
     process.cwd(),
     "src/modules/platform-infrastructure/hooks/use-infrastructure.ts"
+  ),
+  "utf8"
+)
+
+// Overview is read as SOURCE and not as markup because no suite renders that
+// tab — it is the only way to assert that B144 §G12's move left nothing
+// behind. See the foot of this file.
+const overviewSource = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/institutions/drawer/OverviewTab.tsx"
   ),
   "utf8"
 )
@@ -1026,5 +1055,41 @@ describe("the restore post", () => {
       { confirm: "University of Lagos" },
       { access_token: true }
     )
+  })
+})
+
+/**
+ * WHICH TAB THE PRIMARY ADMIN LINE IS ON — B144 §G12: "the Primary admin line
+ * sits under the domain card on Infrastructure."
+ *
+ * It used to be mounted on Overview, at the top of that tab's right-hand
+ * column, and `PrimaryAdminCard`'s own docblock records why: bundle 67 ruling
+ * 37 named the domain card as the line's neighbour, the domain card is drawn
+ * and shipped HERE, and the lift would not move a card no ruling had asked it
+ * to touch. §G12 settles it the other way round — the line moves.
+ *
+ * SO WHAT HAS TO HOLD IS AN ORDER, NOT A PRESENCE. "Under the domain card" is
+ * the whole of the instruction, and a mount that landed at the top of this
+ * tab's column would satisfy "on Infrastructure" while reading as under
+ * nothing. Both indices are checked so that a card which stopped rendering
+ * cannot pass as a card which rendered in the right place.
+ *
+ * "Primary admin" is the card's own heading — a module-local const in
+ * OverviewTab.tsx, not an export. The WORD is pinned in OverviewTab.test.ts;
+ * here it is only how the card is located in the markup.
+ */
+describe("the primary admin line's place (B144 §G12)", () => {
+  it("renders under the custom domain card", () => {
+    const domain = markup.indexOf("Custom domain")
+    const admin = markup.indexOf("Primary admin")
+
+    expect(domain).toBeGreaterThan(-1)
+    expect(admin).toBeGreaterThan(-1)
+    expect(admin).toBeGreaterThan(domain)
+  })
+
+  it("is mounted here once and on Overview not at all", () => {
+    expect(source.split("<PrimaryAdminCard").length - 1).toBe(1)
+    expect(overviewSource.split("<PrimaryAdminCard").length - 1).toBe(0)
   })
 })

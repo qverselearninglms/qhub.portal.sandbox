@@ -114,7 +114,13 @@ export function OverviewTab({ institution }: { institution: Institution }) {
           }}
         >
           <ShortNameCard tenantId={institution.id} />
-          <PrimaryAdminCard tenantId={institution.id} />
+          {/*
+            THE PRIMARY ADMIN LINE IS NOT HERE ANY MORE — B144 §G12: "the
+            Primary admin line sits under the domain card on Infrastructure."
+            See `PrimaryAdminCard`'s own note for the whole of why it was here
+            and why it moved. The card is still exported from this file, which
+            is now a misnomer; moving the file is a mechanical step of its own.
+          */}
           <OpenIssues checks={detail?.checks ?? []} />
           <Integrations checks={detail?.checks ?? []} />
           <RecentActivity
@@ -564,14 +570,26 @@ export function primaryAdminRowFailure(error: unknown): string | null {
  * README:1535-1538): "a 'Primary admin' line … email · INVITED/EXPIRED/ACTIVE
  * · Resend · Revoke (same rules as lecturer rows)".
  *
- * WHERE IT SITS. The ruling puts the line on Overview, under the domain card.
- * The domain card is not on this tab: it is drawn on Infrastructure (MI:2931)
- * and shipped there (InfrastructureTab.tsx:672), and ruling 38 works it in
- * that same place. Moving a card the ruling says nothing about, to give this
- * line the neighbour it names, would correct a surface the ruling did not
- * touch — so the line takes the top of Overview's right-hand column instead,
- * which is the column this tab already keeps the institution's standing state
- * in. The tab is the ruling's; the position inside it is authored.
+ * ===================================================================
+ * WHERE IT SITS — B144 §G12 SETTLED THE CONTRADICTION THIS NOTE RECORDED
+ * ===================================================================
+ * §G12: "the Primary admin line sits under the domain card on
+ * Infrastructure." It is mounted there now
+ * (`InfrastructureTab.tsx`, under `CustomDomainCard`).
+ *
+ * The note here used to say: ruling 37 puts the line on Overview, under the
+ * domain card; the domain card is NOT on Overview — it is drawn on
+ * Infrastructure (MI:2931) and shipped there, and ruling 38 works it in that
+ * same place; so the line took the top of Overview's right-hand column and
+ * "the tab is the ruling's; the position inside it is authored."
+ *
+ * §G12 answers it the other way round. The NEIGHBOUR won: the line follows
+ * the domain card rather than the domain card following the line, which is
+ * the reading that leaves both rulings' own surfaces untouched.
+ *
+ * THE COMPONENT STILL LIVES IN THIS FILE, which is now a misnomer — its
+ * suite is here too. Moving the file is a mechanical step of its own and is
+ * not worth entangling with a copy slice.
  *
  * WHY IT READS ITS OWN ROUTE. `GET /tenants/{tenant}` already carries the
  * address, and nothing else: the state can only be had by opening the

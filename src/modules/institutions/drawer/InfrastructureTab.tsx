@@ -22,6 +22,7 @@ import type {
   Infrastructure,
 } from "@/modules/platform-infrastructure/types"
 import { CustomDomainCard } from "@/modules/institutions/drawer/CustomDomainCard"
+import { PrimaryAdminCard } from "@/modules/institutions/drawer/OverviewTab"
 import { FileStorageCard } from "@/modules/institutions/drawer/FileStorageCard"
 import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
 import { SecretsCard } from "@/modules/institutions/drawer/SecretsCard"
@@ -677,6 +678,22 @@ export function InfrastructureTab({
             onRetry={() => retryDomain.mutate()}
             retrying={retryDomain.isPending}
           />
+          {/*
+            B144 §G12 — "the Primary admin line sits under the domain card on
+            Infrastructure." UNDER the domain card is the whole instruction,
+            so it is the next sibling and not the top of the column: bundle 67
+            ruling 37 named that neighbour, and the lift could not honour it
+            while the two sat on different tabs. §G12 moves the line rather
+            than the card, which leaves both earlier rulings' own surfaces
+            alone.
+
+            It reads its own route (`GET /tenants/{tenant}/primary-admin`),
+            which is one more request on this tab — and the same request it
+            was already making on Overview, where an operator opening the
+            drawer paid for it whether or not they looked. Here it is paid for
+            by somebody who opened Infrastructure.
+          */}
+          <PrimaryAdminCard tenantId={tenantId} />
           {/* The card dims its own migrate and retry controls while the
               window is shut, and hands the press back so exactly one
               read-only band is raised. */}
