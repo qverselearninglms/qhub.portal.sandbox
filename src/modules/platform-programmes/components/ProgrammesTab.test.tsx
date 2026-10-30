@@ -523,14 +523,48 @@ describe("the lifecycle", () => {
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
-  it("offers the delete on a draft and behind a confirm", async () => {
+  /**
+   * B144 §G9's confirm, in full.
+   *
+   * THIS USED TO ASSERT `{ danger, label }` AND NOTHING ELSE, which is why
+   * §G9's three changes to the title and the body landed under a green suite:
+   * the shipped title was "Delete this draft?" — naming no programme — and
+   * the body opened with the name and then described the RULE ("A draft
+   * nothing references can be deleted") rather than the fact about the one on
+   * screen. An operator with two drafts open reads the title first, and "this
+   * draft" names neither.
+   */
+  it("asks §G9's question, naming the programme in the title", async () => {
     await open()
     await press("Delete draft")
 
-    expect(mocks.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ danger: true, label: "Delete draft" })
-    )
+    expect(mocks.confirm).toHaveBeenCalledWith({
+      title: "Delete B.Sc. Microbiology?",
+      body: "It's a draft, so no student or course uses it. This can't be undone.",
+      label: "Delete draft",
+      danger: true,
+      focusCancel: true,
+    })
     expect(deleted).toHaveBeenCalled()
+  })
+
+  /**
+   * FOCUS ON CANCEL — §G9, and the only reason it is worth its own assertion
+   * is what Enter then means. `ConfirmProvider` states the normal contract out
+   * loud: "In every other confirm the affirmative button holds focus, so
+   * Enter means 'do it'." On a delete that cannot be undone, an operator who
+   * presses Enter to dismiss a dialog they have not finished reading should
+   * not have deleted a programme.
+   */
+  it("opens that one with Cancel focused, not the delete", async () => {
+    await open()
+    await press("Delete draft")
+
+    const request = mocks.confirm.mock.calls[0]?.[0] as {
+      focusCancel?: boolean
+    }
+
+    expect(request.focusCancel).toBe(true)
   })
 
   it("does not delete when the confirm is declined", async () => {

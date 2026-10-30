@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
 
 import { describe, expect, it } from "vitest"
@@ -480,5 +480,83 @@ describe("reopening a portal keeps its drawn absence of a beat", () => {
     expect(text).toContain("Reopening takes no confirmation beat")
     expect(text).toContain("MI:7161-7163")
     expect(text).toMatch(/onClick=\{\(\) => clear\.mutate\(\)\}/)
+  })
+})
+
+/**
+ * B144 §G9 — "focus on Cancel", for the one request that asks for it.
+ *
+ * READ OFF THE SOURCE because `ConfirmProvider` is a provider plus a portal
+ * and this suite has no DOM; `autoFocus` is a React attribute whose effect
+ * only exists in a browser. What a source scan CAN hold is the half that
+ * matters: which button carries it, and that the default did not move.
+ *
+ * THE DEFAULT NOT MOVING IS THE WHOLE RISK. This is the one dialog for the
+ * entire console — announcements cancel, offboarding erase, suspend, the
+ * storage quota — and `ConfirmProvider` states the contract out loud at the
+ * affirmative button: "In every other confirm the affirmative button holds
+ * focus, so Enter means 'do it'." Flipping that globally would silently
+ * re-point Enter on every destructive dialog in the product, in the opposite
+ * direction from the one §G9 asked for.
+ */
+describe("B144 §G9 — the opt-in Cancel focus", () => {
+  const code = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-shared/ConfirmProvider.tsx"
+    ),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+
+  it("gives both buttons a focus rule, and they are opposites", () => {
+    expect(code).toContain("autoFocus={focusCancel && field === undefined}")
+    expect(code).toContain("autoFocus={!focusCancel && field === undefined}")
+  })
+
+  it("defaults to the affirmative, so Enter still means do it", () => {
+    /*
+     * `focusCancel` is read as `=== true`, so an absent flag is false and
+     * every request written before §G9 keeps the focus it had.
+     */
+    expect(code).toContain("const focusCancel = request?.focusCancel === true")
+  })
+
+  it("is asked for by exactly one request today", () => {
+    const callers = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/modules/platform-programmes/components/ProgrammesTab.tsx"
+      ),
+      "utf8"
+    )
+
+    expect(callers).toContain("focusCancel: true")
+
+    /*
+     * AND BY NOTHING ELSE. §G9 rules it for the delete-draft confirm; a
+     * second caller adopting it is a decision, not a detail, and this is
+     * where it gets noticed.
+     */
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((entry) => {
+        const full = path.join(dir, entry)
+
+        if (statSync(full).isDirectory()) return walk(full)
+
+        return (full.endsWith(".ts") || full.endsWith(".tsx")) &&
+          !/\.test\.tsx?$/.test(full)
+          ? [full]
+          : []
+      })
+
+    const all = walk(path.join(process.cwd(), "src"))
+      .filter((f) => readFileSync(f, "utf8").includes("focusCancel: true"))
+      .map((f) => path.relative(process.cwd(), f))
+
+    expect(all).toEqual([
+      "src/modules/platform-programmes/components/ProgrammesTab.tsx",
+    ])
   })
 })

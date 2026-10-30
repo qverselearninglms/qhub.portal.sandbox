@@ -9,17 +9,6 @@ import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
-  type OccupiedLevel,
-  STRUCTURE_BY_LEVEL,
-  STRUCTURE_COHORT,
-  capacityRefusal,
-  cohortSwitchRefusal,
-  durationToast,
-  shortenRefusal,
-  structureToast,
-} from "@/modules/platform-programmes/components/programme-duration"
-import { NewProgrammeDialog } from "@/modules/platform-programmes/components/NewProgrammeDialog"
-import {
   CHOOSE_DEPARTMENT,
   departmentBorderTone,
   departmentFacultyLine,
@@ -29,6 +18,18 @@ import {
   selectableDepartments,
 } from "@/modules/platform-programmes/components/programme-department"
 import {
+  STRUCTURE_BY_LEVEL,
+  STRUCTURE_COHORT,
+  capacityRefusal,
+  cohortSwitchRefusal,
+  durationToast,
+  shortenRefusal,
+  structureToast,
+  type OccupiedLevel,
+} from "@/modules/platform-programmes/components/programme-duration"
+import { NewProgrammeDialog } from "@/modules/platform-programmes/components/NewProgrammeDialog"
+import {
+  DELETE_DRAFT_BODY,
   canDeleteProgramme,
   coordinatorOptionLabel,
   programmeActions,
@@ -602,10 +603,27 @@ export function ProgrammesTab({
     }
 
     const ok = await confirm({
-      title: "Delete this draft?",
-      body: `${programmeToDelete.name} will be removed from this institution. A draft nothing references can be deleted; this cannot be undone.`,
+      /*
+       * B144 §G9 — "Delete {programme}?" / "It's a draft, so no student or
+       * course uses it. This can't be undone." / Delete draft (danger) ·
+       * Cancel, focus on Cancel.
+       *
+       * THREE CHANGES, AND THE TITLE CARRIES THE NAME NOW. The shipped title
+       * was "Delete this draft?" — a fixed sentence naming no programme — and
+       * the body opened with the name instead. An operator with two drafts
+       * open reads the title first, and "this draft" names neither of them.
+       *
+       * THE BODY LOSES THE NAME AND THE HEDGE. "A draft nothing references
+       * can be deleted" describes the RULE; §G9's "no student or course uses
+       * it" states the fact about this one, which is what somebody deciding
+       * needs.
+       */
+      title: `Delete ${programmeToDelete.name}?`,
+      body: DELETE_DRAFT_BODY,
       label: "Delete draft",
       danger: true,
+      /* §G9: focus on Cancel. See `focusCancel` for what Enter then means. */
+      focusCancel: true,
     })
 
     if (!ok) {

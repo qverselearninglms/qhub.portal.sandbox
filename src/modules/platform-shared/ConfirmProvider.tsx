@@ -29,6 +29,22 @@ export type ConfirmRequest = {
   /** Red treatment for anything destructive or hard to reverse. */
   danger?: boolean
   /**
+   * Open with CANCEL focused instead of the affirmative — B144 §G9.
+   *
+   * OPT-IN PER REQUEST, AND DELIBERATELY NOT THE DEFAULT. This is the one
+   * dialog for the whole console — announcements cancel, offboarding erase,
+   * suspend, the storage quota — and flipping the default would silently
+   * re-focus every one of them. §G9 rules it for the delete-draft confirm;
+   * nothing else has asked.
+   *
+   * What it changes is what ENTER MEANS. The note on the affirmative button
+   * states the normal contract out loud — "In every other confirm the
+   * affirmative button holds focus, so Enter means 'do it'" — and on a delete
+   * that cannot be undone, an operator who presses Enter to dismiss a dialog
+   * they have not finished reading should not have deleted a programme.
+   */
+  focusCancel?: boolean
+  /**
    * The one value a confirm is allowed to collect.
    *
    * For the rare operation that carries one: the storage quota is set in the
@@ -227,6 +243,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => confirm, [confirm])
 
   const field = request?.field
+
+  /* B144 §G9's opt-in, read here beside `field` because both decide focus. */
+  const focusCancel = request?.focusCancel === true
   const ready = affirmativeReady(field, fieldValue)
 
   return (
@@ -355,13 +374,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   cursor: "pointer",
                   fontFamily: "inherit",
                 }}
+                autoFocus={focusCancel && field === undefined}
               >
                 Cancel
               </button>
 
               <button
                 type="button"
-                autoFocus={field === undefined}
+                autoFocus={!focusCancel && field === undefined}
                 disabled={!ready}
                 onClick={() => {
                   if (ready) settle(true)

@@ -65,6 +65,22 @@ export function programmeStatusNote(programme: Programme): string {
 }
 
 /** `p.delOn` (`:203`) — only a draft offers the delete. */
+/**
+ * The delete-draft confirm's body — B144 §G9, verbatim.
+ *
+ * NO INTERPOLATION, which is the change: the shipped body opened with the
+ * programme's name ("{name} will be removed from this institution. A draft
+ * nothing references can be deleted; this cannot be undone.") and §G9 moves
+ * the name to the TITLE, where an operator with two drafts open reads it
+ * first.
+ *
+ * AND IT STATES THE FACT RATHER THAN THE RULE. "A draft nothing references
+ * can be deleted" describes the policy; "no student or course uses it" is
+ * what is true of the one on screen, which is what somebody deciding needs.
+ */
+export const DELETE_DRAFT_BODY =
+  "It's a draft, so no student or course uses it. This can't be undone."
+
 export function canDeleteProgramme(status: ProgrammeStatus): boolean {
   return status === "DRAFT"
 }
