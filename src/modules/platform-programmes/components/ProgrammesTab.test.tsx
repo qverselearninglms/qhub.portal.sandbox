@@ -300,7 +300,7 @@ describe("the two read states", () => {
 })
 
 describe("the rail", () => {
-  it("draws all five chips including the zeroes", async () => {
+  it("draws §G9's six chips including the zeroes", async () => {
     await open()
 
     /*
@@ -312,12 +312,14 @@ describe("the rail", () => {
       .filter((b) => b.getAttribute("aria-pressed") !== null)
       .map((b) => b.textContent?.trim())
 
+    /* B144 §G9: six chips, and the approved one reads "Pending". */
     expect(chips).toEqual([
       "All · 1",
       "Draft · 1",
-      "Approved · 0",
+      "Pending · 0",
       "Open · 0",
       "Closed · 0",
+      "Archived · 0",
     ])
   })
 

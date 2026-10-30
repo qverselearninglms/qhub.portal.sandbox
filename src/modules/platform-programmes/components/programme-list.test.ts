@@ -147,16 +147,39 @@ describe("the row's sub-line", () => {
 describe("the status chips", () => {
   const counts = { DRAFT: 3, APPROVED: 1, OPEN: 2, CLOSED: 0, ARCHIVED: 0 }
 
-  it("draws All first, then one per status in the drawn order", () => {
+  /**
+   * B144 §G9's six: "All · Draft · Pending · Open · Closed · Archived."
+   *
+   * TWO CHANGES FROM THE FOUR THIS ASSERTED. The sixth chip arrives — B107
+   * ruling 11 had added ARCHIVED to the lifecycle and said nothing about the
+   * chips, so the row deliberately kept four and the omission was recorded
+   * rather than guessed at — and `APPROVED` reads **Pending**, which the
+   * derived label ("Approved") got wrong because the enum is not the word.
+   */
+  it("draws All first, then §G9's five statuses in order", () => {
     const chips = programmeStatusChips(counts, 6, "ALL")
 
     expect(chips.map((c) => c.label)).toEqual([
       "All · 6",
       "Draft · 3",
-      "Approved · 1",
+      "Pending · 1",
       "Open · 2",
       "Closed · 0",
+      "Archived · 0",
     ])
+  })
+
+  /**
+   * THE ONE LABEL THAT IS NOT THE ENUM, asserted on its own because it is the
+   * one a derived recipe would get wrong again: a programme that has been
+   * approved is waiting to be opened, which is what a registrar scanning the
+   * row is looking for.
+   */
+  it("calls the approved chip Pending, never Approved", () => {
+    const labels = programmeStatusChips(counts, 6, "ALL").map((c) => c.label)
+
+    expect(labels).toContain("Pending · 1")
+    expect(labels.join(" ")).not.toContain("Approved")
   })
 
   /**
@@ -169,13 +192,16 @@ describe("the status chips", () => {
     expect(chips.find((c) => c.key === "CLOSED")?.label).toBe("Closed · 0")
 
     /*
-     * ALL plus the DRAWN statuses, which since B107 is no longer every status
-     * the type knows. Ruling 11 adds ARCHIVED to the lifecycle and says nothing
-     * about the chips, so mapping the full const would have put a sixth
-     * "Archived · 0" chip on screen as a side effect of a type change.
+     * ALL PLUS EVERY STATUS, which B144 §G9 settled. This used to assert the
+     * opposite and said why: ruling 11 added ARCHIVED to the lifecycle and
+     * said nothing about the chips, so mapping the full const would have put
+     * a sixth chip on screen as a side effect of a type change. §G9 asks for
+     * the sixth chip, so the narrowing is gone — and an archived programme is
+     * no longer reachable only through "All".
      */
     expect(chips).toHaveLength(PROGRAMME_CHIP_STATUSES.length + 1)
-    expect(chips.map((c) => c.key)).not.toContain("ARCHIVED")
+    expect(chips.map((c) => c.key)).toContain("ARCHIVED")
+    expect(chips.find((c) => c.key === "ARCHIVED")?.label).toBe("Archived · 0")
   })
 
   /** Exactly one chip is active, and it is the one asked for. */

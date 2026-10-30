@@ -135,54 +135,87 @@ export type ProgrammeChip = {
 }
 
 /**
- * The statuses the CHIP ROW draws, which is not the same list as the statuses
- * that EXIST — and the difference is deliberate.
+ * The statuses the CHIP ROW draws — B144 §G9's six: "Filter chips: All ·
+ * Draft · Pending · Open · Closed · Archived."
  *
- * B107 ruling 11 adds ARCHIVED to the lifecycle and says nothing about the
- * filter chips. `programmeStatusChips` maps whatever list it is given, so
- * widening `PROGRAMME_STATUSES` alone would have put a sixth "Archived · 0"
- * chip on screen as a side effect of a type change — a visible change to a
- * drawn row that no ruling asked for.
+ * ===================================================================
+ * THE SIXTH CHIP IS THE RULING THIS DOCBLOCK WAS WAITING FOR
+ * ===================================================================
+ * It used to say the opposite, and said why: B107 ruling 11 added ARCHIVED to
+ * the lifecycle and said nothing about the chips, so widening the list would
+ * have put an "Archived · 0" chip on screen "as a side effect of a type
+ * change — a visible change to a drawn row that no ruling asked for". The row
+ * kept four chips, an archived programme was reachable only through "All",
+ * and the note ended "when Design rules on the sixth chip this list grows".
  *
- * So the row keeps its four drawn chips and the type keeps its five statuses.
- * When Design rules on the sixth chip this list grows; until then an archived
- * programme is reachable through "All" and through no chip of its own, which
- * is at least a state of affairs somebody chose.
+ * §G9 rules it. It grows.
+ *
+ * ===================================================================
+ * AND "Pending" IS NOT THE ENUM, WHICH IS WHY THE LABELS ARE EXPLICIT NOW
+ * ===================================================================
+ * The label used to be derived — first character upper, rest lower — which
+ * gives "Draft", "Open", "Closed" and "Archived" correctly and gives
+ * `APPROVED` the wrong word. §G9 calls that chip **Pending**, so the map is
+ * declared rather than computed: a recipe that is right four times out of six
+ * is the kind that gets re-derived by somebody tidying up.
  */
 export const PROGRAMME_CHIP_STATUSES = [
   "DRAFT",
   "APPROVED",
   "OPEN",
   "CLOSED",
+  "ARCHIVED",
 ] as const satisfies readonly ProgrammeStatus[]
+
+/**
+ * §G9's own word for each chip.
+ *
+ * `APPROVED` → "Pending" is the one that does not follow from the enum, and
+ * it is the one the row most needs: a programme that has been approved is
+ * waiting to be opened, which is what a registrar is scanning the row for.
+ *
+ * THE STATUS PILL STILL PRINTS THE RAW ENUM (`ProgrammesTab.tsx`), so an
+ * APPROVED row will carry a "Pending" chip and an "APPROVED" pill. §G9 words
+ * only the chips, so the pill is left alone and the mismatch is raised rather
+ * than quietly harmonised.
+ */
+export const PROGRAMME_CHIP_LABELS: Record<ProgrammeStatus, string> = {
+  DRAFT: "Draft",
+  APPROVED: "Pending",
+  OPEN: "Open",
+  CLOSED: "Closed",
+  ARCHIVED: "Archived",
+}
 
 /**
  * `stChips` (`:177`) — "All · 7", then one per DRAWN status: "Draft · 3".
  *
- * THE LABEL'S CASE IS THE CANVAS'S OWN RECIPE, first character upper and the
- * rest lower, which is why CLOSED reads "Closed" and not "CLOSED" beside a
- * pill that does shout. Both are drawn, in the same card, on purpose.
+ * THE LABEL'S CASE IS THE CANVAS'S OWN, which is why CLOSED reads "Closed"
+ * and not "CLOSED" beside a pill that does shout. Both are drawn, in the same
+ * card, on purpose.
+ *
+ * IT IS A MAP AND NO LONGER A RECIPE. `PROGRAMME_CHIP_LABELS` holds §G9's six
+ * words, because the recipe that computed them gave `APPROVED` the wrong one
+ * — §G9 calls that chip "Pending".
  *
  * EVERY DRAWN CHIP IS ALWAYS THERE, including the zeroes — the server sends
  * every count for exactly this reason. A chip row that hid empty statuses
  * would move the other chips every time a programme changed status.
  *
- * "Drawn" is now narrower than "every status": see PROGRAMME_CHIP_STATUSES
- * above for why the fifth status has no chip, and what it costs.
+ * "Drawn" IS NOW EVERY STATUS. B144 §G9 added the sixth chip, so the
+ * narrowing this note used to describe — an archived programme reachable only
+ * through "All" — is gone.
  */
 export function programmeStatusChips(
   byStatus: Record<ProgrammeStatus, number>,
   total: number,
   active: ProgrammeStatusFilter
 ): ProgrammeChip[] {
-  const label = (status: ProgrammeStatus) =>
-    status.charAt(0) + status.slice(1).toLowerCase()
-
   return [
     { key: "ALL" as const, label: `All · ${total}`, active: active === "ALL" },
     ...PROGRAMME_CHIP_STATUSES.map((status) => ({
       key: status,
-      label: `${label(status)} · ${byStatus[status] ?? 0}`,
+      label: `${PROGRAMME_CHIP_LABELS[status]} · ${byStatus[status] ?? 0}`,
       active: active === status,
     })),
   ]
