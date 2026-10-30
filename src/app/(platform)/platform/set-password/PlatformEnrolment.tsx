@@ -17,6 +17,7 @@ import {
   PLATFORM_ENROL_SUBLINE_SIGNIN,
   PLATFORM_ENROL_TITLE,
   PLATFORM_ENROL_VERIFY_BUTTON,
+  PLATFORM_MFA_CODE_NAME,
   PLATFORM_RECOVERY_DONE_BUTTON,
   PLATFORM_RECOVERY_TITLE,
   PLATFORM_RECOVERY_WARNING,
@@ -170,7 +171,14 @@ export function EnrolAuthenticatorStep({
         placeholder={PLATFORM_ENROL_CODE_PLACEHOLDER}
         inputMode="numeric"
         autoComplete="one-time-code"
-        aria-label={PLATFORM_ENROL_CODE_LABEL}
+        /*
+          B144 §G6's last clause: the accessible name on EVERY console MFA
+          code box is "Authenticator code". This box announced its visible
+          label instead, which §G6 has just turned into a whole sentence
+          ending in a full stop — a screen reader would read the instruction
+          where the other three boxes give it a name.
+        */
+        aria-label={PLATFORM_MFA_CODE_NAME}
         style={{
           width: "100%",
           boxSizing: "border-box",

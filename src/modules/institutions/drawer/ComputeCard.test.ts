@@ -26,6 +26,7 @@ vi.mock("@/modules/platform-infrastructure/hooks/use-infrastructure", () => ({
   useComputeGate: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
+import { PLATFORM_MFA_CODE_NAME } from "@/lib/auth/platformSetPassword"
 import {
   ComputeCard,
   lockLabel,
@@ -211,5 +212,39 @@ describe("the destroy confirmation the operation comes back with", () => {
     expect(flat).not.toContain(
       "Refused outright if there is no completed backup"
     )
+  })
+})
+
+/**
+ * B144 §G6's accessible name on this card's code box.
+ *
+ * The NAME was already right — the same two words, spelled out in the JSX —
+ * so what changed is where it comes from, and that is what these pin. Four
+ * console MFA boxes now read one const; a fifth spelling of "Authenticator
+ * code" is exactly how they drift apart, and no sighted reader would ever
+ * see it happen.
+ *
+ * PINNED AS SOURCE, NOT MARKUP, AND NOT BY PREFERENCE. The box lives behind
+ * `challenging`, which only a click sets, so nothing this suite renders to a
+ * string can reach it: `markup(compute(false))` draws the locked card with
+ * the challenge box closed. The card has no render seam for that state the
+ * way `CustomDomainCard` and `PrimaryAdminCard` have for theirs — which
+ * leaves the whole challenge box unasserted, and an unrendered write surface
+ * is one that can be reworded or deleted with this suite green. That gap is
+ * wider than §G6 and is raised rather than closed here.
+ *
+ * The two assertions are a pair on purpose: the first says the name comes
+ * from the const, the second that it is not ALSO spelled out — and the
+ * second is the one that fails if somebody "tidies" the import away by
+ * inlining the string it resolves to.
+ */
+describe("B144 §G6 — the code box's accessible name", () => {
+  it("reads the name from the const", () => {
+    expect(source).toContain("aria-label={PLATFORM_MFA_CODE_NAME}")
+  })
+
+  it("does not spell the same name out a second time", () => {
+    expect(source).not.toContain('aria-label="Authenticator code"')
+    expect(PLATFORM_MFA_CODE_NAME).toBe("Authenticator code")
   })
 })

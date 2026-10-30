@@ -108,8 +108,29 @@ export const PLATFORM_ENROL_SUBLINE_SIGNIN =
   "QHub staff accounts require a second factor — the console does not open without it. Scan with any authenticator app:"
 export const PLATFORM_ENROL_MANUAL_LABEL =
   "Can't scan? Enter this secret by hand:"
+/**
+ * B144 §G6's prompt — "Enter the 6-digit code from your authenticator app." —
+ * on the one console MFA box whose canvas slot holds that exact sentence.
+ *
+ * THE CANVAS MOVED, AND §G6 CONFIRMS WHERE IT LANDED. MI43:125 drew "Enter
+ * the 6-digit code it shows, once:", which is what this shipped. The same
+ * slot in bundle 144's canvas (MI144:127) draws §G6's sentence instead, so
+ * two independent sources agree and B144's header outranks the older canvas.
+ *
+ * WHAT IT DROPS, so the loss is recorded rather than discovered: "it shows",
+ * which named the app the reader had just scanned a code into, and "once",
+ * which said this verification happens one time. The step's own title
+ * ("Enrol your authenticator") and sub-line carry the enrolling state, and
+ * the walk ends at the recovery step, so neither word was load-bearing.
+ *
+ * IT IS NOT APPLIED TO THE OTHER THREE BOXES. The sign-in challenge
+ * (MI144:151) and the compute challenge (MI144:3297) are drawn with their own
+ * longer lines, which §G6 does not quote and this bundle did not withdraw —
+ * and the Settings box reuses the enrolment walk's wording through its own
+ * surface. A prompt ruling that quotes one canvas slot corrects that slot.
+ */
 export const PLATFORM_ENROL_CODE_LABEL =
-  "Enter the 6-digit code it shows, once:"
+  "Enter the 6-digit code from your authenticator app."
 export const PLATFORM_ENROL_CODE_PLACEHOLDER = "000000"
 export const PLATFORM_ENROL_VERIFY_BUTTON = "VERIFY & CONTINUE"
 

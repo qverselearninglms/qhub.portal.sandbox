@@ -32,6 +32,7 @@ import {
   PLATFORM_ENROL_VERIFY_BUTTON,
   PLATFORM_INVITE_BUTTON,
   PLATFORM_INVITE_SUBLINE,
+  PLATFORM_MFA_CODE_NAME,
   PLATFORM_RESET_BUTTON,
   PLATFORM_RESET_SUBLINE,
   PLATFORM_RESET_TITLE,
@@ -229,6 +230,20 @@ describe("the set-password card, mounted in a document", () => {
     expect(byText(PLATFORM_ENROL_MANUAL_LABEL)).not.toBeNull()
     expect(byText(PLATFORM_ENROL_CODE_LABEL)).not.toBeNull()
     expect(byText(PLATFORM_ENROL_VERIFY_BUTTON)).not.toBeNull()
+    /*
+      B144 §G6's last clause — the box is NAMED, and the instruction is the
+      label above it. This box used to announce that label, which §G6 has
+      just turned into a whole sentence ending in a full stop: a screen
+      reader would have read the instruction where the other three console
+      MFA boxes say what the box IS. Both halves are asserted, because a box
+      with no name at all would satisfy the absence on its own.
+    */
+    expect(
+      host.querySelector(`input[aria-label="${PLATFORM_MFA_CODE_NAME}"]`)
+    ).not.toBeNull()
+    expect(
+      host.querySelector(`input[aria-label="${PLATFORM_ENROL_CODE_LABEL}"]`)
+    ).toBeNull()
     // The one content-bearing part of the step: everything above it is
     // static chrome, which draws whether or not the payload ever arrived.
     expect(byText("JBSW Y3DP EHPK 3PXP")).not.toBeNull()

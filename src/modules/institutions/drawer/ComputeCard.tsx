@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { PLATFORM_MFA_CODE_NAME } from "@/lib/auth/platformSetPassword"
 import { useComputeGate } from "@/modules/platform-infrastructure/hooks/use-infrastructure"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 
@@ -282,7 +283,10 @@ export function ComputeCard({
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="••••••"
-              aria-label="Authenticator code"
+              // B144 §G6's accessible name, from the const the other three
+              // console MFA boxes read. The same words were spelled out here,
+              // so the name was right and the single source was not.
+              aria-label={PLATFORM_MFA_CODE_NAME}
               className="qhub-mono"
               style={{
                 width: 120,
