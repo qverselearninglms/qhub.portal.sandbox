@@ -42,6 +42,7 @@ type ClauseState = "done" | "todo" | "unavailable"
 
 type GoLive = {
   ready: boolean
+  live?: { at: string | null; by: string | null } | null
   done: number
   total: number
   items: {
@@ -351,16 +352,95 @@ describe("the go-live checklist card", () => {
   })
 
   /**
-   * The live half of the card belongs to the verb. `tenants.live_at` does not
-   * exist, so nothing here may suggest a school can be marked live yet.
+   * THE VERB IS LIFTED NOW, and this test used to assert the opposite —
+   * `tenants.live_at` did not exist, so nothing could suggest a school was
+   * markable. The column, the route and the control all shipped, so the
+   * assertion inverts.
+   *
+   * What stays absent is the UNDO, which is §2.1's ruling rather than an
+   * omission: "Undoing it is a platform-owner-only DELETE, with no UI in v1."
    */
-  it("draws none of the verb's half", async () => {
+  it("offers the verb, disabled, and says how many rows are left", async () => {
     const html = await render(AT_HEAD)
 
-    expect(html).not.toContain("Mark")
+    expect(html).toContain("Mark KASU live")
+    expect(html).toContain("1 row to finish before KASU can go live.")
+
+    // Greyed and disabled, which is the canvas's own treatment: the reason
+    // sits beside the control rather than inside a refusal.
+    expect(html).toContain("background:var(--txt4)")
+    expect(html).toContain("disabled=")
+
+    // Not live, so neither the pill nor the live body.
     expect(html).not.toContain("LIVE</span>")
     expect(html).not.toContain("Live · managed by")
-    expect(html).not.toContain("raise a ticket")
+  })
+
+  it("says every row is met once the school is ready", async () => {
+    const html = await render({
+      ...AT_HEAD,
+      ready: true,
+      done: 12,
+      items: AT_HEAD.items.map((item) => ({ ...item, state: "done" as const })),
+    })
+
+    expect(html).toContain("Every row is met.")
+    expect(html).toContain("background:var(--accent)")
+
+    // The paired half: a button reading "every row is met" while still greyed
+    // would be the same bug with better words.
+    expect(html).not.toContain("to finish before")
+  })
+
+  /**
+   * A LIVE SCHOOL SHOWS THE OTHER BRANCH ENTIRELY. The canvas has two siblings
+   * — `liveOn` and `preOn` — so the rows, the test box and the button are all
+   * absent once live, and the button would offer a verb the API refuses with
+   * GO_LIVE_ALREADY_LIVE.
+   */
+  it("shows the live body, and none of the pre-live half, once live", async () => {
+    const html = await render({
+      ...AT_HEAD,
+      ready: true,
+      live: { at: "31 Oct 2026 · 18:42", by: "A. Rivera" },
+    })
+
+    expect(html).toContain("LIVE</span>")
+    expect(html).toContain("Live · managed by KASU&#x27;s registry")
+    expect(html).toContain("Marked live 31 Oct 2026 · 18:42 by A. Rivera.")
+
+    expect(html).not.toContain("Mark KASU live")
+    expect(html).not.toContain("Test registration</div>")
+    expect(html).not.toContain("Contract published")
+  })
+
+  /** `live_by` is nullOnDelete, so the attribution can be gone. */
+  it("names the date alone when the operator who marked it live is gone", async () => {
+    const html = await render({
+      ...AT_HEAD,
+      live: { at: "31 Oct 2026 · 18:42", by: null },
+    })
+
+    expect(html).toContain("Marked live 31 Oct 2026 · 18:42.")
+
+    // Anchored on the sentence, not on " by ": the live heading itself reads
+    // "managed by KASU's registry", so the loose form matched that and failed.
+    expect(html).not.toContain("18:42 by")
+  })
+
+  /**
+   * AND AN API THAT PREDATES THE FIELD READS AS NOT LIVE.
+   *
+   * web and api deploy separately, so for the window between them this read
+   * answers without `live`. `live !== null` against `undefined` is TRUE, which
+   * took the live branch and threw on `live.at` — every school reported live,
+   * then a crash, on a box mid-deploy.
+   */
+  it("treats an absent live field as not live", async () => {
+    const html = await render(AT_HEAD)
+
+    expect(html).toContain("Mark KASU live")
+    expect(html).not.toContain("Live · managed by")
   })
 
   it("renders nothing until the read answers", async () => {

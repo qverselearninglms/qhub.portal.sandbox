@@ -83,8 +83,20 @@ type GoLiveItem = {
   detail: string | null
 }
 
+/** When a school was marked live and by whom, or null while it is not. */
+type MarkedLive = { at: string | null; by: string | null }
+
 type GoLive = {
   ready: boolean
+  /*
+   * OPTIONAL, not merely nullable. The api that serves this field shipped after
+   * the console did, and web and api are deployed separately — so for the
+   * window between the two, this read answers without it. `live !== null`
+   * against `undefined` is TRUE, which took the live branch and crashed on
+   * `live.at`: a card that reported every school live, then broke, on a box
+   * mid-deploy. Absent and null both mean "not live".
+   */
+  live?: MarkedLive | null
   done: number
   total: number
   items: GoLiveItem[]
@@ -200,9 +212,51 @@ export function GoLiveChecklistCard({
 
   const { ready, done, total, items } = checklist
 
+  // `?? null` so an absent field reads as not-live rather than as an object.
+  const live = checklist.live ?? null
+
   // Guarded only against a zero total, which would render NaN%. The service
   // always answers twelve; this card does not get to assume it.
   const pct = total > 0 ? Math.round((done / total) * 100) : 0
+
+  /*
+   * THE CANVAS HAS TWO SIBLING BRANCHES, not one body with extra lines: a
+   * `liveOn` branch carrying the two live lines, and a `preOn` branch carrying
+   * the rows, the test-registration box and the button. So a live school shows
+   * neither the clause rows nor the button — which is right, because the rows
+   * describe work that is finished and the button offers a verb the API would
+   * refuse with GO_LIVE_ALREADY_LIVE.
+   */
+  if (live !== null) {
+    return (
+      <Shell pill="LIVE" ready>
+        <div style={{ fontSize: 14, fontWeight: 600, marginTop: 10 }}>
+          Live · managed by {shortName}&apos;s registry
+        </div>
+
+        {live.at !== null && (
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 3,
+              lineHeight: 1.5,
+            }}
+          >
+            {/*
+             * The attribution is omitted rather than guessed when `by` is null:
+             * `live_by` is `nullOnDelete`, so an operator since removed leaves
+             * the school live with nobody to name, and "by someone" would be
+             * worse than the date alone.
+             */}
+            {live.by === null
+              ? `Marked live ${live.at}.`
+              : `Marked live ${live.at} by ${live.by}.`}
+          </div>
+        )}
+      </Shell>
+    )
+  }
 
   return (
     <Shell pill={ready ? "READY" : "ONBOARDING"} ready={ready}>
@@ -287,6 +341,13 @@ export function GoLiveChecklistCard({
         recorded={items.some(
           (item) => item.key === TEST_REGISTRATION && item.state === "done"
         )}
+      />
+
+      <MarkLive
+        tenantId={tenantId}
+        shortName={shortName}
+        ready={ready}
+        outstanding={total - done}
       />
     </Shell>
   )
@@ -495,3 +556,198 @@ function Shell({
  * (drawn.ts:425) — so this surface still composes the labelled sentence and
  * not the unlabelled one.
  */
+
+/**
+ * B141 §2.1's VERB, and the last step an operator could not take.
+ *
+ * `POST /platform/tenants/{id}/go-live` shipped with nothing calling it, so
+ * marking a school live was an API call. Lifted from
+ * `Marketing Intelligence.dc.html` with the pill and the live body, which are
+ * one drawn unit: a pill that reported LIVE beside no way to reach it would be
+ * the worse half of this change.
+ *
+ * DISABLED UNTIL READY, AND THE NOTE SAYS WHY. The canvas greys the button to
+ * `var(--txt4)` and puts the count beside it, so an operator reads the reason
+ * next to the thing they cannot press rather than discovering it in a refusal.
+ * The server checks `ready` again regardless — a client that could assert
+ * readiness could mark a school live with eleven clauses outstanding — so this
+ * is courtesy, not the gate.
+ *
+ * CANCEL HOLDS THE FOCUS, per the runbook and B147's "focus and disabled
+ * semantics: the lift supplies them". Going live hands a school's registration
+ * form and admission list to its registry and can only be undone by a platform
+ * owner through a ticket, so the default action of a stray Return is the one
+ * that changes nothing.
+ *
+ * THERE IS NO UNDO CONTROL, which is §2.1's ruling and not an omission:
+ * "Undoing it is a platform-owner-only DELETE, with no UI in v1." The route
+ * exists for whoever answers that ticket.
+ */
+function MarkLive({
+  tenantId,
+  shortName,
+  ready,
+  outstanding,
+}: {
+  tenantId: number
+  shortName: string
+  ready: boolean
+  outstanding: number
+}) {
+  const queryClient = useQueryClient()
+  const [asking, setAsking] = useState(false)
+
+  const markLive = useMutation({
+    mutationFn: () =>
+      apiClient.post(
+        `/platform/tenants/${tenantId}/go-live`,
+        {},
+        { access_token: true }
+      ),
+    onSuccess: () => {
+      setAsking(false)
+      queryClient.invalidateQueries({
+        queryKey: ["institutions", tenantId, "go-live"],
+      })
+    },
+  })
+
+  return (
+    <>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          marginTop: 12,
+        }}
+      >
+        <span
+          style={{
+            fontSize: 11.5,
+            color: "var(--txt4)",
+            flex: 1,
+            lineHeight: 1.5,
+          }}
+        >
+          {ready
+            ? "Every row is met."
+            : `${outstanding} row${outstanding === 1 ? "" : "s"} to finish before ${shortName} can go live.`}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setAsking(true)}
+          disabled={!ready || markLive.isPending}
+          style={{
+            background: ready ? "var(--accent)" : "var(--txt4)",
+            color: "#fff",
+            fontSize: 13,
+            fontWeight: 500,
+            padding: "9px 15px",
+            borderRadius: 10,
+            border: "none",
+            cursor: ready ? "pointer" : "default",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Mark {shortName} live
+        </button>
+      </div>
+
+      {markLive.isError && (
+        <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
+          {serverWords(markLive.error) ?? "This didn’t work. Try again."}
+        </div>
+      )}
+
+      {asking && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 140,
+            background: "rgba(10,14,20,.42)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Mark ${shortName} live?`}
+            style={{
+              width: 440,
+              maxWidth: "100%",
+              background: "var(--surface-solid)",
+              borderRadius: 18,
+              boxShadow: "var(--shadow-pop)",
+              padding: "22px 24px",
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 600 }}>
+              Mark {shortName} live?
+            </div>
+
+            <div
+              style={{
+                fontSize: 13,
+                color: "var(--txt2)",
+                marginTop: 8,
+                lineHeight: 1.55,
+              }}
+            >
+              {shortName}&apos;s registry takes over the registration form and
+              admission list. Here they become read-only. Payments, settlements
+              and support stay with Qverse.
+            </div>
+
+            <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 8 }}>
+              To reverse it, raise a ticket. Only a platform owner can undo it.
+            </div>
+
+            <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setAsking(false)}
+                style={{
+                  fontSize: 13,
+                  color: "var(--txt2)",
+                  background: "transparent",
+                  border: "1px solid var(--line-strong)",
+                  borderRadius: 10,
+                  padding: "9px 15px",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => markLive.mutate()}
+                disabled={markLive.isPending}
+                style={{
+                  marginLeft: "auto",
+                  background: "var(--accent)",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  padding: "9px 15px",
+                  borderRadius: 10,
+                  border: "none",
+                  cursor: markLive.isPending ? "default" : "pointer",
+                }}
+              >
+                Mark live
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
