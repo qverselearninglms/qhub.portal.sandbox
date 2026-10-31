@@ -35,7 +35,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  */
 
 vi.mock("@/lib/clients/apiClient", () => ({
-  default: { get: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn() },
 }))
 
 type ClauseState = "done" | "todo" | "unavailable"
@@ -57,6 +57,18 @@ let failure: unknown
 const refetch = vi.fn()
 
 vi.mock("@tanstack/react-query", () => ({
+  /*
+   * The write half, stubbed inert. These tests render to a string, so the
+   * mutation is never fired — what they pin is that the control is DRAWN and
+   * in which state, which is the half that was missing.
+   */
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: undefined,
+  }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useQuery: () => ({
     data: answer === undefined ? undefined : { data: answer },
     isError: failure !== undefined,
@@ -74,7 +86,7 @@ async function render(
   const { GoLiveChecklistCard } = await import("./GoLiveChecklistCard")
 
   return renderToStaticMarkup(
-    createElement(GoLiveChecklistCard, { tenantId: 7 })
+    createElement(GoLiveChecklistCard, { tenantId: 7, shortName: "KASU" })
   )
 }
 
@@ -353,5 +365,88 @@ describe("the go-live checklist card", () => {
 
   it("renders nothing until the read answers", async () => {
     expect(await render(undefined)).toBe("")
+  })
+
+  /**
+   * B147 §5's detail line, and the control that was drawn with nothing calling
+   * it. Each is asserted against its opposite, because "the markup contains a
+   * sentence" is satisfied by a card that prints every detail always — which
+   * would make the card shout on a school that is nearly ready.
+   */
+  const RECORDED = "✓ REG-KASU-00001 · registered and settled"
+
+  const withDetails = (testRegistration: ClauseState): GoLive => ({
+    ready: false,
+    done: 1,
+    total: 3,
+    items: [
+      {
+        key: "contract_published",
+        label: "Contract published",
+        state: "done",
+        detail: "Published v1 on 3 March.",
+      },
+      {
+        key: "money_can_be_collected",
+        label: "Gateway credentials set",
+        state: "todo",
+        detail: "No settlement account is verified.",
+      },
+      {
+        key: "test_registration_done",
+        label: "Test registration done end to end",
+        state: testRegistration,
+        detail: testRegistration === "done" ? RECORDED : "First grant a 100%",
+      },
+    ],
+  })
+
+  it("shows a clause's detail when the clause is not met", async () => {
+    const html = await render(withDetails("todo"))
+
+    expect(html).toContain("No settlement account is verified.")
+  })
+
+  it("hides the detail on a met clause, so the card stays quiet", async () => {
+    const html = await render(withDetails("todo"))
+
+    // The paired half of the assertion above: a card that printed every detail
+    // would satisfy that one and still be wrong here.
+    expect(html).not.toContain("Published v1 on 3 March.")
+  })
+
+  it("shows the twelfth clause's detail even when it is met", async () => {
+    const html = await render(withDetails("done"))
+
+    // The recorded line lives on that row and nowhere else, so hiding it with
+    // the other met rows would lose it entirely.
+    expect(html).toContain("registered and settled")
+  })
+
+  it("offers the reference box while the test registration is not recorded", async () => {
+    const html = await render(withDetails("todo"))
+
+    expect(html).toContain("Check it")
+    expect(html).toContain("Test registration reference")
+    expect(html).not.toContain("Recorded. See the last row above.")
+  })
+
+  it("replaces the box with the recorded line once it is recorded", async () => {
+    const html = await render(withDetails("done"))
+
+    expect(html).toContain("Recorded. See the last row above.")
+    expect(html).not.toContain("Check it")
+  })
+
+  /**
+   * FIVE DIGITS, which is the whole of B148 §4. The canvas gated on four while
+   * production mints five, so a placeholder lifted as originally drawn would
+   * have shown an operator a shape their own done screen never produces.
+   */
+  it("places five digits in the placeholder, which is what production mints", async () => {
+    const html = await render(withDetails("todo"))
+
+    expect(html).toContain("REG-KASU-00001")
+    expect(html).not.toContain("REG-KASU-0001")
   })
 })

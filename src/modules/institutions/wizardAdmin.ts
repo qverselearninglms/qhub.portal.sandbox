@@ -48,7 +48,9 @@ export type RollMethod = ProvisionInstitutionPayload["rollMethod"]
  *    because its step 4 is an <iframe> whose state the wizard never reads.
  *    `contract_published` is a go-live checklist item, so the sequence is
  *    enforced without a wizard step.
- *  - WEBSITE folds into step 3 (`ONBOARDING_GUIDE.md:36`), not the canvas's
+ *  - WEBSITE folds into step 3 (`CANVAS_WALKTHROUGH.md:36`, renamed from
+ *    `ONBOARDING_GUIDE.md` by B148 §1 so it cannot be read as a production
+ *    runbook), not the canvas's
  *    own step 5. The API side ships: `siteTheme` and `siteHiddenSections` on
  *    POST /platform/tenants, applied by `SiteProvisioner` and reported as the
  *    `site_seeded` ("Deploying website") provisioning step.

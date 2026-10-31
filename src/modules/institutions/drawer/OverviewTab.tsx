@@ -121,7 +121,10 @@ export function OverviewTab({ institution }: { institution: Institution }) {
             answers whether the school can open at all; everything under it
             describes a school already running.
           */}
-          <GoLiveChecklistCard tenantId={institution.id} />
+          <GoLiveChecklistCard
+            tenantId={institution.id}
+            shortName={institution.shortName ?? institution.name}
+          />
           <ShortNameCard tenantId={institution.id} />
           {/*
             THE PRIMARY ADMIN LINE IS NOT HERE ANY MORE — B144 §G12: "the

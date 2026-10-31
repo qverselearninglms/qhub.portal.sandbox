@@ -4,9 +4,11 @@ import {
   READ_FAILED_BUTTON,
   readState,
 } from "@/modules/platform-fee-collection/drawn"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
+import { useState } from "react"
 
+import { serverWords } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
 
 /**
@@ -101,13 +103,26 @@ type GoLive = {
  * §0b's clause work lands, no clause should be UNAVAILABLE. The mark stays,
  * for any future clause the system can't observe."
  */
+/**
+ * The twelfth clause's key. Its detail shows whatever its state, per B147 §5,
+ * because the recorded line — "{ref} · registered and settled · recorded …" —
+ * lives on that row and nowhere else once a school is done.
+ */
+const TEST_REGISTRATION = "test_registration_done"
+
 const MARKS: Record<ClauseState, { mark: string; tone: string }> = {
   done: { mark: "✓", tone: "var(--accent)" },
   todo: { mark: "✕", tone: "var(--neg)" },
   unavailable: { mark: "—", tone: "var(--txt4)" },
 }
 
-export function GoLiveChecklistCard({ tenantId }: { tenantId: number }) {
+export function GoLiveChecklistCard({
+  tenantId,
+  shortName,
+}: {
+  tenantId: number
+  shortName: string
+}) {
   const read = useQuery({
     queryKey: ["institutions", tenantId, "go-live"],
     queryFn: () =>
@@ -232,21 +247,178 @@ export function GoLiveChecklistCard({ tenantId }: { tenantId: number }) {
               <span style={{ width: 14, fontWeight: 700, color: tone }}>
                 {mark}
               </span>
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  color: "var(--txt2)",
-                  lineHeight: 1.45,
-                }}
-              >
-                {item.label}
-              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ color: "var(--txt2)", lineHeight: 1.45 }}>
+                  {item.label}
+                </div>
+
+                {/*
+                 * B147 §5: a line UNDER the label, not a third column, because
+                 * the drawer is narrow. Shown on every row that is not met, and
+                 * always on the twelfth — whose done state is the only place
+                 * the recorded line appears. Hidden on the other met rows, so
+                 * the card stays quiet when things are fine.
+                 */}
+                {item.detail !== null &&
+                  (item.state !== "done" || item.key === TEST_REGISTRATION) && (
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color:
+                          item.state === "unavailable"
+                            ? "var(--txt4)"
+                            : "var(--txt3)",
+                        lineHeight: 1.45,
+                        marginTop: 1,
+                      }}
+                    >
+                      {item.detail}
+                    </div>
+                  )}
+              </div>
             </div>
           )
         })}
       </div>
+
+      <TestRegistrationBox
+        tenantId={tenantId}
+        shortName={shortName}
+        recorded={items.some(
+          (item) => item.key === TEST_REGISTRATION && item.state === "done"
+        )}
+      />
     </Shell>
+  )
+}
+
+/**
+ * THE TWELFTH CLAUSE'S ONLY WRITE, and the step an operator could not take.
+ *
+ * `POST /platform/tenants/{id}/go-live/test-registration` shipped with nothing
+ * calling it, so recording a test registration was an API call rather than an
+ * operator action — and the clause it sets is the last one between a school and
+ * `ready`. Lifted from `Marketing Intelligence.dc.html` as drawn.
+ *
+ * NO CLIENT-SIDE FORMAT CHECK, which is a ruling and not an omission. B147 §2
+ * and B148 §4: "a malformed string earns the not-found sentence. Don't lift
+ * `\d{4}` or `\d{5}` as a refusal." The canvas once gated on four digits while
+ * production mints five, so the drawn check would have refused every real
+ * reference an operator pasted off their own done screen.
+ *
+ * THE SENTENCES ARE THE SERVER'S, read through `serverWords`. All three —
+ * not-found, not-settled and no-longer-on-record — are composed by
+ * `GoLiveTestRegistration` so the clause's detail on a read and this refusal on
+ * a write are the same words about the same fact. Writing them here would make
+ * two sources for one sentence.
+ */
+function TestRegistrationBox({
+  tenantId,
+  shortName,
+  recorded,
+}: {
+  tenantId: number
+  shortName: string
+  recorded: boolean
+}) {
+  const queryClient = useQueryClient()
+  const [reference, setReference] = useState("")
+
+  const record = useMutation({
+    mutationFn: () =>
+      apiClient.post(
+        `/platform/tenants/${tenantId}/go-live/test-registration`,
+        { reference },
+        { access_token: true }
+      ),
+    onSuccess: () => {
+      setReference("")
+      queryClient.invalidateQueries({
+        queryKey: ["institutions", tenantId, "go-live"],
+      })
+    },
+  })
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Test registration</div>
+
+      {recorded ? (
+        <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 3 }}>
+          Recorded. See the last row above.
+        </div>
+      ) : (
+        <>
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 3,
+              lineHeight: 1.5,
+            }}
+          >
+            First grant a 100% “Go-live test” waiver on a test student&apos;s
+            matric in Settlements → Waivers. Then register that student through
+            the live form; their invoices arrive settled. Enter the reference
+            from the done screen.
+          </div>
+
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <input
+              value={reference}
+              onChange={(event) => setReference(event.target.value)}
+              placeholder={`REG-${shortName}-00001`}
+              aria-label="Test registration reference"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                background: "var(--card)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 9,
+                padding: "8px 10px",
+                fontFamily: "'Geist Mono', monospace",
+                fontSize: 12.5,
+                color: "var(--txt)",
+                outline: "none",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => record.mutate()}
+              /*
+               * Disabled on an empty box and while in flight. Empty would earn
+               * the not-found sentence for a reference the operator never
+               * typed, which reads as a server fault rather than a blank field.
+               */
+              disabled={reference.trim() === "" || record.isPending}
+              style={{
+                fontSize: 12.5,
+                fontWeight: 500,
+                color: "var(--accent)",
+                background: "transparent",
+                border: "1px solid var(--accent-brd)",
+                borderRadius: 9,
+                padding: "8px 12px",
+                cursor:
+                  reference.trim() === "" || record.isPending
+                    ? "default"
+                    : "pointer",
+                opacity: reference.trim() === "" || record.isPending ? 0.5 : 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Check it
+            </button>
+          </div>
+
+          {record.isError && (
+            <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
+              {serverWords(record.error) ?? "This didn’t work. Try again."}
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
@@ -257,8 +429,10 @@ export function GoLiveChecklistCard({ tenantId }: { tenantId: number }) {
  * The pill is omitted while the read has not answered or has failed: it
  * reports READY or ONBOARDING and neither is known then. Its LIVE branch —
  * `pill: L ? "LIVE" : ready ? "READY" : "ONBOARDING"` in the seed — needs
- * `tenants.live_at`, which does not exist, so this card cannot reach it and
- * does not pretend to.
+ * `tenants.live_at`, which now EXISTS — the column shipped with B141 §2.1's
+ * verb — so this card could reach it. It still does not: the LIVE pill and the
+ * "Mark {short} live" button are one drawn unit and belong in one lift, and a
+ * pill that reported LIVE beside no way to get there would be the worse half.
  */
 function Shell({
   children,
