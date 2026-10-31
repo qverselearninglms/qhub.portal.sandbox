@@ -4,12 +4,11 @@ import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 
 import {
-  GRANT_LABELS,
-  READ_FAILED,
   READ_FAILED_BUTTON,
   READ_LOADING,
-  grantRefusal,
+  readState,
 } from "@/modules/platform-fee-collection/drawn"
+import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   REGFORM_PANE_OPEN_FULL_SCREEN,
   REGFORM_PANE_PURPOSE,
@@ -90,13 +89,38 @@ export function RegformTab({ tenantId }: { tenantId: number }) {
    * THE REFUSAL IS RESOLVED BEFORE THE FAILURE, which is `readState`'s own
    * order and matters here: a 403 for want of `regforms.read` is not something
    * "Try again" can fix, and B143 §4 added the label that lets it be named.
+   *
+   * THROUGH `readState` NOW, AND NOT COMPOSED HERE. This pane cited that
+   * function while reimplementing it, and the reimplementation shipped an
+   * unreachable branch: it read
+   * `grantRefusal(grantFrom(…) ?? grantFrom(…) ?? "")` and then branched on
+   * `refusal === null`, but `grantRefusal` answers `GRANT_UNLABELLED` for an
+   * unmapped grant and NEVER null. So the test could not be true, the
+   * READ_FAILED arm could not render, and every 500, timeout or dropped
+   * connection drew a permissions sentence with no retry — on the one pane
+   * where the retry is the only recovery. `grantRefusalOrNull` is the half
+   * that answers null, and `readState` is what already pairs the two.
    */
-  const refusal =
-    draft.isError || versions.isError
-      ? grantRefusal(grantFrom(draft.error) ?? grantFrom(versions.error) ?? "")
-      : null
+  const errored = draft.isError || versions.isError
 
-  const failed = (draft.isError || versions.isError) && refusal === null
+  /*
+   * THE ERROR THAT NAMES A GRANT DECIDES IT, when either does. A refusal is
+   * not retryable, so letting the draft's own 500 win would hide a 403 the
+   * versions read is reporting and offer a retry that cannot help. With no
+   * grant named, the draft's error stands — the count is what this pane
+   * exists to show.
+   */
+  const cause = !errored
+    ? null
+    : missingPermission(draft.error) !== null
+      ? draft.error
+      : missingPermission(versions.error) !== null
+        ? versions.error
+        : draft.isError
+          ? draft.error
+          : versions.error
+
+  const read = errored ? readState(cause, true) : null
 
   const status =
     versions.data === undefined
@@ -154,30 +178,30 @@ export function RegformTab({ tenantId }: { tenantId: number }) {
           minHeight: 58,
         }}
       >
-        {refusal !== null ? (
-          <span style={{ fontSize: 13, color: "var(--txt3)" }}>{refusal}</span>
-        ) : failed ? (
+        {read !== null ? (
           <>
             <span style={{ fontSize: 13, color: "var(--txt3)" }}>
-              {READ_FAILED}
+              {read.text}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                void draft.refetch()
-                void versions.refetch()
-              }}
-              style={{
-                fontSize: 12,
-                color: "var(--accent)",
-                background: "transparent",
-                border: 0,
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              {READ_FAILED_BUTTON}
-            </button>
+            {read.retry && (
+              <button
+                type="button"
+                onClick={() => {
+                  void draft.refetch()
+                  void versions.refetch()
+                }}
+                style={{
+                  fontSize: 12,
+                  color: "var(--accent)",
+                  background: "transparent",
+                  border: 0,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                {READ_FAILED_BUTTON}
+              </button>
+            )}
           </>
         ) : status === null ? (
           <span style={{ fontSize: 13, color: "var(--txt3)" }}>
@@ -219,21 +243,12 @@ export function RegformTab({ tenantId }: { tenantId: number }) {
   )
 }
 
-/**
- * The grant a refusal names, when it names one.
- *
- * `EnsurePlatformPermission` answers `error.permission` beside its code, and
- * `GRANT_LABELS` is the table that turns it into words. Anything unmapped
- * returns "" so `grantRefusal` answers null and the caller falls to the
- * generic failure — which is what B143 §4's three new labels exist to stop
- * happening on this surface.
+/*
+ * `grantFrom` IS GONE, and its docblock went with it: it asserted that
+ * "anything unmapped returns \"\" so `grantRefusal` answers null", which is
+ * the false premise the unreachable branch rested on. `missingPermission` is
+ * the estate's extractor and it is stricter — it requires
+ * `error.code === "MISSING_PERMISSION"` as well as the permission, so an
+ * unrelated failure that happens to carry a `permission` field is no longer
+ * read as a refusal. `readState` owns the lookup now.
  */
-function grantFrom(error: unknown): string | null {
-  const permission = (
-    error as { data?: { error?: { permission?: unknown } } } | null
-  )?.data?.error?.permission
-
-  return typeof permission === "string" && permission in GRANT_LABELS
-    ? permission
-    : null
-}

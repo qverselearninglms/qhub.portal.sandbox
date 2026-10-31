@@ -278,7 +278,12 @@ describe("the go-live checklist card", () => {
    */
   it("composes the labelled refusal when the grant is missing", async () => {
     const html = await render(undefined, {
-      data: { error: { permission: "infrastructure.read" } },
+      data: {
+        error: {
+          code: "MISSING_PERMISSION",
+          permission: "infrastructure.read",
+        },
+      },
     })
 
     // Apostrophes arrive escaped from renderToStaticMarkup, so the read-vs-
@@ -295,11 +300,34 @@ describe("the go-live checklist card", () => {
   })
 
   it("offers Try again on a failure that is not a refusal", async () => {
-    const html = await render(undefined, { data: { error: {} } })
+    const html = await render(undefined, {
+      status: 500,
+      data: { error: { code: "SERVER_ERROR" } },
+    })
 
     expect(html).toContain("This didn&#x27;t load. Try again.")
     expect(html).toContain("Try again</button>")
     expect(html).not.toContain("Ask a platform owner")
+  })
+
+  /**
+   * A `permission` field WITHOUT the typed code is not a refusal, and the
+   * distinction is the reason this card reads the envelope through
+   * `missingPermission` rather than its own extractor. The local copy it
+   * first shipped with checked only for the field, so this fixture would have
+   * drawn a 403 and withheld the retry.
+   */
+  it("does not read a stray permission field as a refusal", async () => {
+    const html = await render(undefined, {
+      status: 500,
+      data: {
+        error: { code: "SERVER_ERROR", permission: "infrastructure.read" },
+      },
+    })
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again</button>")
+    expect(html).not.toContain("Infrastructure · view")
   })
 
   /** The canvas's preview toggle is scaffolding, not an affordance. */

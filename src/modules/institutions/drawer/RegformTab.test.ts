@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { createElement, type ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   registrationFormStatus,
@@ -11,6 +13,56 @@ import {
   REGISTRATION_FORM_AT_REVIEW,
   regformRouteFor,
 } from "@/modules/platform-regform/signpost"
+
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+}))
+
+/*
+ * `@/lib/api-error` and `MissingPermissionBanner` ARE NOT MOCKED. Both are
+ * pure, and the refusal below is chosen by reading the server's envelope —
+ * `missingPermission` requires `error.code === "MISSING_PERMISSION"` as well
+ * as the permission itself, so a stub would make every fixture look alike,
+ * which is precisely the distinction these two cases exist to draw.
+ */
+vi.mock("next/link", () => ({
+  default: ({ href, children }: { href: string; children: ReactNode }) =>
+    createElement("a", { href }, children),
+}))
+
+type QueryState = {
+  data: unknown
+  isError: boolean
+  error: unknown
+  refetch: () => void
+}
+
+const idle = (): QueryState => ({
+  data: undefined,
+  isError: false,
+  error: null,
+  refetch: vi.fn(),
+})
+
+let draftState: QueryState = idle()
+let versionsState: QueryState = idle()
+
+/*
+ * The pane declares TWO queries and the key's last segment is what tells them
+ * apart (`registrationFormKeys.draft`/`.versions` both extend `all`). Keyed
+ * rather than call-ordered so a reordering of the two declarations cannot
+ * silently swap the fixtures.
+ */
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    queryKey[queryKey.length - 1] === "versions" ? versionsState : draftState,
+}))
+
+async function renderPane(): Promise<string> {
+  const { RegformTab } = await import("./RegformTab")
+
+  return renderToStaticMarkup(createElement(RegformTab, { tenantId: 11 }))
+}
 
 /**
  * THE DRAWER'S REGISTRATION-FORM PANE — B143 §2 and §3, without a DOM.
@@ -117,6 +169,121 @@ describe("the pane's own copy", () => {
     expect(REGISTRATION_FORM_AT_REVIEW).toContain("→ Registration form")
     expect(REGISTRATION_FORM_AT_REVIEW).not.toContain("↗")
     expect(REGFORM_PANE_OPEN_FULL_SCREEN).toContain("↗")
+  })
+})
+
+/**
+ * §6a's THREE READ STATES, AND THE TWO THAT WERE INDISTINGUISHABLE.
+ *
+ * The pane composed its refusal as
+ * `grantRefusal(grantFrom(draft.error) ?? grantFrom(versions.error) ?? "")`
+ * and then branched on `refusal === null`. `grantRefusal` answers
+ * `GRANT_UNLABELLED` for an unmapped grant and NEVER null, so that test was
+ * unreachable and the READ_FAILED arm below it could not render: every read
+ * failure — a 500, a timeout, a dropped connection — drew a permissions
+ * sentence and offered no retry, on a pane where the retry is the only
+ * recovery an operator has.
+ *
+ * `readState` is the function written for this, and the pane's own comment
+ * already cited it ("which is `readState`'s own order") while reimplementing
+ * it. So what is pinned is the DISTINCTION rather than either sentence: one
+ * fixture carries a mapped grant, the other carries no permission at all, and
+ * each asserts the other's answer absent.
+ */
+describe("the pane's three read states", () => {
+  beforeEach(() => {
+    draftState = idle()
+    versionsState = idle()
+  })
+
+  it("names the grant when the read was refused, and offers no retry", async () => {
+    draftState = {
+      data: undefined,
+      isError: true,
+      error: {
+        data: {
+          error: { code: "MISSING_PERMISSION", permission: "regforms.read" },
+        },
+      },
+      refetch: vi.fn(),
+    }
+
+    const html = await renderPane()
+
+    expect(html).toContain(
+      "Ask a platform owner for Registration forms · view."
+    )
+    expect(html).toContain("can&#x27;t see this")
+    // A 403 is not something Try again can fix.
+    expect(html).not.toContain("Try again")
+    expect(html).not.toContain("load.")
+  })
+
+  /**
+   * THE CASE THAT COULD NOT PASS. A failure carrying no permission is not a
+   * refusal, so it gets §6a's generic sentence and its button.
+   */
+  it("offers a retry when the read merely failed", async () => {
+    draftState = {
+      data: undefined,
+      isError: true,
+      error: { status: 500, data: { error: { code: "SERVER_ERROR" } } },
+      refetch: vi.fn(),
+    }
+
+    const html = await renderPane()
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again</button>")
+    expect(html).not.toContain("Ask a platform owner")
+    expect(html).not.toContain("can&#x27;t do this")
+  })
+
+  /**
+   * An UNMAPPED grant is the case the unlabelled sentence exists for, and it
+   * must not be mistaken for a retryable failure either: §6a names two
+   * sentences and "a third is a design gap, not a default".
+   */
+  it("falls to the generic failure for a grant with no drawn label", async () => {
+    draftState = {
+      data: undefined,
+      isError: true,
+      error: {
+        data: {
+          error: {
+            code: "MISSING_PERMISSION",
+            permission: "institutions.suspend",
+          },
+        },
+      },
+      refetch: vi.fn(),
+    }
+
+    const html = await renderPane()
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).not.toContain("Ask a platform owner")
+  })
+
+  /** Either query may carry the refusal; the versions read is not exempt. */
+  it("reads a refusal that arrives on the versions query", async () => {
+    versionsState = {
+      data: undefined,
+      isError: true,
+      error: {
+        data: {
+          error: { code: "MISSING_PERMISSION", permission: "regforms.read" },
+        },
+      },
+      refetch: vi.fn(),
+    }
+
+    const html = await renderPane()
+
+    expect(html).toContain(
+      "Ask a platform owner for Registration forms · view."
+    )
+    expect(html).not.toContain("Try again")
   })
 })
 

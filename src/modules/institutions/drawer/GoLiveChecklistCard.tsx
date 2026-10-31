@@ -1,10 +1,8 @@
 "use client"
 
 import {
-  GRANT_LABELS,
-  READ_FAILED,
   READ_FAILED_BUTTON,
-  grantRefusal,
+  readState,
 } from "@/modules/platform-fee-collection/drawn"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -131,20 +129,19 @@ export function GoLiveChecklistCard({ tenantId }: { tenantId: number }) {
    * reads "This didn't load. Try again.", and a 403 inside one goes to the
    * §A2 composer instead.
    *
-   * NOT `grantRefusal(grantFrom(…) ?? "")`, which is RegformTab:94-99's shape
-   * and does not work: `grantRefusal` answers `GRANT_UNLABELLED` for an
-   * unmapped grant and NEVER null, so `refusal === null` is unreachable there
-   * and its READ_FAILED branch cannot render. (`grantRefusalOrNull` is the one
-   * that answers null, and drawn.ts:498-506 says it exists for exactly this
-   * distinction — "not about words but about the Try again button".) Filed
-   * separately; this card keeps the grant itself so the two arms stay
-   * distinguishable.
+   * THROUGH `readState`, which is the function written for this and pairs the
+   * order with the one composer that can answer null. This card first rolled
+   * its own — `grantFrom` plus `grantRefusal` — which was RegformTab's shape
+   * and carried two faults with it: `grantRefusal` never answers null, so a
+   * retryable failure was indistinguishable from a refusal; and a local
+   * extractor reading `data.error.permission` is looser than the estate's
+   * `missingPermission`, which also requires
+   * `error.code === "MISSING_PERMISSION"` — so an unrelated failure carrying a
+   * `permission` field would have been drawn as a 403.
    */
-  const grant = read.isError ? grantFrom(read.error) : null
-  const refusal = grant !== null ? grantRefusal(grant) : null
-  const failed = read.isError && refusal === null
+  const state = read.isError ? readState(read.error, true) : null
 
-  if (refusal !== null || failed) {
+  if (state !== null) {
     return (
       <Shell>
         <div
@@ -156,30 +153,24 @@ export function GoLiveChecklistCard({ tenantId }: { tenantId: number }) {
             marginTop: 10,
           }}
         >
-          {refusal !== null ? (
-            <span style={{ fontSize: 13, color: "var(--txt3)" }}>
-              {refusal}
-            </span>
-          ) : (
-            <>
-              <span style={{ fontSize: 13, color: "var(--txt3)" }}>
-                {READ_FAILED}
-              </span>
-              <button
-                type="button"
-                onClick={() => void read.refetch()}
-                style={{
-                  fontSize: 12,
-                  color: "var(--accent)",
-                  background: "transparent",
-                  border: 0,
-                  cursor: "pointer",
-                  padding: 0,
-                }}
-              >
-                {READ_FAILED_BUTTON}
-              </button>
-            </>
+          <span style={{ fontSize: 13, color: "var(--txt3)" }}>
+            {state.text}
+          </span>
+          {state.retry && (
+            <button
+              type="button"
+              onClick={() => void read.refetch()}
+              style={{
+                fontSize: 12,
+                color: "var(--accent)",
+                background: "transparent",
+                border: 0,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              {READ_FAILED_BUTTON}
+            </button>
           )}
         </div>
       </Shell>
@@ -321,27 +312,12 @@ function Shell({
   )
 }
 
-/**
- * The grant a refusal names, when it names one.
- *
- * RegformTab:231's function, which is where this shape is documented:
- * `EnsurePlatformPermission` answers `error.permission` beside its code, and
- * `GRANT_LABELS` turns it into words. Anything unmapped returns null so the
- * caller falls to the generic failure. `infrastructure.read` IS mapped —
- * "Infrastructure · view" (drawn.ts:425) — so this surface composes the
- * labelled sentence rather than the unlabelled one.
- *
- * Copied rather than imported because RegformTab does not export it. Worth
- * consolidating next to `grantRefusal` in `drawn.ts`, which is where both
- * callers would reach for it; left alone here because that module is pinned by
- * the §A2 label tests and this slice has no business widening its surface.
+/*
+ * NO LOCAL `grantFrom` HERE ANY MORE. The copy this file carried was the
+ * consolidation candidate its own docblock named, and consolidating it turned
+ * out to mean deleting it: `readState` already does the lookup, through
+ * `missingPermission`, which is both the estate's one extractor and stricter
+ * than the copy was. `infrastructure.read` is mapped — "Infrastructure · view"
+ * (drawn.ts:425) — so this surface still composes the labelled sentence and
+ * not the unlabelled one.
  */
-function grantFrom(error: unknown): string | null {
-  const permission = (
-    error as { data?: { error?: { permission?: unknown } } } | null
-  )?.data?.error?.permission
-
-  return typeof permission === "string" && permission in GRANT_LABELS
-    ? permission
-    : null
-}
