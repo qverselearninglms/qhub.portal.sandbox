@@ -1,0 +1,329 @@
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+/**
+ * `GET /platform/tenants/{t}/go-live` computed all twelve clauses and had no
+ * consumer at all. These pin the four things that make the card trustworthy
+ * rather than merely present, and each is asserted against its opposite —
+ * a card that reads its figures off the response is indistinguishable, on a
+ * well-formed fixture, from one that recomputes them.
+ *
+ *  - THE COUNT IS THE SERVER'S. The fixture in "trusts the server's count"
+ *    deliberately DISAGREES with its own items: eleven are done and `done` is
+ *    3. A card that recounted would print "11 of 12"; this one must print
+ *    "3 of 12". The server's rule is not reproducible here — an UNAVAILABLE
+ *    clause is not ready, by a decision `TenantGoLiveChecklist:122-127`
+ *    explains — so a recount would drift from it silently.
+ *  - THE ORDER IS THE SERVER'S. B146 §5a rules "the API's twelve, in its
+ *    order" and then enumerates an order that is not the API's in four
+ *    positions; the canvas seed carries the ruling's list. So the order is
+ *    asserted from the fixture's own sequence, and against the ruling's.
+ *  - THE LABELS ARE THE SERVER'S. `money_can_be_collected` has two labels and
+ *    the server picks per school. "Money can be collected", the ruling's
+ *    label, is neither, so it is asserted ABSENT — a hardcoded table would
+ *    print a string the API never sends.
+ *  - `total` IS READ, NOT WRITTEN AS 12. One case runs a five-clause fixture.
+ *    A literal that happens to equal today's total is a stale literal.
+ *
+ * The canvas's own "Preview: a clause that can't be checked" toggle is
+ * prototype scaffolding for showing the third mark without a live UNAVAILABLE
+ * clause. Its absence is asserted, because it is the kind of affordance that
+ * reads as a feature once lifted.
+ *
+ * Rendered to a string on the server — no DOM, no JSX in this file.
+ */
+
+vi.mock("@/lib/clients/apiClient", () => ({
+  default: { get: vi.fn() },
+}))
+
+type ClauseState = "done" | "todo" | "unavailable"
+
+type GoLive = {
+  ready: boolean
+  done: number
+  total: number
+  items: {
+    key: string
+    label: string
+    state: ClauseState
+    detail: string | null
+  }[]
+}
+
+let answer: GoLive | undefined
+let failure: unknown
+const refetch = vi.fn()
+
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({
+    data: answer === undefined ? undefined : { data: answer },
+    isError: failure !== undefined,
+    error: failure,
+    refetch,
+  }),
+}))
+
+async function render(
+  state: GoLive | undefined,
+  error?: unknown
+): Promise<string> {
+  answer = state
+  failure = error
+  const { GoLiveChecklistCard } = await import("./GoLiveChecklistCard")
+
+  return renderToStaticMarkup(
+    createElement(GoLiveChecklistCard, { tenantId: 7 })
+  )
+}
+
+function clause(
+  key: string,
+  label: string,
+  state: ClauseState
+): GoLive["items"][number] {
+  return { key, label, state, detail: null }
+}
+
+/** The API's twelve, in `TenantGoLiveChecklist::$order` — not the ruling's. */
+const TWELVE: GoLive["items"] = [
+  clause("contract_published", "Contract published", "done"),
+  clause("short_name_confirmed", "Short name confirmed", "done"),
+  clause(
+    "money_can_be_collected",
+    "Gateway credentials set and a settlement account verified",
+    "done"
+  ),
+  clause("bursary_contact", "Bursary contact added", "done"),
+  clause("session_and_semesters", "Session and semesters set", "done"),
+  clause("has_academic_structure", "Faculties and departments set up", "done"),
+  clause("a_programme_is_open", "At least one programme Open", "done"),
+  clause("admission_list_imported", "Admission list imported", "done"),
+  clause("registration_form_published", "Registration form published", "done"),
+  clause(
+    "form_link_on_the_website",
+    "The form's link is on the school's website",
+    "done"
+  ),
+  clause("website_published", "Website published", "done"),
+  clause(
+    "test_registration_done",
+    "Test registration done end to end",
+    "unavailable"
+  ),
+]
+
+/** HEAD today: eleven met, the twelfth permanently UNAVAILABLE. */
+const AT_HEAD: GoLive = { ready: false, done: 11, total: 12, items: TWELVE }
+
+beforeEach(() => {
+  refetch.mockClear()
+})
+
+describe("the go-live checklist card", () => {
+  it("reads the header off the response, and does not claim ready", async () => {
+    const html = await render(AT_HEAD)
+
+    expect(html).toContain("11 of 12 ready")
+    expect(html).not.toContain("Ready to go live")
+    expect(html).toContain("ONBOARDING")
+    expect(html).not.toContain("READY</span>")
+  })
+
+  /**
+   * The ready branch, exercised rather than shipped dead. It is unreachable
+   * at HEAD — the twelfth clause is a constant and `ready` is a strict
+   * equality — so without this case the whole branch would be unproven until
+   * the clause work lands.
+   */
+  it("says so when the server says ready", async () => {
+    const html = await render({
+      ready: true,
+      done: 12,
+      total: 12,
+      items: TWELVE.map((i) => ({ ...i, state: "done" as ClauseState })),
+    })
+
+    expect(html).toContain("Ready to go live")
+    expect(html).not.toContain("of 12 ready")
+    expect(html).toContain("READY")
+    expect(html).not.toContain("ONBOARDING")
+  })
+
+  /**
+   * THE DISCRIMINATING CASE for "never counted client-side": the fixture's
+   * own items disagree with its `done`. A recount prints 11.
+   */
+  it("trusts the server's count over its own items", async () => {
+    const html = await render({ ...AT_HEAD, done: 3 })
+
+    expect(html).toContain("3 of 12 ready")
+    expect(html).not.toContain("11 of 12")
+  })
+
+  it("renders the clauses in the order the server sent them", async () => {
+    const html = await render(AT_HEAD)
+
+    // Two of the twelve labels carry an apostrophe, which React escapes on the
+    // way out — so the labels are looked up in their RENDERED form. Matching
+    // the source form would silently find nothing and the ordering assertions
+    // below would all compare -1 against -1 and pass.
+    const esc = (label: string) => label.replace(/'/g, "&#x27;")
+    const at = (label: string) => html.indexOf(esc(label))
+
+    // Every clause present, exactly once, and counted from the fixture
+    // rather than from a literal twelve.
+    for (const item of TWELVE) {
+      expect(html.split(esc(item.label)).length - 1).toBe(1)
+    }
+
+    const order = TWELVE.map((i) => at(i.label))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+
+    /*
+     * The four positions where B146 §5a's enumeration disagrees with the API.
+     * If somebody later hardcodes the ruling's list, each of these flips.
+     */
+    expect(at("Contract published")).toBeLessThan(at("Short name confirmed"))
+    expect(at("Session and semesters set")).toBeLessThan(
+      at("Faculties and departments set up")
+    )
+    expect(at("Admission list imported")).toBeLessThan(
+      at("Registration form published")
+    )
+    expect(at("The form's link is on the school's website")).toBeLessThan(
+      at("Website published")
+    )
+  })
+
+  /**
+   * `money_can_be_collected` answers "Manual collection configured" for a
+   * school that collects its own money and "Gateway credentials set and a
+   * settlement account verified" otherwise. The ruling's "Money can be
+   * collected" is neither.
+   */
+  it("prints the label the server sent, not the ruling's", async () => {
+    const html = await render({
+      ...AT_HEAD,
+      items: TWELVE.map((i) =>
+        i.key === "money_can_be_collected"
+          ? { ...i, label: "Manual collection configured" }
+          : i
+      ),
+    })
+
+    expect(html).toContain("Manual collection configured")
+    expect(html).not.toContain("Money can be collected")
+  })
+
+  it("reads total from the response rather than assuming twelve", async () => {
+    const html = await render({
+      ready: false,
+      done: 2,
+      total: 5,
+      items: TWELVE.slice(0, 5),
+    })
+
+    expect(html).toContain("2 of 5 ready")
+    expect(html).not.toContain("of 12")
+  })
+
+  /**
+   * B146 §5b's third mark, in isolation so the assertion discriminates: with
+   * one UNAVAILABLE clause and nothing else, a ✓ or a ✕ anywhere in the
+   * markup is this row drawing the wrong mark.
+   */
+  it("draws an unobservable clause as muted — and not as a pass or a fail", async () => {
+    const html = await render({
+      ready: false,
+      done: 0,
+      total: 1,
+      items: [
+        clause(
+          "test_registration_done",
+          "Test registration done end to end",
+          "unavailable"
+        ),
+      ],
+    })
+
+    expect(html).toContain("—")
+    expect(html).not.toContain("✓")
+    expect(html).not.toContain("✕")
+    expect(html).toContain("var(--txt4)")
+  })
+
+  it("draws a met clause with a tick and an unmet one with a cross", async () => {
+    const html = await render({
+      ready: false,
+      done: 1,
+      total: 2,
+      items: [
+        clause("contract_published", "Contract published", "done"),
+        clause("website_published", "Website published", "todo"),
+      ],
+    })
+
+    expect(html).toContain("✓")
+    expect(html).toContain("✕")
+    expect(html).not.toContain("—")
+  })
+
+  /**
+   * The route is gated on `infrastructure.read`, which the rest of this tab
+   * is not, so two roles can open the drawer and cannot read this card. The
+   * sentence is the labelled read refusal; the WRITE wording is asserted
+   * absent, because nothing on this card changes anything.
+   */
+  it("composes the labelled refusal when the grant is missing", async () => {
+    const html = await render(undefined, {
+      data: { error: { permission: "infrastructure.read" } },
+    })
+
+    // Apostrophes arrive escaped from renderToStaticMarkup, so the read-vs-
+    // write half is asserted in its rendered form rather than its source one.
+    expect(html).toContain("Ask a platform owner for Infrastructure · view.")
+    expect(html).toContain("can&#x27;t see this")
+    expect(html).not.toContain("can&#x27;t change this")
+    expect(html).not.toContain("load. Try again")
+    // Still reads as this card rather than as a hole in the column.
+    expect(html).toContain("GO-LIVE")
+    // Neither pill state is known, so neither is claimed.
+    expect(html).not.toContain("ONBOARDING")
+    expect(html).not.toContain("READY")
+  })
+
+  it("offers Try again on a failure that is not a refusal", async () => {
+    const html = await render(undefined, { data: { error: {} } })
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again</button>")
+    expect(html).not.toContain("Ask a platform owner")
+  })
+
+  /** The canvas's preview toggle is scaffolding, not an affordance. */
+  it("does not lift the canvas's preview toggle", async () => {
+    const html = await render(AT_HEAD)
+
+    expect(html).not.toContain("Preview: a clause that can't be checked")
+    expect(html).not.toContain("Show the clause computed")
+  })
+
+  /**
+   * The live half of the card belongs to the verb. `tenants.live_at` does not
+   * exist, so nothing here may suggest a school can be marked live yet.
+   */
+  it("draws none of the verb's half", async () => {
+    const html = await render(AT_HEAD)
+
+    expect(html).not.toContain("Mark")
+    expect(html).not.toContain("LIVE</span>")
+    expect(html).not.toContain("Live · managed by")
+    expect(html).not.toContain("raise a ticket")
+  })
+
+  it("renders nothing until the read answers", async () => {
+    expect(await render(undefined)).toBe("")
+  })
+})

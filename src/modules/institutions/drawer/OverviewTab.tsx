@@ -40,6 +40,7 @@ import type { Institution } from "@/modules/institutions/types"
  * lifecycle controls are NOT here — they live in the drawer's footer bar,
  * where the draft puts them.
  */
+import { GoLiveChecklistCard } from "@/modules/institutions/drawer/GoLiveChecklistCard"
 import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
 
 export function OverviewTab({ institution }: { institution: Institution }) {
@@ -113,6 +114,14 @@ export function OverviewTab({ institution }: { institution: Institution }) {
             minWidth: 0,
           }}
         >
+          {/*
+            ABOVE IDENTITY, which is where the MI canvas puts it
+            (`b146/Marketing Intelligence.dc.html:2425`, with IDENTITY at
+            :2454). It leads the column because it is the only card that
+            answers whether the school can open at all; everything under it
+            describes a school already running.
+          */}
+          <GoLiveChecklistCard tenantId={institution.id} />
           <ShortNameCard tenantId={institution.id} />
           {/*
             THE PRIMARY ADMIN LINE IS NOT HERE ANY MORE — B144 §G12: "the
