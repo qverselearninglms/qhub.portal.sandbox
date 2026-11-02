@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  COHORT_LIST_HEADING,
   COHORT_NOTE,
   LEVEL_SET_ON_THE_COURSE,
   OFF_LADDER_NOTE,
@@ -424,10 +425,21 @@ describe("the empty state under the course table", () => {
     )
   })
 
-  it("holds the ruling's cohort note", () => {
+  /**
+   * RULINGS_B158 §5 REPLACED B107 ruling 4's wording, and the bundle states
+   * its own precedence. Pinned on the exact string because that is the whole
+   * point of the assertion: a `toContain` would still pass against the
+   * superseded sentence, which is the one failure this test exists to catch.
+   */
+  it("holds B158 §5's cohort note and not the superseded one", () => {
     expect(COHORT_NOTE).toBe(
-      "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+      "Cohort programme · no levels. Courses are listed in the order they're taught."
     )
+    expect(COHORT_NOTE).not.toContain("runs as a cohort")
+  })
+
+  it("heads a cohort programme's list, which has no chip to head it", () => {
+    expect(COHORT_LIST_HEADING).toBe("Courses")
   })
 })
 

@@ -308,8 +308,17 @@ export function courseAcceptsLecturers(course: ProgrammeCourse): boolean {
 }
 
 /**
- * B107 ruling 4 — what the card says instead of level chips when a programme
- * runs as a cohort.
+ * RULINGS_B158 §5 — what the card says instead of level chips when a
+ * programme runs as a cohort.
+ *
+ * B158 SUPERSEDES B107 RULING 4'S WORDING, and the bundle says so in as many
+ * words: "Precedence: this outranks earlier canvases and rulings where they
+ * differ." The sentence that stood here was the longer
+ * "This programme runs as a cohort, so its courses aren't arranged by level.
+ * Every student in the intake takes the same list." — which was the reading
+ * shipped while the card's cohort treatment was an open Design request. §5
+ * answers that request and draws the line itself, so the ruled words replace
+ * the holding ones rather than sitting beside them.
  *
  * `usesLevels` IS THE FACT, not the programme's `isCohortBased` flag: the
  * ladder is what the chips are drawn from, and `ProgrammeCourseLadder`
@@ -318,7 +327,17 @@ export function courseAcceptsLecturers(course: ProgrammeCourse): boolean {
  * absence of chips can never disagree.
  */
 export const COHORT_NOTE =
-  "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+  "Cohort programme · no levels. Courses are listed in the order they're taught."
+
+/**
+ * RULINGS_B158 §5's "List heading: 'Courses'".
+ *
+ * DRAWN ONLY FOR A COHORT PROGRAMME. A levelled programme's list is already
+ * headed by the pressed chip — the rung's own name sits directly above the
+ * table — so a second heading there would name the list twice. A cohort
+ * programme has no chip to head it, which is the hole §5 fills.
+ */
+export const COHORT_LIST_HEADING = "Courses"
 
 /**
  * The empty state under the course table — ruling 4 gives it two forms.

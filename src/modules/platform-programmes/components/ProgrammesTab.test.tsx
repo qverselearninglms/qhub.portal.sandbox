@@ -1883,9 +1883,37 @@ describe("a cohort programme's courses card", () => {
     await open()
 
     expect(host.textContent).toContain(
-      "This programme runs as a cohort, so its courses aren't arranged by level. Every student in the intake takes the same list."
+      "Cohort programme \u00b7 no levels. Courses are listed in the order they're taught."
     )
     expect(host.textContent).not.toContain("100 Level")
+  })
+
+  /**
+   * RULINGS_B158 §5's "List heading: 'Courses'", and the pair that makes the
+   * assertion mean something: the heading is drawn for a COHORT programme and
+   * NOT for a levelled one, whose table is already headed by the pressed
+   * chip. Asserting only the cohort side would pass against a heading drawn
+   * unconditionally, which would name a levelled programme's list twice.
+   */
+  it("heads a cohort list, and leaves a levelled one to its chip", async () => {
+    mocks.ladder.mockReturnValue({ data: COHORT })
+    await open()
+
+    const cohort = host.textContent ?? ""
+
+    expect(cohort).toContain("Courses")
+    expect(cohort).toContain("Cohort programme")
+
+    mocks.ladder.mockReturnValue({
+      data: {
+        ...COHORT,
+        usesLevels: true,
+        levels: [{ id: 4, name: "100 Level", courseCount: 0, courses: [] }],
+      },
+    })
+    await open()
+
+    expect(host.textContent).not.toContain("Cohort programme")
   })
 
   it("names the cohort in its empty state, not a level", async () => {

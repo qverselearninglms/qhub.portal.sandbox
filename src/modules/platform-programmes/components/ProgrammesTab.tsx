@@ -40,6 +40,7 @@ import {
 import { programmeLogLines } from "@/modules/platform-programmes/components/programme-history"
 import { useTenantDirectory } from "@/modules/platform-operations/hooks/use-operations"
 import {
+  COHORT_LIST_HEADING,
   COHORT_NOTE,
   LEVEL_SET_ON_THE_COURSE,
   OFF_LADDER_NOTE,
@@ -1624,6 +1625,30 @@ export function ProgrammesTab({
                   ))}
                 </div>
               )}
+
+              {/*
+                RULINGS_B158 §5 — "List heading: 'Courses'", drawn ONLY for a
+                cohort programme. A levelled programme's table is already
+                headed by the pressed chip immediately above it, so a second
+                heading there would name the same list twice; a cohort
+                programme has no chip, which is the hole §5 fills.
+
+                KEYED OFF THE SAME `usesLevels` READ as the note and the
+                chips, so the heading cannot appear beside chips or go missing
+                without them.
+              */}
+              {ladderRead.data !== undefined && !ladderRead.data.usesLevels ? (
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: "var(--txt)",
+                    marginTop: 14,
+                  }}
+                >
+                  {COHORT_LIST_HEADING}
+                </div>
+              ) : null}
 
               <div style={{ ...COURSE_GRID, ...COURSE_HEAD }}>
                 <div>CODE</div>
