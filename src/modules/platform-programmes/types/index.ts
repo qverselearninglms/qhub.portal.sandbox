@@ -74,7 +74,15 @@ export const PROGRAMME_STATUSES = [
 
 export type ProgrammeStatus = (typeof PROGRAMME_STATUSES)[number]
 
-/** A rung of the ladder a programme runs through, derived from its duration. */
+/**
+ * A rung of the ladder a programme runs through.
+ *
+ * Derived from the programme's duration UNLESS it names its own ladder — a
+ * polytechnic's ND and HND are both two years, so the derivation hands both the
+ * same two rungs and one is always wrong. `program_levels` stores the override
+ * and `Program::derivedLevels()` prefers it while its length matches the
+ * duration, so this array can carry ND1/ND2 rather than 100L/200L.
+ */
 export type ProgrammeLevel = {
   id: number
   name: string
