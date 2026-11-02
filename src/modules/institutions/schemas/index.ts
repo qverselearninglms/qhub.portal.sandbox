@@ -274,14 +274,39 @@ const provisionInstitutionFields = z.object({
       INSTITUTION_SLUG_PATTERN,
       "Start with a letter; lowercase letters and digits only"
     ),
+  /*
+   * OPTIONAL, AND BLANK IS AN ANSWER.
+   *
+   * Claude Design's intake form asks "Own domain for the site? (optional)"
+   * and the runbook's prerequisites name only the subdomain slug — so a
+   * school with no domain of its own is a normal school. `.min(3)` refused
+   * one on the FIRST of five screens, which is why a tester never reached
+   * Review, and it refused with ZOD'S OWN DEFAULT SENTENCE ("Too small:
+   * expected string to have >=3 characters"): the rule carried no message,
+   * the resolver keeps the first issue, and the dialog's Field replaces the
+   * drawn hint with the error — so the helper vanished and a library string
+   * took its place.
+   *
+   * `.or(z.literal(""))` is `plan`'s own shape, one line below. The regex and
+   * its drawn sentence are untouched and still apply to anything typed: this
+   * stops requiring an answer, it does not stop checking one.
+   */
   domain: z
     .string()
-    .min(3)
+    /*
+     * NO `.min(3)`. It carried no message, so it was the rule that produced
+     * the raw "Too small: expected string to have >=3 characters" — and it was
+     * redundant the whole time: the shortest string the hostname regex below
+     * accepts is `a.b`, which is three characters. Dropping it leaves exactly
+     * one refusal on this field, and it is the drawn one.
+     */
     .max(255)
     .regex(
       /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i,
       "Enter a valid hostname, e.g. unilag.qhub.ng"
-    ),
+    )
+    .optional()
+    .or(z.literal("")),
   plan: z.string().max(40).optional().or(z.literal("")),
 
   // What the institution actually is. These drive what gets provisioned —

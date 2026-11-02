@@ -1814,3 +1814,68 @@ describe("the split share (the sandbox's run-11 failure)", () => {
     expect(step).toContain("gets ${100 - (term.splitPct ?? 0)}%")
   })
 })
+
+/**
+ * A SCHOOL WITH NO DOMAIN OF ITS OWN CAN BE ONBOARDED.
+ *
+ * Claude Design's intake form asks "Own domain for the site? (optional)"
+ * (`Onboarding Intake Form.dc.html`) and `ONBOARDING_GUIDE.md`'s prerequisites
+ * name only the subdomain slug. The build required it anyway, on the FIRST of
+ * five screens — `domain` is in `WIZARD_STEP_FIELDS[0]` and Continue calls
+ * `form.trigger` on that list — so a tester with no domain to give never
+ * reached Review, which is why Parts B and C of the runbook went untested.
+ *
+ * The only way past it was to invent a hostname, and that invented host was
+ * then written as the institution's PRIMARY domain, PENDING: a permanent
+ * primary address nobody will ever point. The sandbox carries exactly that row
+ * (`lms.qatestpoly.example`).
+ */
+describe("the custom domain is optional", () => {
+  it("accepts a school that has none", () => {
+    expect(issuesAt(filled({ domain: "" }), "domain")).toEqual([])
+  })
+
+  /*
+   * AND BLANK TRAVELS AS ABSENT. An empty string on the wire would still be
+   * put through the API's hostname regex and its uniqueness check — the second
+   * of which only one school in the estate could ever pass.
+   */
+  it("sends no domain at all rather than an empty one", () => {
+    const payload = provisionPayload(
+      provisionInstitutionSchema.parse(filled({ domain: "" }))
+    )
+
+    expect(payload.domain).toBeUndefined()
+  })
+
+  /*
+   * THE DISCRIMINATING CASE, and the reason this is two defects rather than
+   * one. Making the field optional would be no use if a typo still answered
+   * with a library's string.
+   *
+   * It did: `.min(3)` carried no message, the resolver keeps the FIRST issue,
+   * and the dialog's `Field` renders the error IN PLACE OF the drawn hint — so
+   * an operator lost the helper and got "Too small: expected string to have
+   * >=3 characters" instead. The rule was also redundant, because the shortest
+   * string the hostname regex accepts is `a.b`.
+   *
+   * Asserted as the WHOLE array, not a `toContain`: the raw sentence used to
+   * sit beside the drawn one, so a containment check passed throughout.
+   */
+  it("refuses a typo in the console's own words and nothing else", () => {
+    expect(issuesAt(filled({ domain: "ab" }), "domain")).toEqual([
+      "Enter a valid hostname, e.g. unilag.qhub.ng",
+    ])
+    expect(issuesAt(filled({ domain: "nope!" }), "domain")).toEqual([
+      "Enter a valid hostname, e.g. unilag.qhub.ng",
+    ])
+  })
+
+  /*
+   * The field stays validated on step 1. It accepts blank; it has not stopped
+   * being checked, and it has not moved.
+   */
+  it("is still checked on the step that asks for it", () => {
+    expect(WIZARD_STEP_FIELDS[0]).toContain("domain")
+  })
+})

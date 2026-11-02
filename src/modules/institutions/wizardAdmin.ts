@@ -961,6 +961,16 @@ export function provisionPayload(
 ): ProvisionInstitutionPayload {
   return {
     ...values,
+    /*
+     * A CLEARED CUSTOM-DOMAIN BOX TRAVELS AS ABSENT, not as "".
+     *
+     * The API's rule is `nullable`, and an empty string would still be put
+     * through its hostname regex and its uniqueness check — the second of
+     * which only one school could ever pass. Absent is what "this school has
+     * no domain of its own" means on the wire, and it is what makes the
+     * instant host that school's primary address.
+     */
+    domain: values.domain || undefined,
     plan: values.plan || undefined,
     tagline: values.tagline || undefined,
     websiteUrl: values.websiteUrl || undefined,
