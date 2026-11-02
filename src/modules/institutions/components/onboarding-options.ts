@@ -80,6 +80,7 @@ export const AWARD_TYPE_OPTIONS: Array<{
 
 export const REGULATOR_OPTIONS: Array<{ value: Regulator; label: string }> = [
   { value: "NUC", label: "NUC" },
+  { value: "NBTE", label: "NBTE" },
   { value: "WAEC_NECO", label: "WAEC / NECO" },
   { value: "PROFESSIONAL_BODY", label: "Professional body" },
   { value: "NONE", label: "Institutional only" },

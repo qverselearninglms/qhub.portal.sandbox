@@ -183,6 +183,10 @@ export const awardTypeSchema = z.enum([
 
 export const regulatorSchema = z.enum([
   "NUC",
+  // Polytechnics answer to NBTE, and without it one could only be onboarded
+  // by calling itself an NUC university. Mirrors `Tenant::REGULATORS`, which
+  // records the regulator and enforces nothing on it.
+  "NBTE",
   "WAEC_NECO",
   "PROFESSIONAL_BODY",
   "NONE",

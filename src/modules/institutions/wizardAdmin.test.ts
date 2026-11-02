@@ -33,7 +33,11 @@ import {
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
 import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
-import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
+import {
+  provisionInstitutionSchema,
+  regulatorSchema,
+} from "@/modules/institutions/schemas"
+import { REGULATOR_OPTIONS } from "@/modules/institutions/components/onboarding-options"
 import {
   ALWAYS_ON_SECTIONS,
   HIDEABLE_SECTIONS,
@@ -1877,5 +1881,45 @@ describe("the custom domain is optional", () => {
    */
   it("is still checked on the step that asks for it", () => {
     expect(WIZARD_STEP_FIELDS[0]).toContain("domain")
+  })
+})
+
+/**
+ * A POLYTECHNIC ANSWERS TO NBTE, AND THE LIST HAD NO NBTE IN IT.
+ *
+ * The sandbox's QA run onboarded "QA Onboarding Test Polytechnic" and its
+ * stored answers read `"regulator":"NUC"` — because that was the only way
+ * through. The regulator is recorded and never enforced (the column's own
+ * migration: "accreditation gating is per-programme, not per-tenant"), so the
+ * cost is not a broken gate; it is that the one field a compliance read would
+ * quote back was false.
+ *
+ * THIS DOES NOT MAKE A POLYTECHNIC ONBOARDABLE, and that is deliberate. Its
+ * ND and HND ladders have nowhere to live — `levels` is tenant-global with
+ * both columns UNIQUE, and `derivedLevels()` keys on duration alone, so two
+ * two-year ladders resolve to the same rungs however they are numbered. That
+ * half is a product ruling and a design gap, filed rather than guessed.
+ */
+describe("the regulator list", () => {
+  it("offers NBTE", () => {
+    expect(
+      provisionInstitutionSchema.safeParse(filled({ regulator: "NBTE" }))
+        .success
+    ).toBe(true)
+  })
+
+  /*
+   * THE TWO LISTS ARE MIRRORS AND MUST NOT DRIFT.
+   *
+   * `regulatorSchema` is what the wire accepts and `REGULATOR_OPTIONS` is what
+   * the operator can click. A value in the schema with no chip is unreachable;
+   * a chip with no schema member is refused on submit with a message about a
+   * field the operator did pick. Both halves of NBTE were added, and this is
+   * what holds the next one together.
+   */
+  it("offers a chip for every value the wire accepts, and no others", () => {
+    expect(REGULATOR_OPTIONS.map((option) => option.value)).toEqual(
+      regulatorSchema.options
+    )
   })
 })
