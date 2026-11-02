@@ -38,6 +38,15 @@ const contractFeeTermSchema = z.object({
   isActive: z.boolean(),
   amount: z.number().min(0).nullable(),
   revenueOwner: z.enum(["QVERSE", "SCHOOL", "SPLIT"]),
+  /*
+   * QVERSE'S SHARE OF A SHARED FEE, and nullable for the same reason `amount`
+   * is: the field means nothing on the other two owners, and the API clears it
+   * there rather than refusing it.
+   *
+   * It is NOT optional on a SPLIT fee, and that is enforced in the refinement
+   * below rather than here, because the condition is a sibling field's value.
+   */
+  splitPct: z.number().int().nullable(),
 })
 
 export const institutionStatusSchema = z.enum([
@@ -411,6 +420,34 @@ export const provisionInstitutionSchema =
      */
     for (const family of CONTRACT_FAMILIES) {
       const term = values.contractFees[family.key]
+
+      /*
+       * A SHARED FEE NEEDS ITS SHARE, AND NOT ONLY WHEN IT IS SWITCHED ON.
+       *
+       * The `isActive` gate above belongs to the amount — an unpriced fee that
+       * is off is a legal draft. The share is different: provisioning writes
+       * `revenue_owner` whatever `is_active` says
+       * (`ContractFeeProvisioner::seedFor`), and `FeeOwnership::normalise()`
+       * refuses a SPLIT with no percentage on every save. So a fee left OFF
+       * with the split chip picked and no share detonates provisioning exactly
+       * as a switched-on one does, eleven steps in. Gating this on `isActive`
+       * would reproduce the defect for the quieter half of the cases.
+       *
+       * THE SENTENCE IS THE DRAWN ONE — `feeContractChecks.ts:101`'s
+       * SPLIT_SHARE_OUT_OF_RANGE — and it covers an absent share as well as an
+       * out-of-range one, because the lifted control starts at 0 and 0 is
+       * outside 1-99. One sentence, one range, no second wording to drift.
+       */
+      if (
+        term.revenueOwner === "SPLIT" &&
+        (term.splitPct === null || term.splitPct < 1 || term.splitPct > 99)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["contractFees", family.key, "splitPct"],
+          message: `${family.name}: Qverse's share must be between 1% and 99%.`,
+        })
+      }
 
       if (term.isActive && term.amount === null) {
         ctx.addIssue({

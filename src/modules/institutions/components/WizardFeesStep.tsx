@@ -56,6 +56,67 @@ const SECTION: React.CSSProperties = {
   color: "var(--accent)",
 }
 
+/**
+ * `FeeEditor.tsx:419-463`, copied rather than imported.
+ *
+ * NOT A SECOND VISUAL DECISION: every value below is that component's, to the
+ * 72px field and the `'Geist Mono'` stack. Copied because it is a module-
+ * private helper of a 521-line editor and exporting it to reach it here would
+ * widen that file's surface for one caller — the same reason this step already
+ * carries its own `CARD` and `SECTION` rather than importing the drawer's.
+ *
+ * Uncontrolled and committed on blur, which is this step's amount field's own
+ * behaviour and for the reason the header gives: a controlled number input
+ * re-parses every keystroke.
+ */
+function Percent({
+  label,
+  suffix,
+  value,
+  onCommit,
+}: {
+  label: string
+  suffix: string
+  value: number
+  onCommit: (value: number) => void
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        marginTop: 12,
+        fontSize: 13,
+        flexWrap: "wrap",
+      }}
+    >
+      <span style={{ color: "var(--txt3)" }}>{label}</span>
+      <input
+        type="number"
+        defaultValue={value}
+        key={value}
+        aria-label={label}
+        onBlur={(event) => {
+          const next = Number(event.currentTarget.value)
+          if (Number.isFinite(next) && next !== value) onCommit(next)
+        }}
+        style={{
+          width: 72,
+          background: "var(--panel)",
+          border: "1px solid var(--line-strong)",
+          borderRadius: 9,
+          padding: "7px 9px",
+          fontFamily: "'Geist Mono', monospace",
+          fontSize: 12.5,
+          color: "var(--txt)",
+        }}
+      />
+      <span style={{ color: "var(--txt3)" }}>{suffix}</span>
+    </div>
+  )
+}
+
 export function WizardFeesStep({
   terms,
   short,
@@ -192,6 +253,31 @@ export function WizardFeesStep({
                 </button>
               ))}
             </div>
+
+            {/*
+              QVERSE'S SHARE, when the owner is the split chip — lifted whole
+              from `FeeEditor.tsx:156-161`, where it has always been drawn
+              beside these same chips. Same label, same suffix sentence, same
+              `Percent` shape, same `?? 0`.
+
+              IT WAS THE MISSING HALF OF A DRAWN PAIR, and that is the whole
+              defect it closes. The wizard lifted `ownerChips` — which offers
+              "Split between Qverse and {short}" — without the control that
+              makes the answer complete. An operator could therefore pick the
+              split, continue, and watch provisioning build a database, seed
+              ten steps, invite the primary admin and then roll the whole
+              school back: `FeeOwnership::normalise()` refuses a share-less
+              split on save, and `contract_fees_seeded` is step eleven of
+              twelve.
+            */}
+            {term.revenueOwner === "SPLIT" && (
+              <Percent
+                label="Qverse keeps"
+                suffix={`% · ${short} gets ${100 - (term.splitPct ?? 0)}%`}
+                value={term.splitPct ?? 0}
+                onCommit={(next) => onPatch(family.key, { splitPct: next })}
+              />
+            )}
 
             <div style={{ ...SECTION, marginTop: 18 }}>
               {CONTRACT_AMOUNT_SECTION}

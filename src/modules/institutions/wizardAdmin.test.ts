@@ -1679,3 +1679,138 @@ describe("the schema's website fields", () => {
     }
   })
 })
+
+/**
+ * A SHARED FEE NEEDS ITS SHARE, AND THE WIZARD HAS TO ASK FOR IT.
+ *
+ * This is the defect that stopped a real onboarding run on the sandbox, and it
+ * is worth stating in full because every link in it looked reasonable:
+ *
+ *  - step 4 lifts `ownerChips`, which offers "Split between Qverse and
+ *    {short}" (`feeContractChips.ts:43`);
+ *  - it did not lift the percentage input that has always been drawn beside
+ *    those chips (`FeeEditor.tsx:156-161`);
+ *  - so the wizard could send `{revenueOwner: "SPLIT"}` with no share;
+ *  - `ProvisionTenantRequest` accepted it, on a comment that said
+ *    `FeeType::booted()` would "normalise the trio" — true for the other two
+ *    owners, false for this one;
+ *  - `FeeOwnership::normalise()` refuses a share-less split on save, by
+ *    design, because inventing a percentage "would put a figure nobody chose
+ *    on somebody's money";
+ *  - and `contract_fees_seeded` is step ELEVEN of twelve, so the school was
+ *    built, seeded, its primary admin invited, and then rolled back.
+ *
+ * Run 11 on the sandbox stored exactly
+ * `"tui":{"isActive":true,"amount":100000,"revenueOwner":"SPLIT"}`.
+ */
+describe("the split share (the sandbox's run-11 failure)", () => {
+  const split = (over: Record<string, unknown>) =>
+    filled({
+      contractFees: {
+        ...defaultContractFees(),
+        tui: {
+          isActive: true,
+          amount: 100000,
+          revenueOwner: "SPLIT",
+          splitPct: null,
+          ...over,
+        },
+      },
+    })
+
+  const SENTENCE = "Tuition fee: Qverse's share must be between 1% and 99%."
+
+  it("refuses the exact payload that killed run 11", () => {
+    expect(issuesAt(split({}), "contractFees.tui.splitPct")).toEqual([SENTENCE])
+  })
+
+  /*
+   * THE SENTENCE IS THE CONSOLE'S OWN, not a second wording for the same
+   * state: `feeContractChecks.ts:101` draws SPLIT_SHARE_OUT_OF_RANGE as
+   * "{name}: Qverse's share must be between 1% and 99%." A refusal invented
+   * here would read differently at step 4 and in the drawer for one fact.
+   */
+  it("says it in the console's drawn words", () => {
+    const drawn = readFileSync(
+      path.join(
+        process.cwd(),
+        "src/modules/institutions/drawer/feeContractChecks.ts"
+      ),
+      "utf8"
+    )
+
+    expect(drawn).toContain("Qverse's share must be between 1% and 99%.")
+  })
+
+  /*
+   * THE DISCRIMINATING CASE, and the one a gate written the obvious way would
+   * have missed. The amount's refusal is gated on `isActive`, because an
+   * unpriced fee that is switched off is a legal draft. The share is NOT:
+   * `ContractFeeProvisioner::seedFor` assigns `revenue_owner` whatever
+   * `is_active` says, and `normalise()` runs on every save — so a fee left OFF
+   * with the split chip picked detonates provisioning exactly as a switched-on
+   * one does. Gating this on `isActive` reproduces the defect for the quieter
+   * half of the cases, and this test is what reddens if anybody does.
+   */
+  it("refuses a share-less split even while the fee is switched OFF", () => {
+    expect(
+      issuesAt(
+        split({ isActive: false, amount: null }),
+        "contractFees.tui.splitPct"
+      )
+    ).toEqual([SENTENCE])
+  })
+
+  it("refuses both ends of the range and accepts both edges inside it", () => {
+    expect(
+      issuesAt(split({ splitPct: 0 }), "contractFees.tui.splitPct")
+    ).toEqual([SENTENCE])
+    expect(
+      issuesAt(split({ splitPct: 100 }), "contractFees.tui.splitPct")
+    ).toEqual([SENTENCE])
+    expect(
+      issuesAt(split({ splitPct: 1 }), "contractFees.tui.splitPct")
+    ).toEqual([])
+    expect(
+      issuesAt(split({ splitPct: 99 }), "contractFees.tui.splitPct")
+    ).toEqual([])
+  })
+
+  /*
+   * The other two owners carry no share, and must not be asked for one: the
+   * API clears the field for them as meaningless, so a refusal here would
+   * block a wizard over a figure that will never be stored.
+   */
+  it("asks no share of a Qverse-owned or school-owned fee", () => {
+    for (const revenueOwner of ["QVERSE", "SCHOOL"] as const) {
+      expect(
+        issuesAt(
+          split({ revenueOwner, splitPct: null }),
+          "contractFees.tui.splitPct"
+        )
+      ).toEqual([])
+    }
+  })
+
+  /*
+   * THE CONTROL ITSELF. The schema refusing a share-less split is only half a
+   * fix: if the step draws no field, the operator is refused with no way to
+   * comply. Read off the source the way this suite's neighbours read the
+   * dialog's wiring.
+   */
+  it("draws the percentage input beside the split chip", () => {
+    const step = readFileSync(
+      path.join(
+        process.cwd(),
+        "src/modules/institutions/components/WizardFeesStep.tsx"
+      ),
+      "utf8"
+    )
+
+    expect(step).toContain('term.revenueOwner === "SPLIT"')
+    expect(step).toContain('label="Qverse keeps"')
+    expect(step).toContain("onPatch(family.key, { splitPct: next })")
+    // The drawer's own suffix sentence, which names what the school gets.
+    expect(step).toContain("gets ${100 - (term.splitPct ?? 0)}%")
+  })
+})

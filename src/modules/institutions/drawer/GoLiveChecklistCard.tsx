@@ -440,7 +440,6 @@ function TestRegistrationBox({
                 fontFamily: "'Geist Mono', monospace",
                 fontSize: 12.5,
                 color: "var(--txt)",
-                outline: "none",
               }}
             />
             <button

@@ -152,8 +152,18 @@ describe("the drawn vocabularies", () => {
 describe("B140 §4's review lines", () => {
   it("lists only the fees that are switched on, in the builder's order", () => {
     const terms = defaultContractFees()
-    terms.tui = { isActive: true, amount: 180000, revenueOwner: "SCHOOL" }
-    terms.reg = { isActive: true, amount: 7500, revenueOwner: "SCHOOL" }
+    terms.tui = {
+      isActive: true,
+      amount: 180000,
+      revenueOwner: "SCHOOL",
+      splitPct: null,
+    }
+    terms.reg = {
+      isActive: true,
+      amount: 7500,
+      revenueOwner: "SCHOOL",
+      splitPct: null,
+    }
 
     expect(activeFeeRows(terms, "UNILAG").map((row) => row.k)).toEqual([
       "Registration fee",
@@ -174,7 +184,12 @@ describe("B140 §4's review lines", () => {
    */
   it("draws the figure through the one money formatter", () => {
     const terms = defaultContractFees()
-    terms.acc = { isActive: true, amount: 25000.5, revenueOwner: "QVERSE" }
+    terms.acc = {
+      isActive: true,
+      amount: 25000.5,
+      revenueOwner: "QVERSE",
+      splitPct: null,
+    }
 
     expect(activeFeeRows(terms, "UNILAG")[0].v).toBe(
       "₦25,000.50 · Qverse revenue · At LMS account creation"

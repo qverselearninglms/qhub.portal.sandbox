@@ -135,9 +135,28 @@ export const CONTRACT_DRAFT_AT_REVIEW =
  */
 export function defaultContractFees(): ContractFeeTerms {
   return {
-    reg: { isActive: false, amount: null, revenueOwner: "SCHOOL" },
-    acc: { isActive: false, amount: null, revenueOwner: "QVERSE" },
-    tui: { isActive: false, amount: null, revenueOwner: "SCHOOL" },
+    // `splitPct` starts null on all three, not at a number: none of them is
+    // SPLIT by default, and a figure sitting on a Qverse- or school-owned fee
+    // is the state the API clears as meaningless. The lifted control shows 0
+    // for a null, exactly as the drawer's does (`FeeEditor.tsx:160`).
+    reg: {
+      isActive: false,
+      amount: null,
+      revenueOwner: "SCHOOL",
+      splitPct: null,
+    },
+    acc: {
+      isActive: false,
+      amount: null,
+      revenueOwner: "QVERSE",
+      splitPct: null,
+    },
+    tui: {
+      isActive: false,
+      amount: null,
+      revenueOwner: "SCHOOL",
+      splitPct: null,
+    },
   }
 }
 
