@@ -59,6 +59,7 @@ import {
   normalisedCourseCode,
   programmeCoursesAt,
   programmeLevelName,
+  shownLevelId,
   coursesEmptyLine,
   programmeLevelChips,
 } from "@/modules/platform-programmes/components/programme-courses"
@@ -496,20 +497,28 @@ export function ProgrammesTab({
   const addCourse = () => {
     const ladder = ladderRead.data
 
+    /*
+     * THE RUNG ON SCREEN, not the stored selection. The list falls back to the
+     * first rung before any chip is touched, so adding must file onto that
+     * same one — otherwise the operator adds a course to a level whose courses
+     * they are not looking at.
+     */
+    const rung = shownLevelId(ladder, levelId)
+
     if (
       school === null ||
       selected === null ||
-      levelId === null ||
-      ladder === undefined
+      ladder === undefined ||
+      rung === null
     ) {
       return
     }
 
-    const levelName = programmeLevelName(ladder, levelId)
+    const levelName = programmeLevelName(ladder, rung)
 
     const refusal = addCourseRefusal(
       newCourse,
-      programmeCoursesAt(ladder, levelId),
+      programmeCoursesAt(ladder, rung),
       levelName
     )
 
@@ -525,7 +534,7 @@ export function ProgrammesTab({
       {
         tenantId: school,
         programmeId: selected.id,
-        levelId,
+        levelId: rung,
         payload: {
           code,
           title: newCourse.title.trim(),
@@ -1961,7 +1970,20 @@ export function ProgrammesTab({
                 WRITE-GATED LIKE THE ✕ BESIDE IT. `mayWrite` is the same
                 `programmes.manage` the unassign and the semester toggle take.
               */}
-              {mayWrite ? (
+              {/*
+                AND ONLY WHERE THERE IS A RUNG TO FILE IT ON. A cohort
+                programme has no level chips by construction
+                (`programmeLevelChips` is empty for one), so `levelId` is null,
+                the API takes the level as a PATH SEGMENT, and the row would
+                render and silently do nothing when pressed. Offering a control
+                that cannot work is worse than withholding it.
+
+                The cohort courses card has no drawn state of its own at all —
+                that is a standing Design gap, recorded in
+                `programme-courses.ts` — so this withholds rather than invents
+                a sentence for it.
+              */}
+              {mayWrite && shownLevelId(ladderRead.data, levelId) !== null ? (
                 <>
                   <div
                     style={{

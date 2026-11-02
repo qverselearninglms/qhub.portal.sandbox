@@ -433,3 +433,33 @@ export function programmeLevelName(
 
   return ladder.levels.find((level) => level.id === levelId)?.name ?? ""
 }
+
+/**
+ * The rung the card is ACTUALLY showing — the selected chip, or the first.
+ *
+ * `programmeCoursesAt` already falls back to `ladder.levels[0]` when nothing
+ * is selected, so the list draws the first rung's courses before the operator
+ * touches a chip. Anything that ACTS on that list has to resolve the level the
+ * same way or it acts on a different rung than the one on screen — and the
+ * add row, whose API takes the level as a path segment, would simply do
+ * nothing while `levelId` was null.
+ *
+ * Null only for a programme with no rungs at all, which is a cohort.
+ */
+export function shownLevelId(
+  ladder: ProgrammeCourseLadder | undefined,
+  activeLevelId: number | null
+): number | null {
+  if (ladder === undefined) {
+    return null
+  }
+
+  if (
+    activeLevelId !== null &&
+    ladder.levels.some((l) => l.id === activeLevelId)
+  ) {
+    return activeLevelId
+  }
+
+  return ladder.levels[0]?.id ?? null
+}
