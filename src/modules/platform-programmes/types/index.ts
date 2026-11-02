@@ -21,6 +21,10 @@ export const PROGRAMME_CATEGORIES = [
   "DEGREE",
   "POSTGRADUATE",
   "CERTIFICATE",
+  // B160 §6's fourth category, for polytechnics. The position is the ruling:
+  // "Degree · Postgraduate · Certificate · Diploma · Secondary school", and
+  // the canvas agrees (`b160/programmes.js:6`).
+  "DIPLOMA",
   "SECONDARY_SCHOOL",
 ] as const
 

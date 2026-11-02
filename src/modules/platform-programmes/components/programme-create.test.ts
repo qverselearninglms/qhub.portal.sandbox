@@ -53,6 +53,7 @@ describe("the degree-awarded options", () => {
     expect(Object.keys(DEGREE_AWARDS).sort()).toEqual([
       "CERTIFICATE",
       "DEGREE",
+      "DIPLOMA",
       "POSTGRADUATE",
       "SECONDARY_SCHOOL",
     ])
@@ -97,6 +98,22 @@ describe("the degree-awarded options", () => {
       "Diploma certificate",
     ])
     expect(degreeAwardOptions("SECONDARY_SCHOOL")).toEqual(["SSCE"])
+  })
+
+  /**
+   * B160 §6's two long forms, and the PAIR is the assertion.
+   *
+   * CERTIFICATE offers "Diploma certificate" and DIPLOMA offers "National
+   * Diploma (ND)" — two different vocabularies whose words nearly collide, so
+   * asserting DIPLOMA alone would not catch it being wired to the certificate
+   * list. Both are pinned together.
+   */
+  it("offers the two diploma awards, which are not the certificate one", () => {
+    expect(degreeAwardOptions("DIPLOMA")).toEqual([
+      "National Diploma (ND)",
+      "Higher National Diploma (HND)",
+    ])
+    expect(degreeAwardOptions("DIPLOMA")).not.toContain("Diploma certificate")
   })
 
   /**

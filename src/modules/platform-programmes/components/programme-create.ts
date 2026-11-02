@@ -39,6 +39,7 @@ type CategoryKey =
   | "DEGREE"
   | "POSTGRADUATE"
   | "CERTIFICATE"
+  | "DIPLOMA"
   | "SECONDARY_SCHOOL"
 
 /**
@@ -59,6 +60,11 @@ export const DEGREE_AWARDS: Record<CategoryKey, string[]> = {
   DEGREE: ["B.Sc.", "B.A.", "B.Eng.", "B.Ed.", "LL.B.", "MBBS", "B.N.Sc."],
   POSTGRADUATE: ["M.Sc.", "M.A.", "MBA", "M.Ed.", "PGD", "Ph.D."],
   CERTIFICATE: ["Certificate", "Diploma certificate"],
+  // B160 §6's `DIPLOMA_AWARDS`, verbatim, and the canvas's own AW map agrees.
+  // Note CERTIFICATE above already offers a "Diploma certificate" — a
+  // different thing, and the reason these two read so closely: a certificate
+  // course may award a diploma without the programme being an ND or an HND.
+  DIPLOMA: ["National Diploma (ND)", "Higher National Diploma (HND)"],
   SECONDARY_SCHOOL: ["SSCE"],
 }
 

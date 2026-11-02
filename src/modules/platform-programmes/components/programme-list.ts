@@ -61,6 +61,12 @@ export const PROGRAMME_CATEGORY_LABELS: Record<string, string> = {
   DEGREE: "Degree",
   POSTGRADUATE: "Postgraduate",
   CERTIFICATE: "Certificate",
+  // "Diploma", NOT §6's "Diploma (ND / HND)". That longer string is
+  // `CategoryProfile.label`, the onboarding wizard's card title; this map is
+  // the server's own `Program::CATEGORY_LABELS`, which the canvas's TYPES
+  // list agrees with exactly ("Diploma", fourth, at b160/programmes.js:6).
+  // The same split the docblock above already describes for the other two.
+  DIPLOMA: "Diploma",
   SECONDARY_SCHOOL: "Secondary school",
 }
 

@@ -11,6 +11,7 @@ import {
   programmeStatusChips,
   programmeSubLine,
 } from "@/modules/platform-programmes/components/programme-list"
+import { PROGRAMME_CATEGORIES } from "@/modules/platform-programmes/types"
 import type { Programme } from "@/modules/platform-programmes/types"
 import { PROGRAMME_STATUSES } from "@/modules/platform-programmes/types"
 
@@ -51,15 +52,28 @@ const aProgramme = (over: Partial<Programme> = {}): Programme =>
 
 describe("the programme type labels", () => {
   /**
-   * ALL FOUR, because the server publishes the key and never the label, so an
-   * unmapped category prints a SHOUTED CONSTANT into a sentence-case line.
+   * EVERY CATEGORY, because the server publishes the key and never the label,
+   * so an unmapped category prints a SHOUTED CONSTANT into a sentence-case
+   * line.
+   *
+   * THE COUNT IS DERIVED AND NO LONGER A LITERAL. It was `toHaveLength(4)`,
+   * and B160 §6's fifth category reddened it — correctly, but it is the kind
+   * of literal that is updated to the new total and then stops meaning
+   * anything. Comparing the two structures' sizes is what the test is
+   * actually for: the ordered list and the label map have to agree, because a
+   * key in one and not the other gives either an option labelled with a
+   * shouted constant or a label nobody can choose, and the docblock on
+   * `programmeCategoryOptions` says neither shows up as a type error.
    */
   it("labels every category the server can send", () => {
     expect(programmeCategoryLabel("DEGREE")).toBe("Degree")
     expect(programmeCategoryLabel("POSTGRADUATE")).toBe("Postgraduate")
     expect(programmeCategoryLabel("CERTIFICATE")).toBe("Certificate")
+    expect(programmeCategoryLabel("DIPLOMA")).toBe("Diploma")
     expect(programmeCategoryLabel("SECONDARY_SCHOOL")).toBe("Secondary school")
-    expect(Object.keys(PROGRAMME_CATEGORY_LABELS)).toHaveLength(4)
+    expect(Object.keys(PROGRAMME_CATEGORY_LABELS)).toHaveLength(
+      PROGRAMME_CATEGORIES.length
+    )
   })
 
   /**
@@ -86,6 +100,8 @@ describe("the programme type labels", () => {
       { value: "DEGREE", label: "Degree" },
       { value: "POSTGRADUATE", label: "Postgraduate" },
       { value: "CERTIFICATE", label: "Certificate" },
+      // Fourth, per B160 §6 and the canvas's TYPES list.
+      { value: "DIPLOMA", label: "Diploma" },
       { value: "SECONDARY_SCHOOL", label: "Secondary school" },
     ])
   })
@@ -96,9 +112,23 @@ describe("the programme type labels", () => {
     }
   })
 
-  /** A retired or unknown key prints itself rather than "undefined". */
+  /**
+   * An unknown key prints itself rather than "undefined".
+   *
+   * THE EXAMPLE USED TO BE "DIPLOMA", chosen because B93 §7 had retired it.
+   * B160 §6 re-adds it, so it now has a label and can no longer stand for an
+   * unmapped key — leaving it here would have asserted the fallback against a
+   * key that no longer takes it, which passes while testing nothing.
+   * "FOUNDATION" is the hypothetical fifth type the server-side guard's own
+   * docblock uses (`WhatAProgrammeTypeIsCalledTest`).
+   */
   it("falls back to the key it was handed", () => {
-    expect(programmeCategoryLabel("DIPLOMA")).toBe("DIPLOMA")
+    expect(programmeCategoryLabel("FOUNDATION")).toBe("FOUNDATION")
+  })
+
+  /** And DIPLOMA is no longer unmapped, which is the other half of that. */
+  it("labels DIPLOMA rather than falling back to it", () => {
+    expect(programmeCategoryLabel("DIPLOMA")).toBe("Diploma")
   })
 })
 
