@@ -473,7 +473,7 @@ function TestRegistrationBox({
 
           {record.isError && (
             <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
-              {serverWords(record.error) ?? "This didn’t work. Try again."}
+              {serverWords(record.error) ?? "This didn't work. Try again."}
             </div>
           )}
         </>
@@ -656,7 +656,7 @@ function MarkLive({
 
       {markLive.isError && (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
-          {serverWords(markLive.error) ?? "This didn’t work. Try again."}
+          {serverWords(markLive.error) ?? "This didn't work. Try again."}
         </div>
       )}
 

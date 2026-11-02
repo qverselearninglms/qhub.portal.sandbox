@@ -152,6 +152,18 @@ export default function PlatformRegistrationFormPage() {
           <RegistrationFormScreen
             mayWrite={can("regforms.manage")}
             visibleTabs={CONSOLE_TAB_KEYS}
+            /*
+             * B139 §6e — the console uploads a school's admission list until
+             * it goes live, and not after. Taken off the institution read this
+             * page already makes rather than a second request for the whole
+             * go-live checklist.
+             *
+             * `?? null` while the read is in flight, which resolves to NOT
+             * live: the cards show, and the server refuses a late write with
+             * its own 409. Defaulting the other way would withhold the upload
+             * every time the read was slow, which is the bug this closes.
+             */
+            schoolIsLive={(named.data?.liveAt ?? null) !== null}
           />
         </RegistrationFormHostProvider>
       ) : (

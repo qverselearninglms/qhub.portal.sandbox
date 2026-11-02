@@ -83,15 +83,43 @@ describe("the admission list's base, which is the exception", () => {
   })
 
   /**
-   * THE CONSOLE CANNOT WRITE THIS LIST, and that is a reading of the route
-   * table rather than a policy taken in the client: the registry has
-   * `check`, `import` and `uploads`; the console has none of the three, and
-   * `platform.php:1166` says so in those words. B143 §7 confirms it for this
-   * slice.
+   * THE WINDOW IS B139 §6e's, AND IT IS THE SCHOOL'S STATE, NOT THE HOST'S.
+   *
+   * This used to assert the console could never write the list, on a true
+   * reading of the route table: it had none of the three verbs. It has all
+   * three now, because a go-live clause (`admission_list_imported`) could
+   * otherwise not be met by anybody — a school Qverse is standing up has
+   * nobody in its registry yet, its primary admin having been invited and not
+   * signed in.
+   *
+   * §6e: "Once a school passes go-live, the console stays read-only on its
+   * admission list." So the console writes BEFORE go-live and not after, and
+   * the registry writes always — its own registrar owns that list in both
+   * states.
+   *
+   * ASSERTED AS A PAIR ON THE CONSOLE. The before-live half alone would pass
+   * against a gate that never closes, and the after-live half alone against
+   * one that never opens.
    */
-  it("is writable on the registry and not on the console", () => {
-    expect(admissionListIsWritable(REGISTRY_HOST)).toBe(true)
-    expect(admissionListIsWritable(consoleHost(42))).toBe(false)
+  it("lets the console write this list only until the school is live", () => {
+    expect(admissionListIsWritable(consoleHost(42), false)).toBe(true)
+    expect(admissionListIsWritable(consoleHost(42), true)).toBe(false)
+  })
+
+  /** The registrar owns the list before AND after go-live. */
+  it("never withholds it from the registry", () => {
+    expect(admissionListIsWritable(REGISTRY_HOST, false)).toBe(true)
+    expect(admissionListIsWritable(REGISTRY_HOST, true)).toBe(true)
+  })
+
+  /**
+   * DEFAULTS TO WRITABLE, so a caller that has not loaded the live flag yet
+   * gets the cards rather than silently losing them — the alternative default
+   * hides the upload whenever the drawer's read is in flight, which is the
+   * reported bug wearing a different hat.
+   */
+  it("assumes not-yet-live when nobody says", () => {
+    expect(admissionListIsWritable(consoleHost(42))).toBe(true)
   })
 })
 

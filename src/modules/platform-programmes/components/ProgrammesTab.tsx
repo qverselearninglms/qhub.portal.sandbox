@@ -54,7 +54,11 @@ import {
   offLadderCourseLine,
   offLadderHeading,
   programmeCourseSummary,
+  COURSE_CODE_EXAMPLE,
+  addCourseRefusal,
+  normalisedCourseCode,
   programmeCoursesAt,
+  programmeLevelName,
   coursesEmptyLine,
   programmeLevelChips,
 } from "@/modules/platform-programmes/components/programme-courses"
@@ -75,6 +79,7 @@ import {
   usePlatformProgrammes,
   useProgrammeCourseLadder,
   useProgrammeHistory,
+  useAddProgrammeCourse,
   useRemoveProgrammeCourse,
   useTenantDepartments,
   useUpdateProgrammeCourse,
@@ -342,6 +347,21 @@ export function ProgrammesTab({
 
   const courseEdit = useUpdateProgrammeCourse()
   const courseRemove = useRemoveProgrammeCourse()
+  const courseAdd = useAddProgrammeCourse()
+
+  /*
+   * THE ADD ROW'S OWN DRAFT. The semester SURVIVES a successful add
+   * (`nc: { code: "", title: "", units: "", sem: N.sem }`): an operator filing
+   * a level's first-semester courses files several, and resetting the toggle
+   * each time would make them set it again per course.
+   */
+  const [newCourse, setNewCourse] = useState({
+    code: "",
+    title: "",
+    units: "",
+    semester: 1,
+  })
+  const [newCourseError, setNewCourseError] = useState("")
   const assign = useAssignLecturer()
   const unassign = useUnassignLecturer()
   const update = useUpdateProgramme()
@@ -453,6 +473,78 @@ export function ProgrammesTab({
       {
         onSuccess: () =>
           toast.success(`${code} unassigned from this programme.`),
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          toast.error(writeFailure(error))
+        },
+      }
+    )
+  }
+
+  /**
+   * S8.15 — put a course on this level.
+   *
+   * THE WRITE THAT MAKES A PROGRAMME OPENABLE. Approval wants a course on the
+   * programme's first level and the only other way to file one was the bulk
+   * course import, so a pilot school with a single programme could clear every
+   * other go-live clause and never open it.
+   *
+   * REFUSED LOCALLY FIRST, in the canvas's own words and its own order, so the
+   * common mistakes never cost a round trip — and the duplicate check needs
+   * the level's courses, which only the client has in hand.
+   */
+  const addCourse = () => {
+    const ladder = ladderRead.data
+
+    if (
+      school === null ||
+      selected === null ||
+      levelId === null ||
+      ladder === undefined
+    ) {
+      return
+    }
+
+    const levelName = programmeLevelName(ladder, levelId)
+
+    const refusal = addCourseRefusal(
+      newCourse,
+      programmeCoursesAt(ladder, levelId),
+      levelName
+    )
+
+    if (refusal !== null) {
+      setNewCourseError(refusal)
+
+      return
+    }
+
+    const code = normalisedCourseCode(newCourse.code)
+
+    courseAdd.mutate(
+      {
+        tenantId: school,
+        programmeId: selected.id,
+        levelId,
+        payload: {
+          code,
+          title: newCourse.title.trim(),
+          creditUnits: Number(newCourse.units),
+          curriculumSemester: newCourse.semester,
+        },
+      },
+      {
+        onSuccess: () => {
+          toast.success(`${code} added to ${levelName}.`)
+          // The semester is kept; see the draft's own note.
+          setNewCourse({
+            code: "",
+            title: "",
+            units: "",
+            semester: newCourse.semester,
+          })
+          setNewCourseError("")
+        },
         onError: (error: unknown) => {
           reportRefusal(error)
           toast.error(writeFailure(error))
@@ -1855,6 +1947,168 @@ export function ProgrammesTab({
                     )
                   )}
                 </div>
+              ) : null}
+
+              {/*
+                `:121-128` — the add row, under the list and under the
+                out-of-ladder box, exactly where the canvas puts it.
+
+                S8.15'S LAST MILE. Everything else on this card has shipped;
+                without this row a programme could not be OPENED from the
+                console at all, because approval wants a course on the first
+                level and the only way to file one was the bulk course import.
+
+                WRITE-GATED LIKE THE ✕ BESIDE IT. `mayWrite` is the same
+                `programmes.manage` the unassign and the semester toggle take.
+              */}
+              {mayWrite ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      marginTop: 12,
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                    }}
+                  >
+                    <input
+                      value={newCourse.code}
+                      onChange={(event) => {
+                        setNewCourse({
+                          ...newCourse,
+                          // Upper-cased on the way in: the API's regex is
+                          // `[A-Z]{3}` and an operator typing "mcb 103" is not
+                          // making a mistake worth a refusal.
+                          code: event.target.value.toUpperCase(),
+                        })
+                        setNewCourseError("")
+                      }}
+                      placeholder={COURSE_CODE_EXAMPLE}
+                      aria-label="Course code"
+                      style={{
+                        width: 100,
+                        background: "var(--panel)",
+                        border: "1px solid var(--line-strong)",
+                        borderRadius: 9,
+                        padding: "7px 9px",
+                        fontFamily: "'Geist Mono', monospace",
+                        fontSize: 12.5,
+                        color: "var(--txt)",
+                      }}
+                    />
+
+                    <input
+                      value={newCourse.title}
+                      onChange={(event) => {
+                        setNewCourse({
+                          ...newCourse,
+                          title: event.target.value,
+                        })
+                        setNewCourseError("")
+                      }}
+                      placeholder="Course title"
+                      aria-label="Course title"
+                      style={{
+                        flex: 1,
+                        minWidth: 160,
+                        background: "var(--panel)",
+                        border: "1px solid var(--line-strong)",
+                        borderRadius: 9,
+                        padding: "7px 9px",
+                        fontSize: 12.5,
+                        color: "var(--txt)",
+                      }}
+                    />
+
+                    <input
+                      value={newCourse.units}
+                      onChange={(event) => {
+                        setNewCourse({
+                          ...newCourse,
+                          units: event.target.value,
+                        })
+                        setNewCourseError("")
+                      }}
+                      placeholder="Units"
+                      aria-label="Credit units"
+                      style={{
+                        width: 64,
+                        background: "var(--panel)",
+                        border: "1px solid var(--line-strong)",
+                        borderRadius: 9,
+                        padding: "7px 9px",
+                        fontFamily: "'Geist Mono', monospace",
+                        fontSize: 12.5,
+                        color: "var(--txt)",
+                      }}
+                    />
+
+                    {/*
+                      The canvas's semester toggle (`:125`), two-state: it reads
+                      "1st semester" or "2nd semester" and never "Not set",
+                      which is the COURSE LIST's display for a course that has
+                      none. A new course is filed into one.
+                    */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewCourse({
+                          ...newCourse,
+                          semester: newCourse.semester === 1 ? 2 : 1,
+                        })
+                      }
+                      style={{
+                        fontSize: 12,
+                        color: "var(--txt2)",
+                        border: "1px solid var(--line-strong)",
+                        borderRadius: 9,
+                        padding: "7px 10px",
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                        background: "transparent",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      {newCourse.semester === 1
+                        ? "1st semester"
+                        : "2nd semester"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={addCourse}
+                      disabled={courseAdd.isPending}
+                      style={{
+                        background: "var(--accent)",
+                        color: "#fff",
+                        fontSize: 12.5,
+                        fontWeight: 500,
+                        padding: "8px 14px",
+                        borderRadius: 9,
+                        cursor: courseAdd.isPending ? "default" : "pointer",
+                        border: "none",
+                        fontFamily: "inherit",
+                        opacity: courseAdd.isPending ? 0.6 : 1,
+                      }}
+                    >
+                      Add course
+                    </button>
+                  </div>
+
+                  {/* `:128` — the row's own refusal, in the canvas's words. */}
+                  {newCourseError !== "" ? (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: "var(--neg)",
+                        marginTop: 6,
+                      }}
+                    >
+                      {newCourseError}
+                    </div>
+                  ) : null}
+                </>
               ) : null}
             </div>
           )}

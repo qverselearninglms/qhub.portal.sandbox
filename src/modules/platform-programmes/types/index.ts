@@ -307,3 +307,22 @@ export type ConsoleDepartment = {
   facultyName: string | null
   isActive: boolean
 }
+
+/**
+ * What the drawn add row sends — `Programmes.dc.html`'s code, title, units and
+ * semester toggle, and nothing else.
+ *
+ * NO `levelId`. The row sits under the level chip the operator has selected,
+ * so the level is the card's state and travels as a path segment; the API
+ * refuses to take it from the body on purpose, or a client could file a course
+ * at a level the card is not showing.
+ *
+ * `curriculumSemester` is optional because the toggle can be left alone and a
+ * course with no semester is a legal course.
+ */
+export type AddCoursePayload = {
+  code: string
+  title: string
+  creditUnits: number
+  curriculumSemester?: number
+}

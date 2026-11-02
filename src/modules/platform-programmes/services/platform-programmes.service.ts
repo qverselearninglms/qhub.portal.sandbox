@@ -5,6 +5,7 @@ import {
   updateProgrammeSchema,
 } from "@/modules/platform-programmes/schemas"
 import type {
+  AddCoursePayload,
   ConsoleDepartment,
   CreateProgrammePayload,
   Programme,
@@ -116,6 +117,34 @@ export const platformProgrammesService = {
   ): Promise<unknown> =>
     apiClient.patch(
       `/platform/tenants/${tenantId}/programmes/${programmeId}/courses/${courseId}`,
+      payload,
+      AUTH
+    ),
+
+  /**
+   * Add a course to a programme AT A LEVEL — S8.15, and the write that stops a
+   * programme being unopenable.
+   *
+   * A programme cannot be OPENED without a course on its first level, and
+   * until now the only way to put one there was the bulk course import. So a
+   * pilot school with one programme could be provisioned, pass every other
+   * go-live clause, and never open its programme.
+   *
+   * THE LEVEL IS A PATH SEGMENT, NOT A FIELD, and the API is deliberate about
+   * it: the drawn add row sits under the level chip the operator has selected,
+   * so the level is the card's state. A `levelId` in the body would let a
+   * client file a course at a level the card is not showing.
+   *
+   * Needs `programmes.manage`.
+   */
+  addCourse: (
+    tenantId: number,
+    programmeId: number,
+    levelId: number,
+    payload: AddCoursePayload
+  ): Promise<unknown> =>
+    apiClient.post(
+      `/platform/tenants/${tenantId}/programmes/${programmeId}/levels/${levelId}/courses`,
       payload,
       AUTH
     ),

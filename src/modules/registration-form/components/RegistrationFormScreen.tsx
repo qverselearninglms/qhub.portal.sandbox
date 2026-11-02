@@ -69,6 +69,7 @@ const MONO = { fontFamily: "var(--font-geist-mono), monospace" } as const
 export function RegistrationFormScreen({
   mayWrite = true,
   visibleTabs,
+  schoolIsLive = false,
 }: {
   /**
    * Whether this operator may change the form.
@@ -94,6 +95,19 @@ export function RegistrationFormScreen({
    * `CONSOLE_TAB_KEYS`, the six without Submissions.
    */
   visibleTabs?: readonly RegistrationTabKey[]
+  /**
+   * Whether this school has passed go-live — B139 §6e's window on the
+   * admission list's write cards.
+   *
+   * ONLY THE CONSOLE PASSES IT, and only the admission list reads it: §6e
+   * keeps the console read-only on a list a live school now owns, and the
+   * registry's own registrar is never gated by it.
+   *
+   * DEFAULTS TO FALSE, the writable side, so a host that does not know yet
+   * shows the cards rather than silently withholding them while a read is in
+   * flight.
+   */
+  schoolIsLive?: boolean
 }) {
   const [tab, setTab] = useState<RegistrationTabKey>("build")
   /** Which step the Build tab is editing — a stored id, or the review step. */
@@ -495,7 +509,11 @@ export function RegistrationFormScreen({
           }
         </div>
       ) : tab === "admits" ? (
-        <AdmissionListTab draft={draft.data?.draft} mayWrite={mayWrite} />
+        <AdmissionListTab
+          draft={draft.data?.draft}
+          mayWrite={mayWrite}
+          schoolIsLive={schoolIsLive}
+        />
       ) : tab === "publish" ? (
         <PublishTab
           draft={draft.data?.draft}

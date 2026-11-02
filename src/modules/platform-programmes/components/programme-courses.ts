@@ -351,3 +351,85 @@ export function coursesEmptyLine(
     ? "No courses at this level yet."
     : `No courses at ${level.name} yet.`
 }
+
+/** The drawn placeholder, and the shape a code must take (`Programmes.dc.html:122`). */
+export const COURSE_CODE_EXAMPLE = "MCB 103"
+
+/**
+ * The add row's own refusals, in the canvas's order and its exact words.
+ *
+ * ORDER MATTERS AND IS THE CANVAS'S: code shape, then the duplicate, then the
+ * title, then the units. An operator fixing one is shown the next, and a
+ * different order would walk them through the same form differently.
+ *
+ * THE DUPLICATE CHECK IS PER LEVEL AND IGNORES THE SPACE, which is the
+ * canvas's `c.code.replace(" ", "") === N.code.trim().replace(" ", "")`: "MCB
+ * 103" and "MCB103" are the same course, and the API's own regex accepts only
+ * the spaced form, so a client that compared raw strings would send a 422 the
+ * operator could not read as a duplicate.
+ *
+ * Returns null when the row is good to send.
+ */
+export function addCourseRefusal(
+  draft: { code: string; title: string; units: string },
+  coursesAtThisLevel: Array<{ code: string }>,
+  levelLabel: string
+): string | null {
+  const code = draft.code.trim()
+
+  if (!/^[A-Z]{3} ?\d{3}$/.test(code)) {
+    return `Course codes look like ${COURSE_CODE_EXAMPLE}.`
+  }
+
+  const bare = (value: string): string => value.replace(" ", "")
+
+  if (coursesAtThisLevel.some((course) => bare(course.code) === bare(code))) {
+    return `${code} is already at ${levelLabel}.`
+  }
+
+  if (draft.title.trim() === "") {
+    return "Add the course title."
+  }
+
+  const units = Number(draft.units)
+
+  if (!(units >= 1 && units <= 6)) {
+    // An en dash, as drawn — not a hyphen.
+    return "Units must be 1–6."
+  }
+
+  return null
+}
+
+/**
+ * The code as the API will take it — the canvas's own normalisation.
+ *
+ * `MCB103` becomes `MCB 103`, because the operator may type either and
+ * `CourseRules`' regex is `/^[A-Z]{3} \d{3}$/` with the space required. Done
+ * here rather than loosening the rule: the stored code has one spelling.
+ */
+export function normalisedCourseCode(code: string): string {
+  return code.trim().replace(/^([A-Z]{3})(\d)/, "$1 $2")
+}
+
+/**
+ * The selected level's own name — "100L", "ND1" — for the sentences that name
+ * it.
+ *
+ * NOT the level chip's label, which is "100 Level · 5": the count belongs on
+ * the chip and would read as nonsense inside "MCB 103 added to 100 Level · 5."
+ *
+ * The level's name and not a derived one, because the tenant ladder is not
+ * canonical — ten distinct spellings are live across the estate — so the only
+ * true label is the row's own.
+ */
+export function programmeLevelName(
+  ladder: ProgrammeCourseLadder | undefined,
+  levelId: number | null
+): string {
+  if (ladder === undefined || levelId === null) {
+    return ""
+  }
+
+  return ladder.levels.find((level) => level.id === levelId)?.name ?? ""
+}

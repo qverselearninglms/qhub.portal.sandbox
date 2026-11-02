@@ -5,11 +5,13 @@ import {
   LEVEL_SET_ON_THE_COURSE,
   OFF_LADDER_NOTE,
   SEMESTER_NOT_SET,
+  addCourseRefusal,
   assignableLecturers,
   courseSemesterTone,
   coursesEmptyLine,
   lecturerFacultyTail,
   nextSemester,
+  normalisedCourseCode,
   offLadderCourseLine,
   offLadderHeading,
   courseAcceptsLecturers,
@@ -517,5 +519,91 @@ describe("courses outside the ladder", () => {
     expect(
       offLadderCourseLine({ title: "Advanced Virology", creditUnits: 4 })
     ).toBe("Advanced Virology · 4 units")
+  })
+})
+
+/**
+ * THE ADD ROW'S REFUSALS — S8.15, and the reason a programme could not be
+ * opened from the console at all.
+ *
+ * A programme needs a course on its first level before it can be approved, and
+ * the only way to put one there was the bulk course import. A pilot school with
+ * one programme could be provisioned, clear every other go-live clause, and
+ * never open it.
+ *
+ * Every sentence below is the canvas's (`Programmes.dc.html`'s `nc.add`),
+ * copied rather than written.
+ */
+describe("the add-course row", () => {
+  const none: Array<{ code: string }> = []
+
+  it("asks for a code in the drawn shape", () => {
+    expect(
+      addCourseRefusal({ code: "nope", title: "T", units: "3" }, none, "100L")
+    ).toBe("Course codes look like MCB 103.")
+  })
+
+  /*
+   * ACCEPTS THE UNSPACED FORM, because the operator may type either and the
+   * canvas normalises rather than refuses. The API's regex requires the space,
+   * so the normalisation is what keeps one spelling in the column.
+   */
+  it("accepts a code typed without its space, and spaces it", () => {
+    expect(
+      addCourseRefusal({ code: "MCB103", title: "T", units: "3" }, none, "100L")
+    ).toBeNull()
+
+    expect(normalisedCourseCode("MCB103")).toBe("MCB 103")
+    expect(normalisedCourseCode("  MCB 103 ")).toBe("MCB 103")
+  })
+
+  /*
+   * THE DUPLICATE IS PER LEVEL AND SPACE-BLIND. Comparing raw strings would
+   * send "MCB103" against a stored "MCB 103" and earn a 422 the operator
+   * cannot read as a duplicate.
+   */
+  it("names the level a duplicate already sits on", () => {
+    expect(
+      addCourseRefusal(
+        { code: "MCB 103", title: "T", units: "3" },
+        [{ code: "MCB103" }],
+        "100L"
+      )
+    ).toBe("MCB 103 is already at 100L.")
+  })
+
+  it("asks for the title and holds units to one through six", () => {
+    expect(
+      addCourseRefusal(
+        { code: "MCB 103", title: "  ", units: "3" },
+        none,
+        "100L"
+      )
+    ).toBe("Add the course title.")
+
+    // Both edges inside, both just outside, and a blank — the units box is
+    // free text, so "" must not read as zero-and-fine.
+    for (const units of ["1", "6"]) {
+      expect(
+        addCourseRefusal({ code: "MCB 103", title: "T", units }, none, "100L")
+      ).toBeNull()
+    }
+
+    for (const units of ["0", "7", ""]) {
+      expect(
+        addCourseRefusal({ code: "MCB 103", title: "T", units }, none, "100L")
+      ).toBe("Units must be 1–6.")
+    }
+  })
+
+  /*
+   * THE ORDER IS THE CANVAS'S. A row that is wrong in two ways is told about
+   * the code first; reversing this walks the operator through the same form
+   * differently.
+   */
+  it("reports the code before the title", () => {
+    expect(
+      addCourseRefusal({ code: "bad", title: "", units: "99" }, none, "100L")
+    ).toBe("Course codes look like MCB 103.")
   })
 })

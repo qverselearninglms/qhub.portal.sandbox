@@ -131,9 +131,18 @@ const CLIPPED = {
 export function AdmissionListTab({
   draft,
   mayWrite,
+  schoolIsLive = false,
 }: {
   draft: RegistrationDraft | undefined
   mayWrite: boolean
+  /**
+   * Whether this school has passed go-live — B139 §6e's window.
+   *
+   * DEFAULTS TO FALSE so a caller that has not loaded it yet gets the write
+   * cards rather than silently losing them. Hiding the upload whenever the
+   * drawer's read is in flight would be the reported bug in a new costume.
+   */
+  schoolIsLive?: boolean
 }) {
   const [filter, setFilter] = useState("all")
   const [search, setSearch] = useState("")
@@ -175,11 +184,15 @@ export function AdmissionListTab({
     refusedGrant === null ? undefined : GRANT_LABELS[refusedGrant]
 
   /*
-   * §7 / `platform.php:1166` — the console has no write verb for this list at
-   * all, so its three write cards are WITHHELD rather than disabled. See
+   * B139 §6e — the console writes this list until the school goes live, and
+   * not after. The three write cards are WITHHELD rather than disabled for a
+   * live school, which is the same distinction as before: a disabled Choose
+   * file is an affordance the server would refuse (it answers 409
+   * `ADMISSION_LIST_READ_ONLY_AFTER_GO_LIVE`), where withholding says the
+   * capability is not this host's for this school. See
    * `admissionListIsWritable`.
    */
-  const writable = admissionListIsWritable(host)
+  const writable = admissionListIsWritable(host, schoolIsLive)
 
   const columns = list.data?.fields ?? {}
   const rows = checkRowLines(check, {

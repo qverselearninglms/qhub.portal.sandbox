@@ -224,12 +224,40 @@ describe("checklistLines", () => {
       DRAFT
     )[0]?.text
 
+    /*
+     * THE DESTINATION IS PROGRAMMES, NOT FEES & CONTRACT.
+     *
+     * B110 §5 said Fees & contract, which was true of the canvas — its
+     * `regform.js` DIMS "must match Fee Contract Setup's DIMS". Production
+     * reversed the direction: Fees & contract READS this catalogue and refuses
+     * a rule when it is empty, and no write path there adds a faculty. So the
+     * sentence pointed backwards along the dependency at a surface that cannot
+     * perform the instruction. RULINGS_B144 §198 re-signposted the catalogue
+     * ("B127 §8's destination becomes 'Programmes → Faculties & departments'")
+     * and the go-live clause ships that wording; §5 was missed in that pass.
+     *
+     * This case is now only reachable for an UNPINNED field's count, since a
+     * pinned one blocks at zero alone — see the test below.
+     */
     expect(text).toBe(
-      "“Faculty” takes its options from Fees & contract, and only 1 is offered there. Add another in Fees & contract."
+      "“Faculty” takes its options from Programmes, and only 1 is offered there. Add another in Programmes → Faculties & departments."
     )
   })
 
-  it("agrees its verb with the count", () => {
+  /**
+   * ZERO SAYS THE CATALOGUE IS EMPTY, AND SAYS WHERE TO FILL IT.
+   *
+   * "only 0 are offered there. Add another" was grammatical and useless: there
+   * is nothing to add ANOTHER of. And zero is now the only count at which a
+   * pinned field blocks at all — one faculty is a complete catalogue for a
+   * one-faculty school, which Design's own GST walkthrough says must publish
+   * ("add one faculty and one department" … "the form shows V1 LIVE"), so the
+   * API lowered the pinned minimum to one.
+   *
+   * The wording is the go-live checklist's own, which ships today for the same
+   * empty catalogue.
+   */
+  it("says the catalogue is empty rather than asking for another", () => {
     const plural = checklistLines(
       card({
         blocks: [
@@ -243,7 +271,9 @@ describe("checklistLines", () => {
       DRAFT
     )[0]?.text
 
-    expect(plural).toContain("only 0 are offered there")
+    expect(plural).toBe(
+      "“Faculty” takes its options from Programmes, and none are set up yet. Add them in Programmes → Faculties & departments."
+    )
   })
 
   it("names the field a deleted source stranded", () => {

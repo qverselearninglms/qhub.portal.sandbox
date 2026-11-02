@@ -102,25 +102,44 @@ export function admissionListBase(host: RegistrationFormHost): string {
 /**
  * WHETHER THIS HOST CAN WRITE THE ADMISSION LIST AT ALL.
  *
- * NOT A POLICY DECISION TAKEN HERE — a reading of the route table. The
- * registry has `admission-list/check`, `/import` and `/uploads`; the console
- * has none of the three, and `platform.php:1166`'s own comment says why in
- * those words: "READ ONLY, deliberately. The console does not import a
- * school's admission list and does not edit it: the registrar owns that list,
- * and the two writing verbs stay on the tenant host where the registrar is."
+ * NOT A POLICY DECISION TAKEN HERE — a reading of the route table. Both hosts
+ * now have `admission-list/check`, `/import` and `/uploads`: the registry's on
+ * the tenant host, and the console's on `/platform/tenants/{id}/…` under
+ * `contracts.manage`.
  *
- * B143 §7 confirms it for this slice — "Not building, confirmed: Submissions
- * and the admission-list writes" — and schedules the pre-go-live write of
- * B139 §6e with the go-live verb, which needs `tenants.live_at` and does not
- * exist yet.
+ * THIS DOCBLOCK USED TO SAY THE CONSOLE HAD NONE OF THE THREE, and that was
+ * true and is the thing that changed. B143 §7 deferred them ("Not building,
+ * confirmed: Submissions and the admission-list writes") and scheduled the
+ * pre-go-live write of B139 §6e for whenever the go-live verb landed, because
+ * it needs `tenants.live_at`. The go-live verb has since shipped, and a tester
+ * standing up a school found the consequence of the deferral outliving its
+ * reason: `admission_list_imported` is a go-live clause, and a school Qverse
+ * is standing up has nobody in its registry yet to meet it — its primary admin
+ * is invited and has not signed in. The tab told the operator the upload
+ * "comes in a later update" and the school could not go live.
  *
- * SO THE CONSOLE WITHHOLDS THE WRITE CARDS rather than disabling them. A
- * disabled Choose file is a drawn affordance that no backend could ever
- * satisfy on this host; `mayWrite = false` is for an operator who lacks a
- * grant on a verb that exists, which is a different fact.
+ * THE WINDOW IS B139 §6e's, NOT THE HOST'S: "Once a school passes go-live, the
+ * console stays read-only on its admission list." Before go-live Qverse is
+ * standing the school up; afterwards the list is the school's own register of
+ * who it admitted, and a Qverse actor rewriting it would be editing a live
+ * record from outside the institution. The API refuses it there too — 409,
+ * `ADMISSION_LIST_READ_ONLY_AFTER_GO_LIVE` — so this is the drawn half of a
+ * rule the server also keeps.
+ *
+ * THE REGISTRY IS NEVER GATED BY IT. A school's own registrar owns the list
+ * before and after go-live; `schoolIsLive` only ever withholds the console's
+ * copy.
+ *
+ * DEFAULTS TO `false`, so a caller that does not know yet gets the writable
+ * arm rather than silently withholding it. The alternative default hides the
+ * cards whenever the live flag has not loaded, which is the bug this replaces
+ * wearing a different hat.
  */
-export function admissionListIsWritable(host: RegistrationFormHost): boolean {
-  return host.kind === "registry"
+export function admissionListIsWritable(
+  host: RegistrationFormHost,
+  schoolIsLive = false
+): boolean {
+  return host.kind === "registry" || !schoolIsLive
 }
 
 /**

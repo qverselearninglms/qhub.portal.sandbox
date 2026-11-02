@@ -7,6 +7,7 @@ import {
   platformProgrammesService,
 } from "@/modules/platform-programmes/services/platform-programmes.service"
 import type {
+  AddCoursePayload,
   CreateProgrammePayload,
   ProgrammeStatus,
   UpdateProgrammePayload,
@@ -191,6 +192,40 @@ export function useUpdateProgrammeCourse() {
         tenantId,
         programmeId,
         courseId,
+        payload
+      )
+  )
+}
+
+/**
+ * Add a course to this programme at a level — S8.15.
+ *
+ * It is what makes a programme openable: approval wants a course on the
+ * programme's first level, and the only other way to put one there was the
+ * bulk course import, so a pilot school with one programme could never open
+ * it from the console.
+ *
+ * Shares `useLecturerWrite` with the other two course writes, so it
+ * invalidates the same reads — the course ladder it adds a row to, and the
+ * programme whose approval checklist the row may clear.
+ */
+export function useAddProgrammeCourse() {
+  return useLecturerWrite(
+    ({
+      tenantId,
+      programmeId,
+      levelId,
+      payload,
+    }: {
+      tenantId: number
+      programmeId: number
+      levelId: number
+      payload: AddCoursePayload
+    }) =>
+      platformProgrammesService.addCourse(
+        tenantId,
+        programmeId,
+        levelId,
         payload
       )
   )

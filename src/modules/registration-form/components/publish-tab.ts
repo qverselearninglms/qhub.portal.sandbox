@@ -182,16 +182,43 @@ function sentenceFor(
       }
 
       /*
-       * B110 §5 splits this on `optionsPinned`: faculty, level and programme
-       * type take their options from the fee contract, so "add another
+       * B110 §5 splits this on `optionsPinned`, and it was right to: a pinned
+       * field's options are the school's own catalogue, so "add another
        * option" would send the registrar to a control that refuses the edit.
+       *
+       * ITS DESTINATION WAS WRONG, THOUGH, AND IS NOW RULED ELSEWHERE. §5
+       * points at Fees & contract, which was true of the canvas — `regform.js`
+       * says its DIMS "must match Fee Contract Setup's DIMS". Production
+       * reversed the direction: Fees & contract READS the same catalogue
+       * (`FeeDimensions` goes to `AdmissionListDimensions::forInstitution()`)
+       * and refuses a rule when it is empty. No write path there adds a
+       * faculty or a programme, so the sentence pointed backwards along the
+       * dependency at a surface that cannot perform the instruction.
+       *
+       * RULINGS_B144 §198 already re-signposted this catalogue — "B127 §8's
+       * destination becomes 'Programmes → Faculties & departments'" — and the
+       * go-live checklist ships that sentence today ("No faculties or
+       * departments yet — add them in Programmes → Faculties & departments").
+       * §5 was simply missed in that pass, so the destination here is lifted
+       * from the ruling rather than chosen.
+       *
+       * AND THE COUNT CASE CHANGED UNDER IT. A pinned field now blocks only at
+       * ZERO — one option is a complete catalogue for a one-faculty school,
+       * which Design's own GST walkthrough says must publish — so "only 1 is
+       * offered, add another" is no longer a state this can be in, and "add
+       * another" would be wrong advice about an empty one. The zero clause is
+       * the go-live sentence's own wording.
        */
       const offered =
         typeof context.optionCount === "number" ? context.optionCount : 0
 
-      return `${label} takes its options from Fees & contract, and only ${offered} ${
+      if (offered === 0) {
+        return `${label} takes its options from Programmes, and none are set up yet. Add them in Programmes → Faculties & departments.`
+      }
+
+      return `${label} takes its options from Programmes, and only ${offered} ${
         offered === 1 ? "is" : "are"
-      } offered there. Add another in Fees & contract.`
+      } offered there. Add another in Programmes → Faculties & departments.`
     }
 
     case "FIELD_HAS_NO_QUESTION":

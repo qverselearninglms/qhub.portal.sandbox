@@ -64,18 +64,17 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
   const ADMITS = admissionListBase(host)
 
   /*
-   * AND ITS WRITE VERBS DO NOT EXIST ON THE CONSOLE AT ALL. Refused here as
-   * well as withheld in the tab: a request to a route that is not on this
-   * host answers 404, and a 404 reads to an operator as "the server is
-   * broken" rather than "this host cannot do that".
+   * BOTH HOSTS HAVE THE THREE WRITE VERBS NOW, so the local refusal that used
+   * to stand in for a missing route is gone. `admissionListBase` resolves the
+   * console's prefix, and the server keeps B139 §6e's window itself — a
+   * console import after go-live answers 409
+   * `ADMISSION_LIST_READ_ONLY_AFTER_GO_LIVE` rather than 404.
+   *
+   * The tab still WITHHOLDS the cards for a live school rather than disabling
+   * them, which is the same distinction as before: a disabled Choose file is
+   * an affordance the backend would refuse, and withholding says the capability
+   * is not this host's for this school.
    */
-  const writable = admissionListIsWritable(host)
-
-  const noWriteHere = (verb: string): never => {
-    throw new Error(
-      `The admission list cannot be ${verb} from the console — the registrar owns that list (routes/api/platform.php:1166).`
-    )
-  }
 
   return {
     /**
@@ -462,8 +461,6 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
      * registrar meets.
      */
     checkAdmissionList: (file: File): Promise<AdmissionCheck> => {
-      if (!writable) noWriteHere("checked")
-
       const body = new FormData()
 
       body.append("file", file)
@@ -490,8 +487,6 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
       file: File,
       mode: "MERGE" | "REPLACE"
     ): Promise<{ upload: AdmissionUpload; rows: AdmissionCheckRow[] }> => {
-      if (!writable) noWriteHere("imported")
-
       const body = new FormData()
 
       body.append("file", file)
@@ -551,22 +546,13 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
           limit: Number(answer.meta?.limit ?? 60),
         })),
 
-    /** The upload history card, newest first. Registry only. */
+    /** The upload history card, newest first. Both hosts. */
     admissionUploads: (): Promise<AdmissionUpload[]> =>
-      writable
-        ? apiClient
-            .get<{
-              data: AdmissionUpload[]
-            }>(`${ADMITS}/uploads`, AUTH)
-            .then((answer) => answer.data ?? [])
-        : /*
-           * AN EMPTY HISTORY AND NOT A THROW, unlike the two write verbs
-           * above. The tab withholds the card on the console, so this is
-           * unreachable from the UI — but the hook is unconditional and a
-           * rejected query would paint a failure on a host where there is
-           * simply nothing to show.
-           */
-          Promise.resolve([]),
+      apiClient
+        .get<{
+          data: AdmissionUpload[]
+        }>(`${ADMITS}/uploads`, AUTH)
+        .then((answer) => answer.data ?? []),
 
     /**
      * How many students are on the admission list — the one tab badge that has

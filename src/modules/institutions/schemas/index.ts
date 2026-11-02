@@ -109,6 +109,18 @@ export const institutionSchema = z.object({
    */
   shortName: z.string(),
   status: institutionStatusSchema,
+  /*
+   * WHEN THE SCHOOL WAS MARKED LIVE, or null.
+   *
+   * `status` does not answer it — a school is ACTIVE from the moment
+   * provisioning finishes, long before anybody marks it live — and B139 §6e
+   * gates the console's admission-list upload on exactly this instant.
+   *
+   * `.nullish()` rather than `.nullable()`: a console built before the API
+   * served this field would otherwise fail the whole institution read on a
+   * missing key.
+   */
+  liveAt: z.string().nullish(),
   plan: z.string().nullable(),
   // Null unless downtime is announced for this institution.
   maintenance: z

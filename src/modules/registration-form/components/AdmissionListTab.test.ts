@@ -109,7 +109,8 @@ const SERVED = {
 
 function tab(
   host: RegistrationFormHost = REGISTRY_HOST,
-  draft: unknown = undefined
+  draft: unknown = undefined,
+  schoolIsLive = false
 ) {
   mocks.host.current = host
 
@@ -117,6 +118,7 @@ function tab(
     createElement(AdmissionListTab, {
       draft: draft as never,
       mayWrite: true,
+      schoolIsLive,
     })
   )
 }
@@ -264,25 +266,41 @@ describe("B143 §5, as B144 §A2 re-rules it · no contracts.read", () => {
   })
 })
 
-describe("§7 · the console has no write verb for this list", () => {
+describe("§6e · when the console may write this list", () => {
   /**
-   * WITHHELD, NOT DISABLED. `platform.php:1166`: "READ ONLY, deliberately. The
-   * console does not import a school's admission list and does not edit it".
-   * There is no `check`, `import` or `uploads` route on that host at all, so a
-   * disabled Choose file would be an affordance no backend could ever satisfy
-   * — which is a different fact from `mayWrite = false`, where the verb exists
-   * and this operator may not use it.
+   * WITHHELD, NOT DISABLED — and the condition changed under that rule.
+   *
+   * It used to be the HOST: `platform.php` had no `check`, `import` or
+   * `uploads` on the console at all, so a disabled Choose file would have been
+   * an affordance no backend could satisfy. All three exist now, and the
+   * condition is the SCHOOL's state: B139 §6e keeps the console read-only once
+   * a school passes go-live, and the server answers 409 there. Withholding is
+   * still right for that state, and for the same reason — the capability is
+   * not this host's for this school.
    */
-  it("draws the three write cards on the registry and none on the console", () => {
-    const registry = text(tab(REGISTRY_HOST))
+  it("draws the three write cards for a school that is not live yet", () => {
+    for (const markup of [
+      text(tab(REGISTRY_HOST)),
+      text(tab(consoleHost(7), undefined, false)),
+    ]) {
+      expect(markup).toContain(UPLOAD_HEADING)
+      expect(markup).toContain(UPLOAD_HISTORY_HEADING)
+    }
+  })
 
-    expect(registry).toContain(UPLOAD_HEADING)
-    expect(registry).toContain(UPLOAD_HISTORY_HEADING)
+  it("withholds them from the console once the school is live", () => {
+    const live = text(tab(consoleHost(7), undefined, true))
 
-    const onConsole = text(tab(consoleHost(7)))
+    expect(live).not.toContain(UPLOAD_HEADING)
+    expect(live).not.toContain(UPLOAD_HISTORY_HEADING)
+  })
 
-    expect(onConsole).not.toContain(UPLOAD_HEADING)
-    expect(onConsole).not.toContain(UPLOAD_HISTORY_HEADING)
+  /** The registrar keeps them after go-live; the list is the school's own. */
+  it("keeps them on the registry after go-live", () => {
+    const live = text(tab(REGISTRY_HOST, undefined, true))
+
+    expect(live).toContain(UPLOAD_HEADING)
+    expect(live).toContain(UPLOAD_HISTORY_HEADING)
   })
 
   /**
@@ -290,8 +308,9 @@ describe("§7 · the console has no write verb for this list", () => {
    * tab; a `2 1 520px` basis with no sibling leaves the list in a narrow
    * strip with the page empty beside it.
    */
-  it("gives the list the full width with no write column beside it", () => {
-    expect(tab(consoleHost(7))).toContain("flex:1 1 100%")
+  it("gives the list the full width only when the write column is gone", () => {
+    expect(tab(consoleHost(7), undefined, true)).toContain("flex:1 1 100%")
+    expect(tab(consoleHost(7), undefined, false)).toContain("flex:2 1 520px")
     expect(tab(REGISTRY_HOST)).toContain("flex:2 1 520px")
   })
 
@@ -375,23 +394,49 @@ describe("B144 §C2(a) — the template's one line", () => {
   })
 })
 
-describe("B144 §E6 — why the console cannot upload", () => {
+/**
+ * B139 §6e — WHICH SCHOOLS THE CONSOLE MAY UPLOAD FOR.
+ *
+ * This block used to be headed "why the console cannot upload" and asserted
+ * the note on every console render. The note is now the AFTER-GO-LIVE state
+ * only: §6e permits the console's upload until a school goes live and keeps it
+ * read-only afterwards, and the three verbs exist on the console host now.
+ *
+ * The note's own words are kept rather than withdrawn — the capability moved,
+ * so the state sentence stays for the state that still has it, which is what
+ * the dropped-affordance rule asks for.
+ */
+describe("B139 §6e — which schools the console may upload for", () => {
   const DRAFT = { short: "KASU", settings: {}, steps: [] }
 
-  it("tells a console operator which host does this today", () => {
-    const markup = text(tab(consoleHost(7), DRAFT))
+  it("tells a console operator which host does this once the school is live", () => {
+    const markup = text(tab(consoleHost(7), DRAFT, true))
 
     expect(markup).toContain(
       "Uploading from the console comes in a later update. KASU's registry can upload the list in its own portal now."
     )
   })
 
-  it("says nothing of the kind to the registry, which can upload", () => {
-    const markup = text(tab(REGISTRY_HOST, DRAFT))
+  /*
+   * THE PAIR THAT MATTERS. Before go-live the console gets the write cards and
+   * not the note; a change that left the note on both states would read as the
+   * capability never having arrived.
+   */
+  it("gives a console operator the upload itself before go-live", () => {
+    const markup = text(tab(consoleHost(7), DRAFT, false))
 
     expect(markup).not.toContain("comes in a later update")
-    /* The registry's own upload card is the proof it is not withheld there. */
     expect(markup).toContain("Download template")
+  })
+
+  it("says nothing of the kind to the registry, which can always upload", () => {
+    for (const live of [false, true]) {
+      const markup = text(tab(REGISTRY_HOST, DRAFT, live))
+
+      expect(markup).not.toContain("comes in a later update")
+      /* The registry's own upload card is the proof it is not withheld there. */
+      expect(markup).toContain("Download template")
+    }
   })
 
   /**
@@ -400,7 +445,7 @@ describe("B144 §E6 — why the console cannot upload", () => {
    * alone: half of a drawn sentence is a wording nobody drew.
    */
   it("draws nothing rather than half the sentence", () => {
-    const markup = text(tab(consoleHost(7), { short: "  ", steps: [] }))
+    const markup = text(tab(consoleHost(7), { short: "  ", steps: [] }, true))
 
     expect(markup).not.toContain("comes in a later update")
     expect(markup).not.toContain("'s registry can upload")

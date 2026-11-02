@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   departments: vi.fn(),
   courseEdit: vi.fn(),
   courseRemove: vi.fn(),
+  courseAdd: vi.fn(),
   create: vi.fn(),
   assign: vi.fn(),
   unassign: vi.fn(),
@@ -73,6 +74,7 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useTenantDepartments: () => mocks.departments(),
   useUpdateProgrammeCourse: () => mocks.courseEdit(),
   useRemoveProgrammeCourse: () => mocks.courseRemove(),
+  useAddProgrammeCourse: () => mocks.courseAdd(),
   useCreateProgramme: () => mocks.create(),
   useUpdateProgramme: () => mocks.update(),
   useMoveProgrammeStatus: () => mocks.move(),
@@ -121,6 +123,7 @@ let assigned: ReturnType<typeof vi.fn>
 let unassigned: ReturnType<typeof vi.fn>
 let courseEdited: ReturnType<typeof vi.fn>
 let courseRemoved: ReturnType<typeof vi.fn>
+let courseAdded: ReturnType<typeof vi.fn>
 let created: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
@@ -146,6 +149,8 @@ beforeEach(() => {
   mocks.courseEdit.mockReturnValue({ mutate: courseEdited })
   courseRemoved = vi.fn()
   mocks.courseRemove.mockReturnValue({ mutate: courseRemoved })
+  courseAdded = vi.fn()
+  mocks.courseAdd.mockReturnValue({ mutate: courseAdded, isPending: false })
   created = vi.fn()
   mocks.create.mockReturnValue({ mutate: created, isPending: false })
   mocks.unassign.mockReturnValue({ mutate: unassigned })
@@ -1156,10 +1161,19 @@ describe("the courses card", () => {
   })
 
   /**
-   * THE COURSE FIELDS THEMSELVES ARE STILL READ-ONLY. Card 4 shipped the
-   * LECTURER controls — those have console routes now — and the inline code,
-   * title, units and semester edits do not: every course write in the estate
-   * is still a tenant route. So no input and no remove-the-course ✕.
+   * AN EXISTING COURSE ROW IS STILL NOT INLINE-EDITABLE.
+   *
+   * This used to assert the card held NO input at all, on the premise that
+   * "every course write in the estate is still a tenant route". That premise
+   * is now false — the console has `addCourse`, `updateCourse` and
+   * `removeCourse` routes, and S8.15's add row ships here, because without it
+   * a programme could not be opened from the console at all.
+   *
+   * The claim worth keeping is narrower and unchanged: the code, title and
+   * units of a course that EXISTS are not editable from this screen. A
+   * course's own fields are shared by every programme teaching it, so editing
+   * them here would change other programmes' cards from a screen showing one.
+   * The only inputs in the card are the add row's own three.
    */
   it("draws no inline course edits", async () => {
     mocks.ladder.mockReturnValue({ data: LADDER })
@@ -1170,7 +1184,14 @@ describe("the courses card", () => {
     )
 
     expect(card).toBeTruthy()
-    expect(card?.querySelectorAll("input")).toHaveLength(0)
+
+    // Named, not counted: a count would pass again the moment somebody adds
+    // a fourth input for something else.
+    expect(
+      Array.from(card?.querySelectorAll("input") ?? []).map((node) =>
+        node.getAttribute("aria-label")
+      )
+    ).toEqual(["Course code", "Course title", "Credit units"])
 
     /* The only select in the card is the lecturer assign. */
     const selects = Array.from(card?.querySelectorAll("select") ?? [])
