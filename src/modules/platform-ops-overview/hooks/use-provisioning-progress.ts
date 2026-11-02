@@ -30,6 +30,18 @@ export type ProvisioningProgress = {
   failedAt: string | null
   error: string | null
   finishedAt: string | null
+  /**
+   * RULINGS_B158 §2's step clock, widened here because this type and
+   * `provisioningProgressSchema` describe ONE cached object: both hooks use
+   * the query key `["platform","provisioning",tenantId]` against the same
+   * endpoint, so React Query shares the entry between them.
+   *
+   * Optional, matching the schema's `.nullish()`. Null for every status but
+   * RUNNING — see TenantProvisioningRun::progress(), which gates it there so
+   * a stuck queue cannot read as a step that has been running for forty
+   * minutes.
+   */
+  currentStepStartedAt?: string | null
 }
 
 /**

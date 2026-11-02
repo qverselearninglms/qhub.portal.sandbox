@@ -69,6 +69,71 @@ export function provisioningFailedTitle(data?: ProvisioningProgress): string {
 }
 
 /**
+ * RULINGS_B158 §2 — the running row's live clock, and the sentence that sits
+ * on one row only.
+ *
+ * §2 is the answer to the 8% bar, and it is an answer by refusal: "The row
+ * count stays 12. Don't sub-divide the schema build." and "The percentage
+ * stays as the truthful count of finished steps." What moves instead is a
+ * clock, because the bar was CORRECT and still read as a hung run — the
+ * schema build holds about 90% of the clock while weighing one twelfth of the
+ * bar, and the tester left the only screen that would have told them the run
+ * had failed.
+ */
+const RUNNING_PREFIX = "running · "
+
+/**
+ * The extra sentence, on the schema-build row and nowhere else (§2:17).
+ *
+ * It opens with its own "· " because it is appended to the clock, which is
+ * how the canvas composes it: "running · 1m 42s · this step takes most of the
+ * run…".
+ */
+const SCHEMA_BUILD_NOTE =
+  "· this step takes most of the run, usually about 2 minutes. Stay on this screen."
+
+/**
+ * SELECTED BY STEP KEY, NOT BY A LABEL REGEX, and this is the one place a
+ * faithful port of the canvas would ship a defect.
+ *
+ * The canvas picks this row with `/schema|database|migrat/i` over the step's
+ * own text. That regex was written against the canvas's OWN drawn op list,
+ * where it matches the rows it was meant to. Against the production catalogue
+ * it matches TWO — `migrated` and `database_created` ("Creating the
+ * database") — so the note would appear twice, and the second time on a step
+ * that finishes in a moment, telling an operator to settle in for two minutes
+ * that are already over.
+ *
+ * The key is the stable half of a step and the label is Design's to rewrite,
+ * so the key is what this attaches to.
+ */
+const SCHEMA_BUILD_STEP = "migrated"
+
+/**
+ * `{elapsed}` as §2's own example spells it — "running · 1m 42s".
+ *
+ * Ported exactly from the canvas's formatter rather than reinvented, because
+ * three of its choices are visible and none is obvious:
+ *
+ *  - SECONDS ARE ROUNDED, not floored, so a clock read half a second after a
+ *    step began does not sit on the previous number.
+ *  - THE FLOOR IS 1s, NEVER 0s. A row that has just started reads "running ·
+ *    1s"; "0s" reads as a clock that is not running, which is the one thing
+ *    this line exists to deny.
+ *  - THE SECONDS ARE ZERO-PADDED past a minute — "1m 00s", not "1m 0s" — so
+ *    the number does not change width every ten seconds while it ticks.
+ */
+export function elapsedLabel(milliseconds: number): string {
+  const seconds = Math.max(1, Math.round(milliseconds / 1000))
+
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
+
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+}
+
+/**
  * The timed-out state, drawn once and shown in two places (MI:3542-3543).
  *
  * The canvas draws it inside the paused block, as a forecast of what the
@@ -202,6 +267,57 @@ export function ProvisioningPanel({
 
   const percent = data?.percent ?? 0
   const current = data?.steps.find((s) => !s.done)?.label ?? "Finishing up"
+
+  /*
+   * RULINGS_B158 §2's clock, ticked locally and NOT by polling faster.
+   *
+   * The poll stays at its 3s interval. A clock that ticks every second by
+   * asking the server every second would turn one drawn reassurance into
+   * sixty requests a minute per open wizard, against an endpoint that reads a
+   * central row — and it would still only be as fresh as the last answer.
+   * The instant the clock counts from is already in hand
+   * (`currentStepStartedAt`), so only the rendering has to move.
+   *
+   * ABOVE THE EARLY RETURN, with the other hooks. The done/invited/
+   * inviteFailed variants return before the progress view, so declaring these
+   * inside that branch would be a conditional hook — a crash the type checker
+   * does not catch.
+   *
+   * THE INTERVAL IS ONLY SET WHILE THERE IS SOMETHING TO TICK. The server
+   * nulls `currentStepStartedAt` for every status but RUNNING, so the done
+   * screen, a paused run and a stuck queue all carry no timer at all. The
+   * cleanup is not optional either way: the panel unmounts mid-run whenever
+   * the dialog goes back to the form, and an interval left behind would keep
+   * calling setState on a dead tree.
+   */
+  const stepStartedAt = data?.currentStepStartedAt ?? null
+
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (stepStartedAt === null) {
+      return
+    }
+
+    /*
+     * NOTHING IS SET ON ENTRY, and the formatter is why that is safe rather
+     * than sloppy. `now` can be up to a second behind when a step advances,
+     * so the first frame computes a span that is small or even slightly
+     * negative — and `elapsedLabel` floors at 1s, so the new row reads
+     * "running · 1s", which is true. Re-reading the clock here instead would
+     * be a setState inside an effect for no visible gain.
+     */
+    const ticking = setInterval(() => setNow(Date.now()), 1000)
+
+    return () => clearInterval(ticking)
+  }, [stepStartedAt])
+
+  /*
+   * WHICH ROW IS RUNNING: the first one not done, by KEY rather than by label.
+   * Two steps may one day share a label; none shares a key, and the clock
+   * drawn on two rows would be worse than none.
+   */
+  const runningStepKey = data?.steps.find((s) => !s.done)?.key ?? null
 
   const failed = data?.status === "FAILED"
   const paused = data?.awaitingCredential === true
@@ -416,6 +532,54 @@ export function ProvisioningPanel({
                 >
                   {step.label}
                 </span>
+
+                {/*
+                  RULINGS_B158 §2's sub-line: an accent dot, then "running ·
+                  {elapsed}", and on the schema-build row only the sentence
+                  that tells an operator to stay put.
+
+                  GATED ON THE SERVER'S OWN NULL plus this being the running
+                  row and not the failed one. The field is absent for every
+                  status but RUNNING, so a done, paused, queued or timed-out
+                  run draws nothing here and keeps exactly the rendering it
+                  has today — which is what §2 asks for, since it draws a
+                  clock for the running row and says nothing about the others.
+
+                  THE ROW'S GUTTER MARK IS DELIBERATELY NOT TOUCHED. The
+                  canvas draws it as "…" in --series2 at weight 600 and this
+                  panel draws "·" in --txt4; §2 rules on the dot in THIS
+                  sub-line and nothing else, so changing the mark would be an
+                  undrawn decision smuggled in beside a ruled one.
+                */}
+                {stepStartedAt !== null &&
+                step.key === runningStepKey &&
+                !isFailure ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: 6,
+                      marginTop: 3,
+                    }}
+                  >
+                    <span
+                      style={{
+                        flex: "0 0 auto",
+                        width: 5,
+                        height: 5,
+                        borderRadius: 999,
+                        background: "var(--accent)",
+                      }}
+                    />
+                    <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+                      {RUNNING_PREFIX}
+                      {elapsedLabel(now - new Date(stepStartedAt).getTime())}
+                      {step.key === SCHEMA_BUILD_STEP
+                        ? ` ${SCHEMA_BUILD_NOTE}`
+                        : ""}
+                    </span>
+                  </div>
+                ) : null}
               </div>
             </div>
           )

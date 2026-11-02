@@ -92,6 +92,16 @@ export const provisioningProgressSchema = z.object({
   pauseExpiresAt: z.string().nullable().default(null),
   /** Waited past the deadline; the tenant record has been cleaned up. */
   timedOut: z.boolean().default(false),
+  /**
+   * When the step now in flight began — RULINGS_B158 §2's clock.
+   *
+   * `.nullish()` AND NOT `.nullable()`, which keeps the key OPTIONAL in the
+   * inferred type. The server nulls it for every status but RUNNING, and the
+   * no-run frame reports it as null, so the two absent-ish readings a client
+   * meets are both honest; making it required would also redden every fixture
+   * in this module that predates the field, for no behaviour gained.
+   */
+  currentStepStartedAt: z.string().nullish(),
 })
 
 export const institutionSchema = z.object({

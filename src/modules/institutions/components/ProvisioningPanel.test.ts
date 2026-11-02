@@ -3,7 +3,10 @@ import path from "node:path"
 
 import { describe, expect, it } from "vitest"
 
-import { provisioningFailedTitle } from "@/modules/institutions/components/ProvisioningPanel"
+import {
+  elapsedLabel,
+  provisioningFailedTitle,
+} from "@/modules/institutions/components/ProvisioningPanel"
 import type { ProvisioningProgress } from "@/modules/institutions/types"
 
 /** A run stopped at `failedAt`, with only the fields the title reads set. */
@@ -178,5 +181,128 @@ describe("the panel's lifted copy", () => {
       expect(flat).toContain("{timedOut && <TimedOutBlock forecast={false} />}")
       expect(flat).toContain("{forecast && (")
     })
+  })
+})
+
+/**
+ * RULINGS_B158 §2 — the running row's clock.
+ *
+ * §2 exists because the 8% bar was ARITHMETICALLY CORRECT and still read as a
+ * hung run: the schema build holds about 90% of the clock and one twelfth of
+ * the bar, and the tester left the only screen that would have told them the
+ * run had failed. So what is asserted here is not that something renders —
+ * it is the three decisions that separate a clock an operator can trust from
+ * one that misleads.
+ */
+describe("the running row's live clock (B158 §2)", () => {
+  /**
+   * THE FLOOR IS 1s AND THE PADDING IS TWO DIGITS, both visible and neither
+   * obvious. A clock reading "0s" says it is not running, which is the one
+   * thing this line exists to deny; an unpadded "1m 0s" changes width every
+   * ten seconds while it ticks.
+   */
+  it("formats the elapsed exactly as the ruling's example does", () => {
+    expect(elapsedLabel(102_000)).toBe("1m 42s")
+    expect(elapsedLabel(60_000)).toBe("1m 00s")
+    expect(elapsedLabel(59_000)).toBe("59s")
+    expect(elapsedLabel(1_000)).toBe("1s")
+    expect(elapsedLabel(3_600_000)).toBe("60m 00s")
+  })
+
+  it("never reads zero, however freshly the step began", () => {
+    expect(elapsedLabel(0)).toBe("1s")
+    expect(elapsedLabel(400)).toBe("1s")
+  })
+
+  /** Rounded, not floored, so the number is not a half-second behind. */
+  it("rounds to the nearest second", () => {
+    expect(elapsedLabel(1_600)).toBe("2s")
+  })
+
+  describe("the drawn copy", () => {
+    const code = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/modules/institutions/components/ProvisioningPanel.tsx"
+      ),
+      "utf8"
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+    it("carries the ruled prefix and the schema-build sentence", () => {
+      expect(code).toContain('"running · "')
+      expect(code).toContain(
+        "this step takes most of the run, usually about 2 minutes. Stay on this screen."
+      )
+    })
+
+    /**
+     * THE SENTENCE IS SELECTED BY STEP KEY AND NOT BY A LABEL REGEX, which is
+     * the one place a faithful port of the canvas ships a defect. The canvas
+     * picks the row with /schema|database|migrat/i over the step's text;
+     * against the production catalogue that matches TWO rows — `migrated` and
+     * `database_created` ("Creating the database") — so the note would appear
+     * twice, the second time on a step that is over in a moment.
+     *
+     * Asserting the key is present would not catch the regex; asserting the
+     * regex is ABSENT is what does.
+     */
+    it("attaches the sentence to the step key, never to a label match", () => {
+      expect(code).toContain('const SCHEMA_BUILD_STEP = "migrated"')
+      expect(code).toContain("step.key === SCHEMA_BUILD_STEP")
+      expect(code).not.toMatch(/schema\|database\|migrat/i)
+      expect(code).not.toContain("database_created")
+    })
+
+    /** Once. A second copy is how two rows start claiming the two minutes. */
+    it("ships the sentence exactly once", () => {
+      const hits = code.match(/takes most of the run/g) ?? []
+
+      expect(hits).toHaveLength(1)
+    })
+
+    /**
+     * THE CLOCK IS GATED ON THE SERVER'S NULL AND ON BEING THE RUNNING ROW.
+     * `currentStepStartedAt` is null for every status but RUNNING, so a done,
+     * paused, queued or timed-out run must draw nothing here and keep the
+     * rendering it has today.
+     */
+    it("draws only on the running row of a running run", () => {
+      const flat = code.replace(/\s+/g, " ")
+
+      expect(flat).toContain(
+        "stepStartedAt !== null && step.key === runningStepKey && !isFailure"
+      )
+    })
+  })
+
+  /**
+   * THE ONE ASSERTION THAT CATCHES "the clock became a poll".
+   *
+   * A clock ticking every second is a rendering concern; the instant it
+   * counts from is already on the payload. If someone later makes the clock
+   * fresh by asking the server every second, this is what notices — sixty
+   * requests a minute per open wizard against a central row.
+   */
+  it("leaves the poll interval alone", () => {
+    const hook = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/modules/institutions/hooks/use-institution-mutations.ts"
+      ),
+      "utf8"
+    )
+
+    /*
+     * The interval is RETURNED from a callback rather than set as a literal
+     * option — the hook stops polling once a run is settled — so the
+     * assertion is on the returned figure and on the absence of a faster one.
+     * Pinning only "contains 3_000" would pass against a file that ALSO
+     * returned 1_000 on another branch, which is exactly the regression this
+     * guards: a clock made fresh by asking the server every second.
+     */
+    expect(hook).toMatch(/return\s+3_000/)
+    expect(hook).not.toMatch(/return\s+(1_?000|[1-9]?[0-9]{1,3})\s*[;\n]/)
   })
 })
