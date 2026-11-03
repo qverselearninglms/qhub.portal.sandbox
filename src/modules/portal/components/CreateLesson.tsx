@@ -312,7 +312,9 @@ export function CreateLesson({
 
   // A picked file must be one students can open, so the shelf's unfinished and
   // failed rows are not offered — picking one would publish a dead block.
-  const library = (mediaQuery.data ?? []).filter((m) => m.status === "READY")
+  const library = (mediaQuery.data?.items ?? []).filter(
+    (m) => m.status === "READY"
+  )
 
   const addModule = () => {
     const key = course ?? "_"

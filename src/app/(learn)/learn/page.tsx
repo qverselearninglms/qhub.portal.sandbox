@@ -897,7 +897,10 @@ export default function LearnPage() {
 
   // Only what is watchable. A recording still transcoding or one that failed
   // is the institution's problem to see, not a row a student can open.
-  const shelf = (shelfQuery.data ?? []).filter(isWatchable).map(toStudentMedia)
+  // The read now carries WHY the shelf is empty beside the rows (B160 §6), so
+  // the envelope is destructured once and both halves are used below.
+  const shelfRead = shelfQuery.data ?? { items: [], reason: null }
+  const shelf = shelfRead.items.filter(isWatchable).map(toStudentMedia)
   const shelfCourses = [
     ...new Set(shelf.map((m) => m.course).filter((c) => c !== "")),
   ].sort()
@@ -2155,7 +2158,7 @@ export default function LearnPage() {
             // This course's media, not the institution's. It rendered the
             // standalone shelf verbatim, so every course showed every other
             // course's material — the sibling Grades tab already narrows.
-            items={forCourse(shelfQuery.data ?? [], selected.courseId)
+            items={forCourse(shelfRead.items, selected.courseId)
               .filter(isWatchable)
               .map(toStudentMedia)}
             courses={[]}
@@ -2359,6 +2362,11 @@ export default function LearnPage() {
           items={shelf}
           courses={shelfCourses}
           onOpen={openFromShelf}
+          // B160 §6: WHY the shelf is empty, on the standalone shelf only.
+          // The per-course view above passes neither — its emptiness is about
+          // that course, not about this student's rung.
+          reason={shelfRead.reason}
+          rung={student.profile?.level?.name ?? null}
         />
       )}
 

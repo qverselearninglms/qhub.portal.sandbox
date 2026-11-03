@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  SHELF_EMPTY_UNFILTERED,
+  emptyShelfLine,
   forCourse,
   duration,
   isWatchable,
@@ -279,5 +281,75 @@ describe("toStudentMedia carries the row's id", () => {
     } as unknown as WireMediaItem
 
     expect(toStudentMedia(row).id).toBe(42)
+  })
+})
+
+describe("emptyShelfLine", () => {
+  const unfiltered = {
+    reason: null as string | null,
+    rung: null as string | null,
+    narrowedTo: null as string | null,
+    anyItems: false,
+  }
+
+  /**
+   * BUNDLE 28'S ORDINARY CASE, and the sentence is the one the component
+   * actually shipped — not the one B161 §6 quotes as `✓ existing`. §6 gives
+   * it as "No course materials yet. Your lecturers' uploads appear here.",
+   * which is in neither repo. Replacing the quoted string would have replaced
+   * nothing and left two empty states on the surface.
+   */
+  it("says the library is empty when nothing has arrived and nothing explains it", () => {
+    expect(emptyShelfLine(unfiltered)).toBe(SHELF_EMPTY_UNFILTERED)
+    expect(emptyShelfLine(unfiltered)).toContain("materials appear as your")
+  })
+
+  /** B160 §6's sentence, named rung and all. */
+  it("names the rung when the read says the level has no mapping", () => {
+    expect(
+      emptyShelfLine({ ...unfiltered, reason: "LEVEL_NOT_MAPPED", rung: "ND1" })
+    ).toBe("Course materials for ND1 aren't available yet.")
+  })
+
+  /**
+   * AND IT REPLACES ONLY THE FIRST STATE — THE PAIR THAT MATTERS.
+   *
+   * With rows present, a filter is what emptied the view, so the reason
+   * cannot be the explanation however the envelope is set. A single
+   * "reason wins" rule would tell a student their rung is unmapped while
+   * their shelf is full of rows they have filtered out.
+   */
+  it("lets the filter speak when rows did arrive, whatever the reason says", () => {
+    expect(
+      emptyShelfLine({
+        reason: "LEVEL_NOT_MAPPED",
+        rung: "ND1",
+        narrowedTo: "CSC 201",
+        anyItems: true,
+      })
+    ).toBe("Nothing for CSC 201 yet.")
+  })
+
+  it("names the course when a filter emptied the view", () => {
+    expect(
+      emptyShelfLine({ ...unfiltered, narrowedTo: "CSC 201", anyItems: true })
+    ).toBe("Nothing for CSC 201 yet.")
+  })
+
+  /** An unknown reason is not a licence to invent a sentence. */
+  it("falls back for a reason it does not know", () => {
+    expect(
+      emptyShelfLine({ ...unfiltered, reason: "SOMETHING_ELSE", rung: "ND1" })
+    ).toBe(SHELF_EMPTY_UNFILTERED)
+  })
+
+  /** A reason with no rung behind it must not render "undefined". */
+  it("falls back when there is no rung to name", () => {
+    expect(
+      emptyShelfLine({ ...unfiltered, reason: "LEVEL_NOT_MAPPED", rung: null })
+    ).toBe(SHELF_EMPTY_UNFILTERED)
+    expect(
+      emptyShelfLine({ ...unfiltered, reason: "LEVEL_NOT_MAPPED", rung: "" })
+    ).toBe(SHELF_EMPTY_UNFILTERED)
   })
 })

@@ -1056,7 +1056,9 @@ export default function PortalPage() {
     ...institutionMediaQueryOptions.list(),
     enabled: role !== null,
   })
-  const mediaItems = (mediaQuery.data ?? []).map(toMediaItem)
+  // `.items`: the read's envelope also carries a `reason`, which only the
+  // student shelf uses — staff are never narrowed to a level.
+  const mediaItems = (mediaQuery.data?.items ?? []).map(toMediaItem)
 
   // The gradebook. Enabled for the role that actually sees it: Grading is
   // drawn for a lecturer, not an admin (`view === "grades" && !admin`), so

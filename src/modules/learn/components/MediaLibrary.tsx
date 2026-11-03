@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { emptyShelfLine } from "@/modules/learn/data/shelf"
 import { KIND_ICON, KIND_TONE, type ContentKind } from "@/modules/learn/types"
 
 /**
@@ -35,13 +36,31 @@ export type MediaItem = {
 
 const TYPES = ["All", "Video", "Audio", "PDF"] as const
 
+/**
+ * The course filter's "no filter" option. Named because `emptyShelfLine` has
+ * to know whether the view is narrowed, and comparing against a loose literal
+ * in two places is how the two drift.
+ */
+export const ALL_COURSES = "All courses"
+
 export function MediaLibrary({
   items,
   courses,
   onOpen,
+  reason = null,
+  rung = null,
 }: {
   items: MediaItem[]
   courses: string[]
+  /**
+   * Why the read came back empty, when the reason is the student's rung —
+   * B160 §6's `LEVEL_NOT_MAPPED`. Optional, and null everywhere it does not
+   * apply: the per-course shelf passes neither, because its emptiness is
+   * about that course rather than about the student's level.
+   */
+  reason?: string | null
+  /** The student's rung, for §6's sentence. From `/auth/me`'s `student.level.name`. */
+  rung?: string | null
   /**
    * Open one item. The rows were inert until bundle 54 drew the affordance —
    * the header has always said "opening an item is logged", and this is what
@@ -49,13 +68,13 @@ export function MediaLibrary({
    */
   onOpen: (item: MediaItem) => void
 }) {
-  const [course, setCourse] = useState("All courses")
+  const [course, setCourse] = useState(ALL_COURSES)
   const [type, setType] = useState<(typeof TYPES)[number]>("All")
   const [grid, setGrid] = useState(false)
 
   const shown = items.filter(
     (m) =>
-      (course === "All courses" || m.course === course) &&
+      (course === ALL_COURSES || m.course === course) &&
       (type === "All" || m.type === type)
   )
 
@@ -110,7 +129,7 @@ export function MediaLibrary({
               fontFamily: "inherit",
             }}
           >
-            {["All courses", ...courses].map((c) => (
+            {[ALL_COURSES, ...courses].map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -171,7 +190,10 @@ export function MediaLibrary({
       </div>
 
       {/* A student's shelf fills as their lecturers publish, so an empty one
-          is an ordinary early-term state rather than a fault. */}
+          is an ordinary early-term state rather than a fault — unless the
+          read said otherwise, which `emptyShelfLine` decides. The sentence is
+          composed there rather than here because this component has no test
+          file and that module does. */}
       {shown.length === 0 && (
         <div
           style={{
@@ -181,8 +203,12 @@ export function MediaLibrary({
             textAlign: "center",
           }}
         >
-          Nothing in the library yet — materials appear as your lecturers
-          publish them.
+          {emptyShelfLine({
+            reason,
+            rung,
+            narrowedTo: course === ALL_COURSES ? null : course,
+            anyItems: items.length > 0,
+          })}
         </div>
       )}
 

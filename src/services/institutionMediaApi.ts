@@ -140,10 +140,24 @@ export const institutionMediaApi = {
       }>(`/institution/media/${id}/open`, AUTH)
       .then((r) => r.data),
 
+  /**
+   * THE ENVELOPE AND NOT JUST `data`, because B160 §6 puts `reason` beside it.
+   *
+   * This used to be `.then((r) => r.data ?? [])`, which discarded everything
+   * the envelope carried. `reason` is a statement about the whole read — why
+   * the shelf is empty — and an empty `data` is precisely when there is no row
+   * to hang it on, so it cannot live inside the array.
+   *
+   * `reason` is ABSENT rather than null when there is nothing to explain, so
+   * it is normalised to null here and every caller can test one thing.
+   */
   list: () =>
     apiClient
-      .get<{ data: WireMediaItem[] }>("/institution/media", AUTH)
-      .then((r) => r.data ?? []),
+      .get<{
+        data: WireMediaItem[]
+        reason?: string
+      }>("/institution/media", AUTH)
+      .then((r) => ({ items: r.data ?? [], reason: r.reason ?? null })),
 
   /**
    * Put a recording on this institution's shelf, reporting how far the body
@@ -200,6 +214,17 @@ export const institutionMediaApi = {
       .delete<{ data: { title: string } }>(`/institution/media/${id}`, AUTH)
       .then((r) => r.data),
 }
+
+/**
+ * Why a student's shelf is empty, when the reason is their rung rather than
+ * the library — B160 §6. Mirrors
+ * `InstitutionMediaController::REASON_LEVEL_NOT_MAPPED`.
+ *
+ * Media is targeted by the platform's own seven-member level vocabulary, so a
+ * rung a school invented for itself — a polytechnic's ND1 — answers to none
+ * of it. The shelf goes empty and this says so.
+ */
+export const LEVEL_NOT_MAPPED = "LEVEL_NOT_MAPPED"
 
 export const institutionMediaQueryOptions = {
   list: () => ({

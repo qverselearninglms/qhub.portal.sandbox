@@ -7,7 +7,10 @@ import type {
   WireAnnouncement,
   WirePlatformNotice,
 } from "@/services/announcementsApi"
-import type { WireMediaItem } from "@/services/institutionMediaApi"
+import {
+  LEVEL_NOT_MAPPED,
+  type WireMediaItem,
+} from "@/services/institutionMediaApi"
 
 /**
  * The two read-only shelves a student has: what their institution has told
@@ -135,6 +138,54 @@ const NOTICE_KIND: Record<NoticeType, Announcement["kind"]> = {
  * than how: ruling E pins it above the feed. The other two sort no
  * differently from the order the server sent them in.
  */
+/**
+ * What an empty shelf says, and WHICH empty it is — B160 §6 and B161 §6.
+ *
+ * The component had ONE empty state, keyed on "nothing is showing", which
+ * covered two different situations with one sentence. §6 asks the new reason
+ * to replace "only the first state", so the two have to be told apart first:
+ *
+ *  - NOTHING REACHES THIS STUDENT AT ALL (`anyItems` false). Ordinarily an
+ *    early-term state; with `LEVEL_NOT_MAPPED` it is because their rung is one
+ *    the platform's media vocabulary cannot name, and §6 names that.
+ *  - SOMETHING REACHES THEM BUT THE FILTER EXCLUDED IT (`anyItems` true and
+ *    `narrowedTo` set). The reason cannot apply here: rows did arrive.
+ *
+ * THE ORDER IS LOAD-BEARING. A reason is only ever the explanation when there
+ * are no rows at all — if rows arrived, the filter is what emptied the view,
+ * whatever the envelope says.
+ *
+ * THE EXISTING SENTENCE IS THE ONE IN THE COMPONENT, not the one B161 quotes.
+ * §6 lists the first state as `✓ existing` and gives it as "No course
+ * materials yet. Your lecturers' uploads appear here." That string is in
+ * neither repo; the shipped copy is the one below, from
+ * `MediaLibrary.tsx`. Replacing the quoted string would have replaced nothing
+ * and left two empty states on the surface.
+ *
+ * A REASON WITH NO RUNG TO NAME falls back rather than rendering "undefined".
+ */
+export const SHELF_EMPTY_UNFILTERED =
+  "Nothing in the library yet — materials appear as your lecturers publish them."
+
+export function emptyShelfLine(state: {
+  reason: string | null
+  rung: string | null
+  /** The course the view is narrowed to, or null when it is not narrowed. */
+  narrowedTo: string | null
+  /** Whether the read returned any row at all, before client-side filtering. */
+  anyItems: boolean
+}): string {
+  if (!state.anyItems) {
+    return state.reason === LEVEL_NOT_MAPPED && state.rung
+      ? `Course materials for ${state.rung} aren't available yet.`
+      : SHELF_EMPTY_UNFILTERED
+  }
+
+  return state.narrowedTo
+    ? `Nothing for ${state.narrowedTo} yet.`
+    : SHELF_EMPTY_UNFILTERED
+}
+
 export function toStudentNotice(n: WirePlatformNotice): Announcement {
   return {
     // Total by construction, as the ternary it replaces was. The type is
