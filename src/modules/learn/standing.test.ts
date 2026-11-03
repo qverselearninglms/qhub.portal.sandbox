@@ -18,6 +18,45 @@ describe("levelLabel", () => {
     expect(levelLabel(null)).toBeUndefined()
     expect(levelLabel(undefined)).toBeUndefined()
   })
+
+  /**
+   * B160 §6's only exception, and THE PAIR IS THE TEST.
+   *
+   * Both rungs below HAVE a name. The polytechnic one is flagged and reads
+   * "ND1"; the ordinary one is not and still reads "500L". A version that
+   * preferred `name` whenever present — which is the obvious widening, and
+   * what the first build order asked for — would pass the first assertion and
+   * fail the second, rendering "Year 5" for every school in the estate.
+   */
+  it("shows a named rung's own name, and only when the programme named it", () => {
+    expect(
+      levelLabel({ numericValue: 110, name: "ND1", isNamedRung: true })
+    ).toBe("ND1")
+
+    expect(
+      levelLabel({ numericValue: 500, name: "Year 5", isNamedRung: false })
+    ).toBe("500L")
+  })
+
+  /**
+   * AND A MISSING FLAG IS BUNDLE 28, which is what every response carried
+   * before the field existed and what every non-polytechnic carries now.
+   */
+  it("falls back to the numeric form when nothing says the rung is named", () => {
+    expect(levelLabel({ numericValue: 200, name: "200 Level" })).toBe("200L")
+    expect(levelLabel({ numericValue: 500, name: "Year 5" })).toBe("500L")
+  })
+
+  /** A flag with no name to show must not render "undefined". */
+  it("ignores the flag when there is no name behind it", () => {
+    expect(levelLabel({ numericValue: 110, isNamedRung: true })).toBe("110L")
+    expect(levelLabel({ numericValue: 110, name: "", isNamedRung: true })).toBe(
+      "110L"
+    )
+    expect(
+      levelLabel({ numericValue: 110, name: null, isNamedRung: true })
+    ).toBe("110L")
+  })
 })
 
 describe("weekLabel", () => {

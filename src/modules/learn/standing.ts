@@ -25,11 +25,37 @@ export function standingDate(date: Date): string {
  * "100L" — the institution's vocabulary, which the canvas uses in place of
  * the "Year 2" its earlier draft had. A level with no number recorded is
  * dropped from the line rather than guessed at.
+ *
+ * EXCEPT WHERE THE PROGRAMME NAMES ITS OWN RUNGS — B160 §6: "Bundle 28
+ * stands. Non-polytechnic schools show '200L'. A programme with NAMED rungs
+ * shows its rung's own name. That is the only exception." A polytechnic's ND
+ * and HND are both two years, so both would otherwise read "100L, 200L" and
+ * one of the two ladders would be wrong on screen.
+ *
+ * `isNamedRung` AND NOT "the level has a name". This function used to be
+ * handed `{ numericValue }` alone, and the obvious widening — prefer `name`
+ * whenever it is present — is WRONG: a `levels` row always has a name, and
+ * `Tenant::LEVELS` seeds "Year 5" at 500, so that version would render
+ * "Year 5" for every school in the estate exactly where Bundle 28 requires
+ * "500L". Whether a rung is named is a property of the PROGRAMME's ladder,
+ * which only the server can decide, so `/auth/me` publishes the fact as
+ * `student.level.isNamedRung` and this reads it.
+ *
+ * BOTH CONDITIONS ARE REQUIRED. A flag with no name to show would otherwise
+ * render "undefined", so an empty or missing name falls back to the numeric
+ * form rather than trusting the flag alone.
  */
 export function levelLabel(
-  level: { numericValue: number } | null | undefined
+  level:
+    | { numericValue: number; name?: string | null; isNamedRung?: boolean }
+    | null
+    | undefined
 ): string | undefined {
-  return level ? `${level.numericValue}L` : undefined
+  if (!level) return undefined
+
+  return level.isNamedRung === true && level.name
+    ? level.name
+    : `${level.numericValue}L`
 }
 
 /**
