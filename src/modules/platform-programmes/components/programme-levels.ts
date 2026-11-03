@@ -90,6 +90,22 @@ export type LevelsRow = {
  */
 export const LEVELS_NOTE = "Names apply to this programme only."
 
+/**
+ * B161 §2'S CONFIRM BODY, verbatim.
+ *
+ * It answers the question the note above the chips raises: if names apply to
+ * this programme only, does resetting take them off the others? §2 says so in
+ * the dialog rather than leaving an operator to reason about a pivot they
+ * cannot see.
+ *
+ * The title carries the programme's name and is composed at the call site, the
+ * shape `DELETE_DRAFT_BODY`'s own note settled — a fixed title naming no
+ * programme is unreadable to somebody with two cards open.
+ */
+export const RESET_LEVELS_BODY =
+  "It goes back to the school's default ladder (100L, 200L…). Level names " +
+  "other programmes use aren't affected."
+
 /** How many rungs this programme's ladder has, clamped as the canvas clamps it. */
 export function rungCount(
   input: Pick<LevelsRowInput, "isCohortBased" | "durationYears">

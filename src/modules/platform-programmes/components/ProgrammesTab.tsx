@@ -1,12 +1,19 @@
 "use client"
 
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
+import {
+  LEVELS_NOTE,
+  RESET_LEVELS_BODY,
+  levelsRow,
+  rungNameFromInput,
+} from "@/modules/platform-programmes/components/programme-levels"
 import { useState } from "react"
 import { toast } from "sonner"
 
 import { envelopeMessage, errorCode, errorEnvelope } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
+import { errorMessage } from "@/lib/api-error"
 import { reportRefusal } from "@/modules/platform-shared/MissingPermissionBanner"
 import {
   CHOOSE_DEPARTMENT,
@@ -86,6 +93,8 @@ import {
   useTenantDepartments,
   useUpdateProgrammeCourse,
   useUnassignLecturer,
+  useNameProgrammeLevels,
+  useResetProgrammeLevels,
   useUpdateProgramme,
 } from "@/modules/platform-programmes/hooks/use-platform-programmes"
 import type {
@@ -275,6 +284,8 @@ export function ProgrammesTab({
 }) {
   const { can } = usePlatformPermissions()
   const confirm = useConfirm()
+  const nameLevels = useNameProgrammeLevels()
+  const resetLevels = useResetProgrammeLevels()
 
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<ProgrammeStatusFilter>("ALL")
@@ -364,6 +375,18 @@ export function ProgrammesTab({
     semester: 1,
   })
   const [newCourseError, setNewCourseError] = useState("")
+
+  /*
+   * B160 §6'S LEVELS ROW — the draft and the last refusal, both KEYED BY
+   * PROGRAMME, which is the canvas's own shape (`rgDraft`/`rgErr`).
+   *
+   * Per programme and not a single value, because the record card is reached
+   * from a list: an operator can open one programme, type into its chips,
+   * open another, and come back. A single draft would carry the first
+   * programme's names onto the second's card.
+   */
+  const [rungDraft, setRungDraft] = useState<Record<number, string[]>>({})
+  const [rungError, setRungError] = useState<Record<number, string>>({})
   const assign = useAssignLecturer()
   const unassign = useUnassignLecturer()
   const update = useUpdateProgramme()
@@ -386,6 +409,99 @@ export function ProgrammesTab({
    * option is already a discrete act. No control is added or removed by this —
    * it is the same five fields, saved at the moment a real API can be asked.
    */
+  /**
+   * B160 §6's Levels row — save, cancel and reset.
+   *
+   * THE SERVER'S SENTENCE IS WHAT THE ROW SHOWS. §2's three refusals live in
+   * `ProgrammeLadderWriter` because the artisan command shares them, so the
+   * failure path puts `error.message` into `rungError` and the derivation
+   * reddens the chip it is about. Nothing is worded here.
+   */
+  const saveRungs = (programme: Programme, names: readonly string[]) => {
+    if (school === null) {
+      return
+    }
+
+    nameLevels.mutate(
+      { tenantId: school, programmeId: programme.id, names },
+      {
+        onSuccess: () => {
+          setRungDraft((drafts) => {
+            const next = { ...drafts }
+            delete next[programme.id]
+
+            return next
+          })
+          setRungError((errors) => ({ ...errors, [programme.id]: "" }))
+          toast.success(`${programme.name} levels saved.`)
+        },
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          setRungError((errors) => ({
+            ...errors,
+            [programme.id]: errorMessage(error, writeFailure(error)),
+          }))
+        },
+      }
+    )
+  }
+
+  const cancelRungs = (programmeId: number) => {
+    setRungDraft((drafts) => {
+      const next = { ...drafts }
+      delete next[programmeId]
+
+      return next
+    })
+    setRungError((errors) => ({ ...errors, [programmeId]: "" }))
+  }
+
+  /**
+   * RESET ASKS FIRST — B161 §2 draws the confirm, and it is the only one of
+   * the three actions that discards work an operator cannot get back by
+   * typing: the names go, and which rung each student stands on does not
+   * follow them.
+   *
+   * ITS BODY SAYS WHAT IS *NOT* AFFECTED, which is the question the note above
+   * the chips raises: if names apply to this programme only, does resetting
+   * take them off the others? §2 answers it in the dialog rather than leaving
+   * an operator to reason about the pivot.
+   */
+  const resetRungs = async (programme: Programme) => {
+    if (school === null) {
+      return
+    }
+
+    const ok = await confirm({
+      title: `Reset ${programme.name}'s levels?`,
+      body: RESET_LEVELS_BODY,
+      label: "Reset levels",
+      danger: true,
+      focusCancel: true,
+    })
+
+    if (!ok) {
+      return
+    }
+
+    resetLevels.mutate(
+      { tenantId: school, programmeId: programme.id },
+      {
+        onSuccess: () => {
+          cancelRungs(programme.id)
+          toast.success(`${programme.name} is back on the school default.`)
+        },
+        onError: (error: unknown) => {
+          reportRefusal(error)
+          setRungError((errors) => ({
+            ...errors,
+            [programme.id]: errorMessage(error, writeFailure(error)),
+          }))
+        },
+      }
+    )
+  }
+
   const save = (
     id: number,
     patch: Parameters<typeof update.mutate>[0]["payload"],
@@ -1349,6 +1465,181 @@ export function ProgrammesTab({
                 ) : null}
               </div>
             </div>
+
+            {/*
+              B160 §6's LEVELS ROW, after the field grid closes — which is
+              where `b161/Programmes.dc.html` draws it, immediately below
+              Intake capacity.
+
+              Every decision this reads is `levelsRow`'s, in
+              `programme-levels.ts`: whether the row appears at all, what the
+              chips start with, which one the error is about, and whether
+              there is anything to save. The split is there so each rule can
+              be asserted once without a DOM; the markup's own wiring is
+              asserted mounted, in `ProgrammesTab.test.tsx`.
+            */}
+            {(() => {
+              const row = levelsRow({
+                programCategory: programme.programCategory,
+                isCohortBased: programme.isCohortBased,
+                durationYears: programme.durationYears,
+                /*
+                 * GUARDED, because a programme read can arrive without its
+                 * levels — the list's rows carry a trimmed shape, and
+                 * `levelsRow` treats absent as "nothing saved" rather than as
+                 * an empty ladder. A bare `.map` here crashed every test in
+                 * this file on a fixture that omits the field.
+                 */
+                savedNames:
+                  programme.levels?.map((level) => level.name) ?? null,
+                draft: rungDraft[programme.id] ?? null,
+                error: rungError[programme.id] ?? "",
+                degreeType: programme.degreeType,
+                name: programme.name,
+              })
+
+              if (!row.shown) {
+                return null
+              }
+
+              const names = row.chips.map((chip) => chip.value)
+
+              return (
+                <div style={{ marginTop: 12 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, color: "var(--txt3)" }}>
+                      Levels
+                    </div>
+                    <span style={{ fontSize: 11, color: "var(--txt4)" }}>
+                      {row.hint}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void resetRungs(programme)}
+                      style={{
+                        marginLeft: "auto",
+                        fontSize: 11.5,
+                        color: "var(--accent)",
+                        cursor: "pointer",
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      Reset to default
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      flexWrap: "wrap",
+                      marginTop: 6,
+                    }}
+                  >
+                    {row.chips.map((chip, index) => (
+                      <input
+                        key={index}
+                        value={chip.value}
+                        aria-label={chip.ariaLabel}
+                        onChange={(event) => {
+                          const next = names.slice()
+                          next[index] = rungNameFromInput(event.target.value)
+
+                          setRungDraft((drafts) => ({
+                            ...drafts,
+                            [programme.id]: next,
+                          }))
+                          setRungError((errors) => ({
+                            ...errors,
+                            [programme.id]: "",
+                          }))
+                        }}
+                        style={{
+                          width: 92,
+                          background: "var(--panel)",
+                          border: `1px solid ${chip.borderToken}`,
+                          borderRadius: 8,
+                          padding: "6px 8px",
+                          fontFamily: "var(--font-geist-mono), monospace",
+                          fontSize: 12.5,
+                          color: "var(--txt)",
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  {/* B161 §2, and the reason reading (b) was chosen. */}
+                  <div
+                    style={{
+                      fontSize: 11,
+                      color: "var(--txt4)",
+                      marginTop: 5,
+                    }}
+                  >
+                    {LEVELS_NOTE}
+                  </div>
+
+                  {row.errorShown ? (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: "var(--neg)",
+                        marginTop: 6,
+                      }}
+                    >
+                      {row.error}
+                    </div>
+                  ) : null}
+
+                  {row.dirty ? (
+                    <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => saveRungs(programme, names)}
+                        disabled={nameLevels.isPending}
+                        style={{
+                          background: "var(--accent)",
+                          color: "#fff",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          padding: "6px 12px",
+                          borderRadius: 8,
+                          cursor: "pointer",
+                          border: "none",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        Save levels
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cancelRungs(programme.id)}
+                        style={{
+                          fontSize: 12,
+                          color: "var(--txt3)",
+                          padding: "6px 4px",
+                          cursor: "pointer",
+                          background: "none",
+                          border: "none",
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })()}
 
             {/* `:63-66` — the coordinator row, verbatim: a 12.5px label, a
                 10px gap and a select whose empty option reads "Not assigned". */}

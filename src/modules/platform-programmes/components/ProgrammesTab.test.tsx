@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
+  nameLevels: vi.fn(),
+  resetLevels: vi.fn(),
   confirm: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
@@ -81,6 +83,8 @@ vi.mock("@/modules/platform-programmes/hooks/use-platform-programmes", () => ({
   useDeleteProgramme: () => mocks.remove(),
   useAssignLecturer: () => mocks.assign(),
   useUnassignLecturer: () => mocks.unassign(),
+  useNameProgrammeLevels: () => mocks.nameLevels(),
+  useResetProgrammeLevels: () => mocks.resetLevels(),
 }))
 
 import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
@@ -119,6 +123,8 @@ let root: ReturnType<typeof createRoot>
 let saved: ReturnType<typeof vi.fn>
 let moved: ReturnType<typeof vi.fn>
 let deleted: ReturnType<typeof vi.fn>
+let levelsNamed: ReturnType<typeof vi.fn>
+let levelsResetted: ReturnType<typeof vi.fn>
 let assigned: ReturnType<typeof vi.fn>
 let unassigned: ReturnType<typeof vi.fn>
 let courseEdited: ReturnType<typeof vi.fn>
@@ -142,6 +148,10 @@ beforeEach(() => {
   mocks.update.mockReturnValue({ mutate: saved })
   mocks.move.mockReturnValue({ mutate: moved })
   mocks.remove.mockReturnValue({ mutate: deleted })
+  levelsNamed = vi.fn()
+  levelsResetted = vi.fn()
+  mocks.nameLevels.mockReturnValue({ mutate: levelsNamed, isPending: false })
+  mocks.resetLevels.mockReturnValue({ mutate: levelsResetted })
   assigned = vi.fn()
   unassigned = vi.fn()
   mocks.assign.mockReturnValue({ mutate: assigned })
@@ -2953,5 +2963,310 @@ describe("creating a programme", () => {
         "No departments set up for Kano Poly yet."
       )
     })
+  })
+})
+
+/**
+ * B160 §6'S LEVELS ROW, MOUNTED.
+ *
+ * Every rule it reads is asserted without a DOM in programme-levels.test.ts.
+ * What only a mount can show is that the markup reads them: that the chips are
+ * wired to the draft, that "Save levels" appears exactly when the row is
+ * dirty, that the reset asks first, and that a refusal reaches the chip it is
+ * about rather than a toast.
+ */
+describe("the levels row", () => {
+  const chip = (n: number) =>
+    host.querySelector(
+      `input[aria-label='Level ${n} name']`
+    ) as HTMLInputElement | null
+
+  const chipValues = () =>
+    Array.from(host.querySelectorAll("input[aria-label^='Level ']")).map(
+      (field) => (field as HTMLInputElement).value
+    )
+
+  const rows = () => Array.from(host.querySelectorAll("button[aria-current]"))
+
+  it("draws a degree's school default with nothing to save", async () => {
+    await open()
+
+    expect(chipValues()).toEqual(["100L", "200L", "300L", "400L"])
+    expect(host.textContent).toContain("school default")
+    expect(host.textContent).toContain("Names apply to this programme only.")
+    /* Nothing has been typed and nothing is unsaved, so there is no write to offer. */
+    expect(labelled("Save levels")).toBeUndefined()
+  })
+
+  /**
+   * AND IT IS ABSENT FROM THE TWO CARDS THE DERIVATION EXCLUDES — a
+   * certificate (which runs weeks) and a cohort programme (which has no
+   * ladder at all). The note is asserted as well as the chips: a row drawn
+   * with zero chips would still print it.
+   */
+  it("is absent from a certificate's card", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({ programCategory: "CERTIFICATE" }),
+    })
+    await open()
+
+    expect(chipValues()).toEqual([])
+    expect(host.textContent).not.toContain(
+      "Names apply to this programme only."
+    )
+  })
+
+  it("is absent from a cohort programme's card", async () => {
+    mocks.detail.mockReturnValue({ data: aProgramme({ isCohortBased: true }) })
+    await open()
+
+    expect(chipValues()).toEqual([])
+    expect(host.textContent).not.toContain(
+      "Names apply to this programme only."
+    )
+  })
+
+  /**
+   * A DIPLOMA ARRIVES DIRTY, which is the half of the derivation that puts a
+   * write in front of an operator who has just created an ND programme: the
+   * chips already read ND1/ND2 and nothing is saved behind them.
+   */
+  it("pre-fills a diploma with ND rungs and offers the save straight away", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        programCategory: "DIPLOMA",
+        durationYears: 2,
+        degreeType: "National Diploma (ND)",
+      }),
+    })
+    await open()
+
+    expect(chipValues()).toEqual(["ND1", "ND2"])
+    expect(host.textContent).toContain(
+      "suggested for a diploma · not saved yet"
+    )
+    expect(labelled("Save levels")).toBeDefined()
+  })
+
+  /** The award is what separates the two ladders a polytechnic files as DIPLOMA. */
+  it("pre-fills an HND's rungs from its award", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        programCategory: "DIPLOMA",
+        durationYears: 2,
+        degreeType: "Higher National Diploma (HND)",
+      }),
+    })
+    await open()
+
+    expect(chipValues()).toEqual(["HND1", "HND2"])
+  })
+
+  /** A ladder that IS saved reads back, and is not offered for saving again. */
+  it("reads a saved ladder rather than the default", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        durationYears: 2,
+        levels: [
+          { id: 31, name: "ND1", numericValue: 110 },
+          { id: 32, name: "ND2", numericValue: 120 },
+        ],
+      }),
+    })
+    await open()
+
+    expect(chipValues()).toEqual(["ND1", "ND2"])
+    expect(host.textContent).toContain("named for this programme · 2 levels")
+    expect(labelled("Save levels")).toBeUndefined()
+  })
+
+  it("offers the save once a chip is typed into, and sends every name", async () => {
+    await open()
+
+    await type(chip(1)!, "Year 1")
+
+    expect(labelled("Save levels")).toBeDefined()
+
+    await press("Save levels")
+
+    expect(levelsNamed).toHaveBeenCalledWith(
+      {
+        tenantId: 7,
+        programmeId: 1,
+        names: ["Year 1", "200L", "300L", "400L"],
+      },
+      expect.anything()
+    )
+  })
+
+  /**
+   * THE CHIP IS 92px WIDE, so the input stops at twelve characters rather
+   * than letting an operator type a name the box cannot show.
+   */
+  it("stops a rung name at twelve characters", async () => {
+    await open()
+
+    await type(chip(1)!, "Foundation Year One")
+
+    expect(chip(1)!.value).toBe("Foundation Y")
+  })
+
+  it("drops the draft on cancel", async () => {
+    await open()
+
+    await type(chip(1)!, "Year 1")
+    await press("Cancel")
+
+    expect(chipValues()).toEqual(["100L", "200L", "300L", "400L"])
+    expect(labelled("Save levels")).toBeUndefined()
+    expect(levelsNamed).not.toHaveBeenCalled()
+  })
+
+  /**
+   * A REFUSAL IS THE SERVER'S SENTENCE UNDER THE CHIPS, not a toast — and it
+   * reddens the chip it is about. The second assertion is what discriminates:
+   * a row that reddened every chip would satisfy the first one too.
+   */
+  it("prints the refusal under the chips and reddens the chip at fault", async () => {
+    await open()
+
+    await type(chip(2)!, "")
+    await press("Save levels")
+
+    const options = levelsNamed.mock.calls.at(-1)?.[1] as {
+      onError: (error: unknown) => void
+    }
+
+    await act(async () =>
+      options.onError({
+        status: 409,
+        data: {
+          error: {
+            code: "PROGRAMME_LEVELS_BLANK",
+            message: "Each level needs a name.",
+          },
+        },
+      })
+    )
+
+    expect(host.textContent).toContain("Each level needs a name.")
+    expect(chip(2)!.getAttribute("style")).toContain("var(--neg)")
+    expect(chip(1)!.getAttribute("style")).toContain("var(--line-strong)")
+  })
+
+  /** And a successful save clears the draft, so the row stops offering it. */
+  it("stops offering the save once it succeeds", async () => {
+    await open()
+
+    await type(chip(1)!, "Year 1")
+    await press("Save levels")
+
+    const options = levelsNamed.mock.calls.at(-1)?.[1] as {
+      onSuccess: () => void
+    }
+
+    await act(async () => options.onSuccess())
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "B.Sc. Microbiology levels saved."
+    )
+    expect(labelled("Save levels")).toBeUndefined()
+  })
+
+  it("asks before resetting, and names the programme in the question", async () => {
+    await open()
+
+    await press("Reset to default")
+
+    expect(mocks.confirm).toHaveBeenCalledWith({
+      title: "Reset B.Sc. Microbiology's levels?",
+      body: "It goes back to the school's default ladder (100L, 200L…). Level names other programmes use aren't affected.",
+      label: "Reset levels",
+      danger: true,
+      focusCancel: true,
+    })
+    expect(levelsResetted).toHaveBeenCalledWith(
+      { tenantId: 7, programmeId: 1 },
+      expect.anything()
+    )
+  })
+
+  it("sends nothing when the reset is declined", async () => {
+    mocks.confirm.mockResolvedValue(false)
+    await open()
+
+    await press("Reset to default")
+
+    expect(levelsResetted).not.toHaveBeenCalled()
+  })
+
+  /** A refused reset lands in the same place a refused save does. */
+  it("prints a refused reset under the chips", async () => {
+    await open()
+
+    await press("Reset to default")
+
+    const options = levelsResetted.mock.calls.at(-1)?.[1] as {
+      onError: (error: unknown) => void
+    }
+
+    await act(async () =>
+      options.onError({
+        status: 409,
+        data: {
+          error: {
+            code: "PROGRAMME_LEVELS_HAS_STUDENTS",
+            message: "Students are standing on a level this would rename.",
+          },
+        },
+      })
+    )
+
+    expect(host.textContent).toContain(
+      "Students are standing on a level this would rename."
+    )
+  })
+
+  /**
+   * THE DRAFT IS KEYED BY PROGRAMME, which is the reason the state is a map
+   * and not a single value. The record card is reached from a list: a single
+   * draft would carry the first programme's names onto the second's card, and
+   * the second card would offer a save of names nobody typed into it.
+   */
+  it("keeps each programme's draft on its own card", async () => {
+    mocks.listing.mockReturnValue({
+      data: {
+        programmes: [
+          aProgramme(),
+          aProgramme({
+            id: 2,
+            name: "B.Sc. Botany",
+            code: "BOT",
+            durationYears: 2,
+          }),
+        ],
+        total: 2,
+        byStatus: { DRAFT: 2, APPROVED: 0, OPEN: 0, CLOSED: 0, ARCHIVED: 0 },
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+    })
+    await open()
+
+    await type(chip(1)!, "Year 1")
+
+    await act(async () =>
+      rows()[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    )
+
+    expect(chipValues()).toEqual(["100L", "200L"])
+    expect(labelled("Save levels")).toBeUndefined()
+
+    await act(async () =>
+      rows()[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    )
+
+    expect(chipValues()).toEqual(["Year 1", "200L", "300L", "400L"])
   })
 })
