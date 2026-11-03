@@ -5,6 +5,7 @@ import type {
   provisioningProgressSchema,
   calendarUnitSchema,
   institutionSchema,
+  institutionTypeSchema,
   programCategorySchema,
   regulatorSchema,
   provisionInstitutionSchema,
@@ -40,6 +41,9 @@ export type InstitutionListResponse = {
 }
 
 export type ProgramCategory = z.infer<typeof programCategorySchema>
+
+/** What kind of institution this is — B160 §6, five keys per B161 §3. */
+export type InstitutionType = z.infer<typeof institutionTypeSchema>
 export type AwardType = z.infer<typeof awardTypeSchema>
 export type Regulator = z.infer<typeof regulatorSchema>
 export type CalendarUnit = z.infer<typeof calendarUnitSchema>

@@ -7,6 +7,7 @@ import {
   calendarUnitSchema,
   institutionLevelSchema,
   INSTITUTION_SLUG_PATTERN,
+  institutionTypeSchema,
   programCategorySchema,
   regulatorSchema,
   rollMethodSchema,
@@ -197,6 +198,22 @@ export function wizardPrefill(
     many(programCategorySchema, answers.program_categories)
   )
   put(values, "awardTypes", many(awardTypeSchema, answers.award_types))
+
+  /*
+   * B160 §6's institution type, so a RESUMED draft keeps the answer the
+   * operator already gave rather than asking again.
+   *
+   * `one()` parses and yields undefined for anything the schema does not
+   * know, and `put()` skips undefined — so a draft paused BEFORE this question
+   * existed simply arrives without it and the operator answers it once. That
+   * is the right behaviour and the reason the payload field is not required
+   * until the control ships.
+   */
+  put(
+    values,
+    "institutionType",
+    one(institutionTypeSchema, answers.institution_type)
+  )
   put(values, "regulator", one(regulatorSchema, answers.regulator))
   put(values, "calendarUnit", one(calendarUnitSchema, answers.calendar_unit))
   put(values, "periodsPerSession", count(answers.periods_per_session))

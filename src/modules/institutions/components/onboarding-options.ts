@@ -1,6 +1,7 @@
 import type {
   AwardType,
   CalendarUnit,
+  InstitutionType,
   ProgramCategory,
   Regulator,
 } from "@/modules/institutions/types"
@@ -187,6 +188,64 @@ export const CATEGORY_DEFAULTS: Record<
     regulator: "WAEC_NECO",
     awards: ["TERM_RESULT_SHEET"],
   },
+}
+
+/**
+ * THE FIVE INSTITUTION TYPES — B160 §6 and B161 §3, in the order the canvas
+ * draws them (`wizTypes`, Marketing Intelligence).
+ *
+ * The labels are the canvas's: sentence case after the first word, so
+ * "College of Education" and "Secondary school".
+ */
+export const INSTITUTION_TYPE_OPTIONS: Array<{
+  value: InstitutionType
+  label: string
+}> = [
+  { value: "UNIVERSITY", label: "University" },
+  { value: "POLYTECHNIC", label: "Polytechnic" },
+  { value: "MONOTECHNIC", label: "Monotechnic" },
+  { value: "COLLEGE_OF_EDUCATION", label: "College of Education" },
+  { value: "SECONDARY_SCHOOL", label: "Secondary school" },
+]
+
+/**
+ * WHICH PROGRAMME CATEGORIES EACH TYPE OFFERS — B161 §3's final matrix,
+ * verbatim and in its order, because the order is what the Review row renders
+ * ("Diploma (ND / HND) · Certificate · Degree" for a polytechnic).
+ *
+ * MIRRORS `Tenant::CATEGORIES_BY_TYPE`, and a test holds the two equal in
+ * shape. The server is the one that will refuse; this copy is what lets the
+ * wizard stop offering a combination the server would reject, which has to
+ * ship FIRST — a client that offers what the wire refuses is the failure this
+ * estate has already had once.
+ *
+ * DEGREE sits under POLYTECHNIC on purpose: Nigerian polytechnics run
+ * affiliated degree programmes, which §6 says in as many words.
+ */
+export const CATEGORIES_BY_TYPE: Record<InstitutionType, ProgramCategory[]> = {
+  UNIVERSITY: ["DEGREE", "POSTGRADUATE", "CERTIFICATE"],
+  POLYTECHNIC: ["DIPLOMA", "CERTIFICATE", "DEGREE"],
+  MONOTECHNIC: ["CERTIFICATE", "DIPLOMA"],
+  COLLEGE_OF_EDUCATION: ["DEGREE", "CERTIFICATE"],
+  SECONDARY_SCHOOL: ["SECONDARY_SCHOOL"],
+}
+
+/**
+ * The categories a type offers, or EVERY category when no type is chosen.
+ *
+ * FAILS OPEN, matching `Tenant::offersCategory()` on the server: a type
+ * nobody has answered means the question is open, not that the answer is no.
+ * Narrowing to nothing would leave an operator who has not yet picked a type
+ * staring at an empty category list and no way to tell why.
+ */
+export function categoriesForType(
+  type: InstitutionType | null | undefined
+): ProgramCategory[] {
+  if (!type) return PROGRAM_CATEGORY_OPTIONS.map((option) => option.value)
+
+  return (
+    CATEGORIES_BY_TYPE[type] ?? PROGRAM_CATEGORY_OPTIONS.map((o) => o.value)
+  )
 }
 
 /** Starting palette — the portal's own default brand. */

@@ -28,6 +28,7 @@ const ANSWERS: Record<string, unknown> = {
   periods_per_session: 2,
   levels: ["100L", "200L"],
   roll_method: "CSV",
+  institution_type: "POLYTECHNIC",
   tagline: "Knowledge for service",
   website_url: "https://unilag.edu.ng",
   logo_url: "https://unilag.edu.ng/logo.png",
@@ -142,6 +143,7 @@ describe("the answers a re-run prefills with", () => {
       periodsPerSession: 2,
       levels: ["100L", "200L"],
       rollMethod: "CSV",
+      institutionType: "POLYTECHNIC",
       tagline: "Knowledge for service",
       websiteUrl: "https://unilag.edu.ng",
       logoUrl: "https://unilag.edu.ng/logo.png",
@@ -249,6 +251,42 @@ describe("the answers a re-run prefills with", () => {
 
     expect(values).not.toHaveProperty("plan")
     expect(values).not.toHaveProperty("tagline")
+  })
+})
+
+/**
+ * B160 §6's institution type, through the resume path.
+ *
+ * The exhaustive `toEqual` above already pins that a stored type comes back;
+ * these two cover the cases it cannot express.
+ */
+describe("the institution type a re-run prefills with", () => {
+  /**
+   * A DRAFT PAUSED BEFORE THE QUESTION EXISTED ARRIVES WITHOUT IT, rather
+   * than with a guess.
+   *
+   * This is the reason the payload field is not required until the control
+   * ships: `one()` yields undefined for an answer the schema cannot read and
+   * `put()` skips undefined, so the key is ABSENT and the operator answers it
+   * once. A default here would put an answer nobody gave on the Review row.
+   */
+  it("omits the type for a run that never collected one", () => {
+    const answers = { ...run().answers }
+    delete (answers as Record<string, unknown>).institution_type
+
+    const prefill = wizardPrefill({ ...run(), answers }, NOW)
+
+    expect(prefill).not.toBeNull()
+    expect(prefill).not.toHaveProperty("institutionType")
+  })
+
+  /** And an answer the vocabulary does not know is dropped, not passed through. */
+  it("omits a type it cannot read", () => {
+    const answers = { ...run().answers, institution_type: "FEDERAL_INSTITUTE" }
+
+    expect(wizardPrefill({ ...run(), answers }, NOW)).not.toHaveProperty(
+      "institutionType"
+    )
   })
 })
 

@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  CATEGORIES_BY_TYPE,
   CATEGORY_DEFAULTS,
+  INSTITUTION_TYPE_OPTIONS,
   PROGRAM_CATEGORY_OPTIONS,
+  categoriesForType,
 } from "@/modules/institutions/components/onboarding-options"
 import {
   awardTypeSchema,
+  institutionTypeSchema,
   programCategorySchema,
 } from "@/modules/institutions/schemas"
 
@@ -90,5 +94,95 @@ describe("the DIPLOMA defaults", () => {
         expect(vocabulary, `${category} → ${award}`).toContain(award)
       }
     }
+  })
+})
+
+/**
+ * B160 §6's institution type, as DATA. The drawn chips are their own phase;
+ * this is the vocabulary, the matrix and the fail-open helper underneath.
+ */
+describe("the institution types", () => {
+  const types = institutionTypeSchema.options
+
+  /**
+   * THE FIVE KEYS AS LITERALS, and `MONOTECHNIC` is the one worth writing
+   * out: §6 gave four types and omitted it, while §6's own intake-form canvas
+   * drew it. B161 §3 settles it as the fifth.
+   */
+  it("are the ruled five, in the order the canvas draws them", () => {
+    expect([...types]).toEqual([
+      "UNIVERSITY",
+      "POLYTECHNIC",
+      "MONOTECHNIC",
+      "COLLEGE_OF_EDUCATION",
+      "SECONDARY_SCHOOL",
+    ])
+  })
+
+  it("each offer a label, and one option per key in the schema's order", () => {
+    expect(INSTITUTION_TYPE_OPTIONS.map((o) => o.value)).toEqual([...types])
+
+    for (const option of INSTITUTION_TYPE_OPTIONS) {
+      expect(option.label, option.value).not.toBe(option.value)
+      expect(option.label, option.value).not.toBe("")
+    }
+  })
+
+  it("each have a matrix row", () => {
+    expect(Object.keys(CATEGORIES_BY_TYPE).sort()).toEqual([...types].sort())
+  })
+
+  /** B161 §3's final matrix, verbatim and in its drawn order. */
+  it("offer exactly the ruled categories", () => {
+    expect(CATEGORIES_BY_TYPE).toEqual({
+      UNIVERSITY: ["DEGREE", "POSTGRADUATE", "CERTIFICATE"],
+      POLYTECHNIC: ["DIPLOMA", "CERTIFICATE", "DEGREE"],
+      MONOTECHNIC: ["CERTIFICATE", "DIPLOMA"],
+      COLLEGE_OF_EDUCATION: ["DEGREE", "CERTIFICATE"],
+      SECONDARY_SCHOOL: ["SECONDARY_SCHOOL"],
+    })
+  })
+
+  /** Every category the matrix names has to be one the wizard can offer. */
+  it("name no category the wizard does not have an option for", () => {
+    const offered = PROGRAM_CATEGORY_OPTIONS.map((o) => o.value)
+
+    for (const [type, categories] of Object.entries(CATEGORIES_BY_TYPE)) {
+      expect(categories, type).not.toEqual([])
+
+      for (const category of categories) {
+        expect(offered, `${type} → ${category}`).toContain(category)
+      }
+    }
+  })
+})
+
+describe("categoriesForType", () => {
+  /**
+   * THE PAIR THAT CARRIES THE FEATURE: a polytechnic is offered DIPLOMA and a
+   * university is not. Either half alone passes against a helper that returns
+   * everything, or nothing.
+   */
+  it("narrows a polytechnic to its own categories and a university to its", () => {
+    expect(categoriesForType("POLYTECHNIC")).toContain("DIPLOMA")
+    expect(categoriesForType("UNIVERSITY")).not.toContain("DIPLOMA")
+  })
+
+  it("gives a monotechnic only certificates and diplomas", () => {
+    expect(categoriesForType("MONOTECHNIC")).toEqual(["CERTIFICATE", "DIPLOMA"])
+  })
+
+  /**
+   * AND NO TYPE FAILS OPEN, matching `Tenant::offersCategory()` on the
+   * server. A type nobody has answered means the question is open, not that
+   * the answer is no — narrowing to nothing would leave an operator who has
+   * not picked a type staring at an empty category list with no way to tell
+   * why.
+   */
+  it("offers every category when no type is chosen", () => {
+    const everything = PROGRAM_CATEGORY_OPTIONS.map((o) => o.value)
+
+    expect(categoriesForType(null)).toEqual(everything)
+    expect(categoriesForType(undefined)).toEqual(everything)
   })
 })

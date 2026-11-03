@@ -299,6 +299,12 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "staffEmailDomain",
     "domain",
     "plan",
+    // B160 §6. The canvas groups the type with the institution's descriptive
+    // chips — country, ownership, type — of which only the type is in scope
+    // (B161 §3 puts ownership out), so on this step it sits beside `plan`, the
+    // other descriptive choice. This list drives validation order; the drawn
+    // layout is its own phase.
+    "institutionType",
     "adminName",
     "adminEmail",
   ],

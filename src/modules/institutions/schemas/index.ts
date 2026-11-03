@@ -248,6 +248,28 @@ export const institutionLevelSchema = z.enum([
  */
 export const rollMethodSchema = z.enum(["CSV", "QHUB_API", "SCHOOL_SIS"])
 
+/**
+ * WHAT KIND OF INSTITUTION THIS IS — B160 §6, five keys per B161 §3.
+ *
+ * FIVE, not §6's four: `MONOTECHNIC` was missing from §6's prose and present
+ * in its own intake-form canvas, and §3 settles it as the fifth — colleges of
+ * health technology and schools of nursing.
+ *
+ * ONE VALUE, which is why this is an enum and not an array of them. §3 puts
+ * affiliations out of scope: "a university with a polytechnic affiliate is
+ * onboarded as two institutions." The intake form's checkboxes become a
+ * radio for the same reason.
+ *
+ * Mirrors `Tenant::INSTITUTION_TYPES`, in the order the wizard draws them.
+ */
+export const institutionTypeSchema = z.enum([
+  "UNIVERSITY",
+  "POLYTECHNIC",
+  "MONOTECHNIC",
+  "COLLEGE_OF_EDUCATION",
+  "SECONDARY_SCHOOL",
+])
+
 const hexColor = z
   .string()
   .regex(
@@ -372,6 +394,28 @@ const provisionInstitutionFields = z.object({
    * store a method the operator never saw chosen.
    */
   rollMethod: rollMethodSchema,
+
+  /*
+   * What kind of institution this is (B160 §6). REQUIRED HERE although the
+   * API takes it as optional, for the same shape of reason as `rollMethod`
+   * above but a different one underneath.
+   *
+   * The API invents nothing for an absent type — it stores null, and §6 draws
+   * the Review row with the empty slot DROPPED, so null is a real state. But
+   * it is the state of an institution onboarded BEFORE the question existed,
+   * not of one going through this wizard: §6 draws five chips and no "unsure",
+   * and B161 §3 has step 2's category select filtered to the chosen type.
+   *
+   * OPTIONAL UNTIL THE CONTROL EXISTS, AND THAT IS A SEQUENCING DECISION
+   * RATHER THAN THE FINAL CONTRACT. `institutionType` is on step 1's field
+   * list, which is what the wizard validates before it will advance — so
+   * requiring it in this phase, while nothing on the screen can set it, would
+   * leave an operator unable to get past step 1 at all. React Hook Form's
+   * defaults are deeply partial, so TypeScript would not have caught that.
+   *
+   * It tightens to required in the same phase that draws the chips.
+   */
+  institutionType: institutionTypeSchema.optional(),
 
   tagline: z.string().max(200).optional().or(z.literal("")),
   websiteUrl: z.string().url("Enter a valid URL").optional().or(z.literal("")),
