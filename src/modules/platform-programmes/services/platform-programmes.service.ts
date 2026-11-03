@@ -10,6 +10,7 @@ import type {
   CreateProgrammePayload,
   Programme,
   ProgrammeCourseLadder,
+  ProgrammeLevel,
   ProgrammeListing,
   ProgrammeLogRow,
   ProgrammeStatus,
@@ -311,6 +312,50 @@ export const platformProgrammesService = {
       `${one(tenantId, programmeId)}/offerings/${offeringId}/lecturers/${lecturerId}`,
       AUTH
     ),
+
+  /**
+   * NAME THIS PROGRAMME'S RUNGS — B160 §6's Levels row. Needs
+   * `programmes.manage`.
+   *
+   * PUT, because the body is the WHOLE ladder: §6 draws one name box per year
+   * and saving replaces the set. The server honours a named ladder only at
+   * exactly the duration's length, so there is no partial send to make.
+   *
+   * THE NAMES GO UNVALIDATED FROM HERE, deliberately. "Each level needs a
+   * name." and "Level names must be different." are B161 §2's sentences and
+   * the server owns them — it has to, because the artisan command shares them.
+   * A copy here would be a second place for a drawn refusal to drift, and the
+   * client would refuse before the server could say which rung.
+   */
+  nameLevels: (
+    tenantId: number,
+    programmeId: number,
+    names: readonly string[]
+  ): Promise<ProgrammeLevel[]> =>
+    apiClient
+      .put<
+        { data: ProgrammeLevel[] },
+        { names: readonly string[] }
+      >(`${one(tenantId, programmeId)}/levels`, { names }, AUTH)
+      .then((answer) => answer.data),
+
+  /**
+   * Reset to the school's default ladder. Needs `programmes.manage`.
+   *
+   * DELETE, because B161 §2 makes reset a REMOVAL: it "deletes this
+   * programme's `program_levels` rows, reverting to the duration derivation.
+   * It is NOT an explicit write." The rows it answers with are what the
+   * programme derives afterwards.
+   */
+  resetLevels: (
+    tenantId: number,
+    programmeId: number
+  ): Promise<ProgrammeLevel[]> =>
+    apiClient
+      .delete<{
+        data: ProgrammeLevel[]
+      }>(`${one(tenantId, programmeId)}/levels`, AUTH)
+      .then((answer) => answer.data),
 
   /**
    * Delete a DRAFT programme nothing points at. Needs `programmes.manage`.

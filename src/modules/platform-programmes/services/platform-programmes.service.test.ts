@@ -4,16 +4,18 @@ const {
   get,
   post,
   patch,
+  put,
   delete: del,
 } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
+  put: vi.fn(),
   delete: vi.fn(),
 }))
 
 vi.mock("@/lib/clients/apiClient", () => ({
-  default: { get, post, patch, delete: del },
+  default: { get, post, patch, put, delete: del },
 }))
 
 import {
@@ -551,6 +553,78 @@ describe("the cache keys", () => {
     ])
     expect(platformProgrammeKeys.detail(7, 41)).not.toEqual(
       platformProgrammeKeys.detail(7, 42)
+    )
+  })
+})
+
+/**
+ * B160 §6'S LEVELS ROW, on the wire.
+ *
+ * The derivation is `programme-levels.ts`'s and the refusals are the server's;
+ * what these pin is the request this module makes.
+ */
+describe("naming a programme's rungs", () => {
+  const rungs = [
+    { id: 7, name: "ND1", numericValue: 110 },
+    { id: 8, name: "ND2", numericValue: 120 },
+  ]
+
+  /**
+   * PUT, because the body is the whole ladder — the server honours a named
+   * ladder only at exactly the duration's length, so there is no partial send
+   * to make.
+   */
+  it("puts the whole ladder to the programme's own levels collection", async () => {
+    put.mockResolvedValue({ data: rungs })
+
+    await expect(
+      platformProgrammesService.nameLevels(3, 41, ["ND1", "ND2"])
+    ).resolves.toEqual(rungs)
+
+    expect(put).toHaveBeenCalledWith(
+      "/platform/tenants/3/programmes/41/levels",
+      { names: ["ND1", "ND2"] },
+      AUTH
+    )
+  })
+
+  /**
+   * AND THE NAMES GO UNVALIDATED, WHICH IS DELIBERATE AND WORTH PINNING.
+   *
+   * "Each level needs a name." and "Level names must be different." are B161
+   * §2's sentences and the SERVER owns them — it has to, because the artisan
+   * command shares them. A copy here would be a second place for a drawn
+   * refusal to drift, and the client would refuse before the server could say
+   * which rung. So a blank chip is SENT, and the 409 comes back.
+   */
+  it("sends a blank name rather than refusing it locally", async () => {
+    put.mockResolvedValue({ data: [] })
+
+    await platformProgrammesService.nameLevels(3, 41, ["ND1", "  "])
+
+    expect(put).toHaveBeenCalledWith(
+      "/platform/tenants/3/programmes/41/levels",
+      { names: ["ND1", "  "] },
+      AUTH
+    )
+  })
+
+  /**
+   * RESET IS A DELETE — B161 §2 makes it a removal: it "deletes this
+   * programme's `program_levels` rows … It is NOT an explicit write." The rows
+   * it answers with are what the programme derives afterwards.
+   */
+  it("deletes the override and answers with what the programme now derives", async () => {
+    const derived = [{ id: 1, name: "100 Level", numericValue: 100 }]
+    del.mockResolvedValue({ data: derived })
+
+    await expect(platformProgrammesService.resetLevels(3, 41)).resolves.toEqual(
+      derived
+    )
+
+    expect(del).toHaveBeenCalledWith(
+      "/platform/tenants/3/programmes/41/levels",
+      AUTH
     )
   })
 })

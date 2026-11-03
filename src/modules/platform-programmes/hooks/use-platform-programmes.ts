@@ -141,6 +141,47 @@ function useProgrammeWrite<TArgs extends { tenantId: number }, TResult>(
 }
 
 /**
+ * NAME THIS PROGRAMME'S RUNGS — B160 §6's Levels row.
+ *
+ * `useProgrammeWrite` AND NOT `useLecturerWrite`, because a ladder change is
+ * one of the things that hook's own docblock names as list-visible: "an edit
+ * can change the name, the faculty and the derived level ladder, all of which
+ * the list draws". The list's sub-line draws the rungs, so patching the detail
+ * alone would leave the row beside it stale.
+ *
+ * NO ONERROR HERE. The refusal is B161 §2's sentence and the card draws it in
+ * its own error line, keyed to the chip at fault — so the caller reads
+ * `error` off the mutation rather than this hook deciding what to do with a
+ * message it cannot place.
+ */
+export function useNameProgrammeLevels() {
+  return useProgrammeWrite(
+    ({
+      tenantId,
+      programmeId,
+      names,
+    }: {
+      tenantId: number
+      programmeId: number
+      names: readonly string[]
+    }) => platformProgrammesService.nameLevels(tenantId, programmeId, names)
+  )
+}
+
+/**
+ * Reset to the school's default ladder — B161 §2, a REMOVAL and not a write.
+ *
+ * Same invalidation, for the same reason: the list's sub-line goes back to
+ * what the duration derives.
+ */
+export function useResetProgrammeLevels() {
+  return useProgrammeWrite(
+    ({ tenantId, programmeId }: { tenantId: number; programmeId: number }) =>
+      platformProgrammesService.resetLevels(tenantId, programmeId)
+  )
+}
+
+/**
  * ASSIGNING A LECTURER INVALIDATES THE LADDER, NOT THE LIST.
  *
  * It changes who teaches a course, which is the ladder's business and the
