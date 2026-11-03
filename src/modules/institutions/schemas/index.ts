@@ -191,6 +191,14 @@ export const programCategorySchema = z.enum([
   "DEGREE",
   "POSTGRADUATE",
   "CERTIFICATE",
+  // B160 §6's fourth category, for polytechnics, FOURTH because the position
+  // is the ruling: "Degree · Postgraduate · Certificate · Diploma ·
+  // Secondary school".
+  // It also closes a silent drop: `provisioningRuns.service.ts` restores a
+  // paused wizard's answers with `many(programCategorySchema, …)`, which
+  // parses and DISCARDS any member this enum does not know — so a resumed
+  // draft would have lost its Diploma tick with no error.
+  "DIPLOMA",
   "SECONDARY_SCHOOL",
 ])
 

@@ -14,6 +14,10 @@ export const programCategorySchema = z.enum([
   "DEGREE",
   "POSTGRADUATE",
   "CERTIFICATE",
+  // B160 §6's fourth category, for polytechnics, FOURTH because the position
+  // is the ruling: "Degree · Postgraduate · Certificate · Diploma ·
+  // Secondary school".
+  "DIPLOMA",
   "SECONDARY_SCHOOL",
 ])
 
@@ -154,5 +158,10 @@ export const DURATION_UNIT_BY_CATEGORY: Record<
     toYears: (v) => Number((v / 52).toFixed(2)),
     fromYears: (y) => Math.round(y * 52),
   },
+  // YEARS, from §6's own description of the category: "Years with
+  // year-groups, credit units and a classed CGPA." An ND is two years and an
+  // HND two more, so the wizard asks in the unit the institution thinks in
+  // and no conversion is needed — the same identity pair as DEGREE.
+  DIPLOMA: { label: "years", toYears: (v) => v, fromYears: (y) => y },
   SECONDARY_SCHOOL: { label: "years", toYears: (v) => v, fromYears: (y) => y },
 }

@@ -37,6 +37,30 @@ export const PROGRAM_CATEGORY_OPTIONS: Array<{
       "Weeks rather than years, rolling intake, pass/fail. No levels, no GPA.",
   },
   {
+    /*
+     * THE LABEL IS DESIGN'S; THE DESCRIPTION IS A READING, flagged rather
+     * than invented.
+     *
+     * This list is the CONSOLE provisioning wizard's register, which is NOT
+     * `CATEGORY_PROFILES` — that one belongs to the institution's own setup
+     * wizard, and the two legitimately word things differently (compare
+     * "Certificate / Short courses" here with "Certificate" there). B160 §6
+     * asked for this register's own label and description; B161 answered the
+     * profile's and did not come back to this one.
+     *
+     * So the label is B161's stated category label, and the description
+     * REUSES §6's `CategoryProfile.description` verbatim — Design's own
+     * sentence for this category, in a register whose existing entries are
+     * structural in the same way. It is one string to change if Design wants
+     * its own wording, and it is filed as a reading to confirm rather than
+     * presented as drawn copy.
+     */
+    value: "DIPLOMA",
+    label: "Diploma (ND / HND)",
+    description:
+      "Years with year-groups, credit units and a classed CGPA. National and Higher National Diplomas.",
+  },
+  {
     value: "SECONDARY_SCHOOL",
     label: "Secondary School",
     description:
@@ -134,6 +158,28 @@ export const CATEGORY_DEFAULTS: Record<
     periodsPerSession: 1,
     regulator: "NONE",
     awards: ["CERTIFICATE_OF_COMPLETION"],
+  },
+  /**
+   * B160 §6's four values, with two corrections B161 made to them.
+   *
+   * `calendarUnit` IS SHOUTED. §6 wrote "semester"; the stored vocabulary is
+   * `z.enum(["SEMESTER","TERM","MODULE"])` and every entry above uses the
+   * shouted form. B161's reading (i) confirms the casing was prose.
+   *
+   * `awards` IS `["DIPLOMA"]` AND NOT `["ND","HND"]`. §6 gave the latter and
+   * it CANNOT BE STORED: this field is `AwardType[]`, a closed six-member
+   * vocabulary mirroring `Tenant::AWARD_TYPES`, and the server validates it
+   * with `Rule::in` — so "ND" would have been a type error here and a 422 on
+   * every attempt to onboard a school that runs diplomas. B161 §1 settles it
+   * as reading (a): "ND" and "HND" belong only to `DIPLOMA_AWARDS`, the
+   * programme create form's Award select, which writes
+   * `programs.degree_type`. Two fields, conflated by §6.
+   */
+  DIPLOMA: {
+    calendarUnit: "SEMESTER",
+    periodsPerSession: 2,
+    regulator: "NBTE",
+    awards: ["DIPLOMA"],
   },
   SECONDARY_SCHOOL: {
     calendarUnit: "TERM",

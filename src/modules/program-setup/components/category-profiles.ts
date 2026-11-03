@@ -50,6 +50,27 @@ export const CATEGORY_PROFILES: Record<ProgramCategory, CategoryProfile> = {
     defaultSchemeType: "PASS_FAIL",
     gpaIsOptIn: true,
   },
+  /**
+   * B160 §6, with `defaultSchemeType` confirmed explicitly by B161's reading
+   * (ii). All nine fields are Design's, none inferred.
+   *
+   * `CREDIT_WEIGHTED_GPA` AND `has_classification` TRUE puts a diploma in
+   * exactly DEGREE's state — B161 §5: classification itself is unbuilt for
+   * every category, and the four DIPLOMA class names are recorded for that
+   * separate treatment rather than built here.
+   */
+  DIPLOMA: {
+    label: "Diploma (ND / HND)",
+    description:
+      "Years with year-groups, credit units and a classed CGPA. National and Higher National Diplomas.",
+    courseTerm: "Course",
+    structureHint: "Faculty / school → Department",
+    usesCreditUnits: true,
+    usesLevels: true,
+    showsAccreditation: true,
+    defaultSchemeType: "CREDIT_WEIGHTED_GPA",
+    gpaIsOptIn: false,
+  },
   SECONDARY_SCHOOL: {
     label: "Secondary School",
     description:
@@ -68,5 +89,12 @@ export const CATEGORY_ORDER: ProgramCategory[] = [
   "DEGREE",
   "POSTGRADUATE",
   "CERTIFICATE",
+  // B160 §6's fourth category, for polytechnics, FOURTH because the position
+  // is the ruling: "Degree · Postgraduate · Certificate · Diploma ·
+  // Secondary school".
+  // This array is ORDERED and the compiler cannot help: unlike
+  // CATEGORY_PROFILES above, a missing member here is not a type error, it is
+  // a card the wizard never draws.
+  "DIPLOMA",
   "SECONDARY_SCHOOL",
 ]
