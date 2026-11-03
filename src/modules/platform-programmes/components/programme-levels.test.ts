@@ -5,9 +5,12 @@ import {
   RUNG_NAME_LIMIT,
   defaultRungNames,
   levelsRow,
+  rollImportCeiling,
+  rollImportWarning,
   rungCount,
   rungNameFromInput,
   suggestedRungNames,
+  unplaceableRung,
   type LevelsRowInput,
 } from "@/modules/platform-programmes/components/programme-levels"
 
@@ -273,5 +276,104 @@ describe("the note", () => {
   it("tells the operator the names are this programme's alone", () => {
     expect(LEVELS_NOTE).toBe("Names apply to this programme only.")
     expect(row().note).toBe(LEVELS_NOTE)
+  })
+})
+
+/**
+ * B161'S "BACKLOG ITEM 11" — the roll importer's ceiling.
+ *
+ * Nothing draws this yet: the ruling gives the sentence and names the surface
+ * ("the programme card") but no canvas carries the line, so the treatment is
+ * a filed design request. The derivation is asserted here so that when the
+ * line is drawn it is a few lines of markup over logic that already holds.
+ */
+describe("the roll importer's ceiling", () => {
+  const rung = (name: string, numericValue: number) => ({ name, numericValue })
+
+  /** `RunRollImport::levelRejection()` — `max(100, duration_years * 100)`. */
+  it("is the server's own figure", () => {
+    expect(rollImportCeiling(1)).toBe(100)
+    expect(rollImportCeiling(2)).toBe(200)
+    expect(rollImportCeiling(4)).toBe(400)
+    expect(rollImportCeiling(6)).toBe(600)
+  })
+
+  /**
+   * AND IT IS NOT CAPPED AT 600, where `derivedLevels()` is. The two rules
+   * genuinely disagree and item 11 is the record of it — a ceiling that
+   * silently borrowed the 600 cap would be this file inventing a
+   * reconciliation the ruling says is still open.
+   */
+  it("has no 600 cap, unlike the duration rule", () => {
+    expect(rollImportCeiling(7)).toBe(700)
+    expect(rollImportCeiling(9)).toBe(900)
+  })
+
+  /** A floor of 100, so a zero or absent duration cannot reject everything. */
+  it("never falls below 100", () => {
+    expect(rollImportCeiling(0)).toBe(100)
+    expect(rollImportCeiling(null)).toBe(100)
+    expect(rollImportCeiling(undefined)).toBe(100)
+  })
+
+  /** Item 11's worked case: a two-year HND named 210/220 against a ceiling of 200. */
+  it("warns about the HND case item 11 names", () => {
+    expect(rollImportWarning([rung("HND1", 210), rung("HND2", 220)], 2)).toBe(
+      "Roll import can't place students on HND2 yet."
+    )
+  })
+
+  /** The ND ladder on the same two years is inside the ceiling and says nothing. */
+  it("says nothing about an ND ladder on the same duration", () => {
+    expect(rollImportWarning([rung("ND1", 110), rung("ND2", 120)], 2)).toBe("")
+  })
+
+  /**
+   * A DERIVED LADDER CAN NEVER TRIP IT, which is why the ruling says "named".
+   * A four-year degree's top rung is 400 and its ceiling is 400 — equal, and
+   * the comparison must be strict. A `>=` here would warn about every ordinary
+   * degree in the catalogue, which is the failure mode this case exists for.
+   */
+  it("does not warn when the top rung sits exactly on the ceiling", () => {
+    const derived = [
+      rung("100L", 100),
+      rung("200L", 200),
+      rung("300L", 300),
+      rung("400L", 400),
+    ]
+
+    expect(rollImportWarning(derived, 4)).toBe("")
+    expect(unplaceableRung(derived, 4)).toBeNull()
+  })
+
+  /** One rung over is enough, and it is the one named. */
+  it("names the rung that is over, not the first in the list", () => {
+    expect(
+      unplaceableRung([rung("ND1", 110), rung("Industrial Year", 310)], 2)
+    ).toBe("Industrial Year")
+  })
+
+  /**
+   * THE TOP RUNG BY VALUE, NOT BY POSITION. `program_levels.position` has no
+   * tiebreaker on the read, so the array's order is not guaranteed to be the
+   * ladder's — reading the last element would name whichever row MySQL
+   * happened to return last.
+   */
+  it("reads the highest value rather than the last element", () => {
+    expect(unplaceableRung([rung("HND2", 220), rung("HND1", 210)], 2)).toBe(
+      "HND2"
+    )
+  })
+
+  /** A cohort programme has no ladder at all, so there is nothing to warn about. */
+  it("says nothing for a programme with no levels", () => {
+    expect(rollImportWarning([], 2)).toBe("")
+    expect(rollImportWarning(null, 2)).toBe("")
+    expect(rollImportWarning(undefined, 2)).toBe("")
+  })
+
+  /** And nothing rather than a sentence with a hole in it. */
+  it("says nothing when the offending rung has no name to print", () => {
+    expect(rollImportWarning([rung("   ", 220)], 2)).toBe("")
   })
 })

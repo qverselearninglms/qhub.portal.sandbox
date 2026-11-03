@@ -238,3 +238,80 @@ export function levelsRow(input: LevelsRowInput): LevelsRow {
 export function rungNameFromInput(typed: string): string {
   return typed.slice(0, RUNG_NAME_LIMIT)
 }
+
+/**
+ * THE ROLL IMPORTER'S CEILING — B161's "Backlog item 11", lifted from the
+ * server rule rather than restated.
+ *
+ * `RunRollImport::levelRejection()` computes `max(100, duration_years * 100)`
+ * and rejects any level cell below 100 or above it. NOTE WHAT IT DOES **NOT**
+ * DO: there is no 600 cap here, where `Program::derivedLevels()` has one, and
+ * there is no cohort exemption. Both differences are real and
+ * `DEFERRED_BACKLOG.md` item 11 is the record of them; reconciling the two
+ * rules is a ruling, not something to paper over here.
+ */
+export function rollImportCeiling(
+  durationYears: number | null | undefined
+): number {
+  return Math.max(100, (durationYears || 0) * 100)
+}
+
+/**
+ * The rung the roll importer cannot place, or null when every rung is inside
+ * its range — B161: "A named ladder whose top rung's `numeric_value` exceeds
+ * the roll importer's ceiling shows on the programme card."
+ *
+ * A DERIVED LADDER CAN NEVER TRIP THIS, which is why the ruling says "named".
+ * `derivedLevels()` returns every level at or below `min(600, max(100, years *
+ * 100))`, and that is the ceiling or lower by construction — so the only way
+ * past it is a ladder a human named, and `levels.numeric_value` being UNIQUE
+ * tenant-wide is what forces a polytechnic's HND rungs above its ND ones.
+ * Hence the worked case in item 11: a two-year HND named 210/220 has a ceiling
+ * of 200, and every roll row for it rejects while the programme is otherwise
+ * approvable, openable and correct on the card.
+ *
+ * THE TOP RUNG IS WHAT IS NAMED, because that is the rung B161's condition is
+ * about. When a whole ladder sits above the ceiling, every one of its rungs is
+ * equally unplaceable and the singular sentence understates it — recorded in
+ * the design request rather than decided here.
+ */
+export function unplaceableRung(
+  levels: readonly { name: string; numericValue: number }[] | null | undefined,
+  durationYears: number | null | undefined
+): string | null {
+  const ceiling = rollImportCeiling(durationYears)
+
+  const top = (levels ?? [])
+    .filter((level) => typeof level.numericValue === "number")
+    .reduce<{
+      name: string
+      numericValue: number
+    } | null>(
+      (highest, level) =>
+        highest === null || level.numericValue > highest.numericValue
+          ? level
+          : highest,
+      null
+    )
+
+  if (top === null || top.numericValue <= ceiling) {
+    return null
+  }
+
+  return top.name.trim() === "" ? null : top.name.trim()
+}
+
+/**
+ * B161's sentence, verbatim, or "" when there is nothing to warn about.
+ *
+ * ONLY THE WARNING IS DRAWN. Item 11 stays deferred — "which rule wins stays
+ * filed" — so nothing here changes what the importer accepts.
+ */
+export function rollImportWarning(
+  levels: readonly { name: string; numericValue: number }[] | null | undefined,
+  durationYears: number | null | undefined
+): string {
+  const rung = unplaceableRung(levels, durationYears)
+
+  return rung === null ? "" : `Roll import can't place students on ${rung} yet.`
+}
