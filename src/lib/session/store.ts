@@ -172,6 +172,111 @@ export const clearSessionEnd = (app: SessionApp): void => {
   } catch {
     // Same reasoning as writeSessionEnd.
   }
+
+  // The per-tab screen goes with it, or "Sign out now keeps nothing" would be
+  // false for the one thing this tab kept on its own.
+  clearSessionViewUnsafe(app)
+}
+
+/**
+ * Declared separately because `clearSessionEnd` is defined above
+ * `clearSessionView` and a const is not hoisted — a direct call would be a
+ * TDZ error at module evaluation if anything cleared during import.
+ */
+function clearSessionViewUnsafe(app: SessionApp): void {
+  try {
+    sessionStorage.removeItem(`${sessionPolicy(app).key}-view`)
+  } catch {
+    // Same reasoning as clearSessionEnd.
+  }
+}
+
+/* --------------------------------------------- the screen, PER TAB -------- */
+
+/**
+ * WHERE THIS TAB WAS, kept apart from the shared record — and the reason it
+ * has to be.
+ *
+ * `SessionEndRecord` lives in localStorage, which every tab of an app shares,
+ * and `expire()` keeps the FIRST view written. That is right for `reason` (a
+ * network blip must not overwrite a real cap) and wrong for the screen: a
+ * console operator with the estate list in one tab and an institution open in
+ * another was restored to whichever tab expired first. QHub staff reported it
+ * as "on the Institution drawer, if I spend some time without being active
+ * there, I would be redirected to the home page that lists out all the
+ * institutions" — the list is the likelier first writer, because it is where
+ * every session starts.
+ *
+ * sessionStorage IS the per-tab store, by specification: a value written here
+ * is visible to this tab alone and dies with it. So the screen is written here
+ * and the drafts stay shared, which is what the ruling asks for on both counts
+ * — "the app RETURNS to that screen" is about the tab somebody is looking at,
+ * while a kept draft belongs to the person wherever they reopen it.
+ *
+ * A tab that never expired has nothing here and falls back to the shared
+ * record's view, which is the old behaviour and the right one for the
+ * single-tab case.
+ */
+export const sessionViewKey = (app: SessionApp): string =>
+  `${sessionPolicy(app).key}-view`
+
+export const writeSessionView = (
+  app: SessionApp,
+  view: string | null,
+  where: string | null
+): void => {
+  if (typeof window === "undefined") return
+  // Nothing to say is said by staying silent: a view-less tab must not blank
+  // the record's own view on the way back in.
+  if (!view) return
+
+  try {
+    sessionStorage.setItem(sessionViewKey(app), JSON.stringify({ view, where }))
+  } catch {
+    // Same reasoning as writeSessionEnd: losing the screen is survivable.
+  }
+}
+
+/** @returns this tab's own screen, or null when it has none. */
+export const readSessionView = (
+  app: SessionApp
+): { view: string; where: string | null } | null => {
+  if (typeof window === "undefined") return null
+
+  try {
+    const raw = sessionStorage.getItem(sessionViewKey(app))
+    if (!raw) return null
+
+    const parsed = JSON.parse(raw) as unknown
+    if (typeof parsed !== "object" || parsed === null) return null
+
+    const { view, where } = parsed as { view?: unknown; where?: unknown }
+    if (typeof view !== "string" || view === "") return null
+
+    return { view, where: typeof where === "string" ? where : null }
+  } catch {
+    return null
+  }
+}
+
+export const clearSessionView = (app: SessionApp): void => {
+  if (typeof window === "undefined") return
+
+  try {
+    sessionStorage.removeItem(sessionViewKey(app))
+  } catch {
+    // Same reasoning as clearSessionEnd.
+  }
+}
+
+/** Read this tab's screen and clear it, so it is restored exactly once. */
+export const takeSessionView = (
+  app: SessionApp
+): { view: string; where: string | null } | null => {
+  const own = readSessionView(app)
+  if (own) clearSessionView(app)
+
+  return own
 }
 
 /**

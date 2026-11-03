@@ -203,6 +203,12 @@ beforeEach(() => {
   FakeChannel.live = []
   FakeChannel.sent = []
   localStorage.clear()
+  // AND sessionStorage, which holds the per-tab screen (`writeSessionView`).
+  // Without this a case that expired on its default view leaves
+  // `qv-sx-{app}-view` behind, and the next case's seeded record is overlaid
+  // by the previous one's screen. In a real tab the key is taken on restore
+  // and dies with the tab; in one JSDOM window every case shares it.
+  sessionStorage.clear()
   resetSessionDrafts("console")
   resetSessionDrafts("portal")
   resetSessionDrafts("student")
@@ -381,6 +387,72 @@ describe("across the tabs of one app", () => {
     expect(sentTypes()).toEqual(["out"])
   })
 
+  /**
+   * THE SCREEN KEPT IS THIS TAB'S, NOT WHICHEVER TAB EXPIRED FIRST.
+   *
+   * Reported by QHub staff: "On the Institution drawer, if I spend some time
+   * without being active there, I would be redirected to the home page that
+   * lists out all the institutions."
+   *
+   * `expire()` reads any existing record and, when it HAS a view, keeps it —
+   * `first && first.view ? { ...first, drafts } : { view: latest.current.view,
+   * ... }`. First writer wins. That rule is right for `reason` (a network
+   * blip must not overwrite a real cap) and wrong for `view`: a console
+   * operator with the estate list in one tab and an institution open in
+   * another gets whichever tab expired first, and the list is the likelier
+   * one — it is where every session starts. On sign-in the shell does
+   * `router.replace(record.view)`, so the drawer they were working in is
+   * replaced by the list, which reads exactly like being redirected home.
+   *
+   * Seeded AFTER mount, deliberately: a record present at mount is taken by
+   * the sign-in restore (`takeSessionEnd`) and would never reach `expire()`.
+   * That is also why this needs two tabs to show up at all.
+   */
+  it("restores the screen THIS tab was on, not the one another tab expired from", async () => {
+    await mount(
+      <Harness app="console" view="/platform/123" where="Kano Poly" />
+    )
+
+    // The other tab, on the estate list, reached its deadline first and wrote
+    // the shared record. Seeded AFTER mount on purpose: a record present at
+    // mount is consumed by the sign-in restore and would never reach expire().
+    localStorage.setItem(
+      "qv-sx-console",
+      JSON.stringify({
+        view: "/platform",
+        drafts: {},
+        at: Date.now(),
+        reason: "idle",
+        where: "Institutions",
+      })
+    )
+
+    await advance(30 * MIN)
+    expect(seen.ended).toEqual(["idle"])
+
+    // The SHARED record still keeps the first view, deliberately — `reason`
+    // depends on that rule and nothing here changes it.
+    expect(stored("qv-sx-console")?.view).toBe("/platform")
+
+    await act(async () => {
+      seen.signIn?.()
+    })
+
+    // What the shell acts on (`router.replace(record.view)`) is this tab's own
+    // screen, which is the whole point: the operator goes back to the drawer
+    // they were in, not to the estate list another tab expired from.
+    expect(seen.restored).toHaveLength(1)
+    expect(seen.restored[0]?.view).toBe("/platform/123")
+    expect(seen.restored[0]?.where).toBe("Kano Poly")
+
+    // And the drafts still come from the shared record, which is where they
+    // belong — a person's half-typed words are theirs in any tab.
+    expect(seen.restored[0]?.drafts).toEqual({ msgDraft: "Dear parents," })
+
+    // Taken exactly once: a second sign-in restores nothing.
+    expect(sessionStorage.getItem("qv-sx-console-view")).toBeNull()
+  })
+
   it("ends this session when another tab signs out deliberately, keeping nothing", async () => {
     await mount(<Harness app="console" />)
     const other = new BroadcastChannel("qv-sx-console")
@@ -424,6 +496,37 @@ describe("the two actions on the warning", () => {
     expect(seen.ended).toEqual([null])
     expect(stored("qv-sx-console")).toBeNull()
     expect(sentTypes()).toEqual(["out"])
+  })
+
+  /**
+   * "Sign out now keeps nothing" HAS TO INCLUDE THIS TAB'S SCREEN.
+   *
+   * `clearSessionEnd` clears the per-tab view alongside the shared record, and
+   * nothing asserted it: dropping that line left all 199 cases green, which is
+   * a surviving mutation and the reason this exists.
+   *
+   * The key is SEEDED first, deliberately. Asserting it is null without ever
+   * writing it passes whatever the code does — the predicate has to be able to
+   * flip before the assertion means anything.
+   */
+  it("Sign out now clears this tab's screen too", async () => {
+    await mount(<Harness app="console" />)
+
+    sessionStorage.setItem(
+      "qv-sx-console-view",
+      JSON.stringify({ view: "/platform/123", where: "Kano Poly" })
+    )
+    // The premise: it really is there before the sign-out.
+    expect(sessionStorage.getItem("qv-sx-console-view")).not.toBeNull()
+
+    await advance(28 * MIN)
+    await act(async () => {
+      seen.vals?.sxNow()
+    })
+
+    expect(seen.ended).toEqual([null])
+    expect(stored("qv-sx-console")).toBeNull()
+    expect(sessionStorage.getItem("qv-sx-console-view")).toBeNull()
   })
 
   it("signs the other tabs out when the shell's own control is used", async () => {

@@ -111,7 +111,9 @@ import {
   sessionDraftsAreMine,
   type SessionEndRecord,
   takeSessionEnd,
+  takeSessionView,
   writeSessionEnd,
+  writeSessionView,
   writeSessionLiveDrafts,
   writeSessionStart,
 } from "./store"
@@ -433,6 +435,16 @@ export function useSessionTimeout(
         ? { ...(first?.drafts ?? {}), ...mine }
         : (first?.drafts ?? {})
 
+      // THIS TAB'S OWN SCREEN, before the shared record — which keeps the
+      // first view written, so a tab that expires second would otherwise be
+      // restored to another tab's screen. See `writeSessionView` for the
+      // report that prompted this.
+      writeSessionView(
+        app,
+        latest.current.view ?? null,
+        latest.current.where ?? null
+      )
+
       writeSessionEnd(
         app,
         first && first.view
@@ -583,8 +595,20 @@ export function useSessionTimeout(
        */
       resetKeptSessionDrafts(app)
 
+      // THIS TAB'S SCREEN FIRST, AND THE ORDER IS LOAD-BEARING.
+      // `takeSessionEnd` clears the shared record through `clearSessionEnd`,
+      // which also clears this tab's screen — so "Sign out now keeps nothing"
+      // stays true. Reading the record first therefore destroys the very thing
+      // the next line wants, which is how this was first written and what the
+      // regression test caught.
+      const own = takeSessionView(app)
       const kept = takeSessionEnd(app)
-      if (kept) latest.current.onRestore?.(kept)
+
+      if (kept) {
+        latest.current.onRestore?.(
+          own ? { ...kept, view: own.view, where: own.where } : kept
+        )
+      }
     }
 
     /*
