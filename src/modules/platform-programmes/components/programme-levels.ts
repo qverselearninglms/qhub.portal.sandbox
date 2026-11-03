@@ -1,0 +1,224 @@
+/**
+ * THE LEVELS ROW ON THE PROGRAMME RECORD CARD — B160 §6, B161 §2.
+ *
+ * Everything here is lifted from the canvas's own derivation
+ * (`b161/Programmes.dc.html`, the `rung*` block) rather than reasoned out, so
+ * the row that ships is the row that was drawn. The component holds the
+ * markup; this holds every decision the markup reads.
+ *
+ * ONE THING IN THE CANVAS IS DELIBERATELY NOT LIFTED. Its `hasStu` is
+ * `/^(100L|ND1|HND1)$/.test(name) && p.status === "OPEN"` — a stand-in for
+ * "this rung has students", written so a canvas with no server could draw the
+ * refusal. The real check is the server's, in `ProgrammeLadderWriter`, which
+ * counts students on THIS programme at that rung. Lifting the heuristic would
+ * have shipped a client that refuses "ND1" at any open programme and permits
+ * "ND-One" at one with a hundred students on it.
+ */
+
+/** The canvas's school-default rungs: "100 Level" … "600 Level". */
+const DEFAULT_LEVEL_NAMES = [
+  "100 Level",
+  "200 Level",
+  "300 Level",
+  "400 Level",
+  "500 Level",
+  "600 Level",
+] as const
+
+/**
+ * The most rungs a ladder can have, and the fewest.
+ *
+ * The canvas clamps the duration into 1..6 before using it. That matches the
+ * server twice over: `ProgrammeRules` caps `durationYears` at 6 on both write
+ * verbs, and `Program::derivedLevels()` honours a named ladder only at
+ * exactly `max(1, duration_years)` rungs.
+ */
+const MIN_RUNGS = 1
+const MAX_RUNGS = 6
+
+/**
+ * How many characters a rung name may carry.
+ *
+ * TWELVE, WHICH IS THE CANVAS'S NUMBER AND NOT THE COLUMN'S. `levels.name` is
+ * `varchar(20)`, so this is stricter than the database and stricter than the
+ * server's own refusal. It is the drawn number — the chip is 92px wide and a
+ * longer name would not fit it — so the input stops at twelve rather than
+ * letting an operator type a name the box cannot show.
+ */
+export const RUNG_NAME_LIMIT = 12
+
+/** The categories whose record card draws this row at all. */
+const CATEGORIES_WITH_RUNGS = ["DEGREE", "DIPLOMA"] as const
+
+export type LevelsRowInput = {
+  programCategory: string | null | undefined
+  isCohortBased: boolean
+  durationYears: number | null | undefined
+  /** The programme's own named rungs, in ladder order, as the API serves them. */
+  savedNames: readonly string[] | null | undefined
+  /** What the operator has typed but not saved, or null when they have not. */
+  draft: readonly string[] | null | undefined
+  /** The server's last refusal for this programme, or "". */
+  error: string
+  /** `degree_type` and the name, which is where an HND gives itself away. */
+  degreeType: string | null | undefined
+  name: string | null | undefined
+}
+
+export type LevelsRowChip = {
+  value: string
+  ariaLabel: string
+  /** `--neg` while this chip is one the error is about; `--line-strong` otherwise. */
+  borderToken: string
+}
+
+export type LevelsRow = {
+  /** Whether the row is drawn for this programme at all. */
+  shown: boolean
+  hint: string
+  chips: LevelsRowChip[]
+  note: string
+  error: string
+  errorShown: boolean
+  dirty: boolean
+}
+
+/**
+ * THE NOTE UNDER THE CHIPS — B161 §2, verbatim, and the whole reason reading
+ * (b) was chosen: a name edits this programme's pivot and never the shared
+ * `levels` row another programme derives.
+ */
+export const LEVELS_NOTE = "Names apply to this programme only."
+
+/** How many rungs this programme's ladder has, clamped as the canvas clamps it. */
+export function rungCount(
+  input: Pick<LevelsRowInput, "isCohortBased" | "durationYears">
+): number {
+  if (input.isCohortBased) return 0
+
+  return Math.max(
+    MIN_RUNGS,
+    Math.min(MAX_RUNGS, input.durationYears || MIN_RUNGS)
+  )
+}
+
+/** The school's default ladder for a programme of this length: "100L", "200L" … */
+export function defaultRungNames(count: number): string[] {
+  return DEFAULT_LEVEL_NAMES.slice(
+    0,
+    Math.max(MIN_RUNGS, Math.min(MAX_RUNGS, count))
+  ).map((label) => label.replace(" Level", "L"))
+}
+
+/**
+ * What a diploma's chips are PRE-FILLED with — B161 §6's "ND1, ND2 suggested
+ * for a diploma (HND1… for an HND award)".
+ *
+ * THE HND TELL IS THE AWARD OR THE NAME, which is the canvas's own test:
+ * `/higher|HND/i` over `degreeType` then the programme name. A polytechnic
+ * files both an ND and an HND under the same DIPLOMA category, so the category
+ * alone cannot say which ladder is meant — and `DIPLOMA_AWARDS` is exactly
+ * "National Diploma (ND)" and "Higher National Diploma (HND)", so the award is
+ * the field that knows.
+ */
+export function suggestedRungNames(
+  count: number,
+  degreeType: string | null | undefined,
+  name: string | null | undefined
+): string[] {
+  const higher = /higher|HND/i.test(`${degreeType ?? ""} ${name ?? ""}`)
+  const prefix = higher ? "HND" : "ND"
+
+  return Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`)
+}
+
+/**
+ * A SAVED LADDER ONLY COUNTS AT THE RIGHT LENGTH, which mirrors the server
+ * exactly: `Program::derivedLevels()` discards a named ladder whose length is
+ * not the duration, so a ladder of four names on a programme shortened to two
+ * is not what the programme runs and must not be shown as if it were.
+ */
+function savedLadder(
+  input: LevelsRowInput,
+  count: number
+): readonly string[] | null {
+  const saved = input.savedNames
+
+  return saved != null && saved.length === count ? saved : null
+}
+
+/**
+ * Whether a chip is one the current error is about.
+ *
+ * The canvas marks a chip `--neg` when there IS an error and the chip is
+ * either blank or a case-insensitive duplicate of another — the two conditions
+ * its two refusals name ("Each level needs a name." and "Level names must be
+ * different."). A chip that is merely present while some OTHER chip is wrong
+ * keeps its ordinary border, so the operator is pointed at the box to fix.
+ */
+function chipIsAtFault(value: string, all: readonly string[]): boolean {
+  const folded = value.trim().toLowerCase()
+
+  if (folded === "") return true
+
+  return all.filter((other) => other.trim().toLowerCase() === folded).length > 1
+}
+
+/** The whole row, as the markup reads it. */
+export function levelsRow(input: LevelsRowInput): LevelsRow {
+  const count = rungCount(input)
+  const saved = savedLadder(input, count)
+  const isDiploma = (input.programCategory ?? "") === "DIPLOMA"
+
+  const suggestion = isDiploma
+    ? suggestedRungNames(count, input.degreeType, input.name)
+    : defaultRungNames(count)
+
+  const current = input.draft ?? saved ?? suggestion
+
+  const hint = saved
+    ? `named for this programme · ${count} level${count === 1 ? "" : "s"}`
+    : isDiploma
+      ? "suggested for a diploma · not saved yet"
+      : "school default"
+
+  return {
+    /*
+     * ONLY DEGREE AND DIPLOMA, which is the canvas's gate and narrower than
+     * "uses levels". A certificate runs weeks and a secondary school runs
+     * terms; a postgraduate programme has one rung by B156 §10 and naming it
+     * would be naming the thing the ruling fixed. So the row is drawn for the
+     * two categories whose ladders an operator actually names.
+     */
+    shown:
+      !input.isCohortBased &&
+      CATEGORIES_WITH_RUNGS.includes(
+        (input.programCategory ?? "") as (typeof CATEGORIES_WITH_RUNGS)[number]
+      ),
+    hint,
+    chips: current.map((value, index) => ({
+      value,
+      ariaLabel: `Level ${index + 1} name`,
+      borderToken:
+        input.error !== "" && chipIsAtFault(value, current)
+          ? "var(--neg)"
+          : "var(--line-strong)",
+    })),
+    note: LEVELS_NOTE,
+    error: input.error,
+    errorShown: input.error !== "",
+    /*
+     * DIRTY WHEN THERE IS A DRAFT, OR WHEN A DIPLOMA IS SHOWING A SUGGESTION
+     * IT HAS NOT SAVED. The second half is the canvas's, and it is what puts
+     * "Save levels" in front of an operator who has just created an ND
+     * programme: the chips already read ND1/ND2, and without this they would
+     * look saved when nothing is.
+     */
+    dirty: input.draft != null || (isDiploma && saved === null),
+  }
+}
+
+/** What a chip's value becomes when the operator types into it. */
+export function rungNameFromInput(typed: string): string {
+  return typed.slice(0, RUNG_NAME_LIMIT)
+}
