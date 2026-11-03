@@ -32,6 +32,7 @@ import {
   useRetryProvisioning,
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
+import { INSTITUTION_TYPE_OPTIONS } from "@/modules/institutions/components/onboarding-options"
 import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
 import {
   provisionInstitutionSchema,
@@ -111,6 +112,7 @@ import {
   ROLL_METHOD_NOTE,
   rollMethodLabel,
   WIZARD_STEP_FIELDS,
+  categoriesAfterTypeChange,
   WIZARD_STEPS,
 } from "@/modules/institutions/wizardAdmin"
 
@@ -128,6 +130,11 @@ const filled = (
   slug: "unilag",
   domain: "unilag.qhub.localhost",
   plan: "",
+  // B160 §6, required since the chips landed on step 2. UNIVERSITY because
+  // this fixture's categories are DEGREE's, and B161 §3's matrix has to agree
+  // with them — a POLYTECHNIC here would make the fixture itself describe a
+  // school that cannot run what it declares.
+  institutionType: "UNIVERSITY",
   programCategories: ["DEGREE"],
   awardTypes: ["DEGREE_CERTIFICATE", "TRANSCRIPT"],
   regulator: "NUC",
@@ -1921,5 +1928,99 @@ describe("the regulator list", () => {
     expect(REGULATOR_OPTIONS.map((option) => option.value)).toEqual(
       regulatorSchema.options
     )
+  })
+})
+
+/**
+ * B160 §6's institution type, through the wizard's own rules.
+ *
+ * The chips themselves are markup in a dialog with no test file; what can be
+ * wrong in an interesting way is WHICH STEP asks for it, whether a submission
+ * without it is refused, and what happens to a category the new type does not
+ * offer. All three are here.
+ */
+describe("the institution type", () => {
+  /**
+   * IT IS ASKED ON STEP 2, NOT STEP 1 — and this assertion exists because an
+   * earlier phase put it on step 1, reasoning from §6's prose.
+   *
+   * The canvas settles it: "Institution type" is the first block inside
+   * `wizStep2`, immediately above "Programs they run". That is the only
+   * placement that works, because the type is what narrows that list — asking
+   * a step earlier would validate a field whose control the operator has not
+   * reached, and the wizard would not advance.
+   */
+  it("is asked on the step that shows it, and first on that step", () => {
+    expect(WIZARD_STEP_FIELDS[0]).not.toContain("institutionType")
+    expect(WIZARD_STEP_FIELDS[1][0]).toBe("institutionType")
+    expect(WIZARD_STEP_FIELDS[1]).toContain("programCategories")
+  })
+
+  /** Required, now that there are chips to set it with. */
+  it("is required, and a submission without one is refused", () => {
+    expect(
+      provisionInstitutionSchema.safeParse(
+        filled({ institutionType: undefined })
+      ).success
+    ).toBe(false)
+  })
+
+  it("accepts each of the five types", () => {
+    for (const type of INSTITUTION_TYPE_OPTIONS.map((o) => o.value)) {
+      expect(
+        provisionInstitutionSchema.safeParse(filled({ institutionType: type }))
+          .success,
+        type
+      ).toBe(true)
+    }
+  })
+
+  it("refuses a type the vocabulary does not have", () => {
+    expect(
+      provisionInstitutionSchema.safeParse(
+        filled({ institutionType: "FEDERAL_INSTITUTE" })
+      ).success
+    ).toBe(false)
+  })
+})
+
+/**
+ * WHAT HAPPENS TO AN ALREADY-TICKED CATEGORY WHEN THE TYPE CHANGES.
+ *
+ * Leaving it would carry a combination the wire is about to refuse all the way
+ * to the Review row and then to a 422 the operator could not have predicted
+ * from the screen.
+ */
+describe("categoriesAfterTypeChange", () => {
+  /**
+   * THE PAIR. A polytechnic keeps DIPLOMA and loses POSTGRADUATE from the same
+   * starting tick-list — either half alone passes against a function that
+   * keeps everything, or one that keeps nothing.
+   */
+  it("keeps what the new type offers and drops what it does not", () => {
+    expect(
+      categoriesAfterTypeChange(
+        ["DEGREE", "POSTGRADUATE", "DIPLOMA"],
+        "POLYTECHNIC"
+      )
+    ).toEqual(["DEGREE", "DIPLOMA"])
+  })
+
+  it("can empty the list, when nothing ticked survives", () => {
+    expect(categoriesAfterTypeChange(["POSTGRADUATE"], "MONOTECHNIC")).toEqual(
+      []
+    )
+  })
+
+  /** The order the operator picked in is kept; this is a filter, not a reset. */
+  it("preserves the order the operator ticked in", () => {
+    expect(
+      categoriesAfterTypeChange(["CERTIFICATE", "DEGREE"], "POLYTECHNIC")
+    ).toEqual(["CERTIFICATE", "DEGREE"])
+  })
+
+  it("tolerates nothing having been ticked yet", () => {
+    expect(categoriesAfterTypeChange(undefined, "UNIVERSITY")).toEqual([])
+    expect(categoriesAfterTypeChange([], "UNIVERSITY")).toEqual([])
   })
 })

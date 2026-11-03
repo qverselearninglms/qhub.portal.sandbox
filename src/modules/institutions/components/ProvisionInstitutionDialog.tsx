@@ -12,19 +12,23 @@ import {
 } from "@/modules/institutions/hooks/use-institution-mutations"
 import { ProvisioningPanel } from "@/modules/institutions/components/ProvisioningPanel"
 import { provisionInstitutionSchema } from "@/modules/institutions/schemas"
+import { categoriesAfterTypeChange } from "@/modules/institutions/wizardAdmin"
 import {
   prefillFromRuns,
   provisioningRunKeys,
   provisioningRunsService,
 } from "@/modules/institutions/services/provisioningRuns.service"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
+import type { InstitutionType } from "@/modules/institutions/types"
 import {
   AWARD_TYPE_OPTIONS,
   CALENDAR_UNIT_OPTIONS,
   CATEGORY_DEFAULTS,
   DEFAULT_BRAND_COLORS,
+  INSTITUTION_TYPE_OPTIONS,
   PROGRAM_CATEGORY_OPTIONS,
   REGULATOR_OPTIONS,
+  categoriesForType,
 } from "@/modules/institutions/components/onboarding-options"
 import {
   ADMIN_EMAIL_CAPTION,
@@ -193,6 +197,14 @@ export function ProvisionInstitutionDialog() {
   const categories = useWatch({
     control: form.control,
     name: "programCategories",
+  })
+  /*
+   * B160 §6: the categories a school may run depend on what kind of school it
+   * is, so the chip list below is derived from this rather than fixed.
+   */
+  const institutionType = useWatch({
+    control: form.control,
+    name: "institutionType",
   })
   const colors = useWatch({ control: form.control, name: "branding.colors" })
   // The admin's email placeholder sits on the official domain typed in step 1
@@ -1010,6 +1022,48 @@ export function ProvisionInstitutionDialog() {
                 <div
                   style={{ display: "flex", flexDirection: "column", gap: 18 }}
                 >
+                  {/*
+                    B160 §6's institution type, FIRST on this step and
+                    immediately above the categories it narrows — the order the
+                    canvas draws it in (`wizStep2`'s first block). Single
+                    select: B161 §3 rules one value per institution and puts
+                    affiliations out of scope, so a university with a
+                    polytechnic affiliate is onboarded as two institutions.
+                  */}
+                  <Controller
+                    control={form.control}
+                    name="institutionType"
+                    render={({ field }) => (
+                      <Field
+                        label="Institution type"
+                        error={errors.institutionType?.message}
+                      >
+                        <Chips
+                          options={INSTITUTION_TYPE_OPTIONS.map((o) => ({
+                            value: o.value,
+                            label: o.label,
+                          }))}
+                          selected={field.value ? [field.value] : []}
+                          onPick={(value) => {
+                            field.onChange(value)
+
+                            // Any category the new type does not offer is
+                            // dropped — see `categoriesAfterTypeChange`, which
+                            // holds the rule and the reason.
+                            form.setValue(
+                              "programCategories",
+                              categoriesAfterTypeChange(
+                                form.getValues("programCategories"),
+                                value as InstitutionType
+                              ),
+                              { shouldValidate: false }
+                            )
+                          }}
+                        />
+                      </Field>
+                    )}
+                  />
+
                   <Controller
                     control={form.control}
                     name="programCategories"
@@ -1020,10 +1074,14 @@ export function ProvisionInstitutionDialog() {
                         error={errors.programCategories?.message}
                       >
                         <Chips
-                          options={PROGRAM_CATEGORY_OPTIONS.map((o) => ({
-                            value: o.value,
-                            label: o.label,
-                          }))}
+                          // Narrowed to what this kind of institution offers
+                          // (B161 §3). With no type chosen yet,
+                          // `categoriesForType` returns every category, so the
+                          // list is never empty and never explains itself by
+                          // being blank.
+                          options={PROGRAM_CATEGORY_OPTIONS.filter((o) =>
+                            categoriesForType(institutionType).includes(o.value)
+                          ).map((o) => ({ value: o.value, label: o.label }))}
                           selected={field.value ?? []}
                           multiple
                           onPick={(value) => {

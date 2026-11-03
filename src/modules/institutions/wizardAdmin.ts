@@ -2,13 +2,16 @@ import { STAFF_EMAIL_PLACEHOLDER_FALLBACK } from "@/lib/tenant/chrome"
 import { instantHost } from "@/lib/tenant/instantHost"
 import type {
   Institution,
-  ProvisioningProgress,
+  InstitutionType,
+  ProgramCategory,
   ProvisionInstitutionPayload,
+  ProvisioningProgress,
 } from "@/modules/institutions/types"
 // `offDomainRefusal` is deliberately NOT imported: since B140 §2 the wizard
 // has its own sentence (`adminOffDomain`) and that one stays the lecturer
 // invite modal's. The comparison is still shared, which is what `domainRule`
 // is.
+import { categoriesForType } from "@/modules/institutions/components/onboarding-options"
 import { domainRule } from "@/modules/portal/data/inviteLecturer"
 
 /** One of the seven drawn level chips, as the request carries it. */
@@ -299,16 +302,21 @@ export const WIZARD_STEP_FIELDS: ReadonlyArray<
     "staffEmailDomain",
     "domain",
     "plan",
-    // B160 §6. The canvas groups the type with the institution's descriptive
-    // chips — country, ownership, type — of which only the type is in scope
-    // (B161 §3 puts ownership out), so on this step it sits beside `plan`, the
-    // other descriptive choice. This list drives validation order; the drawn
-    // layout is its own phase.
-    "institutionType",
     "adminName",
     "adminEmail",
   ],
   [
+    /*
+     * B160 §6's institution type, FIRST on this step and not on step 1.
+     *
+     * An earlier phase put it on step 1, reasoning from §6's prose. THE
+     * CANVAS SETTLES IT OTHERWISE: "Institution type" is the first block
+     * inside `wizStep2`, immediately above "Programs they run" — which is the
+     * only placement that works, because the type is what narrows that list.
+     * Asking for it a step earlier would have validated a field whose control
+     * the operator had not reached.
+     */
+    "institutionType",
     "programCategories",
     "awardTypes",
     "regulator",
@@ -787,6 +795,31 @@ export const DEFAULT_ROLL_METHOD: RollMethod = "CSV"
  * ROLL PENDING line and anything else that names a method read the drawn
  * string from here rather than retyping it.
  */
+/**
+ * The categories that survive a change of institution type — B161 §3.
+ *
+ * Changing the type narrows what the school may run, so a category the
+ * operator ticked under the old type and the new type does not offer has to
+ * go. Leaving it would carry the combination to the Review row and then to a
+ * 422 the operator could not have predicted from the screen.
+ *
+ * DROPPED SILENTLY RATHER THAN REFUSED, which is the judgement here: picking
+ * the type is the more recent and more specific answer — the operator has
+ * just said what the school IS — so it wins over an earlier tick.
+ *
+ * A PURE FUNCTION AND NOT A LINE IN THE CHIP'S `onPick`, because the dialog
+ * has no test file of its own and this is the only behaviour in the block
+ * that can be wrong in an interesting way.
+ */
+export function categoriesAfterTypeChange(
+  picked: readonly ProgramCategory[] | undefined,
+  type: InstitutionType
+): ProgramCategory[] {
+  const allowed = categoriesForType(type)
+
+  return (picked ?? []).filter((category) => allowed.includes(category))
+}
+
 export function rollMethodLabel(method: RollMethod): string {
   return (
     ROLL_METHOD_CARDS.find((card) => card.value === method)?.label ??

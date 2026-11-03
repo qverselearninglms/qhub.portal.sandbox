@@ -406,16 +406,12 @@ const provisionInstitutionFields = z.object({
    * not of one going through this wizard: §6 draws five chips and no "unsure",
    * and B161 §3 has step 2's category select filtered to the chosen type.
    *
-   * OPTIONAL UNTIL THE CONTROL EXISTS, AND THAT IS A SEQUENCING DECISION
-   * RATHER THAN THE FINAL CONTRACT. `institutionType` is on step 1's field
-   * list, which is what the wizard validates before it will advance — so
-   * requiring it in this phase, while nothing on the screen can set it, would
-   * leave an operator unable to get past step 1 at all. React Hook Form's
-   * defaults are deeply partial, so TypeScript would not have caught that.
-   *
-   * It tightens to required in the same phase that draws the chips.
+   * REQUIRED NOW THAT THE CHIPS EXIST. It was optional for one phase, while
+   * the field was on the step list and nothing on the screen could set it —
+   * requiring it then would have stopped the wizard dead, and React Hook
+   * Form's deeply partial defaults meant TypeScript could not have said so.
    */
-  institutionType: institutionTypeSchema.optional(),
+  institutionType: institutionTypeSchema,
 
   tagline: z.string().max(200).optional().or(z.literal("")),
   websiteUrl: z.string().url("Enter a valid URL").optional().or(z.literal("")),
