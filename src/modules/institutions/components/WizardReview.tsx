@@ -8,6 +8,10 @@ import {
   CONTRACT_DRAFT_AT_REVIEW,
 } from "@/modules/institutions/components/wizardContract"
 import type { ProvisionInstitutionPayload } from "@/modules/institutions/types"
+import type { InstitutionType } from "@/modules/institutions/types"
+import type { ProgramCategory } from "@/modules/institutions/types"
+import { CATEGORIES_BY_TYPE } from "@/modules/institutions/components/onboarding-options"
+import { INSTITUTION_TYPE_OPTIONS } from "@/modules/institutions/components/onboarding-options"
 import {
   DEFAULT_SITE_THEME,
   HOST_LABEL,
@@ -76,6 +80,18 @@ import { HIDEABLE_SECTIONS, themeById } from "@/modules/platform-websites/types"
  * The same em dash the estate table draws in its REGION column and the
  * drawer's header meta draws for a country: drawn, left unmeasured, never
  * filled with a guess.
+ *
+ * TWO OF THE THREE SLOTS IT USED TO FILL ARE SETTLED. The note above recorded
+ * ownership and institution type as unmeasured on the "Institution" row, and
+ * B160 §6 with B161 §3 resolves both — differently:
+ *
+ *  - the TYPE is now collected, so it is read rather than em-dashed;
+ *  - OWNERSHIP is out of scope ("affiliations are out of scope … onboarded as
+ *    two institutions"), and §6 draws the row with the empty slot DROPPED
+ *    rather than em-dashed. So the row is two slots now, not three with one
+ *    hidden — "{name} · {type}" and, before a type is picked, just the name.
+ *
+ * "Location" is still unmeasured and still a design gap.
  */
 export const UNMEASURED = "—"
 
@@ -139,7 +155,27 @@ export type WizardReviewValues = Pick<
   | "siteHiddenSections"
   | "contractFees"
   | "shortName"
->
+> & {
+  /*
+   * OPTIONAL HERE ALTHOUGH THE PAYLOAD REQUIRES IT, because this step renders
+   * a DRAFT. `reviewRows` is called while the operator is still moving through
+   * the wizard, so the type may not have been picked yet — and that state is
+   * drawn: the Institution row is then just the name, and the categories row
+   * is the em dash. Requiring it here would have forced every caller to
+   * invent one.
+   */
+  institutionType?: InstitutionType
+}
+
+/** What a chosen institution type is called, or the em dash. */
+function typeLabel(type: InstitutionType | null | undefined): string {
+  if (!type) return UNMEASURED
+
+  return (
+    INSTITUTION_TYPE_OPTIONS.find((option) => option.value === type)?.label ??
+    UNMEASURED
+  )
+}
 
 /** A value, or the em dash when the wizard holds nothing for it. */
 function read(value: string | null | undefined): string {
@@ -151,6 +187,51 @@ function read(value: string | null | undefined): string {
 /** A chosen set, in the order the chips are drawn, or the em dash. */
 function joined(labels: readonly string[]): string {
   return labels.length === 0 ? UNMEASURED : labels.join(", ")
+}
+
+/**
+ * THE REVIEW ROW'S OWN CATEGORY WORDS — a third register, and deliberately so.
+ *
+ * The canvas writes this row's five sentences out by hand, and the words are
+ * neither of the two maps already in the codebase: the onboarding chips say
+ * "Degree (Undergraduate)", "Certificate / Short courses" and "Secondary
+ * School", while the canvas's Review row says "Degree", "Certificate" and
+ * "Secondary school". DIPLOMA is the other way round — long here
+ * ("Diploma (ND / HND)") where `Program::CATEGORY_LABELS` has the bare
+ * "Diploma".
+ *
+ * So the words come from the canvas and the MEMBERSHIP comes from
+ * `CATEGORIES_BY_TYPE`, which is the one copy of the matrix. A test holds the
+ * five composed sentences equal to the canvas's verbatim — if the matrix and
+ * the drawn copy ever disagree, that test says so rather than the row quietly
+ * lying about what a school may run.
+ */
+const REVIEW_CATEGORY_LABELS: Record<ProgramCategory, string> = {
+  DEGREE: "Degree",
+  POSTGRADUATE: "Postgraduate",
+  CERTIFICATE: "Certificate",
+  DIPLOMA: "Diploma (ND / HND)",
+  SECONDARY_SCHOOL: "Secondary school",
+}
+
+/**
+ * What this kind of institution may run, as the row draws it — B161 §3's
+ * matrix in its own order, joined with the canvas's " · " and NOT `joined()`'s
+ * ", ".
+ *
+ * The em dash before a type is picked, for the same reason as every other
+ * unread slot: drawn, unmeasured, never guessed.
+ */
+export function categoriesOfferedSentence(
+  type: InstitutionType | null | undefined
+): string {
+  if (!type) return UNMEASURED
+
+  const offered = CATEGORIES_BY_TYPE[type] ?? []
+
+  return offered.length === 0
+    ? UNMEASURED
+    : offered.map((category) => REVIEW_CATEGORY_LABELS[category]).join(" · ")
 }
 
 /**
@@ -169,10 +250,33 @@ export function reviewRows(
   options: { dedicated: boolean; instantEnabled: boolean }
 ): ReviewRow[] {
   const rows: ReviewRow[] = [
-    // Ownership and institution type are unmeasured — see the note above.
+    /*
+     * "{name} · {type}" — B160 §6. TWO slots, where there were three.
+     *
+     * "the empty ownership slot dropped" MEANS THE SLOT IS GONE, not that an
+     * empty VALUE is omitted. Ownership is out of scope (§3), so it is not
+     * drawn at all; the two remaining slots follow this component's own
+     * convention, stated in its header — "a value with SOME slots read keeps
+     * its drawn joiner and em-dashes the rest, as `headerMeta` does". So an
+     * unnamed school reads "— · University" and an unpicked type reads
+     * "University of Lagos · —", exactly as `Primary admin` em-dashes its
+     * unread slots.
+     *
+     * A first version dropped ANY em-dashed slot here and rendered an unnamed
+     * school as just "University", which is this row quietly changing shape.
+     */
     {
       k: "Institution",
-      v: [read(values.name), UNMEASURED, UNMEASURED].join(" · "),
+      v: [read(values.name), typeLabel(values.institutionType)].join(" · "),
+    },
+    /*
+     * WHAT THAT TYPE MAY RUN — B161 §3, and SECOND, "as drawn": the canvas
+     * puts it between Institution and Location, which is where the answer is
+     * most use, immediately under the type it follows from.
+     */
+    {
+      k: "Programme categories",
+      v: categoriesOfferedSentence(values.institutionType),
     },
     // The whole row is unmeasured: no city and no country is collected here
     // or recorded against a tenant anywhere in the platform.

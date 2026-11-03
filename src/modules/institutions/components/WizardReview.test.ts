@@ -5,6 +5,8 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
+import type { InstitutionType } from "@/modules/institutions/types"
+
 import { defaultContractFees } from "@/modules/institutions/components/wizardContract"
 import {
   parseInstantEnabled,
@@ -47,6 +49,11 @@ function values(over: Partial<WizardReviewValues> = {}): WizardReviewValues {
     domain: "lms.unilag.edu.ng",
     adminName: "R. Osei",
     adminEmail: "registrar@unilag.edu.ng",
+    // B160 §6. UNIVERSITY, because this fixture's categories are a
+    // university's — a POLYTECHNIC here would make the fixture describe a
+    // school that cannot run what it declares, and the "Programme categories"
+    // row would contradict the "Programs" row two lines below it.
+    institutionType: "UNIVERSITY",
     programCategories: ["DEGREE", "POSTGRADUATE"],
     levels: ["100L", "200L", "300L", "400L"],
     rollMethod: "CSV",
@@ -121,6 +128,9 @@ describe("the drawn rows, in the drawn order", () => {
   it("is the canvas order with the purged and withheld rows gone", () => {
     expect(labels()).toEqual([
       "Institution",
+      // B161 §3: SECOND, "as drawn" — the canvas puts it between Institution
+      // and Location, immediately under the type it follows from.
+      "Programme categories",
       "Location",
       "Official domain",
       "Custom domain",
@@ -140,6 +150,7 @@ describe("the drawn rows, in the drawn order", () => {
     // Fourth, between "Official domain" and "Primary admin" (MI:8131).
     expect(labels({}, { instantEnabled: true })).toEqual([
       "Institution",
+      "Programme categories",
       "Location",
       "Official domain",
       "Reachable today at",
@@ -157,7 +168,7 @@ describe("the drawn rows, in the drawn order", () => {
   })
 
   it("reads back the wizard's answers word for word", () => {
-    expect(value("Institution")).toBe("University of Lagos · — · —")
+    expect(value("Institution")).toBe("University of Lagos · University")
     expect(value("Official domain")).toBe("unilag.edu.ng")
     expect(value("Primary admin")).toBe(
       "R. Osei · registrar@unilag.edu.ng · 7-day invitation on success"
@@ -170,22 +181,92 @@ describe("the drawn rows, in the drawn order", () => {
     expect(value("Calendar")).toBe("Semesters")
   })
 
-  it("draws the two slots nothing is collected for, unmeasured", () => {
-    // Ownership and institution type on the Institution row, and the whole of
-    // Location: drawn and left unmeasured rather than filled with a guess,
-    // exactly as the estate table's REGION cell is.
-    expect(value("Institution").endsWith(" · — · —")).toBe(true)
+  /**
+   * TWO OF THE THREE UNMEASURED SLOTS ARE SETTLED, differently — B160 §6 with
+   * B161 §3. This test asserted `" · — · —"` on the Institution row until
+   * both were.
+   *
+   * The TYPE is collected now, so it is read. OWNERSHIP is out of scope, and
+   * §6 draws the row with its slot DROPPED rather than em-dashed — so the row
+   * is TWO slots, and a trailing " · —" would read as a slot still to fill
+   * when there is none.
+   *
+   * "Location" is still unmeasured and still a design gap.
+   */
+  it("draws two slots where it drew three, and Location is still unmeasured", () => {
+    expect(value("Institution")).not.toContain(" · — · —")
+    expect(value("Institution").split(" · ")).toHaveLength(2)
     expect(value("Location")).toBe("—")
   })
 
+  /**
+   * AND AN UNPICKED TYPE EM-DASHES ITS OWN SLOT rather than collapsing the
+   * row, which is this component's stated convention: "a value with SOME
+   * slots read keeps its drawn joiner and em-dashes the rest".
+   *
+   * `reviewRows` renders a DRAFT, so this is a state an operator really sees
+   * on the way to the step that collects the type. A first implementation
+   * dropped the em-dashed slot and rendered an unnamed school as just
+   * "University" — the row changing shape depending on what was filled in.
+   */
+  it("em-dashes an unpicked type rather than collapsing the row", () => {
+    expect(value("Institution", { institutionType: undefined })).toBe(
+      "University of Lagos · —"
+    )
+    expect(value("Programme categories", { institutionType: undefined })).toBe(
+      "—"
+    )
+  })
+
   it("falls back to the em dash for an answer the wizard does not hold", () => {
-    expect(value("Institution", { name: "" })).toBe("— · — · —")
+    expect(value("Institution", { name: "" })).toBe("— · University")
     expect(value("Official domain", { staffEmailDomain: "  " })).toBe("—")
     expect(value("Primary admin", { adminName: "", adminEmail: "" })).toBe(
       "— · — · 7-day invitation on success"
     )
     expect(value("Programs", { programCategories: [] })).toBe("—")
     expect(value("Levels (groups)", { levels: [] })).toBe("—")
+  })
+
+  /**
+   * THE FIVE SENTENCES, VERBATIM FROM THE CANVAS — and this is the test that
+   * keeps the matrix and the drawn copy from drifting apart.
+   *
+   * The row's words come from the canvas and its MEMBERSHIP comes from
+   * `CATEGORIES_BY_TYPE`, which is the one copy of B161 §3's matrix. Pinning
+   * the composed output against what the canvas wrote by hand is what makes
+   * that single-sourcing safe: if somebody reorders the matrix or renames a
+   * category, this fails rather than the Review row quietly telling an
+   * operator the wrong thing about what their school may run.
+   *
+   * Note the register: "Degree" and "Certificate" here, where the onboarding
+   * CHIPS say "Degree (Undergraduate)" and "Certificate / Short courses" —
+   * and "Diploma (ND / HND)" here, where `Program::CATEGORY_LABELS` says bare
+   * "Diploma". Three registers, all deliberate.
+   */
+  it("reads back what each kind of institution may run, as drawn", () => {
+    const sentence = (institutionType: InstitutionType) =>
+      value("Programme categories", { institutionType })
+
+    expect(sentence("UNIVERSITY")).toBe("Degree · Postgraduate · Certificate")
+    expect(sentence("POLYTECHNIC")).toBe(
+      "Diploma (ND / HND) · Certificate · Degree"
+    )
+    expect(sentence("MONOTECHNIC")).toBe("Certificate · Diploma (ND / HND)")
+    expect(sentence("COLLEGE_OF_EDUCATION")).toBe("Degree · Certificate")
+    expect(sentence("SECONDARY_SCHOOL")).toBe("Secondary school")
+  })
+
+  /**
+   * AND IT IS " · " AND NOT ", " — the canvas's joiner for this row, which is
+   * NOT the one `joined()` uses for the "Programs" and "Levels" rows two
+   * lines below. Reusing that helper here would have been the obvious move
+   * and would have drawn the wrong separator.
+   */
+  it("joins the categories with the canvas's separator, not joined()'s", () => {
+    expect(value("Programme categories")).toContain(" · ")
+    expect(value("Programme categories")).not.toContain(", ")
+    expect(value("Programs")).toContain(", ")
   })
 
   it("names the selected programmes in the order the chips are drawn", () => {
