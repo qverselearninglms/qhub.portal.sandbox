@@ -372,3 +372,126 @@ describe("the eight drawn rows", () => {
     expect(programmeLogLines([])).toEqual([])
   })
 })
+
+/**
+ * B162 §2'S TWO SENTENCES — entries 15 and 16.
+ *
+ * No row of either kind can arrive yet: §2 rules a levels change school-staff
+ * only and there is no school-staff path to a programme's levels. These assert
+ * the template against the contract `ProgrammeChangeLog::LEVEL_NAMES_LABEL`
+ * pins, which is what makes drawing them now something other than a guess.
+ */
+describe("a levels change", () => {
+  const namedRow = (labels: Record<string, unknown> | null): ProgrammeLogRow =>
+    aRow({ action: "PROGRAMME_LEVELS_NAMED", labels })
+
+  it("lists the saved names joined with the canvas's separator", () => {
+    expect(programmeLogSentence(namedRow({ levelNames: ["ND1", "ND2"] }))).toBe(
+      "Levels → ND1 · ND2"
+    )
+  })
+
+  /** §2's own example, which is the four-rung case and a different joiner count. */
+  it("draws §2's worked example verbatim", () => {
+    expect(
+      programmeLogSentence(
+        namedRow({ levelNames: ["ND1", "ND2", "HND1", "HND2"] })
+      )
+    ).toBe("Levels → ND1 · ND2 · HND1 · HND2")
+  })
+
+  /**
+   * LADDER ORDER, NOT ALPHABETICAL. "HND1" sorts before "ND1", so a template
+   * that sorted — or that a future reader "tidied" by sorting — would print a
+   * ladder the programme does not run. The pair is chosen so the two orders
+   * differ.
+   */
+  it("keeps the server's ladder order rather than sorting", () => {
+    expect(
+      programmeLogSentence(namedRow({ levelNames: ["ND1", "HND1"] }))
+    ).toBe("Levels → ND1 · HND1")
+  })
+
+  /**
+   * THE LABEL KEY IS PART OF A CROSS-REPO CONTRACT. The API pins it as
+   * `ProgrammeChangeLog::LEVEL_NAMES_LABEL = 'levelNames'`; a TypeScript file
+   * cannot import a PHP constant, so the literal is asserted from this side
+   * too. If either moves, the card silently stops drawing entry 15 — a row
+   * with no match prints nothing either way.
+   */
+  it("reads the names from `levelNames` and from no other key", () => {
+    expect(programmeLogSentence(namedRow({ levelNames: ["ND1"] }))).toBe(
+      "Levels → ND1"
+    )
+    expect(programmeLogSentence(namedRow({ rungNames: ["ND1"] }))).toBeNull()
+    expect(programmeLogSentence(namedRow({ levels: ["ND1"] }))).toBeNull()
+  })
+
+  /**
+   * NULL RATHER THAN A BARE "Levels → ". `labels` is null on every row written
+   * before the slice that added it and on any row the audit service's retry
+   * had to strip, which is why every other slot reading it falls back too.
+   */
+  it("draws nothing when there are no names to list", () => {
+    expect(programmeLogSentence(namedRow(null))).toBeNull()
+    expect(programmeLogSentence(namedRow({}))).toBeNull()
+    expect(programmeLogSentence(namedRow({ levelNames: [] }))).toBeNull()
+    expect(
+      programmeLogSentence(namedRow({ levelNames: ["", "  "] }))
+    ).toBeNull()
+  })
+
+  /** `labels` is JSON off the wire, so the element type is guaranteed by nothing. */
+  it("drops an element that is not a name instead of printing it", () => {
+    expect(
+      programmeLogSentence(
+        namedRow({ levelNames: ["ND1", null, 200, { name: "ND2" }, "HND1"] })
+      )
+    ).toBe("Levels → ND1 · HND1")
+  })
+
+  it("is not thrown off by a levelNames that is not a list", () => {
+    expect(
+      programmeLogSentence(namedRow({ levelNames: "ND1 · ND2" }))
+    ).toBeNull()
+  })
+
+  /** Entry 16 reads differently because nothing is named. */
+  it("says the levels went back to the default", () => {
+    expect(
+      programmeLogSentence(aRow({ action: "PROGRAMME_LEVELS_RESET" }))
+    ).toBe("Levels reset to default")
+  })
+
+  /**
+   * AND IT READS NO NAMES, which is why §2 gives it a key of its own. A reset
+   * row that happened to carry a stale `levelNames` must not read as a naming.
+   */
+  it("ignores any names on a reset row", () => {
+    expect(
+      programmeLogSentence(
+        aRow({
+          action: "PROGRAMME_LEVELS_RESET",
+          labels: { levelNames: ["ND1", "ND2"] },
+        })
+      )
+    ).toBe("Levels reset to default")
+  })
+
+  /** And both reach the card, rather than being drawn and then filtered out. */
+  it("puts both on the card", () => {
+    const lines = programmeLogLines([
+      aRow({ id: 2, action: "PROGRAMME_LEVELS_RESET" }),
+      aRow({
+        id: 1,
+        action: "PROGRAMME_LEVELS_NAMED",
+        labels: { levelNames: ["ND1", "ND2"] },
+      }),
+    ])
+
+    expect(lines.map((line) => line.sentence)).toEqual([
+      "Levels reset to default",
+      "Levels → ND1 · ND2",
+    ])
+  })
+})

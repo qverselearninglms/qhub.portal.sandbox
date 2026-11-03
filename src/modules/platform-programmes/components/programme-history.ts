@@ -7,10 +7,10 @@ import type { ProgrammeLogRow } from "@/modules/platform-programmes/types"
  * `:207` for the row, and `ProgrammeChangeLog` for the vocabulary.
  *
  * ===================================================================
- * ELEVEN KEYS, FOURTEEN SENTENCES, AND ONE DELIBERATE BLANK
+ * THIRTEEN KEYS, SIXTEEN SENTENCES, AND ONE DELIBERATE BLANK
  * ===================================================================
  * The server serves an action key and the values that moved; the sentence is
- * drawn here. `PROGRAM_STATUS_CHANGED` carries five of the fourteen on its
+ * drawn here. `PROGRAM_STATUS_CHANGED` carries five of the sixteen on its
  * own, told apart by which status the programme moved FROM and TO — which is
  * why this reads both and not just the destination.
  *
@@ -21,6 +21,15 @@ import type { ProgrammeLogRow } from "@/modules/platform-programmes/types"
  * server writes the row anyway under that key. The card has eight slots and
  * no template for it, and does not draw it. The trail is the record; this card
  * is one view of it.
+ *
+ * ENTRIES 15 AND 16 HAVE TEMPLATES HERE AND NO ROWS YET. B162 §2 rules a
+ * levels change school-staff only, and no school-staff path to a programme's
+ * levels exists — `ProgrammeChangeLog`'s own header walks through why. They
+ * are drawn anyway, and that is NOT the mistake the default case below
+ * declines to make for entries 11-14: the objection there is to inventing a
+ * label name, and `ProgrammeChangeLog::LEVEL_NAMES_LABEL` pins this one in
+ * the same commit as this template. The test asserts the literal, since a
+ * TypeScript file cannot import a PHP constant.
  */
 
 /**
@@ -48,6 +57,30 @@ const text = (source: Record<string, unknown> | null, key: string): string => {
   const value = source?.[key]
 
   return typeof value === "string" ? value.trim() : ""
+}
+
+/**
+ * A label that carries a LIST of names — entry 15's ladder.
+ *
+ * EVERY NON-STRING IS DROPPED AND A BLANK NAME WITH IT, because the sentence
+ * is a joined list and one bad element would print "ND1 ·  · ND2" or, worse,
+ * "ND1 · [object Object]". `labels` is JSON off the wire, so the element type
+ * is not guaranteed by anything this file can see.
+ */
+const names = (
+  source: Record<string, unknown> | null,
+  key: string
+): string[] => {
+  const value = source?.[key]
+
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter((item) => item !== "")
 }
 
 /**
@@ -167,6 +200,32 @@ export function programmeLogSentence(row: ProgrammeLogRow): string | null {
 
       return `Coordinator → ${name === "" ? "none" : name}`
     }
+
+    /*
+     * B162 §2's two, in the card's own "{field} → {value}" register.
+     *
+     * THE JOINER IS " · ", which is the canvas's (`:305`,
+     * `"Levels → " + a.join(" · ")`) and the same separator the meta line and
+     * the status note use.
+     */
+    case "PROGRAMME_LEVELS_NAMED": {
+      const ladder = names(row.labels, "levelNames")
+
+      /*
+       * NULL ON AN EMPTY LADDER rather than a bare "Levels → ". A row whose
+       * labels the audit service's retry had to strip would otherwise draw a
+       * sentence with nothing on the right of the arrow — and the same fallback
+       * is on every other slot that reads `labels`.
+       */
+      return ladder.length === 0 ? null : `Levels → ${ladder.join(" · ")}`
+    }
+
+    /*
+     * NO VALUE TO READ, which is why §2 gives it its own sentence: "It reads
+     * differently from a naming because nothing is named."
+     */
+    case "PROGRAMME_LEVELS_RESET":
+      return "Levels reset to default"
 
     default:
       /*
