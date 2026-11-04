@@ -21,6 +21,24 @@ const FILTERS: Array<{ key: "" | MediaKind; label: string }> = [
 ]
 
 /**
+ * The TYPE cell's word — `m.type` in the drawn rows, which are TITLE CASE
+ * ("Video", "Audio").
+ *
+ * The cell showed the wire enum straight through, so it read VIDEO where the
+ * canvas draws Video — and the filter chips directly above it were already
+ * using the drawn casing, so one tab spelled the same concept two ways.
+ *
+ * READ OFF `FILTERS`, not a second table: those labels are the same drawn
+ * words, and a separate map would be a second answer to "what is this kind
+ * called". A kind with no chip falls back to the wire value rather than being
+ * given an invented title — the filter row is the drawn vocabulary, and
+ * anything outside it has none.
+ */
+function kindLabel(kind: MediaKind): string {
+  return FILTERS.find((filter) => filter.key === kind)?.label ?? kind
+}
+
+/**
  * The footnote, in the draft's words (MI:3243).
  *
  * A constant rather than JSX text so the apostrophe is the straight one the
@@ -284,7 +302,7 @@ export function MediaTab({ tenantId }: { tenantId: number }) {
             className="qhub-mono"
             style={{ fontSize: 11, color: tone(m.kind).fg }}
           >
-            {m.kind}
+            {kindLabel(m.kind)}
           </div>
 
           {/* Says where it lands: a lecture that reaches this school because

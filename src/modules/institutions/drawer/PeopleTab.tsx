@@ -14,11 +14,44 @@ import type {
 } from "@/modules/platform-operations/types"
 import { TableFooter } from "@/modules/platform-shared/TableFooter"
 
-const STUDENT_GRID =
-  "140px minmax(0,1.4fr) minmax(0,1.2fr) 70px 70px 100px 110px"
-// Staff ID · name · department+faculty · teaching · load · media · last active
-const LECTURER_GRID =
-  "120px minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) 120px 70px 90px 110px"
+/**
+ * ===================================================================
+ * ONE GEOMETRY PER TABLE, BECAUSE THE TWO ARE DRAWN DIFFERENTLY
+ * ===================================================================
+ * The student row is lifted exactly (MI:2848): `140px minmax(0,1.4fr)
+ * minmax(0,1.2fr) 70px 70px 100px 110px`, `column-gap:16px`,
+ * `padding:11px 22px`, `min-width:900px`, and a 28px avatar at 10.5px.
+ *
+ * The STAFF row is drawn with its own values (MI:2893) and was taking the
+ * student's through the shared `Row` — so seven of its eight tracks were
+ * wrong, and so were the gutter, the minimum width, the row padding, the
+ * avatar and the faculty sub-line's offset. That is what made the staff grid
+ * specific: the table directly above it is byte-exact, so this was not a
+ * house style, it was one row inheriting another's measurements.
+ *
+ * Keyed by kind and read by BOTH the header row and the body row, so a column
+ * can no longer drift out of alignment with its own heading.
+ */
+const GEOMETRY = {
+  students: {
+    grid: "140px minmax(0,1.4fr) minmax(0,1.2fr) 70px 70px 100px 110px",
+    columnGap: 16,
+    rowPadding: "11px 22px",
+    minWidth: 900,
+    avatar: 28,
+    avatarFont: 10.5,
+  },
+  lecturers: {
+    // Staff ID · name · department+faculty · teaching · load · media ·
+    // days seen · last active
+    grid: "110px minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,1.3fr) 150px 70px 95px 105px",
+    columnGap: 14,
+    rowPadding: "12px 22px",
+    minWidth: 1060,
+    avatar: 30,
+    avatarFont: 11,
+  },
+} as const
 
 /** Rows a page (D-41, bundle 12), same as every other console table. */
 const PAGE_SIZES = [8, 16, 32]
@@ -579,14 +612,13 @@ export function PeopleTab({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns:
-                kind === "students" ? STUDENT_GRID : LECTURER_GRID,
-              columnGap: 16,
+              gridTemplateColumns: GEOMETRY[kind].grid,
+              columnGap: GEOMETRY[kind].columnGap,
               padding: "14px 22px 8px",
               fontSize: 10.5,
               letterSpacing: ".09em",
               color: "var(--txt4)",
-              minWidth: kind === "students" ? 900 : 1120,
+              minWidth: GEOMETRY[kind].minWidth,
               boxSizing: "border-box",
             }}
           >
@@ -665,13 +697,13 @@ function Row({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: kind === "students" ? STUDENT_GRID : LECTURER_GRID,
-        columnGap: 16,
+        gridTemplateColumns: GEOMETRY[kind].grid,
+        columnGap: GEOMETRY[kind].columnGap,
         alignItems: "center",
-        padding: "11px 22px",
+        padding: GEOMETRY[kind].rowPadding,
         fontSize: 13,
         borderTop: "1px solid var(--line2)",
-        minWidth: kind === "students" ? 900 : 1120,
+        minWidth: GEOMETRY[kind].minWidth,
         boxSizing: "border-box",
       }}
     >
@@ -687,17 +719,17 @@ function Row({
       >
         <div
           style={{
-            width: 28,
-            height: 28,
+            width: GEOMETRY[kind].avatar,
+            height: GEOMETRY[kind].avatar,
             borderRadius: 999,
             background: "var(--accent-soft)",
             color: "var(--accent)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 10.5,
+            fontSize: GEOMETRY[kind].avatarFont,
             fontWeight: 600,
-            flex: "0 0 28px",
+            flex: `0 0 ${GEOMETRY[kind].avatar}px`,
           }}
         >
           {initials(p.name)}
@@ -734,6 +766,8 @@ function Row({
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
+              // MI:2901 draws it offset from the department above it.
+              marginTop: 2,
             }}
           >
             {p.faculty}

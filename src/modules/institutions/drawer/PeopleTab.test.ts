@@ -528,3 +528,75 @@ describe("what the tab still says when it has nothing", () => {
     expect(markup).toContain("could not be read")
   })
 })
+
+describe("the two tables are drawn differently, and now measure differently", () => {
+  /**
+   * ===================================================================
+   * THE STAFF ROW WAS WEARING THE STUDENT ROW'S MEASUREMENTS
+   * ===================================================================
+   * Both tables render through one `Row`, and every geometry it set was the
+   * STUDENT's. The student row is a byte-exact lift of MI:2848 — which is
+   * precisely what made the staff row specific: this was not a house style
+   * overriding the drawing, it was one row inheriting another's numbers.
+   *
+   * Seven of the staff grid's eight tracks differed, and so did the gutter,
+   * the minimum width, the row padding, the avatar and the faculty
+   * sub-line's offset. Pinned track by track against MI:2893, because a
+   * single `toContain` on the grid string would pass on a template that had
+   * drifted in any one column.
+   */
+  it("gives the student table MI:2848's geometry, exactly", () => {
+    expect(SOURCE).toContain(
+      '"140px minmax(0,1.4fr) minmax(0,1.2fr) 70px 70px 100px 110px"'
+    )
+    expect(SOURCE).toContain("columnGap: 16")
+    expect(SOURCE).toContain('rowPadding: "11px 22px"')
+    expect(SOURCE).toContain("minWidth: 900")
+    expect(SOURCE).toContain("avatar: 28")
+    expect(SOURCE).toContain("avatarFont: 10.5")
+  })
+
+  it("gives the staff table MI:2893's, which is not the student's", () => {
+    expect(SOURCE).toContain(
+      '"110px minmax(0,1.5fr) minmax(0,1.1fr) minmax(0,1.3fr) 150px 70px 95px 105px"'
+    )
+    expect(SOURCE).toContain("columnGap: 14")
+    expect(SOURCE).toContain('rowPadding: "12px 22px"')
+    expect(SOURCE).toContain("minWidth: 1060")
+    expect(SOURCE).toContain("avatar: 30")
+    expect(SOURCE).toContain("avatarFont: 11")
+  })
+
+  /** And none of the values it had taken from the student table survive. */
+  it("keeps none of the measurements that leaked", () => {
+    for (const leaked of ["minWidth: 1120", "minmax(0,1fr) 120px 70px 90px"]) {
+      expect(
+        SOURCE,
+        `${leaked} is the staff row wearing the wrong number`
+      ).not.toContain(leaked)
+    }
+  })
+
+  /**
+   * THE HEADER READS THE SAME GEOMETRY AS THE BODY, so a column cannot drift
+   * out of alignment with its own heading — which is how this started: two
+   * literals, one per place, and nothing holding them together.
+   */
+  it("measures the header and the body from one source", () => {
+    const uses = SOURCE.match(/GEOMETRY\[kind\]\.grid/g) ?? []
+
+    expect(uses.length).toBe(2)
+    expect(SOURCE).not.toContain("STUDENT_GRID")
+    expect(SOURCE).not.toContain("LECTURER_GRID")
+  })
+
+  /**
+   * `margin-top:2px` at MI:2901. It is a small thing and it is the difference
+   * between a two-line cell and two lines of text — the faculty sits UNDER
+   * the department, and a department name alone is ambiguous across a
+   * university of any size.
+   */
+  it("offsets the faculty line from the department above it", () => {
+    expect(SOURCE).toContain("marginTop: 2")
+  })
+})

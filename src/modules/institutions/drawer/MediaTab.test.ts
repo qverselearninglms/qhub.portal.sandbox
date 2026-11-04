@@ -183,3 +183,53 @@ describe("the tab's wiring", () => {
     expect(menu).toMatch(/\{ITEMS\.map\(\(item\) => \{/)
   })
 })
+
+describe("the TYPE cell's casing, and the hover this table does NOT get", () => {
+  const code = readFileSync(
+    path.resolve(process.cwd(), "src/modules/institutions/drawer/MediaTab.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  /**
+   * The drawn rows carry `type: "Video"` / `"Audio"` — TITLE CASE. The cell
+   * showed the wire enum straight through, so it read VIDEO, and the filter
+   * chips directly above it were ALREADY using the drawn casing: one tab
+   * spelling the same concept two ways.
+   */
+  it("names the kind as the canvas and the chips above it name it", () => {
+    expect(code).toContain("{kindLabel(m.kind)}")
+    expect(code).not.toContain("{m.kind}\n")
+  })
+
+  /**
+   * AND IT READS THE CHIPS' OWN LABELS rather than a second table, so the two
+   * cannot drift. A kind with no chip falls back to the wire value — the
+   * filter row IS the drawn vocabulary, and anything outside it has none.
+   */
+  it("takes the words from the filter row, not a second map", () => {
+    expect(code).toContain("FILTERS.find((filter) => filter.key === kind)")
+    expect(code).toContain("?? kind")
+  })
+
+  /**
+   * ===================================================================
+   * MEDIA MUST NOT GET A ROW HOVER, AND THIS IS THE TRAP
+   * ===================================================================
+   * The Students finding reads "The drawn row hover is dropped from all three
+   * tables", and Media is in the same audit scope — but MI:3729 draws the
+   * media row with NO `style-hover` attribute at all, unlike the student row
+   * (MI:2848) and the staff row (MI:2893), which both carry one. The audit's
+   * own prose names the third table: Tickets (MI:3089).
+   *
+   * So adding one here to satisfy the finding's wording would be inventing a
+   * treatment, on the strength of a count. Pinned, because the next reader of
+   * that finding will reach for exactly that.
+   */
+  it("adds no hover the canvas does not draw on this row", () => {
+    expect(code).not.toContain("row-hover")
+    expect(code).not.toContain("litRow")
+    expect(code).not.toContain("onMouseEnter")
+  })
+})
