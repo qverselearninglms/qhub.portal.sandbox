@@ -21,6 +21,7 @@ import {
   SPLIT_FEE_ACCOUNT_NOTE,
   hasSplit,
   splitNote,
+  legacyNote,
 } from "@/modules/platform-gateway/drawn"
 import {
   CLAUSE_STATES,
@@ -469,5 +470,45 @@ describe("the split warning on 'Where each fee settles' (MI:3534)", () => {
     expect(SPLIT_FEE_ACCOUNT_NOTE).toBe(
       "Shares are computed on the full amount the student paid. The gateway's charge isn't divided — it all comes off the account picked here, so every other share is exact."
     )
+  })
+})
+
+describe("the verify-only legacy block (MI:3491)", () => {
+  const day = (iso: string) => (iso === "" ? "" : "14 Aug 2026")
+
+  it("says what Credo still verifies, with the count grouped", () => {
+    expect(
+      legacyNote(
+        { credo: { payments: 1284, last: "2026-08-14T10:00:00Z" } },
+        day
+      )
+    ).toBe(
+      "Credo · legacy — verifies this school's 1,284 past Credo payments (last 14 Aug 2026). No new checkout opens through it; it can't be selected."
+    )
+  })
+
+  it("says it opens no checkout and cannot be selected", () => {
+    // The operative half: B84 made Credo verify-only, and this is where an
+    // operator is told why its chip is absent from the picker above.
+    const said = legacyNote({ credo: { payments: 3, last: null } }, day)!
+
+    expect(said).toContain("No new checkout opens through it")
+    expect(said).toContain("it can't be selected.")
+  })
+
+  it("drops the parenthesis rather than printing '(last )'", () => {
+    const said = legacyNote({ credo: { payments: 3, last: null } }, day)!
+
+    expect(said).not.toContain("(last")
+    expect(said).toContain("3 past Credo payments.")
+  })
+
+  it("says nothing at all for a school that never used Credo", () => {
+    // `pgLegacyOn` gates the whole block on this, so a school with no Credo
+    // history is not told about a gateway it never had.
+    expect(legacyNote(null, day)).toBeNull()
+    expect(legacyNote({ credo: null }, day)).toBeNull()
+    expect(legacyNote({}, day)).toBeNull()
+    expect(legacyNote({ credo: { payments: 0, last: null } }, day)).toBeNull()
   })
 })

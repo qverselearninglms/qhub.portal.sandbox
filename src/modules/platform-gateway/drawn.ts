@@ -586,3 +586,45 @@ export function splitNote(provider: string | null | undefined): string {
  */
 export const SPLIT_FEE_ACCOUNT_NOTE =
   "Shares are computed on the full amount the student paid. The gateway's charge isn't divided — it all comes off the account picked here, so every other share is exact."
+
+/* ── The Provider card's verify-only legacy block ───────────────────────── */
+
+/** This school's Credo history, as the gateway read answers it. */
+export type GatewayLegacy = {
+  credo?: { payments: number; last: string | null } | null
+} | null
+
+/**
+ * The VERIFY-ONLY block's sentence — `gateway.js`'s `pgLegacy`, verbatim.
+ *
+ * "Credo · legacy — verifies this school's 1,284 past Credo payments (last 14
+ * Aug 2026). No new checkout opens through it; it can't be selected."
+ *
+ * NULL WHEN THE SCHOOL HAS NO CREDO HISTORY, which is what `pgLegacyOn` gates
+ * the block on — a school that never used Credo is not told about it.
+ *
+ * The count is grouped with thousands separators, as the canvas does
+ * (`toLocaleString`), because the figure it carries is a payment count an
+ * operator reads rather than a code.
+ */
+export function legacyNote(
+  legacy: GatewayLegacy,
+  day: (iso: string) => string
+): string | null {
+  const credo = legacy?.credo
+
+  if (credo == null || credo.payments <= 0) return null
+
+  const when = credo.last === null ? null : day(credo.last)
+
+  // The canvas interpolates a date into the parenthesis; with none to put
+  // there the clause goes rather than reading "(last )".
+  const seen = when === null || when === "" ? "" : ` (last ${when})`
+
+  return (
+    `Credo · legacy — verifies this school's ${credo.payments.toLocaleString(
+      "en-NG"
+    )} past Credo payments${seen}. ` +
+    "No new checkout opens through it; it can't be selected."
+  )
+}

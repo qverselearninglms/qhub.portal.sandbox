@@ -190,9 +190,8 @@ export function PaymentsTab({
         }}
       >
         What students see is drawn for this tab and not built yet. Provider is
-        missing its usage caption and its legacy block, and &ldquo;Where each
-        fee settles&rdquo; cannot yet choose which account bears the gateway
-        charge.
+        missing its usage caption, and &ldquo;Where each fee settles&rdquo;
+        cannot yet choose which account bears the gateway charge.
       </div>
     </div>
   )

@@ -3,11 +3,13 @@
 import { toast } from "sonner"
 
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
+import { dayYearWat } from "@/lib/datetime"
 import {
   chipTone,
   fieldOwner,
   fieldsHead,
   fieldTier,
+  legacyNote,
   providerName,
   PROVIDER_FOOTER,
   PROVIDER_SUBTITLE,
@@ -60,6 +62,9 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
   if (data === undefined) return null
 
   const selectable = (data.providers ?? []).filter((p) => p.opensCheckouts)
+
+  // `dayYearWat` so the date reads as every other date in the console does.
+  const legacy = legacyNote(data.legacy ?? null, dayYearWat)
 
   /*
    * Rows that belong to a tier. The pointer itself is `required_for: nothing`
@@ -151,6 +156,45 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
           )
         })}
       </div>
+
+      {/*
+        MI:3491's VERIFY-ONLY block, between the chips and the field list. It
+        appears only for a school with Credo history, which is what
+        `legacyNote` answers null for.
+      */}
+      {legacy !== null && (
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: "9px 12px",
+            marginTop: 10,
+            opacity: 0.85,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "'Geist Mono', monospace",
+              fontSize: 9,
+              letterSpacing: ".06em",
+              padding: "2px 7px",
+              borderRadius: 999,
+              color: "var(--txt3)",
+              background: "var(--card)",
+              border: "1px solid var(--line-strong)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            VERIFY-ONLY
+          </span>
+          <div style={{ fontSize: 12, color: "var(--txt2)", lineHeight: 1.5 }}>
+            {legacy}
+          </div>
+        </div>
+      )}
 
       <div style={{ fontSize: 12, fontWeight: 600, marginTop: 14 }}>
         {fieldsHead(data.provider)}

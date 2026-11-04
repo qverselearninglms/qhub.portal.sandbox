@@ -60,6 +60,7 @@ const config = (over: Record<string, unknown> = {}) => ({
     mode: "live",
     modeLabel: "Live",
     apiHost: "paygw.globalpay.com.ng",
+    legacy: null,
     status: "ready_live",
     webhookUrl: null,
     readiness: [],
@@ -187,6 +188,31 @@ describe("the field list", () => {
     await render()
 
     expect(text()).toContain("Global Pay fields")
+  })
+})
+
+describe("the verify-only legacy block", () => {
+  it("appears for a school with Credo history, and says why Credo is absent", async () => {
+    mocks.config.mockReturnValue(
+      config({
+        legacy: { credo: { payments: 1284, last: "2026-08-14T10:00:00Z" } },
+      })
+    )
+
+    await render()
+
+    expect(text()).toContain("VERIFY-ONLY")
+    expect(text()).toContain("1,284 past Credo payments")
+    expect(text()).toContain("it can't be selected.")
+  })
+
+  it("is absent for a school that never used Credo", async () => {
+    mocks.config.mockReturnValue(config({ legacy: null }))
+
+    await render()
+
+    expect(text()).not.toContain("VERIFY-ONLY")
+    expect(text()).not.toContain("Credo")
   })
 })
 

@@ -180,6 +180,18 @@ export const gatewayConfigSchema = z
      * address from the provider's name.
      */
     apiHost: z.string().nullable(),
+    /**
+     * This school's Credo history, for the verify-only block (MI:3491).
+     * Null when it has none — a school that never used Credo is not told
+     * about it.
+     */
+    legacy: z
+      .object({
+        credo: z
+          .object({ payments: z.number(), last: z.string().nullable() })
+          .nullish(),
+      })
+      .nullish(),
     status: z.string(),
     webhookUrl: z.string().nullable(),
     readiness: z.array(readinessClauseSchema),
