@@ -4,6 +4,10 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { dayTimeWat, daysFromToday, watDay } from "@/lib/datetime"
+import {
+  litRow,
+  litRowHandlers,
+} from "@/modules/institutions/components/PlatformShell"
 import apiClient from "@/lib/clients/apiClient"
 import {
   DateRangeChip,
@@ -354,6 +358,16 @@ export function AuditTab({
 }) {
   const [filters, setFilters] = useState<AuditFilters>(AUDIT_FILTERS_CLEARED)
   const [picking, setPicking] = useState(false)
+  /*
+   * TWO SOURCES, NOT ONE — `litRow`'s rule. The wash is painted out of React
+   * state because an inline style has no `:hover` rule behind it, and state
+   * written for the pointer alone leaves a keyboard sitting on a row that
+   * stays flat while every mouse user watches it light up. Tracked
+   * separately so taking the pointer off a row the keyboard is still on does
+   * not put the row out.
+   */
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
 
   const { data: sessions } = useQuery({
     queryKey: ["platform", "support-sessions", tenantId],
@@ -413,18 +427,20 @@ export function AuditTab({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", marginTop: 8 }}>
-          {(sessions ?? []).length === 0 && (
-            <div
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt3)",
-                padding: "10px 0",
-              }}
-            >
-              No support sessions have been opened into this institution.
-            </div>
-          )}
+          {/*
+            NO EMPTY STATE HERE, and its absence is deliberate on the
+            canvas's part. `supHist` (:3788-3805) is the one list in this pane
+            the canvas does NOT give an explicit empty branch — both
+            neighbours get one (`dHist` has "No changes match.", `dAudit` has
+            "No audit events match these filters.") — so the sentence that
+            used to fill this slot was authored here. Grepped across all 119
+            files in the handoff directory: the string and its distinctive
+            fragments appear nowhere.
 
+            A school with no support sessions reads the card's own subtitle,
+            which already says what the list is, above nothing — which is
+            what the canvas draws.
+          */}
           {(sessions ?? []).map((s) => (
             <div
               key={s.id}
@@ -767,13 +783,35 @@ export function AuditTab({
         )}
 
         {rows.map((a) => {
-          const isSupport = a.action.startsWith("SUPPORT_SESSION")
           const category = auditCategory(a.action)
           const tone = categoryTone(category)
 
           return (
             <div
               key={a.id}
+              /*
+               * THE DRAWN HOVER, and NOT an amber wash on our own rows.
+               *
+               * The row used to tint every SUPPORT_SESSION row
+               * `var(--warn-bg)` so a school could tell our activity apart.
+               * The canvas draws these rows uniformly (:3850) and
+               * distinguishes nothing by actor inside the table — the actor
+               * distinction is what the `aActors` filter segment is for
+               * (:3821-3823), which ships. Which rows to wash, in which
+               * colour and how strongly, were three decisions nobody drew,
+               * and amber reads as a warning about the row rather than a
+               * statement about who wrote it.
+               *
+               * What the row DOES draw is `style-hover="background:
+               * var(--row-hover)"`, and it had none. Pointer handlers rather
+               * than a CSS rule — through `litRow` and `litRowHandlers`,
+               * the console shell's own answer, which `focus-ring.test.ts`
+               * holds this whole module to. State written for the POINTER
+               * ALONE leaves a keyboard sitting on a row that stays flat
+               * while every mouse user watches it light up. The token is the
+               * canvas's own, already in `platform-tokens.css`.
+               */
+              {...litRowHandlers(String(a.id), setHovered, setFocused)}
               style={{
                 display: "grid",
                 gridTemplateColumns: COLUMNS,
@@ -782,20 +820,33 @@ export function AuditTab({
                 padding: "11px 22px",
                 fontSize: 12.5,
                 borderTop: "1px solid var(--line2)",
-                // Our own activity in their log is marked, so they can tell
-                // it apart at a glance.
-                background: isSupport ? "var(--warn-bg)" : "transparent",
+                background:
+                  litRow(hovered, focused) === String(a.id)
+                    ? "var(--row-hover)"
+                    : "transparent",
               }}
             >
+              {/*
+                THE FIVE CELLS AS DRAWN — canvas:3851-3855. Three of them had
+                drifted, all in the same direction: the mono face had spread
+                to cells the canvas sets in the body font, and the emphasis
+                had moved from ACTOR to ACTION.
+
+                  WHEN   mono 11.5px var(--txt3)   — was 11px var(--txt4)
+                  ACTOR  font-weight 500, inherited colour
+                                                   — was var(--txt2), no weight
+                  ACTION var(--txt2), body font    — was mono 11.5px, and
+                                                     amber on our own rows
+              */}
               <div
                 className="qhub-mono"
-                style={{ fontSize: 11, color: "var(--txt4)" }}
+                style={{ fontSize: 11.5, color: "var(--txt3)" }}
               >
                 {a.createdAt ? dayTimeWat(a.createdAt) : "—"}
               </div>
               <div
                 style={{
-                  color: "var(--txt2)",
+                  fontWeight: 500,
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -804,10 +855,8 @@ export function AuditTab({
                 {a.actor ?? "—"}
               </div>
               <div
-                className="qhub-mono"
                 style={{
-                  fontSize: 11.5,
-                  color: isSupport ? "var(--warn)" : "var(--txt2)",
+                  color: "var(--txt2)",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
                   textOverflow: "ellipsis",

@@ -649,3 +649,122 @@ describe("the window the filters run over", () => {
     expect(auditCount(4, AUDIT_WINDOW)).toBe("4 of 200 events")
   })
 })
+
+/* ───────────────── the log row's drawn treatment — canvas:3850-3855 ─────── */
+
+/**
+ * Three deviations the fidelity audit found in this one row, all in the same
+ * direction: the mono face had spread to cells the canvas sets in the body
+ * font, and the emphasis had moved from ACTOR to ACTION. Plus an amber wash
+ * on our own rows that the canvas does not draw at all.
+ *
+ * Read off the source, with comments stripped: every fix below is explained
+ * in a comment that QUOTES what it replaced, so prose about `qhub-mono` or
+ * `var(--warn-bg)` would read as the thing itself. `focus-ring.test.ts` and
+ * `verbatim-diff.mjs` both strip for that reason and both say so.
+ */
+describe("the audit log row's drawn treatment", () => {
+  const BARE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/AuditTab.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  /** The row's own JSX, from its key to the CATEGORY chip after it. */
+  const ROW = (() => {
+    const start = BARE.indexOf("{rows.map((a) => {")
+
+    expect(start).toBeGreaterThan(-1)
+
+    return BARE.slice(start, BARE.indexOf("{category}", start))
+  })()
+
+  it("washes no row by actor", () => {
+    /*
+     * The canvas draws these rows uniformly and distinguishes nothing by
+     * actor inside the table — the actor distinction is the `aActors` filter
+     * segment, which ships. Which rows to wash, in which colour and how
+     * strongly were three decisions nobody drew, and amber reads as a
+     * warning about the row rather than a statement about who wrote it.
+     */
+    expect(ROW).not.toContain("var(--warn-bg)")
+    expect(ROW).not.toContain("var(--warn)")
+    expect(ROW).not.toContain("isSupport")
+  })
+
+  it("draws the hover the row carries, and answers focus with it", () => {
+    // `style-hover="background:var(--row-hover)"` (:3850), and it had none.
+    expect(ROW).toContain("var(--row-hover)")
+
+    /*
+     * THROUGH `litRow`, not through bare pointer handlers. An inline style
+     * has no `:hover` rule behind it, so the wash is painted out of state —
+     * and state written for the pointer alone leaves a keyboard sitting on a
+     * row that stays flat while every mouse user watches it light up.
+     * `focus-ring.test.ts` holds the whole module to this and caught the
+     * first version of this row.
+     */
+    expect(ROW).toContain("litRowHandlers(")
+    expect(ROW).toContain("litRow(hovered, focused)")
+    expect(ROW).not.toContain("onMouseEnter=")
+  })
+
+  it("keeps the ACTION cell in the body font", () => {
+    /*
+     * canvas:3853 sets `color:var(--txt2)` and the ellipsis trio on this
+     * cell and no family. The WHEN and SOURCE IP cells are the two the
+     * canvas does write mono on (:3851, :3855), so the guard is scoped to
+     * the row and the next case keeps those two.
+     */
+    const action = ROW.slice(ROW.indexOf("{a.actor"))
+
+    expect(action).toContain("{a.action}")
+    expect(action.slice(0, action.indexOf("{a.action}"))).not.toContain(
+      "qhub-mono"
+    )
+  })
+
+  it("still draws mono on the two cells that are drawn mono", () => {
+    // So the guard above cannot become "no mono in this row".
+    expect(ROW).toContain("qhub-mono")
+  })
+
+  it("puts the weight on ACTOR, which is where the canvas puts it", () => {
+    // canvas:3852 is `font-weight:500` with no colour; :3853 is the reverse.
+    const actor = ROW.slice(ROW.indexOf("{a.createdAt"))
+
+    expect(actor.slice(0, actor.indexOf("{a.actor"))).toContain(
+      "fontWeight: 500"
+    )
+  })
+})
+
+/* ──────────── the support-access card is drawn without an empty state ───── */
+
+describe("Support access", () => {
+  const BARE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/AuditTab.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  it("invents no empty state, because the canvas draws none", () => {
+    /*
+     * `supHist` (:3788-3805) is the one list in this pane the canvas does NOT
+     * give an explicit empty branch, and both its neighbours get one — so the
+     * sentence that filled this slot was authored here. Grepped across all
+     * 119 files in the handoff directory: neither the string nor its
+     * distinctive fragments appear anywhere.
+     */
+    expect(BARE).not.toContain(
+      "No support sessions have been opened into this institution."
+    )
+  })
+
+  it("keeps the two empty states the canvas DOES draw", () => {
+    // The deletion above must not take its neighbours with it.
+    expect(BARE).toContain("No audit events match these filters.")
+  })
+})
