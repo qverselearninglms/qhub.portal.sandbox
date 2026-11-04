@@ -42,8 +42,21 @@ import type { Institution } from "@/modules/institutions/types"
  */
 import { GoLiveChecklistCard } from "@/modules/institutions/drawer/GoLiveChecklistCard"
 import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
+import { DeploymentCard } from "@/modules/institutions/drawer/DeploymentCard"
 
-export function OverviewTab({ institution }: { institution: Institution }) {
+export function OverviewTab({
+  institution,
+  onAudit,
+}: {
+  institution: Institution
+  /**
+   * Where "Full change history →" goes — `dOwnHist` is
+   * `setState({ dTab: "audit" })`, so the destination is the Audit tab and
+   * the drawer owns the tab state. Passed in rather than read from a context
+   * for the same reason the header's own owner row takes `setTab` directly.
+   */
+  onAudit: () => void
+}) {
   const { data: detail } = useInstitutionObservability(institution.id)
   const { data: activity } = useInstitutionActivity(institution.id)
 
@@ -63,6 +76,31 @@ export function OverviewTab({ institution }: { institution: Institution }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/*
+        THE DRAWN ORDER, FULL WIDTH — canvas:2457-2526.
+
+        The pane opens `flex-direction:column; gap:16px` and reads GO-LIVE
+        (:2459), DEPLOYMENT (:2489), IDENTITY (:2511), the offboarding card
+        (:2527), the stat strip (:2575) and only then the 2.1fr/1fr split
+        (:2589). GO-LIVE and IDENTITY used to sit inside the 1fr sidebar,
+        where both lost about two-thirds of their drawn width — the go-live
+        checklist's rows and the short-name field are the two widest things on
+        this tab and were the two most squeezed.
+      */}
+      <GoLiveChecklistCard
+        tenantId={institution.id}
+        shortName={institution.shortName ?? institution.name}
+      />
+
+      <DeploymentCard
+        tenantId={institution.id}
+        owner={institution.deployedBy ?? null}
+        lastRun={institution.provisioningRuns?.[0] ?? null}
+        onFullHistory={onAudit}
+      />
+
+      <ShortNameCard tenantId={institution.id} />
+
       <OffboardingTracker tenantId={institution.id} />
 
       <div
@@ -115,17 +153,12 @@ export function OverviewTab({ institution }: { institution: Institution }) {
           }}
         >
           {/*
-            ABOVE IDENTITY, which is where the MI canvas puts it
-            (`b146/Marketing Intelligence.dc.html:2425`, with IDENTITY at
-            :2454). It leads the column because it is the only card that
-            answers whether the school can open at all; everything under it
-            describes a school already running.
+            GO-LIVE AND IDENTITY MOVED OUT OF THIS COLUMN, to the full-width
+            stack above, which is where canvas:2459 and :2511 draw them. The
+            note that used to sit here was right about the ORDER — GO-LIVE
+            above IDENTITY — and wrong about the column; the order is kept up
+            there, with DEPLOYMENT between them as drawn.
           */}
-          <GoLiveChecklistCard
-            tenantId={institution.id}
-            shortName={institution.shortName ?? institution.name}
-          />
-          <ShortNameCard tenantId={institution.id} />
           {/*
             THE PRIMARY ADMIN LINE IS NOT HERE ANY MORE — B144 §G12: "the
             Primary admin line sits under the domain card on Infrastructure."

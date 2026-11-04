@@ -65,6 +65,31 @@ const flat = shipped
   .replaceAll("&apos;", "'")
   .replaceAll("&#39;", "'")
   .replaceAll("&rsquo;", "’")
+  /*
+   * AND SO IS EVERY OTHER ENTITY JSX FORCES. `react/no-unescaped-entities`
+   * and plain JSX syntax between them mean a lifted `&` is written `&amp;`, a
+   * `"` is `&quot;`, an ellipsis is `&hellip;`. The canvas writes the
+   * character. Comparing the two spellings reported the WHOLE shipped
+   * `Bulk import — courses & mappings` card as missing, and the Import pane
+   * as nine gaps when its card is 581 lines of shipped code.
+   *
+   * `&amp;` is decoded LAST so a code-side `&amp;amp;` does not collapse two
+   * steps at once.
+   */
+  .replaceAll("&hellip;", "…")
+  .replaceAll("&mdash;", "—")
+  .replaceAll("&ndash;", "–")
+  .replaceAll("&middot;", "·")
+  .replaceAll("&rarr;", "→")
+  .replaceAll("&larr;", "←")
+  .replaceAll("&times;", "×")
+  .replaceAll("&ldquo;", "“")
+  .replaceAll("&rdquo;", "”")
+  .replaceAll("&nbsp;", " ")
+  .replaceAll("&quot;", '"')
+  .replaceAll("&lt;", "<")
+  .replaceAll("&gt;", ">")
+  .replaceAll("&amp;", "&")
 
 const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 

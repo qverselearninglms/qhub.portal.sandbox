@@ -7,7 +7,7 @@ import {
   writeFailure,
 } from "@/modules/platform-fee-collection/drawn"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
@@ -64,6 +64,31 @@ import { LogUpgradeDialog } from "@/modules/platform-ops-overview/components/Log
 
 type Tab = "health" | "incidents" | "provisioning" | "upgrades" | "anomalies"
 
+const TABS: readonly Tab[] = [
+  "health",
+  "incidents",
+  "provisioning",
+  "upgrades",
+  "anomalies",
+] as const
+
+/**
+ * The tab a `?tab=` in the URL asks for, or the default.
+ *
+ * ADDED FOR A LINK THAT ALREADY NAMED A TAB: the institution drawer's
+ * DEPLOYMENT card draws "Systems Overview → Provisioning" inside its
+ * provisioning-failure line (MI:2506), and a link to this page that landed on
+ * Tenant Health would be a pointer that names a destination it does not
+ * reach.
+ *
+ * VALIDATED AGAINST THE LIST rather than cast: `?tab=` is whatever somebody
+ * typed, and an unrecognised value falls back to the default instead of
+ * rendering no panel at all.
+ */
+export function tabFromQuery(value: string | null): Tab {
+  return TABS.includes(value as Tab) ? (value as Tab) : "health"
+}
+
 /**
  * Incidents, upgrades and usage anomalies — the operational half of Systems
  * Overview.
@@ -73,7 +98,8 @@ type Tab = "health" | "incidents" | "provisioning" | "upgrades" | "anomalies"
  * rather than "fixed".
  */
 export function SystemsOverviewPage() {
-  const [tab, setTab] = useState<Tab>("health")
+  const query = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() => tabFromQuery(query.get("tab")))
   const [logging, setLogging] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 

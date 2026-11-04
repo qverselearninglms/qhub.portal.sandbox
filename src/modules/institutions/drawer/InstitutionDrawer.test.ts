@@ -505,7 +505,9 @@ describe("the header's owner row (MI:2411)", () => {
   })
 
   it("names the operator when there is one", () => {
-    expect(ownerName({ name: "A. Rivera", at: null })).toBe("A. Rivera")
+    expect(ownerName({ name: "A. Rivera", at: null, email: "", how: "" })).toBe(
+      "A. Rivera"
+    )
   })
 
   it("uses the canvas's own words when nobody is recorded", () => {
@@ -517,7 +519,12 @@ describe("the header's owner row (MI:2411)", () => {
 
   it("appends the DAY it was deployed, not the time", () => {
     // `dOwnHWhen` is the day half of the canvas's stamp.
-    const when = ownerWhen({ name: "A. Rivera", at: "2026-09-13T09:30:00Z" })
+    const when = ownerWhen({
+      name: "A. Rivera",
+      at: "2026-09-13T09:30:00Z",
+      email: "a.rivera@qhub.io",
+      how: "Deployed with the onboarding wizard",
+    })
 
     expect(when.startsWith(" · ")).toBe(true)
     expect(when).not.toMatch(/\d\d:\d\d/)
@@ -525,7 +532,9 @@ describe("the header's owner row (MI:2411)", () => {
 
   it("appends nothing at all when there is no timestamp", () => {
     // A separator with nothing after it is worse than no separator.
-    expect(ownerWhen({ name: "A. Rivera", at: null })).toBe("")
+    expect(ownerWhen({ name: "A. Rivera", at: null, email: "", how: "" })).toBe(
+      ""
+    )
     expect(ownerWhen(null)).toBe("")
   })
 })

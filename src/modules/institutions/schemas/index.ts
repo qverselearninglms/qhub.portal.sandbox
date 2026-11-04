@@ -68,6 +68,15 @@ export const provisioningRunSchema = z.object({
   status: z.string(),
   steps: z.array(z.string()),
   error: z.string().nullable(),
+  /**
+   * The step the run stopped on, for the DEPLOYMENT card's drawn failure line
+   * (`dRunFail`, MI:7711). Null on every run that did not fail.
+   *
+   * `.nullish()` and not `.nullable()`: a console deployed ahead of the API
+   * that serves it would otherwise fail the whole institution read over one
+   * absent key, blanking the drawer rather than one sentence in it.
+   */
+  failedAt: z.string().nullish(),
   finishedAt: z.string().nullable(),
 })
 
@@ -143,6 +152,27 @@ export const institutionSchema = z.object({
     .object({
       name: z.string(),
       at: z.string().nullable(),
+      /**
+       * The DEPLOYMENT card's drawn sub-line is
+       * `{{ dOwnEmail }} · {{ dOwnHow }} · {{ dOwnAt }}` (MI:2494), so the
+       * row carries two more facts than the header's "Deployed by {name}".
+       *
+       * `.catch("")` and not `.nullable()`: a console deployed ahead of the
+       * API that serves it would otherwise fail the whole institution read
+       * over one absent key, blanking the drawer rather than one clause of
+       * one sentence — and `ownerSubLine` already drops an empty clause with
+       * its separator.
+       */
+      email: z
+        .string()
+        .nullish()
+        .catch("")
+        .transform((v) => v ?? ""),
+      how: z
+        .string()
+        .nullish()
+        .catch("")
+        .transform((v) => v ?? ""),
     })
     .nullish(),
   plan: z.string().nullable(),

@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
 import { dayWat, dayYearWat } from "@/lib/datetime"
+import { ownerInitials } from "@/modules/institutions/drawer/deployment-owner"
 import {
   useConfirm,
   type ConfirmRequest,
@@ -561,7 +562,12 @@ export function InstitutionDrawer({
             padding: "20px 26px 30px",
           }}
         >
-          {tab === "overview" && <OverviewTab institution={institution} />}
+          {tab === "overview" && (
+            <OverviewTab
+              institution={institution}
+              onAudit={() => setTab("audit")}
+            />
+          )}
 
           {tab === "students" && (
             <PeopleTab
@@ -948,15 +954,12 @@ export function dataHome(
  * ".R": an operator recorded with an initial in their username is the common
  * case, and the dot is not a letter. Two at most, as drawn.
  */
-export function ownerInitials(name: string): string {
-  return name
-    .split(/[ .]+/)
-    .filter(Boolean)
-    .map((word) => word[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase()
-}
+/*
+ * Re-exported, not defined here any more: it moved to `deployment-owner.ts`
+ * with the rest of the DEPLOYMENT card's derivations, so the header row and
+ * that card cannot draw different initials for the same person.
+ */
+export { ownerInitials }
 
 /**
  * The name in "Deployed by …", or the canvas's own words for an unrecorded one.
