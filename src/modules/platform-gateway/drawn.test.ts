@@ -18,6 +18,9 @@ import {
   fieldOwner,
   fieldTier,
   fieldsHead,
+  SPLIT_FEE_ACCOUNT_NOTE,
+  hasSplit,
+  splitNote,
 } from "@/modules/platform-gateway/drawn"
 import {
   CLAUSE_STATES,
@@ -427,6 +430,44 @@ describe("the Provider card's heading and its drawn prose", () => {
     )
     expect(PROVIDER_FOOTER).toBe(
       "A checkout opens only when both tiers are complete — Qverse never takes money it can't verify."
+    )
+  })
+})
+
+describe("the split warning on 'Where each fee settles' (MI:3534)", () => {
+  const cat = (n: number) => ({ routes: Array.from({ length: n }, () => ({})) })
+
+  it("fires only when a category reaches more than one account", () => {
+    expect(hasSplit([cat(1), cat(1)])).toBe(false)
+    expect(hasSplit([cat(1), cat(2)])).toBe(true)
+    expect(hasSplit([])).toBe(false)
+    expect(hasSplit([cat(0)])).toBe(false)
+  })
+
+  it("says the split is COMPUTED and not executed, naming the provider", () => {
+    const said = splitNote("globalpay")
+
+    expect(said).toBe(
+      "Global Pay settles each payment to one account — it has no split or sub-account API that Qverse can call. So the split is computed, not executed: the full payment settles to the first account listed, Qverse works out every other account's share per payment, and the settlement report lists what the bursary must transfer on. Nothing moves automatically."
+    )
+  })
+
+  it("warns that nothing moves automatically, which is the operative clause", () => {
+    // Without it an operator reads a 70/30 split as an instruction to the
+    // gateway and expects money in an account that never receives any.
+    expect(splitNote("paystack")).toContain("computed, not executed")
+    expect(splitNote("paystack")).toContain("Nothing moves automatically.")
+    expect(splitNote("paystack")).toContain("Paystack settles each payment")
+  })
+
+  it("still says it for a provider it cannot name", () => {
+    expect(splitNote(null)).toContain("This gateway settles each payment")
+    expect(splitNote("")).toContain("This gateway settles each payment")
+  })
+
+  it("explains why every other share is exact", () => {
+    expect(SPLIT_FEE_ACCOUNT_NOTE).toBe(
+      "Shares are computed on the full amount the student paid. The gateway's charge isn't divided — it all comes off the account picked here, so every other share is exact."
     )
   })
 })

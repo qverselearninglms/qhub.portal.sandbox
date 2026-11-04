@@ -528,3 +528,61 @@ export function knobTone(on: boolean): { background: string; left: string } {
     left: on ? "18px" : "2px",
   }
 }
+
+/* ── The split warning on "Where each fee settles" ──────────────────────── */
+
+/**
+ * Whether any fee category is split across more than one account —
+ * `gateway.js`'s `pgSplitOn`.
+ *
+ * `FEETYPES.some(f => (g.routes[f[0]] || []).length > 1)`. One account is a
+ * destination; two or more is a split, and a split is the only case the
+ * warning below is true of.
+ */
+export function hasSplit(
+  categories: ReadonlyArray<{ routes: ReadonlyArray<unknown> }>
+): boolean {
+  return categories.some((row) => (row.routes ?? []).length > 1)
+}
+
+/**
+ * What a split actually does — `gateway.js`'s `pgSplitNote`, verbatim.
+ *
+ * THIS IS THE SENTENCE AN OPERATOR MOST NEEDS ON THIS CARD, and it was
+ * missing. The card lets them divide a fee category across accounts by
+ * percentage, which reads as an instruction to the gateway. It is not: the
+ * provider settles the whole payment to one account and Qverse works out the
+ * rest on paper. An operator who configured a 70/30 split believing the
+ * gateway honoured it would expect money in an account that never receives
+ * any, and would find out from a bursar rather than from this screen.
+ *
+ * Drawn as a warn block (MI:3534) and shown only when a split exists, which
+ * is `hasSplit`.
+ */
+export function splitNote(provider: string | null | undefined): string {
+  const named = providerName(provider) ?? "This gateway"
+
+  return (
+    `${named} settles each payment to one account — it has no split or ` +
+    "sub-account API that Qverse can call. So the split is computed, not " +
+    "executed: the full payment settles to the first account listed, Qverse " +
+    "works out every other account's share per payment, and the settlement " +
+    "report lists what the bursary must transfer on. Nothing moves " +
+    "automatically."
+  )
+}
+
+/**
+ * How the gateway's own charge is handled on a split — `pgFeeAccNote`,
+ * verbatim.
+ *
+ * Drawn under the chips that pick the bearing account. The chips are NOT
+ * shipped — they write `g.feeAcc`, an account id, and `SettlementTermsStore`
+ * answers `{gatewayFeeBearer, gatewayFeeBearers, remitAccountId}` with no
+ * field for it. The sentence ships without them because it is true regardless
+ * of which account bears the charge: it is what makes every other share
+ * exact, and an operator reading a split needs it whether or not they can
+ * choose the bearer yet.
+ */
+export const SPLIT_FEE_ACCOUNT_NOTE =
+  "Shares are computed on the full amount the student paid. The gateway's charge isn't divided — it all comes off the account picked here, so every other share is exact."

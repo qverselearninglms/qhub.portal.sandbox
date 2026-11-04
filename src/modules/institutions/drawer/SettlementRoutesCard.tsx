@@ -6,6 +6,12 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
+import {
+  hasSplit,
+  SPLIT_FEE_ACCOUNT_NOTE,
+  splitNote,
+} from "@/modules/platform-gateway/drawn"
+import { useTenantGatewayConfig } from "@/modules/platform-gateway/hooks/use-platform-gateway"
 
 /**
  * WHERE EACH FEE SETTLES — the per-category routing table.
@@ -114,6 +120,10 @@ export function SettlementRoutesCard({ tenantId }: { tenantId: number }) {
    */
   const key = ["institutions", tenantId, "settlement"]
 
+  // The provider names itself in the split warning; same query the pane's
+  // other cards already hold, so no extra request.
+  const { data: gateway } = useTenantGatewayConfig(tenantId)
+
   const { data } = useQuery({
     queryKey: key,
     queryFn: () =>
@@ -182,6 +192,37 @@ export function SettlementRoutesCard({ tenantId }: { tenantId: number }) {
         By fee category. Split across accounts by percentage (must total 100%).
         A category with no account settles with Other.
       </div>
+
+      {/*
+        MI:3534 — drawn, and it was missing. Shown only when a split exists.
+      */}
+      {hasSplit(data.routes ?? []) && (
+        <>
+          <div
+            style={{
+              background: "var(--warn-bg)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+              lineHeight: 1.55,
+              marginTop: 10,
+            }}
+          >
+            {splitNote(gateway?.provider)}
+          </div>
+
+          <div
+            style={{
+              fontSize: 11,
+              color: "var(--txt4)",
+              marginTop: 6,
+              lineHeight: 1.5,
+            }}
+          >
+            {SPLIT_FEE_ACCOUNT_NOTE}
+          </div>
+        </>
+      )}
 
       {accounts.length === 0 ? (
         <div style={{ fontSize: 13, color: "var(--txt4)", paddingTop: 10 }}>
