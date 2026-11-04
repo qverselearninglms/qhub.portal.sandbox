@@ -48,14 +48,6 @@ vi.mock("@/modules/institutions/drawer/SecretsCard", () => ({
   SecretsCard: () => null,
 }))
 
-// The held-payment queue, for the same reason: it reads its own grants off
-// the session and its queue through react-query, neither of which this
-// file stands up. Its copy, its gate and its row states are pinned in
-// HeldPaymentsCard.test.ts and .test.tsx.
-vi.mock("@/modules/institutions/drawer/HeldPaymentsCard", () => ({
-  HeldPaymentsCard: () => null,
-}))
-
 // The restore POST is proved against the client it actually calls, so the
 // route in the URL is pinned rather than described.
 vi.mock("@/lib/clients/apiClient", () => ({

@@ -217,8 +217,9 @@ const ITEMS: Array<{
     /*
      * MI menuDefs places `payments` between `contract` and `media`, after
      * `payments` in the canvas's own order — the drawn tab is `dTabPay`, the
-     * second-largest pane it draws. Only its Settlement accounts card ships
-     * today; see PaymentsTab for why the other five are not stubbed.
+     * second-largest pane it draws. Four of its nine drawn cards ship today —
+     * Keys, Settlement accounts, Where each fee settles and Held payments —
+     * and PaymentsTab records what the other five still need.
      */
     key: "payments",
     label: "Payments",

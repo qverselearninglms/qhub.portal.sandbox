@@ -1,6 +1,7 @@
 "use client"
 
 import { GatewayKeysCard } from "@/modules/institutions/drawer/GatewayKeysCard"
+import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
 import { SettlementAccountsCard } from "@/modules/institutions/drawer/SettlementAccountsCard"
 import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRoutesCard"
 
@@ -9,7 +10,27 @@ import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRo
  * draws (22,577 characters, behind only Infrastructure).
  *
  * ===================================================================
- * OPENED FOR THE THREE CARDS THAT BLOCK GO-LIVE
+ * WHAT THE PANE DRAWS, COUNTED RATHER THAN RECALLED
+ * ===================================================================
+ * The pane is canvas lines 3476-3571 and it draws NINE cards, not six:
+ * Payment gateway, Provider, Keys, Webhook, Settlement accounts, Where each
+ * fee settles, What students see, Held payments, and Changes. An earlier
+ * version of this docblock said six; the count above comes from reading the
+ * pane.
+ *
+ * MOST OF THE PANE HAS NO DRAWN WORDS. Of the 44 `pg*` keys the markup
+ * interpolates, the canvas's state block defines exactly ONE (`pgNoTests`) —
+ * every other value and every dynamic sentence is an unfilled placeholder,
+ * which is what the `hint-placeholder-*` attributes on the markup are for.
+ * So the card headings, subtitles, button labels and empty states ARE drawn
+ * and can be lifted character for character, while thirteen sentences
+ * (pgStatus, pgLine, pgReadyHead, pgChecks[].text, pgProvCap, pgLegacy,
+ * pgFieldsHead, pgHookSub, pgFeeEx, pgFeeNote, pgRefundNote, pgSplitNote,
+ * pgFeeAccNote) have no text anywhere in the canvas. Those are requested,
+ * not invented.
+ *
+ * ===================================================================
+ * THE CARDS THAT SHIP, AND WHY THEY SHIPPED FIRST
  * ===================================================================
  * The canvas draws six card heads here: Payment gateway, Provider, Keys,
  * Webhook & test charge, Settlement accounts, and Where each fee settles.
@@ -51,6 +72,22 @@ export function PaymentsTab({
       />
       <SettlementRoutesCard tenantId={tenantId} />
 
+      {/*
+        HELD PAYMENTS IS DRAWN HERE AND NOWHERE ELSE. The canvas puts it in
+        `dTabPay`'s right column, after "Where each fee settles" — a sweep of
+        every drawn pane finds the card's heading in that pane alone. It had
+        been mounted on Infrastructure for a positional reason that its own
+        comment recorded and that has expired: "The dedicated Payments tab is
+        not built — DrawerMenu has no `payments` key … this card relocates
+        with its siblings when it lands." The tab landed on 2026-10-25.
+
+        Its read gate moved with it: `GET …/held-payments` now admits
+        `settlements.read` as well as `infrastructure.read`, so a payments
+        operator can read the queue and nobody who could read it before has
+        lost that. Marking one refunded is still `settlements.remit`.
+      */}
+      <HeldPaymentsCard tenantId={tenantId} />
+
       <div
         style={{
           border: "1px solid var(--line)",
@@ -61,7 +98,8 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        The webhook test charge is drawn for this tab and not built yet.
+        Payment gateway, Provider, Webhook, What students see and Changes are
+        drawn for this tab and not built yet.
       </div>
     </div>
   )
