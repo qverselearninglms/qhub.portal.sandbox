@@ -6,6 +6,11 @@ import { useState } from "react"
 import { serverWords } from "@/lib/api-error"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import apiClient from "@/lib/clients/apiClient"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import {
+  STREAMING_PANE_PURPOSE,
+  STREAMING_PANE_TITLE,
+} from "@/modules/institutions/drawer/pane-signposts"
 
 /**
  * STREAMING SETTINGS — how a school's broadcast lectures reach its students.
@@ -116,6 +121,16 @@ export function StreamingTab({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/*
+        MI:3410's signpost row. NO full-screen link: there is no
+        `/platform/streaming` page for it to open, and "Open full screen ↗"
+        implies a working route — the claim a handoff is meant to be checked
+        for rather than lifted on faith.
+      */}
+      <DrawerPaneHeader
+        title={STREAMING_PANE_TITLE}
+        purpose={STREAMING_PANE_PURPOSE}
+      />
       <section style={CARD}>
         <div style={{ fontSize: 15, fontWeight: 600 }}>Live streaming</div>
         <div

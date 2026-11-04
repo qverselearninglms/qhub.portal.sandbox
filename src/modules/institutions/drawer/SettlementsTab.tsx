@@ -49,6 +49,13 @@ import type {
   UnreachableRevenueSchool,
 } from "@/modules/platform-settlements/types"
 import { SettlementsAdjustments } from "@/modules/institutions/drawer/SettlementsAdjustments"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import {
+  SETTLEMENTS_PANE_OPEN_FULL_SCREEN,
+  SETTLEMENTS_PANE_PURPOSE,
+  SETTLEMENTS_PANE_TITLE,
+  settlementsRouteFor,
+} from "@/modules/platform-settlements/signpost"
 import {
   MissingPermissionBanner,
   missingPermission,
@@ -3679,6 +3686,22 @@ export function SettlementsTab({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/*
+        B132 §3's signpost row, which this pane is the NAMED EXEMPLAR of —
+        "both now follow the Settlements / Academic calendar signpost" — and
+        which it shipped without. MI:3452 draws the title, the purpose and the
+        link; `/platform/settlements` exists, so the link is honest here.
+      */}
+      <DrawerPaneHeader
+        title={SETTLEMENTS_PANE_TITLE}
+        purpose={SETTLEMENTS_PANE_PURPOSE}
+        href={
+          tenantId === undefined ? undefined : settlementsRouteFor(tenantId)
+        }
+        openLabel={
+          tenantId === undefined ? undefined : SETTLEMENTS_PANE_OPEN_FULL_SCREEN
+        }
+      />
       <div
         style={{
           display: "flex",

@@ -4,6 +4,11 @@ import { useMemo, useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
 import { dayYearTimeWat } from "@/lib/datetime"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import {
+  FEES_CONTRACT_PANE_PURPOSE,
+  FEES_CONTRACT_PANE_TITLE,
+} from "@/modules/institutions/drawer/pane-signposts"
 import {
   useFeeContract,
   usePublishContract,
@@ -174,6 +179,12 @@ export function FeesContractTab({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      {/* MI:3468's signpost row. No full-screen link, for the same reason as
+          Streaming: no `/platform/fee-contract` page exists to open. */}
+      <DrawerPaneHeader
+        title={FEES_CONTRACT_PANE_TITLE}
+        purpose={FEES_CONTRACT_PANE_PURPOSE}
+      />
       <Header
         school={school}
         contract={data}
