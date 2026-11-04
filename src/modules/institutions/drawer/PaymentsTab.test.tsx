@@ -20,6 +20,9 @@ import { PaymentsTab } from "@/modules/institutions/drawer/PaymentsTab"
 vi.mock("@/modules/institutions/drawer/GatewayReadinessCard", () => ({
   GatewayReadinessCard: () => <div data-card="payment-gateway" />,
 }))
+vi.mock("@/modules/institutions/drawer/GatewayProviderCard", () => ({
+  GatewayProviderCard: () => <div data-card="provider" />,
+}))
 vi.mock("@/modules/institutions/drawer/GatewayKeysCard", () => ({
   GatewayKeysCard: () => <div data-card="keys" />,
 }))
@@ -71,6 +74,7 @@ describe("the Payments tab's composition", () => {
     // each fee settles and Held payments down the right.
     expect(cards()).toEqual([
       "payment-gateway",
+      "provider",
       "keys",
       "webhook",
       "settlement-accounts",
@@ -105,7 +109,7 @@ describe("the Payments tab's composition", () => {
 
     const said = host.textContent ?? ""
 
-    for (const absent of ["Provider", "What students see"]) {
+    for (const absent of ["What students see"]) {
       expect(said).toContain(absent)
     }
 
@@ -153,7 +157,7 @@ describe("the Payments tab's composition", () => {
         n.getAttribute("data-card")
       )
 
-    expect(inside(columns[0]!)).toEqual(["keys", "webhook"])
+    expect(inside(columns[0]!)).toEqual(["provider", "keys", "webhook"])
     expect(inside(columns[1]!)).toEqual([
       "settlement-accounts",
       "where-each-fee-settles",

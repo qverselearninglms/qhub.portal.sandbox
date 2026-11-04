@@ -132,6 +132,21 @@ export const gatewayProviderSchema = z
   .object({
     provider: z.string(),
     hasAdapter: z.boolean(),
+    /**
+     * Whether this provider OPENS CHECKOUTS, which is not the same as having
+     * an adapter — and the difference is Credo.
+     *
+     * B84 made Credo verify-only: its adapter stays registered so historical
+     * payments keep verifying, and it "never opens a checkout and isn't
+     * selectable". `hasAdapter` is true of it, so a picker built on that would
+     * offer a provider the pointer refuses and a school that could not take a
+     * payment. This is the flag the chips are drawn from, and it is the same
+     * set `choicesFor()` validates the write against.
+     *
+     * The server has answered it since the card shipped; the schema simply did
+     * not declare it, and `.passthrough()` kept it flowing.
+     */
+    opensCheckouts: z.boolean(),
   })
   .passthrough()
 

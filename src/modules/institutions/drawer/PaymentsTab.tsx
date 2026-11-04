@@ -1,6 +1,7 @@
 "use client"
 
 import { GatewayKeysCard } from "@/modules/institutions/drawer/GatewayKeysCard"
+import { GatewayProviderCard } from "@/modules/institutions/drawer/GatewayProviderCard"
 import { GatewayReadinessCard } from "@/modules/institutions/drawer/GatewayReadinessCard"
 import { WebhookCard } from "@/modules/institutions/drawer/WebhookCard"
 import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
@@ -102,9 +103,9 @@ export function PaymentsTab({
       >
         {/*
           LEFT — the canvas runs Provider → Keys → Webhook (MI:3487, 3497,
-          3505). Provider is not built, so this column opens on Keys; Webhook
-          stays last in it, because registering the URL is the step after the
-          credentials it authenticates.
+          3505), and all three now ship. Webhook stays last, because
+          registering the URL is the step after the credentials it
+          authenticates.
         */}
         <div
           style={{
@@ -114,6 +115,9 @@ export function PaymentsTab({
             minWidth: 0,
           }}
         >
+          {/* FIRST IN THE LEFT COLUMN, as drawn (MI:3487). */}
+          <GatewayProviderCard tenantId={tenantId} />
+
           <GatewayKeysCard tenantId={tenantId} />
           <WebhookCard tenantId={tenantId} />
         </div>
@@ -180,7 +184,8 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        Provider and What students see are drawn for this tab and not built yet.
+        What students see is drawn for this tab and not built yet. Provider is
+        missing its usage caption, its API host and its legacy block.
       </div>
     </div>
   )

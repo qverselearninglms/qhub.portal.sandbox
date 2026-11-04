@@ -14,8 +14,8 @@ const CARD = {
   provider: "globalpay",
   hasAdapter: true,
   providers: [
-    { provider: "globalpay", hasAdapter: true },
-    { provider: "credo", hasAdapter: true },
+    { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
+    { provider: "credo", hasAdapter: true, opensCheckouts: true },
   ],
   mode: "live",
   modeLabel: "Live",

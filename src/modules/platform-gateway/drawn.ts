@@ -428,3 +428,56 @@ export function webhookSub(provider: string | null | undefined): string {
     (key === "globalpay" ? WEBHOOK_NO_TEST_MODE : "")
   )
 }
+
+/* ── The Provider card ──────────────────────────────────────────────────── */
+
+/**
+ * A credential row's tier — `gateway.js`'s `pgFieldTiers`.
+ *
+ * `requiredFor` on the wire is the canvas's `f[3]`: `checkout` or `verify`.
+ * The third value, `nothing`, is what the pointer itself carries and is not a
+ * tier — a row that is required for nothing is not drawn in this list at all,
+ * which is why this answers null rather than inventing a third badge.
+ */
+export function fieldTier(
+  requiredFor: string
+): { label: string; ink: string } | null {
+  if (requiredFor === "checkout") {
+    return { label: "Before checkout", ink: "var(--series2)" }
+  }
+
+  if (requiredFor === "verify") {
+    return { label: "Before verify", ink: "var(--warn)" }
+  }
+
+  return null
+}
+
+/** Who writes a credential row — `pgFieldTiers`'s `owner` half. */
+export function fieldOwner(owner: string): string {
+  return owner === "platform"
+    ? "Platform-owned · Qverse config"
+    : "Institution-owned · this school"
+}
+
+/**
+ * The Provider card's field list heading — `pgFieldsHead`.
+ *
+ * "{Provider} fields" when the school's provider has a drawn name, and the
+ * canvas's own generic when it does not. Note it falls through to the GENERIC
+ * and not to the slug: a heading is not a sentence an operator acts on, and
+ * "globalpay fields" would read as a bug.
+ */
+export function fieldsHead(provider: string | null | undefined): string {
+  const named = GATEWAY_PROVIDER_NAMES[(provider ?? "").trim()]
+
+  return named === undefined ? "Gateway fields" : `${named} fields`
+}
+
+/** The footer under the field list, drawn verbatim (MI:3496). */
+export const PROVIDER_FOOTER =
+  "A checkout opens only when both tiers are complete — Qverse never takes money it can't verify."
+
+/** The card's subtitle, drawn verbatim (MI:3487). */
+export const PROVIDER_SUBTITLE =
+  "The school's own merchant account — money settles to the school, never to Qverse"

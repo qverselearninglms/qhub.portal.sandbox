@@ -13,6 +13,11 @@ import {
   READINESS_SENTENCES,
   readinessHead,
   readinessSaid,
+  PROVIDER_FOOTER,
+  PROVIDER_SUBTITLE,
+  fieldOwner,
+  fieldTier,
+  fieldsHead,
 } from "@/modules/platform-gateway/drawn"
 import {
   CLAUSE_STATES,
@@ -362,5 +367,66 @@ describe("the two vocabularies the card pairs", () => {
   it("marks met and unmet differently, in mark AND in tone", () => {
     expect(CLAUSE_MARK.met.mark).not.toBe(CLAUSE_MARK.unmet.mark)
     expect(CLAUSE_MARK.met.tone).not.toBe(CLAUSE_MARK.unmet.tone)
+  })
+})
+
+describe("the Provider card's field tiers", () => {
+  it("names the two tiers the canvas draws, each in its own ink", () => {
+    expect(fieldTier("checkout")).toEqual({
+      label: "Before checkout",
+      ink: "var(--series2)",
+    })
+    expect(fieldTier("verify")).toEqual({
+      label: "Before verify",
+      ink: "var(--warn)",
+    })
+  })
+
+  it("gives the two tiers different inks, so the badge is readable as a pair", () => {
+    expect(fieldTier("checkout")!.ink).not.toBe(fieldTier("verify")!.ink)
+  })
+
+  it("answers nothing for a row required for nothing", () => {
+    // `nothing` is what the POINTER row carries, and the pointer is the card's
+    // own control rather than one of its fields. A third badge would be
+    // invented, so the row is dropped instead.
+    expect(fieldTier("nothing")).toBeNull()
+    expect(fieldTier("something_new")).toBeNull()
+  })
+
+  it("says who writes each row, in the canvas's own words", () => {
+    expect(fieldOwner("platform")).toBe("Platform-owned · Qverse config")
+    expect(fieldOwner("institution")).toBe("Institution-owned · this school")
+  })
+
+  it("treats an owner it does not know as the school's, not the platform's", () => {
+    // The conservative direction: a row this console is not sure it owns must
+    // not be labelled as Qverse config, which would tell an operator to go
+    // and change something that is not theirs.
+    expect(fieldOwner("whoever")).toBe("Institution-owned · this school")
+  })
+})
+
+describe("the Provider card's heading and its drawn prose", () => {
+  it("names the school's provider", () => {
+    expect(fieldsHead("globalpay")).toBe("Global Pay fields")
+    expect(fieldsHead("paystack")).toBe("Paystack fields")
+  })
+
+  it("falls through to the generic, NOT to the slug", () => {
+    // A heading is not a sentence an operator acts on, and "nonesuch fields"
+    // would read as a bug rather than as a provider nobody has named.
+    expect(fieldsHead("nonesuch")).toBe("Gateway fields")
+    expect(fieldsHead(null)).toBe("Gateway fields")
+    expect(fieldsHead("")).toBe("Gateway fields")
+  })
+
+  it("carries the drawn subtitle and footer verbatim", () => {
+    expect(PROVIDER_SUBTITLE).toBe(
+      "The school's own merchant account — money settles to the school, never to Qverse"
+    )
+    expect(PROVIDER_FOOTER).toBe(
+      "A checkout opens only when both tiers are complete — Qverse never takes money it can't verify."
+    )
   })
 })
