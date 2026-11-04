@@ -15,8 +15,18 @@ import type {
 import { ProvisionInstitutionDialog } from "@/modules/institutions/components/ProvisionInstitutionDialog"
 import { InstitutionDrawer } from "@/modules/institutions/drawer/InstitutionDrawer"
 import { useContactRegistry } from "@/modules/institutions/hooks/use-institution-mutations"
+import {
+  DRAWER_FAILED_FALLBACK,
+  drawerReadState,
+  drawerStaleAt,
+} from "@/modules/institutions/drawer/drawer-read-state"
+import {
+  InstitutionDrawerFailure,
+  InstitutionDrawerLoading,
+  InstitutionDrawerShell,
+} from "@/modules/institutions/drawer/InstitutionDrawerStates"
 import { useInstitution } from "@/modules/institutions/hooks/use-institutions"
-import { envelopeMessage, errorStatus } from "@/lib/api-error"
+import { envelopeMessage, errorMessage, errorStatus } from "@/lib/api-error"
 
 /*
  * The drawn table (MI:649-653), with its last column widened to hold what
@@ -577,6 +587,14 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
       {openId !== null && (
         <InstitutionDrawerLoader
           tenantId={openId}
+          /*
+           * B163 §1 takes the loading line's name from "the estate list row
+           * the operator clicked, which is already in hand". Read off `rows`
+           * rather than stashed on the click, because the drawer also opens
+           * from the URL (`initialOpenId`) with no click to have stashed it —
+           * and that is the session-restore path. Null until the list lands.
+           */
+          name={rows.find((row) => row.id === openId)?.name ?? null}
           onClose={() => setOpenId(null)}
         />
       )}
@@ -590,18 +608,94 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
  * The estate rollup carries enough for a row but not enough for a profile —
  * lifecycle state, branding and maintenance all come from the tenant record.
  */
-function InstitutionDrawerLoader({
+export function InstitutionDrawerLoader({
   tenantId,
+  name,
   onClose,
 }: {
   tenantId: number
+  /**
+   * The name from the estate row, for the two states that have no record to
+   * read one from. Null when the drawer opened from the URL and the list that
+   * would name it has not landed — which is exactly the session-restore path.
+   */
+  name: string | null
   onClose: () => void
 }) {
-  const { data } = useInstitution(tenantId)
+  const { data, isError, isFetching, error, dataUpdatedAt, refetch } =
+    useInstitution(tenantId)
 
-  if (!data) return null
+  const state = drawerReadState({
+    hasData: data !== undefined,
+    failed: isError,
+  })
 
-  return <InstitutionDrawer institution={data} onClose={onClose} />
+  /*
+   * Whether this drawer's panel is the FIRST one on screen, which decides
+   * whether it slides in or renders already at rest.
+   *
+   * Read once, at mount, from the only question that answers it: was the
+   * record already in hand? If it was — served from cache — no read state was
+   * ever drawn, this panel is the first, and it slides in as the drawer
+   * always has. If it was not, a skeleton or a failure card was drawn first
+   * and its panel is already open, so the record must not re-animate.
+   *
+   * A LAZY INITIALISER rather than a ref or an effect. The value has to be
+   * read during render, which rules out a ref (`react-hooks/refs`), and it is
+   * fixed for the life of the mount, which rules out the effect that would
+   * set it (`react-hooks/set-state-in-effect`). It never needs to change: a
+   * drawer that mounts without its record has shown a read state by
+   * definition, and one that mounts with it cannot retroactively have shown
+   * one.
+   */
+  const [mountedWithRecord] = useState(() => data !== undefined)
+
+  if (state === "loading") {
+    return (
+      <InstitutionDrawerShell ariaLabel={name ?? ""}>
+        <InstitutionDrawerLoading name={name} onClose={onClose} />
+      </InstitutionDrawerShell>
+    )
+  }
+
+  if (state === "failed") {
+    return (
+      <InstitutionDrawerShell ariaLabel={name ?? ""}>
+        <InstitutionDrawerFailure
+          name={name}
+          /*
+           * The server's own sentence when the envelope carried one, and the
+           * sentence B163 §2 DREW when it did not. `errorMessage` is
+           * `serverWords` plus a caller-supplied fallback, which its own
+           * header says is right "wherever that sentence is one Design drew
+           * for exactly that refusal" — this one is.
+           */
+          why={errorMessage(error, DRAWER_FAILED_FALLBACK)}
+          retrying={isFetching}
+          onRetry={() => void refetch()}
+          onClose={onClose}
+        />
+      </InstitutionDrawerShell>
+    )
+  }
+
+  return (
+    <InstitutionDrawer
+      institution={data!}
+      onClose={onClose}
+      alreadyOpen={!mountedWithRecord}
+      /*
+       * §3: a failed REFETCH keeps the record on screen and says so in the
+       * header, rather than dropping the operator onto the failure card. The
+       * chip names when what they are reading was read.
+       */
+      stale={
+        state === "stale" && drawerStaleAt(dataUpdatedAt) !== ""
+          ? { at: drawerStaleAt(dataUpdatedAt), onRetry: () => void refetch() }
+          : null
+      }
+    />
+  )
 }
 
 /**

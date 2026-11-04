@@ -274,8 +274,12 @@ const OUTSTANDING_CONTROLS = [
    * defect twice — once as unlisted and once as gone. The two halves caught it
    * correctly, which is the design working; it is the maintenance that is
    * expensive. Worth replacing with a content key.
+   *
+   * RE-INDEXED AGAIN at B163, 777 -> 871: the drawer's three read states
+   * added a loader above this row. Twice now for the same reason, which is
+   * the case for the content key rather than against the guard.
    */
-  "src/modules/institutions/components/InstitutionsView.tsx:777",
+  "src/modules/institutions/components/InstitutionsView.tsx:871",
   "src/modules/institutions/drawer/BulkImportTab.tsx:178",
 ]
 

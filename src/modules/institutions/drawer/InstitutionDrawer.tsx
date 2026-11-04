@@ -1,7 +1,7 @@
 "use client"
 
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -16,6 +16,8 @@ import {
   SupportSessionFrame,
   type SupportSession,
 } from "@/modules/platform-shared/SupportSessionDialog"
+import { drawerStaleChip } from "@/modules/institutions/drawer/drawer-read-state"
+import { InstitutionDrawerShell } from "@/modules/institutions/drawer/InstitutionDrawerStates"
 import { EscalateDialog } from "@/modules/institutions/drawer/EscalateDialog"
 import {
   ExportProfileDialog,
@@ -62,9 +64,21 @@ import { FeeCollectionTab } from "@/modules/institutions/drawer/FeeCollectionTab
 export function InstitutionDrawer({
   institution,
   onClose,
+  stale = null,
+  alreadyOpen = false,
 }: {
   institution: Institution
   onClose: () => void
+  /**
+   * A later read failed and this record is the last good one — B163 §3.
+   *
+   * Null in the ordinary case, which is why the drawer mounted directly by
+   * its two tests is unaffected. `at` is the {HH:MM} the data on screen was
+   * read, NOT when the refresh failed.
+   */
+  stale?: { at: string; onRetry: () => void } | null
+  /** A read state's shell is already open for this drawer — B163. */
+  alreadyOpen?: boolean
 }) {
   const [tab, setTab] = useState<DrawerTab>("overview")
   const [openingSession, setOpeningSession] = useState(false)
@@ -121,16 +135,6 @@ export function InstitutionDrawer({
     onError: (e) => toast.error(writeFailure(e)),
   })
 
-  // Mounted closed, then opened on the next frame, so the transform actually
-  // animates instead of rendering already-open.
-  const [shown, setShown] = useState(false)
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(true))
-
-    return () => cancelAnimationFrame(id)
-  }, [])
-
   /*
    * NO ESCAPE HANDLER, AND NO SCRIM CLICK — Bundle 75: "DRAWERS CLOSE ONLY
    * FROM THEIR CLOSE BUTTON: the institution drawer, ticket drawer and report
@@ -153,527 +157,16 @@ export function InstitutionDrawer({
   const badge = lifecycleBadge(institution.status)
   const chip = storageChip(infrastructure?.fileStorage)
 
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 100 }}>
-      {/*
-        THE DIM IS DECORATION NOW, not a control: a plain div, so there is
-        nothing here to click, nothing in the tab order and nothing for a
-        screen reader to announce as a second Close. Its own `aria-label` said
-        "Close", which is what it stopped being.
-      */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          background: "rgba(8,12,18,.45)",
-          opacity: shown ? 1 : 0,
-          transition: "opacity .34s",
-        }}
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={institution.name}
-        style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: "calc(95vw / var(--zoom))",
-          background: "var(--bg)",
-          borderLeft: "1px solid var(--drawer-edge)",
-          boxShadow: "-30px 0 70px rgba(8,12,18,.3)",
-          transform: shown ? "translateX(0)" : "translateX(100%)",
-          transition: "transform .4s cubic-bezier(.32,.72,.28,1)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
-      >
-        <header
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            padding: "18px 26px",
-            borderBottom: "1px solid var(--line-strong)",
-            background: "var(--card)",
-          }}
-        >
-          {/*
-            THE DUPLICATE BACK-ARROW IS GONE (Bundle 75). It called the same
-            `onClose` as the ✕ in the header, so the drawer drew two controls
-            for one act and announced the second as "Back to the estate" —
-            which read as navigation rather than as closing what is open.
-          */}
-
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div
-                style={{
-                  fontSize: 18,
-                  fontWeight: 600,
-                  letterSpacing: "-0.015em",
-                  whiteSpace: "nowrap",
-                  color: "var(--txt)",
-                }}
-              >
-                {institution.name}
-              </div>
-              <span
-                className="qhub-mono"
-                style={{
-                  fontSize: 10.5,
-                  letterSpacing: ".06em",
-                  padding: "4px 9px",
-                  borderRadius: 7,
-                  ...badge.tone,
-                }}
-              >
-                {badge.label}
-              </span>
-            </div>
-            <div
-              style={{
-                fontSize: 12,
-                color: "var(--txt3)",
-                marginTop: 2,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {headerMeta(institution, lastCapture(observability?.series))}
-            </div>
-
-            {/* Where this school's data actually sits (bundle 13, README:1510
-                -1513). The canvas draws it under the meta line behind the
-                database cylinder, and the drawn icon is lifted with it. */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 11.5,
-                color: "var(--txt4)",
-                marginTop: 3,
-                whiteSpace: "nowrap",
-              }}
-            >
-              <svg
-                width="11"
-                height="11"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="var(--txt4)"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <ellipse cx="12" cy="6" rx="7" ry="2.6" />
-                <path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6" />
-                <path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
-              </svg>
-              {dataHome(
-                infrastructure?.database,
-                institution.dedicatedDatabaseServer
-              )}
-            </div>
-          </div>
-
-          <div
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              gap: 9,
-              alignItems: "center",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setOpeningSession(true)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                background: "var(--accent)",
-                color: "#fff",
-                fontSize: 13,
-                fontWeight: 500,
-                padding: "10px 16px",
-                borderRadius: 10,
-                border: "none",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-              }}
-            >
-              Open tenant console
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setEscalating(true)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                background: "var(--accent-soft)",
-                color: "var(--accent)",
-                fontSize: 13,
-                fontWeight: 500,
-                padding: "10px 16px",
-                borderRadius: 10,
-                border: "none",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-              }}
-            >
-              Escalate
-            </button>
-
-            {institution.status === "SUSPENDED" && (
-              <Pill tone="neg">SUSPENDED · portal closed</Pill>
-            )}
-            {institution.status === "ARCHIVED" && (
-              <Pill tone="muted">ARCHIVED · data retained 24 months</Pill>
-            )}
-            {institution.maintenance?.active && (
-              <Pill tone="warn">IN MAINTENANCE</Pill>
-            )}
-
-            {/* The file-storage warning, drawn beside the lifecycle chips and
-                clickable through to the tab that can do something about it
-                (MI:2199). It appears only over the warning line, so a chip in
-                the header always means a school worth looking at. */}
-            {chip !== null && (
-              <button
-                type="button"
-                onClick={() => setTab("infra")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 7,
-                  background: "var(--neg-bg)",
-                  color: "var(--neg)",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  letterSpacing: ".05em",
-                  padding: "10px 14px",
-                  borderRadius: 10,
-                  whiteSpace: "nowrap",
-                  border: "none",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                {chip}
-              </button>
-            )}
-
-            <div
-              style={{
-                width: 1,
-                height: 22,
-                background: "var(--divider)",
-                margin: "0 2px",
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close"
-              aria-label="Close"
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 11,
-                border: "1px solid var(--line-strong)",
-                background: "var(--panel)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-              }}
-            >
-              <svg
-                style={{ stroke: "var(--icon-strong)" }}
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          </div>
-        </header>
-
-        <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
-          <DrawerMenu tab={tab} onTab={setTab} tenantId={institution.id} />
-
-          <div
-            style={{
-              flex: "1 1 auto",
-              minWidth: 0,
-              overflowY: "auto",
-              padding: "20px 26px 30px",
-            }}
-          >
-            {tab === "overview" && <OverviewTab institution={institution} />}
-
-            {tab === "students" && (
-              <PeopleTab
-                tenantId={institution.id}
-                kind="students"
-                shortName={institution.shortName ?? institution.name}
-              />
-            )}
-            {tab === "lecturers" && (
-              <PeopleTab
-                tenantId={institution.id}
-                kind="lecturers"
-                shortName={institution.shortName ?? institution.name}
-              />
-            )}
-
-            {tab === "features" && (
-              <FeatureFlagsTab tenantId={institution.id} />
-            )}
-            {tab === "maint" && <MaintenanceTab institution={institution} />}
-
-            {tab === "infra" && (
-              <InfrastructureTab
-                tenantId={institution.id}
-                institution={institution.name}
-                slug={institution.slug}
-              />
-            )}
-
-            {/* The school AND its readable short name: the month rows read
-                "₦x to KASU" and the by-school revenue table beside them
-                quotes the same name, so both take it from the one place the
-                console payload resolves it (TenantController::present). The
-                estate revenue half still crosses every school and still
-                takes no tenant — see the note at the top of SettlementsTab. */}
-            {/* The same component the console's own ACADEMICS view mounts
-                (src/app/(platform)/platform/programmes/page.tsx). It takes
-                only the school's id — the header and the picker are the
-                mounting surface's, and in here the drawer already supplies
-                both. */}
-            {tab === "programmes" && (
-              <ProgrammesScreen
-                tenantId={institution.id}
-                /* B144 §B1's link: "the Lecturers tab" is this drawer's. */
-                onOpenLecturers={() => setTab("lecturers")}
-              />
-            )}
-
-            {/* B132 §3's two signposts, in the canvas's own order: Fee
-                collection at 10, Website at 11. */}
-            {tab === "collect" && (
-              <FeeCollectionTab
-                tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
-              />
-            )}
-
-            {tab === "site" && <WebsiteTab tenantId={institution.id} />}
-
-            {tab === "regform" && <RegformTab tenantId={institution.id} />}
-
-            {tab === "stream" && (
-              <StreamingTab
-                tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
-              />
-            )}
-
-            {tab === "calendar" && (
-              <AcademicCalendarTab
-                tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
-              />
-            )}
-
-            {tab === "settlements" && (
-              <SettlementsTab
-                tenantId={institution.id}
-                shortName={institution.shortName}
-                schoolName={institution.name}
-              />
-            )}
-
-            {tab === "contract" && (
-              <FeesContractTab
-                tenantId={institution.id}
-                school={institution.name}
-                short={institution.shortName ?? institution.name}
-              />
-            )}
-            {tab === "payments" && (
-              <PaymentsTab
-                tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
-              />
-            )}
-            {tab === "media" && <MediaTab tenantId={institution.id} />}
-            {tab === "audit" && <AuditTab tenantId={institution.id} />}
-            {tab === "billing" && <BillingTab tenantId={institution.id} />}
-
-            {tab === "tickets" && (
-              <TicketsTab
-                tenantId={institution.id}
-                institution={institution.name}
-              />
-            )}
-
-            {tab === "import" && (
-              <BulkImportTab
-                tenantId={institution.id}
-                institution={institution.name}
-              />
-            )}
-          </div>
-        </div>
-
-        <footer
-          style={{
-            flex: "0 0 auto",
-            display: "flex",
-            alignItems: "center",
-            gap: 16,
-            padding: "13px 26px",
-            borderTop: "1px solid var(--line-strong)",
-            background: "var(--card)",
-          }}
-        >
-          <div
-            className="qhub-mono"
-            style={{
-              fontSize: 11.5,
-              color: "var(--txt3)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {tenantRef(institution.uuid)}
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              color: "var(--txt4)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {`DPA signed · data resides in ${UNMEASURED}`}
-          </div>
-
-          <div
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <FooterAction onClick={() => setExporting(true)}>
-              Export profile
-            </FooterAction>
-
-            <FooterAction onClick={() => setTab("audit")}>
-              View audit log
-            </FooterAction>
-
-            <div
-              style={{
-                width: 1,
-                height: 20,
-                background: "var(--divider)",
-                margin: "0 4px",
-              }}
-            />
-
-            {institution.status === "ACTIVE" && (
-              <>
-                <FooterAction
-                  tone="neg"
-                  onClick={async () => {
-                    const students = await suspendLearners(
-                      countPending,
-                      observability?.current.students,
-                      async () => (await refetchCount()).data?.current.students
-                    )
-
-                    const ok = await confirm(
-                      suspendConfirm(institution.name, students)
-                    )
-
-                    if (ok) act.mutate({ path: "suspend" })
-                  }}
-                >
-                  Suspend tenant
-                </FooterAction>
-
-                <FooterAction
-                  onClick={async () => {
-                    const ok = await confirm(archiveConfirm(institution.name))
-
-                    if (ok) act.mutate({ path: "archive" })
-                  }}
-                >
-                  Archive
-                </FooterAction>
-              </>
-            )}
-
-            {institution.status !== "ACTIVE" && (
-              <FooterAction
-                tone="accent"
-                onClick={async () => {
-                  const ok = await confirm(resumeConfirm(institution.name))
-
-                  if (ok) act.mutate({ path: "resume" })
-                }}
-              >
-                {institution.status === "ARCHIVED"
-                  ? "Restore"
-                  : "Resume tenant"}
-              </FooterAction>
-            )}
-
-            {/*
-              Drawn beside Resume for a suspended tenant too (MI:3359-3360),
-              but withheld there: requestOffboarding refuses anything that is
-              not ARCHIVED ("Archive this institution first."), so the drawn
-              suspended placement is a control that can only ever be refused.
-            */}
-            {institution.status === "ARCHIVED" && (
-              <FooterAction
-                tone="neg"
-                onClick={async () => {
-                  why.current = ""
-
-                  const ok = await confirm(
-                    offboardRequest(institution.name, (value) => {
-                      why.current = value
-                    })
-                  )
-
-                  if (ok) act.mutate(offboardPost(why.current))
-                }}
-              >
-                Offboard…
-              </FooterAction>
-            )}
-          </div>
-        </footer>
-      </div>
-
+  /*
+   * THE DIALOGS STAY OUTSIDE THE PANEL. Each is a plain `position: fixed`
+   * card, not a portal, and the panel carries a `transform` — which makes
+   * it the containing block for its fixed descendants AND clips them with
+   * its `overflow: hidden`. Inside the panel they would be trapped in it,
+   * so the shell renders them as its siblings, which is where they have
+   * always been.
+   */
+  const overlays = (
+    <>
       {openingSession && (
         <SupportSessionDialog
           tenantId={institution.id}
@@ -713,7 +206,524 @@ export function InstitutionDrawer({
           }}
         />
       )}
-    </div>
+    </>
+  )
+
+  return (
+    <InstitutionDrawerShell
+      ariaLabel={institution.name}
+      overlays={overlays}
+      alreadyOpen={alreadyOpen}
+    >
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: "18px 26px",
+          borderBottom: "1px solid var(--line-strong)",
+          background: "var(--card)",
+        }}
+      >
+        {/*
+            THE DUPLICATE BACK-ARROW IS GONE (Bundle 75). It called the same
+            `onClose` as the ✕ in the header, so the drawer drew two controls
+            for one act and announced the second as "Back to the estate" —
+            which read as navigation rather than as closing what is open.
+          */}
+
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                fontSize: 18,
+                fontWeight: 600,
+                letterSpacing: "-0.015em",
+                whiteSpace: "nowrap",
+                color: "var(--txt)",
+              }}
+            >
+              {institution.name}
+            </div>
+            <span
+              className="qhub-mono"
+              style={{
+                fontSize: 10.5,
+                letterSpacing: ".06em",
+                padding: "4px 9px",
+                borderRadius: 7,
+                ...badge.tone,
+              }}
+            >
+              {badge.label}
+            </span>
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {headerMeta(institution, lastCapture(observability?.series))}
+          </div>
+
+          {/* Where this school's data actually sits (bundle 13, README:1510
+                -1513). The canvas draws it under the meta line behind the
+                database cylinder, and the drawn icon is lifted with it. */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11.5,
+              color: "var(--txt4)",
+              marginTop: 3,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--txt4)"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <ellipse cx="12" cy="6" rx="7" ry="2.6" />
+              <path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6" />
+              <path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
+            </svg>
+            {dataHome(
+              infrastructure?.database,
+              institution.dedicatedDatabaseServer
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            gap: 9,
+            alignItems: "center",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setOpeningSession(true)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              background: "var(--accent)",
+              color: "#fff",
+              fontSize: 13,
+              fontWeight: 500,
+              padding: "10px 16px",
+              borderRadius: 10,
+              border: "none",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            Open tenant console
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setEscalating(true)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              background: "var(--accent-soft)",
+              color: "var(--accent)",
+              fontSize: 13,
+              fontWeight: 500,
+              padding: "10px 16px",
+              borderRadius: 10,
+              border: "none",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              fontFamily: "inherit",
+            }}
+          >
+            Escalate
+          </button>
+
+          {institution.status === "SUSPENDED" && (
+            <Pill tone="neg">SUSPENDED · portal closed</Pill>
+          )}
+          {institution.status === "ARCHIVED" && (
+            <Pill tone="muted">ARCHIVED · data retained 24 months</Pill>
+          )}
+          {institution.maintenance?.active && (
+            <Pill tone="warn">IN MAINTENANCE</Pill>
+          )}
+
+          {/* The file-storage warning, drawn beside the lifecycle chips and
+                clickable through to the tab that can do something about it
+                (MI:2199). It appears only over the warning line, so a chip in
+                the header always means a school worth looking at. */}
+          {chip !== null && (
+            <button
+              type="button"
+              onClick={() => setTab("infra")}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                background: "var(--neg-bg)",
+                color: "var(--neg)",
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: ".05em",
+                padding: "10px 14px",
+                borderRadius: 10,
+                whiteSpace: "nowrap",
+                border: "none",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {chip}
+            </button>
+          )}
+
+          {/*
+              THE REFRESH THAT FAILED, not the read that did (MI:2432). §3:
+              the drawer keeps showing what it has and says so here, so the
+              operator keeps their tab and their place instead of being
+              dropped onto the failure card they did not ask for. Clicking it
+              retries.
+            */}
+          {stale !== null && (
+            <button
+              type="button"
+              onClick={stale.onRetry}
+              title="Retry"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                background: "var(--warn-bg)",
+                color: "var(--warn)",
+                fontSize: 11.5,
+                fontWeight: 500,
+                padding: "9px 12px",
+                borderRadius: 10,
+                whiteSpace: "nowrap",
+                border: "none",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {drawerStaleChip(stale.at)}
+            </button>
+          )}
+
+          <div
+            style={{
+              width: 1,
+              height: 22,
+              background: "var(--divider)",
+              margin: "0 2px",
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close"
+            aria-label="Close"
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 11,
+              border: "1px solid var(--line-strong)",
+              background: "var(--panel)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <svg
+              style={{ stroke: "var(--icon-strong)" }}
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+        <DrawerMenu tab={tab} onTab={setTab} tenantId={institution.id} />
+
+        <div
+          style={{
+            flex: "1 1 auto",
+            minWidth: 0,
+            overflowY: "auto",
+            padding: "20px 26px 30px",
+          }}
+        >
+          {tab === "overview" && <OverviewTab institution={institution} />}
+
+          {tab === "students" && (
+            <PeopleTab
+              tenantId={institution.id}
+              kind="students"
+              shortName={institution.shortName ?? institution.name}
+            />
+          )}
+          {tab === "lecturers" && (
+            <PeopleTab
+              tenantId={institution.id}
+              kind="lecturers"
+              shortName={institution.shortName ?? institution.name}
+            />
+          )}
+
+          {tab === "features" && <FeatureFlagsTab tenantId={institution.id} />}
+          {tab === "maint" && <MaintenanceTab institution={institution} />}
+
+          {tab === "infra" && (
+            <InfrastructureTab
+              tenantId={institution.id}
+              institution={institution.name}
+              slug={institution.slug}
+            />
+          )}
+
+          {/* The school AND its readable short name: the month rows read
+                "₦x to KASU" and the by-school revenue table beside them
+                quotes the same name, so both take it from the one place the
+                console payload resolves it (TenantController::present). The
+                estate revenue half still crosses every school and still
+                takes no tenant — see the note at the top of SettlementsTab. */}
+          {/* The same component the console's own ACADEMICS view mounts
+                (src/app/(platform)/platform/programmes/page.tsx). It takes
+                only the school's id — the header and the picker are the
+                mounting surface's, and in here the drawer already supplies
+                both. */}
+          {tab === "programmes" && (
+            <ProgrammesScreen
+              tenantId={institution.id}
+              /* B144 §B1's link: "the Lecturers tab" is this drawer's. */
+              onOpenLecturers={() => setTab("lecturers")}
+            />
+          )}
+
+          {/* B132 §3's two signposts, in the canvas's own order: Fee
+                collection at 10, Website at 11. */}
+          {tab === "collect" && (
+            <FeeCollectionTab
+              tenantId={institution.id}
+              schoolShortName={institution.shortName ?? institution.name}
+            />
+          )}
+
+          {tab === "site" && <WebsiteTab tenantId={institution.id} />}
+
+          {tab === "regform" && <RegformTab tenantId={institution.id} />}
+
+          {tab === "stream" && (
+            <StreamingTab
+              tenantId={institution.id}
+              schoolShortName={institution.shortName ?? institution.name}
+            />
+          )}
+
+          {tab === "calendar" && (
+            <AcademicCalendarTab
+              tenantId={institution.id}
+              schoolShortName={institution.shortName ?? institution.name}
+            />
+          )}
+
+          {tab === "settlements" && (
+            <SettlementsTab
+              tenantId={institution.id}
+              shortName={institution.shortName}
+              schoolName={institution.name}
+            />
+          )}
+
+          {tab === "contract" && (
+            <FeesContractTab
+              tenantId={institution.id}
+              school={institution.name}
+              short={institution.shortName ?? institution.name}
+            />
+          )}
+          {tab === "payments" && (
+            <PaymentsTab
+              tenantId={institution.id}
+              schoolShortName={institution.shortName ?? institution.name}
+            />
+          )}
+          {tab === "media" && <MediaTab tenantId={institution.id} />}
+          {tab === "audit" && <AuditTab tenantId={institution.id} />}
+          {tab === "billing" && <BillingTab tenantId={institution.id} />}
+
+          {tab === "tickets" && (
+            <TicketsTab
+              tenantId={institution.id}
+              institution={institution.name}
+            />
+          )}
+
+          {tab === "import" && (
+            <BulkImportTab
+              tenantId={institution.id}
+              institution={institution.name}
+            />
+          )}
+        </div>
+      </div>
+
+      <footer
+        style={{
+          flex: "0 0 auto",
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+          padding: "13px 26px",
+          borderTop: "1px solid var(--line-strong)",
+          background: "var(--card)",
+        }}
+      >
+        <div
+          className="qhub-mono"
+          style={{
+            fontSize: 11.5,
+            color: "var(--txt3)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {tenantRef(institution.uuid)}
+        </div>
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt4)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {`DPA signed · data resides in ${UNMEASURED}`}
+        </div>
+
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <FooterAction onClick={() => setExporting(true)}>
+            Export profile
+          </FooterAction>
+
+          <FooterAction onClick={() => setTab("audit")}>
+            View audit log
+          </FooterAction>
+
+          <div
+            style={{
+              width: 1,
+              height: 20,
+              background: "var(--divider)",
+              margin: "0 4px",
+            }}
+          />
+
+          {institution.status === "ACTIVE" && (
+            <>
+              <FooterAction
+                tone="neg"
+                onClick={async () => {
+                  const students = await suspendLearners(
+                    countPending,
+                    observability?.current.students,
+                    async () => (await refetchCount()).data?.current.students
+                  )
+
+                  const ok = await confirm(
+                    suspendConfirm(institution.name, students)
+                  )
+
+                  if (ok) act.mutate({ path: "suspend" })
+                }}
+              >
+                Suspend tenant
+              </FooterAction>
+
+              <FooterAction
+                onClick={async () => {
+                  const ok = await confirm(archiveConfirm(institution.name))
+
+                  if (ok) act.mutate({ path: "archive" })
+                }}
+              >
+                Archive
+              </FooterAction>
+            </>
+          )}
+
+          {institution.status !== "ACTIVE" && (
+            <FooterAction
+              tone="accent"
+              onClick={async () => {
+                const ok = await confirm(resumeConfirm(institution.name))
+
+                if (ok) act.mutate({ path: "resume" })
+              }}
+            >
+              {institution.status === "ARCHIVED" ? "Restore" : "Resume tenant"}
+            </FooterAction>
+          )}
+
+          {/*
+              Drawn beside Resume for a suspended tenant too (MI:3359-3360),
+              but withheld there: requestOffboarding refuses anything that is
+              not ARCHIVED ("Archive this institution first."), so the drawn
+              suspended placement is a control that can only ever be refused.
+            */}
+          {institution.status === "ARCHIVED" && (
+            <FooterAction
+              tone="neg"
+              onClick={async () => {
+                why.current = ""
+
+                const ok = await confirm(
+                  offboardRequest(institution.name, (value) => {
+                    why.current = value
+                  })
+                )
+
+                if (ok) act.mutate(offboardPost(why.current))
+              }}
+            >
+              Offboard…
+            </FooterAction>
+          )}
+        </div>
+      </footer>
+    </InstitutionDrawerShell>
   )
 }
 
