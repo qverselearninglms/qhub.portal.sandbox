@@ -4,6 +4,21 @@ import { useState } from "react"
 
 import { dayYearWat, todayWat, watDay } from "@/lib/datetime"
 import { statusLabel } from "@/modules/billing/components/SubscriptionsTable"
+/*
+ * ALIASED, because there are two `statusLabel`s and they take different
+ * things: `SubscriptionsTable`'s names a SubscriptionStatus for the stat tile
+ * above, and this one names an Invoice's state for the row chip. Importing
+ * both unaliased would compile against whichever won and quietly label one
+ * with the other's vocabulary.
+ */
+import {
+  dueTone,
+  statusLabel as invoiceStatusLabel,
+} from "@/modules/billing/components/BillingLedger"
+import {
+  litRow,
+  litRowHandlers,
+} from "@/modules/institutions/components/PlatformShell"
 import {
   useInvoices,
   useSubscriptions,
@@ -425,12 +440,64 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
   )
 }
 
+/**
+ * `BST` at MI:5863-5867 — the drawn status vocabulary and its tones.
+ *
+ * FOUR WORDS, and the shipped chip printed the WIRE's instead: `InvoiceStatus`
+ * is `DRAFT | ISSUED | PAID | VOID`, so an open invoice that was not yet past
+ * its due date rendered ISSUED — a word no canvas draws — and a cancelled one
+ * rendered VOID, likewise.
+ *
+ * THE TONE WAS WRONG TOO, and in the direction that matters: the chip painted
+ * an OVERDUE invoice `var(--warn)` on `var(--warn-bg)`, which is this map's
+ * UNPAID entry. Overdue is `var(--neg)`, and the difference between "not paid
+ * yet" and "past its due date" is the whole reason the Outstanding tile exists.
+ *
+ * DRAFT AND VOID ARE NOT IN THE MAP, because the canvas has no fixture for
+ * either — its six invoice rows are PAID, UNPAID and PAID LATE. They keep the
+ * wire's word (the fleet ledger does the same, so one state is not named two
+ * ways across two surfaces) and take a neutral tone, which is the smallest
+ * claim available for a state the drawing did not anticipate. Recorded as a
+ * copy gap rather than papered over by mapping them onto a word that would be
+ * false about money.
+ */
+const DRAWN_STATUS_TONES: Record<
+  string,
+  { color: string; background: string }
+> = {
+  PAID: { color: "var(--accent)", background: "var(--good-bg)" },
+  UNPAID: { color: "var(--warn)", background: "var(--warn-bg)" },
+  OVERDUE: { color: "var(--neg)", background: "var(--neg-bg)" },
+  "PAID LATE": { color: "var(--warn)", background: "var(--warn-bg)" },
+}
+
+const UNDRAWN_STATUS_TONE = {
+  color: "var(--txt3)",
+  background: "var(--panel)",
+}
+
 function Row({ invoice }: { invoice: Invoice }) {
-  const paid = invoice.status === "PAID"
-  const voided = invoice.status === "VOID"
+  /*
+   * THE DRAWN ROW HOVER (MI:3015, `style-hover="background:var(--row-hover)"`),
+   * which this row did not have. `--row-hover` is a defined token in both
+   * themes and the canvas applies it to every table row it draws.
+   *
+   * TWO SOURCES, NOT ONE — `litRow`'s rule, and why a bare `onMouseEnter` is
+   * forbidden across this module by `focus-ring.test.ts`: the wash is painted
+   * out of React state, so it is not in the cascade at all, and a row whose
+   * hover is a boolean has to answer FOCUS itself or a keyboard sits on it
+   * while it stays flat. The identical deviation on the Audit pane was closed
+   * through these same two helpers in `7bec051`.
+   */
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
+
+  const label = invoiceStatusLabel(invoice)
+  const tone = DRAWN_STATUS_TONES[label] ?? UNDRAWN_STATUS_TONE
 
   return (
     <div
+      {...litRowHandlers(invoice.number, setHovered, setFocused)}
       style={{
         display: "grid",
         gridTemplateColumns: "130px minmax(0,1fr) 120px 110px 110px",
@@ -439,6 +506,10 @@ function Row({ invoice }: { invoice: Invoice }) {
         padding: "12px 22px",
         fontSize: 13,
         borderTop: "1px solid var(--line2)",
+        background:
+          litRow(hovered, focused) === invoice.number
+            ? "var(--row-hover)"
+            : "transparent",
       }}
     >
       <div className="qhub-mono" style={{ fontSize: 12, color: "var(--txt2)" }}>
@@ -480,13 +551,20 @@ function Row({ invoice }: { invoice: Invoice }) {
         {formatMinor(invoice.totalMinor, invoice.currency)}
       </div>
 
-      <div
-        style={{
-          fontSize: 12.5,
-          color: invoice.isOverdue ? "var(--warn)" : "var(--txt3)",
-        }}
-      >
-        {paid
+      {/*
+        `dueColor` in the drawn fixtures (MI:5758-5763), which is a
+        THREE-way answer and shipped as a two-way one: overdue reads
+        `var(--neg)`, still open reads `var(--warn)`, and a settled or
+        voided invoice reads as ordinary text. The shipped version painted
+        an overdue due date warn — the same conflation the status chip
+        made, in the same direction.
+
+        `dueTone` is the fleet ledger's, imported for the reason
+        `invoiceStatusLabel` is: two surfaces drawing one fact should not
+        each derive it.
+      */}
+      <div style={{ fontSize: 12.5, color: dueTone(invoice) }}>
+        {invoice.status === "PAID"
           ? `paid ${stamp(invoice.issuedOn)}`
           : invoice.dueOn === null
             ? "—"
@@ -501,25 +579,24 @@ function Row({ invoice }: { invoice: Invoice }) {
             letterSpacing: ".05em",
             padding: "4px 8px",
             borderRadius: 7,
-            color: paid
-              ? "var(--accent)"
-              : voided
-                ? "var(--txt3)"
-                : invoice.isOverdue
-                  ? "var(--warn)"
-                  : "var(--txt2)",
-            background: paid
-              ? "var(--good-bg)"
-              : voided
-                ? "var(--panel)"
-                : invoice.isOverdue
-                  ? "var(--warn-bg)"
-                  : "var(--panel)",
+            color: tone.color,
+            background: tone.background,
           }}
         >
-          {/* OVERDUE is derived from the due date, not a stored status — a
-              stored one needs a sweep to stay true. */}
-          {invoice.isOverdue && !paid ? "OVERDUE" : invoice.status}
+          {/*
+            `statusLabel` is the FLEET LEDGER's, imported rather than
+            re-derived. It was reimplemented inline here as
+            `invoice.isOverdue && !paid ? "OVERDUE" : invoice.status`, which
+            differs from it twice: it printed the wire's ISSUED for an open
+            invoice, and it gated OVERDUE on `!paid` where the ledger gates on
+            `isOverdue` alone. One surface should not name the same state two
+            ways, and two surfaces should not either — that function's own
+            docblock cites the same drawn vocabulary (MI:5179-5196).
+
+            OVERDUE is derived from the due date, not a stored status — a
+            stored one needs a sweep to stay true.
+          */}
+          {label}
         </span>
       </div>
     </div>

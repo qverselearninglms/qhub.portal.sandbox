@@ -882,3 +882,108 @@ describe("the card is added to the tab, not swapped in", () => {
     )
   })
 })
+
+describe("the invoice row's status chip, in the drawn vocabulary", () => {
+  /**
+   * `BST` at MI:5863-5867 names FOUR words — PAID, UNPAID, OVERDUE and PAID
+   * LATE — and the chip printed the WIRE's instead. `InvoiceStatus` is
+   * `DRAFT | ISSUED | PAID | VOID`, so an open invoice not yet past its due
+   * date read ISSUED, which no canvas draws.
+   */
+  it("calls an open invoice UNPAID, not the wire's ISSUED", () => {
+    const html = render(invoice({ status: "ISSUED", isOverdue: false }))
+
+    expect(html).toContain(">UNPAID<")
+    expect(html).not.toContain(">ISSUED<")
+  })
+
+  /**
+   * AND THE TONE WAS WRONG IN THE DIRECTION THAT MATTERS. The chip painted an
+   * overdue invoice `var(--warn)` on `var(--warn-bg)`, which is this map's
+   * UNPAID entry; OVERDUE is `var(--neg)` on `var(--neg-bg)`. The difference
+   * between "not paid yet" and "past its due date" is the whole reason the
+   * Outstanding tile exists.
+   *
+   * THE PAIR IS THE POINT: the same invoice, `isOverdue` the only difference,
+   * and a different word AND a different tone each way. A case that only
+   * checked the overdue side would pass on a chip that painted everything
+   * neg.
+   */
+  it("separates overdue from unpaid, in word and in tone", () => {
+    const overdue = render(invoice({ status: "ISSUED", isOverdue: true }))
+
+    expect(overdue).toContain(">OVERDUE<")
+    expect(overdue).toContain("color:var(--neg);background:var(--neg-bg)")
+
+    const unpaid = render(invoice({ status: "ISSUED", isOverdue: false }))
+
+    expect(unpaid).toContain(">UNPAID<")
+    expect(unpaid).toContain("color:var(--warn);background:var(--warn-bg)")
+  })
+
+  it("keeps PAID on the drawn accent and good ground", () => {
+    const html = render(invoice({ status: "PAID" }))
+
+    expect(html).toContain(">PAID<")
+    expect(html).toContain("color:var(--accent);background:var(--good-bg)")
+  })
+
+  /**
+   * DRAFT AND VOID ARE NOT IN THE DRAWN MAP — the canvas's six invoice
+   * fixtures are PAID, UNPAID and PAID LATE — so they keep the wire's word,
+   * which is what the fleet ledger does, and take a neutral tone: the
+   * smallest claim available for a state the drawing did not anticipate.
+   *
+   * Pinned so that mapping them onto one of the four later is a decision
+   * somebody makes on purpose. Any of the four would be false about money —
+   * a cancelled invoice is not unpaid, and it is not paid either.
+   */
+  it("leaves a state the canvas never drew on a neutral tone", () => {
+    const voided = render(invoice({ status: "VOID", isOverdue: false }))
+
+    expect(voided).toContain(">VOID<")
+    expect(voided).toContain("color:var(--txt3);background:var(--panel)")
+    expect(voided).not.toContain(">UNPAID<")
+    expect(voided).not.toContain(">PAID<")
+  })
+
+  /**
+   * THE DUE COLUMN'S TONE is `dueColor` in the drawn fixtures
+   * (MI:5758-5763) — a THREE-way answer that shipped as a two-way one.
+   */
+  it("reddens an overdue due date rather than warning it", () => {
+    const overdue = render(invoice({ status: "ISSUED", isOverdue: true }))
+    expect(overdue).toContain("color:var(--neg)")
+
+    const open = render(invoice({ status: "ISSUED", isOverdue: false }))
+    expect(open).toContain("color:var(--warn)")
+
+    const paid = render(invoice({ status: "PAID", isOverdue: false }))
+    expect(paid).toContain("color:var(--txt3)")
+  })
+})
+
+describe("the invoice row's drawn hover", () => {
+  /**
+   * MI:3015 ends the row `style-hover="background:var(--row-hover)"`, and this
+   * row had no hover at all — `--row-hover` is a defined token in both themes
+   * and the canvas applies it to every table row it draws. The identical
+   * deviation on the Audit pane closed in `7bec051`.
+   *
+   * IT GOES THROUGH `litRow` / `litRowHandlers`, which is not a style
+   * preference: a wash painted out of React state is not in the cascade at
+   * all, so a row whose hover is a boolean has to answer FOCUS itself or a
+   * keyboard sits on it while it stays flat. `focus-ring.test.ts` forbids a
+   * bare `onMouseEnter` anywhere in this module for exactly that reason.
+   *
+   * Asserted on the SOURCE, because a server render has no pointer: what is
+   * checkable here is that the row is wired to the shared helpers rather than
+   * to a hover of its own.
+   */
+  it("takes the wash from the shared helpers, both sources", () => {
+    expect(FLAT).toContain("litRowHandlers(invoice.number")
+    expect(FLAT).toContain("litRow(hovered, focused) === invoice.number")
+    expect(FLAT).toContain("var(--row-hover)")
+    expect(FLAT).not.toContain("onMouseEnter=")
+  })
+})
