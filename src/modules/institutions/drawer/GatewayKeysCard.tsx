@@ -130,64 +130,44 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
     return null
   }
 
-  const opensCheckouts =
-    data.providers.find((row) => row.provider === data.provider)
-      ?.opensCheckouts ?? false
-
   return (
     <section
       style={{
-        border: "1px solid var(--line-strong)",
         background: "var(--card)",
-        padding: "16px 18px",
+        borderRadius: 20,
+        boxShadow: "var(--shadow-card)",
+        padding: "18px 22px",
       }}
     >
-      <div
-        style={{
-          fontFamily: "var(--mono, ui-monospace), monospace",
-          fontSize: 11,
-          letterSpacing: ".14em",
-          color: "var(--txt4)",
-        }}
-      >
-        PAYMENT GATEWAY
-      </div>
-
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: 10,
-          paddingTop: 10,
-        }}
-      >
-        <span style={{ fontSize: 14, color: "var(--txt)", fontWeight: 600 }}>
-          {data.provider}
-        </span>
-        {data.mode ? (
-          <span style={{ fontSize: 12, color: "var(--txt4)" }}>
-            {data.mode}
-          </span>
-        ) : null}
-      </div>
-
       {/*
-        THE ONE LINE AN OPERATOR MOST NEEDS. A school pointed at a provider
-        that does not open checkouts takes no money, and the existing card
-        would have called that configured.
+        ===================================================================
+        THE DRAWN HEAD IS "Keys" (MI:3497), AND THIS CARD WAS DRAWING ANOTHER
+        CARD'S CONTENT
+        ===================================================================
+        It opened with a mono 11px .14em uppercase "PAYMENT GATEWAY" eyebrow,
+        then the provider name, the mode, and a sentence about whether the
+        provider opens checkouts. All four of those now belong elsewhere on
+        the same pane:
+
+          - "Payment gateway" is `GatewayReadinessCard`'s head (MI:3478), the
+            pane's FIRST card.
+          - the provider and the mode are `GatewayProviderCard`'s, whose head
+            is "Provider" (MI:3487) and whose lit chip IS the current one.
+          - "No new checkout opens through it; it can't be selected" is the
+            DRAWN sentence for a verify-only provider (MI:3491), carried by
+            `legacyNote` in that same card. The version here was authored.
+
+        So the pane was drawing the provider twice and the words "payment
+        gateway" twice, and re-casing this eyebrow to the drawn 15px/600 —
+        which is what the audit finding literally asks for — would have
+        shipped a SECOND "Payment gateway" head. The block goes instead, and
+        the card takes the head the canvas gives it.
+
+        The rest of the drawn head row — `pgKeyModes`' test/live chips — and
+        the three-sentence sub-line are the high finding against this card and
+        travel with it.
       */}
-      <div
-        style={{
-          fontSize: 12,
-          color: opensCheckouts ? "var(--txt4)" : "var(--neg)",
-          paddingTop: 6,
-          lineHeight: 1.6,
-        }}
-      >
-        {opensCheckouts
-          ? "New checkouts open on this provider."
-          : "This provider does not open new checkouts — it is kept so existing payments still verify."}
-      </div>
+      <div style={{ fontSize: 15, fontWeight: 600 }}>Keys</div>
 
       {/*
         `?? []` LIKE EVERY OTHER CARD IN THIS DRAWER (HeldPaymentsCard:171 is

@@ -231,12 +231,20 @@ export function SettlementRoutesCard({ tenantId }: { tenantId: number }) {
         </>
       )}
 
-      {accounts.length === 0 ? (
-        <div style={{ fontSize: 13, color: "var(--txt4)", paddingTop: 10 }}>
-          No accounts yet. Add one above before routing a fee category.
-        </div>
-      ) : null}
+      {/*
+        NO EMPTY STATE. MI:3537-3540 draws this card as head → sub-line →
+        split banner → bearer chips → `pgRoutes`, with no empty branch
+        anywhere: the routes are the six fee categories, which exist whether
+        or not an account does, so the list is never empty.
 
+        What stood here was "No accounts yet. Add one above before routing a
+        fee category." — a sentence that appears in NO b163 canvas. Its first
+        half borrows the Settlement accounts card's own drawn empty state and
+        its second half was written here, and "above" is a spatial instruction
+        that depends on a layout: on this pane the accounts card IS above, but
+        the drawn pane is a two-column grid and nothing guarantees it at a
+        narrow width.
+      */}
       {(data.routes ?? []).map((row) => {
         const copy = CATEGORY_COPY[row.category] ?? {
           label: row.category,
@@ -485,13 +493,22 @@ const remove = {
   fontSize: 12,
 }
 
+/**
+ * The drawn card — MI:3536: a 20px radius, the card shadow, 18px 22px, and NO
+ * border.
+ *
+ * THE RADIUS IS THIS PANE'S. dTabPay draws 20px across its nine cards; the
+ * Academic Calendar canvas draws 18px. A shared drawer-wide card constant
+ * would be wrong for one of them, so each pane keeps its own.
+ */
 function Section({ children }: { children: React.ReactNode }) {
   return (
     <section
       style={{
-        border: "1px solid var(--line-strong)",
         background: "var(--card)",
-        padding: "16px 18px",
+        borderRadius: 20,
+        boxShadow: "var(--shadow-card)",
+        padding: "18px 22px",
       }}
     >
       {children}

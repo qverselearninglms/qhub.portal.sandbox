@@ -120,9 +120,9 @@ describe("the gateway keys card", () => {
 
     const html = await render(withoutRows)
 
-    // The card still draws, and its provider line is still there.
-    expect(html).toContain("globalpay")
-    expect(html).toContain("New checkouts open on this provider")
+    // The card still draws — asserted on its own drawn head, which is the
+    // only thing on it that does not depend on the rows.
+    expect(html).toContain(">Keys<")
   })
 
   it("draws a credential row when the payload has one", async () => {
@@ -132,11 +132,51 @@ describe("the gateway keys card", () => {
     expect(html).toContain("globalpay_public_key")
   })
 
-  it("says when the provider opens new checkouts", async () => {
+  /**
+   * ===================================================================
+   * THIS CARD'S DRAWN HEAD IS "Keys", AND IT WAS DRAWING ANOTHER CARD
+   * ===================================================================
+   * Two cases used to live here asserting "New checkouts open on this
+   * provider" and "does not open new checkouts — it is kept so existing
+   * payments still verify", above a mono uppercase "PAYMENT GATEWAY" eyebrow
+   * and the provider's own name and mode. All of that belongs to two other
+   * cards on the same pane:
+   *
+   *   - "Payment gateway" is `GatewayReadinessCard`'s head (MI:3478).
+   *   - the provider and the mode are `GatewayProviderCard`'s, head "Provider"
+   *     (MI:3487), whose lit chip IS the current one.
+   *   - the verify-only sentence is DRAWN at MI:3491 as "No new checkout opens
+   *     through it; it can't be selected", carried by `legacyNote` there and
+   *     covered by that card's own suite ("appears for a school with Credo
+   *     history, and says why Credo is absent"). The version asserted here was
+   *     authored.
+   *
+   * So the pane drew the provider twice and the words "payment gateway" twice,
+   * and re-casing the eyebrow to the drawn 15px/600 — which is what the audit
+   * finding literally asks for — would have shipped a SECOND "Payment
+   * gateway" head.
+   *
+   * This case replaces both: the drawn head is present and none of the moved
+   * content is, which is the guard against the block coming back.
+   */
+  it("draws the drawn head and none of the provider card's content", async () => {
     const html = await render(config())
 
-    expect(html).toContain("New checkouts open on this provider")
+    expect(html).toContain(">Keys<")
+    expect(html).not.toContain("PAYMENT GATEWAY")
+    expect(html).not.toContain("New checkouts open on this provider")
     expect(html).not.toContain("does not open new checkouts")
+  })
+
+  /** MI:3496's chrome: a 20px radius and the card shadow, and no border. */
+  it("draws the card with the radius and shadow this pane draws", async () => {
+    const card = ((await render(config())).match(
+      /background:var\(--card\);[^"]*/
+    ) ?? [""])[0]
+
+    expect(card).toContain("border-radius:20px")
+    expect(card).toContain("box-shadow:var(--shadow-card)")
+    expect(card).not.toContain("border:")
   })
 
   /**
@@ -144,7 +184,13 @@ describe("the gateway keys card", () => {
    * payments verify; a school pointed at it takes no new money, and calling
    * that configured is the bug this card exists to end.
    */
-  it("warns when the provider takes no new money", async () => {
+  /**
+   * AND NOT EVEN FOR A VERIFY-ONLY PROVIDER. The sentence an operator needs
+   * about one — "a school pointed at it takes no new money" — is drawn on the
+   * Provider card (MI:3491) and covered there; this card must not say it a
+   * second time in words of its own.
+   */
+  it("says nothing about checkouts even on a verify-only provider", async () => {
     const html = await render(
       config({
         provider: "credo",
@@ -154,8 +200,9 @@ describe("the gateway keys card", () => {
       })
     )
 
-    expect(html).toContain("does not open new checkouts")
-    expect(html).toContain("existing payments still verify")
+    expect(html).toContain(">Keys<")
+    expect(html).not.toContain("does not open new checkouts")
+    expect(html).not.toContain("existing payments still verify")
   })
 
   it("shows whether each key is set, never its value", async () => {
