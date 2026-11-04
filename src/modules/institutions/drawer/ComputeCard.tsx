@@ -610,6 +610,24 @@ function resources(institution: string): Array<{ name: string; what: string }> {
     .slice(0, 18)
 
   return [
+    /*
+     * NO SIZE ON THIS ROW, AND THAT IS NOT A TRIM — the drawn middle segment
+     * is "200 GB" (`cgVols`, canvas:7945: "Block volume · 200 GB ·
+     * attached").
+     *
+     * Nothing provisions a volume. The canvas says so itself twice over: the
+     * row carries `mark: "⚠ verify"` and the card's own head reads "⚠
+     * volumes not provisioned yet", which this card renders. A card that
+     * states "volumes not provisioned yet" at the top and "200 GB" two rows
+     * down is making a claim about a volume that does not exist, and the
+     * figure an operator would act on is the one nobody can read.
+     *
+     * The second row is lifted whole (`Object storage · per-school prefix or
+     * bucket`, :7946), which is what makes the omission specific rather than
+     * a general shortening — and why it is written down here: the fidelity
+     * audit found the drop defensible and undisclosed, and the undisclosed
+     * half is the part that was fixable.
+     */
     { name: `vol-${slug}`, what: "Block volume · attached" },
     {
       name: `bucket/${slug}`,

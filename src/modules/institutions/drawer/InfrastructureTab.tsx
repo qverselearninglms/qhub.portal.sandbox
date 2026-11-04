@@ -665,23 +665,26 @@ export function InfrastructureTab({
         </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1.4fr 1fr",
-          gap: 14,
-          alignItems: "start",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <CustomDomainCard
-            domain={data?.customDomain ?? null}
-            slug={slug}
-            tenantId={tenantId}
-            onRetry={() => retryDomain.mutate()}
-            retrying={retryDomain.isPending}
-          />
-          {/*
+      {/*
+        CUSTOM DOMAIN IS DRAWN FULL WIDTH — canvas:3119 sits ABOVE the
+        `1.4fr 1fr` grid that opens at :3183, not inside its left column.
+
+        It is the widest thing on this tab: a copyable CNAME, the forwardable
+        sentence and the certificate states. At 1.4fr of the pane it was
+        wrapping the value an operator is there to copy.
+
+        B144 §G12's "the Primary admin line sits under the domain card on
+        Infrastructure" travels with it — UNDER the domain card is the whole
+        instruction, so it stays the next sibling wherever that card is.
+      */}
+      <CustomDomainCard
+        domain={data?.customDomain ?? null}
+        slug={slug}
+        tenantId={tenantId}
+        onRetry={() => retryDomain.mutate()}
+        retrying={retryDomain.isPending}
+      />
+      {/*
             B144 §G12 — "the Primary admin line sits under the domain card on
             Infrastructure." UNDER the domain card is the whole instruction,
             so it is the next sibling and not the top of the column: bundle 67
@@ -696,17 +699,24 @@ export function InfrastructureTab({
             drawer paid for it whether or not they looked. Here it is paid for
             by somebody who opened Infrastructure.
           */}
-          <PrimaryAdminCard tenantId={tenantId} />
-          {/* The card dims its own migrate and retry controls while the
-              window is shut, and hands the press back so exactly one
-              read-only band is raised. */}
-          <FileStorageCard
-            storage={data?.fileStorage ?? null}
-            onMigrate={() => void onMigrateStorage()}
-            migrating={migrateStorage.isPending}
-            writesEnabled={enabled}
-            onBlocked={blockedBanner}
-          />
+      <PrimaryAdminCard tenantId={tenantId} />
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1.4fr 1fr",
+          gap: 14,
+          alignItems: "start",
+        }}
+      >
+        {/*
+          DATABASE LEADS THE WIDE COLUMN, alone — canvas:3186 is the only
+          card inside the grid's 1.4fr side, and it is the one with a table
+          in it. File storage was in here and the canvas draws it at :3274,
+          in the narrow column with Secrets, Bunny library, Named operations
+          and Backups.
+        */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <DatabaseCard data={data} loading={isPending} />
         </div>
 
@@ -816,6 +826,23 @@ export function InfrastructureTab({
               ))}
             </div>
           </div>
+
+          {/*
+            FILE STORAGE SITS HERE — canvas:3274, between Named operations
+            above it and Backups below, in the narrow column. It had been in
+            the wide one.
+
+            The card dims its own migrate and retry controls while the window
+            is shut, and hands the press back so exactly one read-only band
+            is raised.
+          */}
+          <FileStorageCard
+            storage={data?.fileStorage ?? null}
+            onMigrate={() => void onMigrateStorage()}
+            migrating={migrateStorage.isPending}
+            writesEnabled={enabled}
+            onBlocked={blockedBanner}
+          />
 
           {/* Dims its own row links while the window is shut and hands the
               press back, exactly as the storage card does, so one read-only

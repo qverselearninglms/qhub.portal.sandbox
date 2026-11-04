@@ -293,3 +293,39 @@ describe("the compute gate's colour", () => {
     expect(GATE).toContain('"var(--txt2)"')
   })
 })
+
+/* ────────── the volume row states no size, because nothing has one ─────── */
+
+/**
+ * `cgVols` (canvas:7945) draws "Block volume · 200 GB · attached". The size
+ * is withheld, and the canvas itself is the reason: the row carries
+ * `mark: "⚠ verify"` and the card's own head reads "⚠ volumes not
+ * provisioned yet", which this card renders.
+ *
+ * A card that says "volumes not provisioned yet" at the top and "200 GB" two
+ * rows down is making a claim about a volume that does not exist. The second
+ * drawn row is lifted whole, which is what makes this omission specific.
+ */
+describe("the compute resource rows", () => {
+  const BARE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/ComputeCard.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  it("claims no size for a volume nothing provisions", () => {
+    expect(BARE).not.toContain("200 GB")
+    expect(BARE).toContain("Block volume · attached")
+  })
+
+  it("still says volumes are not provisioned", () => {
+    // The sentence that makes the omission above coherent rather than a trim.
+    expect(BARE).toContain("volumes not provisioned yet")
+  })
+
+  it("lifts the object-storage row whole", () => {
+    // So the guard cannot be satisfied by shortening both rows.
+    expect(BARE).toContain("Object storage · per-school prefix or bucket")
+  })
+})
