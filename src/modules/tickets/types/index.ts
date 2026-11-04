@@ -139,6 +139,21 @@ export type TicketQueue = {
     currentPage: number
     lastPage: number
     openCount: number
+    /**
+     * The same two counts scoped to ONE school, or null when the read named
+     * no school.
+     *
+     * The institution drawer draws "{N} open · {M} resolved" for one
+     * institution (`dTixNote`, MI:8184). `openCount` and `resolvedCount`
+     * beside this are the whole ESTATE's by design — the queue's tabs,
+     * subtitle and stats each draw one — so the drawer cannot reuse them
+     * without printing the estate's numbers on one school's tab.
+     *
+     * Optional, so a console deployed ahead of the API falls back to its
+     * page-local count rather than losing the read.
+     */
+    tenantOpenCount?: number | null
+    tenantResolvedCount?: number | null
     unassignedCount: number
   }
 }

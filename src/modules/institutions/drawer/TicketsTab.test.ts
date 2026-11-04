@@ -270,9 +270,25 @@ describe("the tab reads one page of the API's answer", () => {
     rows.current = []
     render()
 
+    /*
+     * `status: ""` — THE DRAWN DEFAULT. `dsTabs` is `["All", "Open",
+     * "Resolved"]` (canvas:8175) and the canvas's initial state is
+     * `dTixStatus: "All"` (canvas:5281), so a school's whole ticket history
+     * is what the tab opens on. It opened on "open" before, which also meant
+     * the two counts beside the head could never see a resolved ticket.
+     *
+     * NO `status` KEY AT ALL, because "All" is the ABSENCE of the filter and
+     * not a value for it: the hook drops the empty key, so the API answers
+     * the school's whole history rather than being asked for `status=""` and
+     * having to interpret it. The segments are internal state and this file
+     * renders to a static string, so the other two are covered by the order
+     * guard below rather than by driving a click here.
+     *
+     * The `tenantId` is the part this case is named for and is unchanged: a
+     * page of THIS school's tickets, not the first 32 of the estate's.
+     */
     expect(asked.current).toEqual({
       tenantId: 7,
-      status: "open",
       page: 1,
       perPage: 8,
     })
@@ -290,7 +306,8 @@ describe("the tab reads one page of the API's answer", () => {
 
     const html = render()
 
-    expect(html).toContain("Showing 1 of 23 tickets in view · Open")
+    // "· All" because that is the drawn default segment, not "· Open".
+    expect(html).toContain("Showing 1 of 23 tickets in view · All")
     expect(html).toContain("Page 2 of 3")
 
     meta.current = null
@@ -434,5 +451,77 @@ describe("the drawer composer's Create ticket", () => {
       "Opens against {institution} · first-response SLA starts when you create it"
     )
     expect(FLAT).not.toContain("as raised by us, not by them")
+  })
+})
+
+/* ──────────── the drawn segment order, default and count ───────────────── */
+
+/**
+ * Three findings in one head row. The order and the default both come from
+ * the draft — `dsTabs: ["All", "Open", "Resolved"]` (canvas:8175) with
+ * `dTixStatus: "All"` (canvas:5281) — and the count beside them was counting
+ * a different thing from what it was drawn to count.
+ */
+describe("the Tickets head row as drawn", () => {
+  it("offers the three segments in the drawn order", () => {
+    rows.current = []
+
+    const html = render()
+    const order = ["All", "Open", "Resolved"].map((label) =>
+      html.indexOf(label)
+    )
+
+    expect(order.every((at) => at > -1)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+  })
+
+  it("counts open AND resolved over the school's whole set", () => {
+    /*
+     * `dTixNote` (canvas:8184) counts `dTixAll`, both halves. It shipped
+     * "{N} open · {M} shown", where the second figure was the length of the
+     * page after client-side date filtering — a different thing counted, and
+     * on the old "Open" default there were no resolved rows on the page to
+     * count at all.
+     *
+     * The figures come from the API scoped to this school, because
+     * `openCount` and `resolvedCount` beside them are the whole ESTATE's by
+     * design — reusing those would print the estate's numbers on one
+     * school's tab.
+     */
+    rows.current = [ticket(1, "HIGH")]
+    meta.current = {
+      total: 23,
+      currentPage: 1,
+      lastPage: 3,
+      openCount: 90,
+      unassignedCount: 4,
+      tenantOpenCount: 4,
+      tenantResolvedCount: 11,
+    }
+
+    const html = render()
+
+    expect(html).toContain("4 open · 11 resolved")
+    expect(html).not.toContain("shown")
+    // The estate's 90 must not leak onto one school's tab.
+    expect(html).not.toContain("90 open")
+  })
+
+  it("falls back to a page count, not to the estate's, on an older API", () => {
+    // A console deployed ahead of the API loses precision, not correctness:
+    // it counts tickets rather than rows shown, and still never the estate.
+    rows.current = [ticket(1, "HIGH")]
+    meta.current = {
+      total: 23,
+      currentPage: 1,
+      lastPage: 3,
+      openCount: 90,
+      unassignedCount: 4,
+    }
+
+    const html = render()
+
+    expect(html).toContain("1 open · 0 resolved")
+    expect(html).not.toContain("90 open")
   })
 })

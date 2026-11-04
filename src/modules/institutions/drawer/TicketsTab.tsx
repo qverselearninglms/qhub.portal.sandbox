@@ -27,9 +27,18 @@ import {
   type Ticket,
 } from "@/modules/tickets/types"
 
+/**
+ * The drawn order — `dsTabs: ["All", "Open", "Resolved"]`, canvas:8175.
+ *
+ * It shipped Open, All, Resolved with Open as the default. Both the order and
+ * the default come from the draft, and the canvas's own initial state is
+ * `dTixStatus: "All"` (canvas:5281) — so a school's whole ticket history is
+ * what the tab opens on, and the two counts beside the head describe exactly
+ * what is in front of the operator.
+ */
 const STATUS_TABS = [
-  { key: "open", label: "Open" },
   { key: "", label: "All" },
+  { key: "open", label: "Open" },
   { key: "RESOLVED", label: "Resolved" },
 ] as const
 
@@ -170,7 +179,7 @@ export function TicketsTab({
   tenantId: number
   institution: string
 }) {
-  const [status, setStatus] = useState<string>("open")
+  const [status, setStatus] = useState<string>("")
   const [dates, setDates] = useState<DateFilter>({
     preset: "All time",
     range: null,
@@ -203,7 +212,10 @@ export function TicketsTab({
     (t) => t.status !== "RESOLVED" && t.status !== "CLOSED"
   ).length
 
-  const statusLabel = STATUS_TABS.find((t) => t.key === status)?.label ?? "Open"
+  /** The page-local fallback for the drawn count's second half. */
+  const resolvedOnPage = rows.filter((t) => t.status === "RESOLVED").length
+
+  const statusLabel = STATUS_TABS.find((t) => t.key === status)?.label ?? "All"
 
   const footer = tabFooter(rows.length, page, queue?.meta, statusLabel)
 
@@ -254,7 +266,21 @@ export function TicketsTab({
           }}
         >
           <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-            {unresolved} open · {rows.length} shown
+            {/*
+              `{N} open · {M} resolved` OVER THE WHOLE SET — `dTixNote`
+              (canvas:8184) counts `dTixAll`, both halves.
+
+              It shipped `{N} open · {M} shown`, where the second figure was
+              the length of the current page after client-side date
+              filtering — a different thing counted, and on the old "Open"
+              default there were no resolved rows on the page to count at
+              all. The API answers both, scoped to this school
+              (`tenantOpenCount` / `tenantResolvedCount`); the page-local
+              `unresolved` is the fallback for a console reading an older
+              API, which at least counts tickets rather than rows shown.
+            */}
+            {queue?.meta.tenantOpenCount ?? unresolved} open ·{" "}
+            {queue?.meta.tenantResolvedCount ?? resolvedOnPage} resolved
           </div>
 
           <button

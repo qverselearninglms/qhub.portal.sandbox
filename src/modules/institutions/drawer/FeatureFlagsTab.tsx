@@ -239,7 +239,15 @@ export function FeatureFlagsTab({ tenantId }: { tenantId: number }) {
                 {category}
               </div>
               <div style={{ fontSize: 11, color: "var(--txt4)" }}>
-                {feats.filter((f) => f.enabled).length}/{feats.length} on
+                {/*
+                  `N / M`, SPACE-SLASH-SPACE AND NO TRAILING WORD — `onN` is
+                  `… .length + " / " + c2.feats.length` (canvas:8015). The
+                  spaces were squeezed out and " on" appended, so a category
+                  read `3/5 on` where it was drawn `3 / 5`. This tab is
+                  otherwise one of the most faithful in the drawer, which is
+                  what made a two-change string worth naming.
+                */}
+                {feats.filter((f) => f.enabled).length} / {feats.length}
               </div>
             </div>
 
