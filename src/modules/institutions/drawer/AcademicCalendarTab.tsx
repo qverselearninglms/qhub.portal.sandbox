@@ -4,6 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import {
+  CALENDAR_PANE_PURPOSE,
+  CALENDAR_PANE_TITLE,
+} from "@/modules/institutions/drawer/pane-signposts"
 import { fmtDayYear } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import apiClient from "@/lib/clients/apiClient"
@@ -302,6 +307,15 @@ export function AcademicCalendarTab({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/*
+        MI:3444's signpost row. No full-screen link: there is no
+        `/platform/academic-calendar` page for it to open.
+      */}
+      <DrawerPaneHeader
+        title={CALENDAR_PANE_TITLE}
+        purpose={CALENDAR_PANE_PURPOSE}
+      />
+
       {unsetCurrent !== undefined && (
         <div
           style={{

@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * Which drawn strings are not in the shipped code — per canvas pane.
+ *
+ * WHY THIS IS A SCRIPT AND NOT A TEST. The canvas lives in the API repo's
+ * handoff bundle, which this repo cannot depend on from CI. So the guard is
+ * run by hand with the bundle's path, and its output is the worklist.
+ *
+ *   node scripts/verbatim-diff.mjs ../qhub_backend_api/qhub_handoff/b163 [paneName]
+ *
+ * COMMENTS ARE STRIPPED FROM THE SHIPPED SIDE, which is the whole reason this
+ * is worth having rather than grepping. A docblock that quotes drawn copy to
+ * explain why it is absent makes that copy look shipped — twice already this
+ * produced an undercount and a "fixed" report on a gap that was still open.
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs"
+import { join, extname } from "node:path"
+
+const [bundle, only] = process.argv.slice(2)
+
+if (!bundle) {
+  console.error("usage: verbatim-diff.mjs <handoff-bundle-dir> [paneName]")
+  process.exit(2)
+}
+
+const walk = (dir, out = []) => {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) walk(full, out)
+    else out.push(full)
+  }
+  return out
+}
+
+/** Every shipped source line, with comments removed. */
+const shipped = walk("src")
+  .filter((f) => [".ts", ".tsx"].includes(extname(f)) && !f.includes(".test."))
+  .map((f) => readFileSync(f, "utf8"))
+  .join("\n")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/^.*\/\/.*$/gm, (line) => (line.includes('"') ? line : ""))
+
+const canvas = readFileSync(
+  join(bundle, "Marketing Intelligence.dc.html"),
+  "utf8"
+)
+const lines = canvas.split("\n")
+
+const starts = []
+lines.forEach((l, i) => {
+  const m = l.match(/sc-if value="\{\{ dTab(\w+)/)
+  if (m) starts.push([i + 1, m[1]])
+})
+
+/** The shipped code with runs of whitespace collapsed, so a JSX line break
+ *  inside a sentence does not hide it. */
+const flat = shipped.replace(/\s+/g, " ")
+
+const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * Is this drawn string in the shipped code?
+ *
+ * THREE READINGS, because a lift is rarely a literal. Two are straight
+ * containment, with the apostrophe both ways. The third is the one that
+ * matters: JSX SPLITS COPY. `PeopleTab` renders
+ *
+ *     No {kind === "students" ? "students" : "lecturers"} match these filters.
+ *
+ * which IS the drawn sentence, and no substring search finds it — the word
+ * the canvas wrote sits inside an expression. So the last reading lets ANY
+ * drawn word be replaced by a `{…}` expression.
+ *
+ * Deliberately generous. A false "shipped" costs a second look at one
+ * string; a false "missing" sends somebody to re-lift copy already on
+ * screen, which is how the first run of this reported 117 gaps.
+ */
+const has = (text) => {
+  const plain = text.replaceAll("&amp;", "&").replaceAll("&quot;", '"')
+
+  if (flat.includes(plain)) return true
+  if (flat.includes(plain.replaceAll("'", "’"))) return true
+
+  const words = plain.split(/\s+/).filter(Boolean)
+
+  /*
+   * ONE SUBSTITUTION, AND ONLY IN A SENTENCE. Letting every word be an
+   * expression made a two-word heading match any adjacent pair of `{…}` —
+   * "Configuration history" and "Support sessions" both read as shipped
+   * while they are in fact whole dropped CARDS, which an independent audit
+   * had already confirmed. So: at least four words, and exactly one of them
+   * may be interpolated. That is the shape real split copy takes — a
+   * sentence with a value in it — and it cannot swallow a short label.
+   */
+  if (words.length < 4) return false
+
+  for (let i = 0; i < words.length; i++) {
+    const pattern = words
+      .map((w, j) => (j === i ? "\\{[^}]*\\}" : escape(w)))
+      .join("\\s*")
+
+    if (new RegExp(pattern).test(flat)) return true
+  }
+
+  return false
+}
+
+let total = 0
+
+for (const [n, name] of starts) {
+  if (only && only.toLowerCase() !== name.toLowerCase()) continue
+
+  /*
+   * THE PANE ENDS AT ITS OWN `</sc-if>`, found by balancing the tag — not at
+   * the next pane's start. The last pane in the file has no next, so the
+   * naive range ran to EOF and swallowed the onboarding wizard's markup and
+   * the whole state script: dTabAudit reported 234 drawn strings and 54
+   * missing, most of them JavaScript fragments and another surface's labels.
+   */
+  let depth = 0
+  let end = lines.length
+  for (let i = n - 1; i < lines.length; i++) {
+    depth += (lines[i].match(/<sc-if\b/g) ?? []).length
+    depth -= (lines[i].match(/<\/sc-if>/g) ?? []).length
+    if (depth <= 0) {
+      end = i + 1
+      break
+    }
+  }
+
+  const pane = lines.slice(n - 1, end).join("\n")
+
+  const drawn = [
+    ...new Set(
+      [...pane.matchAll(/>([^<>{}]{3,90})</g)]
+        .map((m) => m[1].trim())
+        .filter(Boolean)
+    ),
+  ].sort()
+
+  /*
+   * NOT EVERY STRING BETWEEN TAGS IS COPY. Two classes are dropped:
+   *
+   *  - CODE. An inline expression's `>` and `<` are matched by the same
+   *    regex, so comparisons and arrow functions surface as "strings".
+   *  - DEMO DATA. The canvas seeds figures, dates and names so the mockup
+   *    renders; a shipped surface puts real data there. "45,015", "41s ago"
+   *    and "A. Rivera · Aug 26, 09:58" are not copy to lift.
+   */
+  const isCode = (t) =>
+    /[\n;{}]|=>|var\(--|\.indexOf\(|\.length|\breturn\b|^\s*[=?:]/.test(t)
+
+  const isDemoData = (t) =>
+    /^[+\u2212-]?[\d.,]+%?$/.test(t) ||
+    /^\d+[smhd] ago$/.test(t) ||
+    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/.test(t) ||
+    /·\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/.test(t)
+
+  const missing = drawn.filter((t) => !isCode(t) && !isDemoData(t) && !has(t))
+  total += missing.length
+
+  if (missing.length === 0 && only === undefined) continue
+
+  console.log(
+    `\n=== dTab${name} — ${drawn.length} drawn, ${missing.length} missing`
+  )
+  for (const m of missing) console.log(`  ${JSON.stringify(m)}`)
+}
+
+console.log(`\nTOTAL MISSING: ${total}`)

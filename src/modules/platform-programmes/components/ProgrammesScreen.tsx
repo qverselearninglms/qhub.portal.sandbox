@@ -5,6 +5,13 @@ import { useState } from "react"
 import { LecturersTab } from "@/modules/platform-programmes/components/LecturersTab"
 import { ProgrammesTab } from "@/modules/platform-programmes/components/ProgrammesTab"
 import { StructureTab } from "@/modules/platform-structure/components/StructureTab"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import {
+  PANE_OPEN_FULL_SCREEN,
+  PROGRAMMES_PANE_PURPOSE,
+  PROGRAMMES_PANE_TITLE,
+  programmesRouteFor,
+} from "@/modules/institutions/drawer/pane-signposts"
 
 /**
  * The Programmes screen's three tabs — `Programmes.dc.html:32-34`, whose own
@@ -61,6 +68,17 @@ export function ProgrammesScreen({
 
   return (
     <div>
+      {/*
+        MI:3436's signpost row. `/platform/programmes` exists, so the link is
+        honest here — unlike the Academic calendar pane beside it.
+      */}
+      <DrawerPaneHeader
+        title={PROGRAMMES_PANE_TITLE}
+        purpose={PROGRAMMES_PANE_PURPOSE}
+        href={tenantId === undefined ? undefined : programmesRouteFor(tenantId)}
+        openLabel={tenantId === undefined ? undefined : PANE_OPEN_FULL_SCREEN}
+      />
+
       <div
         style={{
           display: "flex",

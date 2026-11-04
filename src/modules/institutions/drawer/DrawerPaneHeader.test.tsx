@@ -5,10 +5,15 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
 import {
+  CALENDAR_PANE_PURPOSE,
+  CALENDAR_PANE_TITLE,
   FEES_CONTRACT_PANE_PURPOSE,
   FEES_CONTRACT_PANE_TITLE,
+  PROGRAMMES_PANE_PURPOSE,
+  PROGRAMMES_PANE_TITLE,
   STREAMING_PANE_PURPOSE,
   STREAMING_PANE_TITLE,
+  programmesRouteFor,
 } from "@/modules/institutions/drawer/pane-signposts"
 import {
   COLLECTION_PANE_OPEN_FULL_SCREEN,
@@ -88,6 +93,24 @@ describe("the drawn words, verbatim", () => {
     )
   })
 
+  it("Programmes — MI:3436", () => {
+    expect(PROGRAMMES_PANE_TITLE).toBe("Programmes")
+    expect(PROGRAMMES_PANE_PURPOSE).toBe(
+      "Programmes, courses by level, coordinators and lecturer assignments."
+    )
+  })
+
+  it("Academic calendar — MI:3444", () => {
+    expect(CALENDAR_PANE_TITLE).toBe("Academic calendar")
+    expect(CALENDAR_PANE_PURPOSE).toBe(
+      "Choose who sets this school's session dates, and see or approve them."
+    )
+  })
+
+  it("carries the school into the Programmes route", () => {
+    expect(programmesRouteFor(41)).toBe("/platform/programmes?tenant=41")
+  })
+
   it("all four panes say 'Open full screen ↗' the same way", () => {
     expect(SETTLEMENTS_PANE_OPEN_FULL_SCREEN).toBe("Open full screen ↗")
     expect(COLLECTION_PANE_OPEN_FULL_SCREEN).toBe(
@@ -95,15 +118,17 @@ describe("the drawn words, verbatim", () => {
     )
   })
 
-  it("gives the four panes four different purposes", () => {
+  it("gives the six panes six different purposes", () => {
     const purposes = [
       SETTLEMENTS_PANE_PURPOSE,
       STREAMING_PANE_PURPOSE,
       FEES_CONTRACT_PANE_PURPOSE,
       COLLECTION_PANE_PURPOSE,
+      PROGRAMMES_PANE_PURPOSE,
+      CALENDAR_PANE_PURPOSE,
     ]
 
-    expect(new Set(purposes).size).toBe(4)
+    expect(new Set(purposes).size).toBe(6)
   })
 })
 
