@@ -19,6 +19,7 @@ const CARD = {
   ],
   mode: "live",
   modeLabel: "Live",
+  apiHost: null,
   status: "ready_live",
   webhookUrl: "https://pay.kasu.edu.ng/api/v1/webhooks/globalpay",
   readiness: [
@@ -63,6 +64,7 @@ describe("the gateway card as the console reads it", () => {
       hasAdapter: false,
       mode: null,
       modeLabel: null,
+      apiHost: null,
       status: "not_ready",
     })
 

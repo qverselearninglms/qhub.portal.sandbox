@@ -59,6 +59,7 @@ const config = (over: Record<string, unknown> = {}) => ({
     ],
     mode: "live",
     modeLabel: "Live",
+    apiHost: "paygw.globalpay.com.ng",
     status: "ready_live",
     webhookUrl: null,
     readiness: [],
@@ -186,6 +187,37 @@ describe("the field list", () => {
     await render()
 
     expect(text()).toContain("Global Pay fields")
+  })
+})
+
+describe("the API host row", () => {
+  it("states the address a charge actually reaches", async () => {
+    mocks.config.mockReturnValue(config())
+
+    await render()
+
+    expect(text()).toContain("API host")
+    expect(text()).toContain("paygw.globalpay.com.ng")
+  })
+
+  it("draws the em dash when there is no adapter to ask", async () => {
+    // Null rather than a guess from the provider's name: the address is the
+    // adapter's to own, and a wrong one sends an operator to the wrong
+    // dashboard looking for a payment.
+    mocks.config.mockReturnValue(config({ apiHost: null, hasAdapter: false }))
+
+    await render()
+
+    expect(text()).toContain("API host")
+    expect(text()).toContain("—")
+  })
+
+  it("never composes a host from the provider slug", async () => {
+    mocks.config.mockReturnValue(config({ apiHost: null }))
+
+    await render()
+
+    expect(text()).not.toContain("globalpay.com")
   })
 })
 

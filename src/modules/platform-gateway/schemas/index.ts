@@ -171,6 +171,15 @@ export const gatewayConfigSchema = z
     providers: z.array(gatewayProviderSchema),
     mode: z.string().nullable(),
     modeLabel: z.string().nullable(),
+    /**
+     * The host a charge actually reaches — live or sandbox, by this school's
+     * mode (MI:3494's `pgHost`).
+     *
+     * Null when the selected provider has no adapter: there is no client to
+     * ask, and the card draws the drawn em dash rather than guessing an
+     * address from the provider's name.
+     */
+    apiHost: z.string().nullable(),
     status: z.string(),
     webhookUrl: z.string().nullable(),
     readiness: z.array(readinessClauseSchema),

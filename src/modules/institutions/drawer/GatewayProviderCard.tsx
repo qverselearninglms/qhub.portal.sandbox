@@ -156,6 +156,26 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
         {fieldsHead(data.provider)}
       </div>
 
+      {/*
+        MI:3494 — the drawn row above the field list: the label, then the host
+        in mono. The em dash is the canvas's own stand-in for an address it
+        cannot name, which is the case for a provider with no adapter.
+      */}
+      <div style={{ padding: "8px 0", borderBottom: "1px solid var(--line)" }}>
+        <div style={{ fontSize: 12, color: "var(--txt3)" }}>API host</div>
+        <div
+          style={{
+            fontFamily: "'Geist Mono', monospace",
+            fontSize: 11,
+            color: "var(--txt2)",
+            marginTop: 2,
+            wordBreak: "break-all",
+          }}
+        >
+          {data.apiHost ?? "—"}
+        </div>
+      </div>
+
       {fields.map(({ row, tier }) => (
         <div
           key={row.key}
