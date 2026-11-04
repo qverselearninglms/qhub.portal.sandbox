@@ -26,6 +26,9 @@ vi.mock("@/modules/institutions/drawer/GatewayKeysCard", () => ({
 vi.mock("@/modules/institutions/drawer/WebhookCard", () => ({
   WebhookCard: () => <div data-card="webhook" />,
 }))
+vi.mock("@/modules/institutions/drawer/PaymentChangesCard", () => ({
+  PaymentChangesCard: () => <div data-card="changes" />,
+}))
 vi.mock("@/modules/institutions/drawer/SettlementAccountsCard", () => ({
   SettlementAccountsCard: () => <div data-card="settlement-accounts" />,
 }))
@@ -73,6 +76,7 @@ describe("the Payments tab's composition", () => {
       "settlement-accounts",
       "where-each-fee-settles",
       "held-payments",
+      "changes",
     ])
   })
 
@@ -101,7 +105,7 @@ describe("the Payments tab's composition", () => {
 
     const said = host.textContent ?? ""
 
-    for (const absent of ["Provider", "What students see", "Changes"]) {
+    for (const absent of ["Provider", "What students see"]) {
       expect(said).toContain(absent)
     }
 
@@ -110,6 +114,7 @@ describe("the Payments tab's composition", () => {
     // shipped card is the drift this pair exists to catch.
     expect(said).not.toContain("Payment gateway, Provider")
     expect(said).not.toContain("Provider, Webhook")
+    expect(said).not.toContain("and Changes")
   })
 
   it("splits into the drawn two columns, with the readiness card above them", async () => {
@@ -153,6 +158,7 @@ describe("the Payments tab's composition", () => {
       "settlement-accounts",
       "where-each-fee-settles",
       "held-payments",
+      "changes",
     ])
   })
 

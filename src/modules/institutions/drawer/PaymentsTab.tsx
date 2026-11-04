@@ -4,6 +4,7 @@ import { GatewayKeysCard } from "@/modules/institutions/drawer/GatewayKeysCard"
 import { GatewayReadinessCard } from "@/modules/institutions/drawer/GatewayReadinessCard"
 import { WebhookCard } from "@/modules/institutions/drawer/WebhookCard"
 import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
+import { PaymentChangesCard } from "@/modules/institutions/drawer/PaymentChangesCard"
 import { SettlementAccountsCard } from "@/modules/institutions/drawer/SettlementAccountsCard"
 import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRoutesCard"
 
@@ -154,6 +155,12 @@ export function PaymentsTab({
             `settlements.remit` — the read grant is not the act grant.
           */}
           <HeldPaymentsCard tenantId={tenantId} />
+
+          {/* LAST IN THE RIGHT COLUMN, as drawn (MI:3565). */}
+          <PaymentChangesCard
+            tenantId={tenantId}
+            schoolShortName={schoolShortName}
+          />
         </div>
       </div>
 
@@ -173,8 +180,7 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        Provider, What students see and Changes are drawn for this tab and not
-        built yet.
+        Provider and What students see are drawn for this tab and not built yet.
       </div>
     </div>
   )
