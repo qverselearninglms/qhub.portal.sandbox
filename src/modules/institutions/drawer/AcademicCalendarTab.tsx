@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
+import { fmtDayYear } from "@/lib/datetime"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import apiClient from "@/lib/clients/apiClient"
 
@@ -134,6 +135,43 @@ const CARD = {
   border: "1px solid var(--line-strong)",
   background: "var(--card)",
   padding: "16px 18px",
+}
+
+/**
+ * A session's or a period's dates line — `Academic Calendar.dc.html:131`.
+ *
+ * The canvas is `undated ? "Dates not set" : fd(x.start) + " – " + fd(x.end)`,
+ * and both halves of that were wrong here:
+ *
+ * THE DATES WERE THE RAW WIRE VALUES, so the row read
+ * `2025-09-15 → 2026-08-14` where the canvas draws `15 Sep 2025 – 14 Aug
+ * 2026`. `fd` is `fmtDayYear` — it splits the day's own parts rather than
+ * building a Date, which is what a plain calendar day needs: a session date
+ * carries no time, and putting it through a zone conversion can move it
+ * across midnight and name a day nobody stored.
+ *
+ * THE SEPARATOR WAS AN ARROW (U+2192) where the canvas draws an EN DASH with
+ * a space either side (U+2013). An arrow reads as a transition; a dash reads
+ * as a range, which is what a session is.
+ *
+ * AND "UNDATED" WAS THE WRONG TEST. The canvas is `!x.start || !x.end`, so a
+ * session with a start and no end is undated and says so. This read
+ * `startDate === null` alone, so that session drew `2025-09-15 → —` — half a
+ * range, with an em dash standing in for the missing half. B135 §2 is explicit
+ * that the absent case is words and not a dash: "Not an em dash: 'not set' is
+ * an instruction, a dash looks like data."
+ */
+export function sessionDates(start: string | null, end: string | null): string {
+  if (start === null || end === null) return "Dates not set"
+
+  const from = fmtDayYear(start)
+  const to = fmtDayYear(end)
+
+  // `fmtDayYear` answers "" for a day it cannot read — "2026-02-30" among
+  // them. Half a formatted range is worse than the words.
+  if (from === "" || to === "") return "Dates not set"
+
+  return `${from} – ${to}`
 }
 
 export function AcademicCalendarTab({
@@ -414,12 +452,12 @@ export function AcademicCalendarTab({
                   fontSize: 11,
                   marginTop: 3,
                   color:
-                    session.startDate === null ? "var(--warn)" : "var(--txt4)",
+                    session.startDate === null || session.endDate === null
+                      ? "var(--warn)"
+                      : "var(--txt4)",
                 }}
               >
-                {session.startDate === null
-                  ? "Dates not set"
-                  : `${session.startDate} → ${session.endDate ?? "—"}`}
+                {sessionDates(session.startDate, session.endDate)}
               </div>
 
               {session.rejectionReason !== null && (
@@ -569,10 +607,7 @@ export function AcademicCalendarTab({
                                   : "var(--txt4)",
                             }}
                           >
-                            {period.startDate === null ||
-                            period.endDate === null
-                              ? "Dates not set"
-                              : `${period.startDate} → ${period.endDate}`}
+                            {sessionDates(period.startDate, period.endDate)}
                           </div>
 
                           {mayEdit && !openPeriod && (

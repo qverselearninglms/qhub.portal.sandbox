@@ -1,4 +1,5 @@
 import { createElement } from "react"
+import { sessionDates } from "@/modules/institutions/drawer/AcademicCalendarTab"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
@@ -150,7 +151,9 @@ describe("the academic calendar tab", () => {
 
     expect(html).not.toContain("before go-live")
     expect(html).toContain("ACTIVE")
-    expect(html).toContain("2026-09-14")
+    // The drawn form, not the wire value — `fd(x.start) + " – " + fd(x.end)`.
+    expect(html).toContain("14 Sep 2026")
+    expect(html).not.toContain("2026-09-14")
   })
 
   /**
@@ -264,7 +267,7 @@ describe("the academic calendar tab", () => {
       })
     )
 
-    expect(html).toContain("2026-09-01 → 2027-01-31")
+    expect(html).toContain("1 Sep 2026 – 31 Jan 2027")
     expect(html).not.toContain("Dates not set")
   })
 
@@ -296,8 +299,8 @@ describe("the academic calendar tab", () => {
 
     /* The session is dated, so this line can only be the period's. */
     expect(html.split("Dates not set").length - 1).toBe(1)
-    expect(html).not.toContain("2026-10-05 →")
-    expect(html).toContain("2026-09-01 → 2027-07-31")
+    expect(html).not.toContain("5 Oct 2026 –")
+    expect(html).toContain("1 Sep 2026 – 31 Jul 2027")
   })
 
   /**
@@ -348,5 +351,56 @@ describe("the academic calendar tab", () => {
 
     /* Two "Set dates" presses: the session's and its period's. */
     expect(html.split(">Set dates<").length - 1).toBe(2)
+  })
+})
+
+describe("a session's dates line (Academic Calendar.dc.html:131)", () => {
+  it("formats both ends as the canvas does, joined by a spaced en dash", () => {
+    expect(sessionDates("2025-09-15", "2026-08-14")).toBe(
+      "15 Sep 2025 – 14 Aug 2026"
+    )
+  })
+
+  it("does not put the raw wire values on screen", () => {
+    const said = sessionDates("2025-09-15", "2026-08-14")
+
+    expect(said).not.toContain("2025-09-15")
+    expect(said).not.toContain("-")
+  })
+
+  it("joins with an en dash and NOT an arrow", () => {
+    // U+2013, as drawn. An arrow reads as a transition; a session is a range.
+    const said = sessionDates("2025-09-15", "2026-08-14")
+
+    expect(said).toContain(" – ")
+    expect(said).not.toContain("→")
+  })
+
+  it("says the words when EITHER end is missing, not half a range", () => {
+    // The canvas's test is `!x.start || !x.end`. A start with no end used to
+    // draw `2025-09-15 → —`, and B135 §2 is explicit: "Not an em dash: 'not
+    // set' is an instruction, a dash looks like data."
+    expect(sessionDates("2025-09-15", null)).toBe("Dates not set")
+    expect(sessionDates(null, "2026-08-14")).toBe("Dates not set")
+    expect(sessionDates(null, null)).toBe("Dates not set")
+  })
+
+  it("never draws an em dash in place of a missing end", () => {
+    expect(sessionDates("2025-09-15", null)).not.toContain("—")
+  })
+
+  it("says the words for a day the calendar never had", () => {
+    // `fmtDayYear` answers "" for 30 February, and half a formatted range is
+    // worse than the words.
+    expect(sessionDates("2026-02-30", "2026-08-14")).toBe("Dates not set")
+    expect(sessionDates("2025-09-15", "2026-13-01")).toBe("Dates not set")
+  })
+
+  it("reads the day off the string, so no zone can move it", () => {
+    // A session date carries no time. Put through a Date in a zone behind UTC,
+    // 1 January would render as 31 December.
+    expect(sessionDates("2026-01-01", "2026-12-31")).toBe(
+      "1 Jan 2026 – 31 Dec 2026"
+    )
   })
 })
