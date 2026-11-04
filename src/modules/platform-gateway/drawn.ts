@@ -481,3 +481,50 @@ export const PROVIDER_FOOTER =
 /** The card's subtitle, drawn verbatim (MI:3487). */
 export const PROVIDER_SUBTITLE =
   "The school's own merchant account — money settles to the school, never to Qverse"
+
+/* ── The two drawn controls the pane reuses ─────────────────────────────── */
+
+/**
+ * A selected / unselected chip — `gateway.js:117`'s `chip()`.
+ *
+ * The Provider card's provider chips, the fee-bearer chips and the
+ * gateway-charge chips are all this one drawing, so the four values live here
+ * rather than inline in each. Weight moves with selection as well as colour:
+ * the canvas sets 600 on and 500 off, so a chip reads as chosen without
+ * relying on the accent alone.
+ */
+export function chipTone(on: boolean): {
+  background: string
+  border: string
+  color: string
+  fontWeight: number
+} {
+  return {
+    background: on ? "var(--accent-soft)" : "var(--panel)",
+    border: `1px solid ${on ? "var(--accent-brd)" : "var(--line-strong)"}`,
+    color: on ? "var(--txt)" : "var(--txt2)",
+    fontWeight: on ? 600 : 500,
+  }
+}
+
+/**
+ * A toggle knob — `gateway.js:118`'s `knob()`.
+ *
+ * The drawn switch is a 34×18 pill with a 14×14 dot inset 2px, so the dot
+ * travels from `2px` to `18px` — 34 − 14 − 2, i.e. the same 2px gutter on the
+ * other side. The numbers are the canvas's and are kept as the literals it
+ * wrote rather than derived, because a derivation would invite someone to
+ * "correct" the geometry.
+ */
+export const KNOB = {
+  width: 34,
+  height: 18,
+  dot: 14,
+} as const
+
+export function knobTone(on: boolean): { background: string; left: string } {
+  return {
+    background: on ? "var(--accent)" : "var(--line-strong)",
+    left: on ? "18px" : "2px",
+  }
+}

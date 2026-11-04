@@ -27,11 +27,16 @@ import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRo
  * every other value and every dynamic sentence is an unfilled placeholder,
  * which is what the `hint-placeholder-*` attributes on the markup are for.
  * So the card headings, subtitles, button labels and empty states ARE drawn
- * and can be lifted character for character, while thirteen sentences
- * (pgStatus, pgLine, pgReadyHead, pgChecks[].text, pgProvCap, pgLegacy,
- * pgFieldsHead, pgHookSub, pgFeeEx, pgFeeNote, pgRefundNote, pgSplitNote,
- * pgFeeAccNote) have no text anywhere in the canvas. Those are requested,
- * not invented.
+ * and can be lifted character for character.
+ *
+ * AN EARLIER VERSION OF THIS PARAGRAPH WAS WRONG, and the correction matters
+ * because it changed who was blocked. It listed thirteen sentences as having
+ * "no text anywhere in the canvas" and said they would have to be requested.
+ * They are all in `gateway.js` — a 34KB companion file in the same handoff
+ * directory, which holds the state and the copy for every `pg*` key the
+ * markup interpolates. A search confined to the `.dc.html` finds one
+ * definition and concludes the pane has no words. Grep the whole handoff
+ * directory before calling anything undrawn.
  *
  * ===================================================================
  * THE CARDS THAT SHIP, AND WHY THEY SHIPPED FIRST

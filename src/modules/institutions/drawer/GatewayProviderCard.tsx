@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import {
+  chipTone,
   fieldOwner,
   fieldsHead,
   fieldTier,
@@ -137,12 +138,7 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
               disabled={setRow.isPending}
               style={{
                 fontSize: 12,
-                fontWeight: on ? 600 : 500,
-                color: on ? "var(--txt)" : "var(--txt2)",
-                background: on ? "var(--accent-soft)" : "var(--panel)",
-                border: `1px solid ${
-                  on ? "var(--accent-brd)" : "var(--line-strong)"
-                }`,
+                ...chipTone(on),
                 padding: "6px 11px",
                 borderRadius: 9,
                 cursor: setRow.isPending ? "default" : "pointer",
