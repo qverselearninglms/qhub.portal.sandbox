@@ -3668,6 +3668,7 @@ export function SettlementsTab({
   schoolName,
   from,
   to,
+  inDrawer = false,
 }: {
   /** Omitted on the console's estate view; the drawer passes the school's. */
   tenantId?: number
@@ -3677,6 +3678,34 @@ export function SettlementsTab({
   schoolName?: string
   from?: string
   to?: string
+  /**
+   * WHETHER THIS IS MOUNTED IN THE DRAWER, which decides whether B132 §3's
+   * signpost row belongs at all.
+   *
+   * ===================================================================
+   * WHY THIS IS A PROP AND NOT DERIVED FROM `tenantId`
+   * ===================================================================
+   * It was derived from `tenantId !== undefined`, and the two are not the
+   * same thing on this component. `/platform/settlements` mounts it with a
+   * tenantId as soon as an operator picks a school
+   * (app/(platform)/platform/settlements/page.tsx), so the derived test said
+   * "in the drawer" on the full-screen route — and the row rendered there
+   * with `href={settlementsRouteFor(tenantId)}`, a link from the page to
+   * itself, under the page's own 22px header and purpose line.
+   *
+   * That contradicts three things written down before it shipped:
+   * page.tsx's own note ("Lifting it here would be a link from a page to
+   * itself"), DrawerPaneHeader's ("'Open full screen ↗' shows only inside
+   * the drawer (B94 §12)") and platform-settlements/signpost.ts's ("§3's
+   * third element, which B94 §12 puts on drawer tabs and nowhere else").
+   *
+   * DEFAULTS TO FALSE, and the default is chosen by which way round is
+   * dangerous. A drawer mount that forgets the flag loses an affordance —
+   * visible, and harmless. A route that forgets to turn it off ships a
+   * self-link against a ruling. So the drawer opts IN, and both mounts are
+   * pinned by a test.
+   */
+  inDrawer?: boolean
 }) {
   const [pane, setPane] = useState<SettlementsPane>("statements")
 
@@ -3690,18 +3719,22 @@ export function SettlementsTab({
         B132 §3's signpost row, which this pane is the NAMED EXEMPLAR of —
         "both now follow the Settlements / Academic calendar signpost" — and
         which it shipped without. MI:3452 draws the title, the purpose and the
-        link; `/platform/settlements` exists, so the link is honest here.
+        link.
+
+        THE WHOLE ROW, not just the link, is a drawer affordance. On the
+        full-screen route the page draws its own 22px "Settlements & revenue"
+        head and purpose line, so a 15px "Settlements" and a second purpose
+        directly beneath it says the same thing twice and then offers a link
+        back to the page it is already on.
       */}
-      <DrawerPaneHeader
-        title={SETTLEMENTS_PANE_TITLE}
-        purpose={SETTLEMENTS_PANE_PURPOSE}
-        href={
-          tenantId === undefined ? undefined : settlementsRouteFor(tenantId)
-        }
-        openLabel={
-          tenantId === undefined ? undefined : SETTLEMENTS_PANE_OPEN_FULL_SCREEN
-        }
-      />
+      {inDrawer && (
+        <DrawerPaneHeader
+          title={SETTLEMENTS_PANE_TITLE}
+          purpose={SETTLEMENTS_PANE_PURPOSE}
+          href={settlementsRouteFor(tenantId)}
+          openLabel={SETTLEMENTS_PANE_OPEN_FULL_SCREEN}
+        />
+      )}
       <div
         style={{
           display: "flex",

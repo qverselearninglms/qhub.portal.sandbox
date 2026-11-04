@@ -99,6 +99,36 @@ describe("§S7.4 · the view's header", () => {
     expect(host.querySelector("a")).toBeNull()
   })
 
+  /**
+   * AND THE ASSERTION ABOVE CANNOT CARRY THIS ON ITS OWN.
+   *
+   * `6e8a641` shipped the signpost row inside SettlementsTab, deriving "am I
+   * in the drawer?" from `tenantId !== undefined` — so the row, and its link
+   * back to this very page, rendered here as soon as an operator picked a
+   * school. The case above stayed green through all of it, on two independent
+   * counts: this file MOCKS SettlementsTab out (:17-18), so the real header is
+   * never in the DOM under that assertion; and `open()` renders with no school
+   * picked, so the real component would have early-returned before the header
+   * anyway.
+   *
+   * The page's half of the contract is what it PASSES, and that is what this
+   * asserts — against the mock's captured props, which is the one thing a
+   * mocked child can still prove. SettlementsTab's own suite holds the other
+   * half: the same tenantId with and without the flag, opposite answers.
+   */
+  it("never tells SettlementsTab it is in the drawer", async () => {
+    await open()
+
+    expect(mocks.tab).toHaveBeenCalled()
+
+    for (const [props] of mocks.tab.mock.calls) {
+      expect(
+        (props as { inDrawer?: boolean }).inDrawer ?? false,
+        "B94 §12 puts the signpost row on drawer tabs and nowhere else"
+      ).toBe(false)
+    }
+  })
+
   it("labels the picker as drawn", async () => {
     await open()
 

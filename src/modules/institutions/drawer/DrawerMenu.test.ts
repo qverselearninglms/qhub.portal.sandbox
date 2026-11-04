@@ -27,12 +27,32 @@ import { describe, expect, it, vi } from "vitest"
  * ===================================================================
  * HOW IT IS PINNED
  * ===================================================================
- * MENU_DEFS below is the canvas's full TWENTY-ONE, in order, with this app's
- * spellings. It said twenty and was one short: `inst` ("Instalments",
- * MI menuDefs:5600, drawn at 9 between Streaming and Fee collection) was
- * absent from both this list and DrawerMenu's own note, so the census was
- * counting against a canvas that has twenty-one items. Re-read off the canvas
- * rather than off the previous reading.
+ * MENU_DEFS below is the canvas's full TWENTY, in order, with this app's
+ * spellings — `Marketing Intelligence.dc.html:5734-5755`, the whole array.
+ *
+ * ===================================================================
+ * IT SAID TWENTY-ONE, AND THIS SUITE WAS GREEN BECAUSE OF IT
+ * ===================================================================
+ * An earlier correction added `inst` ("Instalments") to this list, claiming
+ * it was drawn at 9 between Streaming and Fee collection. The canvas draws no
+ * such entry: `menuDefs` has twenty, and the only "Instalments" anywhere in
+ * the console canvas is MI:3417's comment — "B144 §B4: no console Instalments
+ * tab (B139 §6f)" — sitting where that pane would be. RULINGS_B144.md:46
+ * confirms it: "B137 §3's instalments row is withdrawn."
+ *
+ * The fabrication survived because a MATCHING fabrication was added to
+ * UNBUILT, and the two cancelled exactly: `MENU_DEFS.length -
+ * UNBUILT.length` came to 21 - 1 = 20, which IS the true rendered count, so
+ * the length assertion passed; `toEqual` compared the list minus the same
+ * entry, so the order assertion passed; and the absence loop looked for a
+ * label the component never had, so that passed too. Three green assertions
+ * over a canvas that does not exist.
+ *
+ * TWO CHANGES KEEP IT FROM RECURRING. The census is now the LITERAL 20, not
+ * an arithmetic expression over the two lists being checked — a self-
+ * referential count cannot fail. And the withdrawn tab has a case of its own
+ * that names the ruling, so the next reader meets the ruling rather than an
+ * entry in a list.
  *
  * The menu must equal that list filtered to what is built — so:
  *
@@ -59,7 +79,6 @@ const MENU_DEFS = [
   "Infrastructure",
   "Registration form",
   "Streaming",
-  "Instalments",
   "Fee collection",
   "Website",
   "Programmes",
@@ -80,6 +99,10 @@ const MENU_DEFS = [
  * Mounting one means deleting its line here.
  */
 const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
+  // EMPTY, and that is the current state of the drawer: every one of the
+  // canvas's twenty items has a tab. The entry that used to sit here was
+  // "Instalments", which the canvas does not draw at all — see the head.
+  //
   // "Registration form" landed with `/platform/registration-form` and the
   // pane that signposts to it. Same withholding rule as Website and Fee
   // collection: the console half of `Registration Form Builder.dc.html` is a
@@ -96,8 +119,10 @@ const UNBUILT: ReadonlyArray<(typeof MENU_DEFS)[number]> = [
   // ("Portal → Instalments") and `Institution Portal.dc.html` names it
   // thirteen times, while the console canvas names it none. Qverse's whole
   // part is the feature flag, which Feature flags already carries. Whether the
-  // console mirrors it at all is an open ruling, so the item stays withheld.
-  "Instalments",
+  // console mirrors it at all was called an open ruling here; it is not —
+  // B144 §B4 withdrew the row (B139 §6f), so there is nothing withheld and
+  // nothing pending.
+  //
   // "Fee collection" landed with `/platform/fee-collection` and the pane that
   // signposts to it. Same withholding rule as Website below: the console half
   // of `Fee Collection.dc.html` is a form that WRITES a school's collection
@@ -211,8 +236,44 @@ describe("the drawer menu", () => {
       )
     }
 
-    expect(await renderedLabels()).toHaveLength(
-      MENU_DEFS.length - UNBUILT.length
+    /*
+     * THE LITERAL COUNT, not `MENU_DEFS.length - UNBUILT.length`.
+     *
+     * That expression is derived from the two lists it is checking, so it
+     * holds for any pair of lists — including a MENU_DEFS with a fabricated
+     * entry and an UNBUILT carrying the same one, which is exactly what it
+     * passed over. 20 is the number of entries in the canvas's `menuDefs`
+     * (Marketing Intelligence.dc.html:5734-5755) and it can fail.
+     */
+    expect(await renderedLabels()).toHaveLength(20)
+    expect(MENU_DEFS).toHaveLength(20)
+  })
+
+  /**
+   * THE WITHDRAWN TAB, named by its ruling rather than by a list entry.
+   *
+   * MI:3417 carries, at the exact position where `dTabInst`'s pane would
+   * sit, "B144 §B4: no console Instalments tab (B139 §6f). The flag lives in
+   * Feature flags; the bursary runs plans in its portal." The console canvas
+   * names the word nowhere else. `dTabInst` survives in the state object
+   * (MI:7760) with no pane and no menu entry — vestigial, not pending.
+   *
+   * This is asserted on the RENDERED MARKUP and not on MENU_DEFS, because the
+   * list is the thing that was wrong: a case reading "Instalments" is absent
+   * from a list it was just deleted from proves nothing.
+   */
+  it("offers no Instalments tab, which a ruling withdrew", async () => {
+    const { DrawerMenu } = await import("./DrawerMenu")
+
+    const html = renderToStaticMarkup(
+      createElement(DrawerMenu, {
+        tab: "overview" as const,
+        onTab: () => {},
+        tenantId: 1,
+      })
     )
+
+    expect(html).not.toContain("Instalments")
+    expect(html).not.toContain("instalment")
   })
 })

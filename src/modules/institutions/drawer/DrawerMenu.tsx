@@ -31,17 +31,39 @@ export type DrawerTab =
  * THE ORDER IS THE CANVAS'S, WITH THE UNBUILT ITEMS SIMPLY ABSENT
  * ===================================================================
  * MI `menuDefs` runs: overview, students, lecturers, billing, tickets, infra,
- * regform, stream, inst, collect, site, progs, calendar, settle, contract,
- * payments, media, features, maint, import, audit — TWENTY-ONE, and the list
- * this note used to give had twenty: it dropped `inst` ("Instalments", at 9).
- * Re-read off the canvas rather than off the previous reading.
+ * regform, stream, collect, site, progs, calendar, settle, contract,
+ * payments, media, features, maint, import, audit — TWENTY, and every one of
+ * them now has a tab. Counted off `Marketing Intelligence.dc.html:5734-5755`,
+ * which is the whole array.
  *
- * ONE of the twenty-one has no tab yet — `inst` — so it is missing here
- * rather than misplaced, and each item arrives with its tab and route
- * together, as Programmes did. `regform` was the other until today: its route
- * is `/platform/registration-form` and its pane signposts to it (B143 §1).
+ * ===================================================================
+ * THIS NOTE CLAIMED TWENTY-ONE, WITH AN `inst` AT POSITION 9, AND THAT
+ * WAS WRONG IN BOTH DIRECTIONS
+ * ===================================================================
+ * An earlier correction "re-read off the canvas" and inserted a row the
+ * canvas does not draw. There is no `inst` entry in `menuDefs`, and the only
+ * occurrence of the word "Instalments" anywhere in the console canvas is the
+ * comment at MI:3417, sitting exactly where that pane would be:
  *
- * THAT LIST WAS SIX, THEN FOUR, THEN THREE, THEN TWO, AND IS NOW ONE. `payments` shipped
+ *   "B144 §B4: no console Instalments tab (B139 §6f). The flag lives in
+ *    Feature flags; the bursary runs plans in its portal."
+ *
+ * So the tab is not pending — it is WITHDRAWN. `RULINGS_B144.md:46` reads
+ * "B4: B139 §6f stands, so the console has no Instalments tab. B137 §3's
+ * instalments row is withdrawn." `dTabInst` does exist in the state object
+ * (MI:7760) and is the only one of the dTab* flags with no `<sc-if>` pane and
+ * no `menuDefs` entry: vestigial state the canvas left behind after B144 §B4,
+ * not a signal of intent. The previous note's "has no tab yet" read as
+ * pending work and was an invitation to build a row a ruling killed.
+ *
+ * A WRONG COUNT THAT EQUALS THE RIGHT TOTAL HIDES ITSELF, which is why this
+ * survived: the suite carried the same fabricated entry AND a matching
+ * exclusion, so `MENU_DEFS.length - UNBUILT.length` came to 20 — the true
+ * rendered count — and three assertions passed over a canvas that does not
+ * exist. The census there is now the literal 20, which can fail.
+ *
+ * THAT LIST WAS SIX, THEN FOUR, THEN THREE, THEN TWO, THEN ONE, AND IS NOW
+ * EMPTY. `payments` shipped
  * with the gateway and settlement-account cards; `calendar` shipped once the
  * console had a route that could SET a session's dates — provisioning writes a
  * dateless DRAFT (B134 §4), and before that route only a tenant user could

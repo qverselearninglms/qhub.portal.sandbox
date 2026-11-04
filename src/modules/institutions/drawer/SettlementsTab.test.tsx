@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client"
 import { ApiClientError } from "@/lib/clients/apiClient"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { SETTLEMENTS_PANE_PURPOSE } from "@/modules/platform-settlements/signpost"
+
 /**
  * The Settlements tab MOUNTED, for the two things a static render cannot
  * reach: §B3's period control, whose whole subject is what changes when an
@@ -2219,5 +2221,75 @@ describe("§ issuing, remitting and downloading", () => {
       // never an actor id, so nothing here pre-computes it.
       expect(host.textContent).toContain("a different person must void it")
     })
+  })
+})
+
+describe("§ B132 §3's signpost row, and where it belongs", () => {
+  /*
+   * The per-tenant reads this pane makes, seeded only so the component gets
+   * past them — the subject here is the header above them, not the statements.
+   */
+  beforeEach(() => {
+    mocks.statements.mockReturnValue({
+      data: [],
+      isPending: false,
+      error: null,
+    })
+    mocks.statement.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      error: null,
+    })
+    mocks.issue.mockReturnValue(actMock(vi.fn()))
+    mocks.remit.mockReturnValue(actMock(vi.fn()))
+    mocks.csv.mockReturnValue(actMock(vi.fn()))
+    mocks.withdraw.mockReturnValue(actMock(vi.fn()))
+    mocks.document.mockReturnValue(actMock(vi.fn()))
+    mocks.refund.mockReturnValue(actMock(vi.fn()))
+  })
+
+  /*
+   * ===================================================================
+   * THE REGRESSION THESE TWO CASES EXIST FOR
+   * ===================================================================
+   * `6e8a641` closed the audit's high finding by adding the signpost row —
+   * and derived "am I in the drawer?" from `tenantId !== undefined`. The
+   * full-screen route mounts this component WITH a tenantId as soon as an
+   * operator picks a school, so the row rendered there too: a 15px
+   * "Settlements" and a second purpose line under the page's own 22px head,
+   * and `href` pointing at the page it was already on.
+   *
+   * Three written rulings said not to, and none of them was enough on its
+   * own, because the test that should have caught it could not fail. The
+   * page's own suite mocks this component out entirely AND renders with no
+   * school picked, so its `not.toContain("Open full screen")` was passing
+   * against a `<div data-tab="1" />`.
+   *
+   * So the pair below is the discriminating signal: the SAME tenantId, the
+   * flag the only difference, and the opposite answer each way. A case that
+   * only asserted the absent link would pass against a component that never
+   * draws one.
+   */
+  it("draws the row, with the link, inside the drawer", async () => {
+    await mount(<SettlementsTab tenantId={41} inDrawer />)
+
+    expect(host.textContent).toContain("Open full screen")
+
+    const link = host.querySelector("a")
+
+    expect(link).not.toBeNull()
+    expect(link?.getAttribute("href")).toBe("/platform/settlements?tenant=41")
+  })
+
+  it("draws no row at all on the full-screen route", async () => {
+    await mount(<SettlementsTab tenantId={41} />)
+
+    // Not merely no LINK: the page draws its own head and purpose, so the
+    // whole row would say the same thing twice.
+    expect(host.textContent).not.toContain("Open full screen")
+    expect(
+      host.textContent,
+      "the pane's purpose line is the page's own, one level up"
+    ).not.toContain(SETTLEMENTS_PANE_PURPOSE)
   })
 })

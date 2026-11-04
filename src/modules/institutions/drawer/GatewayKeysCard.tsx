@@ -65,7 +65,10 @@ type CredentialRow = {
   key: string
   label: string
   kind: string
+  /** Design's ownership. NOT a writability test — see the gate below. */
   owner: string
+  /** Whether THIS console may write the row (`isPlatformWritten`). */
+  platformWritten?: boolean
   requiredFor: string
   set: boolean
   value: string | null
@@ -195,7 +198,36 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
       */}
       {(data.data ?? []).map((descriptor) => {
         const isSet = descriptor.set
-        const ownedByInstitution = descriptor.owner !== PLATFORM
+        /*
+         * ===================================================================
+         * WRITABILITY IS `platformWritten`, NOT `owner`
+         * ===================================================================
+         * This read `descriptor.owner !== PLATFORM`, and `owner` is a
+         * different question. `GatewayKeys::isPlatformWritten()` says so
+         * directly — "who owns a value and who may put bytes in its row are
+         * two questions" — and the schema suite next door has carried the
+         * counter-example since the second provider landed:
+         *
+         *   "THE ROW THAT MAKES `owner` UNSAFE AS A WRITABILITY TEST.
+         *    `globalpay_public_key` is declared institution-owned and is the
+         *    platform's to write, because it is the AES key a Global Pay
+         *    delivery is decrypted with. A console grading its Edit buttons
+         *    off this field would disable the one Global Pay row it can
+         *    actually write."
+         *
+         * Which is what this card did. Of Global Pay's five declared rows it
+         * offered an input for exactly one — `globalpay_base_url`, the only
+         * `owner: "platform"` row — and told the operator the four credential
+         * rows belonged to the school. The school cannot write that one
+         * either: `SettingController::refuseWhatAuthenticatesADelivery`
+         * closes its generic CRUD on it. So the row was writable from
+         * nowhere, and `accepts()` would have taken it all along.
+         *
+         * The fallback keeps the old test for an API that predates the field,
+         * which is wrong for one row rather than for every row.
+         */
+        const writable =
+          descriptor.platformWritten ?? descriptor.owner === PLATFORM
         const draft = drafts[descriptor.key] ?? ""
 
         return (
@@ -227,7 +259,7 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
               </span>
             </div>
 
-            {ownedByInstitution ? (
+            {!writable ? (
               <div
                 style={{ fontSize: 12, color: "var(--txt4)", paddingTop: 6 }}
               >

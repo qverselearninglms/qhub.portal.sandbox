@@ -646,6 +646,9 @@ export function InstitutionDrawer({
               tenantId={institution.id}
               shortName={institution.shortName}
               schoolName={institution.name}
+              /* B132 §3's signpost row belongs here and only here — B94 §12
+                 puts "Open full screen ↗" on drawer tabs and nowhere else. */
+              inDrawer
             />
           )}
 

@@ -121,6 +121,23 @@ export const gatewayRowSchema = z
     label: z.string(),
     kind: z.string(),
     owner: z.string(),
+    /**
+     * WHETHER THIS CONSOLE MAY WRITE THE ROW — `GatewayKeys::
+     * isPlatformWritten()`, and the only field that answers it.
+     *
+     * `owner` is Design's, and it is NOT this question: `globalpay_public_key`
+     * is declared institution-owned and is the platform's to write, because
+     * it is the AES key a Global Pay delivery is decrypted with. The schema
+     * suite beside this file has said so since the second provider landed —
+     * "A console grading its Edit buttons off this field would disable the one
+     * Global Pay row it can actually write" — and the card did exactly that
+     * until the API served this.
+     *
+     * OPTIONAL, because a console deployed against an API that predates the
+     * field must not throw on a parse. Absent falls back to the old test,
+     * which is wrong for one row out of fourteen rather than for all of them.
+     */
+    platformWritten: z.boolean().optional(),
     requiredFor: z.string(),
     set: z.boolean(),
     value: z.string().nullable(),

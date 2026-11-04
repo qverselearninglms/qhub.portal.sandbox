@@ -64,11 +64,25 @@ const config = (over: Record<string, unknown> = {}) => ({
   hasAdapter: true,
   mode: "live",
   data: [
+    /*
+     * THE REAL DECLARATION, which is not what this said.
+     *
+     * `GatewayKeys.php:594-601` declares `globalpay_public_key` with
+     * `'owner' => self::OWNER_INSTITUTION`, and the endpoint projects the
+     * declaration raw. This fixture said `owner: "platform"` — a value the
+     * endpoint never answers for this key — so the card's ownership gate was
+     * being exercised against a payload that could not exist, and the one row
+     * the gate got WRONG never reached it.
+     *
+     * Same failure as the `descriptors` lie above, and from the same cause: a
+     * fixture written from the code's assumption cannot discriminate.
+     */
     {
       key: "globalpay_public_key",
-      label: "Public key",
+      label: "Public key (sent as apiKey)",
       kind: "public",
-      owner: "platform",
+      owner: "institution",
+      platformWritten: true,
       requiredFor: "checkout",
       set: false,
       value: null,
@@ -183,6 +197,7 @@ describe("the gateway keys card", () => {
             label: "Merchant ID",
             kind: "identifier",
             owner: "institution",
+            platformWritten: false,
             requiredFor: "checkout",
             set: false,
             value: null,
@@ -197,12 +212,61 @@ describe("the gateway keys card", () => {
     expect(html).not.toContain("Replace it")
   })
 
-  /** And a platform-owned key DOES get the input — the discriminating half. */
-  it("offers an input for a key the platform may write", async () => {
+  /**
+   * ===================================================================
+   * THE ROW THAT MAKES `owner` UNSAFE AS A WRITABILITY TEST
+   * ===================================================================
+   * `globalpay_public_key` is declared OWNER_INSTITUTION and is the
+   * platform's to write: it is the AES key a Global Pay webhook delivery is
+   * decrypted with, so `GatewayKeys::isPlatformWritten()` admits it and
+   * `accepts()` takes the write. The school cannot write it either — its
+   * generic CRUD is refused the row by
+   * `SettingController::refuseWhatAuthenticatesADelivery` — so a console that
+   * withholds the input leaves the row writable from nowhere at all.
+   *
+   * The card graded its inputs off `owner` and did exactly that, for four of
+   * Global Pay's five rows. `platform-gateway/schemas/index.test.ts:115-134`
+   * had named this hazard in as many words since the second provider landed:
+   * "A console grading its Edit buttons off this field would disable the one
+   * Global Pay row it can actually write."
+   *
+   * THIS IS THE DISCRIMINATING PAIR WITH THE CASE ABOVE: both rows carry
+   * `owner: "institution"`, and only `platformWritten` differs. A pair that
+   * varied the owner too would pass against the old gate.
+   */
+  it("offers an input for an institution-owned row the platform writes", async () => {
     const html = await render(config())
 
+    expect(html).toContain("Public key (sent as apiKey)")
     expect(html).toContain("Enter it")
     expect(html).not.toContain("The school owns this one")
+  })
+
+  /**
+   * AND IT FALLS BACK TO `owner` FOR AN API THAT PREDATES THE FIELD, which is
+   * wrong for one row out of fourteen rather than for all of them — the state
+   * this card was in. Asserted so the fallback is a decision rather than an
+   * accident of `?? undefined`.
+   */
+  it("falls back to the ownership when writability is not served", async () => {
+    const withoutTheField = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_base_url",
+            label: "Base URL",
+            kind: "identifier",
+            owner: "platform",
+            requiredFor: "checkout",
+            set: false,
+            value: null,
+          },
+        ],
+      })
+    )
+
+    expect(withoutTheField).toContain("Enter it")
+    expect(withoutTheField).not.toContain("The school owns this one")
   })
 
   it("renders nothing until the read answers", async () => {
