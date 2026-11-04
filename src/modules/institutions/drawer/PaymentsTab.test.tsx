@@ -112,6 +112,64 @@ describe("the Payments tab's composition", () => {
     expect(said).not.toContain("Provider, Webhook")
   })
 
+  it("splits into the drawn two columns, with the readiness card above them", async () => {
+    await render()
+
+    const grid = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("grid-template-columns")
+    )
+
+    expect(grid).toBeDefined()
+
+    // minmax(0,1fr) and NOT 1fr: a bare 1fr floors at min-content, so one
+    // long webhook URL would push its column past half.
+    const style = grid!.getAttribute("style") ?? ""
+    expect(style).toContain("minmax(0,1fr) minmax(0,1fr)")
+    expect(style).toContain("align-items: start")
+
+    // The readiness card sits ABOVE the split, not inside it.
+    const readiness = host.querySelector('[data-card="payment-gateway"]')
+    expect(readiness).not.toBeNull()
+    expect(grid!.contains(readiness!)).toBe(false)
+  })
+
+  it("puts Keys and Webhook left, and the three money cards right", async () => {
+    await render()
+
+    const grid = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("grid-template-columns")
+    )!
+    const columns = Array.from(grid.children)
+
+    expect(columns).toHaveLength(2)
+
+    const inside = (el: Element) =>
+      Array.from(el.querySelectorAll("[data-card]")).map((n) =>
+        n.getAttribute("data-card")
+      )
+
+    expect(inside(columns[0]!)).toEqual(["keys", "webhook"])
+    expect(inside(columns[1]!)).toEqual([
+      "settlement-accounts",
+      "where-each-fee-settles",
+      "held-payments",
+    ])
+  })
+
+  it("lets both columns shrink below their content", async () => {
+    // `minWidth: 0` on each column, for the same reason as minmax(0, …): the
+    // floor applies again to the flex children inside the track.
+    await render()
+
+    const grid = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("grid-template-columns")
+    )!
+
+    for (const column of Array.from(grid.children)) {
+      expect(column.getAttribute("style") ?? "").toContain("min-width: 0")
+    }
+  })
+
   it("passes the school's short name to the card that needs it", async () => {
     // SettlementAccountsCard labels an account with it; a tab that dropped
     // the prop would render the card with an empty label and no type error.

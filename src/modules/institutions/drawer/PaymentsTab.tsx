@@ -71,40 +71,98 @@ export function PaymentsTab({
         FIRST AND FULL WIDTH, as drawn: the canvas puts "Payment gateway" above
         the two-column split (MI:3478), alone, so the readiness register reads
         across the whole pane before the eye reaches the cards that fix it.
-        Every other card in this pane sits inside that split.
       */}
       <GatewayReadinessCard tenantId={tenantId} />
 
-      <GatewayKeysCard tenantId={tenantId} />
+      {/*
+        THE SPLIT, lifted from MI:3485: `grid-template-columns:minmax(0,1fr)
+        minmax(0,1fr)` with a 16px gap and `align-items:start`.
+
+        `minmax(0, 1fr)` AND NOT `1fr`, which is the one part of this worth
+        saying out loud. A bare `1fr` floors at the content's min-content
+        width, so one wide child — a long webhook URL in a mono slot, an
+        account number, a fee category that does not wrap — pushes its column
+        past half and squeezes the other. `minmax(0, …)` lets the track shrink
+        below that and hands the overflow to the child, which is why each
+        column also carries `minWidth: 0`: the same floor applies again to the
+        flex children inside it.
+
+        `align-items: start` so a short column does not stretch its cards to
+        match a tall neighbour. Without it the Keys card would grow to the
+        height of the three cards beside it and draw a long empty tail.
+      */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
+          gap: 16,
+          alignItems: "start",
+        }}
+      >
+        {/*
+          LEFT — the canvas runs Provider → Keys → Webhook (MI:3487, 3497,
+          3505). Provider is not built, so this column opens on Keys; Webhook
+          stays last in it, because registering the URL is the step after the
+          credentials it authenticates.
+        */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+            minWidth: 0,
+          }}
+        >
+          <GatewayKeysCard tenantId={tenantId} />
+          <WebhookCard tenantId={tenantId} />
+        </div>
+
+        {/*
+          RIGHT — Settlement accounts → Where each fee settles → What students
+          see → Held payments → Changes (MI:3518, 3533, 3549, 3558, 3565). Two
+          of those five are not built, so this column is the other three in
+          their drawn order.
+        */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+            minWidth: 0,
+          }}
+        >
+          <SettlementAccountsCard
+            tenantId={tenantId}
+            schoolShortName={schoolShortName}
+          />
+          <SettlementRoutesCard tenantId={tenantId} />
+
+          {/*
+            HELD PAYMENTS IS DRAWN HERE AND NOWHERE ELSE — a sweep of every
+            drawn pane finds the card's heading in `dTabPay` alone, and the
+            canvas puts it in this column after "Where each fee settles". It
+            had been mounted on Infrastructure for a positional reason its own
+            comment recorded and that has expired: "The dedicated Payments tab
+            is not built — DrawerMenu has no `payments` key … this card
+            relocates with its siblings when it lands." The tab landed on
+            2026-10-25.
+
+            Its read gate moved with it, to `settlements.read` alone: B100
+            ruling 3d minted the settlement keys and said in terms not to reuse
+            the `infrastructure.*` ones, and a queue of a school's held money
+            is a settlement surface. Marking one refunded is still
+            `settlements.remit` — the read grant is not the act grant.
+          */}
+          <HeldPaymentsCard tenantId={tenantId} />
+        </div>
+      </div>
 
       {/*
-        AFTER KEYS, as drawn: the canvas's left column runs Provider → Keys →
-        Webhook (MI:3487, 3497, 3505), and Webhook sits last in it because
-        registering the URL is the step after the credentials it authenticates.
+        FULL WIDTH AND LAST, because it is a note about the whole pane rather
+        than about either column. Not drawn — the canvas has no such line — so
+        it stays visibly a disclosure and not a card: no shadow, no radius, the
+        panel ground and the muted ink this estate uses for an aside.
       */}
-      <WebhookCard tenantId={tenantId} />
-      <SettlementAccountsCard
-        tenantId={tenantId}
-        schoolShortName={schoolShortName}
-      />
-      <SettlementRoutesCard tenantId={tenantId} />
-
-      {/*
-        HELD PAYMENTS IS DRAWN HERE AND NOWHERE ELSE. The canvas puts it in
-        `dTabPay`'s right column, after "Where each fee settles" — a sweep of
-        every drawn pane finds the card's heading in that pane alone. It had
-        been mounted on Infrastructure for a positional reason that its own
-        comment recorded and that has expired: "The dedicated Payments tab is
-        not built — DrawerMenu has no `payments` key … this card relocates
-        with its siblings when it lands." The tab landed on 2026-10-25.
-
-        Its read gate moved with it: `GET …/held-payments` now admits
-        `settlements.read` as well as `infrastructure.read`, so a payments
-        operator can read the queue and nobody who could read it before has
-        lost that. Marking one refunded is still `settlements.remit`.
-      */}
-      <HeldPaymentsCard tenantId={tenantId} />
-
       <div
         style={{
           border: "1px solid var(--line)",
