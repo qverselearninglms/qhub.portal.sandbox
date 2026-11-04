@@ -258,3 +258,99 @@ export function readinessHead(
     ? "1 thing to fix before payments open"
     : `${unmet} things to fix before payments open`
 }
+
+/* ── The status pill, and the marks beside each clause ──────────────────── */
+
+/**
+ * The pill's words, by the server's own status — MI:3479, `gateway.js:127`.
+ *
+ * THE CANVAS DERIVES THESE FROM TWO FACTS and the server from one. The canvas
+ * writes `ok ? (mode === "live" ? … : …) : …`, computing `ok` from its own
+ * checks and reading `mode` separately; the wire carries a single `status`
+ * that has already folded both together (`not_ready` wins over either mode —
+ * schemas/index.ts: "any blocking clause makes it `not_ready`, otherwise it is
+ * the selected mode"). So the three canvas branches map one-to-one onto the
+ * three statuses, and taking the server's is strictly better than recomputing
+ * `ok` here from the eleven clauses: the register folds in go-live blockers
+ * this card does not draw, which is the same reason `readinessHead` counts
+ * only its own set.
+ */
+export const GATEWAY_PILL: Record<string, string> = {
+  not_ready: "NOT READY · PAYMENTS REFUSED",
+  ready_test: "TEST MODE · NO REAL MONEY",
+  ready_live: "LIVE · TAKING PAYMENTS",
+}
+
+/**
+ * The pill's ink and ground, from the canvas's own `TONE` table
+ * (`gateway.js:17`): `good` for live, `warn` for test, `neg` for not ready.
+ */
+export const GATEWAY_PILL_TONE: Record<string, { ink: string; bg: string }> = {
+  not_ready: { ink: "var(--neg)", bg: "var(--neg-bg)" },
+  ready_test: { ink: "var(--warn)", bg: "var(--warn-bg)" },
+  ready_live: { ink: "var(--accent)", bg: "var(--good-bg)" },
+}
+
+/**
+ * The mark and tone for one clause state — `gateway.js:130`'s `MK`.
+ *
+ * The canvas keys this by its own four names (`met`, `unmet`, `na`,
+ * `pending`); the wire's are `met`, `unmet`, `not_applicable`,
+ * `pending_slice` (`CLAUSE_STATES`). Mapped here rather than at the surface so
+ * a state the server adds later lands in one place, and so the pairing of the
+ * two vocabularies is a thing a test can read.
+ */
+export const CLAUSE_MARK: Record<string, { mark: string; tone: string }> = {
+  met: { mark: "✓", tone: "var(--accent)" },
+  unmet: { mark: "✕", tone: "var(--neg)" },
+  not_applicable: { mark: "—", tone: "var(--txt4)" },
+  pending_slice: { mark: "◷", tone: "var(--txt4)" },
+}
+
+/** One drawn row of the readiness grid. */
+export type ReadinessRow = {
+  code: string
+  mark: string
+  tone: string
+  text: string
+}
+
+/**
+ * The card's rows, in the register's order, dropping every clause that cannot
+ * be worded.
+ *
+ * ORDERED BY `READINESS_ORDER` AND NOT BY THE RESPONSE, because the drawn grid
+ * fills left-to-right and an operator reading it twice should find a row in
+ * the same place both times; the server's array order is not promised. A
+ * clause the server sends that is not in the order sinks to the end rather
+ * than vanishing, so a register that grows still draws.
+ *
+ * A NULL SENTENCE DROPS THE ROW, which is `readinessSaid`'s contract and the
+ * reason it answers null at all: "Gateway fee borne by ." is worse on a
+ * readiness card than a row that is visibly not there. That means the grid can
+ * be shorter than the register, and `readinessHead` counts the register — the
+ * two numbers are deliberately about different things, which the header's own
+ * note explains.
+ */
+export function readinessRows(
+  clauses: ReadonlyArray<Pick<ReadinessClause, "code" | "state">>,
+  operands: ReadinessOperands = {}
+): ReadinessRow[] {
+  const rank = (code: string) => {
+    const at = READINESS_ORDER.indexOf(code)
+
+    return at === -1 ? READINESS_ORDER.length : at
+  }
+
+  return [...clauses]
+    .sort((a, b) => rank(a.code) - rank(b.code))
+    .map((clause) => {
+      const text = readinessSaid(clause, operands)
+      const mark = CLAUSE_MARK[clause.state]
+
+      if (text === null || mark === undefined) return null
+
+      return { code: clause.code, mark: mark.mark, tone: mark.tone, text }
+    })
+    .filter((row): row is ReadinessRow => row !== null)
+}

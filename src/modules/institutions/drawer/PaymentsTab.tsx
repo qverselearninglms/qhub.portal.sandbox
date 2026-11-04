@@ -1,6 +1,7 @@
 "use client"
 
 import { GatewayKeysCard } from "@/modules/institutions/drawer/GatewayKeysCard"
+import { GatewayReadinessCard } from "@/modules/institutions/drawer/GatewayReadinessCard"
 import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
 import { SettlementAccountsCard } from "@/modules/institutions/drawer/SettlementAccountsCard"
 import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRoutesCard"
@@ -65,6 +66,14 @@ export function PaymentsTab({
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/*
+        FIRST AND FULL WIDTH, as drawn: the canvas puts "Payment gateway" above
+        the two-column split (MI:3478), alone, so the readiness register reads
+        across the whole pane before the eye reaches the cards that fix it.
+        Every other card in this pane sits inside that split.
+      */}
+      <GatewayReadinessCard tenantId={tenantId} />
+
       <GatewayKeysCard tenantId={tenantId} />
       <SettlementAccountsCard
         tenantId={tenantId}
@@ -98,8 +107,8 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        Payment gateway, Provider, Webhook, What students see and Changes are
-        drawn for this tab and not built yet.
+        Provider, Webhook, What students see and Changes are drawn for this tab
+        and not built yet.
       </div>
     </div>
   )

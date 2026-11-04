@@ -17,6 +17,9 @@ import { PaymentsTab } from "@/modules/institutions/drawer/PaymentsTab"
  * test here is the composition, which no other file asserts.
  */
 
+vi.mock("@/modules/institutions/drawer/GatewayReadinessCard", () => ({
+  GatewayReadinessCard: () => <div data-card="payment-gateway" />,
+}))
 vi.mock("@/modules/institutions/drawer/GatewayKeysCard", () => ({
   GatewayKeysCard: () => <div data-card="keys" />,
 }))
@@ -61,6 +64,7 @@ describe("the Payments tab's composition", () => {
     // dTabPay draws Keys in the left column, then Settlement accounts, Where
     // each fee settles and Held payments down the right.
     expect(cards()).toEqual([
+      "payment-gateway",
       "keys",
       "settlement-accounts",
       "where-each-fee-settles",
@@ -94,7 +98,6 @@ describe("the Payments tab's composition", () => {
     const said = host.textContent ?? ""
 
     for (const absent of [
-      "Payment gateway",
       "Provider",
       "Webhook",
       "What students see",
@@ -102,6 +105,11 @@ describe("the Payments tab's composition", () => {
     ]) {
       expect(said).toContain(absent)
     }
+
+    // The half that notices a card shipping: "Payment gateway" came off the
+    // line in the same commit that mounted it, and a line still naming a
+    // shipped card is the drift this pair exists to catch.
+    expect(said).not.toContain("Payment gateway, Provider")
   })
 
   it("passes the school's short name to the card that needs it", async () => {

@@ -4,6 +4,9 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 
 import {
+  CLAUSE_MARK,
+  GATEWAY_PILL,
+  GATEWAY_PILL_TONE,
   READINESS_ORDER,
   READINESS_READY,
   READINESS_REMEDY,
@@ -11,6 +14,10 @@ import {
   readinessHead,
   readinessSaid,
 } from "@/modules/platform-gateway/drawn"
+import {
+  CLAUSE_STATES,
+  GATEWAY_STATUSES,
+} from "@/modules/platform-gateway/schemas"
 
 /**
  * B144 §C1 — the gateway readiness register's copy.
@@ -314,5 +321,46 @@ describe("§C1's header", () => {
         clause("verified_accounts", "not_applicable"),
       ])
     ).toBe(READINESS_READY)
+  })
+})
+
+describe("the two vocabularies the card pairs", () => {
+  it("has a mark for every state the server can send", () => {
+    // CLAUSE_MARK maps the wire's names onto the canvas's four marks. A state
+    // added to the schema and not here drops its rows silently — the card
+    // would simply draw fewer than the register holds, which is the one
+    // failure mode of `readinessRows`'s null-drops-the-row rule.
+    for (const state of CLAUSE_STATES) {
+      expect(CLAUSE_MARK[state], `no mark for "${state}"`).toBeDefined()
+    }
+
+    expect(Object.keys(CLAUSE_MARK).sort()).toEqual([...CLAUSE_STATES].sort())
+  })
+
+  it("has a pill and a tone for every status the server can send", () => {
+    for (const status of GATEWAY_STATUSES) {
+      expect(GATEWAY_PILL[status], `no pill for "${status}"`).toBeDefined()
+      expect(GATEWAY_PILL_TONE[status], `no tone for "${status}"`).toBeDefined()
+    }
+
+    expect(Object.keys(GATEWAY_PILL).sort()).toEqual(
+      [...GATEWAY_STATUSES].sort()
+    )
+  })
+
+  it("gives the three statuses three different words and three different inks", () => {
+    // A table that mapped two statuses onto one pill would pass the coverage
+    // assertions above and still tell an operator that a school refusing
+    // payments was live.
+    const words = GATEWAY_STATUSES.map((s) => GATEWAY_PILL[s])
+    const inks = GATEWAY_STATUSES.map((s) => GATEWAY_PILL_TONE[s].ink)
+
+    expect(new Set(words).size).toBe(GATEWAY_STATUSES.length)
+    expect(new Set(inks).size).toBe(GATEWAY_STATUSES.length)
+  })
+
+  it("marks met and unmet differently, in mark AND in tone", () => {
+    expect(CLAUSE_MARK.met.mark).not.toBe(CLAUSE_MARK.unmet.mark)
+    expect(CLAUSE_MARK.met.tone).not.toBe(CLAUSE_MARK.unmet.tone)
   })
 })
