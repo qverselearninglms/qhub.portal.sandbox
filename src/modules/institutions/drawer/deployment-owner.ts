@@ -183,3 +183,35 @@ export function transferRefusal(draft: {
 
   return null
 }
+
+/* ── Open issues' healthy row — canvas:9016 ──────────────────────── */
+
+/**
+ * The severity chip on the healthy row.
+ *
+ * `dIssues`' healthy entry is `sev: "NONE"`, drawn through the same chip as
+ * P1/P2/P3 in `var(--accent)` on `var(--good-bg)`. It is a row and not an
+ * empty state, which is why the card has no authored sentence for the gap.
+ */
+export const NO_ISSUES_SEVERITY = "NONE"
+
+export const NO_OPEN_INCIDENTS = "No open incidents"
+
+/**
+ * "Last incident resolved 11 days ago" — the healthy row's meta.
+ *
+ * WHOLE DAYS, FLOORED, and never negative: a resolution stamped a few
+ * minutes ago is "today" rather than "0 days ago", which is the reading the
+ * drawn sentence's own "11 days ago" implies for its singular.
+ */
+export function lastIncidentResolved(
+  at: string,
+  now: Date = new Date()
+): string {
+  const days = Math.floor((now.getTime() - new Date(at).getTime()) / 86_400_000)
+
+  if (days <= 0) return "Last incident resolved today"
+  if (days === 1) return "Last incident resolved 1 day ago"
+
+  return `Last incident resolved ${days} days ago`
+}

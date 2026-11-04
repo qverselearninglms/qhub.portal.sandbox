@@ -752,3 +752,86 @@ describe("the Integrations card's rows", () => {
     }
   })
 })
+
+/* ───────────────────────── Open issues' drawn healthy row ──────────────── */
+
+/**
+ * The card used to filter every passing check out and print an authored
+ * sentence into the gap. `dIssues` (canvas:9016) is never empty: the healthy
+ * case is a ROW, through the same loop as a failing one.
+ */
+describe("Open issues", () => {
+  const SOURCE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/OverviewTab.tsx"),
+    "utf8"
+  )
+
+  it("no longer carries the authored empty-state sentence", () => {
+    /*
+     * Read off the source rather than a render, because the sentence's
+     * absence is the finding — and it was only ever reachable on a school
+     * with every check passing, which is the state a render would have to
+     * construct to prove it gone.
+     */
+    expect(SOURCE).not.toContain("Every check passing as of the last capture.")
+  })
+
+  it("draws the canvas's NONE chip and headline instead", () => {
+    expect(SOURCE).toContain("NO_ISSUES_SEVERITY")
+    expect(SOURCE).toContain("NO_OPEN_INCIDENTS")
+    // The drawn chip's tone pair for the healthy row, canvas:9017.
+    expect(SOURCE).toContain('background: "var(--good-bg)"')
+  })
+
+  it("takes the resolved stamp from the API, not from the checks", () => {
+    // The health checks say nothing about history, which is why the meta
+    // clause needed a field of its own.
+    expect(SOURCE).toContain(
+      "lastIncidentResolvedAt={detail?.lastIncidentResolvedAt"
+    )
+  })
+})
+
+/* ───────────────────────── the stat tile's drawn face ──────────────────── */
+
+describe("the stat tile's typography", () => {
+  const SOURCE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/OverviewTab.tsx"),
+    "utf8"
+  )
+
+  it("does not put the tile value in a face the canvas did not ask for", () => {
+    /*
+     * canvas:2580 sets font-size, weight, letter-spacing and colour on the
+     * tile value and nothing else. The canvas IS explicit about where it
+     * wants mono — inline on the issue severity chip (:2648) and the
+     * change-history stamp (:2509) — so a face it names elsewhere and not
+     * here is one it did not ask for. `.qhub-mono` also brings
+     * `font-variant-numeric: tabular-nums`, which changes the figure's width.
+     *
+     * Asserted on the tile's own declaration rather than on the file, because
+     * the file legitimately uses `.qhub-mono` four other times.
+     */
+    /*
+     * COMMENTS STRIPPED FIRST. The declaration this guards is preceded by a
+     * comment explaining why `.qhub-mono` is absent — so prose about the
+     * face reads as the face, and the guard failed against correct code.
+     * `focus-ring.test.ts` and `verbatim-diff.mjs` both strip for the same
+     * reason and both say so.
+     */
+    const bare = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
+      /(^|[^:"'`])\/\/.*$/gm,
+      "$1"
+    )
+    const tile = bare.slice(bare.indexOf("function Stat("))
+    const value = tile.slice(0, tile.indexOf("{tile.value}"))
+
+    expect(value.length).toBeGreaterThan(0)
+    expect(value).not.toContain("qhub-mono")
+  })
+
+  it("still uses mono where the canvas writes it inline", () => {
+    // The guard above must not become "no mono anywhere in this file".
+    expect(SOURCE).toContain("qhub-mono")
+  })
+})

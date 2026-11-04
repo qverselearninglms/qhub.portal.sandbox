@@ -8,6 +8,8 @@ import {
   LATEST_CHANGES,
   LATEST_CHANGES_DEPTH,
   NEW_OWNER_OPTION,
+  NO_ISSUES_SEVERITY,
+  NO_OPEN_INCIDENTS,
   NO_OWNER_LINE,
   OWNER_PILL,
   REASON_PLACEHOLDER,
@@ -15,6 +17,7 @@ import {
   TRANSFER,
   TRANSFER_OWNERSHIP,
   candidateLabel,
+  lastIncidentResolved,
   latestChanges,
   ownerInitials,
   ownerSubLine,
@@ -256,5 +259,52 @@ describe("the transfer's own refusals", () => {
     expect(
       transferRefusal({ ownerId: 4, reason: "T. Banda took the account on." })
     ).toBeNull()
+  })
+})
+
+describe("Open issues' healthy row", () => {
+  it("uses the canvas's own chip word and headline", () => {
+    // canvas:9016 — a ROW, not an empty state, which is why the card has no
+    // authored sentence for the gap.
+    expect(NO_ISSUES_SEVERITY).toBe("NONE")
+    expect(NO_OPEN_INCIDENTS).toBe("No open incidents")
+  })
+
+  it("counts whole days, in the drawn sentence", () => {
+    const now = new Date("2026-09-30T12:00:00Z")
+
+    expect(lastIncidentResolved("2026-09-19T12:00:00Z", now)).toBe(
+      "Last incident resolved 11 days ago"
+    )
+  })
+
+  it("says 'today' rather than '0 days ago'", () => {
+    /*
+     * The drawn sentence's "11 days ago" implies whole days; a resolution
+     * stamped twenty minutes ago is today, and "0 days ago" reads as a
+     * rendering fault.
+     */
+    const now = new Date("2026-09-30T12:00:00Z")
+
+    expect(lastIncidentResolved("2026-09-30T11:40:00Z", now)).toBe(
+      "Last incident resolved today"
+    )
+  })
+
+  it("keeps the singular singular", () => {
+    const now = new Date("2026-09-30T12:00:00Z")
+
+    expect(lastIncidentResolved("2026-09-29T11:00:00Z", now)).toBe(
+      "Last incident resolved 1 day ago"
+    )
+  })
+
+  it("never counts backwards from a stamp in the future", () => {
+    // Clock skew between the API's host and the reader's browser is enough.
+    const now = new Date("2026-09-30T12:00:00Z")
+
+    expect(lastIncidentResolved("2026-10-02T12:00:00Z", now)).toBe(
+      "Last incident resolved today"
+    )
   })
 })

@@ -125,6 +125,15 @@ export type MetricPoint = {
 export type InstitutionObservability = {
   health: HealthStatus
   checks: HealthCheck[]
+  /**
+   * When an incident that reached this school was last closed, or null.
+   *
+   * Read by Open issues' healthy row, whose drawn meta is "Last incident
+   * resolved {n} days ago" (canvas:9016). Optional on the type because a
+   * console deployed ahead of the API that serves it would otherwise lose the
+   * whole detail read over one absent key.
+   */
+  lastIncidentResolvedAt?: string | null
   current: {
     users?: number
     students?: number

@@ -43,6 +43,11 @@ import type { Institution } from "@/modules/institutions/types"
 import { GoLiveChecklistCard } from "@/modules/institutions/drawer/GoLiveChecklistCard"
 import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
 import { DeploymentCard } from "@/modules/institutions/drawer/DeploymentCard"
+import {
+  NO_ISSUES_SEVERITY,
+  NO_OPEN_INCIDENTS,
+  lastIncidentResolved,
+} from "@/modules/institutions/drawer/deployment-owner"
 
 export function OverviewTab({
   institution,
@@ -166,7 +171,10 @@ export function OverviewTab({
             and why it moved. The card is still exported from this file, which
             is now a misnomer; moving the file is a mechanical step of its own.
           */}
-          <OpenIssues checks={detail?.checks ?? []} />
+          <OpenIssues
+            checks={detail?.checks ?? []}
+            lastIncidentResolvedAt={detail?.lastIncidentResolvedAt ?? null}
+          />
           <Integrations checks={detail?.checks ?? []} />
           <RecentActivity
             entries={(activity ?? []).slice(0, 6).map((a) => ({
@@ -853,7 +861,23 @@ export function PrimaryAdminCard({
   )
 }
 
-function OpenIssues({ checks }: { checks: HealthCheck[] }) {
+/**
+ * Open issues — canvas:2644-2655.
+ *
+ * THE HEALTHY CASE IS A ROW, NOT AN EMPTY STATE. `dIssues` (canvas:9016) is
+ * never empty: a healthy school draws
+ * `{ sev: "NONE", what: "No open incidents", meta: "Last incident resolved
+ * 11 days ago" }` through the same loop as a failing one. The card used to
+ * filter every passing check out and then print an authored sentence into
+ * the gap, which is the improvisation the fidelity audit names.
+ */
+function OpenIssues({
+  checks,
+  lastIncidentResolvedAt,
+}: {
+  checks: HealthCheck[]
+  lastIncidentResolvedAt: string | null
+}) {
   const issues = checks.filter((c) => c.status !== "OK")
 
   return (
@@ -872,13 +896,51 @@ function OpenIssues({ checks }: { checks: HealthCheck[] }) {
       {issues.length === 0 && (
         <div
           style={{
-            fontSize: 12.5,
-            color: "var(--txt3)",
-            paddingTop: 9,
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            padding: "9px 0",
             borderTop: "1px solid var(--line2)",
+            fontSize: 13,
           }}
         >
-          Every check passing as of the last capture.
+          <span
+            className="qhub-mono"
+            style={{
+              fontSize: 10,
+              letterSpacing: ".05em",
+              padding: "3px 7px",
+              borderRadius: 6,
+              color: "var(--accent)",
+              background: "var(--good-bg)",
+              whiteSpace: "nowrap",
+              marginTop: 1,
+            }}
+          >
+            {NO_ISSUES_SEVERITY}
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 500, lineHeight: 1.4 }}>
+              {NO_OPEN_INCIDENTS}
+            </div>
+            {/*
+              The drawn meta is "Last incident resolved {n} days ago". A
+              school that has never had one resolved has no such clause and
+              the row carries the headline alone — the same rule the owner
+              sub-line follows, rather than a date nobody recorded.
+            */}
+            {lastIncidentResolvedAt !== null && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: "var(--txt3)",
+                  marginTop: 2,
+                }}
+              >
+                {lastIncidentResolved(lastIncidentResolvedAt)}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1299,8 +1361,18 @@ function Stat({ tile }: { tile: StatTile }) {
           whiteSpace: "nowrap",
         }}
       >
+        {/*
+          NO `.qhub-mono` HERE. canvas:2580 sets font-size, weight,
+          letter-spacing and colour on this div and nothing else, and the
+          canvas is explicit about where it DOES want mono — it writes
+          `font-family:'Geist Mono', monospace` inline on the issue severity
+          chip (:2648) and on the change-history stamp (:2509). A face the
+          canvas names elsewhere and not here is a face it did not ask for,
+          and `.qhub-mono` also brings `font-variant-numeric: tabular-nums`
+          (platform-tokens.css:233-236), which changes the figure's own
+          width.
+        */}
         <div
-          className="qhub-mono"
           style={{
             fontSize: 21,
             fontWeight: 600,
