@@ -23,6 +23,9 @@ vi.mock("@/modules/institutions/drawer/GatewayReadinessCard", () => ({
 vi.mock("@/modules/institutions/drawer/GatewayKeysCard", () => ({
   GatewayKeysCard: () => <div data-card="keys" />,
 }))
+vi.mock("@/modules/institutions/drawer/WebhookCard", () => ({
+  WebhookCard: () => <div data-card="webhook" />,
+}))
 vi.mock("@/modules/institutions/drawer/SettlementAccountsCard", () => ({
   SettlementAccountsCard: () => <div data-card="settlement-accounts" />,
 }))
@@ -66,6 +69,7 @@ describe("the Payments tab's composition", () => {
     expect(cards()).toEqual([
       "payment-gateway",
       "keys",
+      "webhook",
       "settlement-accounts",
       "where-each-fee-settles",
       "held-payments",
@@ -97,12 +101,7 @@ describe("the Payments tab's composition", () => {
 
     const said = host.textContent ?? ""
 
-    for (const absent of [
-      "Provider",
-      "Webhook",
-      "What students see",
-      "Changes",
-    ]) {
+    for (const absent of ["Provider", "What students see", "Changes"]) {
       expect(said).toContain(absent)
     }
 
@@ -110,6 +109,7 @@ describe("the Payments tab's composition", () => {
     // line in the same commit that mounted it, and a line still naming a
     // shipped card is the drift this pair exists to catch.
     expect(said).not.toContain("Payment gateway, Provider")
+    expect(said).not.toContain("Provider, Webhook")
   })
 
   it("passes the school's short name to the card that needs it", async () => {

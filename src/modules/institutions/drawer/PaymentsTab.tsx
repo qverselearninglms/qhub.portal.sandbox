@@ -2,6 +2,7 @@
 
 import { GatewayKeysCard } from "@/modules/institutions/drawer/GatewayKeysCard"
 import { GatewayReadinessCard } from "@/modules/institutions/drawer/GatewayReadinessCard"
+import { WebhookCard } from "@/modules/institutions/drawer/WebhookCard"
 import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard"
 import { SettlementAccountsCard } from "@/modules/institutions/drawer/SettlementAccountsCard"
 import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRoutesCard"
@@ -75,6 +76,13 @@ export function PaymentsTab({
       <GatewayReadinessCard tenantId={tenantId} />
 
       <GatewayKeysCard tenantId={tenantId} />
+
+      {/*
+        AFTER KEYS, as drawn: the canvas's left column runs Provider → Keys →
+        Webhook (MI:3487, 3497, 3505), and Webhook sits last in it because
+        registering the URL is the step after the credentials it authenticates.
+      */}
+      <WebhookCard tenantId={tenantId} />
       <SettlementAccountsCard
         tenantId={tenantId}
         schoolShortName={schoolShortName}
@@ -107,8 +115,8 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        Provider, Webhook, What students see and Changes are drawn for this tab
-        and not built yet.
+        Provider, What students see and Changes are drawn for this tab and not
+        built yet.
       </div>
     </div>
   )

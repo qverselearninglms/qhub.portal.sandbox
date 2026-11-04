@@ -354,3 +354,77 @@ export function readinessRows(
     })
     .filter((row): row is ReadinessRow => row !== null)
 }
+
+/* ── The Webhook card ───────────────────────────────────────────────────── */
+
+/**
+ * The providers the canvas names, and the one it keeps for verifying only.
+ *
+ * `gateway.js:21-22` holds both tables and a `NAME` helper that falls through
+ * `PROVIDERS → LEGACY → the slug`. Mirrored here rather than imported: the one
+ * slug→name map in this repo is `PROVIDER_NAMES` in `portal/data/billing.ts`,
+ * which is module-private, carries two of the five, and belongs to the TENANT
+ * portal's billing data — reaching into it from the platform console would
+ * couple two apps through a private const to save six lines.
+ *
+ * FIVE, NOT TWO, because the canvas names five and the registry owns a
+ * six-provider vocabulary; a school re-pointed at Paystack should read
+ * "Paystack" rather than a slug the day the adapter lands.
+ */
+export const GATEWAY_PROVIDER_NAMES: Record<string, string> = {
+  globalpay: "Global Pay",
+  paystack: "Paystack",
+  flutterwave: "Flutterwave",
+  remita: "Remita",
+  interswitch: "Interswitch",
+}
+
+/**
+ * Verify-only, and deliberately separate from the table above.
+ *
+ * B84 made Credo verify-only: it opens no new checkout and is not selectable,
+ * while its past payments must keep verifying. Keeping it out of
+ * `GATEWAY_PROVIDER_NAMES` means a surface that lists selectable providers
+ * cannot accidentally offer it by iterating the map.
+ */
+export const GATEWAY_LEGACY_NAMES: Record<string, string> = {
+  credo: "Credo",
+}
+
+/**
+ * A provider's drawn name, falling through to its own slug — `gateway.js:23`.
+ *
+ * The slug is a truthful label where a guessed capitalisation is not, and it
+ * means a provider added to the backend draws something readable before Design
+ * has named it.
+ */
+export function providerName(slug: string | null | undefined): string | null {
+  const key = (slug ?? "").trim()
+
+  if (key === "") return null
+
+  return GATEWAY_PROVIDER_NAMES[key] ?? GATEWAY_LEGACY_NAMES[key] ?? key
+}
+
+/** What "Send test event" would be for — kept out of the sub-line's slot. */
+export const WEBHOOK_NO_TEST_MODE =
+  " Global Pay has no test mode yet, so there's no test charge; the go-live test registration is waived instead."
+
+/**
+ * The Webhook card's sub-line — `gateway.js`'s `pgHookSub`.
+ *
+ * "Register this URL with {name} — one route for every provider.", and for
+ * Global Pay a second sentence saying why there is no test charge. Note the
+ * canvas reaches for `PROVIDERS[provider]` here and NOT its `NAME` helper, so
+ * an unknown slug falls through to "the school's gateway" rather than to the
+ * slug itself — which is right in a sentence an operator is meant to act on.
+ */
+export function webhookSub(provider: string | null | undefined): string {
+  const key = (provider ?? "").trim()
+  const named = GATEWAY_PROVIDER_NAMES[key] ?? "the school's gateway"
+
+  return (
+    `Register this URL with ${named} — one route for every provider.` +
+    (key === "globalpay" ? WEBHOOK_NO_TEST_MODE : "")
+  )
+}
