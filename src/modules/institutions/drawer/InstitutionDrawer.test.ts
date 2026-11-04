@@ -121,6 +121,9 @@ import {
   resumeConfirm,
   suspendConfirm,
   suspendLearners,
+  ownerInitials,
+  ownerName,
+  ownerWhen,
 } from "@/modules/institutions/drawer/InstitutionDrawer"
 import type { Institution } from "@/modules/institutions/types"
 
@@ -487,5 +490,42 @@ describe("the drawer's Programmes tab", () => {
      * click.
      */
     expect(source).toContain('onOpenLecturers={() => setTab("lecturers")}')
+  })
+})
+
+describe("the header's owner row (MI:2411)", () => {
+  it("takes initials from spaces AND dots, so an initialled name is not '.R'", () => {
+    expect(ownerInitials("A. Rivera")).toBe("AR")
+    expect(ownerInitials("Chidi Agu")).toBe("CA")
+    expect(ownerInitials("ops")).toBe("O")
+  })
+
+  it("keeps at most two, as drawn", () => {
+    expect(ownerInitials("One Two Three Four")).toBe("OT")
+  })
+
+  it("names the operator when there is one", () => {
+    expect(ownerName({ name: "A. Rivera", at: null })).toBe("A. Rivera")
+  })
+
+  it("uses the canvas's own words when nobody is recorded", () => {
+    // Drawn copy (`dOwnName`'s else branch), which is why the row ships for a
+    // school with no provisioning row instead of disappearing.
+    expect(ownerName(null)).toBe("not recorded")
+    expect(ownerName(undefined)).toBe("not recorded")
+  })
+
+  it("appends the DAY it was deployed, not the time", () => {
+    // `dOwnHWhen` is the day half of the canvas's stamp.
+    const when = ownerWhen({ name: "A. Rivera", at: "2026-09-13T09:30:00Z" })
+
+    expect(when.startsWith(" · ")).toBe(true)
+    expect(when).not.toMatch(/\d\d:\d\d/)
+  })
+
+  it("appends nothing at all when there is no timestamp", () => {
+    // A separator with nothing after it is worse than no separator.
+    expect(ownerWhen({ name: "A. Rivera", at: null })).toBe("")
+    expect(ownerWhen(null)).toBe("")
   })
 })

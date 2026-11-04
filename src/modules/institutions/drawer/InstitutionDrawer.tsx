@@ -269,6 +269,87 @@ export function InstitutionDrawer({
             {headerMeta(institution, lastCapture(observability?.series))}
           </div>
 
+          {/*
+            WHO DEPLOYED THIS SCHOOL — MI:2411, and the drawer shipped without
+            it. The canvas draws an avatar, "Deployed by {name}{ · day}" and an
+            OWNER pill, under the meta line and above the data-residency row.
+
+            IT IS A CONTROL, and its destination exists: `dOwnHist` is
+            `setState({ dTab: "audit" })`, so the row opens the Audit tab —
+            which ships. That is why this is a button rather than a line of
+            text.
+
+            `deployedBy` is null on the estate list, which does not carry it,
+            and null for a school with no provisioning row. The canvas words
+            the second case ("not recorded"), so the row draws either way
+            rather than vanishing and leaving the school looking unowned.
+          */}
+          <button
+            type="button"
+            onClick={() => setTab("audit")}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 5,
+              cursor: "pointer",
+              background: "transparent",
+              border: "none",
+              padding: 0,
+              font: "inherit",
+              textAlign: "left",
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 99,
+                background:
+                  institution.deployedBy == null
+                    ? "var(--panel)"
+                    : "var(--accent-soft)",
+                color:
+                  institution.deployedBy == null
+                    ? "var(--txt4)"
+                    : "var(--accent)",
+                fontSize: 8.5,
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flex: "0 0 18px",
+              }}
+            >
+              {institution.deployedBy == null
+                ? ""
+                : ownerInitials(institution.deployedBy.name)}
+            </span>
+
+            <span style={{ fontSize: 12, color: "var(--txt2)" }}>
+              Deployed by{" "}
+              <b style={{ fontWeight: 600, color: "var(--txt)" }}>
+                {ownerName(institution.deployedBy)}
+              </b>
+              {ownerWhen(institution.deployedBy)}
+            </span>
+
+            <span
+              style={{
+                fontFamily: "'Geist Mono', monospace",
+                fontSize: 9,
+                letterSpacing: ".07em",
+                padding: "2px 6px",
+                borderRadius: 999,
+                color: "var(--accent)",
+                background: "var(--accent-soft)",
+              }}
+            >
+              OWNER
+            </span>
+          </button>
+
           {/* Where this school's data actually sits (bundle 13, README:1510
                 -1513). The canvas draws it under the meta line behind the
                 database cylinder, and the drawn icon is lifted with it. */}
@@ -854,6 +935,53 @@ export function dataHome(
  * "no quota set — nothing warns before the disk does", which is a different
  * sentence from this one.
  */
+/**
+ * The initials in the header's owner avatar — MI's `dOwnHIni`.
+ *
+ * The canvas splits on spaces AND dots, so "A. Rivera" gives "AR" rather than
+ * ".R": an operator recorded with an initial in their username is the common
+ * case, and the dot is not a letter. Two at most, as drawn.
+ */
+export function ownerInitials(name: string): string {
+  return name
+    .split(/[ .]+/)
+    .filter(Boolean)
+    .map((word) => word[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+}
+
+/**
+ * The name in "Deployed by …", or the canvas's own words for an unrecorded one.
+ *
+ * "not recorded" IS DRAWN (`dOwnName`'s else branch), which is why this row
+ * ships at all for a school with no provisioning row: the absent case has
+ * wording, so the row states the gap instead of disappearing and leaving an
+ * operator to wonder whether anyone owns the school.
+ */
+export function ownerName(deployedBy: Institution["deployedBy"]): string {
+  return deployedBy?.name ?? "not recorded"
+}
+
+/**
+ * " · 13 Sep" — the day the school was deployed, appended to the name.
+ *
+ * `dOwnHWhen` is `" · " + stamp(o.at).split(" · ")[0]`, i.e. the DAY half of
+ * the canvas's stamp and not its time, so this is `dayWat` and not
+ * `dayTimeWat`. Empty when there is no row and when the row carries no
+ * timestamp — a separator with nothing after it is worse than no separator.
+ */
+export function ownerWhen(deployedBy: Institution["deployedBy"]): string {
+  const at = deployedBy?.at
+
+  if (at === null || at === undefined) return ""
+
+  const day = dayWat(at)
+
+  return day === "" ? "" : ` · ${day}`
+}
+
 export function storageChip(
   storage: Infrastructure["fileStorage"] | undefined
 ): string | null {

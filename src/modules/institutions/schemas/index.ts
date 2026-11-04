@@ -131,6 +131,20 @@ export const institutionSchema = z.object({
    * missing key.
    */
   liveAt: z.string().nullish(),
+  /**
+   * Who provisioned this school, and when — MI:2411's header row.
+   *
+   * Null on the estate list, which does not carry it: the shaper gates it on
+   * the one-school read because it costs an audit query per row. Null here
+   * means "not read", not "nobody" — a run with no operator behind it answers
+   * 'System'.
+   */
+  deployedBy: z
+    .object({
+      name: z.string(),
+      at: z.string().nullable(),
+    })
+    .nullish(),
   plan: z.string().nullable(),
   // Null unless downtime is announced for this institution.
   maintenance: z
