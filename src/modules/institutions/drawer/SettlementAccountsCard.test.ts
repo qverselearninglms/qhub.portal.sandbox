@@ -42,6 +42,7 @@ type Account = {
   verifiedAt: string | null
   verifiedByName: string | null
   removable: boolean
+  routedCategories?: string[]
 }
 
 let answer: unknown
@@ -62,6 +63,7 @@ const account = (over: Partial<Account> = {}): Account => ({
   verifiedAt: null,
   verifiedByName: null,
   removable: true,
+  routedCategories: [],
   ...over,
 })
 
@@ -78,11 +80,146 @@ async function render(state: unknown): Promise<string> {
 }
 
 describe("the settlement accounts card", () => {
-  it("tells a school with no accounts why it matters", async () => {
+  /**
+   * MI:3518's empty state is THREE WORDS AND A FULL STOP. A second sentence
+   * about statements had been appended — true and useful, which is exactly
+   * the judgement the project rule forbids making on a surface whose copy is
+   * all drawn.
+   */
+  it("says only what the canvas draws for a school with no accounts", async () => {
     const html = await render({ migrated: true, accounts: [], terms: null })
 
-    expect(html).toContain("No accounts yet")
-    expect(html).toContain("cannot be issued")
+    expect(html).toContain("No accounts yet.")
+    expect(html).not.toContain("cannot be issued")
+  })
+
+  /**
+   * MI:3516's HEAD ROW: the drawn 15px/600 sentence-case title, and
+   * `Add account` pinned right by margin-left:auto as an accent-bordered
+   * pill.
+   *
+   * It had been a mono, 11px, .14em-tracked uppercase eyebrow — a different
+   * typographic idiom from every other head in dTabPay — and the control sat
+   * at the very BOTTOM of the card, after every account row, as a ghost
+   * button reading "+ Add account". Both the position and the label changed,
+   * and the "+" is drawn nowhere.
+   */
+  it("heads the card as drawn, with Add account in the head row", async () => {
+    const html = await render({ migrated: true, accounts: [], terms: null })
+
+    expect(html).toContain(">Settlement accounts<")
+    expect(html).not.toContain("SETTLEMENT ACCOUNTS")
+    expect(html).toContain("Add account</button>")
+    expect(html).not.toContain("+ Add account")
+    expect(html).toContain("margin-left:auto")
+  })
+
+  /** MI:3515's chrome: a 20px radius and the card shadow, and no border. */
+  it("draws the card with the radius and shadow this pane draws", async () => {
+    const html = await render({ migrated: true, accounts: [], terms: null })
+
+    const card = (html.match(/background:var\(--card\);[^"]*/) ?? [""])[0]
+
+    expect(card).toContain("border-radius:20px")
+    expect(card).toContain("box-shadow:var(--shadow-card)")
+    expect(card).not.toContain("border:")
+  })
+
+  /**
+   * `Receives: {{ a.used }}` (MI:3523) — what the account is COLLECTING,
+   * which is the inverse view of the routes card and the thing an operator
+   * checks before pointing another fee at it. It was dropped; the field has
+   * been on the wire since routing shipped.
+   *
+   * The labels come from the routes card's own table, so the two surfaces
+   * cannot disagree about what a category is called.
+   */
+  it("says what each account receives, in the routes card's words", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ id: 1, routedCategories: ["TUITION", "HOSTEL"] })],
+      terms: null,
+    })
+
+    expect(html).toContain("Receives: Tuition, Hostel")
+  })
+
+  /** `gateway.js:180`'s own fallback, not a sentence authored here. */
+  it("says an account routed nowhere is not used", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ id: 1, routedCategories: [] })],
+      terms: null,
+    })
+
+    expect(html).toContain("Receives: Not used")
+  })
+
+  /**
+   * `a.rmShow` (MI:3520), gated on the SERVER's `removable` — not on the
+   * routes. `SettlementRoutingService` says why in as many words: "the drawn
+   * client rule … is now INSUFFICIENT on its own, and the canvas enabling
+   * Remove from the routes alone would be exactly the failure this flag
+   * exists to prevent: a button offered for a write the server refuses with a
+   * 409."
+   *
+   * THE DISCRIMINATING PAIR: both rows are routed nowhere, and only
+   * `removable` differs.
+   */
+  it("offers Remove only where the server says it may", async () => {
+    const can = await render({
+      migrated: true,
+      accounts: [account({ id: 1, removable: true, routedCategories: [] })],
+      terms: null,
+    })
+
+    expect(can).toContain("Remove</button>")
+
+    const cannot = await render({
+      migrated: true,
+      accounts: [account({ id: 2, removable: false, routedCategories: [] })],
+      terms: null,
+    })
+
+    expect(cannot).not.toContain("Remove</button>")
+  })
+
+  /**
+   * THE REMIT-TO ROW GETS THE DRAWN DISABLED REMOVE AND ITS LOCK LINE
+   * (MI:3520-3521), shown rather than hidden: the question an operator has is
+   * why this one cannot go, and the answer is that another account has to be
+   * chosen as the destination first. A missing control answers nothing.
+   */
+  it("explains why the remittance destination cannot be removed", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ id: 7, removable: false, routedCategories: [] })],
+      terms: { remitAccountId: 7 },
+    })
+
+    expect(html).toContain("REMIT-TO")
+    expect(html).toContain('aria-disabled="true"')
+    expect(html).toContain(
+      "Statements for this school are remitted here. Choose another remit-to account before removing it."
+    )
+    // Disabled, never pressable.
+    expect(html).not.toContain("Remove</button>")
+  })
+
+  /**
+   * AND THE FACT IS STATED ONCE. An accent `· remittance destination` phrase
+   * had been added beside the label, so the row said it twice — once in words
+   * and once by the marker the canvas draws in the action slot.
+   */
+  it("marks the destination one way only", async () => {
+    const html = await render({
+      migrated: true,
+      accounts: [account({ id: 7 })],
+      terms: { remitAccountId: 7 },
+    })
+
+    expect(html).toContain("REMIT-TO")
+    expect(html).not.toContain("remittance destination")
   })
 
   /**

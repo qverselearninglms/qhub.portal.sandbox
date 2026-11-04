@@ -60,8 +60,15 @@ import { useTenantGatewayConfig } from "@/modules/platform-gateway/hooks/use-pla
  * may sort it".
  */
 
-/** `gateway.js:44` FEETYPES: the enum member, its label, its sub-line. */
-const CATEGORY_COPY: Record<string, { label: string; sub: string }> = {
+/**
+ * `gateway.js:44` FEETYPES: the enum member, its label, its sub-line.
+ *
+ * EXPORTED because the accounts card draws the same vocabulary from the other
+ * side — its `Receives:` line names the fee types routed TO an account, which
+ * is the inverse of this card's rows. A second table would be a second answer
+ * to "what is this category called".
+ */
+export const CATEGORY_COPY: Record<string, { label: string; sub: string }> = {
   APPLICATION: { label: "Application", sub: "APPLICATION" },
   ACCEPTANCE: { label: "Acceptance", sub: "ACCEPTANCE" },
   TUITION: {
