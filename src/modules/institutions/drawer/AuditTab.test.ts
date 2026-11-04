@@ -40,6 +40,15 @@ vi.mock("@/lib/clients/apiClient", () => ({
   },
 }))
 
+/*
+ * The whole query layer this pane touches, not just the read.
+ *
+ * `useQuery` is what these cases are about; `useMutation` and
+ * `useQueryClient` are here because the Configuration history card above the
+ * log writes its own export row through them, and a partial mock of this
+ * module throws on import rather than on use — so leaving them out failed
+ * every case in the file, including the ones about the log's filter chips.
+ */
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: {
     queryKey: unknown
@@ -49,6 +58,8 @@ vi.mock("@tanstack/react-query", () => ({
 
     return { data: sessions.current }
   },
+  useMutation: () => ({ mutate: () => {}, isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: () => Promise.resolve() }),
 }))
 
 vi.mock("@/modules/platform-observability/hooks/use-observability", () => ({
@@ -123,7 +134,13 @@ function event(over: Partial<ActivityEntry> = {}): ActivityEntry {
 }
 
 function render() {
-  return renderToStaticMarkup(createElement(AuditTab, { tenantId: 7 }))
+  return renderToStaticMarkup(
+    createElement(AuditTab, {
+      tenantId: 7,
+      institution: "University of Lagos",
+      owner: "t.banda",
+    })
+  )
 }
 
 describe("a live support session says when it ends (B13)", () => {

@@ -54,7 +54,17 @@ lines.forEach((l, i) => {
 
 /** The shipped code with runs of whitespace collapsed, so a JSX line break
  *  inside a sentence does not hide it. */
-const flat = shipped.replace(/\s+/g, " ")
+const flat = shipped
+  .replace(/\s+/g, " ")
+  /*
+   * `&apos;` and `&#39;` ARE APOSTROPHES. JSX text cannot carry a bare `'`
+   * through react/no-unescaped-entities, so every lifted sentence with one in
+   * it is written as an entity — and comparing the canvas's `institution's`
+   * against the code's `institution&apos;s` reported a shipped card missing.
+   */
+  .replaceAll("&apos;", "'")
+  .replaceAll("&#39;", "'")
+  .replaceAll("&rsquo;", "’")
 
 const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
@@ -106,9 +116,19 @@ const has = (text) => {
 }
 
 let total = 0
+let panes = 0
 
 for (const [n, name] of starts) {
-  if (only && only.toLowerCase() !== name.toLowerCase()) continue
+  /*
+   * ACCEPTS BOTH SPELLINGS. The output prints `dTabAudit` and the canvas's
+   * own attribute reads `dTabAudit`, so that is what anybody types — and the
+   * captured group is `Audit`. A filter that matched only the bare name
+   * skipped every pane and printed "TOTAL MISSING: 0", which reads exactly
+   * like a clean run.
+   */
+  const wanted = only?.replace(/^dTab/i, "").toLowerCase()
+
+  if (wanted !== undefined && wanted !== name.toLowerCase()) continue
 
   /*
    * THE PANE ENDS AT ITS OWN `</sc-if>`, found by balancing the tag — not at
@@ -127,6 +147,8 @@ for (const [n, name] of starts) {
       break
     }
   }
+
+  panes += 1
 
   const pane = lines.slice(n - 1, end).join("\n")
 
@@ -165,6 +187,18 @@ for (const [n, name] of starts) {
     `\n=== dTab${name} — ${drawn.length} drawn, ${missing.length} missing`
   )
   for (const m of missing) console.log(`  ${JSON.stringify(m)}`)
+}
+
+/*
+ * A filter that matched no pane is a run with NO VERDICT, and it used to print
+ * the same "TOTAL MISSING: 0" a clean run prints. Said out loud instead.
+ */
+if (only !== undefined && panes === 0) {
+  console.error(
+    `no pane matches ${JSON.stringify(only)} — the canvas draws: ` +
+      starts.map(([, n]) => `dTab${n}`).join(", ")
+  )
+  process.exit(2)
 }
 
 console.log(`\nTOTAL MISSING: ${total}`)

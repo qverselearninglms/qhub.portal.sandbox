@@ -657,7 +657,13 @@ export function InstitutionDrawer({
             />
           )}
           {tab === "media" && <MediaTab tenantId={institution.id} />}
-          {tab === "audit" && <AuditTab tenantId={institution.id} />}
+          {tab === "audit" && (
+            <AuditTab
+              tenantId={institution.id}
+              institution={institution.name}
+              owner={institution.deployedBy?.name ?? null}
+            />
+          )}
           {tab === "billing" && <BillingTab tenantId={institution.id} />}
 
           {tab === "tickets" && (

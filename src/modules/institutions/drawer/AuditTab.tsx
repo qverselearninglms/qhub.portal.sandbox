@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { clockWat, dayTimeWat, daysFromToday, watDay } from "@/lib/datetime"
+import { dayTimeWat, daysFromToday, watDay } from "@/lib/datetime"
 import apiClient from "@/lib/clients/apiClient"
 import {
   DateRangeChip,
@@ -14,18 +14,20 @@ import {
 import { useInstitutionActivity } from "@/modules/platform-observability/hooks/use-observability"
 import type { ActivityEntry } from "@/modules/platform-observability/types"
 
-type SupportSessionRow = {
-  id: number
-  reference: string
-  by: string | null
-  reason: string
-  readOnly: boolean
-  startedAt: string | null
-  expiresAt: string | null
-  endedAt: string | null
-  live: boolean
-  ip: string | null
-}
+import { ConfigurationHistoryCard } from "./ConfigurationHistoryCard"
+import { SupportSessionsCard } from "./SupportSessionsCard"
+import {
+  supportDuration,
+  supportWhen,
+  type SupportSessionRow,
+} from "./support-sessions"
+
+/**
+ * Re-exported where this tab's own tests already read it from, so that moving
+ * the derivation into support-sessions.ts for the Support sessions card does
+ * not move where the Audit tab's contract is asserted.
+ */
+export { supportDuration }
 
 /** The actor classes drawn on the filter row, in the drawn order (aActors, MI:7295). */
 export const AUDIT_ACTORS = ["All", "Tenant", "QHub", "System"] as const
@@ -129,6 +131,11 @@ export function auditCategory(action: string): AuditCategory {
     // that create and change them.
     case "TENANT_DATA_EXPORT":
     case "TENANT_EXPORT_PREPARED":
+    // Taking this school's change history away, written by the Configuration
+    // history card's own Export CSV. The backend classifies it Data for the
+    // reason the two above are (AuditCategory::for), and this mirror has to
+    // agree or one action reads two categories on two surfaces.
+    case "TENANT_CONFIG_HISTORY_EXPORTED":
     case "TENANT_DIRECTORY_VIEWED":
     case "TENANT_ERASED":
     case "REPORT_GENERATED":
@@ -302,31 +309,6 @@ export function auditCount(shown: number, total: number): string {
   return `${shown} of ${total} events`
 }
 
-/**
- * How long the session ran, or when the one running now ends.
- *
- * A live session is drawn as "LIVE · ends 09:42" rather than as minutes
- * elapsed (README 1518-1519, ssHist MI:6867): the question somebody reading
- * their own tenant's log has is how much longer we are in there, and a
- * counter that has been running six minutes does not answer it.
- */
-export function supportDuration(s: SupportSessionRow): string {
-  if (s.live) {
-    const ends = s.expiresAt === null ? "" : clockWat(s.expiresAt)
-
-    // An expiry we cannot read is not one to print half of.
-    return ends === "" ? "LIVE" : `LIVE · ends ${ends}`
-  }
-
-  if (s.startedAt === null) return "—"
-
-  const start = new Date(s.startedAt).getTime()
-  const end = s.endedAt ? new Date(s.endedAt).getTime() : Date.now()
-  const mins = Math.max(0, Math.round((end - start) / 60000))
-
-  return `${mins}m`
-}
-
 /** The category chip's tone, as the fleet log already draws it. */
 function categoryTone(category: AuditCategory): {
   color: string
@@ -355,7 +337,21 @@ const COLUMNS = "150px 150px minmax(0,1.6fr) 110px 120px"
  * too" — putting it first is what makes that a promise rather than a row
  * somebody has to go looking for.
  */
-export function AuditTab({ tenantId }: { tenantId: number }) {
+export function AuditTab({
+  tenantId,
+  institution,
+  owner,
+}: {
+  tenantId: number
+  /** The school's display name — the export's file name is built from it. */
+  institution: string
+  /**
+   * The operator who deployed this school, or null where no provisioning run
+   * recorded one (`deployedBy`, TenantController::deployedBy). The card names
+   * them in its subtitle and marks their own rows.
+   */
+  owner: string | null
+}) {
   const [filters, setFilters] = useState<AuditFilters>(AUDIT_FILTERS_CLEARED)
   const [picking, setPicking] = useState(false)
 
@@ -390,6 +386,14 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
 
   return (
     <>
+      <ConfigurationHistoryCard
+        tenantId={tenantId}
+        institution={institution}
+        owner={owner}
+      />
+
+      <SupportSessionsCard sessions={sessions ?? []} />
+
       <div
         style={{
           background: "var(--card)",
@@ -456,7 +460,7 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
                 &quot;{s.reason}&quot;
               </div>
               <div style={{ color: "var(--txt4)", whiteSpace: "nowrap" }}>
-                {s.startedAt ? dayTimeWat(s.startedAt) : ""}
+                {supportWhen(s)}
               </div>
               <div
                 className="qhub-mono"
@@ -508,7 +512,7 @@ export function AuditTab({ tenantId }: { tenantId: number }) {
           <div
             style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}
           >
-            Append-only · this institution&apos;s own trail
+            Append-only · exports are themselves logged
           </div>
         </div>
 
