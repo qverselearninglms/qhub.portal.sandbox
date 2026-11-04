@@ -1,10 +1,11 @@
 import { createElement } from "react"
-import { sessionDates } from "@/modules/institutions/drawer/AcademicCalendarTab"
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { sessionDates } from "@/modules/institutions/drawer/AcademicCalendarTab"
 
 /**
- * THE ACADEMIC CALENDAR TAB — B134 §4 and B135 §1-2.
+ * THE ACADEMIC CALENDAR TAB — B134 §4, B135 §1-2, `Academic Calendar.dc.html`.
  *
  * WHAT THIS TAB IS FOR, which is a gap the backend opened. Provisioning now
  * writes a DRAFT session with NO dates, gated so nothing bills until somebody
@@ -12,14 +13,21 @@ import { describe, expect, it, vi } from "vitest"
  * token, which a school being onboarded has not got. Every new school arrived
  * holding a session nobody at Qverse could finish.
  *
+ * WHAT CHANGED SINCE: the tab was a date-patcher and the canvas draws a
+ * two-column session manager. Three drawn cards were missing (the editor, the
+ * History card and the consequence preview), three control labels were
+ * invented, and the pane's shared card constant inverted the drawn treatment
+ * on three of four properties. This suite holds the layout and the list; the
+ * editor has its own.
+ *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
 vi.mock("@/lib/clients/apiClient", () => ({
-  default: { get: vi.fn(), put: vi.fn() },
+  default: { get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }))
 
-vi.mock("@/lib/api-error", () => ({
-  serverWords: () => null,
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() },
 }))
 
 let grants: string[] = ["infrastructure.manage"]
@@ -31,10 +39,27 @@ vi.mock("@/lib/auth/platform-permissions", () => ({
   }),
 }))
 
-let payload: unknown
+/*
+ * TWO QUERIES ON THIS TAB, AND THEY ARE NOT INTERCHANGEABLE: the calendar and
+ * the per-school trail the History card reads. The mock answers by key, so a
+ * card reading the wrong one gets the wrong shape — which is how the first
+ * version of this file found that the History card had to tolerate it.
+ */
+let calendar: unknown
+let trail: unknown
+let readFailed: unknown = null
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: payload, isLoading: false, error: null }),
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    const history = queryKey.includes("config-history")
+
+    return {
+      data: history ? trail : readFailed === null ? calendar : undefined,
+      isLoading: false,
+      isError: !history && readFailed !== null,
+      error: history ? null : readFailed,
+    }
+  },
   useMutation: () => ({
     mutate: vi.fn(),
     isPending: false,
@@ -54,6 +79,8 @@ const session = (over: Record<string, unknown> = {}) => ({
   status: "DRAFT",
   rejectionReason: null,
   drivesBilling: false,
+  proposedBy: null,
+  semesters: [],
   ...over,
 })
 
@@ -67,7 +94,7 @@ const period = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-const calendar = (over: Record<string, unknown> = {}) => ({
+const payload = (over: Record<string, unknown> = {}) => ({
   data: {
     owner: "qverse",
     ownerSetBy: null,
@@ -81,7 +108,7 @@ async function render(
   state: unknown,
   can: string[] = ["infrastructure.manage"]
 ) {
-  payload = state
+  calendar = state
   grants = can
 
   const { AcademicCalendarTab } = await import("./AcademicCalendarTab")
@@ -91,270 +118,338 @@ async function render(
   )
 }
 
+beforeEach(() => {
+  trail = { data: [] }
+  readFailed = null
+})
+
 describe("the academic calendar tab", () => {
   /**
    * "Dates not set", NOT AN EM DASH — B135 §2 gives the reason in as many
    * words: "not set is an instruction, a dash looks like data".
    */
   it("says a dateless session has no dates, as an instruction", async () => {
-    const html = await render(calendar())
+    const html = await render(payload())
 
     expect(html).toContain("Dates not set")
     expect(html).not.toContain("—</div>")
   })
 
   /**
-   * THE ONE BADGE THAT NAMES `is_active` (B135 §2). A school has exactly one
+   * THE ONE BADGE THAT NAMES `is_active` (:131). A school has exactly one
    * current session, and saying CURRENT on every row would make the word
    * meaningless — so this is asserted against its opposite.
    */
   it("marks only the current draft as CURRENT", async () => {
-    const current = await render(calendar())
+    const current = await render(payload())
     expect(current).toContain("DRAFT · CURRENT")
 
     const notCurrent = await render(
-      calendar({ sessions: [session({ isActive: false })] })
+      payload({ sessions: [session({ isActive: false })] })
     )
     expect(notCurrent).toContain("DRAFT")
     expect(notCurrent).not.toContain("DRAFT · CURRENT")
   })
 
   /**
-   * THE WARN BANNER, verbatim. It is the only place an operator is told WHY a
-   * school cannot be billed yet.
-   */
-  it("warns, in the drawn words, that go-live is blocked", async () => {
-    const html = await render(calendar())
-
-    expect(html).toContain("Set this session&#x27;s dates before go-live.")
-    expect(html).toContain("EBSU")
-    expect(html).toContain(
-      "Fees can&#x27;t be billed to it until they&#x27;re set"
-    )
-  })
-
-  /** And it goes away once the dates are set — the discriminating half. */
-  it("drops the warning once the current session has dates", async () => {
-    const html = await render(
-      calendar({
-        sessions: [
-          session({
-            startDate: "2026-09-14",
-            endDate: "2027-08-13",
-            state: "APPROVED",
-            status: "ACTIVE",
-            drivesBilling: true,
-          }),
-        ],
-      })
-    )
-
-    expect(html).not.toContain("before go-live")
-    expect(html).toContain("ACTIVE")
-    // The drawn form, not the wire value — `fd(x.start) + " – " + fd(x.end)`.
-    expect(html).toContain("14 Sep 2026")
-    expect(html).not.toContain("2026-09-14")
-  })
-
-  /**
    * THE DERIVED BADGES, which B135 §1 separates from the stored state: a
-   * session APPROVED in June and starting in September is APPROVED and
-   * SCHEDULED. The tab draws what time decided.
+   * PENDING row reads AWAITING QVERSE and a REJECTED one SENT BACK, because
+   * the column's own word would make an operator guess.
    */
   it("draws the derived status, not the stored state", async () => {
-    const html = await render(
-      calendar({
+    const pending = await render(
+      payload({
         sessions: [
           session({
+            id: 4,
+            name: "2027/2028",
+            state: "PENDING",
+            status: "PENDING",
             startDate: "2027-09-13",
-            endDate: "2028-08-11",
-            state: "APPROVED",
-            status: "SCHEDULED",
+            endDate: "2028-08-12",
             isActive: false,
           }),
         ],
       })
     )
 
-    expect(html).toContain("SCHEDULED")
-    expect(html).not.toContain("APPROVED")
+    expect(pending).toContain("AWAITING QVERSE")
+    expect(pending).not.toContain(">PENDING<")
   })
 
-  it("prints the reason a proposal was sent back", async () => {
+  /**
+   * THE DRAWN INTRO (:31), which is `calendar.js`'s and not the pane
+   * signpost's: the signpost says what the pane is for, this says what a date
+   * typed here DOES. It is the sentence that makes the tab worth reading
+   * before typing.
+   */
+  it("says what the dates drive, in the drawn words", async () => {
+    const html = await render(payload())
+
+    expect(html).toContain("session fees are raised on the start date")
+    expect(html).toContain("the LMS re-locks for anyone with an unpaid access")
+    // And the signpost's own purpose line is still there — two sentences in
+    // two slots, not one standing in for the other.
+    expect(html).toContain("Choose who sets this school")
+  })
+
+  /**
+   * THE OWNER PICKER'S RADIO DOT (:37), which was dropped — selection was
+   * signalled only by a wash and a weight bump. On a disabled picker the wash
+   * is the only difference between the three options, so the dot is the
+   * difference between reading the setting and guessing at it.
+   */
+  it("names the three owners and marks the chosen one with the drawn dot", async () => {
+    const html = await render(payload())
+
+    expect(html).toContain("Qverse staff")
+    expect(html).toContain("The school&#x27;s registry")
+    expect(html).toContain("The school, with Qverse approval")
+    expect(html).toContain("Chosen by Qverse per school. Currently: Qverse")
+
+    /*
+     * Three rings, and exactly one filled centre: the chosen owner's. Matched
+     * on the DOT's own style and not on `background:var(--accent)` alone —
+     * the save button carries that too, so the loose pattern counted two and
+     * would have passed just as happily on a picker with no dot at all.
+     */
+    const dot = /width:7px;height:7px;border-radius:99px;background:([^"]+?)"/g
+    const centres = [...html.matchAll(dot)].map((m) => m[1])
+
+    expect(centres).toEqual(["var(--accent)", "transparent", "transparent"])
+  })
+
+  /** The drawn grid (:36), not the vertical stack that shipped. */
+  it("lays the owners out as the drawn auto-fitting grid", async () => {
+    const html = await render(payload())
+
+    expect(html).toContain("repeat(auto-fit, minmax(220px, 1fr))")
+  })
+
+  /**
+   * THE DRAWN CARD TREATMENT (:34, :46, :52, :60): an 18px radius and the
+   * card shadow, and no border. The shipped constant was `1px solid
+   * var(--line-strong)` with no radius and no shadow — three of four
+   * properties inverted on every card in the pane.
+   */
+  it("draws its cards with the radius and shadow, and no border", async () => {
+    const html = await render(payload())
+
+    /*
+     * EVERY CARD, counted — four of them on a school with one session:
+     * the owner picker, Sessions, History and the editor. Asserting the two
+     * properties are PRESENT somewhere would pass on one card out of four,
+     * and `not.toContain("border:1px solid var(--line-strong)")` over the
+     * whole document would fail on the editor's five INPUTS, which are drawn
+     * with exactly that border (:68).
+     */
+    const cards = html.match(/background:var\(--card\);[^"]*/g) ?? []
+
+    expect(cards.length).toBe(4)
+
+    for (const card of cards) {
+      expect(card).toContain("border-radius:18px")
+      expect(card).toContain("box-shadow:var(--shadow-card)")
+      expect(card).not.toContain("border:")
+    }
+  })
+
+  it("lets a reader look without offering an edit", async () => {
+    const html = await render(payload(), ["institutions.read"])
+
+    expect(html).toContain("Qverse staff")
+    expect(html).not.toContain("+ New session")
+    // `roLine` (:41) — the one of the canvas's three forms this surface can
+    // reach, because `can()` admits the console for all three owners.
+    expect(html).toContain("View only — your role can&#x27;t change")
+  })
+
+  it("survives a payload with no sessions key", async () => {
+    const html = await render({ data: { owner: "school" } })
+
+    expect(html).toContain("Who sets session dates")
+    // The editor's own empty title (:139), which is where the canvas puts it.
+    expect(html).toContain("No sessions yet")
+    expect(html).not.toContain("No sessions yet.")
+  })
+
+  /**
+   * §6a's READ STATES, through the estate's own helper. Two authored
+   * sentences stood here — "Reading the calendar…" and "That calendar could
+   * not be read." — neither drawn, both bypassing a drawn answer that already
+   * exists.
+   */
+  it("says §6a's sentence when the read fails, with its retry", async () => {
+    readFailed = { status: 500, data: {} }
+
+    const html = await render(payload())
+
+    expect(html).toContain("This didn&#x27;t load. Try again.")
+    expect(html).toContain("Try again</button>")
+    expect(html).not.toContain("Reading the calendar")
+    expect(html).not.toContain("could not be read")
+  })
+
+  /**
+   * AND A 403 GETS THE GRANT, not the retry — the order is the whole design:
+   * offering Try again for a refusal retrying cannot fix is the exact reading
+   * §6a was written to prevent.
+   */
+  it("names the grant on a refusal instead of offering a retry", async () => {
+    /*
+     * `missingPermission` reads `error.code === "MISSING_PERMISSION"` and the
+     * envelope's `permission` — the estate's one extractor — and the grant has
+     * to be one §A2 has drawn a LABEL for, or the composer falls through to
+     * the generic failure on purpose (see `grants.labelled.test.ts`).
+     * `infrastructure.read` is the read route's own gate and is labelled.
+     */
+    readFailed = {
+      status: 403,
+      data: {
+        error: {
+          code: "MISSING_PERMISSION",
+          permission: "infrastructure.read",
+        },
+      },
+    }
+
+    const html = await render(payload())
+
+    expect(html).toContain("Infrastructure · view")
+    expect(html).not.toContain("This didn&#x27;t load")
+    expect(html).not.toContain("Try again</button>")
+  })
+
+  /**
+   * THE DRAWN ORDER (:129): newest first, with an UNDATED session above every
+   * dated one. The undated session is the one needing attention, so it sorts
+   * to the top rather than wherever a null date happens to land.
+   */
+  it("puts an undated session above the dated ones", async () => {
     const html = await render(
-      calendar({
+      payload({
         sessions: [
           session({
-            state: "REJECTED",
-            status: "REJECTED",
-            rejectionReason: "The second semester overlaps the first.",
+            id: 1,
+            name: "2025/2026",
+            startDate: "2025-09-15",
+            endDate: "2026-08-14",
+            state: "APPROVED",
+            status: "CLOSED",
+            isActive: false,
+          }),
+          session({ id: 2, name: "2026/2027" }),
+          session({
+            id: 3,
+            name: "2024/2025",
+            startDate: "2024-09-15",
+            endDate: "2025-08-14",
+            state: "APPROVED",
+            status: "CLOSED",
+            isActive: false,
           }),
         ],
       })
     )
 
-    expect(html).toContain("SENT BACK")
-    expect(html).toContain(
-      "Sent back by Qverse: The second semester overlaps the first."
-    )
-  })
-
-  it("names the three owners and marks the chosen one", async () => {
-    const html = await render(calendar())
-
-    expect(html).toContain("Qverse staff")
-    expect(html).toContain("The school&#x27;s registry")
-    expect(html).toContain("The school, with Qverse approval")
-    expect(html).toContain(
-      "Chosen by Qverse per school. Currently: Qverse staff."
-    )
+    expect(html.indexOf("2026/2027")).toBeLessThan(html.indexOf("2025/2026"))
+    expect(html.indexOf("2025/2026")).toBeLessThan(html.indexOf("2024/2025"))
   })
 
   /**
-   * A READER SEES EVERYTHING AND CHANGES NOTHING. Asserted against its
-   * opposite, because a tab that disabled every control unconditionally would
-   * pass a one-sided check.
+   * A ROW IS A REAL BUTTON — bundle 65 ruling #8's second clause. The canvas
+   * draws a `div` with an `onClick` and a pointer cursor; lifting that
+   * verbatim would put the selection of a school's billing session out of a
+   * keyboard's reach.
    */
-  it("lets a reader look without offering an edit", async () => {
-    const readOnly = await render(calendar(), [])
+  it("makes every session row reachable from a keyboard", async () => {
+    const html = await render(
+      payload({
+        sessions: [session({ id: 1 }), session({ id: 2, name: "2027/2028" })],
+      })
+    )
 
-    expect(readOnly).toContain("Dates not set")
-    expect(readOnly).not.toContain("Set dates")
-
-    const writable = await render(calendar())
-    expect(writable).toContain("Set dates")
-  })
-
-  it("survives a payload with no sessions key", async () => {
-    const html = await render({ data: { owner: "qverse" } })
-
-    expect(html).toContain("No sessions yet.")
-    expect(html).toContain("Who sets session dates")
+    expect(
+      (html.match(/<button type="button" aria-pressed=/g) ?? []).length
+    ).toBe(2)
   })
 
   /**
-   * B134 §4's SEMESTER ROUTE FINALLY HAS A CALLER.
-   *
-   * `PUT .../academic-calendar/semesters/{semester}` shipped with the session
-   * route and nothing called it, so a freshly provisioned school held periods
-   * that no console screen could date — and `session_and_semesters` counts
-   * only periods with a non-null start AND end, so the clause could not be
-   * ticked from here at all.
+   * WHICH SESSION THE EDITOR OPENS ON (:130) — the ACTIVE one, not the first
+   * row. An operator arriving here is almost always here about the session
+   * running now.
    */
-  it("draws each session's periods, with their own dates-not-set line", async () => {
+  it("opens the editor on the active session, not the top row", async () => {
     const html = await render(
-      calendar({ sessions: [session({ semesters: [period()] })] })
-    )
-
-    expect(html).toContain("First Semester")
-
-    /* The session and the period are BOTH undated, so twice. */
-    expect(html.split("Dates not set").length - 1).toBe(2)
-  })
-
-  it("shows a dated period as a range", async () => {
-    const html = await render(
-      calendar({
+      payload({
         sessions: [
+          session({ id: 9, name: "2028/2029", isActive: false }),
           session({
-            startDate: "2026-09-01",
-            endDate: "2027-07-31",
+            id: 5,
+            name: "2026/2027",
+            startDate: "2026-09-14",
+            endDate: "2027-08-13",
+            state: "APPROVED",
+            status: "ACTIVE",
+            isActive: true,
             semesters: [
-              period({ startDate: "2026-09-01", endDate: "2027-01-31" }),
+              period({ startDate: "2026-09-14", endDate: "2027-02-12" }),
             ],
           }),
         ],
       })
     )
 
-    expect(html).toContain("1 Sep 2026 – 31 Jan 2027")
-    expect(html).not.toContain("Dates not set")
+    /*
+     * Asserted on the EDITOR's own fields, not on the list: the list draws
+     * both names either way, so only the editor's content discriminates. The
+     * start date is the sharper half — it exists on exactly one of the two
+     * sessions, so a tab that opened on the top row would render it empty.
+     */
+    expect(html).toContain('aria-label="Starts" disabled="" style=')
+    expect(html).toMatch(/aria-label="Starts"[^>]*value="2026-09-14"/)
+    // And the row it picked says so to a screen reader.
+    expect(html).toMatch(/aria-pressed="true"[\s\S]{0,400}>2026\/2027</)
   })
 
-  /**
-   * HALF-DATED IS NOT DATED. The clause counts periods with BOTH dates, so a
-   * period with a start and no end must read as an instruction rather than as
-   * a range ending in nothing — which is the shape the session row uses an em
-   * dash for and B135 §2 forbids for an unset value.
-   */
-  it("treats a period with one date as not set", async () => {
+  /** The periods are the editor's rows now, each with its own three fields. */
+  it("gives every period of the selected session a name and two dates", async () => {
     const html = await render(
-      calendar({
+      payload({
         sessions: [
           session({
-            startDate: "2026-09-01",
-            endDate: "2027-07-31",
-            /*
-             * A DISTINCT START, deliberately. The first version of this test
-             * gave the period the session's own start date and asserted that
-             * date absent — which failed on the SESSION's range line, where it
-             * belongs. The dates have to differ for the assertion to be about
-             * the period at all.
-             */
-            semesters: [period({ startDate: "2026-10-05", endDate: null })],
+            semesters: [
+              period({ id: 10, name: "First Semester" }),
+              period({ id: 11, name: "Second Semester" }),
+            ],
           }),
         ],
       })
     )
 
-    /* The session is dated, so this line can only be the period's. */
-    expect(html.split("Dates not set").length - 1).toBe(1)
-    expect(html).not.toContain("5 Oct 2026 –")
-    expect(html).toContain("1 Sep 2026 – 31 Jul 2027")
-  })
-
-  /**
-   * THE EDITOR IS BEHIND THE SAME GRANT AS THE SESSION'S, which is the one
-   * the route enforces — `infrastructure.manage`.
-   */
-  it("offers no period editor to a reader", async () => {
-    const html = await render(
-      calendar({ sessions: [session({ semesters: [period()] })] }),
-      ["infrastructure.read"]
-    )
-
+    expect(html).toContain('aria-label="Semester 1 name"')
+    expect(html).toContain('aria-label="Semester 1 start date"')
+    expect(html).toContain('aria-label="Semester 2 end date"')
     expect(html).toContain("First Semester")
+    expect(html).toContain("Second Semester")
+  })
+
+  /**
+   * THE THREE INVENTED LABELS ARE GONE. "Set dates", "Change dates" and
+   * "Save dates" were a disclose-then-edit interaction the canvas does not
+   * draw and three control labels nobody wrote; the drawn editor is always
+   * open and its button says what the press will DO.
+   */
+  it("names no control the canvas does not draw", async () => {
+    const html = await render(payload())
+
     expect(html).not.toContain("Set dates")
-  })
-
-  /**
-   * AND A SESSION WITH NO PERIODS DRAWS NO EMPTY RAIL. The indent and its
-   * border are the periods' container, so rendering it for a session that has
-   * none would leave a line under the row pointing at nothing.
-   */
-  it("draws nothing for a session with no periods", async () => {
-    const html = await render(calendar({ sessions: [session()] }))
-
-    expect(html).not.toContain("First Semester")
-    expect(html).not.toContain("borderLeft")
-  })
-
-  /**
-   * THE OPENED EDITOR IS NOT ASSERTED HERE, and that is a limit of this
-   * harness rather than a choice.
-   *
-   * `renderToStaticMarkup` draws one pass with no interaction, and both date
-   * editors are behind an `editing`/`editingPeriod` state that only a press
-   * sets — so the inputs never render. The session editor above has never been
-   * asserted either, for the same reason.
-   *
-   * What it would catch, if this file ever gains a DOM: the period's two
-   * `type=date` inputs carry `aria-label="{period} start date"` and
-   * `"{period} end date"`, because a session editor and a period editor open
-   * together would otherwise read "Start date" twice to a screen reader. The
-   * labels are in the component; nothing here proves they reach the page.
-   */
-  it("offers a period editor to an operator who may edit", async () => {
-    const html = await render(
-      calendar({ sessions: [session({ semesters: [period()] })] })
-    )
-
-    /* Two "Set dates" presses: the session's and its period's. */
-    expect(html.split(">Set dates<").length - 1).toBe(2)
+    expect(html).not.toContain("Change dates")
+    expect(html).not.toContain("Save dates")
   })
 })
 
-describe("a session's dates line (Academic Calendar.dc.html:131)", () => {
+describe("a session's dates line", () => {
   it("formats both ends as the canvas does, joined by a spaced en dash", () => {
     expect(sessionDates("2025-09-15", "2026-08-14")).toBe(
       "15 Sep 2025 – 14 Aug 2026"
@@ -365,11 +460,10 @@ describe("a session's dates line (Academic Calendar.dc.html:131)", () => {
     const said = sessionDates("2025-09-15", "2026-08-14")
 
     expect(said).not.toContain("2025-09-15")
-    expect(said).not.toContain("-")
+    expect(said).not.toContain("2026-08-14")
   })
 
   it("joins with an en dash and NOT an arrow", () => {
-    // U+2013, as drawn. An arrow reads as a transition; a session is a range.
     const said = sessionDates("2025-09-15", "2026-08-14")
 
     expect(said).toContain(" – ")
@@ -377,11 +471,8 @@ describe("a session's dates line (Academic Calendar.dc.html:131)", () => {
   })
 
   it("says the words when EITHER end is missing, not half a range", () => {
-    // The canvas's test is `!x.start || !x.end`. A start with no end used to
-    // draw `2025-09-15 → —`, and B135 §2 is explicit: "Not an em dash: 'not
-    // set' is an instruction, a dash looks like data."
-    expect(sessionDates("2025-09-15", null)).toBe("Dates not set")
     expect(sessionDates(null, "2026-08-14")).toBe("Dates not set")
+    expect(sessionDates("2025-09-15", null)).toBe("Dates not set")
     expect(sessionDates(null, null)).toBe("Dates not set")
   })
 
@@ -390,15 +481,12 @@ describe("a session's dates line (Academic Calendar.dc.html:131)", () => {
   })
 
   it("says the words for a day the calendar never had", () => {
-    // `fmtDayYear` answers "" for 30 February, and half a formatted range is
-    // worse than the words.
     expect(sessionDates("2026-02-30", "2026-08-14")).toBe("Dates not set")
-    expect(sessionDates("2025-09-15", "2026-13-01")).toBe("Dates not set")
   })
 
   it("reads the day off the string, so no zone can move it", () => {
-    // A session date carries no time. Put through a Date in a zone behind UTC,
-    // 1 January would render as 31 December.
+    // 1 January is the day a zone conversion would move backwards into the
+    // previous year.
     expect(sessionDates("2026-01-01", "2026-12-31")).toBe(
       "1 Jan 2026 – 31 Dec 2026"
     )

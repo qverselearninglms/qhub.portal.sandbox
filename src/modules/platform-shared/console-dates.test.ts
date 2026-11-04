@@ -123,12 +123,34 @@ function consoleFiles(): string[] {
 
 type Finding = { file: string; line: number; text: string; rule: string }
 
+/**
+ * A file's source with its comments blanked, LINE COUNT PRESERVED.
+ *
+ * This rule is about what the console RENDERS, and a comment renders nothing.
+ * Every console fix for it is explained in a comment that quotes the form it
+ * replaced — "a fixed +1 hour is Lagos today, and `.toISOString().slice(0,
+ * 10)` is the form this rule catches" — so prose ABOUT a forbidden call read
+ * as the call itself, and the only way to document a fix was to stop quoting
+ * what was fixed. The institution drawer's two sibling guards
+ * (`focus-ring.test.ts`, `apostrophe-sweep.test.ts`) already strip for exactly
+ * this reason.
+ *
+ * Blanked rather than removed so a finding still names the line a reader can
+ * open.
+ */
+function code(source: string): string[] {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+    .split("\n")
+}
+
 function findings(files: string[]): Finding[] {
   const out: Finding[] = []
 
   for (const file of files) {
     const rel = path.relative(process.cwd(), file)
-    const lines = readFileSync(file, "utf8").split("\n")
+    const lines = code(readFileSync(file, "utf8"))
 
     lines.forEach((text, i) => {
       for (const [rule, pattern] of FORBIDDEN) {

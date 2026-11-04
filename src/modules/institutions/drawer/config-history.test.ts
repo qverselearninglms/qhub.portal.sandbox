@@ -199,6 +199,271 @@ describe("configSentence", () => {
       event: "TENANT_BACKUP_TAKEN",
     })
   })
+
+  /*
+   * ===================================================================
+   * THE ACADEMIC CALENDAR'S EIGHT
+   * ===================================================================
+   * Every sentence here is a `C.logIt(...)` call in `calendar.js`, and these
+   * rows are read by TWO cards: the calendar's own History card beside its
+   * session list, and the Configuration history card on the Audit pane. They
+   * word the events in which a school's session dates change — which is to
+   * say the date its fees are raised on — so the operand cases matter as much
+   * as the wording.
+   */
+
+  /**
+   * `"Owner changed to " + o[1]` (:126), with the DRAWN NAME and not the wire
+   * key. The pending-proposal clause the canvas appends is deliberately not
+   * carried: `setOwner()` does not re-open any session, so the clause would
+   * describe a sweep this API does not perform.
+   */
+  it("names the calendar's new owner as the picker names them", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_OWNER_SET",
+          newValues: { owner: "school_approve" },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "Owner changed to The school, with Qverse approval",
+    })
+  })
+
+  it("prints an owner key it does not know rather than the wrong name", () => {
+    expect(
+      configSentence(
+        row({ action: "TENANT_CALENDAR_OWNER_SET", newValues: { owner: "x" } })
+      )
+    ).toEqual({ kind: "said", text: "Owner changed to x" })
+  })
+
+  /**
+   * TWO DRAWN SENTENCES FOR ONE ACTION, and which one depends on WHERE THE
+   * WRITE LANDED: a school on `school_approve` lands PENDING, and calling
+   * that "scheduled" would claim a session is on the calendar when it is
+   * still waiting. The state is on the payload precisely so this is read
+   * rather than guessed.
+   */
+  it("says a session was scheduled when it went live at once", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_SCHEDULED",
+          newValues: {
+            session: "2027/2028",
+            startDate: "2027-09-13",
+            endDate: "2028-08-12",
+            state: "APPROVED",
+          },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "2027/2028 scheduled · 2027-09-13 to 2028-08-12",
+    })
+  })
+
+  it("says it went to Qverse when it landed awaiting approval", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_SCHEDULED",
+          newValues: {
+            session: "2027/2028",
+            startDate: "2027-09-13",
+            endDate: "2028-08-12",
+            state: "PENDING",
+          },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "2027/2028 sent to Qverse for approval · 2027-09-13 to 2028-08-12",
+    })
+  })
+
+  /** The narrow go-live date write words the same event as the editor's save. */
+  it("words a date change the same way whichever verb made it", () => {
+    const said = {
+      kind: "said",
+      text: "2027/2028 changed · 2027-09-13 to 2028-08-12",
+    }
+
+    const values = {
+      session: "2027/2028",
+      startDate: "2027-09-13",
+      endDate: "2028-08-12",
+      state: "APPROVED",
+    }
+
+    expect(
+      configSentence(
+        row({ action: "TENANT_CALENDAR_SESSION_SAVED", newValues: values })
+      )
+    ).toEqual(said)
+    expect(
+      configSentence(
+        row({ action: "TENANT_CALENDAR_SESSION_DATES_SET", newValues: values })
+      )
+    ).toEqual(said)
+  })
+
+  /**
+   * `withChanges` IS ON THE PAYLOAD because the approve verb accepts
+   * corrections with the approval, and an operator reading the trail needs to
+   * know whether what went live is what the registry proposed.
+   */
+  it("says whether an approval carried corrections", () => {
+    const values = {
+      session: "2027/2028",
+      startDate: "2027-09-13",
+      endDate: "2028-08-12",
+    }
+
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_APPROVED",
+          newValues: { ...values, withChanges: false },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "2027/2028 approved · 2027-09-13 to 2028-08-12",
+    })
+
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_APPROVED",
+          newValues: { ...values, withChanges: true },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "2027/2028 approved with changes · 2027-09-13 to 2028-08-12",
+    })
+  })
+
+  it("carries the reason a session was sent back", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_SENT_BACK",
+          newValues: {
+            session: "2027/2028",
+            reason: "Second semester overlaps NYSC",
+          },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "2027/2028 sent back · Second semester overlaps NYSC",
+    })
+  })
+
+  it("names the draft that was deleted", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_DELETED",
+          newValues: { session: "2027/2028" },
+        })
+      )
+    ).toEqual({ kind: "said", text: "2027/2028 draft deleted" })
+  })
+
+  /**
+   * HALF A SENTENCE NAMES NO DATES AT ALL, so a payload missing an operand
+   * falls to the ruled fallback — the rule this composer follows throughout.
+   * Asserted per field, because a check written against one of the three
+   * passes on a composer that reads only that one.
+   */
+  it("falls back rather than printing a date range it has not got", () => {
+    for (const missing of ["session", "startDate", "endDate"]) {
+      const values: Record<string, string> = {
+        session: "2027/2028",
+        startDate: "2027-09-13",
+        endDate: "2028-08-12",
+      }
+
+      delete values[missing]
+
+      expect(
+        configSentence(
+          row({ action: "TENANT_CALENDAR_SESSION_SAVED", newValues: values })
+        ),
+        `a payload with no ${missing} should not word itself`
+      ).toEqual({ kind: "recorded", event: "TENANT_CALENDAR_SESSION_SAVED" })
+    }
+  })
+
+  it("falls back for a send-back with no reason on it", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SESSION_SENT_BACK",
+          newValues: { session: "2027/2028" },
+        })
+      )
+    ).toEqual({
+      kind: "recorded",
+      event: "TENANT_CALENDAR_SESSION_SENT_BACK",
+    })
+  })
+
+  /**
+   * THE SEMESTER DATE WRITE IS DELIBERATELY NOT WORDED. The canvas has no
+   * sentence for it because it has no verb for it — its editor saves a session
+   * and its semesters as one draft, so a period's dates never move on their
+   * own. Its nearest drawn sentence is the engine's "{period} of {session}
+   * opened", which is a period OPENING and not a period being dated: using it
+   * would put a billing event in the trail where an edit happened.
+   *
+   * Pinned so that wording it later is a decision somebody makes on purpose,
+   * with the design note in hand, rather than a gap somebody fills.
+   */
+  it("leaves a semester's dates at the ruled fallback", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_CALENDAR_SEMESTER_DATES_SET",
+          newValues: {
+            semester: "First semester",
+            startDate: "2027-09-13",
+            endDate: "2028-02-12",
+          },
+        })
+      )
+    ).toEqual({
+      kind: "recorded",
+      event: "TENANT_CALENDAR_SEMESTER_DATES_SET",
+    })
+  })
+
+  /**
+   * AND THEY ALL LAND ON "Settings", which is not an omission: the ten areas
+   * are drawn (`changelog.js`'s seed) and none of them is a calendar, so the
+   * canvas's own `add()` default applies. An eleventh name invented here would
+   * also add a filter option the canvas does not draw.
+   */
+  it("files every calendar action under the drawn default area", () => {
+    for (const action of [
+      "TENANT_CALENDAR_OWNER_SET",
+      "TENANT_CALENDAR_SESSION_SCHEDULED",
+      "TENANT_CALENDAR_SESSION_SAVED",
+      "TENANT_CALENDAR_SESSION_DELETED",
+      "TENANT_CALENDAR_SESSION_APPROVED",
+      "TENANT_CALENDAR_SESSION_SENT_BACK",
+      "TENANT_CALENDAR_SESSION_DATES_SET",
+      "TENANT_CALENDAR_SEMESTER_DATES_SET",
+    ]) {
+      expect(configArea(action, "AcademicSession"), action).toBe("Settings")
+    }
+  })
 })
 
 describe("configStamp", () => {

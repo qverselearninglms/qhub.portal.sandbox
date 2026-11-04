@@ -4,6 +4,8 @@ import {
   type AuditSentence,
 } from "@/modules/platform-team/audit-sentence"
 
+import { CALENDAR_OWNERS } from "./academic-calendar-drawn"
+
 /**
  * The Configuration history card — MI:3753-3767.
  *
@@ -228,6 +230,42 @@ function flag(
  * printing half of itself: "Switched on" with nothing after it names no
  * feature, and the ruled fallback at least names the event.
  */
+/**
+ * A calendar owner key as the drawn name for it — `C.OWNERS`, calendar.js:7.
+ *
+ * Taken from the calendar's own table rather than re-listed, so the trail
+ * calls each owner what the picker above it calls them. An unknown key reads
+ * as itself: the three are a closed set on the API side, and printing the raw
+ * value is better than naming the wrong owner if a fourth ever lands.
+ */
+function ownerLabel(owner: string): string {
+  return CALENDAR_OWNERS.find(([key]) => key === owner)?.[1] ?? owner
+}
+
+/**
+ * `{name} {verb} · {start} to {end}` — the shape four of the calendar's drawn
+ * log lines share (calendar.js:175, :178, :179, :180).
+ *
+ * THE DATES STAY AS THE WIRE SENDS THEM, which is what the canvas writes:
+ * `clean.start + " to " + clean.end`, unformatted. The session LIST formats
+ * its dates and the log does not, and that is not an inconsistency — a log
+ * line is a record of what was written, so it carries the value that was
+ * written.
+ */
+function sessionSentence(row: ConfigHistoryRow, verb: string): ConfigSentence {
+  const name = text(row.newValues, "session")
+  const from = text(row.newValues, "startDate")
+  const to = text(row.newValues, "endDate")
+
+  // Half a sentence names no dates at all, so the ruled fallback names the
+  // event instead — the rule this composer already follows throughout.
+  if (name === null || from === null || to === null) {
+    return { kind: "recorded", event: row.action }
+  }
+
+  return { kind: "said", text: `${name} ${verb} · ${from} to ${to}` }
+}
+
 export function configSentence(row: ConfigHistoryRow): ConfigSentence {
   const recorded: ConfigSentence = { kind: "recorded", event: row.action }
 
@@ -287,6 +325,115 @@ export function configSentence(row: ConfigHistoryRow): ConfigSentence {
       return row.entityType === "FeeContract"
         ? { kind: "said", text: "Published the fee contract" }
         : recorded
+
+    /*
+     * ===================================================================
+     * THE ACADEMIC CALENDAR'S EIGHT, WORDED BY `calendar.js`'s OWN `logIt`
+     * ===================================================================
+     * The calendar screen draws a History card beside its session list, and
+     * every sentence in it is a `C.logIt(...)` call in `calendar.js`. They are
+     * lifted here rather than beside that card for the reason the card reuses
+     * this composer at all: the same rows also reach the Audit pane's
+     * Configuration history, and two tables would eventually word one event
+     * two ways.
+     *
+     * THE AREA IS "Settings", which is not an omission. The ten areas are
+     * drawn (`changelog.js`'s seed) and none of them is a calendar; the
+     * canvas's own `add()` defaults an unnamed area to "Settings", so that is
+     * its rule being followed rather than an eleventh name invented here.
+     */
+
+    /*
+     * `"Owner changed to " + o[1]` (:126). The pending-proposal clause the
+     * canvas appends — "· N pending proposal(s) returned to draft" — is NOT
+     * carried, and deliberately: `setOwner()` says in as many words that
+     * changing the owner does not re-open any session, so the clause would
+     * describe a sweep this API does not perform.
+     */
+    case "TENANT_CALENDAR_OWNER_SET": {
+      const owner = text(row.newValues, "owner")
+
+      if (owner === null) return recorded
+
+      return { kind: "said", text: `Owner changed to ${ownerLabel(owner)}` }
+    }
+
+    /*
+     * Two drawn sentences, and WHICH ONE depends on where the write landed:
+     * `clean.name + " scheduled · " + start + " to " + end` when the school
+     * sets its own dates (:180), and `clean.name + " sent to Qverse for
+     * approval · …"` when it does not (:178). The state is on the payload
+     * precisely so this is read rather than guessed — a school on
+     * `school_approve` lands PENDING, and calling that "scheduled" would
+     * claim a session is on the calendar when it is still waiting.
+     */
+    case "TENANT_CALENDAR_SESSION_SCHEDULED":
+      return sessionSentence(
+        row,
+        text(row.newValues, "state") === "PENDING"
+          ? "sent to Qverse for approval"
+          : "scheduled"
+      )
+
+    /* `clean.name + " changed · " + start + " to " + end` (:179), same rule. */
+    case "TENANT_CALENDAR_SESSION_SAVED":
+    case "TENANT_CALENDAR_SESSION_DATES_SET":
+      return sessionSentence(
+        row,
+        text(row.newValues, "state") === "PENDING"
+          ? "sent to Qverse for approval"
+          : "changed"
+      )
+
+    /*
+     * `clean.name + " approved" + (dirty ? " with changes" : "") + " · " +
+     * start + " to " + end` (:175). `withChanges` is on the payload because
+     * the approve verb accepts corrections with the approval, and an operator
+     * reading the trail needs to know whether what went live is what the
+     * registry proposed.
+     */
+    case "TENANT_CALENDAR_SESSION_APPROVED":
+      return sessionSentence(
+        row,
+        flag(row.newValues, "withChanges") === true
+          ? "approved with changes"
+          : "approved"
+      )
+
+    /* `live.name + " sent back · " + why` (:166). */
+    case "TENANT_CALENDAR_SESSION_SENT_BACK": {
+      const name = text(row.newValues, "session")
+      const why = text(row.newValues, "reason")
+
+      if (name === null || why === null) return recorded
+
+      return { kind: "said", text: `${name} sent back · ${why}` }
+    }
+
+    /* `live.name + " draft deleted"` (:159). */
+    case "TENANT_CALENDAR_SESSION_DELETED": {
+      const name = text(row.newValues, "session")
+
+      if (name === null) return recorded
+
+      return { kind: "said", text: `${name} draft deleted` }
+    }
+
+    /*
+     * `TENANT_CALENDAR_SEMESTER_DATES_SET` IS DELIBERATELY NOT WORDED.
+     *
+     * The canvas has no sentence for it, because it has no verb for it: its
+     * editor saves a session and its semesters as one draft, so a period's
+     * dates never move on their own. The narrow route exists on this API for
+     * the go-live checklist and predates the editor.
+     *
+     * The canvas's nearest sentence is the engine's `m.name + " of " + x.name
+     * + " opened"`, which is a period OPENING and not a period being dated —
+     * using it would put a billing event in the trail where an edit happened.
+     * So this falls to B144 §G3's ruled fallback, which names the event
+     * honestly, and getting words for it is a design request rather than a
+     * lift.
+     */
 
     default:
       return recorded
