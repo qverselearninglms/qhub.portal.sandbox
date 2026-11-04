@@ -157,8 +157,19 @@ export function ComputeCard({
             display: "flex",
             alignItems: "center",
             gap: 8,
-            border: `1px solid ${open ? "var(--accent)" : "var(--line-strong)"}`,
-            color: open ? "var(--accent)" : "var(--txt2)",
+            /*
+             * AN OPEN COMPUTE GATE IS DRAWN RED — canvas:7942-7943,
+             * `cgBrd`/`cgColor` are `var(--neg)` when `cgOn`.
+             *
+             * It shipped accent, which made the MORE dangerous of the two
+             * gates on this tab read calmer than the less dangerous one: the
+             * sibling writes toggle beside it already uses this alarm
+             * treatment (`ifWritesBrd`, canvas:7919), and compute operations
+             * are the ones that can destroy an institution's estate — the
+             * canvas says so in the card's own words.
+             */
+            border: `1px solid ${open ? "var(--neg)" : "var(--line-strong)"}`,
+            color: open ? "var(--neg)" : "var(--txt2)",
             background: "transparent",
             fontSize: 12,
             fontWeight: 500,

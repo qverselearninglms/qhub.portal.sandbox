@@ -1085,3 +1085,45 @@ describe("the primary admin line's place (B144 §G12)", () => {
     expect(overviewSource.split("<PrimaryAdminCard").length - 1).toBe(0)
   })
 })
+
+/* ─────────── two authored sentences the canvas does not draw ──────────── */
+
+/**
+ * Both cards close where the canvas closes them.
+ *
+ * The Database card's canvas (:3185-3200) ends after its table rows and
+ * draws nothing under them; `ifBackups` (:3319) is a bare loop with no empty
+ * branch. Each had gained a sentence of its own.
+ *
+ * The Backups one also was not TRUE for most of the time it was on screen:
+ * the tab mounts that card empty while the panel is loading, so a school
+ * whose backups were still arriving read a sentence saying it had none.
+ */
+describe("the Infrastructure cards author no copy of their own", () => {
+  const SOURCE = readFileSync(
+    path.join(
+      process.cwd(),
+      "src/modules/institutions/drawer/InfrastructureTab.tsx"
+    ),
+    "utf8"
+  )
+  const BARE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
+    /(^|[^:"'`])\/\/.*$/gm,
+    "$1"
+  )
+
+  it("closes the Database card after its rows, as drawn", () => {
+    expect(BARE).not.toContain("InnoDB")
+    expect(BARE).not.toContain("exact totals")
+  })
+
+  it("gives Backups no empty state, because the canvas gives it none", () => {
+    expect(BARE).not.toContain("None taken yet.")
+  })
+
+  it("still draws the cards themselves", () => {
+    // So the two deletions above cannot be satisfied by an empty file.
+    expect(BARE).toContain("Backups")
+    expect(BARE).toContain("TABLE")
+  })
+})

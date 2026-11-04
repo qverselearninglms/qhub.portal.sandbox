@@ -248,3 +248,48 @@ describe("B144 §G6 — the code box's accessible name", () => {
     expect(PLATFORM_MFA_CODE_NAME).toBe("Authenticator code")
   })
 })
+
+/* ──────────────── the gate's drawn alarm colour — canvas:7942-7943 ─────── */
+
+/**
+ * `cgBrd` and `cgColor` are `var(--neg)` when `cgOn` — an OPEN compute-write
+ * window is drawn red, the same alarm treatment the sibling writes toggle
+ * beside it uses (`ifWritesBrd`, canvas:7919).
+ *
+ * It shipped accent, which made the MORE dangerous of the two gates on this
+ * tab read calmer than the less dangerous one. Compute operations are the
+ * ones that can destroy an institution's estate; the card says so itself.
+ *
+ * Read off the source with comments stripped: the fix is explained in a
+ * comment that names both tokens, so prose about `var(--neg)` would read as
+ * the declaration.
+ */
+describe("the compute gate's colour", () => {
+  const BARE = readFileSync(
+    path.join(process.cwd(), "src/modules/institutions/drawer/ComputeCard.tsx"),
+    "utf8"
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+  /** The gate button's own declaration — not the whole card. */
+  const GATE = (() => {
+    const at = BARE.indexOf('"var(--line-strong)"')
+
+    expect(at).toBeGreaterThan(-1)
+
+    return BARE.slice(Math.max(0, at - 400), at + 200)
+  })()
+
+  it("alarms when the window is open", () => {
+    expect(GATE).toContain('open ? "var(--neg)"')
+    expect(GATE).not.toContain('open ? "var(--accent)"')
+  })
+
+  it("is quiet when it is locked", () => {
+    // The inverse, so the case above cannot be satisfied by painting the
+    // whole control red whatever the window is doing.
+    expect(GATE).toContain('"var(--line-strong)"')
+    expect(GATE).toContain('"var(--txt2)"')
+  })
+})

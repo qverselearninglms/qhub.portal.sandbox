@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react"
 
 import { dayTimeWat } from "@/lib/datetime"
 import {
+  connectionTone,
+  connectionValue,
+} from "@/modules/institutions/drawer/infra-health"
+import {
   useInfrastructure,
   useMigrateStorage,
   useRetryDomain,
@@ -927,21 +931,25 @@ function DatabaseCard({
         </Value>
 
         <Key>Connection</Key>
+        {/*
+          THE DRAWN VALUE — `ifConn`, canvas:3195 and :7878: a health word
+          from B144 §B6's four ("Healthy · Attention · Failing · Unknown")
+          plus a recency clause. It shipped as "Reachable" / "Unreachable" /
+          "Checking…", none of which the canvas draws for this row and none
+          of which is in that vocabulary, which the health badges elsewhere
+          in this console already follow.
+        */}
         <div
           style={{
             fontSize: 12,
-            color: loading
-              ? "var(--txt4)"
-              : db?.reachable === true
-                ? "var(--accent)"
-                : "var(--neg)",
+            color: connectionTone({ loading, reachable: db?.reachable }),
           }}
         >
-          {loading
-            ? "Checking…"
-            : db?.reachable === true
-              ? "Reachable"
-              : "Unreachable"}
+          {connectionValue({
+            loading,
+            reachable: db?.reachable,
+            reachableAt: db?.reachableAt,
+          })}
         </div>
 
         <Key>Volume share</Key>
@@ -1012,10 +1020,14 @@ function DatabaseCard({
         </div>
       ))}
 
-      <div style={{ fontSize: 10.5, color: "var(--txt4)", marginTop: 9 }}>
-        Row counts are InnoDB&apos;s own estimate, not a count — exact totals
-        are on the Students and Lecturers tabs.
-      </div>
+      {/*
+        NO FOOTER SENTENCE. The canvas closes this card after its table rows
+        (:3185-3200) and draws nothing under them. The sentence that used to
+        sit here — about InnoDB's row estimates and where exact totals live —
+        was authored on this surface, with a cross-tab navigation claim of its
+        own; grepped across the handoff directory, "InnoDB" appears in one
+        sizing memo and in no canvas.
+      */}
     </div>
   )
 }
@@ -1064,11 +1076,15 @@ export function BackupsCard({
         </div>
       </div>
 
-      {backups.length === 0 && (
-        <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 10 }}>
-          None taken yet.
-        </div>
-      )}
+      {/*
+        NO EMPTY STATE. `ifBackups` (:3319) is a bare loop — the canvas draws
+        no empty branch for it — so "None taken yet." was authored here.
+
+        It also was not true for most of the time it was on screen: the tab
+        mounts this card EMPTY while the panel is loading (see this card's own
+        note), so a school whose backups were still arriving read a sentence
+        saying it had none.
+      */}
 
       {backups.map((b) => (
         <div

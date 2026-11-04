@@ -204,7 +204,20 @@ describe("the sites this sweep swept", () => {
 
   it.each([
     ["src/modules/institutions/drawer/FileStorageCard.tsx", "server&apos;s"],
-    ["src/modules/institutions/drawer/InfrastructureTab.tsx", "InnoDB&apos;s"],
+    /*
+     * `InfrastructureTab.tsx` / "InnoDB&apos;s" IS STRUCK, not forgotten.
+     *
+     * The sentence it named — "Row counts are InnoDB's own estimate, not a
+     * count — exact totals are on the Students and Lecturers tabs" — was
+     * console prose this surface authored. The canvas closes the Database
+     * card after its table rows (MI:3185-3200) and draws nothing under them,
+     * so the sentence went with the fidelity lift and the entry has to go
+     * with it.
+     *
+     * Leaving a struck site on this list is how the list stops being read:
+     * it reddens for a sentence nobody is supposed to restore, and the next
+     * reader learns to re-add the prose rather than strike the row.
+     */
     ["src/modules/billing/components/RateEditorDialog.tsx", "plan&apos;s"],
     [
       "src/modules/platform-operations/components/CourseImportPanel.tsx",

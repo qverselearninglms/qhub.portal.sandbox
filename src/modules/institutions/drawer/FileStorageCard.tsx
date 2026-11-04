@@ -321,6 +321,23 @@ export function FileStorageCard({
                 lineHeight: 1.5,
               }}
             >
+              {/*
+                THE DRAWN CLAUSE "the school's admin was notified;" IS
+                WITHHELD, AND THAT IS NOT AN OMISSION — canvas:3308 draws it
+                and nothing on this platform does it.
+
+                Grepped the whole API: not one of the code paths that touch
+                `quota` touches a notification, a mail or `notifyHolders`.
+                Nothing warns a school's admin at 85% — the quota is read on
+                this card and nowhere else. Carrying the clause through would
+                put a false statement in front of an operator deciding
+                whether anyone at the school already knows, which is exactly
+                the question the clause exists to answer.
+
+                Closing it properly means building the notification, not
+                lifting the sentence. Recorded in `DEFERRED_BACKLOG.md`
+                beside the Overview stat tiles, for the same reason.
+              */}
               Over the {storage.warnAtPercent}% warning line — uploads are
               blocked at 100%. Raise the quota or help them prune.
             </div>

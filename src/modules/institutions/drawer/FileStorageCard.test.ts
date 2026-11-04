@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
@@ -240,5 +243,45 @@ describe("the migrate controls under the writes gate", () => {
 
     expect(onMigrate).toHaveBeenCalledOnce()
     expect(onBlocked).not.toHaveBeenCalled()
+  })
+})
+
+/* ────────── the over-quota banner's withheld clause ───────────────────── */
+
+/**
+ * canvas:3308 draws "Over the 85% warning line — the school's admin was
+ * notified; uploads are blocked at 100%. Raise the quota or help them prune."
+ *
+ * The middle clause is NOT shipped, and must not be: grepped the whole API,
+ * not one code path that touches `quota` touches a notification, a mail or
+ * `notifyHolders`. Nothing warns a school's admin at 85%.
+ *
+ * This guard exists because the fidelity audit filed the absence as
+ * `[medium/altered-copy]` — a later pass reading only the canvas would
+ * "restore" it and put a false statement in front of an operator deciding
+ * whether anyone at the school already knows.
+ */
+describe("the over-quota banner", () => {
+  const SOURCE = readFileSync(
+    path.join(
+      process.cwd(),
+      "src/modules/institutions/drawer/FileStorageCard.tsx"
+    ),
+    "utf8"
+  )
+  const BARE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
+    /(^|[^:"'`])\/\/.*$/gm,
+    "$1"
+  )
+
+  it("claims no notification, because the platform sends none", () => {
+    expect(BARE).not.toContain("was notified")
+    expect(BARE).not.toContain("admin was notified")
+  })
+
+  it("still carries the two clauses that are true", () => {
+    // So the guard cannot be satisfied by dropping the banner altogether.
+    expect(BARE).toContain("uploads are")
+    expect(BARE).toContain("Raise the quota or help them prune.")
   })
 })

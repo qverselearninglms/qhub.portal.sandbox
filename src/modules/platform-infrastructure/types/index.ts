@@ -35,6 +35,16 @@ export type Infrastructure = {
     bytes: number
     trendPct: number | null
     reachable: boolean
+    /**
+     * The instant the API performed the probe that answered `reachable`, or
+     * null when it failed.
+     *
+     * The Database card's drawn Connection value is a health word plus "last
+     * successful read {n}s ago" (`ifConn`, canvas:7878), and `reachable`
+     * alone cannot compose it. Optional, so a console deployed ahead of the
+     * API that serves it loses the clause rather than the whole read.
+     */
+    reachableAt?: string | null
     migrations: MigrationState
     tables: InfraTable[]
   }
