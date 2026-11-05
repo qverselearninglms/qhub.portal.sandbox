@@ -6,6 +6,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
+import { providerName } from "@/modules/platform-gateway/drawn"
 
 /**
  * The gateway keys a school's checkouts actually run on — MI `dTabPay`, the
@@ -146,6 +147,32 @@ function tierChip(
  * answers `value: null` without being a secret.
  */
 /**
+ * The field's placeholder — B165 §6.
+ *
+ * It was WITHHELD, and for a good reason at the time: the drawn `k.hint` was
+ * keyed off `km`, the selected test/live key set, which Global Pay has not got
+ * — one host serves both worlds — so for every row but the merchant ID the
+ * drawn hint had no value on this surface. §6 answers it and the canvas now
+ * carries the answer (`gateway.js:157`):
+ *
+ *   hint: "Paste the " + s[1].toLowerCase() + " from "
+ *       + (PROVIDERS[g.provider] || "the gateway")
+ *
+ * Provider-neutral, mode-free, and the example merchant ID is gone. The name
+ * comes from `providerName()`, which is already this estate's lift of the same
+ * `PROVIDERS` map and falls through to the slug — so a provider the backend
+ * gains before Design names it still reads.
+ *
+ * The canvas lowercases the whole label, which is why "API host" becomes
+ * "api host". Lifted as drawn rather than title-cased on the way past.
+ */
+export function placeholderFor(label: string, provider: string | null): string {
+  return `Paste the ${label.toLowerCase()} from ${
+    providerName(provider) ?? "the gateway"
+  }`
+}
+
+/**
  * The edit verb — `k.btn` (gateway.js:151): `v ? (s[2] ? "Replace" : "Change")
  * : "Set"`.
  *
@@ -249,7 +276,26 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
        */
       toast.success("Saved.")
     },
-    onError: (error) => toast.error(writeFailure(error)),
+    /*
+     * B165 §5 — THE REFUSAL SURFACES UNDER THE FIELD, not in a toast.
+     *
+     * The ruling drops the drawn client length gate and both its sentences:
+     * "The server's per-row refusals surface verbatim under the field. There's
+     * no client length check; an empty value simply doesn't save."
+     *
+     * A toast was the wrong place for these. They are the SPECIFIC ones —
+     * exactly 32 characters or 64 hex for the Global Pay key, a required
+     * `0PUB` prefix on Credo's, an https host — and a sentence that explains
+     * what to type belongs beside the thing being typed, not somewhere that
+     * fades. The row also stays OPEN on a refusal, so the typed value is
+     * still there to correct; a toast over a closed row would explain a
+     * value the operator could no longer see.
+     *
+     * The error stays on the mutation and is read below; `writeFailure`
+     * carries the server's sentence verbatim through `envelopeMessage`, and
+     * answers the no-connection and missing-grant cases in the console's own
+     * voice when there is no sentence to carry.
+     */
   })
 
   if (!data) {
@@ -492,6 +538,7 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                 <input
                   aria-label={descriptor.label}
                   type="password"
+                  placeholder={placeholderFor(descriptor.label, data.provider)}
                   value={draft}
                   onChange={(event) =>
                     setDrafts((all) => ({
@@ -565,6 +612,26 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                 </button>
               </div>
             ) : null}
+
+            {/*
+              B165 §5's refusal, under the field it is about and only on the
+              row that was written — `save.variables` names it, so a refusal
+              on one key cannot print under another.
+            */}
+            {editing === descriptor.key &&
+              save.isError &&
+              save.variables?.key === descriptor.key && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "var(--neg)",
+                    paddingTop: 8,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {writeFailure(save.error)}
+                </div>
+              )}
           </div>
         )
       })}

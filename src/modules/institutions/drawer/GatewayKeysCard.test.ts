@@ -51,9 +51,23 @@ vi.mock("@/lib/api-error", () => ({
 
 let answer: unknown
 
+const save: {
+  isError: boolean
+  error: unknown
+  variables: { key: string; value: string } | undefined
+} = { isError: false, error: null, variables: undefined }
+
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: answer }),
-  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  // B165 §5 renders the refusal from the mutation's own state, so the mock
+  // carries one a case can set.
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+    isError: save.isError,
+    error: save.error,
+    variables: save.variables,
+  }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 
@@ -731,10 +745,128 @@ describe("the edit verb, and the form behind it", () => {
     expect(CODE).toContain("setEditing(null)")
   })
 
-  it("withholds the drawn placeholder rather than inventing one", () => {
-    // `k.hint` is keyed off the test/live key set, which Global Pay has not
-    // got, so for every row but the merchant ID the drawn hint has no value
-    // on this surface. With Design.
-    expect(CODE).not.toContain("placeholder=")
+  /*
+   * ===================================================================
+   * B165 §6 — THE PLACEHOLDER NOW HAS A DRAWN ANSWER
+   * ===================================================================
+   * A case here used to assert the placeholder was ABSENT, on the ground that
+   * the drawn `k.hint` was keyed off a test/live key set Global Pay has not
+   * got. That was true, and §6 answers it: the hint is provider-neutral,
+   * mode-free, and the example merchant ID is removed. So the withholding
+   * became a lift and the guard asserting its absence had to go — the same
+   * shape as the short-name lock, two commits ago.
+   */
+  /*
+   * TESTED DIRECTLY, because the placeholder only exists on an OPEN row and
+   * this suite renders to a string and cannot press the verb. A source match
+   * would assert the characters and not the composition; calling the helper
+   * asserts the sentence the operator reads.
+   */
+  it("pastes from the named provider, with the label lowercased as drawn", async () => {
+    const { placeholderFor } = await import("./GatewayKeysCard")
+
+    // gateway.js:157 lowercases the WHOLE label, so "Public key (sent as
+    // apiKey)" comes out lower case — "apikey" included. Lifted as drawn
+    // rather than title-cased on the way past.
+    expect(placeholderFor("Public key (sent as apiKey)", "globalpay")).toBe(
+      "Paste the public key (sent as apikey) from Global Pay"
+    )
+    expect(placeholderFor("Secret key", "paystack")).toBe(
+      "Paste the secret key from Paystack"
+    )
+  })
+
+  it("carries no key-set mode and no example merchant id", async () => {
+    const { placeholderFor } = await import("./GatewayKeysCard")
+    const hint = placeholderFor("Merchant ID", "globalpay")
+
+    // The two things §6 removed: the `km`-keyed "live "/"test " prefix, and
+    // the example merchant ID.
+    expect(hint).toBe("Paste the merchant id from Global Pay")
+    expect(hint).not.toContain("live")
+    expect(hint).not.toContain("test")
+    expect(CODE).not.toContain("GP-UNILAG")
+  })
+
+  /*
+   * AND IT IS WIRED TO THE FIELD. Every case above calls the helper directly,
+   * which proves the sentence and NOT that anything renders it — a mutation
+   * deleting the `placeholder` prop outright left all of them green. That is
+   * the dead-constant shape this codebase keeps finding: drawn, computed,
+   * tested, never read. Asserted off the source because the field only exists
+   * on an open row, which this suite cannot press.
+   */
+  it("hands that sentence to the field it belongs to", () => {
+    expect(CODE).toContain(
+      "placeholder={placeholderFor(descriptor.label, data.provider)}"
+    )
+  })
+
+  it("falls back to the gateway when no provider is chosen", async () => {
+    const { placeholderFor } = await import("./GatewayKeysCard")
+
+    // The canvas's own fallback — `PROVIDERS[g.provider] || "the gateway"`.
+    expect(placeholderFor("Secret key", null)).toBe(
+      "Paste the secret key from the gateway"
+    )
+  })
+
+  it("reads a provider the estate has named, and B164's sixth is named", async () => {
+    const { placeholderFor } = await import("./GatewayKeysCard")
+
+    // B164 adds TransactPay to the gateway list. The name ships; the adapter
+    // deliberately does not, because its integration document is not in the
+    // repo and "no webhook verifier is written from a guess".
+    expect(placeholderFor("Encryption key", "transactpay")).toBe(
+      "Paste the encryption key from TransactPay"
+    )
+  })
+
+  /*
+   * ===================================================================
+   * B165 §5 — THE REFUSAL SURFACES UNDER THE FIELD, NOT IN A TOAST
+   * ===================================================================
+   * "The server's per-row refusals surface verbatim under the field. There's
+   * no client length check; an empty value simply doesn't save."
+   *
+   * These refusals are the specific ones — exactly 32 characters or 64 hex
+   * for the Global Pay key, a required `0PUB` prefix on Credo's, an https
+   * host — so a sentence explaining what to type belongs beside the field,
+   * and the row stays open so the typed value is still there to correct.
+   */
+  /*
+   * READ OFF THE SOURCE, and the reason is the same as the placeholder's: the
+   * line only exists on an OPEN row, which needs a press this suite cannot
+   * make. What is pinned is the wiring — that the sentence comes from
+   * `writeFailure`, that it renders under the form, and that it is SCOPED to
+   * the row that was written. The scoping is the half worth guarding: without
+   * it a refusal on one key prints under every open field.
+   */
+  it("prints the server's sentence under the field, from writeFailure", () => {
+    expect(CODE).toContain("{writeFailure(save.error)}")
+    expect(CODE).toContain('color: "var(--neg)"')
+  })
+
+  it("scopes the refusal to the row that was written", () => {
+    expect(CODE).toContain("save.variables?.key === descriptor.key")
+    // Prettier wraps the three-part condition across lines, so this reads the
+    // flattened source — the ordering is what matters, not the line breaks.
+    expect(CODE.replace(/\s+/g, " ")).toContain(
+      "{editing === descriptor.key && save.isError && save.variables?.key === descriptor.key && ("
+    )
+  })
+
+  it("no longer throws the refusal at a toast", () => {
+    // The save path had `toast.error(writeFailure(error))`. A toast fades, and
+    // these sentences say what to type.
+    expect(CODE).not.toContain("toast.error(writeFailure(error))")
+  })
+
+  it("still refuses an empty value without a length rule", () => {
+    // §5: "an empty value simply doesn't save" — the only client-side gate
+    // left, and it is a disabled button rather than a sentence.
+    expect(CODE).toContain('disabled={draft.trim() === "" || save.isPending}')
+    expect(CODE).not.toContain("look like a full key")
+    expect(CODE).not.toContain("look like a merchant ID")
   })
 })

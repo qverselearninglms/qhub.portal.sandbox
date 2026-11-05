@@ -377,6 +377,21 @@ export const GATEWAY_PROVIDER_NAMES: Record<string, string> = {
   flutterwave: "Flutterwave",
   remita: "Remita",
   interswitch: "Interswitch",
+
+  /*
+   * B164's sixth, and it is a NAME ONLY on purpose. The ruling adds
+   * TransactPay to the gateway list and draws its four credential rows, and
+   * is explicit that the ADAPTER waits on an integration document the repo
+   * does not have: "The key set, test and live hosts, amount unit (kobo or
+   * naira), webhook signing scheme and verify endpoint all come from it", and
+   * "no webhook verifier is written from a guess".
+   *
+   * So the slug gets its drawn name — which is all a list needs to read
+   * correctly — and nothing here implies an adapter exists. Until one ships it
+   * shows as unavailable, "like Flutterwave, Remita and Interswitch", which
+   * are the three already in this map for the same reason.
+   */
+  transactpay: "TransactPay",
 }
 
 /**
