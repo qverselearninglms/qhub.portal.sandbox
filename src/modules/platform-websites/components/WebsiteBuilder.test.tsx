@@ -62,6 +62,7 @@ vi.mock("../hooks/use-site-mutations", () => ({
 }))
 
 import { WebsiteBuilder } from "./WebsiteBuilder"
+import { themeById } from "../types"
 
 const section = (
   type: string,
@@ -85,6 +86,7 @@ const site = (over: Record<string, unknown> = {}) => ({
   themes: ["harmattan", "savanna"],
   logoPath: null,
   logoUrl: null,
+  shortName: "SCF",
   contact: { phone: "0803 000 1122", email: "a@b.ng", address: "Kaduna" },
   socials: {},
   liveVersion: null,
@@ -1977,7 +1979,18 @@ describe("the six presses that answer", () => {
 
   it("answers a removed logo", async () => {
     succeeds(mocks.removeLogo)
-    await mount({ logoPath: "site-logos/11/a.png" })
+    /*
+     * BOTH FIELDS, because the server never sends one without the other —
+     * `test_removing_the_logo_clears_both_the_path_and_the_address` pins
+     * that pair on the API side. This case set only the path, and reddened
+     * the moment the plate started gating on the ADDRESS, which is the field
+     * that decides what is on screen: a path whose URL could not be built
+     * would otherwise offer Remove for a logo nobody can see.
+     */
+    await mount({
+      logoPath: "site-logos/11/a.png",
+      logoUrl: "https://api.qhub.test/storage/site-logos/11/a.png",
+    })
 
     await act(async () => {
       Array.from(host.querySelectorAll("button"))
@@ -2166,5 +2179,141 @@ describe("copying a version back to the draft, :223", () => {
 
     expect(mocks.copyToDraft).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
+  })
+})
+
+/* ───────────────────────────── the logo plate, :92-93 ──────────────────── */
+
+describe("the logo, which the pane used to print as a storage path", () => {
+  const openTheme = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Theme")
+        ?.click()
+    })
+  }
+
+  /** The 96×56 plate, found by its drawn width. */
+  const plate = () =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("width: 96px")
+    )
+
+  const withLogo = {
+    logoPath: "site-logos/11/crest.png",
+    logoUrl: "https://api.qhub.test/storage/site-logos/11/crest.png",
+  }
+
+  /*
+   * THE PATH WAS THE WHOLE OF IT. What shipped printed
+   * `site-logos/11/f3a1….png` as text beside a button marked "Upload", so
+   * the one question this control exists to answer — which crest is on the
+   * school's site — could not be answered from the console, and an operator
+   * checking a replacement had a changed hash to compare.
+   */
+  it("draws the logo instead of naming its file", async () => {
+    await openTheme(withLogo)
+
+    expect(host.textContent).not.toContain("site-logos/11/crest.png")
+
+    const art = host.querySelector('[role="img"]')
+    const style = art?.getAttribute("style") ?? ""
+
+    expect(style).toContain(withLogo.logoUrl)
+    // CONTAIN, so a wide crest and a square one both sit whole on the plate
+    // rather than being cropped to its shape.
+    expect(style).toContain("contain")
+    expect(style).toContain("width: 86px")
+    expect(style).toContain("height: 46px")
+  })
+
+  /*
+   * A WHITE PLATE, and it is not a theme token. A crest is artwork made for
+   * paper and for the site's own white header; in the console's dark theme a
+   * transparent PNG's dark linework would vanish into the panel. The one
+   * hard-coded colour on this pane, drawn deliberately.
+   */
+  it("stands the logo on the drawn white plate", async () => {
+    await openTheme(withLogo)
+
+    const style = plate()?.getAttribute("style") ?? ""
+
+    expect(style).toContain("height: 56px")
+    expect(style).toContain("border-radius: 10px")
+    /*
+      `#fff` AS WRITTEN. happy-dom's CSSOM normalises `rgba(10,14,20,.42)`
+      into spaced form but leaves a hex alone, so the drawn literal is what
+      comes back out of the attribute. Asserted as drawn rather than as the
+      `rgb()` a browser would report.
+    */
+    expect(style).toContain("background: #fff")
+    expect(style).toContain("overflow: hidden")
+  })
+
+  /*
+   * `logoOff` (:93) — THE SHORT NAME, SHOWN. The sentence that stood here
+   * said it in words ("No logo — the school's short name is shown in its
+   * place.") where the drawing shows the thing itself, in the theme's own
+   * dark, which is what the published site puts in the logo's place.
+   */
+  it("shows the school's short name when there is no logo", async () => {
+    await openTheme()
+
+    expect(plate()?.textContent).toBe("SCF")
+    expect(host.textContent).not.toContain(
+      "the school's short name is shown in its place"
+    )
+    expect(host.querySelector('[role="img"]')).toBeNull()
+  })
+
+  it("paints that short name in the theme's own dark", async () => {
+    await openTheme({ theme: "harmattan" })
+
+    const dark = themeById("harmattan").dark
+    const span = plate()?.querySelector("span")
+
+    // The hex is the registry's, read through it rather than retyped — a
+    // literal here would pass while the swatches beside it moved.
+    expect(span?.getAttribute("style")).toContain(dark)
+    expect(span?.getAttribute("style")).toContain("font-weight: 800")
+  })
+
+  /*
+   * `logoUpL` (:211) — "Upload logo", not the bare "Upload" that shipped.
+   * This pane has a SECOND upload control on it, the inspector's photo
+   * field, whose own drawn verb IS the bare word; the short one here said
+   * nothing about which of the two was about to happen.
+   */
+  it("names what the press uploads, because the pane has two uploads", async () => {
+    await openTheme()
+
+    const verbs = Array.from(host.querySelectorAll("button")).map(
+      (b) => b.textContent
+    )
+
+    expect(verbs).toContain("Upload logo")
+    expect(verbs).not.toContain("Upload")
+  })
+
+  it("says Replace once there is one, and offers the way back", async () => {
+    await openTheme(withLogo)
+
+    const verbs = Array.from(host.querySelectorAll("button")).map(
+      (b) => b.textContent
+    )
+
+    expect(verbs).toContain("Replace")
+    expect(verbs).toContain("Remove")
+    expect(verbs).not.toContain("Upload logo")
+  })
+
+  it("offers no way back when there is nothing to remove", async () => {
+    await openTheme()
+
+    expect(
+      Array.from(host.querySelectorAll("button")).map((b) => b.textContent)
+    ).not.toContain("Remove")
   })
 })

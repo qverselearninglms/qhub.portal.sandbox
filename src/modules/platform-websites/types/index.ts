@@ -493,6 +493,17 @@ export interface Site {
   themes: ReadonlyArray<string>
   logoPath: string | null
   logoUrl: string | null
+
+  /**
+   * The school's short name, which the logo plate PRINTS when there is no
+   * logo — `Website Builder.dc.html:93`.
+   *
+   * The CONFIRMED one when the tenant has it, and otherwise the same initials
+   * `RegistrationFormDefaults::shortNameFor()` derives for the publish
+   * checklist's own no-logo warning. Served rather than abbreviated here, so
+   * the console and that warning cannot disagree about the same school.
+   */
+  shortName: string
   contact: SiteContact
   socials: Record<string, string>
   liveVersion: number | null

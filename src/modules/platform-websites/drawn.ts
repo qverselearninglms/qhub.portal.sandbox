@@ -120,6 +120,33 @@ export function nothingToPublish(liveVersion: number): string {
   return `Nothing to publish — the draft matches v${liveVersion}.`
 }
 
+/* ─────────────────────────── the logo plate — :92-93 ─────────────────────── */
+
+/**
+ * The logo's own background, or nothing — `logoBg`,
+ * `Website Builder.dc.html:211`.
+ *
+ * `D.logo ? 'url("' + D.logo + '")' : "none"`, painted on an 86×46 child
+ * inside the plate at `center / contain no-repeat` — CONTAIN, so a wide crest
+ * and a square one both sit whole on the plate rather than being cropped to
+ * its shape.
+ */
+export function logoPlate(url: string | null): string {
+  return url === null ? "none" : `url("${url}") center / contain no-repeat`
+}
+
+/**
+ * `logoUpL: D.logo ? "Replace" : "Upload logo"` — `:211`.
+ *
+ * "Upload logo" AND NOT "Upload". The pane has a second upload control on it
+ * — the inspector's photo field, whose own drawn verb IS the bare "Upload"
+ * (`:192`) — so the short word on this one said nothing about which of the
+ * two was about to happen.
+ */
+export function logoVerb(url: string | null): string {
+  return url === null ? "Upload logo" : "Replace"
+}
+
 /* ─────────────────────── what a press says back — `say()`, :154 ───────────── */
 
 /**

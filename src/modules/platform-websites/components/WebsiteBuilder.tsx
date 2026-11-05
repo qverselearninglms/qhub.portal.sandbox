@@ -31,6 +31,8 @@ import {
   listFloorRefusal,
   listRowTitle,
   liveHost,
+  logoPlate,
+  logoVerb,
   publishBody,
   publishLabel,
   nothingToPublish,
@@ -1771,23 +1773,80 @@ function ThemeTab({
           marginTop: 8,
         }}
       >
-        <span style={{ fontSize: 12.5, color: "var(--txt3)", flex: 1 }}>
-          {site.logoPath
-            ? site.logoPath
-            : "No logo — the school's short name is shown in its place."}
-        </span>
+        {/*
+          THE DRAWN PLATE — `:93`.
+
+          What shipped printed the stored PATH as text:
+          `site-logos/11/f3a1….png`, beside a button marked "Upload". So the
+          one question this control exists to answer — which crest is on the
+          school's site — could not be answered from the console at all, and
+          an operator checking a replacement had a changed hash to compare.
+          The same defect the inspector's photo field had, in the same words.
+
+          A WHITE PLATE, NOT A TRANSPARENT ONE. `background:#fff` is drawn
+          and is not a theme token: a crest is artwork made for paper and for
+          the site's own white header, and in the console's dark theme a
+          transparent PNG's dark linework would vanish into the panel. It is
+          the one hard-coded colour on this pane, drawn deliberately.
+        */}
+        <div
+          style={{
+            width: 96,
+            height: 56,
+            flex: "0 0 96px",
+            borderRadius: 10,
+            border: "1px solid var(--line-strong)",
+            background: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            overflow: "hidden",
+          }}
+        >
+          {site.logoUrl === null ? (
+            /*
+              `logoOff` (:93) — the SHORT NAME at 18px/800 in the theme's own
+              dark, which is what the published site shows in the logo's
+              place. The sentence that stood here said so in words ("No logo
+              — the school's short name is shown in its place.") where the
+              drawing simply shows it.
+            */
+            <span
+              style={{
+                fontSize: 18,
+                fontWeight: 800,
+                color: themeById(site.theme).dark,
+              }}
+            >
+              {site.shortName}
+            </span>
+          ) : (
+            <div
+              aria-label="The school's logo"
+              role="img"
+              style={{
+                width: 86,
+                height: 46,
+                background: logoPlate(site.logoUrl),
+              }}
+            />
+          )}
+        </div>
         <Btn
           kind="quiet"
           disabled={readOnly || uploadLogo.isPending}
           onClick={pickLogo}
         >
-          {uploadLogo.isPending
-            ? "Uploading…"
-            : site.logoPath
-              ? "Replace"
-              : "Upload"}
+          {/*
+            `logoUpL` (:211) is "Upload logo" before there is one — not the
+            bare "Upload" that shipped. This pane has a SECOND upload control
+            on it, the inspector's photo field, whose own drawn verb is the
+            bare word; the short one here said nothing about which of the two
+            was about to happen.
+          */}
+          {uploadLogo.isPending ? "Uploading…" : logoVerb(site.logoUrl)}
         </Btn>
-        {site.logoPath && (
+        {site.logoUrl !== null && (
           <Btn
             kind="quiet"
             disabled={readOnly || removeLogo.isPending}
