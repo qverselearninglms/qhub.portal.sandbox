@@ -25,19 +25,33 @@ import apiClient from "@/lib/clients/apiClient"
  * reference issued afterwards, which is why the card says so in as many words.
  *
  * ===================================================================
- * THE DRAWN LOCK CHIP IS NOT BUILT, AND NOT FAKED
+ * THE DRAWN LOCK CHIP, AND THE PREMISE THAT RETIRED IT
  * ===================================================================
- * The canvas draws "🔒 Locked — {n} statements use it". Nothing backs it:
- * `TenantShortNameService::confirm()` checks emptiness, shape and cross-tenant
- * uniqueness and NOTHING ELSE — there is no statement count in the response
- * and no refusal after the first statement is issued. The rule exists in prose
- * only (TenantShortName.php:63, and the 2026_09_25 migration calls the gate
- * "eventual").
+ * This card used to say the chip could not be built: "Nothing backs it —
+ * there is no statement count in the response and no refusal after the first
+ * statement is issued. The rule exists in prose only."
  *
- * So the chip is omitted rather than drawn from a number this screen would
- * have to invent, and the helper line states the intent as a caution. Raised
- * with Design and with the API; a lock the screen asserts and the server does
- * not enforce is worse than no lock, because it is the screen people trust.
+ * That was true when it was written and BOTH HALVES ARE NOW FALSE. The count
+ * is served (`TenantShortNameService::describe()`, whose own comment names
+ * this card: "The card deliberately omitted that chip rather than invent the
+ * number; this is the number"), and the refusal is enforced — a change while
+ * statements exist throws `TenantShortNameRefused::locked`. So the withheld
+ * element became a lift, and nothing noticed until the whole remainder was
+ * re-verified. A withholding is only as good as its premise, and a premise
+ * about the server has to be re-read when the server moves.
+ *
+ * WHAT THE LOCK DOES ON THIS SCREEN is what the canvas draws: the editable
+ * row is REPLACED by the name and the chip (`snEdit: !(lockN > 0)`), rather
+ * than the field being left open to type into and refused on submit — which
+ * is what shipped, and meant an operator learnt the rule from a 409.
+ *
+ * IT IS STRICTER THAN THE SERVER, DELIBERATELY. The refusal is asked of a
+ * CHANGE (`$short !== $stored`), so re-confirming the SAME name is still
+ * accepted while locked. Hiding the field removes that too. The safe
+ * direction — the screen offering less than the API allows, never more — and
+ * it is the drawing. The service invites the other reading in as many words:
+ * "If Design wants the field inert rather than merely unchangeable, this is
+ * the one condition that changes." Asked, not assumed.
  */
 
 type ShortName = {
@@ -45,6 +59,16 @@ type ShortName = {
   derived: string
   confirmed: boolean
   confirmedAt: string | null
+
+  /**
+   * How many issued statements already carry a name — and the number the
+   * drawn lock chip renders.
+   *
+   * It has been on the wire since B133 §4 (`TenantShortNameService::
+   * describe()`, returned raw by the controller's `show()`), and the TYPE
+   * discarded it, so nothing on this screen could see it.
+   */
+  statementCount: number
 }
 
 const MAX = 20
@@ -97,6 +121,13 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
   const dirty = draft !== null && draft.trim() !== stored
   const valid = /^[A-Z0-9]{2,20}$/.test(value.trim())
 
+  /*
+   * `snLocked` — MI:7577's `lockN > 0`. Read off the server's count, not
+   * off `confirmed`: a school can have confirmed a name and issued nothing
+   * yet, which is still editable, and the two facts are not the same.
+   */
+  const locked = data.statementCount > 0
+
   return (
     <section
       style={{
@@ -140,45 +171,91 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
         )}
       </div>
 
-      <div
-        style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 8 }}
-      >
-        <input
-          id={`short-name-${tenantId}`}
-          value={showing}
-          maxLength={MAX}
-          onChange={(event) => setDraft(event.target.value.toUpperCase())}
-          style={{
-            flex: "0 0 160px",
-            border: `1px solid ${dirty && !valid ? "var(--neg)" : "var(--line-strong)"}`,
-            background: "var(--panel)",
-            color: "var(--txt)",
-            padding: "8px 10px",
-            fontFamily: "var(--mono, ui-monospace), monospace",
-            fontSize: 14,
-            letterSpacing: ".08em",
-          }}
-        />
+      {/*
+        MI:2515 — the locked row. The name as a mono 14px/600, and the chip
+        beside it at 12px `var(--txt3)`, in a flex row with the drawn 8px gap.
 
-        <button
-          type="button"
-          disabled={!dirty || !valid || confirm.isPending}
-          onClick={() => confirm.mutate(value.trim())}
+        IT REPLACES THE FIELD rather than sitting beside it: the canvas's
+        `snEdit` is `!(lockN > 0)`, so the two are alternatives. What shipped
+        left the field open and let the operator find out from a 409.
+      */}
+      {locked ? (
+        <div
           style={{
-            border: "none",
-            padding: "9px 16px",
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: dirty && valid ? "pointer" : "default",
-            background: dirty && valid ? "var(--accent)" : "var(--panel)",
-            color: dirty && valid ? "#fff" : "var(--txt4)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            paddingTop: 8,
           }}
         >
-          {data.confirmed ? "Save" : "Confirm"}
-        </button>
-      </div>
+          <span
+            style={{
+              fontFamily: "var(--mono, ui-monospace), monospace",
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {showing}
+          </span>
+          <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+            {/*
+              VERBATIM, PLURAL AND ALL. MI:2515 is a fixed
+              "{n} statements use it" — it does not pluralise, so at a count
+              of one the drawn string reads "1 statements use it". A
+              conditional "s" here was an invention, and it produced WORSE
+              grammar than the drawing ("1 statement use it", because "use"
+              would have to agree too). Left as drawn; the agreement is a
+              copy question for Design, not a thing to fix in passing.
+            */}
+            🔒 Locked — {data.statementCount} statements use it
+          </span>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            paddingTop: 8,
+          }}
+        >
+          <input
+            id={`short-name-${tenantId}`}
+            value={showing}
+            maxLength={MAX}
+            onChange={(event) => setDraft(event.target.value.toUpperCase())}
+            style={{
+              flex: "0 0 160px",
+              border: `1px solid ${dirty && !valid ? "var(--neg)" : "var(--line-strong)"}`,
+              background: "var(--panel)",
+              color: "var(--txt)",
+              padding: "8px 10px",
+              fontFamily: "var(--mono, ui-monospace), monospace",
+              fontSize: 14,
+              letterSpacing: ".08em",
+            }}
+          />
 
-      {dirty && !valid ? (
+          <button
+            type="button"
+            disabled={!dirty || !valid || confirm.isPending}
+            onClick={() => confirm.mutate(value.trim())}
+            style={{
+              border: "none",
+              padding: "9px 16px",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: dirty && valid ? "pointer" : "default",
+              background: dirty && valid ? "var(--accent)" : "var(--panel)",
+              color: dirty && valid ? "#fff" : "var(--txt4)",
+            }}
+          >
+            {data.confirmed ? "Save" : "Confirm"}
+          </button>
+        </div>
+      )}
+
+      {!locked && dirty && !valid ? (
         <div style={{ fontSize: 12, color: "var(--neg)", paddingTop: 8 }}>
           Two to twenty capital letters or numbers.
         </div>

@@ -15,13 +15,18 @@ import { describe, expect, it, vi } from "vitest"
  * reference will literally read, and the caution about issuing statements —
  * since each statement keeps the name it was issued under.
  *
- * AND THAT THE DRAWN LOCK CHIP IS ABSENT. The canvas draws "🔒 Locked — {n}
- * statements use it"; nothing backs it. `TenantShortNameService::confirm()`
- * checks emptiness, shape and cross-tenant uniqueness and nothing else, the
- * response carries no statement count, and no refusal fires after the first
- * statement. A lock the screen asserts and the server does not enforce is
- * worse than no lock, because the screen is what people trust — so its
- * absence is asserted rather than left to drift back in.
+ * AND THE LOCK, WHICH USED TO BE ASSERTED ABSENT. This file carried a case
+ * called "does not draw a lock the server does not enforce", on the stated
+ * ground that the response carried no statement count and no refusal fired
+ * after the first statement. Both halves are now false — the count is served
+ * and a change is refused — so that case asserted the absence of an element
+ * that had become buildable, and it went on passing because the fixtures
+ * omitted the field it would have read.
+ *
+ * That is the failure mode worth naming: a withholding guard is only as good
+ * as its premise, and a premise about the server has to be re-read when the
+ * server moves. It is replaced below by the pair that actually discriminates
+ * — no chip at zero, the chip INSTEAD OF THE FIELD above zero.
  *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
@@ -40,6 +45,7 @@ type ShortName = {
   derived: string
   confirmed: boolean
   confirmedAt: string | null
+  statementCount: number
 }
 
 let answer: ShortName | undefined
@@ -64,6 +70,7 @@ describe("the short name card", () => {
       derived: "KSU",
       confirmed: false,
       confirmedAt: null,
+      statementCount: 0,
     })
 
     expect(html).toContain("Suggested")
@@ -81,6 +88,7 @@ describe("the short name card", () => {
       derived: "KSU",
       confirmed: true,
       confirmedAt: "2026-10-25T09:00:00Z",
+      statementCount: 0,
     })
 
     expect(html).toContain("✓ Confirmed")
@@ -104,6 +112,7 @@ describe("the short name card", () => {
       derived: "KSU",
       confirmed: true,
       confirmedAt: null,
+      statementCount: 0,
     })
 
     expect(html).toContain("RS-KASU-202610")
@@ -116,29 +125,88 @@ describe("the short name card", () => {
       derived: "KSU",
       confirmed: true,
       confirmedAt: null,
+      statementCount: 0,
     })
 
     expect(html).toContain("before the first statement is issued")
     expect(html).toContain("two reference prefixes")
   })
 
-  /**
-   * The drawn lock, asserted ABSENT. If somebody later adds the chip without
-   * adding the refusal behind it, this fails — which is the outcome worth
-   * protecting, because the screen would then be promising enforcement the
-   * server does not do.
+  /*
+   * ===================================================================
+   * THE LOCK — MI:2515, AND THE FIELD IT REPLACES
+   * ===================================================================
+   * The canvas's `snEdit` is `!(lockN > 0)`, so the editable row and the
+   * locked row are ALTERNATIVES, not neighbours. What shipped left the field
+   * open at any count and let the operator discover the rule from a 409 after
+   * typing a new name and pressing Save.
    */
-  it("does not draw a lock the server does not enforce", async () => {
+  it("draws no lock while nothing has been issued, and keeps the field", async () => {
     const html = await render({
       shortName: "KASU",
       derived: "KSU",
       confirmed: true,
       confirmedAt: null,
+      statementCount: 0,
     })
 
     expect(html).not.toContain("Locked")
     expect(html).not.toContain("🔒")
-    expect(html).not.toContain("statements use it")
+    // Still editable: a confirmed name with no statements behind it is not
+    // locked, and `confirmed` is a different fact from `statementCount`.
+    expect(html).toContain("<input")
+    expect(html).toContain("Save")
+  })
+
+  it("draws the chip, with the server's own count, once statements exist", async () => {
+    const html = await render({
+      shortName: "KASU",
+      derived: "KSU",
+      confirmed: true,
+      confirmedAt: null,
+      statementCount: 4,
+    })
+
+    expect(html).toContain("🔒 Locked — 4 statements use it")
+    expect(html).toContain("KASU")
+  })
+
+  /*
+   * THE HALF THAT MATTERS. A chip beside a field that still submits is the
+   * screen describing a rule it does not apply — which is what a 409 after
+   * the press means. Asserted on the input's ABSENCE, and on the verb's.
+   */
+  it("takes the field away rather than leaving it to be refused", async () => {
+    const html = await render({
+      shortName: "KASU",
+      derived: "KSU",
+      confirmed: true,
+      confirmedAt: null,
+      statementCount: 4,
+    })
+
+    expect(html).not.toContain("<input")
+    expect(html).not.toContain("Save")
+    expect(html).not.toContain("Confirm</button>")
+  })
+
+  /*
+   * THE DRAWN STRING DOES NOT PLURALISE, AND THIS PINS THAT. MI:2515 is a
+   * fixed "{n} statements use it", so at one statement it reads
+   * "1 statements use it". A conditional "s" was tried here and removed: it
+   * is authored copy, and it produces worse grammar than the drawing, since
+   * "use" would have to agree as well. The agreement is Design's to settle.
+   */
+  it("carries the drawn string verbatim, plural even at one", async () => {
+    const html = await render({
+      shortName: "KASU",
+      derived: "KSU",
+      confirmed: true,
+      confirmedAt: null,
+      statementCount: 1,
+    })
+
+    expect(html).toContain("🔒 Locked — 1 statements use it")
   })
 
   it("renders nothing until the read answers", async () => {
