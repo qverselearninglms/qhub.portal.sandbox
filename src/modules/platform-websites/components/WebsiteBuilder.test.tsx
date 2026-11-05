@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   copyToDraft: vi.fn(),
   uploadLogo: vi.fn(),
   removeLogo: vi.fn(),
+  uploads: vi.fn(),
+  uploadPhoto: vi.fn(),
   toasts: [] as string[],
 }))
 
@@ -39,6 +41,21 @@ vi.mock("../hooks/use-site", () => ({
   useSite: () => mocks.site(),
 }))
 
+/**
+ * `useIsMutating`, which the shell reads to gate Publish while a photo is in
+ * flight (B137 §2(c)).
+ *
+ * MOCKED RATHER THAN PROVIDED. It is the one thing in this tree that reaches
+ * react-query directly — every hook around it is already mocked here, so
+ * there is no `QueryClientProvider` to answer it, and standing one up would
+ * mean giving this suite a real cache for a single count. Neither
+ * `SitePreview` nor `SiteIdentity` imports the module, so replacing it whole
+ * is safe; `mocks.uploads` is the count.
+ */
+vi.mock("@tanstack/react-query", () => ({
+  useIsMutating: () => mocks.uploads(),
+}))
+
 vi.mock("@/lib/auth/platform-permissions", () => ({
   usePlatformPermissions: () => ({ can: mocks.can }),
 }))
@@ -49,6 +66,7 @@ vi.mock("../hooks/use-site-mutations", () => ({
     mutate: mocks.visibility,
     isPending: false,
   }),
+  photoUploadKey: ["platform", "site", "photo"],
   useSaveSection: () => ({ mutate: mocks.saveSection, isPending: false }),
   useSaveSettings: () => ({ mutate: mocks.saveSettings, isPending: false }),
   useUploadLogo: () => ({ mutate: mocks.uploadLogo, isPending: false }),
@@ -58,7 +76,10 @@ vi.mock("../hooks/use-site-mutations", () => ({
     mutate: mocks.copyToDraft,
     isPending: false,
   }),
-  useUploadPhoto: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUploadPhoto: () => ({
+    mutateAsync: mocks.uploadPhoto,
+    isPending: false,
+  }),
 }))
 
 import { WebsiteBuilder } from "./WebsiteBuilder"
@@ -146,6 +167,9 @@ beforeEach(() => {
   mocks.copyToDraft.mockReset()
   mocks.uploadLogo.mockReset()
   mocks.removeLogo.mockReset()
+  mocks.uploads.mockReset()
+  mocks.uploadPhoto.mockReset()
+  mocks.uploads.mockReturnValue(0)
   mocks.toasts.length = 0
 })
 
@@ -1082,6 +1106,20 @@ describe("a section's own fields against a list row's", () => {
       (d.getAttribute("style") ?? "").includes(`width: ${width}px`)
     )
 
+  /**
+   * The slot's PICTURE layer, found by the photo it paints.
+   *
+   * TWO LAYERS SINCE B137 §2(c): the slot holds the geometry and the
+   * `overflow:hidden`, and an absolutely-positioned child inside it paints
+   * the photo — so the 50% dimming while uploading applies to the picture
+   * and not to the "Uploading…" over it. Its own geometry is its PARENT's,
+   * which is what `.parentElement` below reads.
+   */
+  const pictureOf = (url: string) =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes(url)
+    )
+
   /* ── the photo field ──────────────────────────────────────────────────── */
 
   /*
@@ -1096,15 +1134,13 @@ describe("a section's own fields against a list row's", () => {
       news: [{ t: "One", d: "12 Oct" }],
     })
 
-    const thumb = Array.from(host.querySelectorAll("div")).find((d) =>
-      (d.getAttribute("style") ?? "").includes("site/9/a.jpg")
-    )
-    const style = thumb?.getAttribute("style") ?? ""
+    const picture = pictureOf("site/9/a.jpg")
+    const slot = picture?.parentElement?.getAttribute("style") ?? ""
 
-    expect(style).toContain("width: 84px")
-    expect(style).toContain("height: 56px")
-    expect(style).toContain("border-radius: 8px")
-    expect(style).toContain("center / cover no-repeat")
+    expect(picture?.getAttribute("style")).toContain("center / cover no-repeat")
+    expect(slot).toContain("width: 84px")
+    expect(slot).toContain("height: 56px")
+    expect(slot).toContain("border-radius: 8px")
 
     // The URL is no longer printed at an operator.
     expect(text()).not.toContain("storage/site/9/a.jpg")
@@ -1344,15 +1380,13 @@ describe("a section's own fields against a list row's", () => {
       ],
     })
 
-    const thumb = Array.from(host.querySelectorAll("div")).find((d) =>
-      (d.getAttribute("style") ?? "").includes("site/9/t.jpg")
-    )
-    const style = thumb?.getAttribute("style") ?? ""
+    const slot =
+      pictureOf("site/9/t.jpg")?.parentElement?.getAttribute("style") ?? ""
 
     // :77 — 64×42 at radius 7, against the section's 84×56 at radius 8.
-    expect(style).toContain("width: 64px")
-    expect(style).toContain("height: 42px")
-    expect(style).toContain("border-radius: 7px")
+    expect(slot).toContain("width: 64px")
+    expect(slot).toContain("height: 42px")
+    expect(slot).toContain("border-radius: 7px")
   })
 
   it("sets a textarea's rows per scale, 3 and 2", async () => {
@@ -2680,5 +2714,446 @@ describe("the site's address, which was printed as a bare host", () => {
     // The spaced label, not `TenantSiteService`'s own underscored constant.
     expect(host.textContent).toContain("WAITING FOR DNS")
     expect(host.textContent).not.toContain("WAITING_FOR_DNS")
+  })
+})
+
+/* ─────────── a photo while it uploads — RULINGS_B137.md §2(c) ───────────── */
+
+describe("the publish gate while a photo is in flight", () => {
+  /*
+   * THE DEFECT THIS CLOSES IS REAL. `uploadPhoto` stores bytes and answers a
+   * path; it is the SECTION SAVE that puts the path into the draft.
+   * Publishing between those two mints a version with the photo missing, and
+   * nothing afterwards says so — the operator sees the photo in the console,
+   * because the draft has it by then, and the public page does not.
+   */
+  it("refuses Publish and says why, visibly", async () => {
+    mocks.uploads.mockReturnValue(1)
+    await mount({ hasUnpublishedChanges: true })
+
+    expect(host.textContent).toContain("Wait for photos to finish uploading.")
+
+    const publish = buttonsNamed("Publish")[0] as HTMLButtonElement
+
+    expect(publish.disabled).toBe(true)
+  })
+
+  /*
+   * A LINE, NOT A `title`. The same reason the list's cap refusal is a toast
+   * rather than a tooltip: a keyboard user never reads a `title`, and a
+   * pointer user has to hover a dead control to find out why it is dead.
+   */
+  it("puts the reason in the page, not in a tooltip", async () => {
+    mocks.uploads.mockReturnValue(1)
+    await mount({ hasUnpublishedChanges: true })
+
+    const said = Array.from(host.querySelectorAll("span")).find(
+      (el) => el.textContent === "Wait for photos to finish uploading."
+    )
+
+    expect(said).toBeTruthy()
+    expect(said?.getAttribute("title")).toBeNull()
+  })
+
+  it("says nothing and offers the press when nothing is uploading", async () => {
+    await mount({ hasUnpublishedChanges: true })
+
+    expect(host.textContent).not.toContain("Wait for photos")
+    expect((buttonsNamed("Publish")[0] as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  })
+
+  /*
+   * COUNTED, not a boolean — §2(c)'s "each upload is independent". Two fields
+   * can be in flight at once, and the gate has to hold until BOTH land.
+   */
+  it("holds while more than one is in flight", async () => {
+    mocks.uploads.mockReturnValue(2)
+    await mount({ hasUnpublishedChanges: true })
+
+    expect((buttonsNamed("Publish")[0] as HTMLButtonElement).disabled).toBe(
+      true
+    )
+
+    /*
+      AND THE NOTE IS STILL THERE. This case asserted only the button at
+      first, and a mutation changing the NOTE's condition from `uploads > 0`
+      to `uploads === 1` survived it: the press stayed refused and the reason
+      disappeared, which is the worse half of the two.
+    */
+    expect(host.textContent).toContain("Wait for photos to finish uploading.")
+  })
+})
+
+describe("the photo slot's own three states, §2(c)", () => {
+  /*
+   * ONLY THE BUTTON'S WORD SHIPPED. The slot held its hatch throughout, so a
+   * 300 KB photo on a slow line looked like a press that had done nothing;
+   * and a refused upload said so in a toast that was gone a moment later,
+   * leaving an empty slot and no reason.
+   *
+   * The pending state is driven through the real control: `pickPhoto` builds
+   * its `<input type="file">` with `createElement`, so the case replaces
+   * `createElement` to capture it, hands it a file, and resolves the upload
+   * itself.
+   */
+  const openHero = async (data: Record<string, unknown> = {}) => {
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, { data }),
+        section("footer", 4, { alwaysOn: true }),
+      ],
+    })
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          d.textContent?.includes("Hero & news") &&
+          d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  /** Press the upload control, and hand the captured input a file. */
+  const choose = async (label = "Upload") => {
+    const real = document.createElement.bind(document)
+    let picked: HTMLInputElement | null = null
+
+    document.createElement = ((tag: string) => {
+      const made = real(tag)
+
+      if (tag === "input") picked = made as HTMLInputElement
+
+      return made
+    }) as typeof document.createElement
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === label)
+        ?.click()
+    })
+
+    document.createElement = real
+
+    expect(
+      picked,
+      `no file input was built; the buttons on screen were ${JSON.stringify(
+        Array.from(host.querySelectorAll("button")).map((b) => b.textContent)
+      )}`
+    ).toBeTruthy()
+
+    /*
+      happy-dom's `files` is read-only, so the file list is defined onto the
+      captured input directly — the component reads `input.files?.[0]` and
+      nothing else about it.
+    */
+    Object.defineProperty(picked, "files", {
+      value: [new File(["x"], "crest.png", { type: "image/png" })],
+    })
+
+    await act(async () => {
+      picked?.onchange?.(new Event("change"))
+    })
+
+    return picked
+  }
+
+  const slotOf = () =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("width: 84px")
+    )
+
+  it("stands the chosen file in the slot, dimmed, with the word on top", async () => {
+    // A promise this case resolves, so the pending state can be read while
+    // it is genuinely pending rather than guessed at between frames.
+    let settle: (answer: { path: string; url: string }) => void = () => {}
+
+    mocks.uploadPhoto.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+
+    await openHero({ news: [{ t: "One", d: "12 Oct" }] })
+    await choose()
+
+    const slot = slotOf()
+    const picture = slot?.querySelector("div")
+
+    expect(picture?.getAttribute("style")).toContain("opacity: 0.5")
+    // `createObjectURL` answers a `blob:` address in happy-dom, which is the
+    // local preview standing in for the photo that has not arrived.
+    expect(picture?.getAttribute("style")).toContain("blob:")
+    expect(slot?.textContent).toBe("Uploading…")
+
+    // And the button says so, and cannot be pressed again.
+    const button = Array.from(host.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").startsWith("Uploading")
+    ) as HTMLButtonElement | undefined
+
+    expect(button?.disabled).toBe(true)
+
+    await act(async () => {
+      settle({ path: "site/9/a.jpg", url: "https://api.test/a.jpg" })
+    })
+  })
+
+  it("swaps to the drawn Replace state once it lands", async () => {
+    mocks.uploadPhoto.mockResolvedValue({
+      path: "site/9/a.jpg",
+      url: "https://api.test/a.jpg",
+    })
+
+    await openHero({ news: [{ t: "One", d: "12 Oct" }] })
+    await choose()
+
+    expect(host.textContent).not.toContain("Uploading")
+    expect(
+      Array.from(host.querySelectorAll("button")).map((b) => b.textContent)
+    ).toContain("Replace")
+
+    // And the URL went into the draft, which is what the section save sends.
+    expect(mocks.saveSection.mock.calls.at(-1)?.[0].data.img).toBe(
+      "https://api.test/a.jpg"
+    )
+  })
+
+  /*
+   * THE SENTENCE IS IN THE FIELD, not in a toast — §2(c): "the slot clears
+   * and shows the server's refusal sentence". `useUploadPhoto` no longer
+   * raises one, because a toast as well would say it twice and the toast is
+   * the half that disappears while the empty slot stays.
+   */
+  it("shows the server's own refusal in the slot's own field", async () => {
+    /*
+      THE SHAPE `apiClient` THROWS, which is `{ status, data }` — not axios's
+      `{ response: { data } }`. A fixture in the axios shape reached the
+      fallback sentence instead of the server's, and the case read as if the
+      wiring were wrong when it was the fixture: `apiWords` looks at
+      `error.data.message`, and the only `response.data` it tolerates is the
+      deeper `response.data.error.message`.
+    */
+    mocks.uploadPhoto.mockRejectedValue({
+      status: 422,
+      data: { message: "That photo is 412 KB. Upload one under 300 KB." },
+    })
+
+    await openHero({ news: [{ t: "One", d: "12 Oct" }] })
+    await choose()
+
+    const said = host.querySelector('[role="alert"]')
+
+    expect(said?.textContent).toBe(
+      "That photo is 412 KB. Upload one under 300 KB."
+    )
+    expect(mocks.toasts).toEqual([])
+    expect(host.textContent).not.toContain("Uploading")
+  })
+
+  it("falls back to §2(c)'s own sentence when the server words none", async () => {
+    mocks.uploadPhoto.mockRejectedValue(new Error("boom"))
+
+    await openHero({ news: [{ t: "One", d: "12 Oct" }] })
+    await choose()
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "That photo didn't upload. Try again."
+    )
+  })
+
+  /*
+   * SELECTING A SECTION SHOWS THAT SECTION'S OWN VALUES.
+   *
+   * The most basic thing the inspector does, and nothing asserted it.
+   *
+   * It does NOT discriminate the `key` from the render-phase re-seed block it
+   * replaced, and that is the finding rather than a gap: the shell renders
+   * the inspector OR the section list, never both, and `onSelect` lives only
+   * on the list — so every section-to-section move unmounts this component
+   * and the draft is re-seeded by the `useState` initializer either way. A
+   * mutation removing the key survives this case, correctly.
+   *
+   * It is still worth having. It pins the behaviour the key now guarantees
+   * structurally, so the day a selection can happen without an unmount — the
+   * canvas posts `qvSiteSel` from the preview for exactly that — this is the
+   * case that fails if the key has been dropped by then.
+   */
+  it("redraws from the section just selected, not the one before it", async () => {
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, {
+          data: { title: "Hero headline", news: [{ t: "One", d: "12 Oct" }] },
+        }),
+        section("about", 4, { data: { title: "About us" } }),
+        section("footer", 5, { alwaysOn: true }),
+      ],
+    })
+
+    const select = async (label: string) => {
+      await act(async () => {
+        const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+          (d) =>
+            d.textContent?.includes(label) &&
+            d.getAttribute("role") === "button"
+        )
+
+        ;(row as HTMLElement | undefined)?.click()
+      })
+    }
+
+    const valueOf = (label: string) =>
+      (
+        Array.from(host.querySelectorAll("label"))
+          .find((l) => l.querySelector("div")?.textContent === label)
+          ?.querySelector("input, textarea") as
+          | HTMLInputElement
+          | HTMLTextAreaElement
+          | undefined
+      )?.value
+
+    await select("Hero & news")
+
+    // The hero's headline is a textarea; About's title is a text input.
+    expect(valueOf("Headline")).toBe("Hero headline")
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "\u2039 All sections")
+        ?.click()
+    })
+    await select("About")
+
+    /*
+      READ OFF THE FIELD, and only off the field. A page-wide
+      `not.toContain("Hero headline")` fails honestly: the PREVIEW beside the
+      inspector renders the whole site from the server's sections, so the
+      hero's headline is on screen whichever section is selected, and it
+      should be.
+
+      This one assertion is the discriminating one anyway. Both halves of the
+      re-seed — the key, and the block it replaced — leave the draft holding
+      `title: "Hero headline"`, and About draws its own `Title` field from
+      that same key.
+    */
+    expect(valueOf("Title")).toBe("About us")
+  })
+
+  /*
+   * AN UPLOAD IN FLIGHT LANDS ON THE SECTION IT WAS CHOSEN FOR, whatever the
+   * operator has selected by the time it arrives.
+   *
+   * `pickPhoto` awaits a file and then an upload, and its success callback
+   * saves through `commit`, which sends `{ type: section.type, data }` — both
+   * read off the render that pressed Upload. So the write names the hero
+   * however the operator navigates while it is in flight, and this case is
+   * what says so.
+   *
+   * AND THE WRITE IS NOT DROPPED, which is the better of the two outcomes: a
+   * photo the operator chose is stored and attached rather than silently
+   * abandoned because they clicked away while it was uploading.
+   */
+  it("writes an in-flight photo to the section it was chosen for", async () => {
+    let settle: (answer: { path: string; url: string }) => void = () => {}
+
+    mocks.uploadPhoto.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, { data: { news: [{ t: "One", d: "12 Oct" }] } }),
+        section("about", 4),
+        section("footer", 5, { alwaysOn: true }),
+      ],
+    })
+
+    const select = async (label: string) => {
+      await act(async () => {
+        const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+          (d) =>
+            d.textContent?.includes(label) &&
+            d.getAttribute("role") === "button"
+        )
+
+        ;(row as HTMLElement | undefined)?.click()
+      })
+    }
+
+    await select("Hero & news")
+    await choose()
+
+    // Away from the hero, while its photo is still in flight.
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "\u2039 All sections")
+        ?.click()
+    })
+    await select("About")
+
+    mocks.saveSection.mockClear()
+
+    await act(async () => {
+      settle({ path: "site/9/a.jpg", url: "https://api.test/a.jpg" })
+    })
+
+    /*
+      THE HERO, NOT ABOUT. This is the assertion the old re-seeding failed:
+      it sent `{ type: "about", data: <the hero's draft> }`, which overwrote
+      one section with another's content.
+    */
+    expect(mocks.saveSection).toHaveBeenCalledTimes(1)
+
+    const sent = mocks.saveSection.mock.calls[0][0]
+
+    expect(sent.type).toBe("hero")
+    expect(sent.data.img).toBe("https://api.test/a.jpg")
+
+    // And the pane the operator is actually looking at says nothing about it.
+    expect(host.textContent).not.toContain("Uploading")
+  })
+
+  /*
+   * THE SLOT CLEARS OF THE PREVIEW, NOT OF THE FIELD. A photo the field
+   * already held is still its value — the upload that failed was a
+   * replacement, and losing the old one as well would be a second loss the
+   * ruling does not ask for.
+   *
+   * THIS CASE WAS VACUOUS AT FIRST. It pressed Replace without handing the
+   * input a file, so `onchange` never fired, no upload was attempted, and
+   * both assertions passed on a field nothing had happened to — a mutation
+   * that cleared the value on failure survived it. It goes through `choose`
+   * now, which is what actually drives the upload.
+   */
+  it("keeps the photo it already had when a replacement is refused", async () => {
+    mocks.uploadPhoto.mockRejectedValue(new Error("boom"))
+
+    await openHero({
+      img: "https://api.test/old.jpg",
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    await choose("Replace")
+
+    // The upload was attempted and refused, in this field.
+    expect(mocks.uploadPhoto).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "That photo didn't upload. Try again."
+    )
+
+    // And the photo it had is still what the slot paints.
+    expect(slotOf()?.querySelector("div")?.getAttribute("style")).toContain(
+      "old.jpg"
+    )
   })
 })

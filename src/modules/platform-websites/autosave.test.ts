@@ -152,6 +152,53 @@ describe("a social link as the server will hold it", () => {
   })
 })
 
+describe("the one write that answers in the field, not in a toast", () => {
+  /*
+   * B137 §2(c) puts the photo upload's refusal IN THE SLOT: "the slot clears
+   * and shows the server's refusal sentence, or 'That photo didn't upload.
+   * Try again.' when the server sends none." Every other write on this screen
+   * answers through sonner, and this one did too — a toast as well would say
+   * it twice, and the toast is the half that disappears while the empty slot
+   * stays.
+   *
+   * A SOURCE SCAN, BECAUSE NO RENDERED CASE CAN SEE IT. The builder's suite
+   * mocks `useUploadPhoto` whole, so the hook's own `onError` never runs
+   * there: a mutation that put `toast.error(writeFailure(error))` back into
+   * the factory passed all 231 cases. This is the only guard that fails on
+   * it.
+   */
+  const HOOKS = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/platform-websites/hooks/use-site-mutations.ts"
+    ),
+    "utf8"
+  ).replace(/\/\*[\s\S]*?\*\//g, "")
+
+  /** `useUploadPhoto`'s own body, to the end of the file. */
+  const uploadPhoto = () =>
+    HOOKS.slice(HOOKS.indexOf("export function useUploadPhoto"))
+
+  it("raises no toast of its own", () => {
+    expect(uploadPhoto()).not.toContain("toast")
+  })
+
+  it("still runs under the key the publish gate counts", () => {
+    expect(uploadPhoto()).toContain("mutationKey: photoUploadKey")
+  })
+
+  /*
+   * AND EVERY OTHER WRITE STILL TOASTS. The factory above it is what carries
+   * them, so taking the photo upload out of that voice must not have taken
+   * the rest with it.
+   */
+  it("leaves the shared factory's own voice alone", () => {
+    expect(HOOKS).toContain(
+      "onError: (error) => toast.error(writeFailure(error))"
+    )
+  })
+})
+
 describe("the pane that rests on them", () => {
   it("has a text control, and every one of them saves when it is left", () => {
     const found = controls(CODE)

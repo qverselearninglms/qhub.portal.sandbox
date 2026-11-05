@@ -275,6 +275,50 @@ export function themeMark(picked: boolean): string {
   return picked ? "\u2713" : ""
 }
 
+/* ───────── a photo while it uploads — RULINGS_B137.md §2(c) ─────────────── */
+
+/**
+ * THE PHOTO FIELD'S PENDING STATE, which B137 §2(c) rules on in full and the
+ * canvas does not draw at all:
+ *
+ *   "Yes, the field gets a pending state. While uploading, the thumbnail slot
+ *    shows the chosen file's local preview, dimmed to 50%, with 'Uploading…'
+ *    on top. The button reads 'Uploading…' and is disabled.
+ *    On success, the field swaps to the drawn Replace state.
+ *    On failure, the slot clears and shows the server's refusal sentence, or
+ *    'That photo didn't upload. Try again.' when the server sends none.
+ *    Each upload is independent. Other fields stay editable, but Publish is
+ *    disabled while any upload is pending, with the note 'Wait for photos to
+ *    finish uploading.'"
+ *
+ * ONLY THE BUTTON'S WORD SHIPPED. The slot showed the hatch throughout, so a
+ * 300 KB photo on a slow line looked like a press that had done nothing; a
+ * refused upload said so in a toast that was gone a moment later; and Publish
+ * stayed live, so a version could be minted without the photo being uploaded
+ * into it.
+ */
+
+/** The word on the button and over the dimmed preview — §2(c). */
+export const PHOTO_UPLOADING = "Uploading\u2026"
+
+/**
+ * The slot's own sentence when the server sends none — §2(c).
+ *
+ * Handed to `writeFailure` as its drawn fallback, so a server that DOES word
+ * the refusal (an oversize photo, an SVG, a missing grant) is the one quoted
+ * — which is §2(c)'s "the server's refusal sentence, or …" in that order.
+ */
+export const PHOTO_UPLOAD_FAILED = "That photo didn't upload. Try again."
+
+/**
+ * Why Publish is refused while a photo is in flight — §2(c).
+ *
+ * A VISIBLE LINE, not a `title`. The same reason the list's cap refusal is a
+ * toast rather than a tooltip: a keyboard user never reads a `title`, and a
+ * pointer user has to hover a dead control to find out why it is dead.
+ */
+export const PUBLISH_WAITS_FOR_PHOTOS = "Wait for photos to finish uploading."
+
 /* ─────────────────────────── the logo plate — :92-93 ─────────────────────── */
 
 /**

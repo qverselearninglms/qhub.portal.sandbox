@@ -8,11 +8,17 @@ import { clockWat, dayTimeWat } from "@/lib/datetime"
 import { toast } from "sonner"
 
 import { socialStored, textDirty, trimmedOrNull } from "../autosave"
+import { writeFailure } from "@/modules/platform-fee-collection/drawn"
+import { useIsMutating } from "@tanstack/react-query"
+
 import {
   CONTACT_ROWS,
   COPY_TO_DRAFT_VERB,
   LOGO_REMOVED,
   LOGO_UPDATED,
+  PHOTO_UPLOADING,
+  PHOTO_UPLOAD_FAILED,
+  PUBLISH_WAITS_FOR_PHOTOS,
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
@@ -69,6 +75,7 @@ import {
   useSaveSection,
   useSaveSettings,
   useSetSectionVisibility,
+  photoUploadKey,
   useUploadLogo,
   useUploadPhoto,
 } from "../hooks/use-site-mutations"
@@ -949,6 +956,26 @@ function storedRow(
 /**
  * The selected section's fields.
  *
+ * IT IS KEYED ON `section.type` BY ITS CALLER, and the render-phase re-seed
+ * block that did the same job is gone — along with the `forType` state and
+ * the three `setState` calls it needed.
+ *
+ * THE BLOCK WAS DEAD CODE, which is worth stating plainly because I first
+ * wrote this docblock claiming it had closed a live defect — a photo upload
+ * resolving after a selection change and writing into the next section — and
+ * then could not make a mutation prove it. The shell renders `current ?
+ * <Inspector/> : <SectionsTab/>`, and `onSelect` exists only on the tab that
+ * is NOT shown while the inspector is open. So the only route from one
+ * section to another passes through "‹ All sections", which unmounts this
+ * component: there has never been a render where `section.type` changed
+ * under a live instance, and the re-seed never ran.
+ *
+ * The `key` is kept anyway, for one reason: it makes "this component holds
+ * one section's draft" structural rather than a consequence of that
+ * exclusivity continuing to hold. The day the preview can select a section —
+ * the canvas posts `qvSiteSel` for exactly that — the key is already right
+ * and the block would not have been.
+ *
  * IT TAKES NO `site`. It used to, for the saved line beside its Save button;
  * the one saved line the canvas draws is the header's, and that one is drawn
  * by the screen.
@@ -969,7 +996,6 @@ function Inspector({
   const [draft, setDraft] = useState<Record<string, unknown>>(() => ({
     ...section.data,
   }))
-  const [forType, setForType] = useState(section.type)
 
   /**
    * Which list row is expanded — `S.open`, `:202-203`.
@@ -981,6 +1007,25 @@ function Inspector({
 
   /** The row whose removal is being confirmed — `cf`, `:206`. */
   const [pendingRemove, setPendingRemove] = useState<number | null>(null)
+
+  /**
+   * Which photo field is uploading, and the local preview to stand in the
+   * slot while it does — B137 §2(c).
+   *
+   * PER FIELD, because §2(c) says "each upload is independent": a hero's
+   * background and a tile's photo can be in flight together, and a single
+   * boolean would dim both slots and claim both were busy.
+   */
+  const [uploading, setUploading] = useState<{
+    at: string
+    preview: string
+  } | null>(null)
+
+  /** The slot's own refusal, per field — §2(c). */
+  const [photoRefusal, setPhotoRefusal] = useState<{
+    at: string
+    said: string
+  } | null>(null)
 
   /**
    * Set by anything that wants the draft saved; cleared by the save it asks
@@ -995,20 +1040,6 @@ function Inspector({
    * away. Asking for the save instead, and letting a functional `setDraft`
    * merge the photo into whatever the draft has become, keeps both.
    */
-
-  /*
-   * Re-seed when the operator selects a different section. A `key` on the
-   * element would do it too; this keeps the remount visible in one place and
-   * survives the parent choosing not to re-key.
-   */
-  if (forType !== section.type) {
-    setForType(section.type)
-    setDraft({ ...section.data })
-    // An index into the PREVIOUS section's list would open an unrelated row,
-    // or a row that is not there.
-    setOpenRow(null)
-    setPendingRemove(null)
-  }
 
   if (!spec) {
     return (
@@ -1083,7 +1114,7 @@ function Inspector({
   const putRow = (index: number, key: string, value: unknown) =>
     setDraft((d) => withRow(d, list!.key, index, key, value))
 
-  const pickPhoto = async (onPath: (path: string) => void) => {
+  const pickPhoto = (at: string, onPath: (path: string) => void) => {
     const input = document.createElement("input")
 
     input.type = "file"
@@ -1093,21 +1124,53 @@ function Inspector({
 
       if (!file) return
 
-      const stored = await photo.mutateAsync(file).catch(() => null)
-
       /*
-       * THE URL, NOT THE PATH. website.js holds a data URL in `img` — a
-       * RENDERABLE value — and the preview beside this inspector, plus any
-       * public renderer later, can do nothing with a storage path. The server
-       * answers both precisely so the caller can choose, and the field's own
-       * semantics choose for us.
+       * THE LOCAL PREVIEW, shown while the bytes are in flight — B137 §2(c).
+       * The slot used to hold its hatch throughout, so a 300 KB photo on a
+       * slow line looked like a press that had done nothing.
        *
-       * The trade-off, stated: an absolute URL goes stale if the disk moves,
-       * where a path would not. `SitePhoto::url()` is the only thing that
-       * resolves one, so the path is recoverable from the URL if that day
-       * comes — which is the cheaper of the two problems.
+       * An object URL rather than a FileReader data URL: it is synchronous,
+       * so the slot changes in the same frame as the press, and it costs one
+       * revoke instead of holding the whole file in a string.
        */
-      if (stored) onPath(stored.url)
+      const preview = URL.createObjectURL(file)
+
+      setPhotoRefusal(null)
+      setUploading({ at, preview })
+
+      try {
+        const stored = await photo.mutateAsync(file)
+
+        /*
+         * THE URL, NOT THE PATH. website.js holds a data URL in `img` — a
+         * RENDERABLE value — and the preview beside this inspector, plus any
+         * public renderer later, can do nothing with a storage path. The
+         * server answers both precisely so the caller can choose, and the
+         * field's own semantics choose for us.
+         *
+         * The trade-off, stated: an absolute URL goes stale if the disk
+         * moves, where a path would not. `SitePhoto::url()` is the only
+         * thing that resolves one, so the path is recoverable from the URL
+         * if that day comes — which is the cheaper of the two problems.
+         */
+        onPath(stored.url)
+      } catch (error) {
+        /*
+         * §2(c) — "the slot clears and shows the server's refusal sentence,
+         * or 'That photo didn't upload. Try again.' when the server sends
+         * none". `writeFailure` asks the envelope first and falls back to the
+         * drawn line, which is that sentence in that order.
+         *
+         * THE SLOT CLEARS OF THE PREVIEW, not of the field. A photo the
+         * field already held is still its value — the upload that failed was
+         * a replacement, and losing the old one as well would be a second
+         * loss the ruling does not ask for.
+         */
+        setPhotoRefusal({ at, said: writeFailure(error, PHOTO_UPLOAD_FAILED) })
+      } finally {
+        URL.revokeObjectURL(preview)
+        setUploading(null)
+      }
     }
     input.click()
   }
@@ -1155,6 +1218,18 @@ function Inspector({
     }
 
     if (kind === "img") {
+      /*
+       * This field's own upload, not any field's — §2(c)'s independence.
+       *
+       * DEFENSIVE RATHER THAN OBSERVABLE TODAY, and said so rather than
+       * chased with a test: no section type in `SECTION_TYPES` has both a
+       * section-level and a row-level photo, and one list row is open at a
+       * time, so at most ONE photo field is on screen. Dropping `at === key`
+       * changes nothing a case could see — an equivalent mutation, not a
+       * coverage gap. It earns its place the day a section is drawn with two.
+       */
+      const busy = uploading !== null && uploading.at === key
+
       return (
         <Field key={key} label={label} scale={scale}>
           {/*
@@ -1175,25 +1250,63 @@ function Inspector({
             }}
           >
             <div
-              // `thumb()` (:168) — the photo itself, or a 135° hatch over
-              // `--panel` when there is none. A hatch reads as "nothing here
-              // yet" without a sentence, and holds the field's height so the
-              // row does not jump when a photo arrives.
               aria-hidden="true"
               style={{
+                position: "relative",
                 width: size.photo.width,
                 height: size.photo.height,
                 flex: `0 0 ${size.photo.width}px`,
                 borderRadius: size.photo.borderRadius,
                 border: "1px solid var(--line-strong)",
-                background: photoThumb(value),
+                overflow: "hidden",
               }}
-            />
+            >
+              {/*
+                `thumb()` (:168) — the photo itself, or a 135° hatch over
+                `--panel` when there is none. A hatch reads as "nothing here
+                yet" without a sentence, and holds the field's height so the
+                row does not jump when a photo arrives.
+
+                WHILE UPLOADING it is the chosen file's LOCAL preview at 50%
+                — B137 §2(c). On its own layer, so the dimming applies to the
+                picture and not to the word over it.
+              */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: photoThumb(busy ? uploading.preview : value),
+                  opacity: busy ? 0.5 : 1,
+                }}
+              />
+              {busy && (
+                <span
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    /*
+                      §2(c) GIVES NO SIZE for this word, so it takes the
+                      control's own drawn one — the upload button's
+                      `upload.fontSize` beside it, which is the nearest thing
+                      the canvas does set. Stated rather than silently chosen:
+                      if Design means another, this is the number to change.
+                    */
+                    fontSize: size.upload.fontSize,
+                    color: "var(--txt2)",
+                  }}
+                >
+                  {PHOTO_UPLOADING}
+                </span>
+              )}
+            </div>
 
             <button
               type="button"
-              disabled={readOnly || photo.isPending}
-              onClick={() => void pickPhoto((path) => setNow(path))}
+              disabled={readOnly || busy}
+              onClick={() => pickPhoto(key, (path) => setNow(path))}
               style={{
                 fontSize: size.upload.fontSize,
                 color: "var(--txt2)",
@@ -1211,7 +1324,7 @@ function Inspector({
                 a photo, the one word that does not say what the press does
                 to it.
               */}
-              {photo.isPending ? "Uploading…" : photoVerb(value)}
+              {busy ? PHOTO_UPLOADING : photoVerb(value)}
             </button>
 
             {/*
@@ -1219,7 +1332,7 @@ function Inspector({
               THIS. Once a photo was chosen there was no way back to the
               placeholder except choosing another photo.
             */}
-            {photoRemovable(kind, value) && !readOnly && (
+            {photoRemovable(kind, value) && !readOnly && !busy && (
               <button
                 type="button"
                 onClick={() => setNow(null)}
@@ -1236,6 +1349,32 @@ function Inspector({
               </button>
             )}
           </div>
+
+          {/*
+            §2(c)'s refusal, in the FIELD rather than in a toast — and that is
+            why `useUploadPhoto` no longer raises one: a toast as well would
+            say it twice, and the toast is the half that disappears while the
+            empty slot stays.
+
+            Its numbers are the estate's own for an inline refusal
+            (`FieldInspector`'s `FieldRefusal`: 11.5px `var(--neg)` at
+            `margin-top:6` and `line-height:1.5`), because §2(c) words the
+            sentence and sets none. `role="alert"` so it is announced where a
+            toast would have been.
+          */}
+          {photoRefusal?.at === key && (
+            <div
+              role="alert"
+              style={{
+                fontSize: 11.5,
+                color: "var(--neg)",
+                marginTop: 6,
+                lineHeight: 1.5,
+              }}
+            >
+              {photoRefusal.said}
+            </div>
+          )}
         </Field>
       )
     }
@@ -2379,6 +2518,9 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
   const { can } = usePlatformPermissions()
   const publish = usePublishSite(tenantId)
 
+  /** How many photos are in flight anywhere in the builder — B137 §2(c). */
+  const uploads = useIsMutating({ mutationKey: photoUploadKey })
+
   const [tab, setTab] = useState<TabName>("Sections")
   const [selected, setSelected] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
@@ -2503,8 +2645,38 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           </a>
         )}
 
+        {/*
+          B137 §2(c) — PUBLISH IS REFUSED WHILE A PHOTO IS IN FLIGHT, with
+          the note beside it.
+
+          The defect it closes is a real one: `uploadPhoto` stores bytes and
+          answers a path, and it is the SECTION SAVE that puts the path into
+          the draft. Publishing between those two mints a version with the
+          photo missing, and nothing afterwards says so — the operator sees
+          the photo in the console, because the draft has it by then, and the
+          public page does not.
+
+          THE GATE IS READ THROUGH THE MUTATION KEY. Publish is here and the
+          uploads are inside the inspector, two components apart;
+          `useIsMutating` answers "is any photo in flight" without threading
+          state down through the section list, and it keeps counting when two
+          fields upload at once, which §2(c) explicitly allows.
+
+          PHOTOS ONLY, as ruled. A logo upload has the same shape and the
+          same risk, and §2(c) is written about section photos — its note
+          says "photos". Widening the gate would mean widening that sentence,
+          so the logo case is raised with Design rather than covered by a
+          line that does not describe it.
+        */}
+        {can("sites.publish") && uploads > 0 && (
+          <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
+            {PUBLISH_WAITS_FOR_PHOTOS}
+          </span>
+        )}
+
         {can("sites.publish") && (
           <Btn
+            disabled={uploads > 0}
             tone={publishTone(site.hasUnpublishedChanges)}
             onClick={() => {
               /*
@@ -2521,12 +2693,13 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
                 nothing — and `pubBg` had no state to grey, which is why the
                 tone above and this guard are one change.
 
-                THE TOAST GOES THROUGH SONNER, which is already this pane's
-                voice: `use-site-mutations.ts` carries every save and publish
-                message through it. The canvas draws its own bottom-centre
-                toast (:138), and lifting that chrome for ONE message would
-                put two toast treatments on one screen — so it is left for a
-                slice that moves all of this pane's toasts together.
+                THE TOAST GOES THROUGH SONNER, which is this pane's voice:
+                `use-site-mutations.ts` carries every refusal through it and
+                the Registration Form Builder's own B144 §A5 voice is sonner
+                too. The canvas draws its own bottom-centre toast (:138);
+                lifting that chrome here would put a second toast treatment
+                on a console that has one, which is a question for Design
+                about the estate rather than one to settle in this pane.
               */
               if (site.liveVersion !== null && !site.hasUnpublishedChanges) {
                 toast(nothingToPublish(site.liveVersion))
@@ -2646,6 +2819,7 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
                 </button>
                 <div style={{ marginTop: 10 }}>
                   <Inspector
+                    key={current.type}
                     tenantId={tenantId}
                     section={current}
                     readOnly={readOnly}

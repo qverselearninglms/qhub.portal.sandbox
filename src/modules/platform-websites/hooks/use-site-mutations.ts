@@ -108,17 +108,38 @@ export function useCopyVersionToDraft(tenantId: number) {
 }
 
 /**
+ * The key every photo upload runs under, so `useIsMutating` can answer "is
+ * any photo in flight" from anywhere in the builder.
+ *
+ * B137 §2(c) disables PUBLISH while one is — and Publish lives in the shell
+ * while the uploads happen inside the inspector, two components apart. The
+ * alternative was lifting the mutation to the shell and threading its state
+ * down through the section list; a key is the same fact, read where it is
+ * needed, and it keeps counting correctly when two fields upload at once
+ * ("each upload is independent").
+ */
+export const photoUploadKey = ["platform", "site", "photo"] as const
+
+/**
  * A section photo, which does NOT answer a site and so does not go through
  * `useSiteWrite`.
  *
  * It stores bytes and answers a path. The caller saves that path into the
  * section's `data` with `useSaveSection`, so the cache is updated by THAT
  * write and not by this one.
+ *
+ * AND IT DOES NOT TOAST. Every other write on this screen answers a refusal
+ * through sonner, and this one did too — but B137 §2(c) puts this refusal in
+ * the FIELD: "the slot clears and shows the server's refusal sentence". A
+ * toast as well would say it twice, and the toast is the half that disappears
+ * while the empty slot stays. The caller composes the sentence with
+ * `writeFailure(error, PHOTO_UPLOAD_FAILED)`, which is the same wording this
+ * line produced.
  */
 export function useUploadPhoto(tenantId: number) {
   return useMutation({
+    mutationKey: photoUploadKey,
     mutationFn: (file: File) =>
       platformWebsitesService.uploadPhoto(tenantId, file),
-    onError: (error) => toast.error(writeFailure(error)),
   })
 }
