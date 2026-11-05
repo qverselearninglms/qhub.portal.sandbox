@@ -3157,3 +3157,158 @@ describe("the photo slot's own three states, §2(c)", () => {
     )
   })
 })
+
+/* ────────────────────── the Versions list's own row, :112 ──────────────── */
+
+describe("a published version's row", () => {
+  const openVersions = async (over: Record<string, unknown> = {}) => {
+    await mount({
+      liveVersion: 2,
+      status: "LIVE",
+      versions: [
+        {
+          version: 2,
+          publishedAt: "2026-11-04T09:00:00Z",
+          publishedByName: "Ada",
+          live: true,
+        },
+        {
+          version: 1,
+          publishedAt: "2026-11-01T09:00:00Z",
+          publishedByName: "Ada",
+          live: false,
+        },
+      ],
+      ...over,
+    })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Versions")
+        ?.click()
+    })
+  }
+
+  /** A row, found by the version number it leads with. */
+  const row = (version: number) =>
+    Array.from(host.querySelectorAll("div")).find(
+      (d) =>
+        (d.getAttribute("style") ?? "").includes("border-bottom") &&
+        (d.textContent ?? "").startsWith(`v${version}`)
+    )
+
+  /*
+   * A RULED LIST, NOT A STACK OF CARDS. Every row carried the `PANEL` card
+   * with its own padding and radius, so a school with six published versions
+   * read as six objects to act on rather than as a history to scan.
+   */
+  it("is a row under a hairline, with no card of its own", async () => {
+    await openVersions()
+
+    const style = row(2)?.getAttribute("style") ?? ""
+
+    /*
+      READ AS LONGHANDS. happy-dom splits a border whose colour is a custom
+      property and drops the shorthand, so the component spells these out —
+      otherwise the drawn 1px is not readable from the attribute at all.
+    */
+    expect(style).toContain("border-bottom-width: 1px")
+    expect(style).toContain("border-bottom-style: solid")
+    expect(style).toContain("border-bottom-color: var(--line)")
+    expect(style).toContain("padding: 10px 4px")
+    // The card's own marks, gone.
+    expect(style).not.toContain("border-radius")
+    expect(style).not.toContain("padding: 9px 11px")
+  })
+
+  /*
+   * THE LIVE PILL HAD NO PILL. :112 draws it as the header pill's smaller
+   * sibling — 9px of tracked mono on `var(--accent-soft)` at `padding:2px
+   * 7px` and radius 999 — and what shipped was a bare 10.5px/700 word in the
+   * accent with no ground at all. On a row whose version number is also bold,
+   * a bolder word beside it reads as part of the number.
+   */
+  it("marks the live version with the drawn pill", async () => {
+    await openVersions()
+
+    const pill = Array.from(row(2)?.querySelectorAll("span") ?? []).find(
+      (el) => el.textContent === "LIVE"
+    )
+    const style = pill?.getAttribute("style") ?? ""
+
+    expect(pill, "the LIVE pill").toBeTruthy()
+    expect(style).toContain("var(--font-mono)")
+    expect(style).toContain("font-size: 9px")
+    expect(style).toContain("letter-spacing: 0.07em")
+    expect(style).toContain("padding: 2px 7px")
+    expect(style).toContain("border-radius: 999px")
+    expect(style).toContain("background: var(--accent-soft)")
+    // Not the bare bold word it replaced.
+    expect(style).not.toContain("font-weight")
+    expect(style).not.toContain("margin-left")
+  })
+
+  it("marks only the live one", async () => {
+    await openVersions()
+
+    expect(row(2)?.textContent).toContain("LIVE")
+    expect(row(1)?.textContent).not.toContain("LIVE")
+  })
+
+  /* :112 — `--txt3`, two pixels under the number, not `--txt4` at one. */
+  it("sets the published line in the drawn tone", async () => {
+    await openVersions()
+
+    /*
+      FOUND BY ITS SIZE, not by the name in it. An `includes("Ada")` search
+      matched the row's own `flex:1` WRAPPER first — the name is inside it
+      too — and the assertion then read a container that carries no colour.
+    */
+    const sub = Array.from(row(2)?.querySelectorAll("div") ?? []).find((d) =>
+      (d.getAttribute("style") ?? "").includes("font-size: 11.5px")
+    )
+    const style = sub?.getAttribute("style") ?? ""
+
+    expect(style).toContain("color: var(--txt3)")
+    expect(style).toContain("margin-top: 2px")
+    expect(style).not.toContain("var(--txt4)")
+  })
+
+  /*
+   * A LINK, NOT A BUTTON. `Btn kind="quiet"` put a bordered control on every
+   * row of a list whose rows are separated by a hairline — six of them read
+   * as a column of buttons, which is the weight Publish has.
+   */
+  it("offers Copy to draft as plain accent text", async () => {
+    await openVersions()
+
+    const press = Array.from(row(2)?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent === "Copy to draft"
+    )
+    const style = press?.getAttribute("style") ?? ""
+
+    expect(press, "the Copy to draft control").toBeTruthy()
+    expect(style).toContain("color: var(--accent)")
+    expect(style).toContain("font-size: 12px")
+    expect(style).toContain("background: transparent")
+    expect(style).toContain("padding: 0")
+    expect(style).not.toContain("border: 1px")
+  })
+
+  /*
+   * STILL A REAL BUTTON, which is where this parts from the canvas's own
+   * `<span onClick>`: the drawn element is not in the tab order and takes no
+   * focus ring. Same departure, same reason, as the list row's glyph
+   * controls in the inspector.
+   */
+  it("is reachable from a keyboard, which the drawn span would not be", async () => {
+    await openVersions()
+
+    const press = Array.from(row(2)?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent === "Copy to draft"
+    )
+
+    expect(press?.tagName).toBe("BUTTON")
+    expect(press?.getAttribute("type")).toBe("button")
+  })
+})

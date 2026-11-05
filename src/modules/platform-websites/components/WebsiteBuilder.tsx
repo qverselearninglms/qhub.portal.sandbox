@@ -2428,46 +2428,106 @@ function VersionsTab({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {site.versions.map((version) => (
+        /*
+          :112 — A RULED LIST, NOT A STACK OF CARDS.
+
+          Each version is a row with a `1px solid var(--line)` rule under it
+          and `padding:10px 4px` — no panel, no ground, no radius. What
+          shipped gave every row the `PANEL` card with its own padding and
+          radius, so a school with six published versions read as six objects
+          to act on rather than as a history to scan. The rule is the drawing
+          and it is also the lighter thing to read down.
+        */
         <div
           key={version.version}
           style={{
-            ...PANEL,
-            padding: "9px 11px",
-            boxShadow: "none",
             display: "flex",
             alignItems: "center",
             gap: 10,
+            padding: "10px 4px",
+            /*
+              LONGHANDS, not the `borderBottom` shorthand, and the reason is
+              testability rather than style: happy-dom splits a border whose
+              colour is a custom property and DROPS the shorthand, so
+              `border-bottom-width` comes back as `var(--line)` and the drawn
+              1px cannot be read at all. Written this way the value renders
+              identically and a case can guard it. The same quirk cost two
+              other cases on this pane; where a border takes a token, spell
+              it out.
+            */
+            borderBottomWidth: 1,
+            borderBottomStyle: "solid",
+            borderBottomColor: "var(--line)",
           }}
         >
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {/* :112 draws a lower-case `v` with no space — `v3`, not
                   `Version 3`. */}
-              v{version.version}
+              <span style={{ fontSize: 13, fontWeight: 600 }}>
+                v{version.version}
+              </span>
+
+              {/*
+                THE LIVE PILL, which had no pill. :112 draws it as the header
+                pill's smaller sibling — 9px of tracked mono on
+                `var(--accent-soft)` at `padding:2px 7px` and radius 999 —
+                and what shipped was a bare 10.5px/700 word in the accent
+                with no ground at all. On a row whose version number is also
+                accent-adjacent and bold, a bolder word beside it reads as
+                part of the number rather than as a state.
+
+                A SPACED ROW rather than `margin-left`: the number and the
+                pill are a flex line with `gap:8`, so the pill cannot sit on
+                the number's own baseline box and the two stay aligned
+                whatever either says.
+              */}
               {version.live && (
                 <span
                   style={{
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    letterSpacing: "0.04em",
+                    fontFamily: MONO,
+                    fontSize: 9,
+                    letterSpacing: "0.07em",
+                    padding: "2px 7px",
+                    borderRadius: 999,
                     color: "var(--accent)",
-                    marginLeft: 7,
+                    background: "var(--accent-soft)",
                   }}
                 >
                   LIVE
                 </span>
               )}
             </div>
-            <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 1 }}>
+            {/* :112 — `--txt3`, two pixels under the number, not `--txt4` at
+                one. The same sub-line treatment as the header's address. */}
+            <div style={{ fontSize: 11.5, color: "var(--txt3)", marginTop: 2 }}>
               {version.publishedAt ? dayTimeWat(version.publishedAt) : "—"}
               {version.publishedByName ? ` · ${version.publishedByName}` : ""}
             </div>
           </div>
 
+          {/*
+            :112 DRAWS A LINK, not a button: 12px in the accent, no border,
+            no ground. `Btn kind="quiet"` put a bordered control on every row
+            of a list whose rows are separated by a hairline — six of them
+            read as a column of buttons, which is the weight Publish has.
+          */}
           {!readOnly && (
-            <Btn kind="quiet" onClick={() => setConfirming(version.version)}>
+            <button
+              type="button"
+              onClick={() => setConfirming(version.version)}
+              style={{
+                fontSize: 12,
+                color: "var(--accent)",
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                whiteSpace: "nowrap",
+                cursor: "pointer",
+              }}
+            >
               Copy to draft
-            </Btn>
+            </button>
           )}
         </div>
       ))}
