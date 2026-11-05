@@ -1414,3 +1414,91 @@ describe("the Settings pane's own fields", () => {
     expect(style).not.toContain("border-radius: 9px")
   })
 })
+
+/* ───────── the Versions empty state, asserted as an operator READS it ───── */
+
+describe("the Versions tab with nothing published", () => {
+  /*
+   * THE RENDERED SENTENCE, not a slice of the source.
+   *
+   * This element shipped reading "…until you publish the first version is
+   * published." for as long as it has existed, under two guards that both
+   * claimed verbatim: the component's own comment and a `drawn.test.ts`
+   * assertion titled "verbatim, subject and all". Both were green, because
+   * both read the SOURCE, where the formatter had wrapped the sentence and the
+   * residue sat on the line after the one being matched.
+   *
+   * `textContent` is what the operator gets: the entity is decoded, the JSX
+   * line break is whitespace, and a half-applied edit anywhere in the
+   * sentence fails it.
+   */
+  const openVersions = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      const tab = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Versions"
+      )
+
+      ;(tab as HTMLButtonElement | undefined)?.click()
+    })
+  }
+
+  /**
+   * The empty-state block's own rendered text, whitespace collapsed.
+   *
+   * Read off the BLOCK rather than matched out of the page: a regex over the
+   * whole `textContent` has to guess where the sentence ends, and a lazy one
+   * stops at the first full stop — which here is the second word of a
+   * two-sentence string, so it would have passed over the defect too.
+   */
+  const sentence = () => {
+    const block = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Nothing published yet.")
+    )
+
+    return (block?.textContent ?? "").replace(/\s+/g, " ").trim()
+  }
+
+  it("says the drawn sentence, and no residue of the clause it replaced", async () => {
+    await openVersions({ versions: [] })
+
+    expect(sentence()).toBe(
+      // `&apos;` is U+0027, the STRAIGHT apostrophe — which is also what
+      // :111 draws, verified against the canvas byte rather than assumed
+      // from the entity's name.
+      "Nothing published yet. The site isn't live until you publish the first version."
+    )
+
+    // The residue, named so a half-applied edit cannot come back quietly.
+    expect(host.textContent).not.toContain("first version is published")
+    expect(host.textContent).not.toContain("The public site")
+  })
+
+  it("carries :111's geometry, which was never lifted", async () => {
+    await openVersions({ versions: [] })
+
+    const block = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Nothing published yet.")
+    )
+    const style = block?.getAttribute("style") ?? ""
+
+    // :111 — 12.5px with `padding:10px 4px` and `line-height:1.5`. What
+    // shipped was 13px with neither.
+    expect(style).toContain("font-size: 12.5px")
+    expect(style).toContain("padding: 10px 4px")
+    expect(style).toContain("line-height: 1.5")
+    expect(style).not.toContain("font-size: 13px")
+  })
+
+  it("stops saying it once a version exists", async () => {
+    await openVersions({
+      versions: [
+        { version: 1, publishedAt: "2026-11-05T09:00:00Z", by: "Ada" },
+      ],
+      liveVersion: 1,
+    })
+
+    expect(host.textContent).not.toContain("Nothing published yet")
+  })
+})

@@ -61,6 +61,20 @@ const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
   "$1"
 )
 
+/**
+ * `CODE` with every run of whitespace collapsed to one space.
+ *
+ * A SENTENCE IN JSX IS WRAPPED BY THE FORMATTER, so a `CODE.toContain` of
+ * anything longer than one line matches nothing and the assertion is written
+ * as a PREFIX instead — which is how :111's empty state rendered
+ * "…publish the first version is published." under a guard titled "verbatim,
+ * subject and all". The guard stopped at "publish the", the last token of the
+ * first line, one word before the residue on the second.
+ *
+ * Assert a whole drawn sentence against this, never a prefix against `CODE`.
+ */
+const FLAT = CODE.replace(/\s+/g, " ")
+
 describe("the social rows", () => {
   it("names each network as `socF` names it", () => {
     // :216 — the canvas pairs every wire key with its own capitalisation.
@@ -221,10 +235,19 @@ describe("the headings and labels the canvas spells differently", () => {
   it("carries :111's empty state verbatim, subject and all", () => {
     // The shipped line had moved the subject from "the site" to "the public
     // site" and reordered the clause into the passive.
-    expect(CODE).toContain(
-      "Nothing published yet. The site isn&apos;t live until you publish the"
+    //
+    // AGAINST `FLAT`, AND WHOLE. The prefix this used to assert against
+    // `CODE` was green while the sentence rendered
+    // "…publish the first version is published." — the residue sat on the
+    // next JSX line, past where the prefix ended.
+    expect(FLAT).toContain(
+      "Nothing published yet. The site isn&apos;t live until you publish the first version."
     )
+
     expect(CODE).not.toContain("The public site says it")
+    // The residue itself, named: the half-applied edit left the old passive
+    // clause's tail behind.
+    expect(FLAT).not.toContain("first version is published")
   })
 })
 

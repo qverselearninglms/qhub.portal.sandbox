@@ -1802,12 +1802,33 @@ function VersionsTab({
 
   if (site.versions.length === 0) {
     return (
-      <div style={{ fontSize: 13, color: "var(--txt3)" }}>
-        {/* :111, verbatim. The shipped line had changed the subject from
-            "the site" to "the public site" and reordered the clause into the
-            passive. */}
+      <div
+        style={{
+          fontSize: 12.5,
+          color: "var(--txt3)",
+          padding: "10px 4px",
+          lineHeight: 1.5,
+        }}
+      >
+        {/*
+          :111, AND IT WAS NOT VERBATIM — it rendered
+          "…until you publish the first version is published."
+
+          The earlier correction moved the subject back from "the public site"
+          to "the site" and undid the passive, but left "is published." behind
+          as residue of the clause it replaced. The comment here claimed
+          verbatim and the guard in `drawn.test.ts` claimed "subject and all",
+          and both were green: the assertion is a PREFIX of the source that
+          stops at "publish the", the last token of the first JSX line, one
+          word before the residue on the second. A prefix match against
+          comment-stripped source cannot see across a JSX line break, so the
+          sentence an operator read could not redden anything.
+
+          The geometry was never lifted either: 13px for the drawn 12.5, and
+          `padding:10px 4px` and `line-height:1.5` both absent.
+        */}
         Nothing published yet. The site isn&apos;t live until you publish the
-        first version is published.
+        first version.
       </div>
     )
   }
