@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react"
 
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
-import { dayTimeWat } from "@/lib/datetime"
+import { clockWat, dayTimeWat } from "@/lib/datetime"
 
+import { SOCIAL_LABELS, domainLabel, domainTone, publishLabel } from "../drawn"
 import { SitePreview } from "./SitePreview"
 import { SiteIdentity } from "./SiteIdentity"
 import { useSite } from "../hooks/use-site"
@@ -919,7 +920,8 @@ function ThemeTab({
 
   return (
     <div>
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Palette</div>
+      {/* :90 — "Colour theme". "Palette" is not drawn anywhere. */}
+      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Colour theme</div>
       <div
         style={{
           display: "grid",
@@ -1047,7 +1049,8 @@ function SettingsTab({
 
   return (
     <div>
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact</div>
+      {/* :98 — "Contact details". */}
+      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact details</div>
       <Field label="Phone">
         <input
           type="text"
@@ -1082,11 +1085,18 @@ function SettingsTab({
       <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 2 }}>
         An empty link is hidden on the site.
       </div>
+      {/*
+        THE DRAWN LABELS, not the wire keys. `socF` (:216) pairs each key with
+        its own capitalisation — Facebook · Instagram · LinkedIn · X — and the
+        shipped rows printed the raw lower-case key, so an operator read
+        "linkedin" and "x".
+      */}
       {networks.map((network) => (
-        <Field key={network} label={network}>
+        <Field key={network} label={SOCIAL_LABELS[network] ?? network}>
           <input
             type="text"
             disabled={readOnly}
+            placeholder="Leave empty to hide"
             value={socials[network] ?? ""}
             onChange={(e) =>
               setSocials((s) => ({ ...s, [network]: e.target.value }))
@@ -1134,9 +1144,18 @@ function SettingsTab({
         */}
         {site.domain.instant.host ?? NO_INSTANT_ADDRESS}
       </div>
+      {/*
+        THE DRAWN WORDS, not the wire constant. `TenantSiteService` declares
+        `DOMAIN_WAITING = 'WAITING_FOR_DNS'`, so an operator was reading an
+        underscore. :218 draws four labels, all spaced, each with its own tone
+        — NONE · WAITING FOR DNS · CONNECTED · INVALID.
+      */}
       {site.domain.custom && (
         <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 6 }}>
-          {site.domain.custom.host} — {site.domain.custom.status}
+          {site.domain.custom.host} —{" "}
+          <span style={{ color: domainTone(site.domain.custom.status) }}>
+            {domainLabel(site.domain.custom.status)}
+          </span>
         </div>
       )}
     </div>
@@ -1158,7 +1177,10 @@ function VersionsTab({
   if (site.versions.length === 0) {
     return (
       <div style={{ fontSize: 13, color: "var(--txt3)" }}>
-        Nothing published yet. The public site says it isn&apos;t live until a
+        {/* :111, verbatim. The shipped line had changed the subject from
+            "the site" to "the public site" and reordered the clause into the
+            passive. */}
+        Nothing published yet. The site isn&apos;t live until you publish the
         first version is published.
       </div>
     )
@@ -1180,7 +1202,9 @@ function VersionsTab({
         >
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>
-              Version {version.version}
+              {/* :112 draws a lower-case `v` with no space — `v3`, not
+                  `Version 3`. */}
+              v{version.version}
               {version.live && (
                 <span
                   style={{
@@ -1243,7 +1267,7 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
   const [tab, setTab] = useState<TabName>("Sections")
   const [selected, setSelected] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
-  const [device, setDevice] = useState<"Desktop" | "Mobile">("Desktop")
+  const [device, setDevice] = useState<"Desktop" | "Phone">("Desktop")
 
   /*
    * `sites.manage` is the write grant and `sites.publish` is its own, so a
@@ -1301,11 +1325,17 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
             glances at would be the one to go stale. */}
         <SiteIdentity site={site} />
 
-        <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-          {site.draftSavedAt
-            ? `Draft saved ${dayTimeWat(site.draftSavedAt)}`
-            : "Draft not saved yet"}
-        </span>
+        {/*
+          `savedLine` (:172) is `"Saved " + HH:MM`, and the EMPTY STRING when
+          nothing has been saved — the canvas draws no "not saved" sentence at
+          all. Both shipped strings were invented, and the second one put a
+          line on screen where the drawing puts nothing.
+        */}
+        {site.draftSavedAt !== null && (
+          <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+            Saved {clockWat(site.draftSavedAt)}
+          </span>
+        )}
 
         {/* The canvas's `devs` toggle. The preview is the only thing it moves,
             so it lives with the preview's own width. */}
@@ -1319,7 +1349,9 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
             padding: 3,
           }}
         >
-          {(["Desktop", "Mobile"] as const).map((name) => (
+          {/* The drawn pair is Desktop / Phone — `devs` at :179. "Mobile" is not
+              a word this canvas uses. */}
+          {(["Desktop", "Phone"] as const).map((name) => (
             <button
               key={name}
               type="button"
@@ -1365,7 +1397,14 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
                 : undefined
             }
           >
-            Publish
+            {/*
+              `pubLabel` (:177) is "Publish v{next}" once a version is live,
+              and a bare "Publish" before the first — so an operator can see
+              WHICH version the press produces. `pubBg` goes `var(--txt4)`
+              when the draft matches the live version, which is the other half
+              of "Nothing to publish" being a real state.
+            */}
+            {publishLabel(site.liveVersion)}
           </Btn>
         )}
       </div>
@@ -1471,8 +1510,8 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           <SitePreview
             site={site}
             selected={selected}
-            width={device === "Mobile" ? 390 : 1200}
-            scale={device === "Mobile" ? 0.9 : 0.42}
+            width={device === "Phone" ? 390 : 1200}
+            scale={device === "Phone" ? 0.9 : 0.42}
           />
         </div>
       </div>
