@@ -4,6 +4,21 @@ import type { Site } from "@/modules/platform-websites/types"
 import { themeById } from "@/modules/platform-websites/types"
 
 /**
+ * The drawn mono stack.
+ *
+ * THIS FILE ASKED FOR A VARIABLE THAT DOES NOT EXIST. It read
+ * `var(--mono, ui-monospace)`, and nothing in this app defines `--mono` —
+ * `app/layout.tsx` publishes the Next font as `--font-mono`. So every mono
+ * run here fell through to `ui-monospace`, which is the system face and not
+ * the one the canvas draws.
+ *
+ * The stack below is the one the platform sign-in card, the enrolment walk
+ * and the session dialog already spell. The same mistake sits in three other
+ * files outside this module and is raised separately.
+ */
+const MONO = "var(--font-mono), 'Geist Mono', monospace"
+
+/**
  * WHAT A SCHOOL'S SITE IS, AND WHETHER IT IS LIVE — the left of B114's header
  * card, and the whole of what the drawer's signpost pane shows.
  *
@@ -50,17 +65,35 @@ export function StatusPill({ site }: { site: Site }) {
         ? { fg: "var(--warn)", bg: "var(--warn-bg)", brd: "var(--warn)" }
         : { fg: "var(--txt3)", bg: "var(--panel)", brd: "var(--line-strong)" }
 
+  /*
+   * `Website Builder.dc.html:31` — THE PILL'S OWN TREATMENT, and five of its
+   * six values had drifted:
+   *
+   *   drawn   `font-family:'Geist Mono'; font-size:9.5px;
+   *            letter-spacing:.07em; padding:4px 10px; border-radius:999px`
+   *   shipped  no mono, 11px, weight 700, .04em, padding 4/9, plus a 1px
+   *            border the drawing does not have.
+   *
+   * THE BORDER IS THE ONE THAT MATTERED. The drawn pill is a tinted ground
+   * with no edge; an edge on a 999px capsule beside a card that also has one
+   * reads as a control — something to press — rather than as a state. The
+   * weight went with it: at 9.5px in a mono face, 700 fills the glyphs in
+   * and the tracking stops doing its job.
+   *
+   * `brd` is kept on `colour` rather than deleted: the Fee collection
+   * header's own pill (`CollectionIdentity`) is drawn WITH an edge, and the
+   * three tones are shared with it.
+   */
   return (
     <span
       style={{
-        fontSize: 11,
-        fontWeight: 700,
-        letterSpacing: "0.04em",
-        padding: "4px 9px",
+        fontFamily: MONO,
+        fontSize: 9.5,
+        letterSpacing: "0.07em",
+        padding: "4px 10px",
         borderRadius: 999,
         color: colour.fg,
         background: colour.bg,
-        border: `1px solid ${colour.brd}`,
         whiteSpace: "nowrap",
       }}
     >
@@ -104,7 +137,7 @@ export function SiteIdentity({ site }: { site: Site }) {
         </div>
         <div
           style={{
-            fontFamily: "var(--mono, ui-monospace), monospace",
+            fontFamily: MONO,
             fontSize: 11.5,
             color: "var(--txt3)",
             marginTop: 2,
