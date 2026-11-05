@@ -600,3 +600,72 @@ describe("the two tables are drawn differently, and now measure differently", ()
     expect(SOURCE).toContain("marginTop: 2")
   })
 })
+
+describe("the drawn row hover (MI:2848 students, MI:2893 lecturers)", () => {
+  it("takes the console shell's two helpers rather than a second answer", () => {
+    // Tolerant of prettier's trailing comma, not of a different module.
+    expect(CODE).toMatch(
+      /import \{ litRow, litRowHandlers,? \} from "@\/modules\/institutions\/components\/PlatformShell"/
+    )
+  })
+
+  it("tracks the pointer and the keyboard apart", () => {
+    // One boolean would put the wash out under a row the keyboard is still on
+    // — `litRow`'s own rule, and the reason a bare `onMouseEnter` is forbidden
+    // across this module by `focus-ring.test.ts`.
+    expect(CODE).toContain(
+      "const [hovered, setHovered] = useState<string | null>(null)"
+    )
+    expect(CODE).toContain(
+      "const [focused, setFocused] = useState<string | null>(null)"
+    )
+    expect(CODE).not.toContain("onMouseEnter=")
+  })
+
+  it("gives the row all four listeners in one spread", () => {
+    expect(CODE).toContain(
+      "{...litRowHandlers(String(p.id), setHovered, setFocused)}"
+    )
+  })
+
+  it("washes off the combined answer, in the drawn token", () => {
+    expect(CODE).toContain(
+      'litRow(hovered, focused) === String(p.id) ? "var(--row-hover)" : "transparent"'
+    )
+  })
+
+  /*
+   * Rendered, and read off the END of the row's own style attribute rather
+   * than off the string "transparent", which the search box also sets. Each
+   * table's drawn min-width identifies which row is being looked at, so one
+   * table wired and the other left flat fails here — the shipped bug was on
+   * both at once, and a half-fix has to be visible.
+   */
+  it("paints the students row's ground rather than leaving it unset", () => {
+    expect(render("students", [person()])).toContain(
+      "min-width:900px;box-sizing:border-box;background:transparent"
+    )
+  })
+
+  it("paints the staff row's ground rather than leaving it unset", () => {
+    expect(render("lecturers", [person()])).toContain(
+      "min-width:1060px;box-sizing:border-box;background:transparent"
+    )
+  })
+})
+
+describe("the footer under both tables is the drawer's, not the console's", () => {
+  it("renders at the drawn 11px 22px with 12px type", () => {
+    const markup = render("students", [person()])
+
+    expect(markup).toContain("padding:11px 22px")
+    expect(markup).not.toContain("padding:14px 24px")
+  })
+
+  it("still offers D-41's three sizes, which this footer does not draw", () => {
+    const markup = render("students", [person()])
+
+    expect(markup).toContain(">Rows:</div>")
+    expect(markup).toContain(">32</button>")
+  })
+})

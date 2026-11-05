@@ -525,3 +525,78 @@ describe("the Tickets head row as drawn", () => {
     expect(html).not.toContain("90 open")
   })
 })
+
+describe("the drawn row hover (MI:3089)", () => {
+  it("takes the console shell's two helpers rather than a second answer", () => {
+    expect(CODE).toMatch(
+      /import \{ litRow, litRowHandlers,? \} from "@\/modules\/institutions\/components\/PlatformShell"/
+    )
+  })
+
+  it("tracks the pointer and the keyboard apart", () => {
+    /*
+     * It matters more on this row than anywhere else in the drawer: the row is
+     * `role="button"` with `tabIndex={0}`, so a keyboard really does land on
+     * it, and a wash painted out of a lone hover boolean would leave it flat
+     * while it was focused.
+     */
+    expect(CODE).toContain(
+      "const [hovered, setHovered] = useState<string | null>(null)"
+    )
+    expect(CODE).toContain(
+      "const [focused, setFocused] = useState<string | null>(null)"
+    )
+    expect(CODE).not.toContain("onMouseEnter=")
+  })
+
+  it("gives the row all four listeners in one spread", () => {
+    expect(CODE).toContain(
+      "{...litRowHandlers(String(ticket.id), setHovered, setFocused)}"
+    )
+  })
+
+  it("washes off the combined answer, in the drawn token", () => {
+    expect(CODE).toContain(
+      'litRow(hovered, focused) === String(ticket.id) ? "var(--row-hover)" : "transparent"'
+    )
+  })
+
+  it("paints every row's ground rather than leaving it unset", () => {
+    rows.current = [ticket(1, "HIGH"), ticket(2, "LOW")]
+
+    // Read off the END of the row's own style attribute — `cursor:pointer`
+    // precedes it there and nowhere else on this tab — and COUNTED, so one
+    // row wired and the rest left flat fails here.
+    const washed = render().match(/cursor:pointer;background:transparent/g)
+
+    expect(washed?.length).toBe(2)
+  })
+
+  it("leaves the ruled focus ring alone while it paints", () => {
+    // The wash goes on the row's own style object, where the ring's 4px inset
+    // already lives; an inline `outline` here would beat the sheet by cascade
+    // origin and is forbidden module-wide by `focus-ring.test.ts`.
+    expect(CODE).not.toMatch(/outline:\s*["'`]/)
+    expect(CODE).toContain('margin: "0 4px"')
+  })
+})
+
+describe("the footer under the queue is the drawer's, not the console's", () => {
+  it("renders at the drawn 11px 22px, with 12px type", () => {
+    rows.current = [ticket(1, "HIGH")]
+
+    const html = render()
+
+    expect(html).toContain("padding:11px 22px")
+    expect(html).not.toContain("padding:14px 24px")
+  })
+
+  it("still offers D-41's three sizes, which this footer does not draw", () => {
+    rows.current = [ticket(1, "HIGH")]
+
+    const html = render()
+
+    expect(html).toContain(">Rows:</div>")
+    expect(html).toContain(">32</button>")
+  })
+})

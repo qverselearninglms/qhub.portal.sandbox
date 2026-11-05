@@ -4,12 +4,16 @@ import { useState } from "react"
 
 import { daysFromToday, watDay } from "@/lib/datetime"
 import {
+  litRow,
+  litRowHandlers,
+} from "@/modules/institutions/components/PlatformShell"
+import { DrawerTableFooter } from "@/modules/institutions/drawer/DrawerTableFooter"
+import {
   DateRangeChip,
   DateRangeModal,
   inDateRange,
   type DateRange,
 } from "@/modules/platform-shared/DateRangeModal"
-import { TableFooter } from "@/modules/platform-shared/TableFooter"
 import {
   useLogTicketForTenant,
   useTicketQueue,
@@ -612,7 +616,7 @@ export function TicketsTab({
         </div>
       )}
 
-      <TableFooter
+      <DrawerTableFooter
         {...footer}
         prev={() => setPage((queue?.meta.currentPage ?? page) - 1)}
         next={() => setPage((queue?.meta.currentPage ?? page) + 1)}
@@ -647,10 +651,27 @@ export function TicketsTab({
 }
 
 function Row({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
+  /*
+   * THE DRAWN ROW HOVER (MI:3089, `style-hover="background:var(--row-hover)"`),
+   * which this row did not have — the third of the three tables the audit's
+   * "all three tables" names, the other two being the People pane's. Media is
+   * NOT one of them: MI:3729 draws that row with no `style-hover`.
+   *
+   * TWO SOURCES, NOT ONE — `litRow`'s rule. It earns its keep here more than
+   * anywhere else in the drawer: this row is `role="button"` with
+   * `tabIndex={0}`, so a keyboard really does land on it, and a wash painted
+   * out of a lone hover boolean would leave it flat while it was focused. The
+   * ruled ring arrives beside this wash rather than instead of it — see the
+   * inset below and `focus-ring.test.ts`.
+   */
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
+
   const priority = priorityDisplay(ticket.priority)
 
   return (
     <div
+      {...litRowHandlers(String(ticket.id), setHovered, setFocused)}
       onClick={onOpen}
       role="button"
       tabIndex={0}
@@ -674,6 +695,10 @@ function Row({ ticket, onOpen }: { ticket: Ticket; onOpen: () => void }) {
         padding: "12px 18px",
         fontSize: 13,
         cursor: "pointer",
+        background:
+          litRow(hovered, focused) === String(ticket.id)
+            ? "var(--row-hover)"
+            : "transparent",
       }}
     >
       <div className="qhub-mono" style={{ fontSize: 12, color: "var(--txt2)" }}>

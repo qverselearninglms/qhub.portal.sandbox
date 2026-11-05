@@ -4,6 +4,11 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { dayWat, isTodayWat, watDay } from "@/lib/datetime"
+import {
+  litRow,
+  litRowHandlers,
+} from "@/modules/institutions/components/PlatformShell"
+import { DrawerTableFooter } from "@/modules/institutions/drawer/DrawerTableFooter"
 import { RollImportCards } from "@/modules/institutions/drawer/RollImportCards"
 import { AddLecturerCard } from "@/modules/platform-lecturers/components/AddLecturerCard"
 import { operationsService } from "@/modules/platform-operations/services/operations.service"
@@ -12,7 +17,6 @@ import type {
   DirectoryPerson,
   DirectoryResult,
 } from "@/modules/platform-operations/types"
-import { TableFooter } from "@/modules/platform-shared/TableFooter"
 
 /**
  * ===================================================================
@@ -666,7 +670,7 @@ export function PeopleTab({
           ))}
         </div>
 
-        <TableFooter
+        <DrawerTableFooter
           {...footer}
           prev={() => setPage((data?.meta?.currentPage ?? page) - 1)}
           next={() => setPage((data?.meta?.currentPage ?? page) + 1)}
@@ -691,10 +695,32 @@ function Row({
   person: DirectoryPerson
   kind: "students" | "lecturers"
 }) {
+  /*
+   * THE DRAWN ROW HOVER, which neither table had.
+   * `style-hover="background:var(--row-hover)"` is on both rows in the
+   * canvas — students MI:2848, lecturers MI:2893 — and `--row-hover` is a
+   * defined token in both themes.
+   *
+   * It is NOT on the media row (MI:3729 draws that row with no `style-hover`
+   * at all), so the audit's "all three tables" reads across the People pane's
+   * two and the Tickets pane's one. Media is left flat because that is how it
+   * is drawn.
+   *
+   * TWO SOURCES, NOT ONE — `litRow`'s rule, and why a bare `onMouseEnter` is
+   * forbidden across this module by `focus-ring.test.ts`: the wash is painted
+   * out of React state, so it is not in the cascade at all, and a row whose
+   * hover is a lone boolean has to answer FOCUS itself or a keyboard sits on
+   * it while it stays flat. Same two helpers that closed the identical
+   * deviation on the Audit pane (`7bec051`) and on Billing's invoice row.
+   */
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
+
   const lastActive = lastActiveCell(p.lastActive)
 
   return (
     <div
+      {...litRowHandlers(String(p.id), setHovered, setFocused)}
       style={{
         display: "grid",
         gridTemplateColumns: GEOMETRY[kind].grid,
@@ -705,6 +731,10 @@ function Row({
         borderTop: "1px solid var(--line2)",
         minWidth: GEOMETRY[kind].minWidth,
         boxSizing: "border-box",
+        background:
+          litRow(hovered, focused) === String(p.id)
+            ? "var(--row-hover)"
+            : "transparent",
       }}
     >
       <div
