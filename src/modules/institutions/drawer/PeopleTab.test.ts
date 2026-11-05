@@ -669,3 +669,113 @@ describe("the footer under both tables is the drawer's, not the console's", () =
     expect(markup).toContain(">32</button>")
   })
 })
+
+/*
+ * The staff row's own cell type (MI:2893-2916).
+ *
+ * The audit filed this as "three staff-table cells change font family or
+ * size". There are FIVE, and one of them is the row's only NON-mono figure,
+ * which is the kind of difference a reader corrects in the wrong direction.
+ *
+ * Every assertion below is rendered, and every one is DISCRIMINATING against
+ * the students table — which is drawn differently in four of these five
+ * places and must not move with them.
+ */
+describe("the staff row's drawn cell type", () => {
+  const staff = () =>
+    render("lecturers", [
+      person({ studentLoad: 1234, mediaCount: 7, teachingCodes: ["CSC 201"] }),
+    ])
+
+  it("sets the teaching-codes line at 10.5px, not 11px", () => {
+    /*
+     * MI:2905. Scoped to the mono, because the FACULTY sub-line two cells
+     * earlier is `font-size:11px; color:var(--txt4)` and IS drawn at 11px
+     * (MI:2901) — a bare negative on "11px;color:var(--txt4)" would be
+     * asserting against the wrong line and could only be satisfied by
+     * breaking it.
+     */
+    const markup = staff()
+
+    expect(markup).toContain(
+      'class="qhub-mono" style="font-size:10.5px;color:var(--txt4)'
+    )
+    expect(markup).not.toContain(
+      'class="qhub-mono" style="font-size:11px;color:var(--txt4)'
+    )
+  })
+
+  it("leaves the faculty sub-line at its own drawn 11px", () => {
+    // MI:2901, and it is the cell with no mono on it.
+    expect(staff()).toContain(
+      '<div style="font-size:11px;color:var(--txt4);white-space:nowrap'
+    )
+  })
+
+  it("draws the student-load figure at 12.5px with NO mono", () => {
+    /*
+     * MI:2908 is `font-size:12.5px; color:var(--txt2)` and sets no
+     * font-family, where the three cells beside it do. Asserted on the
+     * figure's own TEXT, because the "{n} courses" line above it carries the
+     * identical style — a match on the style alone would pass on a row where
+     * only that line was right.
+     */
+    const markup = staff()
+
+    expect(markup).toContain(
+      '<div style="font-size:12.5px;color:var(--txt2)">1,234</div>'
+    )
+    expect(markup).not.toContain(
+      '<div class="qhub-mono" style="font-size:12px;color:var(--txt2)">1,234</div>'
+    )
+  })
+
+  it("sets the load bar off the figure by the drawn 5px", () => {
+    // MI:2909. 4px shipped, and the bar is the only `margin-top` in the row.
+    expect(staff()).toContain("margin-top:5px")
+  })
+
+  it("sets the MEDIA cell at 12.5px", () => {
+    /*
+     * MI:2913. Scoped to the cell's own mono class AND its value: three cells
+     * in this row render `font-size:12.5px;color:var(--txt2)` once this fix
+     * lands, so the bare style says nothing about which of them is right.
+     */
+    expect(staff()).toContain(
+      '<div class="qhub-mono" style="font-size:12.5px;color:var(--txt2)">7</div>'
+    )
+  })
+
+  it("sets the staff LAST ACTIVE cell at 12.5px", () => {
+    // MI:2915 — and it is the only `gap:7px` in either row.
+    expect(staff()).toMatch(/gap:7px;font-size:12\.5px;color:var\(--txt3\)/)
+  })
+
+  it("leaves the STUDENTS LAST ACTIVE cell at its own drawn 12px", () => {
+    /*
+     * MI:2857 draws 12px there. The guard that matters: a pass that "unified"
+     * the two tables on 12.5px would satisfy every assertion above and fail
+     * this one. The students row has no `gap:7px` live dot beside it, so the
+     * two cells are told apart by the dot rather than by the size.
+     */
+    const markup = render("students", [person({ lastActive: null })])
+
+    expect(markup).toContain('<div style="font-size:12px;color:var(--txt3)">')
+    expect(markup).not.toMatch(/gap:7px;font-size/)
+  })
+
+  it("keeps the three cells the canvas DOES draw as monos", () => {
+    // So the non-mono finding above cannot be "fixed" by taking the class off
+    // the row wholesale: staff ID (MI:2894), teaching codes (MI:2905) and
+    // DAYS SEEN (MI:2914) are all drawn `'Geist Mono', monospace`.
+    const markup = staff()
+
+    expect(markup).toContain(
+      '<div class="qhub-mono" style="font-size:11.5px;color:var(--txt3)">UNN/2023/40112</div>'
+    )
+    expect(markup).toContain('class="qhub-mono" style="font-size:10.5px')
+    expect(markup).toContain(
+      '<div class="qhub-mono" style="font-size:12px;color:var(--txt3)">12 of'
+    )
+  })
+})

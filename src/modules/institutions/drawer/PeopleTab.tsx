@@ -818,7 +818,8 @@ function Row({
                 <div
                   className="qhub-mono"
                   style={{
-                    fontSize: 11,
+                    // MI:2905 draws this line at 10.5px, not 11px.
+                    fontSize: 10.5,
                     color: "var(--txt4)",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
@@ -839,7 +840,8 @@ function Row({
           <div
             className="qhub-mono"
             style={{
-              fontSize: 12,
+              // MI:2913 draws 12.5px.
+              fontSize: 12.5,
               color:
                 p.mediaCount !== null && p.mediaCount > 0
                   ? "var(--txt2)"
@@ -883,7 +885,13 @@ function Row({
             display: "flex",
             alignItems: "center",
             gap: 7,
-            fontSize: 12,
+            /*
+             * 12.5px (MI:2915). The STUDENTS row's own LAST ACTIVE cell is
+             * drawn at 12px (MI:2857) and keeps it in the branch below — the
+             * two tables are drawn differently here, as they are in every
+             * other measurement, so this is not a house size to unify.
+             */
+            fontSize: 12.5,
             color: "var(--txt3)",
           }}
         >
@@ -984,7 +992,16 @@ function StudentLoad({ load }: { load: number | null }) {
 
   return (
     <div style={{ minWidth: 0 }}>
-      <div className="qhub-mono" style={{ fontSize: 12, color: "var(--txt2)" }}>
+      {/*
+        MI:2908 draws this figure as `font-size:12.5px; color:var(--txt2)` with
+        NO font-family — so it is NOT a mono, where every other figure in this
+        row is. That reads as the canvas being deliberate rather than
+        inconsistent: the three mono cells beside it (staff ID, teaching codes,
+        days seen) are identifiers and counts read against each other down the
+        column, and this one is a measurement with a bar under it doing the
+        comparing.
+      */}
+      <div style={{ fontSize: 12.5, color: "var(--txt2)" }}>
         {load.toLocaleString()}
       </div>
       <div
@@ -992,7 +1009,8 @@ function StudentLoad({ load }: { load: number | null }) {
           height: 4,
           borderRadius: 999,
           background: "var(--panel)",
-          marginTop: 4,
+          // MI:2909's own `margin-top:5px`, which sets the bar off the figure.
+          marginTop: 5,
           overflow: "hidden",
         }}
       >
