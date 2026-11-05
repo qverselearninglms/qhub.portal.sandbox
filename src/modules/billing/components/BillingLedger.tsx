@@ -1015,7 +1015,25 @@ function PlansView({ revenue }: { revenue: RevenueRow[] }) {
                 </div>
               </div>
               <div>
-                Collected 30d
+                {/*
+                  "30d" GONE, BECAUSE THE NUMBER IS ALL-TIME. `paidMinor` comes
+                  from `BillingService::revenueSummary()`, whose column is
+                  `SUM(CASE WHEN status = PAID THEN total_minor ELSE 0 END)`
+                  with NO date predicate at all — the query's only date clause
+                  is `due_on < ?` on the overdue column beside it. So this card
+                  stated a thirty-day collection figure the backend never
+                  computes.
+
+                  And the codebase was naming one number two ways: the stat
+                  tile above labels this same field honestly as "Collected"
+                  (:499). This is now the honest one of the two rather than a
+                  third wording.
+
+                  The drawn "Collected (30d)" (MI:8352) is NOT lifted onto this
+                  until a `paid30dMinor` exists to carry it — a label is a
+                  claim about money, and this one was false.
+                */}
+                Collected
                 <div
                   style={{
                     fontSize: 16,

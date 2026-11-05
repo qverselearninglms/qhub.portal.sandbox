@@ -460,4 +460,31 @@ describe("the source", () => {
     expect(code).toContain("useInvoices(PAID_QUERY)")
     expect(code).not.toMatch(/all\.filter\(/)
   })
+
+  /*
+   * ===================================================================
+   * NO LABEL ON THIS CARD MAY NAME A WINDOW THE QUERY DOES NOT APPLY
+   * ===================================================================
+   * The Plans view read "Collected 30d" over `paidMinor`, and
+   * `BillingService::revenueSummary()` computes that column as
+   * `SUM(CASE WHEN status = PAID THEN total_minor ELSE 0 END)` with NO date
+   * predicate at all — the query's only date clause is `due_on < ?` on the
+   * overdue column beside it. So the card stated a thirty-day collection
+   * figure the backend never computes, while the stat tile above labelled the
+   * SAME field honestly as "Collected". One number, two names, and the louder
+   * one was false.
+   *
+   * Nothing guarded it: a mutation restoring "30d" left this whole suite
+   * green, which is why a false claim about money survived in a file this
+   * well covered. The drawn "Collected (30d)" (MI:8352) stays unlifted until
+   * a `paid30dMinor` exists to carry it.
+   */
+  it("names no window the revenue query does not apply", () => {
+    expect(code).not.toContain("Collected 30d")
+    expect(code).not.toMatch(/Collected\s*\(30d\)/)
+    // The honest label is still there, so this cannot be satisfied by
+    // deleting the figure.
+    expect(code).toContain("Collected")
+    expect(code).toContain("r.paidMinor")
+  })
 })

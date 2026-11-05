@@ -13,6 +13,7 @@ import { statusLabel } from "@/modules/billing/components/SubscriptionsTable"
  */
 import {
   dueTone,
+  invoiceCountNote,
   statusLabel as invoiceStatusLabel,
 } from "@/modules/billing/components/BillingLedger"
 import {
@@ -211,6 +212,14 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
   const subscription = subscriptions?.[0] ?? null
 
   const all = invoices?.data ?? []
+  /*
+   * How many invoices the Outstanding total is made of — the same predicate
+   * `outstanding()` sums over, so the figure and the note beside it are one
+   * fact counted once. Over `all` for the reason the total is: a tile is a
+   * fact about the school, not about the filter.
+   */
+  const owed = all.filter((invoice) => invoice.outstandingMinor > 0).length
+
   const rows = all.filter(
     (i) => matchesStatus(i, status) && withinPeriod(i, period)
   )
@@ -234,10 +243,26 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           gridTemplateColumns: "repeat(4, minmax(0,1fr))",
         }}
       >
+        {/*
+          THE DRAWN DELTA IS THE BILLING INTERVAL — MI:8105, `delta: "annual"`
+          at `deltaColor: var(--txt4)`. What shipped was `"in trial"`, a word
+          no canvas on this pane draws, and empty for every institution not in
+          a trial, so the slot was blank on almost every school.
+
+          `interval` has been on the subscription payload all along and this is
+          its only render site in the drawer — which is why it travels with the
+          sentence change below. That sentence was interpolating it, and taking
+          it out of there without putting it here would lose it entirely.
+
+          Lower-cased as drawn: "ANNUAL" becomes the drawn "annual", and
+          "monthly"/"quarterly"/"session" all read in a delta slot — which is
+          exactly what they do NOT do in the sentence below.
+        */}
         <Stat
           label="Plan"
           value={subscription?.plan ?? "No subscription"}
-          delta={subscription?.inTrial === true ? "in trial" : ""}
+          delta={subscription?.interval?.toLowerCase() ?? ""}
+          deltaColor="var(--txt4)"
         />
         <Stat
           label="Status"
@@ -284,7 +309,31 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           fleet-wide tile beside it (MI:8348) draws the same label with
           `var(--txt)` and a warn delta. Asked of Design rather than guessed.
         */}
-        <Stat label="Outstanding" value={outstanding(all)} />
+        {/*
+          THE DRAWN DELTA — MI:8107, `delta: "1 invoice"`: the count of
+          invoices the outstanding total is made of. The sentence for it is
+          already a shipped export — `invoiceCountNote()` produces exactly
+          "1 invoice" / "6 invoices" and the fleet ledger has been calling it
+          for its own stats. Counted over the same predicate the total sums,
+          so the figure and its note cannot disagree.
+
+          THE EMPHASIS IS CONDITIONAL, AND THAT IS A READING. `dBillStats` is a
+          static literal with `color: var(--neg)`, and a literal cannot say
+          whether the red belongs to the TILE or to the sample, whose one
+          invoice is overdue. Painting it unconditionally would put "Nothing
+          due" in red, which is the one reading that is certainly wrong — and
+          the fleet-wide tile for this same label (MI:8348) uses `var(--txt)`
+          with a warn delta. So: red while money is owed, the default
+          otherwise. Raised with Design when this tile's scope was fixed; B165
+          did not answer it, so the narrower reading stands.
+        */}
+        <Stat
+          label="Outstanding"
+          value={outstanding(all)}
+          delta={invoiceCountNote(owed)}
+          deltaColor="var(--neg)"
+          color={owed > 0 ? "var(--neg)" : undefined}
+        />
         <Stat
           label="Invoices"
           value={String(rows.length)}
@@ -314,8 +363,27 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           <div
             style={{ marginLeft: "auto", fontSize: 12, color: "var(--txt3)" }}
           >
-            Billed {subscription?.interval?.toLowerCase() ?? "annually"} ·
-            payments by transfer
+            {/*
+              A LITERAL, AS MI:2979 DRAWS IT — "Billed annually · payments by
+              transfer", with no interpolation anywhere in it.
+
+              What was here could print four words the canvas never draws, and
+              two were not grammatical: `BillingInterval` is MONTHLY |
+              QUARTERLY | ANNUAL | SESSION, so it rendered "Billed annual" and
+              "Billed session". And the `?? "annually"` fallback asserted an
+              annual billing cadence in the same card whose Plan tile reads
+              "No subscription".
+
+              THE GUARD COULD NOT CATCH IT. This file's suite mocks
+              `useSubscriptions` as `{ data: [] }`, so `subscription` is null
+              in every case and the assertion on this sentence only ever
+              exercised the fallback — it pinned the one path on which the
+              sentence is false. A case with a subscription now sits beside it.
+
+              The interval is not lost: it moves to the Plan tile's delta,
+              which is where MI:8105 draws it.
+            */}
+            Billed annually · payments by transfer
           </div>
         </div>
 

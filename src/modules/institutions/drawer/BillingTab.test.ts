@@ -17,13 +17,16 @@ import { describe, expect, it, vi } from "vitest"
  *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
-const { rows, asked, revenue, readError, queryOptions } = vi.hoisted(() => ({
-  rows: { current: [] as unknown[] },
-  asked: { current: null as Record<string, unknown> | null },
-  revenue: { current: null as unknown },
-  readError: { current: null as unknown },
-  queryOptions: { current: null as Record<string, unknown> | null },
-}))
+const { rows, asked, revenue, readError, queryOptions, subs } = vi.hoisted(
+  () => ({
+    rows: { current: [] as unknown[] },
+    asked: { current: null as Record<string, unknown> | null },
+    revenue: { current: null as unknown },
+    readError: { current: null as unknown },
+    queryOptions: { current: null as Record<string, unknown> | null },
+    subs: { current: [] as unknown[] },
+  })
+)
 
 vi.mock("@/lib/clients/apiClient", () => ({ default: {} }))
 
@@ -60,7 +63,14 @@ vi.mock("@/modules/billing/hooks/use-billing", () => ({
 
     return { data: { data: rows.current } }
   },
-  useSubscriptions: () => ({ data: [] }),
+  /*
+   * SETTABLE NOW, AND IT HAD TO BECOME SO. This was a hard-coded `[]`, so
+   * `subscription` was null in EVERY case in this file — which meant the
+   * assertion on "Billed annually · payments by transfer" only ever exercised
+   * the `?? "annually"` fallback, i.e. the one path on which that sentence was
+   * false. A guard that can only reach the broken branch is not a guard.
+   */
+  useSubscriptions: () => ({ data: subs.current }),
 }))
 
 import {
@@ -151,6 +161,39 @@ function tab(...invoices: Invoice[]): string {
 function render(...invoices: Invoice[]): string {
   revenue.current = null
   readError.current = null
+  // Reset here, with the others: there is no `beforeEach` in this file, so a
+  // subscription set by one case would otherwise leak into every later one.
+  subs.current = []
+
+  return tab(...invoices)
+}
+
+/**
+ * The tab over a school that HAS a subscription — which no case in this file
+ * could reach until now, because `useSubscriptions` was a hard-coded `[]`.
+ *
+ * That is why the sentence at MI:2979 shipped wrong for so long: the only
+ * assertion on it ran with `subscription` null, so it exercised the
+ * `?? "annually"` fallback and never the interpolation that was the defect.
+ */
+function renderSubscribed(
+  over: Record<string, unknown> = {},
+  ...invoices: Invoice[]
+): string {
+  revenue.current = null
+  readError.current = null
+  subs.current = [
+    {
+      tenantId: 7,
+      institution: "University of Lagos",
+      plan: "Enterprise",
+      status: "ACTIVE",
+      interval: "ANNUAL",
+      inTrial: false,
+      contractValueMinor: 18600000,
+      ...over,
+    },
+  ]
 
   return tab(...invoices)
 }
@@ -178,14 +221,14 @@ describe("the tab's filter row", () => {
   })
 
   /**
-   * D-06 strikes the drawn type filter's options: nothing in the invoice
+   * B165 §8 strikes the drawn type filter's options: nothing in the invoice
    * payload says whether a bill is platform-only or carries add-ons, so
    * "Platform only" and "Add-ons & overage" cannot be answered. The
    * All types / Billing run / One-off row this tab shipped in that spot is
    * drawn in no canvas, so it goes with them rather than standing in for a
    * filter Design struck.
    */
-  it("drops the type filter struck by D-06, options and improvised pills alike", () => {
+  it("drops the type filter struck by B165 §8, options and improvised pills alike", () => {
     const html = render()
 
     for (const label of [
@@ -556,9 +599,23 @@ function text(markup: string): string {
   return markup.replace(/&amp;/g, "&").replace(/&#x27;/g, "'")
 }
 
-/** Just the card, so a ledger string below can never satisfy an assertion. */
+/**
+ * Just the revenue card, so a string from the tiles or the ledger below can
+ * never satisfy an assertion about it.
+ *
+ * CUT AT THE STAT TILES' OWN GRID. The old boundary was
+ * `split("Invoices</div>")[0]` — the fourth TILE's label — and the revenue
+ * card renders BEFORE the tiles, so that span held all four tiles too. The
+ * first `font-weight:500` string added to any of them then joined the card's
+ * row list, which is exactly what B165's Outstanding delta ("0 invoices")
+ * did. The grid is the real seam between the two cards, and it does not move
+ * when a tile's contents change.
+ */
 function card(markup: string): string {
-  return text(markup).split("Invoices</div>")[0] ?? ""
+  return (
+    text(markup).split("grid-template-columns:repeat(4, minmax(0,1fr))")[0] ??
+    ""
+  )
 }
 
 /**
@@ -1031,5 +1088,86 @@ describe("the Outstanding tile's scope", () => {
     expect(CODE).toContain(
       "const rows = all.filter( (i) => matchesStatus(i, status) && withinPeriod(i, period) )"
     )
+  })
+})
+
+/* ──────────────── the four drawn tiles, and the sentence beside them ─────── */
+
+describe("the drawn tiles", () => {
+  it("prints the billing interval as the Plan tile's delta, lower-cased", () => {
+    // MI:8105's `delta: "annual"` at `deltaColor: var(--txt4)`.
+    const html = renderSubscribed()
+
+    expect(html).toContain(
+      '<div style="font-size:12px;font-weight:500;color:var(--txt4)">annual</div>'
+    )
+    // "in trial" is a word no canvas on this pane draws, and it was the slot's
+    // whole content — empty for every school not in a trial.
+    expect(html).not.toContain("in trial")
+  })
+
+  it("counts the invoices the Outstanding total is made of", () => {
+    const html = render(
+      invoice({ number: "INV-1", outstandingMinor: 5000, status: "ISSUED" }),
+      invoice({ number: "INV-2", outstandingMinor: 7000, status: "ISSUED" }),
+      invoice({ number: "INV-3", outstandingMinor: 0, status: "PAID" })
+    )
+
+    // MI:8107's delta, through the ledger's own shipped `invoiceCountNote`,
+    // counted over the predicate the total sums so the two cannot disagree.
+    expect(html).toContain(">2 invoices</div>")
+  })
+
+  it("emphasises Outstanding while money is owed", () => {
+    const html = render(
+      invoice({ number: "INV-1", outstandingMinor: 5000, status: "ISSUED" })
+    )
+
+    expect(html).toContain("color:var(--neg)")
+    expect(html).not.toContain(">Nothing due<")
+  })
+
+  /*
+   * THE ONE READING OF `color: var(--neg)` THAT IS CERTAINLY WRONG is painting
+   * "Nothing due" red. `dBillStats` is a static literal, so it cannot say
+   * whether the red belongs to the tile or to its sample — and the fleet-wide
+   * tile for this same label (MI:8348) uses `var(--txt)`.
+   */
+  it("leaves Nothing due unpainted", () => {
+    const html = render(invoice({ number: "INV-3", outstandingMinor: 0 }))
+
+    expect(html).toMatch(/color:var\(--txt\)[^>]*>Nothing due</)
+  })
+
+  /*
+   * ===================================================================
+   * THE SENTENCE IS A LITERAL — MI:2979, NO INTERPOLATION
+   * ===================================================================
+   * What shipped read the interval into it, so it rendered "Billed annual" and
+   * "Billed session" — two of the four enum values are ungrammatical, not
+   * merely undrawn — and fell back to "annually" over a school with no
+   * subscription at all, in the same card whose Plan tile says so.
+   */
+  it("says Billed annually even on a school billed monthly", () => {
+    const html = renderSubscribed({ interval: "MONTHLY" })
+
+    expect(html).toContain("Billed annually · payments by transfer")
+    expect(html).not.toContain("Billed monthly")
+    // And the interval is not lost: it is the Plan tile's delta now.
+    expect(html).toContain(">monthly</div>")
+  })
+
+  it("never renders an interval the enum allows but the canvas cannot", () => {
+    const html = renderSubscribed({ interval: "SESSION" })
+
+    expect(html).not.toContain("Billed session")
+    expect(html).not.toContain("Billed annual ·")
+  })
+
+  it("says it over a school with no subscription without claiming one", () => {
+    const html = render()
+
+    expect(html).toContain("Billed annually · payments by transfer")
+    expect(html).toContain("No subscription")
   })
 })
