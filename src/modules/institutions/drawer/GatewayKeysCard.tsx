@@ -145,6 +145,25 @@ function tierChip(
  * APP_KEY rotation answers `set: false`, and a public row held encrypted
  * answers `value: null` without being a secret.
  */
+/**
+ * The edit verb — `k.btn` (gateway.js:151): `v ? (s[2] ? "Replace" : "Change")
+ * : "Set"`.
+ *
+ * READ OFF `value`, NOT OFF `kind`. The canvas's `s[2]` is the field's
+ * declared write-only-ness, and `kind === "secret"` is that declaration — but
+ * the question the verb answers is "can this be read back", and the server
+ * already answers it per row: `value` is null exactly where it will not
+ * disclose. The two agree on every row that exists today and come apart on
+ * one that could: a PUBLIC row held encrypted answers `value: null` without
+ * being a secret, and "Replace" is the honest verb there while "Change"
+ * would imply the operator can see what they are changing.
+ */
+function editVerb(descriptor: CredentialRow): string {
+  if (!descriptor.set) return "Set"
+
+  return descriptor.value === null ? "Replace" : "Change"
+}
+
 function stateLine(descriptor: CredentialRow): { text: string; color: string } {
   if (!descriptor.set) {
     return { text: "Not set", color: "var(--neg)" }
@@ -162,6 +181,18 @@ function stateLine(descriptor: CredentialRow): { text: string; color: string } {
 export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+
+  /*
+   * WHICH ROW IS OPEN — `S.kEdit` (gateway.js:151-153). One at a time, as the
+   * canvas has it: the form is `k.editOn`, the button `k.editOff`, and they
+   * are alternatives.
+   *
+   * The card used to render the input for every writable row at once, so a
+   * pane with five rows showed five live credential fields the moment it
+   * opened, and "Replace is the only edit" was a sentence under a form that
+   * was already waiting for a value.
+   */
+  const [editing, setEditing] = useState<string | null>(null)
 
   const queryKey = ["institutions", tenantId, "gateway-config"]
 
@@ -314,7 +345,6 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
         survive being wrong.
       */}
       {(data.data ?? []).map((descriptor) => {
-        const isSet = descriptor.set
         /*
          * ===================================================================
          * WRITABILITY IS `platformWritten`, NOT `owner`
@@ -396,6 +426,32 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                   {state.text}
                 </div>
               </div>
+
+              {/*
+                `k.editOff` — the accent-bordered pill that OPENS the form,
+                and the row's third child, which is why it sits inside the
+                head row rather than under it (MI:3501).
+              */}
+              {writable && editing !== descriptor.key && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(descriptor.key)}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 500,
+                    fontFamily: "inherit",
+                    color: "var(--accent)",
+                    border: "1px solid var(--accent-brd)",
+                    borderRadius: 9,
+                    padding: "6px 12px",
+                    background: "none",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {editVerb(descriptor)}
+                </button>
+              )}
             </div>
 
             {!writable ? (
@@ -405,12 +461,37 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                 The school owns this one — it is set on their own App Config
                 screen and cannot be written from here.
               </div>
-            ) : (
+            ) : editing === descriptor.key ? (
+              /*
+                `k.editOn` — the drawn form (MI:3502): a password input at
+                flex:1, an accent `Save`, and a muted `Cancel`, in a flex row
+                with the drawn 8px gap and 8px above it.
+
+                THE INPUT IS A PASSWORD ON EVERY ROW, as the canvas draws it
+                (`type="password"` is on the markup, not behind a condition) —
+                not only on the ones whose kind is secret. A value being typed
+                into this card is a live credential whatever the row's
+                declaration says, and the shoulder reading it is the same
+                either way.
+
+                NO PLACEHOLDER. The drawn `k.hint` is keyed off the test/live
+                key set, which Global Pay does not have, so for every row but
+                the merchant ID the drawn hint has no value at all on this
+                surface. Asked of Design rather than invented; the field is
+                labelled, so nothing is lost but a hint.
+
+                AND NO LENGTH GATE. The drawn one is `>= 12` with "That
+                doesn't look like a full key", and it would be WORSE than what
+                the server enforces per row — the Global Pay public key must
+                be exactly 32 characters or 64 hex, and a 16-character value
+                passing a client gate is the measured incident behind that
+                rule. The server's refusal reaches the operator through
+                `writeFailure`. Also with Design.
+              */
               <div style={{ display: "flex", gap: 8, paddingTop: 8 }}>
                 <input
                   aria-label={descriptor.label}
-                  type={descriptor.kind === "secret" ? "password" : "text"}
-                  placeholder={isSet ? "Replace it" : "Enter it"}
+                  type="password"
                   value={draft}
                   onChange={(event) =>
                     setDrafts((all) => ({
@@ -423,21 +504,38 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                     border: "1px solid var(--line-strong)",
                     background: "var(--panel)",
                     color: "var(--txt)",
-                    padding: "8px 10px",
-                    fontSize: 13,
+                    borderRadius: 10,
+                    padding: "8px 11px",
+                    fontFamily: "'Geist Mono', monospace",
+                    fontSize: 12.5,
                   }}
                 />
+
                 <button
                   type="button"
                   disabled={draft.trim() === "" || save.isPending}
                   onClick={() =>
-                    save.mutate({ key: descriptor.key, value: draft.trim() })
+                    save.mutate(
+                      { key: descriptor.key, value: draft.trim() },
+                      {
+                        // The canvas closes the row and clears the draft on a
+                        // successful write (`{ kEdit: null, kVal: "" }`), and
+                        // leaves both alone on a refusal so the typed value
+                        // survives the error the operator has to read.
+                        onSuccess: () => {
+                          setEditing(null)
+                          setDrafts((all) => ({ ...all, [descriptor.key]: "" }))
+                        },
+                      }
+                    )
                   }
                   style={{
                     border: "none",
-                    padding: "8px 15px",
+                    borderRadius: 9,
+                    padding: "8px 13px",
                     fontSize: 12,
-                    fontWeight: 600,
+                    fontWeight: 500,
+                    fontFamily: "inherit",
                     cursor: draft.trim() === "" ? "default" : "pointer",
                     background:
                       draft.trim() === "" ? "var(--panel)" : "var(--accent)",
@@ -446,8 +544,27 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
                 >
                   Save
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(null)
+                    setDrafts((all) => ({ ...all, [descriptor.key]: "" }))
+                  }}
+                  style={{
+                    border: "none",
+                    background: "none",
+                    padding: "8px 4px",
+                    fontSize: 12,
+                    fontFamily: "inherit",
+                    color: "var(--txt4)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
               </div>
-            )}
+            ) : null}
           </div>
         )
       })}

@@ -396,7 +396,14 @@ describe("the gateway keys card", () => {
       })
     )
     expect(set).toContain("Set")
-    expect(set).toContain("Replace it")
+    /*
+     * "Replace", the drawn VERB on the button (gateway.js:151) — not the
+     * authored "Replace it" placeholder that used to sit in an input the card
+     * rendered unconditionally. The field is behind the verb now, so its
+     * absence here is the thing worth asserting.
+     */
+    expect(set).toContain(">Replace</button>")
+    expect(set).not.toContain("<input")
   })
 
   /**
@@ -454,7 +461,9 @@ describe("the gateway keys card", () => {
     const html = await render(config())
 
     expect(html).toContain("Public key (sent as apiKey)")
-    expect(html).toContain("Enter it")
+    // The drawn verb for a row with nothing in it, which is what a writable
+    // row offers; an unwritable one gets the refusal sentence instead.
+    expect(html).toContain(">Set</button>")
     expect(html).not.toContain("The school owns this one")
   })
 
@@ -481,7 +490,7 @@ describe("the gateway keys card", () => {
       })
     )
 
-    expect(withoutTheField).toContain("Enter it")
+    expect(withoutTheField).toContain(">Set</button>")
     expect(withoutTheField).not.toContain("The school owns this one")
   })
 
@@ -562,5 +571,170 @@ describe("the drawn sub-line", () => {
 
     expect(html).toContain("Secret key and webhook secret are write-only")
     expect(html).toContain("is in Changes.")
+  })
+})
+
+/*
+ * ===================================================================
+ * THE TWO-STATE REVEAL — `k.editOff` / `k.editOn` (MI:3501-3502)
+ * ===================================================================
+ * The canvas draws a verb that OPENS a form. This card rendered the input for
+ * every writable row at once, so a pane with five rows showed five live
+ * credential fields the moment it opened — and the sub-line's "Replace is the
+ * only edit" sat under a form already waiting for a value.
+ *
+ * WHAT IS ASSERTED HOW, because this file renders to a string and cannot
+ * press anything: the verbs and the form's ABSENCE are read off the markup,
+ * and the form's own drawn measurements are read off the SOURCE. That is the
+ * weaker half and it is said rather than hidden — a rendered assertion would
+ * need this suite to adopt a DOM, which `FeesContractTab.test.tsx` does and
+ * this one deliberately does not.
+ */
+describe("the edit verb, and the form behind it", () => {
+  const row = (over: Record<string, unknown>) =>
+    config({
+      data: [
+        {
+          key: "globalpay_public_key",
+          label: "Public key (sent as apiKey)",
+          kind: "public",
+          owner: "institution",
+          platformWritten: true,
+          requiredFor: "checkout",
+          ...over,
+        },
+      ],
+    })
+
+  it("says Set on a row with nothing in it", async () => {
+    expect(await render(row({ set: false, value: null }))).toContain(
+      ">Set</button>"
+    )
+  })
+
+  it("says Replace where the server will not disclose the value", async () => {
+    expect(await render(row({ set: true, value: null }))).toContain(
+      ">Replace</button>"
+    )
+  })
+
+  /*
+   * THE THIRD VERB, AND THE ONE THAT MAKES THE RULE WORTH WRITING DOWN.
+   * The canvas keys this off the field's DECLARED write-only-ness; this reads
+   * `value`, because the question the verb answers is "can it be read back"
+   * and the server already answers that per row. They agree on every row that
+   * exists today and come apart on one that could — a public row held
+   * encrypted answers `value: null` without being a secret, and "Replace" is
+   * honest there where "Change" would imply the operator can see it.
+   */
+  it("says Change on a row the server hands back in full", async () => {
+    const html = await render(
+      row({ set: true, value: "https://api.globalpay.test" })
+    )
+
+    expect(html).toContain(">Change</button>")
+    expect(html).not.toContain(">Replace</button>")
+  })
+
+  it("shows no field at all until the verb is pressed", async () => {
+    // Three rows, all writable, none of them open.
+    const html = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_public_key",
+            label: "Public key",
+            kind: "public",
+            owner: "institution",
+            platformWritten: true,
+            requiredFor: "checkout",
+            set: false,
+            value: null,
+          },
+          {
+            key: "globalpay_secret_key",
+            label: "Secret key",
+            kind: "secret",
+            owner: "institution",
+            platformWritten: true,
+            requiredFor: "verify",
+            set: true,
+            value: null,
+          },
+          {
+            key: "globalpay_webhook_secret",
+            label: "Webhook secret",
+            kind: "secret",
+            owner: "institution",
+            platformWritten: true,
+            requiredFor: "verify",
+            set: false,
+            value: null,
+          },
+        ],
+      })
+    )
+
+    expect(html).not.toContain("<input")
+    expect(html).not.toContain("Cancel")
+    // Still three verbs — the rows are all there, only the fields are not.
+    expect((html.match(/<\/button>/g) ?? []).length).toBe(3)
+  })
+
+  it("offers no verb on a row this console cannot write", async () => {
+    const html = await render(
+      row({ platformWritten: false, set: false, value: null })
+    )
+
+    expect(html).toContain("The school owns this one")
+    expect(html).not.toContain("</button>")
+  })
+
+  /* ---- the form's own drawing, read off the source (see the note above) ---- */
+
+  it("opens one row at a time, as the canvas does", () => {
+    expect(CODE).toContain(
+      "const [editing, setEditing] = useState<string | null>(null)"
+    )
+    expect(CODE).toContain("editing !== descriptor.key &&")
+    expect(CODE).toContain("editing === descriptor.key ?")
+  })
+
+  it("draws the form at MI:3502's measurements, with Save and Cancel", () => {
+    expect(CODE).toContain('type="password"')
+    expect(CODE).toContain("fontFamily: \"'Geist Mono', monospace\"")
+    expect(CODE).toContain("borderRadius: 10")
+    expect(CODE).toContain('padding: "8px 13px"')
+    expect(CODE).toContain("Save")
+    expect(CODE).toContain("Cancel")
+  })
+
+  /*
+   * THE INPUT IS A PASSWORD ON EVERY ROW, as the canvas draws it — the
+   * attribute is on the markup, not behind a condition on the kind. A value
+   * being typed into this card is a live credential whatever the row's
+   * declaration says, and the shoulder reading it is the same either way.
+   */
+  it("masks every row's field, not only the ones declared secret", () => {
+    expect(CODE).not.toContain('descriptor.kind === "secret" ? "password"')
+  })
+
+  /*
+   * CLOSES ON SUCCESS, STAYS OPEN ON A REFUSAL. The canvas clears `kEdit` and
+   * `kVal` after the write (gateway.js:157). Leaving it open on an error is
+   * the half that matters: the server's refusals here are the specific ones
+   * (an exact length, a required prefix, an https host), and a form that
+   * closed would take the typed value away with the sentence explaining it.
+   */
+  it("clears the row only when the write succeeded", () => {
+    expect(CODE).toContain("onSuccess: () => {")
+    expect(CODE).toContain("setEditing(null)")
+  })
+
+  it("withholds the drawn placeholder rather than inventing one", () => {
+    // `k.hint` is keyed off the test/live key set, which Global Pay has not
+    // got, so for every row but the merchant ID the drawn hint has no value
+    // on this surface. With Design.
+    expect(CODE).not.toContain("placeholder=")
   })
 })
