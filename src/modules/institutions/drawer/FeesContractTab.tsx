@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
 import { dayYearTimeWat } from "@/lib/datetime"
@@ -22,6 +22,13 @@ import {
   nothingToFix,
   type DrawnCheck,
 } from "@/modules/institutions/drawer/feeContractChecks"
+import {
+  NO_FEES_YET,
+  REMOVE_FEE_CONFIRM_MS,
+  REMOVE_FEE_CONFIRM_VERB,
+  removeFeeConfirm,
+  removedFeeNotice,
+} from "@/modules/institutions/drawer/feeContractStatus"
 import { FeeEditor } from "@/modules/institutions/drawer/FeeEditor"
 import { amountRangeText } from "@/modules/institutions/drawer/feeContractMoney"
 import {
@@ -433,6 +440,40 @@ function FeeList({
   const addFee = useAddContractFee(tenantId)
   const removeFee = useRemoveContractFee(tenantId)
 
+  /*
+   * B165 §9 — CONFIRM BEFORE REMOVE, NO UNDO, and the drawn mechanism is a
+   * two-press TOAST rather than a dialog: `removeFee()` sets `rmPend` and
+   * `say()` shows the question with a red Remove beside it, clearing both
+   * after 6000ms (Fee Contract Setup.dc.html:402-408).
+   *
+   * The ✕ no longer deletes on its own press. It could not before either —
+   * it deleted on the FIRST press, which is what §9 answers.
+   */
+  const [pending, setPending] = useState<WireContractFee | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const dismiss = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const say = (text: string, holding: WireContractFee | null) => {
+    setNotice(text)
+    setPending(holding)
+
+    if (dismiss.current !== null) clearTimeout(dismiss.current)
+
+    dismiss.current = setTimeout(() => {
+      setNotice(null)
+      setPending(null)
+    }, REMOVE_FEE_CONFIRM_MS)
+  }
+
+  // `componentWillUnmount` clears the timer in the canvas (:409); a pane that
+  // closed mid-confirm would otherwise set state on an unmounted tree.
+  useEffect(
+    () => () => {
+      if (dismiss.current !== null) clearTimeout(dismiss.current)
+    },
+    []
+  )
+
   return (
     <div style={CARD}>
       <div style={{ fontSize: 15, fontWeight: 600 }}>Fees in this contract</div>
@@ -466,7 +507,9 @@ function FeeList({
         <div
           style={{ fontSize: 12, color: "var(--txt4)", padding: "12px 0 2px" }}
         >
-          No fees on this contract yet.
+          {/* B165 §11: "Authored, keep it" — and the ruling added the second
+              clause this sentence did not have. */}
+          {NO_FEES_YET}
         </div>
       )}
 
@@ -639,7 +682,7 @@ function FeeList({
                   title="Remove this fee"
                   aria-label={`Remove ${fee.name}`}
                   disabled={removeFee.isPending}
-                  onClick={() => removeFee.mutate(fee.feeTypeId)}
+                  onClick={() => say(removeFeeConfirm(fee.name), fee)}
                   style={{
                     position: "absolute",
                     top: 12,
@@ -743,13 +786,31 @@ function FeeList({
         re-pointed, so a generated key would 422. Null is what the server
         serves for a custom fee and is what makes this one removable.
 
-        A SECOND PRESS CAN 422, and that is the server's own voice rather than
-        a gate invented here: the unique key spans (programme category,
-        category, name, session, currency), so a second "New fee" in the same
-        scope collides and the refusal reads "Edit that fee instead of adding
-        a second one". That sentence is aimed at a name an operator typed, and
-        here the button chose it — raised as server copy. The refusal is
-        surfaced below rather than swallowed.
+        A SECOND PRESS DOES NOT 422, AND AN EARLIER VERSION OF THIS COMMENT
+        SAID IT DID. Correcting it here because the wrong version is the more
+        dangerous one: it described a protection that does not exist.
+
+        `fee_types` has one unique index besides the primary key —
+        `fee_types_schedule_key_unique (program_category, category, name,
+        session_key, currency)` — and `program_category` is nullable with no
+        default and writable through NO fee request, neither Create nor
+        Update. So every fee made through an API has it NULL, MySQL treats
+        NULLs in a unique index as DISTINCT, and the key never fires.
+        `refusingADuplicate`'s sentence ("Edit that fee instead of adding a
+        second one") is dead copy on both hosts. Recorded in
+        DEFERRED_BACKLOG.md under S7.9's write path, which is where this rolls
+        into rather than becoming new scope.
+
+        So pressing this twice makes two fees called "New fee". THAT IS ALSO
+        WHAT THE CANVAS DOES — `addFee` (:605) names every one of them "New
+        fee" with no dedupe of its own — and the editor opens on the row just
+        made, which is where the operator renames it. The behaviour matches
+        the drawing; what was wrong was claiming a refusal stood behind it.
+
+        The refusal line below still earns its place: the write has OTHER
+        refusals that do fire — an impossible late-charge term, a commission
+        on a fee Qverse does not collect — and those reach the operator in
+        the server's own words.
       */}
       <button
         type="button"
@@ -827,6 +888,71 @@ function FeeList({
           }}
         >
           {serverWords(removeFee.error) ?? "That fee could not be removed."}
+        </div>
+      )}
+
+      {/*
+        THE DRAWN TOAST — Fee Contract Setup.dc.html:352. Fixed, bottom-centre,
+        `var(--surface-solid)` on `var(--shadow-pop)`, radius 12, 11px 16px,
+        13px type, z-index 50, and a 14px gap to the verb beside it.
+
+        The canvas's `undo` slot is REUSED as the confirm: `undoOn` is
+        `!!S.rmPend` and `undoL` is "Remove", in `var(--neg)` at weight 600
+        (:610). So the second press lives in the toast, which is why this is
+        not `useConfirm()` — and why it can time out, which a dialog cannot.
+      */}
+      {notice !== null && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            left: "50%",
+            bottom: 28,
+            transform: "translateX(-50%)",
+            background: "var(--surface-solid)",
+            color: "var(--txt)",
+            boxShadow: "var(--shadow-pop)",
+            borderRadius: 12,
+            padding: "11px 16px",
+            fontSize: 13,
+            zIndex: 50,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+          }}
+        >
+          {notice}
+
+          {pending !== null && (
+            <button
+              type="button"
+              disabled={removeFee.isPending}
+              onClick={() => {
+                const going = pending
+
+                removeFee.mutate(going.feeTypeId, {
+                  // The canvas says the removed sentence only after the row is
+                  // gone (`removeNow`, :405-406). On a refusal the toast stays
+                  // on the question and the inline line above carries the
+                  // server's words — a confirm that reported success on a
+                  // write the server rejected would be worse than no confirm.
+                  onSuccess: () => say(removedFeeNotice(going.name), null),
+                })
+              }}
+              style={{
+                border: "none",
+                background: "none",
+                padding: 0,
+                fontFamily: "inherit",
+                fontSize: 13,
+                fontWeight: 600,
+                color: "var(--neg)",
+                cursor: "pointer",
+              }}
+            >
+              {REMOVE_FEE_CONFIRM_VERB}
+            </button>
+          )}
         </div>
       )}
     </div>

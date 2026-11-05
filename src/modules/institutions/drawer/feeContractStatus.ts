@@ -151,3 +151,53 @@ export function versionRow(
     copyOn: !version.isLive || hasUnpublishedChanges,
   }
 }
+
+/* ───────────────────────── B165 §9 and §11, drawn copy ───────────────────── */
+
+/**
+ * The remove confirm — `Fee Contract Setup.dc.html:402`, verbatim.
+ *
+ * B165 §9 settles the Undo question: "Confirm before remove, no Undo." The
+ * drawn mechanism is NOT a dialog — `removeFee()` sets `rmPend` and calls
+ * `say()`, which puts this sentence in the bottom-centre toast with a red
+ * **Remove** beside it and clears both after 6000ms (`:408`). Two presses,
+ * and the second one is in the toast.
+ *
+ * CURLY DOUBLE QUOTES AROUND THE NAME and a STRAIGHT apostrophe in "can't",
+ * which is what the canvas types. It lives here rather than in the component
+ * because a raw apostrophe in JSX text is forbidden across these modules —
+ * the canvases use straight ones and `&rsquo;` would render the wrong glyph,
+ * so the copy is a string and never markup.
+ *
+ * WHY A TOAST AND NOT `useConfirm()`: the accounts card next door uses the
+ * console's confirm DIALOG, because B134 §1 drew one there. B165 §9 draws a
+ * toast here, and says it closes after 6 s — which a dialog does not do. Two
+ * remove flows on one pane with two mechanisms is Design's to reconcile if
+ * they want to; this lifts what is drawn for THIS control.
+ */
+export function removeFeeConfirm(name: string): string {
+  return `Remove “${name}”? This can't be undone.`
+}
+
+/** After the second press — `Fee Contract Setup.dc.html:406`, verbatim. */
+export function removedFeeNotice(name: string): string {
+  return `“${name}” removed`
+}
+
+/** The red verb in the toast — `undoL`, `Fee Contract Setup.dc.html:610`. */
+export const REMOVE_FEE_CONFIRM_VERB = "Remove"
+
+/** `say()`'s own timeout — `Fee Contract Setup.dc.html:408`. */
+export const REMOVE_FEE_CONFIRM_MS = 6000
+
+/**
+ * The empty fee list — B165 §11.
+ *
+ * "Authored, keep it" was the ruling, and it added the second clause the
+ * shipped sentence did not have. The canvas draws no empty arm for this list
+ * at all (`Fee Contract Setup.dc.html:78-95` is the `sc-for` with no `sc-if`
+ * beside it), so the ruling IS the drawing here — which is why this is copy
+ * and not a lift from markup.
+ */
+export const NO_FEES_YET =
+  "No fees on this contract yet. Add one with + Add another fee."

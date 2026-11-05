@@ -1,7 +1,25 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { act, type ReactElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+/**
+ * The component's source, comments stripped, for the two things a mounted
+ * render cannot show: a timer this suite does not drive, and a teardown that
+ * only runs when the tree goes away.
+ */
+const CODE = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/institutions/drawer/FeesContractTab.tsx"
+  ),
+  "utf8"
+)
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 
 /**
  * The Fees & contract tab MOUNTED.
@@ -562,7 +580,15 @@ describe("the fee list", () => {
     mocks.read.mockReturnValue(loaded(aCard({ live: { format: 2, fees: [] } })))
     mount(tab())
 
-    expect(text()).toContain("No fees on this contract yet.")
+    /*
+     * THE WHOLE SENTENCE, because B165 §11 ADDED the second clause and a
+     * substring assertion on the first one passes either way — which is how
+     * an added clause goes missing. "Authored, keep it" was the ruling: the
+     * canvas draws no empty arm for this list, so the ruling is the drawing.
+     */
+    expect(text()).toContain(
+      "No fees on this contract yet. Add one with + Add another fee."
+    )
   })
 })
 
@@ -827,22 +853,156 @@ describe("the per-row ✕, which is the family rule", () => {
     expect(crosses()).toHaveLength(2)
   })
 
-  it("removes the fee it sits on", () => {
-    mocks.read.mockReturnValue(
-      loaded(
-        aCard({
-          live: {
-            format: 2,
-            fees: [aFee({ feeTypeId: 42, feeKey: null, name: "ID card" })],
-          },
-        })
-      )
+  /*
+   * ===================================================================
+   * B165 §9 — CONFIRM BEFORE REMOVE, NO UNDO
+   * ===================================================================
+   * This case used to assert that the ✕ removed the fee on its own press. It
+   * did, and that is exactly what §9 answers: "Confirm before remove, no
+   * Undo." So the assertion moved rather than being deleted — the ✕ now ASKS,
+   * and the second press is the red Remove inside the drawn toast.
+   *
+   * The drawn mechanism is a TOAST and not a dialog, which is why it can time
+   * out at 6 s (Fee Contract Setup.dc.html:402-408); `useConfirm()` next door
+   * on the accounts card cannot, and B134 §1 drew a dialog there.
+   */
+  const toastVerb = () =>
+    Array.from(host?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent === "Remove" && b.getAttribute("title") === null
+    ) as HTMLButtonElement | undefined
+
+  const oneRemovable = () =>
+    loaded(
+      aCard({
+        live: {
+          format: 2,
+          fees: [aFee({ feeTypeId: 42, feeKey: null, name: "ID card" })],
+        },
+      })
     )
+
+  it("asks before it removes, in the drawn words", () => {
+    mocks.read.mockReturnValue(oneRemovable())
     mount(tab())
 
     act(() => (crosses()[0] as HTMLButtonElement).click())
 
-    expect(mocks.removeFee).toHaveBeenCalledWith(42)
+    // Curly double quotes around the name and a STRAIGHT apostrophe in
+    // "can't", which is what the canvas types.
+    expect(text()).toContain(
+      "Remove \u201cID card\u201d? This can't be undone."
+    )
+    expect(mocks.removeFee).not.toHaveBeenCalled()
+  })
+
+  it("removes it on the second press, from inside the toast", () => {
+    mocks.read.mockReturnValue(oneRemovable())
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+    act(() => toastVerb()?.click())
+
+    expect(mocks.removeFee).toHaveBeenCalledTimes(1)
+    expect(mocks.removeFee.mock.calls[0]?.[0]).toBe(42)
+  })
+
+  it("says it is gone only once the write succeeded", () => {
+    mocks.read.mockReturnValue(oneRemovable())
+    // The real hook refreshes on success; here the mock has to invoke the
+    // callback the component passes, or the notice could never be asserted.
+    mocks.removeFee.mockImplementation(
+      (_id: number, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.()
+    )
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+    act(() => toastVerb()?.click())
+
+    expect(text()).toContain("\u201cID card\u201d removed")
+    // And the confirm is gone with it, so the toast cannot be pressed twice.
+    expect(toastVerb()).toBeUndefined()
+  })
+
+  it("draws the toast where the canvas draws it", () => {
+    mocks.read.mockReturnValue(oneRemovable())
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+
+    const toast = Array.from(host?.querySelectorAll("div") ?? []).find(
+      (d) => d.getAttribute("role") === "status"
+    )
+    const style = toast?.getAttribute("style") ?? ""
+
+    // MI's sibling canvas :352 — fixed, bottom-centre, on the pop shadow.
+    expect(style).toContain("position: fixed")
+    expect(style).toContain("bottom: 28px")
+    expect(style).toContain("var(--surface-solid)")
+    expect(style).toContain("var(--shadow-pop)")
+    // The verb is the drawn red, at the drawn weight.
+    expect(toastVerb()?.getAttribute("style")).toContain("var(--neg)")
+    expect(toastVerb()?.getAttribute("style")).toContain("font-weight: 600")
+  })
+
+  /*
+   * ON A REFUSAL THE TOAST STAYS ON THE QUESTION. The canvas says the removed
+   * sentence only after the row is gone (`removeNow`, :405-406). A confirm
+   * that announced success on a write the server rejected would be worse than
+   * no confirm — and the server does refuse this one, where an invoice was
+   * raised against the fee.
+   */
+  it("does not say it is gone when the write was refused", () => {
+    mocks.read.mockReturnValue(oneRemovable())
+    // The mutation errors: the callback the component passes is never invoked.
+    mocks.removeFee.mockImplementation(() => undefined)
+    mocks.removeFeeState.isError = true
+    mocks.removeFeeState.error = {
+      response: {
+        data: { message: "An invoice was raised against that fee." },
+      },
+    }
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+    act(() => toastVerb()?.click())
+
+    expect(text()).not.toContain("removed")
+    expect(text()).toContain(
+      "Remove \u201cID card\u201d? This can't be undone."
+    )
+    expect(text()).toContain("An invoice was raised against that fee.")
+  })
+
+  it("reads its own timeout from the drawn value, and clears it on unmount", () => {
+    // Timers are not driven here; what is pinned is that the component takes
+    // the canvas's 6000ms rather than a number of its own, and that it tears
+    // the timer down — a pane closed mid-confirm would otherwise set state on
+    // an unmounted tree. `componentWillUnmount` does this in the canvas (:409).
+    expect(CODE).toContain("REMOVE_FEE_CONFIRM_MS")
+    /*
+     * THE TEARDOWN SPECIFICALLY, and not a `clearTimeout` anywhere: the same
+     * call sits inside `say()`, which clears the previous timer before
+     * starting a new one. An assertion on the bare call PASSED with the whole
+     * unmount effect deleted — it was reading the other occurrence, and the
+     * mutation that proved it survived is why this reads the effect's shape.
+     */
+    expect(CODE).toMatch(/useEffect\(\s*\(\) => \(\) => \{/)
+  })
+
+  it("carries no Undo, because restoring a fee is not one write", () => {
+    mocks.read.mockReturnValue(oneRemovable())
+    mocks.removeFee.mockImplementation(
+      (_id: number, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.()
+    )
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+    act(() => toastVerb()?.click())
+
+    // §9 is explicit: "Confirm before remove, no Undo." Three keys the editor
+    // writes live only on the UPDATE validator, so restoring one fee is
+    // create + patch + activation + N rule posts under a new id.
+    expect(text()).not.toContain("Undo")
   })
 
   it("leaves room for itself so it cannot sit under the knob", () => {
