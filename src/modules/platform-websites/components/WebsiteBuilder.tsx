@@ -17,6 +17,7 @@ import {
   SOCIAL_LABELS,
   SOCIAL_NETWORKS,
   SOCIAL_PLACEHOLDER,
+  TEMPLATE_IN_USE,
   addTone,
   checklistMarker,
   copiedToDraft,
@@ -33,6 +34,12 @@ import {
   liveHost,
   logoPlate,
   logoVerb,
+  templateName,
+  templateSub,
+  themeBands,
+  themeCardEdge,
+  themeMark,
+  themeNameWeight,
   publishBody,
   publishLabel,
   nothingToPublish,
@@ -1691,14 +1698,104 @@ function ThemeTab({
     input.click()
   }
 
+  /*
+   * The school's CURRENT theme, which two things on this pane read: the
+   * template card's thumbnail and the empty logo plate's short name. Named
+   * `inUse` rather than `theme` because the palette grid below binds its own
+   * `theme` per card, and a shadowed name there would be the kind of thing
+   * that reads correctly and is wrong.
+   */
+  const inUse = themeById(site.theme)
+  const sub = templateSub(site.template)
+
   return (
     <div>
+      {/*
+        :87-88 — THE TEMPLATE CARD, ABSENT ENTIRELY BEFORE THIS. The pane
+        opened straight on "Colour theme", so which template a school's site
+        was built from — and therefore what pages it has at all — was not
+        readable from the console.
+
+        IT IS INFORMATIONAL AND THAT IS NOT AN OVERSIGHT. Campus is the only
+        template, the wizard chooses it, and `updateSettings` validates no
+        `template` key at all (`TenantSiteService.php:508`) — a template
+        cannot be changed after provisioning. So the card SAYS what is in use
+        rather than offering a choice, which is why the chip reads "IN USE"
+        and nothing on it is pressable.
+      */}
+      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Template</div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          border: "1.5px solid var(--accent-brd)",
+          background: "var(--accent-soft)",
+          borderRadius: 12,
+          padding: "10px 12px",
+          marginTop: 8,
+        }}
+      >
+        {/*
+          The 44×34 thumbnail: the theme's own dark with a 4px bar of its
+          accent across 60% of the bottom. A page, at the size a page is
+          recognisable at — and it restates the chosen palette, which is why
+          it takes `thDark`/`thAcc` rather than tokens.
+        */}
+        <div
+          aria-hidden="true"
+          style={{
+            width: 44,
+            height: 34,
+            flex: "0 0 44px",
+            borderRadius: 6,
+            background: inUse.dark,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            padding: 4,
+          }}
+        >
+          <div
+            style={{
+              height: 4,
+              width: "60%",
+              background: inUse.accent,
+              borderRadius: 2,
+            }}
+          />
+        </div>
+
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>
+            {templateName(site.template)}
+          </div>
+          {/*
+            The sub-line is ABSENT for a template Design has not named, not
+            borrowed from Campus: a wrong list of what a page contains is
+            worse than no list.
+          */}
+          {sub !== null && (
+            <div style={{ fontSize: 11.5, color: "var(--txt3)" }}>{sub}</div>
+          )}
+        </div>
+
+        <span style={{ fontSize: 10, fontWeight: 600, color: "var(--accent)" }}>
+          {TEMPLATE_IN_USE}
+        </span>
+      </div>
+
       {/* :90 — "Colour theme". "Palette" is not drawn anywhere. */}
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Colour theme</div>
+      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 14 }}>
+        Colour theme
+      </div>
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+          // :90 — TWO COLUMNS, flatly. `auto-fill` with a 150px floor drew
+          // three or four across a wide pane, which turns a strip meant to
+          // be compared side by side into a row of thumbnails.
+          gridTemplateColumns: "1fr 1fr",
           gap: 8,
           marginTop: 8,
         }}
@@ -1724,40 +1821,70 @@ function ThemeTab({
               }
               style={{
                 textAlign: "left",
-                padding: 9,
-                borderRadius: 9,
+                padding: 8,
+                borderRadius: 12,
                 cursor: readOnly ? "not-allowed" : "pointer",
-                border: picked
-                  ? "2px solid var(--accent)"
-                  : "1px solid var(--line-strong)",
+                // 1.5px ON EVERY CARD. The `2px`/`1px` pair that shipped made
+                // the chosen card 1px bigger in every direction, so choosing
+                // a palette nudged the grid around it.
+                border: `1.5px solid ${themeCardEdge(picked)}`,
                 background: "var(--card)",
               }}
             >
-              <div style={{ display: "flex", gap: 4 }}>
-                {[theme.dark, theme.deep, theme.accent, theme.soft].map(
-                  (hex) => (
-                    <span
-                      key={hex}
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 5,
-                        background: hex,
-                        border: "1px solid rgba(0,0,0,0.12)",
-                      }}
-                    />
-                  )
-                )}
+              {/*
+                ONE CONTINUOUS STRIP OF THREE — `:90`. What shipped drew
+                `dark`, `deep`, `accent` and `soft` as four separate 20×20
+                squares, each with its own `rgba(0,0,0,0.12)` border, so every
+                palette read as four equal colours. The drawing shows the
+                PROPORTIONS a page uses: a wide field of the dark, a narrower
+                band of the soft, a sliver of the accent.
+              */}
+              <div
+                style={{
+                  display: "flex",
+                  height: 34,
+                  borderRadius: 7,
+                  overflow: "hidden",
+                }}
+              >
+                {themeBands(theme).map((band) => (
+                  <span
+                    key={band.hex}
+                    style={{ flex: band.flex, background: band.hex }}
+                  />
+                ))}
               </div>
               <div
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  marginTop: 6,
                   fontSize: 12.5,
-                  fontWeight: 600,
-                  marginTop: 7,
+                  fontWeight: themeNameWeight(picked),
                   color: "var(--txt)",
                 }}
               >
                 {known ? theme.name : id}
+                {/*
+                  `mark` (:211) — ABSENT ENTIRELY BEFORE THIS. Which palette
+                  was in use was readable only from the card's border width,
+                  which is also what `readOnly` greys and what the focus ring
+                  draws over — so on a keyboard, or for anyone who could not
+                  compare two border widths across a grid, the pane did not
+                  say which theme the site had.
+
+                  Rendered either way, empty when not picked, so a tick
+                  appearing cannot move the name beside it.
+                */}
+                <span
+                  style={{
+                    marginLeft: "auto",
+                    color: "var(--accent)",
+                    fontSize: 12,
+                  }}
+                >
+                  {themeMark(picked)}
+                </span>
               </div>
             </button>
           )
@@ -1815,7 +1942,7 @@ function ThemeTab({
               style={{
                 fontSize: 18,
                 fontWeight: 800,
-                color: themeById(site.theme).dark,
+                color: inUse.dark,
               }}
             >
               {site.shortName}

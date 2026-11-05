@@ -2317,3 +2317,187 @@ describe("the logo, which the pane used to print as a storage path", () => {
     ).not.toContain("Remove")
   })
 })
+
+/* ────────────────────── the Theme tab's two cards, :87-90 ──────────────── */
+
+describe("the template card, which the pane had no trace of", () => {
+  const openTheme = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Theme")
+        ?.click()
+    })
+  }
+
+  /*
+   * ABSENT ENTIRELY BEFORE THIS. The pane opened straight on "Colour theme",
+   * so which template a school's site was built from — and therefore what
+   * pages it has at all — was not readable from the console.
+   */
+  it("names the template and says what it contains", async () => {
+    await openTheme()
+
+    const words = (host.textContent ?? "").replace(/\s+/g, " ")
+
+    expect(words).toContain("Template")
+    expect(words).toContain("Campus")
+    expect(words).toContain("Hero with news, photo tiles, programmes grid")
+  })
+
+  /*
+   * IT SAYS WHAT IS IN USE RATHER THAN OFFERING A CHOICE, and that is not an
+   * oversight: Campus is the only template, the wizard chooses it, and
+   * `updateSettings` validates no `template` key at all. Nothing on the card
+   * is pressable, which the chip's own words say.
+   */
+  it("offers no choice, because the server accepts none", async () => {
+    await openTheme()
+
+    expect(host.textContent).toContain("IN USE")
+
+    /*
+      FOUND BY THE CHIP, not by the word "Campus". A `startsWith("Campus")`
+      search found the HEADER's identity line first — `SiteIdentity` draws
+      "Campus · Harmattan theme" above the tabs — and that element wraps ten
+      buttons, so the assertion failed on a region that is not this card.
+    */
+    const card = Array.from(host.querySelectorAll("div")).find(
+      (d) =>
+        (d.textContent ?? "").includes("IN USE") &&
+        (d.getAttribute("style") ?? "").includes("var(--accent-soft)")
+    )
+
+    expect(card, "the template card").toBeTruthy()
+    expect(card?.querySelectorAll("button").length ?? 0).toBe(0)
+  })
+
+  it("restates the chosen palette in the thumbnail", async () => {
+    await openTheme({ theme: "savanna" })
+
+    const dark = themeById("savanna").dark
+    const thumb = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("width: 44px")
+    )
+
+    expect(thumb?.getAttribute("style")).toContain(dark)
+    expect(thumb?.getAttribute("style")).toContain("height: 34px")
+
+    // The 4px bar across 60% of the bottom, in the theme's accent.
+    const bar = thumb?.querySelector("div")
+
+    expect(bar?.getAttribute("style")).toContain("width: 60%")
+    expect(bar?.getAttribute("style")).toContain(themeById("savanna").accent)
+  })
+
+  /*
+   * A TEMPLATE DESIGN HAS NOT NAMED reads as its id with NO sub-line.
+   * Borrowing Campus's description would tell an operator a page contains
+   * things it does not.
+   */
+  it("prints an unnamed template's id and no borrowed description", async () => {
+    await openTheme({ template: "civic", templates: ["civic"] })
+
+    expect(host.textContent).toContain("civic")
+    expect(host.textContent).not.toContain("Hero with news")
+  })
+})
+
+describe("the palette cards, which read as four equal colours", () => {
+  const openTheme = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Theme")
+        ?.click()
+    })
+  }
+
+  const card = (name: string) =>
+    Array.from(host.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes(name)
+    )
+
+  /*
+   * ONE CONTINUOUS STRIP OF THREE — `:90`. Four separate 20×20 squares, one
+   * per registry colour, each with its own `rgba(0,0,0,0.12)` border, is what
+   * shipped. The drawing shows the PROPORTIONS a page uses.
+   */
+  it("draws one strip of three weighted bands, not four chips", async () => {
+    await openTheme({ themes: ["harmattan"] })
+
+    const strip = card("Harmattan")?.querySelector("div")
+    const bands = Array.from(strip?.querySelectorAll("span") ?? [])
+
+    expect(strip?.getAttribute("style")).toContain("height: 34px")
+    expect(strip?.getAttribute("style")).toContain("overflow: hidden")
+    expect(bands).toHaveLength(3)
+
+    const theme = themeById("harmattan")
+    const styles = bands.map((b) => b.getAttribute("style") ?? "")
+
+    expect(styles[0]).toContain(theme.dark)
+    expect(styles[1]).toContain(theme.soft)
+    expect(styles[2]).toContain(theme.accent)
+
+    // `deep` is the hover shade. Including it is what made four bands.
+    expect(styles.join(" ")).not.toContain(theme.deep)
+    // And no chip has a border of its own any more.
+    expect(styles.join(" ")).not.toContain("rgba(0, 0, 0, 0.12)")
+  })
+
+  /*
+   * THE TICK, ABSENT ENTIRELY BEFORE THIS. Which palette was in use was
+   * readable only from the card's border width — which is also what
+   * `readOnly` greys and what the focus ring draws over, so on a keyboard
+   * the pane did not say which theme the site had.
+   */
+  it("ticks the palette in use, and ticks only that one", async () => {
+    await openTheme({ theme: "harmattan", themes: ["harmattan", "savanna"] })
+
+    expect(card("Harmattan")?.textContent).toContain("✓")
+    expect(card("Savanna")?.textContent).not.toContain("✓")
+  })
+
+  /*
+   * THE EDGE DOES NOT CHANGE WIDTH. The `2px`/`1px` pair made the chosen
+   * card 1px bigger in every direction, so choosing a palette nudged the
+   * grid around it.
+   */
+  it("keeps every card's edge the same width", async () => {
+    await openTheme({ theme: "harmattan", themes: ["harmattan", "savanna"] })
+
+    for (const name of ["Harmattan", "Savanna"]) {
+      /*
+        READ OFF THE SHORTHAND, because the longhands are useless here.
+        happy-dom splits a `border` whose colour is a custom property, and it
+        writes that property into ALL THREE longhands — `border-width:
+        var(--accent); border-style: var(--accent); border-color:
+        var(--accent)` — while leaving the literal width in the shorthand as
+        written. So `border-width` says nothing about the width, and
+        asserting on it fails on a card that is in fact 1.5px.
+      */
+      expect(card(name)?.getAttribute("style")).toContain("border: 1.5px solid")
+    }
+
+    expect(card("Harmattan")?.getAttribute("style")).toContain(
+      "border-color: var(--accent)"
+    )
+    expect(card("Savanna")?.getAttribute("style")).toContain(
+      "border-color: var(--line-strong)"
+    )
+  })
+
+  it("weights the chosen palette's own name", async () => {
+    await openTheme({ theme: "harmattan", themes: ["harmattan", "savanna"] })
+
+    expect(
+      card("Harmattan")?.querySelectorAll("div")[1]?.getAttribute("style")
+    ).toContain("font-weight: 600")
+    expect(
+      card("Savanna")?.querySelectorAll("div")[1]?.getAttribute("style")
+    ).toContain("font-weight: 500")
+  })
+})

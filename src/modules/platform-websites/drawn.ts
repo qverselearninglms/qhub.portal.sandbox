@@ -120,6 +120,109 @@ export function nothingToPublish(liveVersion: number): string {
   return `Nothing to publish — the draft matches v${liveVersion}.`
 }
 
+/* ──────────────────── the template card — :87-88 ──────────────────────────── */
+
+/**
+ * THE TEMPLATE'S OWN WORDS, which are in the MARKUP and not in the data.
+ *
+ * `website.js` carries `template: "campus"` and nothing else — no name, no
+ * description. The card at `:88` types both into the drawing itself, so they
+ * are drawn copy rather than a registry transcribed from the canvas's data
+ * model the way `THEMES` and `SECTION_TYPES` are.
+ *
+ * KEYED BY THE SERVED ID, with the id as its own fallback — `SOCIAL_LABELS`'s
+ * rule. A template the backend gains before Design names it then reads as its
+ * id rather than disappearing, and its description is ABSENT rather than
+ * borrowed from Campus: a wrong list of what a page contains is worse than no
+ * list, and inventing one here is exactly what this file may not do.
+ */
+const TEMPLATES: Record<string, { name: string; sub: string }> = {
+  campus: {
+    name: "Campus",
+    sub: "Hero with news, photo tiles, programmes grid",
+  },
+}
+
+export function templateName(id: string): string {
+  return TEMPLATES[id]?.name ?? id
+}
+
+export function templateSub(id: string): string | null {
+  return TEMPLATES[id]?.sub ?? null
+}
+
+/** The chip on the card — `:88`. The only template there is, said plainly. */
+export const TEMPLATE_IN_USE = "IN USE"
+
+/* ───────────────────────── a palette card — :90 ───────────────────────────── */
+
+/**
+ * The swatch strip's three bands, in the canvas's own order and weights —
+ * `:90`.
+ *
+ * ```
+ * <span style="flex:3;   background:{{ t.dark }}">
+ * <span style="flex:2;   background:{{ t.soft }}">
+ * <span style="flex:1.4; background:{{ t.accent }}">
+ * ```
+ *
+ * ONE CONTINUOUS STRIP OF THREE, not four chips. What shipped drew `dark`,
+ * `deep`, `accent` and `soft` as four separate 20×20 squares, each with its
+ * own `rgba(0,0,0,0.12)` border — so every palette read as four equal
+ * colours, where the drawing shows the PROPORTIONS a page actually uses: a
+ * wide field of the dark, a narrower band of the soft, a sliver of the
+ * accent.
+ *
+ * `deep` IS DELIBERATELY NOT IN IT. The registry carries it and the strip
+ * does not; it is the hover/pressed shade, and putting it in the strip was
+ * what made four bands out of three.
+ */
+export function themeBands(theme: {
+  dark: string
+  soft: string
+  accent: string
+}): ReadonlyArray<{ hex: string; flex: number }> {
+  return [
+    { hex: theme.dark, flex: 3 },
+    { hex: theme.soft, flex: 2 },
+    { hex: theme.accent, flex: 1.4 },
+  ]
+}
+
+/**
+ * `brd` (:211) — the card's edge, at a width that does not change.
+ *
+ * 1.5px ON EVERY CARD, which is the half that matters. What shipped went
+ * `2px` when picked and `1px` when not, so choosing a palette made its card
+ * 1px bigger in every direction and nudged the grid around it.
+ */
+export function themeCardEdge(picked: boolean): string {
+  return picked ? "var(--accent)" : "var(--line-strong)"
+}
+
+/** `w` (:211) — 600 on the chosen palette, 500 on the rest. */
+export function themeNameWeight(picked: boolean): number {
+  return picked ? 600 : 500
+}
+
+/**
+ * `mark` (:211) — a tick on the chosen palette, and the EMPTY STRING on the
+ * rest.
+ *
+ * ABSENT ENTIRELY BEFORE THIS. Which palette was in use was readable only
+ * from the card's border width, which is also what `readOnly` greys and what
+ * the focus ring draws over — so on a keyboard, or for anyone who could not
+ * compare two border widths across a two-column grid, the pane did not say
+ * which theme the site had.
+ *
+ * The empty string rather than nothing, because the canvas renders the span
+ * either way: a tick that appears and disappears must not move the name
+ * beside it.
+ */
+export function themeMark(picked: boolean): string {
+  return picked ? "\u2713" : ""
+}
+
 /* ─────────────────────────── the logo plate — :92-93 ─────────────────────── */
 
 /**

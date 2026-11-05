@@ -12,13 +12,20 @@ import {
   SOCIAL_LABELS,
   SOCIAL_NETWORKS,
   SOCIAL_PLACEHOLDER,
+  TEMPLATE_IN_USE,
   addTone,
   checklistMarker,
   copiedToDraft,
   copyToDraftBody,
   copyToDraftTitle,
   publishedSaid,
+  templateName,
+  templateSub,
   themeApplied,
+  themeBands,
+  themeCardEdge,
+  themeMark,
+  themeNameWeight,
   visibilitySaid,
   iconAsset,
   iconCellTone,
@@ -84,6 +91,20 @@ const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(
  * Assert a whole drawn sentence against this, never a prefix against `CODE`.
  */
 const FLAT = CODE.replace(/\s+/g, " ")
+
+/**
+ * `FLAT` with the whitespace INSIDE tag boundaries removed, so a short
+ * element and a wrapped one read alike: `>Template</div>` and `> Colour theme
+ * </div>` both come back tight.
+ *
+ * Use this for a drawn LABEL between tags. `FLAT` alone is not enough,
+ * because whether prettier wraps an element depends on how long its
+ * attributes happen to be — adding a `marginTop` to the "Colour theme"
+ * heading pushed it over the line width and broke a guard that had nothing
+ * to say about the change. Two guards have now been rewritten for that same
+ * reason; this is the shape that stops a third.
+ */
+const TIGHT = FLAT.replace(/>\s+/g, ">").replace(/\s+</g, "<")
 
 describe("the social rows", () => {
   it("names each network as `socF` names it", () => {
@@ -278,14 +299,24 @@ describe("the header's saved line", () => {
 })
 
 describe("the headings and labels the canvas spells differently", () => {
+  /*
+   * AGAINST `FLAT`, not `CODE`. This read `">Colour theme</div>"` and
+   * reddened the moment the heading gained a `marginTop` and prettier wrapped
+   * it across three lines — a guard with nothing to say about what changed,
+   * which is the same shape as the prefix that could not see across a line
+   * break in the first place. `FLAT` is what that lesson added; using it is
+   * what the lesson was for.
+   */
   it("calls the palette what :90 calls it", () => {
-    expect(CODE).toContain(">Colour theme</div>")
-    expect(CODE).not.toContain(">Palette</div>")
+    expect(TIGHT).toContain(">Colour theme</div>")
+    expect(CODE).not.toContain("Palette")
   })
 
   it("calls the contact block what :98 calls it", () => {
-    expect(CODE).toContain(">Contact details</div>")
-    expect(CODE).not.toContain(">Contact</div>")
+    // `TIGHT`, for the reason the palette heading above is: whether this
+    // element wraps depends on how long its attributes happen to be.
+    expect(TIGHT).toContain(">Contact details</div>")
+    expect(TIGHT).not.toContain(">Contact</div>")
   })
 
   it("names the second device Phone, as `devs` does", () => {
@@ -772,5 +803,104 @@ describe("copying a version back to the draft", () => {
   it("no longer draws the inline confirm it replaced", () => {
     expect(CODE).not.toContain("This replaces the draft")
     expect(CODE).toContain("title={copyToDraftTitle(confirming)}")
+  })
+})
+
+describe("the template card, :87-88", () => {
+  /*
+   * ITS WORDS ARE IN THE MARKUP, not in the data. `website.js` carries
+   * `template: "campus"` and nothing else — no name, no description — so the
+   * card types both into the drawing itself.
+   */
+  it("names Campus and says what the template contains", () => {
+    expect(templateName("campus")).toBe("Campus")
+    expect(templateSub("campus")).toBe(
+      "Hero with news, photo tiles, programmes grid"
+    )
+  })
+
+  /*
+   * A TEMPLATE DESIGN HAS NOT NAMED reads as its id and gets NO sub-line.
+   * Falling through to Campus's description would tell an operator a page
+   * contains things it does not, which is worse than telling them nothing —
+   * and inventing one here is what this file may not do.
+   */
+  it("falls through to the id, and offers no borrowed description", () => {
+    expect(templateName("civic")).toBe("civic")
+    expect(templateSub("civic")).toBe(null)
+  })
+
+  it("says IN USE, because the card is not a choice", () => {
+    // Campus is the only template, the wizard picks it, and
+    // `updateSettings` validates no `template` key at all.
+    expect(TEMPLATE_IN_USE).toBe("IN USE")
+  })
+
+  it("is wired, and the pane no longer opens on the palette", () => {
+    expect(CODE).toContain("templateName(site.template)")
+    expect(TIGHT).toContain(">Template</div>")
+  })
+})
+
+describe("a palette card, :90", () => {
+  const theme = { dark: "#2E3F73", soft: "#3C4F88", accent: "#F28C28" }
+
+  /*
+   * ONE STRIP OF THREE, in the canvas's own order and weights. What shipped
+   * drew four separate 20×20 squares — `dark`, `deep`, `accent`, `soft` —
+   * each with its own border, so every palette read as four equal colours.
+   * The drawing shows the PROPORTIONS a page uses.
+   */
+  it("weights the three bands as the strip draws them", () => {
+    expect(themeBands(theme)).toEqual([
+      { hex: "#2E3F73", flex: 3 },
+      { hex: "#3C4F88", flex: 2 },
+      { hex: "#F28C28", flex: 1.4 },
+    ])
+  })
+
+  /*
+   * `deep` IS DELIBERATELY ABSENT. The registry carries it, the strip does
+   * not — it is the hover/pressed shade, and including it is what made four
+   * bands out of three.
+   */
+  it("leaves the hover shade out of the strip", () => {
+    const bands = themeBands({ ...theme })
+
+    expect(bands).toHaveLength(3)
+    expect(bands.map((b) => b.hex)).not.toContain("#1C2748")
+    expect(CODE).not.toContain("theme.deep")
+  })
+
+  /*
+   * THE EDGE DOES NOT CHANGE WIDTH, only colour. The `2px`/`1px` pair that
+   * shipped made the chosen card 1px bigger in every direction, so choosing
+   * a palette nudged the grid around it.
+   */
+  it("changes the edge's colour and not its width", () => {
+    expect(themeCardEdge(true)).toBe("var(--accent)")
+    expect(themeCardEdge(false)).toBe("var(--line-strong)")
+    expect(CODE).toContain("`1.5px solid ${themeCardEdge(picked)}`")
+    expect(CODE).not.toContain('"2px solid var(--accent)"')
+  })
+
+  it("weights the chosen palette's name, and only that one", () => {
+    expect(themeNameWeight(true)).toBe(600)
+    expect(themeNameWeight(false)).toBe(500)
+  })
+
+  /*
+   * THE TICK WAS ABSENT ENTIRELY. Which palette was in use was readable only
+   * from the card's border width — which is also what `readOnly` greys and
+   * what the focus ring draws over.
+   */
+  it("ticks the chosen palette, and renders the slot either way", () => {
+    expect(themeMark(true)).toBe("\u2713")
+    expect(themeMark(false)).toBe("")
+  })
+
+  it("draws two columns flatly, not as many as will fit", () => {
+    expect(CODE).toContain('gridTemplateColumns: "1fr 1fr"')
+    expect(CODE).not.toContain("minmax(150px, 1fr)")
   })
 })
