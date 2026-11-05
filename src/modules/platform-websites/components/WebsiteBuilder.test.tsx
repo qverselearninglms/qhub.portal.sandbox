@@ -509,3 +509,109 @@ describe("the inspector's hidden-section warning", () => {
     expect(text()).not.toContain("Hidden on the site")
   })
 })
+
+/* ───────────────────── the dialog chrome the canvas draws once ─────────── */
+
+describe("the confirm dialog, as :125-135 draws it", () => {
+  const open = async () => {
+    await mount({
+      liveVersion: 3,
+      status: "LIVE_WITH_UNPUBLISHED_CHANGES",
+      hasUnpublishedChanges: true,
+    })
+
+    await act(async () => {
+      buttonsNamed("Publish")[0].click()
+    })
+  }
+
+  const dialog = () => host.querySelector('[role="alertdialog"]')
+
+  /*
+   * ONE CHROME, TWO USES. `cf` is a single object shape at :227 (publish) and
+   * :206 (remove a list item), rendered by one element at :126. These cases
+   * pin that element's drawn geometry, so the second use arrives inside the
+   * same treatment rather than beside it.
+   */
+  it("announces itself as a decision, not a region on top", async () => {
+    await open()
+
+    // Both attributes were absent: a screen reader was told a region had
+    // appeared, not that the surface behind it was blocked on an answer.
+    expect(dialog()).not.toBeNull()
+    expect(dialog()?.getAttribute("aria-modal")).toBe("true")
+    expect(dialog()?.getAttribute("aria-labelledby")).toBe("wb-t")
+
+    // And the label it names is the title that is actually on screen — the
+    // shipped `aria-label` was a second, fixed string that stopped agreeing
+    // with the heading the moment the heading named a count.
+    expect(host.querySelector("#wb-t")?.textContent).toContain("Publish v4?")
+  })
+
+  it("is the drawn panel, not this file's card at 520", async () => {
+    await open()
+
+    const style = dialog()?.getAttribute("style") ?? ""
+
+    expect(style).toContain("max-width: 440px")
+    expect(style).toContain("var(--surface-solid)")
+    expect(style).toContain("border-radius: 18px")
+    expect(style).toContain("var(--shadow-pop)")
+
+    // What shipped: `PANEL` — the card's ground, its 1px line and radius 10,
+    // under `--shadow-card`, at a fixed 520px.
+    expect(style).not.toContain("var(--card)")
+    expect(style).not.toContain("var(--shadow-card)")
+    expect(style).not.toContain("520")
+  })
+
+  it("scrims at the drawn tone, above everything on the pane", async () => {
+    await open()
+
+    const scrim = dialog()?.parentElement?.getAttribute("style") ?? ""
+
+    // happy-dom re-serialises the function, so assert its own spelling of the
+    // drawn `rgba(10,14,20,.42)`.
+    expect(scrim).toContain("rgba(10, 14, 20, .42)")
+    expect(scrim).toContain("z-index: 90")
+    expect(scrim).toContain("padding: 24px")
+  })
+
+  it("gives the confirm the drawn button, which is not Btn", async () => {
+    await open()
+
+    const confirm = Array.from(
+      dialog()?.querySelectorAll("button") ?? []
+    ).filter((b) => b.textContent === "Publish")
+
+    expect(confirm).toHaveLength(1)
+
+    const style = confirm[0].getAttribute("style") ?? ""
+
+    // :133 — radius 10 at padding 9/14, weight 500, and no border at all.
+    // `Btn` is radius 8 at padding 7/13, weight 600, with a 1px accent edge.
+    expect(style).toContain("border-radius: 10px")
+    expect(style).toContain("padding: 9px 14px")
+    expect(style).toContain("font-weight: 500")
+    expect(style).toContain("var(--accent)")
+    expect(style).not.toContain("var(--accent-brd)")
+    expect(style).not.toContain("border-radius: 8px")
+  })
+
+  it("gives Cancel the drawn quiet button at the same geometry", async () => {
+    await open()
+
+    const cancel = Array.from(
+      dialog()?.querySelectorAll("button") ?? []
+    ).filter((b) => b.textContent === "Cancel")
+
+    expect(cancel).toHaveLength(1)
+
+    const style = cancel[0].getAttribute("style") ?? ""
+
+    expect(style).toContain("border-radius: 10px")
+    expect(style).toContain("padding: 9px 14px")
+    expect(style).toContain("var(--line-strong)")
+    expect(style).toContain("var(--txt2)")
+  })
+})

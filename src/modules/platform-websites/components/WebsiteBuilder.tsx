@@ -105,6 +105,148 @@ export const NO_INSTANT_ADDRESS = "No instant address yet"
 type TabName = (typeof TABS)[number]
 
 /**
+ * THE DRAWN DIALOG CHROME — `:125-135`, one shape the canvas uses twice.
+ *
+ * The canvas has a SINGLE confirm dialog. `cf` (:227 for publish, :206 for a
+ * list item) is one object shape — title, body, optional marked items, an
+ * optional OK whose ground comes from `cf.okBg` — rendered by one element at
+ * :126. The publish confirm and the list-item remove confirm are that element
+ * with different copy.
+ *
+ * What shipped gave the publish dialog geometry of its own: `PANEL` at 520px
+ * wide, with the card's 1px border, radius 10 and `--shadow-card`, over a
+ * `rgba(0,0,0,0.38)` scrim at z-index 60. The drawing is a borderless
+ * `--surface-solid` panel at `max-width:440px`, radius 18, `--shadow-pop`,
+ * over `rgba(10,14,20,.42)` at z-index 90 — and its two buttons are not this
+ * file's `Btn` (radius 8, padding 7/13, weight 600, a border on the solid
+ * one) but radius 10 at padding 9/14, the OK at weight 500 with no border.
+ *
+ * So the chrome is lifted ONCE, here, rather than a second treatment arriving
+ * beside the first the moment the remove confirm ships.
+ *
+ * `role="alertdialog"` and `aria-modal` are the drawn attributes (:126) and
+ * were both absent. They are what tells a screen reader this is a decision
+ * blocking the surface behind it, rather than a region that happens to be on
+ * top.
+ */
+function SiteDialog({
+  title,
+  body,
+  children,
+  confirm,
+  onCancel,
+}: {
+  title: string
+  body: React.ReactNode
+  children?: React.ReactNode
+  /** `cf.okOn` (:133) — null when the dialog offers Cancel and nothing else. */
+  confirm: {
+    label: string
+    /** `cf.okBg` — the ground the drawing decides, per dialog. */
+    tone: string
+    disabled?: boolean
+    onPress: () => void
+  } | null
+  onCancel: () => void
+}) {
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 90,
+        background: "rgba(10,14,20,.42)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 24,
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="wb-t"
+        style={{
+          width: "100%",
+          maxWidth: 440,
+          background: "var(--surface-solid)",
+          color: "var(--txt)",
+          borderRadius: 18,
+          boxShadow: "var(--shadow-pop)",
+          padding: "20px 22px 18px",
+        }}
+      >
+        <div
+          id="wb-t"
+          style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}
+        >
+          {title}
+        </div>
+
+        <div
+          style={{
+            fontSize: 13,
+            color: "var(--txt2)",
+            marginTop: 6,
+            lineHeight: 1.55,
+          }}
+        >
+          {body}
+        </div>
+
+        {children}
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            gap: 8,
+            marginTop: 18,
+          }}
+        >
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{
+              fontSize: 13,
+              color: "var(--txt2)",
+              background: "transparent",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "9px 14px",
+              cursor: "pointer",
+            }}
+          >
+            Cancel
+          </button>
+
+          {confirm && (
+            <button
+              type="button"
+              onClick={confirm.onPress}
+              disabled={confirm.disabled}
+              style={{
+                fontSize: 13,
+                fontWeight: 500,
+                color: "#fff",
+                background: confirm.tone,
+                border: "none",
+                borderRadius: 10,
+                padding: "9px 14px",
+                cursor: confirm.disabled ? "not-allowed" : "pointer",
+                opacity: confirm.disabled ? 0.55 : 1,
+              }}
+            >
+              {confirm.label}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
  * The publish dialog — B113.1's confirm shape, with the SERVER's checklist.
  *
  * Blockers and warnings both come from `site.checklist`, which
@@ -128,114 +270,76 @@ function PublishDialog({
   const blockers = site.checklist.filter((c) => c.level === "block")
   const warnings = site.checklist.filter((c) => c.level === "warn")
 
+  /*
+    THE DRAWN DIALOG — `cf` at :227, rendered at :126-134.
+
+    IT IS TWO DIALOGS IN ONE, and the shipped title was neither: it read
+    "Publish this website" whether or not the site could be published. The
+    drawn title names the COUNT when something blocks, so an operator knows
+    what the dialog is for before reading a list.
+
+    ONE MARKED LIST, NOT TWO HEADED SECTIONS. "MUST BE FIXED FIRST" and
+    "WORTH KNOWING" were both authored; :227 draws a single `items` list with
+    a marker per row — `✕` in `var(--neg)` for a blocker, `!` in
+    `var(--warn)` for a note — at weight 700 beside text in `var(--txt2)`.
+
+    And the clear body names the ADDRESS and says "straight away", which is
+    the fact being decided on. What shipped talked about the version instead.
+  */
   return (
-    <div
-      role="dialog"
-      aria-label="Publish this website"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.38)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 16,
-        zIndex: 60,
-      }}
+    <SiteDialog
+      title={publishTitle(blockers.length, site.liveVersion)}
+      body={publishBody(
+        blockers.length,
+        warnings.length,
+        liveHost(
+          site.domain.instant.host,
+          site.domain.custom?.host ?? null,
+          site.domain.custom?.status ?? null
+        )
+      )}
+      onCancel={onCancel}
+      /*
+        ABSENT WHEN BLOCKED, not disabled — `okOn: !blk.length` (:227) puts the
+        button behind an `sc-if`, so a blocked dialog has Cancel and nothing
+        else. What shipped rendered it disabled with a `title` tooltip:
+        invisible to a keyboard, and an offer of a press that cannot succeed.
+      */
+      confirm={
+        publishOffered(blockers.length)
+          ? {
+              label: busy ? "Publishing…" : "Publish",
+              tone: "var(--accent)",
+              disabled: busy,
+              onPress: onConfirm,
+            }
+          : null
+      }
     >
-      <div style={{ ...PANEL, width: 520, maxWidth: "100%", padding: 18 }}>
-        {/*
-          THE DRAWN DIALOG — `cf` at :227, rendered at :128-130.
+      {site.checklist.map((item) => {
+        const marker = checklistMarker(item.level)
 
-          IT IS TWO DIALOGS IN ONE, and the shipped title was neither: it read
-          "Publish this website" whether or not the site could be published.
-          The drawn title names the COUNT when something blocks, so an operator
-          knows what the dialog is for before reading a list.
-
-          ONE MARKED LIST, NOT TWO HEADED SECTIONS. "MUST BE FIXED FIRST" and
-          "WORTH KNOWING" were both authored; :227 draws a single `items` list
-          with a marker per row — `✕` in `var(--neg)` for a blocker, `!` in
-          `var(--warn)` for a note — at weight 700 beside text in
-          `var(--txt2)`.
-
-          And the clear body names the ADDRESS and says "straight away", which
-          is the fact being decided on. What shipped talked about the version
-          instead.
-        */}
-        <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}>
-          {publishTitle(blockers.length, site.liveVersion)}
-        </div>
-
-        <div
-          style={{
-            fontSize: 13,
-            color: "var(--txt2)",
-            marginTop: 6,
-            lineHeight: 1.55,
-          }}
-        >
-          {publishBody(
-            blockers.length,
-            warnings.length,
-            liveHost(
-              site.domain.instant.host,
-              site.domain.custom?.host ?? null,
-              site.domain.custom?.status ?? null
-            )
-          )}
-        </div>
-
-        {site.checklist.map((item) => {
-          const marker = checklistMarker(item.level)
-
-          return (
-            <div
-              key={item.text}
-              style={{
-                display: "flex",
-                gap: 8,
-                fontSize: 12.5,
-                lineHeight: 1.5,
-                marginTop: 8,
-              }}
-            >
-              <span style={{ color: marker.tone, fontWeight: 700 }}>
-                {marker.mark}
-              </span>
-              <span style={{ color: "var(--txt2)" }}>{item.text}</span>
-            </div>
-          )
-        })}
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 8,
-            marginTop: 18,
-          }}
-        >
-          <Btn onClick={onCancel} kind="quiet">
-            Cancel
-          </Btn>
-          {/*
-            ABSENT WHEN BLOCKED, not disabled — `okOn: !blk.length` (:227) puts
-            the button behind an `sc-if`, so a blocked dialog has Cancel and
-            nothing else. What shipped rendered it disabled with a `title`
-            tooltip: invisible to a keyboard, and an offer of a press that
-            cannot succeed.
-          */}
-          {publishOffered(blockers.length) && (
-            <Btn onClick={onConfirm} disabled={busy}>
-              {busy ? "Publishing…" : "Publish"}
-            </Btn>
-          )}
-        </div>
-      </div>
-    </div>
+        return (
+          <div
+            key={item.text}
+            style={{
+              display: "flex",
+              gap: 8,
+              fontSize: 12.5,
+              lineHeight: 1.5,
+              marginTop: 8,
+            }}
+          >
+            <span style={{ color: marker.tone, fontWeight: 700 }}>
+              {marker.mark}
+            </span>
+            <span style={{ color: "var(--txt2)" }}>{item.text}</span>
+          </div>
+        )
+      })}
+    </SiteDialog>
   )
 }
-
 function Btn({
   children,
   onClick,
