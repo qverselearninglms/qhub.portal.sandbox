@@ -9,6 +9,7 @@ import { toast } from "sonner"
 
 import { socialStored, textDirty, trimmedOrNull } from "../autosave"
 import {
+  CONTACT_ROWS,
   COPY_TO_DRAFT_VERB,
   LOGO_REMOVED,
   LOGO_UPDATED,
@@ -18,6 +19,7 @@ import {
   SOCIAL_NETWORKS,
   SOCIAL_PLACEHOLDER,
   TEMPLATE_IN_USE,
+  REGISTER_PATH,
   addTone,
   checklistMarker,
   copiedToDraft,
@@ -125,6 +127,34 @@ const PANEL: React.CSSProperties = {
   border: "1px solid var(--line)",
   borderRadius: 10,
   boxShadow: "var(--shadow-card)",
+}
+
+/**
+ * A pane's section heading — `:87`, `:90`, `:91`, `:98`, `:100`, `:103`.
+ *
+ * ALL SIX ARE 13/600 IN THE CANVAS and all six shipped at 12.5, so the rail
+ * read a half-step smaller than drawn throughout.
+ *
+ * `PANE_HEADING_AFTER` is the same heading when something precedes it. The
+ * canvas's left column is `flex-direction:column; gap:10px` and those
+ * headings carry `margin-top:6px` ON TOP of it, so the drawn distance is 16.
+ * Inside a tab's own content there is no column gap here, so the 16 is
+ * spelled out — which is what the shipped 14, 16, 18 and 20 were each
+ * approximating separately.
+ */
+const PANE_HEADING: React.CSSProperties = { fontSize: 13, fontWeight: 600 }
+
+/**
+ * The drawn mono stack. The canvas writes `'Geist Mono', monospace`;
+ * production spells the same stack with the Next font variable in front of
+ * it, as the platform sign-in card, the enrolment walk and the session
+ * dialog already do. Same font, loaded the way this app loads it.
+ */
+const MONO = "var(--font-mono), 'Geist Mono', monospace"
+
+const PANE_HEADING_AFTER: React.CSSProperties = {
+  ...PANE_HEADING,
+  marginTop: 16,
 }
 
 const TABS = ["Sections", "Theme", "Settings", "Versions"] as const
@@ -432,8 +462,16 @@ function Btn({
  *
  * One table rather than two copies of the markup, so a value can be read
  * against the drawing without reading past the JSX around it.
+ *
+ * TWO, AND ONLY TWO. A third entry sat here called `settings`, holding the
+ * Settings pane's shipped numbers unchanged while the inspector's were
+ * lifted. It was nobody's drawing — `:99` gives a contact row the SECTION
+ * scale value for value, and `:102` gives a social row a layout rather than
+ * a scale, with its label beside the input. One renderer trying to be both
+ * treatments matched neither, so it is gone and each pane uses what it is
+ * drawn as.
  */
-type FieldScale = "section" | "row" | "settings"
+type FieldScale = "section" | "row"
 
 const FIELD_SCALES: Record<
   FieldScale,
@@ -467,36 +505,6 @@ const FIELD_SCALES: Record<
     },
     textRows: 3,
     photo: { gap: 10, width: 84, height: 56, borderRadius: 8 },
-    upload: {
-      fontSize: 12.5,
-      padding: "7px 11px",
-      borderRadius: 9,
-      background: "transparent",
-    },
-    icon: { gap: 4, borderRadius: 8, glyph: 18 },
-  },
-  /*
-   * NOT DRAWN — today's shipped values, held unchanged so this slice does not
-   * move the Settings pane while lifting the inspector's.
-   *
-   * Settings has a THIRD treatment of its own and it is a later slice: :102
-   * puts a social row's 76px label BESIDE its input rather than above it, on
-   * `--panel` at radius 9, padding 7/9, 12.5px with the placeholder "Leave
-   * empty to hide"; :105 draws the domain field at radius 9, padding 8/10,
-   * 12.5px in Geist Mono. Changing the shared renderer's numbers here would
-   * have moved that pane to the INSPECTOR's geometry, which is a third thing
-   * again — so it keeps what it has until its own values are lifted whole.
-   */
-  settings: {
-    label: { fontSize: 12, marginBottom: 4 },
-    input: {
-      fontSize: 13,
-      padding: "7px 9px",
-      borderRadius: 7,
-      background: "var(--panel)",
-    },
-    textRows: 3,
-    photo: { gap: 8, width: 84, height: 56, borderRadius: 8 },
     upload: {
       fontSize: 12.5,
       padding: "7px 11px",
@@ -1723,7 +1731,7 @@ function ThemeTab({
         rather than offering a choice, which is why the chip reads "IN USE"
         and nothing on it is pressable.
       */}
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Template</div>
+      <div style={PANE_HEADING}>Template</div>
       <div
         style={{
           display: "flex",
@@ -1786,9 +1794,7 @@ function ThemeTab({
       </div>
 
       {/* :90 — "Colour theme". "Palette" is not drawn anywhere. */}
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 14 }}>
-        Colour theme
-      </div>
+      <div style={PANE_HEADING_AFTER}>Colour theme</div>
       <div
         style={{
           display: "grid",
@@ -1891,7 +1897,7 @@ function ThemeTab({
         })}
       </div>
 
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 18 }}>Logo</div>
+      <div style={PANE_HEADING_AFTER}>Logo</div>
       <div
         style={{
           display: "flex",
@@ -1995,22 +2001,6 @@ function ThemeTab({
   )
 }
 
-/**
- * The three contact rows — `setF`, `Website Builder.dc.html:215`.
- *
- * ITS DRAWN PLACEHOLDERS ARE NOT HERE. :215 gives each row one ("0803 000
- * 1122", "info@school.edu.ng", "Street, city"), and they land with the rest
- * of this pane's own treatment: :102 puts a social row's 76px label BESIDE
- * its input, :105 draws the domain field in Geist Mono, and `FIELD_SCALES`
- * above holds this pane's geometry still until that element is lifted whole.
- * Adding the placeholders alone would be a third of one element.
- */
-const CONTACT_FIELDS: ReadonlyArray<[keyof SiteContact, string]> = [
-  ["phone", "Phone"],
-  ["email", "Email"],
-  ["address", "Address"],
-]
-
 function SettingsTab({
   site,
   tenantId,
@@ -2046,38 +2036,46 @@ function SettingsTab({
   return (
     <div>
       {/* :98 — "Contact details". */}
-      <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact details</div>
-      {CONTACT_FIELDS.map(([key, label]) => (
-        <Field key={key} label={label} scale="settings">
+      <div style={PANE_HEADING}>Contact details</div>
+      {/*
+        THE SAME TREATMENT AS THE INSPECTOR'S FIELDS, which is what `:99`
+        draws: `background:var(--panel); border-radius:9px; padding:8px 10px;
+        font-size:13px` under a `12px` label with `margin-bottom:5px` — value
+        for value the `section` scale. The pane had a `settings` scale of its
+        own carrying 7/9 at radius 7, which was nobody's drawing; it is gone,
+        and `FIELD_SCALES` holds the two the canvas actually has.
+      */}
+      {CONTACT_ROWS.map(([key, label, placeholder]) => (
+        <Field key={key} label={label} scale="section">
           <input
             type="text"
             disabled={readOnly}
+            placeholder={placeholder}
             value={contact[key] ?? ""}
             onChange={(e) =>
               setContact((c) => ({ ...c, [key]: e.target.value }))
             }
             onBlur={() => {
-              const stored = site.contact[key]
+              const of = key as keyof SiteContact
+              const stored = site.contact[of]
               const next = trimmedOrNull(contact[key] ?? "")
 
               if (next === stored) return
 
               const patch: SiteSettingsPayload = {}
 
-              patch[key] = next
+              patch[of] = next
 
               commit(patch, () =>
                 setContact((c) => ({ ...c, [key]: stored ?? "" }))
               )
             }}
-            style={fieldInputStyle("settings")}
+            style={fieldInputStyle("section")}
           />
         </Field>
       ))}
 
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 16 }}>
-        Social links
-      </div>
+      <div style={PANE_HEADING_AFTER}>Social links</div>
       {/*
         THE DRAWN LABELS, not the wire keys. `socF` (:216) pairs each key with
         its own capitalisation — Facebook · Instagram · LinkedIn · X — and the
@@ -2097,12 +2095,28 @@ function SettingsTab({
         the site.") is drawn nowhere. :100 puts the heading straight against
         the rows, and each row's own placeholder already says it.
       */}
+      {/*
+        AND A ROW OF ITS OWN, not a stacked field. `:102` puts a 76px label
+        BESIDE its input rather than above it, and the input is 12.5px at
+        `padding:7px 9px` — a tighter row than a contact detail, because four
+        of them sit together and none needs a line to itself.
+
+        This is why the pane's old `settings` scale existed at all: it was
+        one renderer trying to be both treatments, and it matched neither.
+      */}
       {SOCIAL_NETWORKS.map((network) => (
-        <Field
+        <label
           key={network}
-          label={SOCIAL_LABELS[network] ?? network}
-          scale="settings"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 10,
+          }}
         >
+          <span style={{ width: 76, fontSize: 12, color: "var(--txt3)" }}>
+            {SOCIAL_LABELS[network] ?? network}
+          </span>
           <input
             type="text"
             disabled={readOnly}
@@ -2125,9 +2139,16 @@ function SettingsTab({
                 setSocials((s) => ({ ...s, [network]: stored }))
               )
             }}
-            style={fieldInputStyle("settings")}
+            style={{
+              ...fieldInputStyle("section"),
+              flex: 1,
+              minWidth: 0,
+              width: "auto",
+              fontSize: 12.5,
+              padding: "7px 9px",
+            }}
           />
-        </Field>
+        </label>
       ))}
 
       {/*
@@ -2138,25 +2159,70 @@ function SettingsTab({
       */}
 
       {/*
-        THE ADDRESS, READ-ONLY. B114's Settings tab also offers a custom domain
-        with a CNAME and a NONE / WAITING FOR DNS / CONNECTED / INVALID status.
-        The API exposes the domain READ and no write, so the custom-domain
-        control is absent rather than drawn inert — and the instant host is
-        shown, because that is the address the site is live on either way.
+        THE ADDRESS, READ-ONLY, AND STILL READ-ONLY DELIBERATELY.
+
+        `:105` draws an editable custom-domain field with a status pill, a
+        validation sentence, a CNAME instruction block and a "Check
+        connection" press. None of it is built, and that is not an omission
+        to be closed here: `DEFERRED_BACKLOG.md:2354` holds the endpoint it
+        needs — "an endpoint to ADD a domain after provisioning (rows are
+        created only in `TenantProvisioningService` today), and the
+        promote-to-primary flip when a domain reaches LIVE" — as OWED, with
+        the verification flow the provisioner itself admits is missing.
+        Drawing the field now would offer a write the API answers with a 404.
+
+        So this block keeps to what the server can answer: the instant host,
+        the drawn sentence about it, and a served custom domain's status in
+        the drawn words.
       */}
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 20 }}>
-        Address
-      </div>
-      <div style={{ fontSize: 13, color: "var(--txt2)", marginTop: 6 }}>
-        {/*
-          B144 §G2 — "No instant address yet", drawn WITHOUT a full stop while
-          its three siblings in the same list take one ("No description yet."
-          · "No message set yet."). The mixed punctuation is reproduced as
-          ruled rather than tidied: §G2 lists each string separately, so the
-          difference is Design's to withdraw, not ours to normalise.
-        */}
-        {site.domain.instant.host ?? NO_INSTANT_ADDRESS}
-      </div>
+      <div style={PANE_HEADING_AFTER}>Address</div>
+      {site.domain.instant.host === null ? (
+        <div style={{ fontSize: 13, color: "var(--txt2)", marginTop: 6 }}>
+          {/*
+            B144 §G2 — "No instant address yet", drawn WITHOUT a full stop
+            while its three siblings in the same list take one ("No
+            description yet." · "No message set yet."). The mixed punctuation
+            is reproduced as ruled rather than tidied: §G2 lists each string
+            separately, so the difference is Design's to withdraw, not ours to
+            normalise.
+          */}
+          {NO_INSTANT_ADDRESS}
+        </div>
+      ) : (
+        /*
+          `:104` — THE SENTENCE, not the bare host. What shipped printed the
+          instant host on a line of its own, which answers "what is the
+          address" and none of: that it is ALWAYS available, so a custom
+          domain is an addition rather than a replacement and nothing breaks
+          while DNS is pending; that *Apply now* lands on `/register` under
+          the same host; and that *Student login* goes to the LMS rather than
+          anywhere on this site.
+
+          Rendered in parts because the host and the path are drawn in Geist
+          Mono inside it. `addressNote()` is the same sentence as one string,
+          and a rendered case reads this block's own text back against it —
+          which is what keeps the parts and the sentence one thing.
+        */
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt2)",
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: "10px 12px",
+            lineHeight: 1.55,
+            marginTop: 10,
+          }}
+        >
+          Always available at{" "}
+          <span style={{ fontFamily: MONO, color: "var(--txt)" }}>
+            {site.domain.instant.host}
+          </span>
+          . Apply now opens{" "}
+          <span style={{ fontFamily: MONO }}>{REGISTER_PATH}</span> on the same
+          address; Student login opens the LMS.
+        </div>
+      )}
       {/*
         THE DRAWN WORDS, not the wire constant. `TenantSiteService` declares
         `DOMAIN_WAITING = 'WAITING_FOR_DNS'`, so an operator was reading an

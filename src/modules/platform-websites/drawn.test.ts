@@ -11,9 +11,12 @@ import {
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
   SOCIAL_NETWORKS,
+  CONTACT_ROWS,
+  REGISTER_PATH,
   SOCIAL_PLACEHOLDER,
   TEMPLATE_IN_USE,
   addTone,
+  addressNote,
   checklistMarker,
   copiedToDraft,
   copyToDraftBody,
@@ -128,7 +131,13 @@ describe("the social rows", () => {
   })
 
   it("is wired, and the raw key no longer reaches the label", () => {
-    expect(CODE).toContain("label={SOCIAL_LABELS[network] ?? network}")
+    /*
+      THE LABEL IS NOT A `label` PROP ANY MORE. `:102` puts it BESIDE the
+      input in a span of its own rather than above it in a `Field`, so the
+      assertion follows the lift: the lookup is what matters, not the shape
+      that carries it.
+    */
+    expect(TIGHT).toContain(">{SOCIAL_LABELS[network] ?? network}</span>")
     expect(CODE).not.toContain("<Field key={network} label={network}>")
   })
 
@@ -902,5 +911,99 @@ describe("a palette card, :90", () => {
   it("draws two columns flatly, not as many as will fit", () => {
     expect(CODE).toContain('gridTemplateColumns: "1fr 1fr"')
     expect(CODE).not.toContain("minmax(150px, 1fr)")
+  })
+})
+
+describe("the Settings pane's drawn rows and sentence", () => {
+  /*
+   * :215's PLACEHOLDERS, which were dropped. An empty contact field says
+   * nothing about what belongs in it, and "Address" is ambiguous on a pane
+   * whose next heading is also "Address" — one is the school's street, the
+   * other is the site's web address. "Street, city" settles it where the
+   * label cannot.
+   */
+  it("carries each contact row's drawn placeholder", () => {
+    expect(CONTACT_ROWS).toEqual([
+      ["phone", "Phone", "0803 000 1122"],
+      ["email", "Email", "info@school.edu.ng"],
+      ["address", "Address", "Street, city"],
+    ])
+  })
+
+  /*
+   * :104 — THE SENTENCE, not the bare host. What shipped printed the instant
+   * host on a line of its own, which answers "what is the address" and none
+   * of the three things this says.
+   */
+  it("says the address is always there, and what the two buttons do", () => {
+    expect(addressNote("kasu.qhub.qverselearning.org")).toBe(
+      "Always available at kasu.qhub.qverselearning.org. Apply now opens " +
+        "/register on the same address; Student login opens the LMS."
+    )
+  })
+
+  it("names the path Apply now lands on", () => {
+    expect(REGISTER_PATH).toBe("/register")
+  })
+
+  /*
+   * ONE HEADING RULE FOR THE WHOLE RAIL. All six of :87, :90, :91, :98, :100
+   * and :103 are 13/600, and all six shipped at 12.5 — so the rail read a
+   * half-step smaller than drawn throughout.
+   *
+   * The margin is the other half. The canvas's left column is
+   * `flex-direction:column; gap:10px` and those headings carry
+   * `margin-top:6px` on top of it, so the drawn distance is 16. Inside a
+   * tab's own content there is no column gap here, so the 16 is spelled out
+   * — which is what the shipped 14, 16, 18 and 20 were each approximating
+   * separately.
+   */
+  it("gives every pane heading one treatment, at the drawn size", () => {
+    expect(CODE).toContain(
+      "const PANE_HEADING: React.CSSProperties = { fontSize: 13, fontWeight: 600 }"
+    )
+    expect(CODE).toContain("marginTop: 16,")
+    expect(CODE).not.toContain("fontSize: 12.5, fontWeight: 600")
+  })
+
+  /*
+   * EVERY HEADING THROUGH THE CONSTANT, enumerated — which is what makes the
+   * claim about headings and not about the file. A first attempt forbade
+   * `marginTop: 14 | 18 | 20` anywhere, and the 18 it caught was the
+   * dialog footer's own drawn value (`:135`): a guard that would have had to
+   * be weakened the next time a drawing used one of three ordinary numbers.
+   */
+  it("draws each of the six headings through that one treatment", () => {
+    const first = ["Template", "Contact details"]
+    const after = ["Colour theme", "Logo", "Social links", "Address"]
+
+    for (const heading of first) {
+      expect(TIGHT, heading).toContain(
+        `<div style={PANE_HEADING}>${heading}</div>`
+      )
+    }
+
+    for (const heading of after) {
+      expect(TIGHT, heading).toContain(
+        `<div style={PANE_HEADING_AFTER}>${heading}</div>`
+      )
+    }
+
+    // Six, and no seventh spelling its own numbers.
+    expect(TIGHT.match(/style=\{PANE_HEADING(_AFTER)?\}/g)).toHaveLength(6)
+  })
+
+  /*
+   * :105 ROLLS INTO AN EXISTING DEFERRAL rather than being built. The canvas
+   * draws an editable custom-domain field with a status pill, a validation
+   * sentence, a CNAME block and a "Check connection" press;
+   * `DEFERRED_BACKLOG.md:2354` holds the endpoint it needs as OWED. Drawing
+   * the field would offer a write the API answers with a 404 — the exact
+   * failure the project disciplines name.
+   */
+  it("offers no custom-domain write, because there is no endpoint", () => {
+    expect(CODE).not.toContain("Check connection")
+    expect(CODE).not.toContain("sites.qverselearning.org")
+    expect(CODE).not.toContain("CNAME")
   })
 })

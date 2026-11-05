@@ -120,6 +120,58 @@ export function nothingToPublish(liveVersion: number): string {
   return `Nothing to publish — the draft matches v${liveVersion}.`
 }
 
+/* ─────────────────────── the Settings pane — :98-104 ─────────────────────── */
+
+/**
+ * The three contact rows, with the placeholders `setF` gives them — `:215`.
+ *
+ * ```
+ * [["phone", "Phone", "0803 000 1122"],
+ *  ["email", "Email", "info@school.edu.ng"],
+ *  ["address", "Address", "Street, city"]]
+ * ```
+ *
+ * THE PLACEHOLDERS ARE THE POINT. An empty contact field says nothing about
+ * what belongs in it, and "Address" in particular is ambiguous on a pane
+ * whose next heading is also "Address" — one is the school's street address
+ * and the other is the site's web address. "Street, city" settles it where a
+ * label cannot.
+ */
+export const CONTACT_ROWS: ReadonlyArray<
+  readonly [key: string, label: string, placeholder: string]
+> = [
+  ["phone", "Phone", "0803 000 1122"],
+  ["email", "Email", "info@school.edu.ng"],
+  ["address", "Address", "Street, city"],
+]
+
+/**
+ * What the Address block says — `:104`.
+ *
+ * ```
+ * Always available at {fallback}. Apply now opens /register on the same
+ * address; Student login opens the LMS.
+ * ```
+ *
+ * IT SAYS THREE THINGS THE BARE HOST DID NOT. What shipped printed the
+ * instant host on a line of its own, which answers "what is the address" and
+ * none of: that it is ALWAYS available (so a custom domain is an addition,
+ * not a replacement, and nothing breaks while DNS is pending); that the
+ * site's *Apply now* lands on `/register` under the same host; and that
+ * *Student login* goes to the LMS rather than anywhere on this site.
+ *
+ * The host and the path are drawn in Geist Mono inside the sentence, so the
+ * component renders this in parts — and a rendered case reads the block's own
+ * text back against this function, which is what keeps the parts and the
+ * sentence the same thing.
+ */
+export function addressNote(host: string): string {
+  return `Always available at ${host}. Apply now opens /register on the same address; Student login opens the LMS.`
+}
+
+/** The path `Apply now` lands on, drawn in mono inside `addressNote`. */
+export const REGISTER_PATH = "/register"
+
 /* ──────────────────── the template card — :87-88 ──────────────────────────── */
 
 /**

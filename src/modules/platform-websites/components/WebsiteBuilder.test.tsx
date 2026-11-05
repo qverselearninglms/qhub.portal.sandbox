@@ -63,6 +63,7 @@ vi.mock("../hooks/use-site-mutations", () => ({
 
 import { WebsiteBuilder } from "./WebsiteBuilder"
 import { themeById } from "../types"
+import { addressNote } from "../drawn"
 
 const section = (
   type: string,
@@ -1382,15 +1383,24 @@ describe("a section's own fields against a list row's", () => {
   })
 })
 
-/* ───────────── the Settings pane, held unchanged by the scale table ────── */
+/* ──────────────── the Settings pane's own two treatments, :99 / :102 ───── */
 
 describe("the Settings pane's own fields", () => {
   /*
-   * THE POINT OF THE THIRD SCALE IS THAT THIS PANE DOES NOT MOVE, and nothing
-   * was reading it — the drift mutation (settings → the inspector's numbers)
-   * came back green on the first pass. Settings has a drawn treatment of its
-   * own at :102 and :105, and until that is lifted whole, these are the
-   * values it keeps.
+   * THIS CASE USED TO HOLD THE PANE STILL, and said so: a third `settings`
+   * scale carried its shipped numbers unchanged while the inspector's were
+   * lifted, and the case pinned 7/9 at radius 7 against the inspector's 8/10
+   * at radius 9.
+   *
+   * The pane is lifted now, and the third scale is gone — because it was
+   * nobody's drawing. `:99` gives a contact row the SECTION scale value for
+   * value (13px at `padding:8px 10px`, radius 9, under a 12px label with
+   * `margin-bottom:5px`), and `:102` gives a social row a LAYOUT rather than
+   * a scale, with its 76px label beside the input at 12.5px and 7/9. One
+   * renderer trying to be both matched neither.
+   *
+   * So the assertions invert: the contact row must now be exactly what the
+   * inspector's fields are, and the social row must not be.
    */
   const openSettings = async () => {
     await mount()
@@ -1404,7 +1414,7 @@ describe("the Settings pane's own fields", () => {
     })
   }
 
-  it("keeps the geometry it shipped with", async () => {
+  it("gives a contact row :99's treatment, which is the section scale", async () => {
     await openSettings()
 
     const label = Array.from(host.querySelectorAll("div")).find(
@@ -1416,18 +1426,52 @@ describe("the Settings pane's own fields", () => {
     // click leaves behind — so the field has to be shown to EXIST first.
     expect(label).not.toBeUndefined()
     expect(input).not.toBeNull()
-    expect(label?.getAttribute("style")).toContain("margin-bottom: 4px")
+    expect(label?.getAttribute("style")).toContain("margin-bottom: 5px")
 
     const style = input?.getAttribute("style") ?? ""
 
     expect(style).toContain("font-size: 13px")
-    expect(style).toContain("padding: 7px 9px")
-    expect(style).toContain("border-radius: 7px")
+    expect(style).toContain("padding: 8px 10px")
+    expect(style).toContain("border-radius: 9px")
 
-    // NOT the inspector's 8/10 at radius 9 — lifting that pane's own :102
-    // and :105 is a separate slice, and this case is what says so.
-    expect(style).not.toContain("padding: 8px 10px")
-    expect(style).not.toContain("border-radius: 9px")
+    // The undrawn numbers the third scale held.
+    expect(style).not.toContain("padding: 7px 9px")
+    expect(style).not.toContain("border-radius: 7px")
+
+    // :215's placeholder, which settles what "Address" means on a pane whose
+    // next heading is also "Address".
+    expect(input?.getAttribute("placeholder")).toBe("0803 000 1122")
+  })
+
+  /*
+   * AND A SOCIAL ROW IS NOT THAT. `:102` puts a 76px label BESIDE its input
+   * — a tighter row, because four of them sit together and none needs a line
+   * to itself. Its own numbers, asserted against the contact row's above.
+   */
+  it("gives a social row :102's layout, beside its label", async () => {
+    await openSettings()
+
+    const label = Array.from(host.querySelectorAll("span")).find(
+      (d) => d.textContent === "Facebook"
+    )
+    const row = label?.parentElement
+    const input = row?.querySelector("input")
+
+    expect(label).not.toBeUndefined()
+    expect(input).not.toBeNull()
+
+    // BESIDE, not above: the row is a flex line and the label is 76px of it.
+    expect(row?.getAttribute("style")).toContain("display: flex")
+    expect(row?.getAttribute("style")).toContain("align-items: center")
+    expect(label?.getAttribute("style")).toContain("width: 76px")
+
+    const style = input?.getAttribute("style") ?? ""
+
+    expect(style).toContain("font-size: 12.5px")
+    expect(style).toContain("padding: 7px 9px")
+    expect(style).toContain("flex-grow: 1")
+    // Not the contact row's own size beside it.
+    expect(style).not.toContain("font-size: 13px")
   })
 })
 
@@ -1776,9 +1820,25 @@ describe("the settings pane, which saves the control that fired it", () => {
     })
   }
 
+  /**
+   * A field by its drawn label.
+   *
+   * BOTH SHAPES, because the pane has two. A contact row's label is a `<div>`
+   * ABOVE its input (`:99`, the section scale); a social row's is a `<span>`
+   * BESIDE it (`:102`). A helper looking only for the div found three of the
+   * seven fields and returned `undefined` for the rest — and `undefined` is
+   * what a missed click leaves too, so the cases that broke here broke
+   * loudly only because they assert on a value.
+   */
   const control = (label: string) =>
     Array.from(host.querySelectorAll("label"))
-      .find((l) => l.querySelector("div")?.textContent === label)
+      .find((l) =>
+        Array.from(l.children).some(
+          (child) =>
+            (child.tagName === "DIV" || child.tagName === "SPAN") &&
+            child.textContent === label
+        )
+      )
       ?.querySelector("input") as HTMLInputElement | undefined
 
   const type = async (label: string, value: string) => {
@@ -2499,5 +2559,126 @@ describe("the palette cards, which read as four equal colours", () => {
     expect(
       card("Savanna")?.querySelectorAll("div")[1]?.getAttribute("style")
     ).toContain("font-weight: 500")
+  })
+})
+
+/* ─────────────────────── the Address block, :103-104 ───────────────────── */
+
+describe("the site's address, which was printed as a bare host", () => {
+  const openSettings = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Settings")
+        ?.click()
+    })
+  }
+
+  /** The block's own rendered text, whitespace collapsed. */
+  const note = () => {
+    const block = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Always available at")
+    )
+
+    return (block?.textContent ?? "").replace(/\s+/g, " ").trim()
+  }
+
+  /*
+   * READ BACK AGAINST `addressNote()`, which is the point of that function
+   * existing. The component renders the sentence in PARTS, because the host
+   * and the path are drawn in Geist Mono inside it — so the two could drift
+   * silently. This case is what keeps them one thing: a word changed in
+   * either place fails here.
+   */
+  it("says the drawn sentence, assembled from its parts", async () => {
+    await openSettings()
+
+    expect(note()).toBe(addressNote("kasu.qhub.qverselearning.org"))
+  })
+
+  /*
+   * THREE THINGS THE BARE HOST DID NOT SAY, named one at a time so a partial
+   * edit cannot pass: that the address is ALWAYS there (so a custom domain is
+   * an addition, not a replacement, and nothing breaks while DNS is
+   * pending); that *Apply now* lands on `/register` under the same host; and
+   * that *Student login* goes to the LMS rather than anywhere on this site.
+   */
+  it("carries all three facts, not just the host", async () => {
+    await openSettings()
+
+    expect(note()).toContain("Always available at")
+    expect(note()).toContain("Apply now opens /register on the same address")
+    expect(note()).toContain("Student login opens the LMS")
+  })
+
+  it("sets the host and the path in the drawn mono stack", async () => {
+    await openSettings()
+
+    const block = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Always available at")
+    )
+    const mono = Array.from(block?.querySelectorAll("span") ?? [])
+
+    expect(mono).toHaveLength(2)
+    expect(mono[0].textContent).toBe("kasu.qhub.qverselearning.org")
+    expect(mono[1].textContent).toBe("/register")
+
+    for (const span of mono) {
+      // The stack production spells, with the Next font variable in front of
+      // the canvas's own `'Geist Mono', monospace`.
+      expect(span.getAttribute("style")).toContain("var(--font-mono)")
+    }
+  })
+
+  /*
+   * B144 §G2's string survives for a site with no instant host — the sentence
+   * cannot be said when there is no address to say it about. Drawn WITHOUT a
+   * full stop, and reproduced as ruled rather than tidied.
+   */
+  it("falls back to §G2's own words when there is no address yet", async () => {
+    await openSettings({
+      domain: { instant: { host: null, enabled: false }, custom: null },
+    })
+
+    expect(host.textContent).toContain("No instant address yet")
+    expect(host.textContent).not.toContain("Always available at")
+  })
+
+  /*
+   * :105 IS NOT BUILT, and that is a decision with a record:
+   * `DEFERRED_BACKLOG.md:2354` holds the ADD-a-domain endpoint as OWED. A
+   * field here would offer a write the API answers with a 404.
+   */
+  it("offers no way to type a domain, because nothing would take it", async () => {
+    await openSettings()
+
+    const inputs = Array.from(host.querySelectorAll("input"))
+
+    // Three contact details and four social links. Nothing else.
+    expect(inputs).toHaveLength(7)
+    expect(host.textContent).not.toContain("Check connection")
+  })
+
+  /*
+   * A SERVED custom domain still reads, in the drawn words — the pane shows
+   * what the server knows even though it cannot change it.
+   */
+  it("names a served domain's status in the drawn words", async () => {
+    await openSettings({
+      domain: {
+        instant: { host: "kasu.qhub.qverselearning.org", enabled: true },
+        custom: {
+          host: "www.kasu.edu.ng",
+          status: "WAITING_FOR_DNS",
+          cname: "sites.qverselearning.org",
+        },
+      },
+    })
+
+    expect(host.textContent).toContain("www.kasu.edu.ng")
+    // The spaced label, not `TenantSiteService`'s own underscored constant.
+    expect(host.textContent).toContain("WAITING FOR DNS")
+    expect(host.textContent).not.toContain("WAITING_FOR_DNS")
   })
 })
