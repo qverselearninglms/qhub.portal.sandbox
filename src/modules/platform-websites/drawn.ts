@@ -322,3 +322,83 @@ export function seedListRow(
 
   return row
 }
+
+/* ───────────────────────────── a field's two editors ───────────────────── */
+
+/**
+ * A photo field's thumbnail ground — `thumb()`, `Website Builder.dc.html:168`.
+ *
+ * ```js
+ * v => v ? 'url("' + v + '") center / cover no-repeat'
+ *        : "repeating-linear-gradient(135deg, rgba(20,28,45,.06) 0 8px, "
+ *          + "rgba(20,28,45,0) 8px 16px), var(--panel)"
+ * ```
+ *
+ * THE EMPTY STATE IS A HATCH, not a word. What shipped printed the stored
+ * value as text — so a hero's background photo read as
+ * `https://api.qhub…/storage/site-photos/9/f3a1….jpg` beside a "Choose"
+ * button, and an operator could not tell from the console which photo was on
+ * their own front page.
+ *
+ * The field holds a RENDERABLE URL (`SitePhoto::url()`, chosen in
+ * `pickPhoto`), so the thumbnail needs nothing the inspector does not have.
+ */
+export function photoThumb(value: unknown): string {
+  return value
+    ? `url("${String(value)}") center / cover no-repeat`
+    : "repeating-linear-gradient(135deg, rgba(20,28,45,.06) 0 8px, rgba(20,28,45,0) 8px 16px), var(--panel)"
+}
+
+/**
+ * The upload control's verb — `upL`, `:192`.
+ *
+ * `val ? "Replace" : "Upload"`. The shipped control said "Choose" in both
+ * states, which on a field that already holds a photo is the one word that
+ * does not say what the press will do to it.
+ */
+export function photoVerb(value: unknown): string {
+  return value ? "Replace" : "Upload"
+}
+
+/**
+ * Whether the field offers to clear itself — `rmOn`, `:192`.
+ *
+ * `k === "img" && !!val`. ABSENT on an empty field rather than disabled, and
+ * absent entirely before this: once a photo was chosen there was no way back
+ * to the placeholder without replacing it with another photo.
+ */
+export function photoRemovable(kind: string, value: unknown): boolean {
+  return kind === "img" && !!value
+}
+
+/**
+ * An icon cell's edge and ground — `icons[]`, `:193`.
+ *
+ * `brd: n === val ? "var(--accent)" : "transparent"` and
+ * `bg: n === val ? "var(--accent-soft)" : "var(--card)"`.
+ *
+ * A TRANSPARENT EDGE, not a missing one: every cell reserves the same 1.5px,
+ * so selecting one does not move the grid.
+ */
+export function iconCellTone(
+  icon: string,
+  selected: unknown
+): { edge: string; ground: string } {
+  return icon === selected
+    ? { edge: "var(--accent)", ground: "var(--accent-soft)" }
+    : { edge: "transparent", ground: "var(--card)" }
+}
+
+/**
+ * Where an icon's artwork lives — `assets/site-icons/{n}.svg`, `:66`.
+ *
+ * The canvas path is relative to the canvas; all 23 of `ICONS` are already
+ * served from the console's own `public/site-icons/`, verified name by name
+ * against that list, so the picker is a lift and not an asset import.
+ *
+ * It is a MASK over `var(--txt2)`, not an `<img>`: the artwork is monochrome
+ * line work and has to take the console's text tone in both themes.
+ */
+export function iconAsset(icon: string): string {
+  return `url(/site-icons/${icon}.svg) center / contain no-repeat`
+}

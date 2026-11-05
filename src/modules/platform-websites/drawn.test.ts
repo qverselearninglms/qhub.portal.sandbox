@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
 import { describe, expect, it } from "vitest"
@@ -10,6 +10,8 @@ import {
   SOCIAL_PLACEHOLDER,
   addTone,
   checklistMarker,
+  iconAsset,
+  iconCellTone,
   domainLabel,
   domainTone,
   liveHost,
@@ -24,6 +26,9 @@ import {
   listFloorRefusal,
   listRowTitle,
   removeItemConfirm,
+  photoRemovable,
+  photoThumb,
+  photoVerb,
   removeTone,
   seedListRow,
 } from "@/modules/platform-websites/drawn"
@@ -451,5 +456,131 @@ describe("a section's repeating list", () => {
     expect(seedListRow([{ key: "icon", kind: "icon" }], [])).toEqual({
       icon: null,
     })
+  })
+})
+
+/* ───────────────────────── a photo field and an icon field ─────────────── */
+
+describe("a photo field", () => {
+  /*
+   * THE FIELD HOLDS A RENDERABLE URL — `pickPhoto` stores `SitePhoto::url()`,
+   * not the path — so the thumbnail needs nothing the inspector does not
+   * already have. What shipped printed that URL as TEXT, so the one question
+   * the field exists to answer could not be answered from the console.
+   */
+  it("shows the photo itself once there is one", () => {
+    expect(photoThumb("https://api.example.ng/storage/site/9/a.jpg")).toBe(
+      'url("https://api.example.ng/storage/site/9/a.jpg") center / cover no-repeat'
+    )
+  })
+
+  it("hatches the empty state rather than naming it", () => {
+    const empty = photoThumb(null)
+
+    // :168 — a 135° hatch over `--panel`. It reads as "nothing here yet"
+    // without a sentence, and holds the field's height so nothing jumps when
+    // a photo arrives.
+    expect(empty).toContain("repeating-linear-gradient(135deg")
+    expect(empty).toContain("var(--panel)")
+    expect(empty).not.toContain("url(")
+
+    // And an empty string is as absent as null: the server answers `null`,
+    // but a cleared field has passed through `set(null)` either way.
+    expect(photoThumb("")).toBe(empty)
+  })
+
+  /*
+   * `upL: val ? "Replace" : "Upload"`. The shipped control said "Choose" in
+   * both states — on a field that already holds a photo, the one word that
+   * does not say what the press will do to it.
+   */
+  it("says what the press will do to what is already there", () => {
+    expect(photoVerb(null)).toBe("Upload")
+    expect(photoVerb("")).toBe("Upload")
+    expect(photoVerb("https://x/y.jpg")).toBe("Replace")
+  })
+
+  /*
+   * `rmOn: k === "img" && !!val` — ABSENT on an empty field, and absent
+   * entirely before this slice: once a photo was chosen the only way back to
+   * the placeholder was choosing another photo.
+   */
+  it("offers to clear itself only when it holds something", () => {
+    expect(photoRemovable("img", "https://x/y.jpg")).toBe(true)
+    expect(photoRemovable("img", null)).toBe(false)
+    expect(photoRemovable("img", "")).toBe(false)
+
+    // And the kind is part of the predicate, not decoration: a text field
+    // with a value is not a photo field with one.
+    expect(photoRemovable("text", "Admissions")).toBe(false)
+  })
+})
+
+describe("an icon field", () => {
+  /*
+   * `brd` and `bg` at :193. A TRANSPARENT EDGE on an unselected cell, not a
+   * missing one — every cell reserves the same 1.5px, so selecting one does
+   * not move the grid under the pointer.
+   */
+  it("marks the chosen cell and reserves the edge on the rest", () => {
+    expect(iconCellTone("diploma", "diploma")).toEqual({
+      edge: "var(--accent)",
+      ground: "var(--accent-soft)",
+    })
+
+    expect(iconCellTone("diploma", "global")).toEqual({
+      edge: "transparent",
+      ground: "var(--card)",
+    })
+
+    // Nothing chosen yet is the same as something else chosen.
+    expect(iconCellTone("diploma", null).edge).toBe("transparent")
+  })
+
+  /*
+   * A MASK over `var(--txt2)`, not an `<img>`: the artwork is monochrome line
+   * work and has to take the console's text tone in both themes.
+   */
+  it("points at this app's own served artwork", () => {
+    expect(iconAsset("users-group-rounded")).toBe(
+      "url(/site-icons/users-group-rounded.svg) center / contain no-repeat"
+    )
+
+    // Absolute from the app root, not the canvas's own relative `assets/`.
+    expect(iconAsset("diploma")).not.toContain("assets/")
+  })
+})
+
+/*
+ * THE PICKER IS A LIFT, NOT AN ASSET IMPORT — and that is checked rather than
+ * asserted in prose. Every name in `ICONS` must resolve to a file under
+ * `public/site-icons/`, or the grid renders empty cells with no error
+ * anywhere: a masked span whose mask 404s is simply invisible.
+ */
+describe("the icon artwork", () => {
+  it("is served for every name the picker offers", () => {
+    const types = readFileSync(
+      path.join(process.cwd(), "src/modules/platform-websites/types/index.ts"),
+      "utf8"
+    )
+
+    // BOUNDED TO THE ARRAY. A regex run from the declaration to the end of
+    // the file picks up every other quoted slug in the module — the first
+    // run of this case "found" a `block.svg` that the picker never offers.
+    const open = types.indexOf("export const ICONS")
+    const names = Array.from(
+      types.slice(open, types.indexOf("]", open)).matchAll(/"([a-z0-9-]+)"/g)
+    ).map((m) => m[1])
+
+    expect(names).toHaveLength(23)
+
+    const missing = names.filter(
+      (name) =>
+        !existsSync(
+          path.join(process.cwd(), "public/site-icons", `${name}.svg`)
+        )
+    )
+
+    expect(missing).toEqual([])
   })
 })

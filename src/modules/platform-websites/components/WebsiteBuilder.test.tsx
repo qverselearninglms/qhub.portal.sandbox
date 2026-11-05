@@ -1009,3 +1009,408 @@ describe("the inspector's repeating list", () => {
     expect(up?.textContent).toBe("▲")
   })
 })
+
+/* ────────────── the two field editors the canvas draws, :61-66 / :73-79 ── */
+
+describe("a section's own fields against a list row's", () => {
+  const openSection = async (type: string, label: string, data = {}) => {
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section(type, 3, { data }),
+        section("footer", 4, { alwaysOn: true }),
+      ],
+    })
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          d.textContent?.includes(label) && d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  const openTile = async (data = {}) => {
+    await openSection("tiles", "Programme tiles", data)
+
+    await act(async () => {
+      const first = Array.from(host.querySelectorAll("button")).find((b) =>
+        (b.textContent ?? "").startsWith("▸ ")
+      )
+
+      ;(first as HTMLButtonElement | undefined)?.click()
+    })
+  }
+
+  const labelled = (text: string) =>
+    Array.from(host.querySelectorAll("div")).find((d) => d.textContent === text)
+
+  /**
+   * The photo thumbnail, found by its drawn width.
+   *
+   * THE HATCH CANNOT BE ASSERTED DIRECTLY HERE. happy-dom's CSSOM cannot
+   * parse a comma-separated multi-layer `background`, and React sets styles
+   * through the CSSOM — so the drawn
+   * `repeating-linear-gradient(135deg, …), var(--panel)` comes back out of the
+   * attribute as `var(--panel) var(--panel) var(--panel) …`. The hatch's own
+   * value is pinned in `drawn.test.ts`, where it is a string and not a style
+   * declaration; here the discriminating signal is the SIZE plus the absence
+   * of a `url(`.
+   */
+  const thumbAt = (width: number) =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes(`width: ${width}px`)
+    )
+
+  /* ── the photo field ──────────────────────────────────────────────────── */
+
+  /*
+   * :65 — THE PHOTO, NOT ITS URL. What shipped printed the stored value as
+   * text ("No photo — a placeholder is shown" when empty) beside a button
+   * marked "Choose", so the console could not tell an operator which photo
+   * was on their own front page.
+   */
+  it("draws the hero's photo field as a thumbnail at the drawn size", async () => {
+    await openSection("hero", "Hero & news", {
+      img: "https://api.example.ng/storage/site/9/a.jpg",
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    const thumb = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("site/9/a.jpg")
+    )
+    const style = thumb?.getAttribute("style") ?? ""
+
+    expect(style).toContain("width: 84px")
+    expect(style).toContain("height: 56px")
+    expect(style).toContain("border-radius: 8px")
+    expect(style).toContain("center / cover no-repeat")
+
+    // The URL is no longer printed at an operator.
+    expect(text()).not.toContain("storage/site/9/a.jpg")
+    expect(text()).not.toContain("No photo — a placeholder is shown")
+  })
+
+  it("hatches the field while it is empty", async () => {
+    await openSection("hero", "Hero & news", {
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    const thumb = thumbAt(84)
+
+    expect(thumb).not.toBeUndefined()
+    expect(thumb?.getAttribute("style")).toContain("height: 56px")
+    expect(thumb?.getAttribute("style")).not.toContain("url(")
+  })
+
+  it("says Upload on an empty field and Replace on a full one", async () => {
+    await openSection("hero", "Hero & news", {
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    expect(text()).toContain("Upload")
+    expect(text()).not.toContain("Replace")
+    expect(text()).not.toContain("Choose")
+  })
+
+  /*
+   * TWO CASES. A second `mount()` in one case re-renders the SAME component
+   * instance, so the inspector stays open and `forType` is unchanged — the
+   * draft is not re-seeded and the second half reads the first site.
+   */
+  it("offers no Remove on an empty field", async () => {
+    await openSection("hero", "Hero & news", {
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    expect(
+      Array.from(host.querySelectorAll("button")).filter(
+        (b) => b.textContent === "Remove"
+      )
+    ).toHaveLength(0)
+  })
+
+  it("offers it once there is a photo", async () => {
+    await openSection("hero", "Hero & news", {
+      img: "https://api.example.ng/storage/site/9/a.jpg",
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    expect(text()).toContain("Replace")
+    expect(
+      Array.from(host.querySelectorAll("button")).filter(
+        (b) => b.textContent === "Remove"
+      )
+    ).toHaveLength(1)
+  })
+
+  it("clears the field back to the hatch on Remove", async () => {
+    await openSection("hero", "Hero & news", {
+      img: "https://api.example.ng/storage/site/9/a.jpg",
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    await act(async () => {
+      const remove = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Remove"
+      )
+
+      ;(remove as HTMLButtonElement | undefined)?.click()
+    })
+
+    expect(text()).toContain("Upload")
+    expect(thumbAt(84)?.getAttribute("style")).not.toContain("url(")
+  })
+
+  /* ── the icon field ───────────────────────────────────────────────────── */
+
+  /*
+   * :66 — AN EIGHT-COLUMN GRID OF THE ARTWORK. What shipped was a `<select>`
+   * of raw slugs, so choosing a tile's icon meant reading
+   * "square-academic-cap-2" and "users-group-rounded" and guessing which
+   * drawing each one was.
+   */
+  it("draws the icon picker as a grid of the artwork", async () => {
+    await openTile({ items: [{ label: "Engineering", icon: "diploma" }] })
+
+    const grid = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("repeat(8, 1fr)")
+    )
+
+    expect(grid).not.toBeUndefined()
+    expect(grid?.getAttribute("style")).toContain("gap: 3px")
+
+    // One pressable cell per name the picker offers, and no select left.
+    expect(grid?.querySelectorAll("button")).toHaveLength(23)
+    expect(host.querySelectorAll("select")).toHaveLength(0)
+
+    // The slug is the cell's accessible name and its tooltip, not its text.
+    const cell = Array.from(grid?.querySelectorAll("button") ?? []).find(
+      (b) => b.getAttribute("aria-label") === "diploma"
+    )
+
+    expect(cell?.getAttribute("title")).toBe("diploma")
+    expect(cell?.textContent).toBe("")
+  })
+
+  it("marks the chosen icon and reserves the edge on the rest", async () => {
+    await openTile({ items: [{ label: "Engineering", icon: "diploma" }] })
+
+    const cells = Array.from(host.querySelectorAll("button")).filter((b) =>
+      b.hasAttribute("aria-pressed")
+    )
+    const chosen = cells.find((b) => b.getAttribute("aria-label") === "diploma")
+    const other = cells.find((b) => b.getAttribute("aria-label") === "global")
+
+    expect(chosen?.getAttribute("aria-pressed")).toBe("true")
+    expect(chosen?.getAttribute("style")).toContain("var(--accent-soft)")
+    expect(other?.getAttribute("aria-pressed")).toBe("false")
+
+    // 1.5px on EVERY cell, so selecting one does not move the grid. happy-dom
+    // splits the shorthand when its colour is a custom property, so the width
+    // survives only in the shorthand half.
+    expect(chosen?.getAttribute("style")).toContain("border: 1.5px solid")
+    expect(chosen?.getAttribute("style")).toContain(
+      "border-color: var(--accent)"
+    )
+    // `transparent` is a plain keyword, so happy-dom keeps THAT shorthand
+    // whole — only the custom-property one above splits.
+    expect(other?.getAttribute("style")).toContain(
+      "border: 1.5px solid transparent"
+    )
+  })
+
+  it("chooses on a press", async () => {
+    await openTile({ items: [{ label: "Engineering", icon: "diploma" }] })
+
+    await act(async () => {
+      const cell = Array.from(host.querySelectorAll("button")).find(
+        (b) =>
+          b.getAttribute("aria-label") === "stethoscope" &&
+          b.hasAttribute("aria-pressed")
+      )
+
+      ;(cell as HTMLButtonElement | undefined)?.click()
+    })
+
+    const after = Array.from(host.querySelectorAll("button")).find(
+      (b) =>
+        b.getAttribute("aria-label") === "stethoscope" &&
+        b.hasAttribute("aria-pressed")
+    )
+
+    expect(after?.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("masks the artwork so it takes the console's text tone", async () => {
+    await openTile({ items: [{ label: "Engineering", icon: "diploma" }] })
+
+    const glyph = Array.from(host.querySelectorAll("span")).find((sp) =>
+      (sp.getAttribute("style") ?? "").includes("site-icons/diploma.svg")
+    )
+    const style = glyph?.getAttribute("style") ?? ""
+
+    // A mask over `--txt2`, not an `<img>`: the artwork is monochrome line
+    // work and has to work on both grounds.
+    expect(style).toContain("var(--txt2)")
+    expect(style).toContain("width: 16px")
+    expect(host.querySelectorAll("img")).toHaveLength(0)
+  })
+
+  /* ── the two scales ───────────────────────────────────────────────────── */
+
+  /*
+   * THE CANVAS HAS TWO RENDERERS AND THIS FILE HAD ONE. Every size differs,
+   * and a row's inputs sit on `--card` because the row is already on
+   * `--panel` — where a `--panel` input would have no edge of its own.
+   */
+  it("gives a section's field the drawn section geometry", async () => {
+    await openSection("hero", "Hero & news", {
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    const label = labelled("Rail label")
+    const input = label?.parentElement?.querySelector("input")
+
+    expect(label?.getAttribute("style")).toContain("font-size: 12px")
+    expect(label?.getAttribute("style")).toContain("margin-bottom: 5px")
+
+    const style = input?.getAttribute("style") ?? ""
+
+    expect(style).toContain("font-size: 13px")
+    expect(style).toContain("padding: 8px 10px")
+    expect(style).toContain("border-radius: 9px")
+    expect(style).toContain("var(--panel)")
+
+    // A section's fields carry their own 10px, because the inspector panel's
+    // drawn `gap:10px` (:40) is not reproduced on this container.
+    expect(label?.parentElement?.getAttribute("style")).toContain(
+      "margin-top: 10px"
+    )
+  })
+
+  it("gives a row's field the smaller one, on card", async () => {
+    await openTile({ items: [{ label: "Engineering", icon: "diploma" }] })
+
+    const label = labelled("Label")
+    const input = label?.parentElement?.querySelector("input")
+
+    expect(label?.getAttribute("style")).toContain("font-size: 11.5px")
+    expect(label?.getAttribute("style")).toContain("margin-bottom: 4px")
+
+    const style = input?.getAttribute("style") ?? ""
+
+    expect(style).toContain("font-size: 12.5px")
+    expect(style).toContain("padding: 7px 9px")
+    expect(style).toContain("border-radius: 8px")
+    expect(style).toContain("var(--card)")
+    expect(style).not.toContain("var(--panel)")
+
+    // And inside a row it carries NONE: the body supplies `gap:8` (:73), so a
+    // field adding its own 10px would space the row's fields at 18.
+    expect(label?.parentElement?.getAttribute("style")).toContain(
+      "margin-top: 0px"
+    )
+  })
+
+  it("gives a row's photo field the smaller thumbnail", async () => {
+    await openTile({
+      items: [
+        {
+          label: "Engineering",
+          img: "https://api.example.ng/storage/site/9/t.jpg",
+          icon: "diploma",
+        },
+      ],
+    })
+
+    const thumb = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.getAttribute("style") ?? "").includes("site/9/t.jpg")
+    )
+    const style = thumb?.getAttribute("style") ?? ""
+
+    // :77 — 64×42 at radius 7, against the section's 84×56 at radius 8.
+    expect(style).toContain("width: 64px")
+    expect(style).toContain("height: 42px")
+    expect(style).toContain("border-radius: 7px")
+  })
+
+  it("sets a textarea's rows per scale, 3 and 2", async () => {
+    await openSection("hero", "Hero & news", {
+      news: [{ t: "One", d: "12 Oct" }],
+    })
+
+    // `rows` comes back as a STRING in happy-dom, so it is coerced here
+    // rather than compared against a number that can never match.
+    expect(
+      Number(
+        labelled("Headline")?.parentElement?.querySelector("textarea")?.rows
+      )
+    ).toBe(3)
+
+    await act(async () => {
+      const first = Array.from(host.querySelectorAll("button")).find((b) =>
+        (b.textContent ?? "").startsWith("▸ ")
+      )
+
+      ;(first as HTMLButtonElement | undefined)?.click()
+    })
+
+    // The news row's own "Headline" is an `area` too, at `rows: 2`.
+    const areas = Array.from(host.querySelectorAll("textarea"))
+
+    expect(areas.map((a) => Number(a.rows))).toEqual([3, 3, 2])
+  })
+})
+
+/* ───────────── the Settings pane, held unchanged by the scale table ────── */
+
+describe("the Settings pane's own fields", () => {
+  /*
+   * THE POINT OF THE THIRD SCALE IS THAT THIS PANE DOES NOT MOVE, and nothing
+   * was reading it — the drift mutation (settings → the inspector's numbers)
+   * came back green on the first pass. Settings has a drawn treatment of its
+   * own at :102 and :105, and until that is lifted whole, these are the
+   * values it keeps.
+   */
+  const openSettings = async () => {
+    await mount()
+
+    await act(async () => {
+      const tab = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Settings"
+      )
+
+      ;(tab as HTMLButtonElement | undefined)?.click()
+    })
+  }
+
+  it("keeps the geometry it shipped with", async () => {
+    await openSettings()
+
+    const label = Array.from(host.querySelectorAll("div")).find(
+      (d) => d.textContent === "Phone"
+    )
+    const input = label?.parentElement?.querySelector("input")
+
+    // `not.toBeNull()` alone passes on `undefined`, which is what a missed
+    // click leaves behind — so the field has to be shown to EXIST first.
+    expect(label).not.toBeUndefined()
+    expect(input).not.toBeNull()
+    expect(label?.getAttribute("style")).toContain("margin-bottom: 4px")
+
+    const style = input?.getAttribute("style") ?? ""
+
+    expect(style).toContain("font-size: 13px")
+    expect(style).toContain("padding: 7px 9px")
+    expect(style).toContain("border-radius: 7px")
+
+    // NOT the inspector's 8/10 at radius 9 — lifting that pane's own :102
+    // and :105 is a separate slice, and this case is what says so.
+    expect(style).not.toContain("padding: 8px 10px")
+    expect(style).not.toContain("border-radius: 9px")
+  })
+})

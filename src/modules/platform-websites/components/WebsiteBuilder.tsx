@@ -15,6 +15,8 @@ import {
   checklistMarker,
   domainLabel,
   domainTone,
+  iconAsset,
+  iconCellTone,
   listCapRefusal,
   listCount,
   listFloorRefusal,
@@ -26,6 +28,9 @@ import {
   publishOffered,
   publishTitle,
   publishTone,
+  photoRemovable,
+  photoThumb,
+  photoVerb,
   removeItemConfirm,
   removeTone,
   seedListRow,
@@ -393,16 +398,138 @@ function Btn({
   )
 }
 
+/**
+ * THE CANVAS HAS TWO FIELD RENDERERS, and this file had one.
+ *
+ * `:61-66` draws a section's own fields; `:73-79` draws the fields inside a
+ * list row. They share `fieldVM` — the same values, the same handlers — and
+ * nothing else: every size differs, and the row's inputs sit on `--card`
+ * because the row itself is already on `--panel`, where a `--panel` input
+ * would have no edge of its own.
+ *
+ * One table rather than two copies of the markup, so a value can be read
+ * against the drawing without reading past the JSX around it.
+ */
+type FieldScale = "section" | "row" | "settings"
+
+const FIELD_SCALES: Record<
+  FieldScale,
+  {
+    label: { fontSize: number; marginBottom: number }
+    input: {
+      fontSize: number
+      padding: string
+      borderRadius: number
+      background: string
+    }
+    /** `rows` on the textarea — 3 in a section, 2 in a row. */
+    textRows: number
+    photo: { gap: number; width: number; height: number; borderRadius: number }
+    upload: {
+      fontSize: number
+      padding: string
+      borderRadius: number
+      background: string
+    }
+    icon: { gap: number; borderRadius: number; glyph: number }
+  }
+> = {
+  section: {
+    label: { fontSize: 12, marginBottom: 5 },
+    input: {
+      fontSize: 13,
+      padding: "8px 10px",
+      borderRadius: 9,
+      background: "var(--panel)",
+    },
+    textRows: 3,
+    photo: { gap: 10, width: 84, height: 56, borderRadius: 8 },
+    upload: {
+      fontSize: 12.5,
+      padding: "7px 11px",
+      borderRadius: 9,
+      background: "transparent",
+    },
+    icon: { gap: 4, borderRadius: 8, glyph: 18 },
+  },
+  /*
+   * NOT DRAWN — today's shipped values, held unchanged so this slice does not
+   * move the Settings pane while lifting the inspector's.
+   *
+   * Settings has a THIRD treatment of its own and it is a later slice: :102
+   * puts a social row's 76px label BESIDE its input rather than above it, on
+   * `--panel` at radius 9, padding 7/9, 12.5px with the placeholder "Leave
+   * empty to hide"; :105 draws the domain field at radius 9, padding 8/10,
+   * 12.5px in Geist Mono. Changing the shared renderer's numbers here would
+   * have moved that pane to the INSPECTOR's geometry, which is a third thing
+   * again — so it keeps what it has until its own values are lifted whole.
+   */
+  settings: {
+    label: { fontSize: 12, marginBottom: 4 },
+    input: {
+      fontSize: 13,
+      padding: "7px 9px",
+      borderRadius: 7,
+      background: "var(--panel)",
+    },
+    textRows: 3,
+    photo: { gap: 8, width: 84, height: 56, borderRadius: 8 },
+    upload: {
+      fontSize: 12.5,
+      padding: "7px 11px",
+      borderRadius: 9,
+      background: "transparent",
+    },
+    icon: { gap: 4, borderRadius: 8, glyph: 18 },
+  },
+  row: {
+    label: { fontSize: 11.5, marginBottom: 4 },
+    input: {
+      fontSize: 12.5,
+      padding: "7px 9px",
+      borderRadius: 8,
+      background: "var(--card)",
+    },
+    textRows: 2,
+    photo: { gap: 8, width: 64, height: 42, borderRadius: 7 },
+    upload: {
+      fontSize: 12,
+      padding: "6px 10px",
+      borderRadius: 8,
+      background: "var(--card)",
+    },
+    icon: { gap: 3, borderRadius: 7, glyph: 16 },
+  },
+}
+
 function Field({
   label,
+  scale,
   children,
 }: {
   label: string
+  scale: FieldScale
   children: React.ReactNode
 }) {
+  const size = FIELD_SCALES[scale].label
+
   return (
-    <label style={{ display: "block", marginTop: 10 }}>
-      <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 4 }}>
+    <label
+      style={{
+        display: "block",
+        // A section's fields are spaced by the inspector panel's own
+        // `gap:10px` (:40); inside a row the body supplies `gap:8` (:73), so
+        // the field adds nothing there.
+        marginTop: scale === "row" ? 0 : 10,
+      }}
+    >
+      <div
+        style={{
+          fontSize: size.fontSize,
+          color: "var(--txt3)",
+          marginBottom: size.marginBottom,
+        }}
+      >
         {label}
       </div>
       {children}
@@ -410,34 +537,13 @@ function Field({
   )
 }
 
-const inputStyle: React.CSSProperties = {
+const fieldInputStyle = (scale: FieldScale): React.CSSProperties => ({
   width: "100%",
-  fontSize: 13,
-  padding: "7px 9px",
-  borderRadius: 7,
   border: "1px solid var(--line-strong)",
-  background: "var(--panel)",
   color: "var(--txt)",
-}
+  ...FIELD_SCALES[scale].input,
+})
 
-/* =====================================================================
- * SECTIONS
- * ===================================================================== */
-
-/**
- * The section list, its switches and its arrows.
- *
- * THE ARROWS SEND THE WHOLE ORDER, not a move: the server's `PUT /site/order`
- * takes `order: string[]` and reconciles positions from it, so the row swap
- * happens here and the sequence goes up as one write.
- *
- * WHAT CANNOT MOVE, and why the controls are withheld rather than disabled in
- * one case and absent in the other. `alwaysOn` sections (header, footer) have
- * no switch at all — B114 says every section EXCEPT those two has one, so
- * drawing a disabled switch would imply a state an operator could reach. The
- * top bar is `pinned`: it keeps its switch, because it can be hidden, but it
- * has no arrows, because B114 says it stays first.
- */
 function SectionsTab({
   site,
   tenantId,
@@ -867,17 +973,25 @@ function Inspector({
     label: string,
     kind: string,
     value: unknown,
-    set: (v: unknown) => void
+    set: (v: unknown) => void,
+    /** `"section"` for `:61-66`, `"row"` for `:73-79`. */
+    scale: FieldScale
   ) => {
+    const size = FIELD_SCALES[scale]
+
     if (kind === "area") {
       return (
-        <Field key={key} label={label}>
+        <Field key={key} label={label} scale={scale}>
           <textarea
-            rows={3}
+            rows={size.textRows}
             disabled={readOnly}
             value={String(value ?? "")}
             onChange={(e) => set(e.target.value)}
-            style={{ ...inputStyle, resize: "vertical" }}
+            style={{
+              ...fieldInputStyle(scale),
+              resize: "vertical",
+              lineHeight: 1.5,
+            }}
           />
         </Field>
       )
@@ -885,27 +999,85 @@ function Inspector({
 
     if (kind === "img") {
       return (
-        <Field key={key} label={label}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span
+        <Field key={key} label={label} scale={scale}>
+          {/*
+            THE DRAWN PHOTO FIELD — `:65` and `:77`.
+
+            What shipped printed the stored VALUE as text beside a button
+            marked "Choose": a hero's background photo read as
+            `https://api…/storage/site-photos/9/f3a1….jpg`, so the one
+            question the field exists to answer — which photo is on the
+            school's front page — could not be answered from the console at
+            all. The drawing answers it with the photo.
+          */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: size.photo.gap,
+            }}
+          >
+            <div
+              // `thumb()` (:168) — the photo itself, or a 135° hatch over
+              // `--panel` when there is none. A hatch reads as "nothing here
+              // yet" without a sentence, and holds the field's height so the
+              // row does not jump when a photo arrives.
+              aria-hidden="true"
               style={{
-                fontSize: 12,
-                color: value ? "var(--txt2)" : "var(--txt4)",
-                flex: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                width: size.photo.width,
+                height: size.photo.height,
+                flex: `0 0 ${size.photo.width}px`,
+                borderRadius: size.photo.borderRadius,
+                border: "1px solid var(--line-strong)",
+                background: photoThumb(value),
               }}
-            >
-              {value ? String(value) : "No photo — a placeholder is shown"}
-            </span>
-            <Btn
-              kind="quiet"
+            />
+
+            <button
+              type="button"
               disabled={readOnly || photo.isPending}
               onClick={() => void pickPhoto((path) => set(path))}
+              style={{
+                fontSize: size.upload.fontSize,
+                color: "var(--txt2)",
+                background: size.upload.background,
+                border: "1px solid var(--line-strong)",
+                borderRadius: size.upload.borderRadius,
+                padding: size.upload.padding,
+                cursor: readOnly ? "not-allowed" : "pointer",
+                opacity: readOnly ? 0.55 : 1,
+              }}
             >
-              {photo.isPending ? "Uploading…" : "Choose"}
-            </Btn>
+              {/*
+                `upL: val ? "Replace" : "Upload"` (:192). The shipped control
+                said "Choose" in both states — on a field that already holds
+                a photo, the one word that does not say what the press does
+                to it.
+              */}
+              {photo.isPending ? "Uploading…" : photoVerb(value)}
+            </button>
+
+            {/*
+              `rmOn: k === "img" && !!val` (:192) — ABSENT ENTIRELY BEFORE
+              THIS. Once a photo was chosen there was no way back to the
+              placeholder except choosing another photo.
+            */}
+            {photoRemovable(kind, value) && !readOnly && (
+              <button
+                type="button"
+                onClick={() => set(null)}
+                style={{
+                  fontSize: size.upload.fontSize,
+                  color: "var(--neg)",
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                Remove
+              </button>
+            )}
           </div>
         </Field>
       )
@@ -913,32 +1085,79 @@ function Inspector({
 
     if (kind === "icon") {
       return (
-        <Field key={key} label={label}>
-          <select
-            disabled={readOnly}
-            value={String(value ?? "")}
-            onChange={(e) => set(e.target.value)}
-            style={inputStyle}
+        <Field key={key} label={label} scale={scale}>
+          {/*
+            THE DRAWN PICKER — `:66` and `:79`: an eight-column grid of the
+            artwork itself.
+
+            What shipped was a `<select>` of RAW SLUGS, so choosing a tile's
+            icon meant reading "square-academic-cap-2" and
+            "users-group-rounded" and guessing which drawing each one was.
+            All 23 of `ICONS` are already served from this app's own
+            `public/site-icons/`, checked name by name against that list, so
+            this is a lift rather than an asset import.
+          */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(8, 1fr)",
+              gap: size.icon.gap,
+            }}
           >
-            <option value="">None</option>
-            {ICONS.map((icon) => (
-              <option key={icon} value={icon}>
-                {icon}
-              </option>
-            ))}
-          </select>
+            {ICONS.map((icon) => {
+              const tone = iconCellTone(icon, value)
+
+              return (
+                <button
+                  type="button"
+                  key={icon}
+                  title={icon}
+                  aria-label={icon}
+                  aria-pressed={icon === value}
+                  disabled={readOnly}
+                  onClick={() => set(icon)}
+                  style={{
+                    aspectRatio: "1",
+                    borderRadius: size.icon.borderRadius,
+                    // 1.5px on EVERY cell, transparent when unselected, so
+                    // selecting one does not move the grid.
+                    border: `1.5px solid ${tone.edge}`,
+                    background: tone.ground,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: readOnly ? "not-allowed" : "pointer",
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: size.icon.glyph,
+                      height: size.icon.glyph,
+                      background: "var(--txt2)",
+                      // A MASK, not an `<img>`: the artwork is monochrome
+                      // line work and has to take the console's text tone in
+                      // both themes.
+                      WebkitMaskImage: iconAsset(icon),
+                      maskImage: iconAsset(icon),
+                    }}
+                  />
+                </button>
+              )
+            })}
+          </div>
         </Field>
       )
     }
 
     return (
-      <Field key={key} label={label}>
+      <Field key={key} label={label} scale={scale}>
         <input
           type="text"
           disabled={readOnly}
           value={String(value ?? "")}
           onChange={(e) => set(e.target.value)}
-          style={inputStyle}
+          style={fieldInputStyle(scale)}
         />
       </Field>
     )
@@ -976,8 +1195,13 @@ function Inspector({
       )}
 
       {spec.fields.map((field) =>
-        renderField(field.key, field.label, field.kind, draft[field.key], (v) =>
-          put(field.key, v)
+        renderField(
+          field.key,
+          field.label,
+          field.kind,
+          draft[field.key],
+          (v) => put(field.key, v),
+          "section"
         )
       )}
 
@@ -1214,7 +1438,8 @@ function Inspector({
                           field.label,
                           field.kind,
                           cells[field.key],
-                          (v) => putRow(index, field.key, v)
+                          (v) => putRow(index, field.key, v),
+                          "row"
                         )
                       )}
                     </div>
@@ -1448,31 +1673,31 @@ function SettingsTab({
     <div>
       {/* :98 — "Contact details". */}
       <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact details</div>
-      <Field label="Phone">
+      <Field label="Phone" scale="settings">
         <input
           type="text"
           disabled={readOnly}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          style={inputStyle}
+          style={fieldInputStyle("settings")}
         />
       </Field>
-      <Field label="Email">
+      <Field label="Email" scale="settings">
         <input
           type="text"
           disabled={readOnly}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          style={inputStyle}
+          style={fieldInputStyle("settings")}
         />
       </Field>
-      <Field label="Address">
+      <Field label="Address" scale="settings">
         <input
           type="text"
           disabled={readOnly}
           value={address}
           onChange={(e) => setAddress(e.target.value)}
-          style={inputStyle}
+          style={fieldInputStyle("settings")}
         />
       </Field>
 
@@ -1489,7 +1714,11 @@ function SettingsTab({
         "linkedin" and "x".
       */}
       {networks.map((network) => (
-        <Field key={network} label={SOCIAL_LABELS[network] ?? network}>
+        <Field
+          key={network}
+          label={SOCIAL_LABELS[network] ?? network}
+          scale="settings"
+        >
           <input
             type="text"
             disabled={readOnly}
@@ -1498,7 +1727,7 @@ function SettingsTab({
             onChange={(e) =>
               setSocials((s) => ({ ...s, [network]: e.target.value }))
             }
-            style={inputStyle}
+            style={fieldInputStyle("settings")}
           />
         </Field>
       ))}
