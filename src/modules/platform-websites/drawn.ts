@@ -120,6 +120,99 @@ export function nothingToPublish(liveVersion: number): string {
   return `Nothing to publish — the draft matches v${liveVersion}.`
 }
 
+/* ─────────────────────── what a press says back — `say()`, :154 ───────────── */
+
+/**
+ * WHAT THE CANVAS SAYS WHEN A PRESS SUCCEEDS.
+ *
+ * `act(fn, msg)` (`:162`) writes the change and then says `msg`. Six presses
+ * pass one and the rest pass nothing — a field edit, a section reorder and a
+ * list reorder are all silent, because the change is visible where it
+ * happened and a sentence about it would be noise.
+ *
+ * NONE OF THE SIX SAID ANYTHING. Every one of these presses wrote and
+ * answered with silence, so switching a section off, applying a theme and
+ * replacing the logo were all indistinguishable from a press that missed.
+ *
+ * THEY GO THROUGH SONNER, which is already this pane's voice:
+ * `use-site-mutations.ts` carries every refusal through it, and the
+ * Registration Form Builder's own B144 §A5 voice is sonner too. The canvas
+ * draws a bespoke bottom-centre toast (`:138`); lifting that chrome here
+ * would put a second toast treatment on a console that has one, which is a
+ * question for Design about the estate rather than something to settle in
+ * this pane.
+ */
+
+/**
+ * A section switched off or on — `T.label + (s.on ? " hidden" : " shown")`,
+ * `Website Builder.dc.html:185`.
+ *
+ * `s.on` IS THE STATE BEFORE THE PRESS, so a section that was on says
+ * "hidden". Reading it as the state after would invert all of it, and the
+ * sentence would still be a grammatical sentence about a real section —
+ * which is why the argument is named `wasVisible` and not `visible`.
+ */
+export function visibilitySaid(label: string, wasVisible: boolean): string {
+  return `${label}${wasVisible ? " hidden" : " shown"}`
+}
+
+/** A palette chosen — `t.name + " theme applied"`, `:211`. */
+export function themeApplied(name: string): string {
+  return `${name} theme applied`
+}
+
+/** `:212` and `:213`, which are flat strings and not a composed pair. */
+export const LOGO_UPDATED = "Logo updated"
+export const LOGO_REMOVED = "Logo removed"
+
+/* ──────────────── copying a version back to the draft — :223 ──────────────── */
+
+/**
+ * THE CONFIRM THIS PRESS OPENS, in the pane's one dialog chrome.
+ *
+ * What shipped was an INLINE confirm inside the version's own row: a
+ * `var(--warn)` sentence, "This replaces the draft.", beside a Confirm and a
+ * Cancel. The canvas hands this press the same `cf` dialog the remove confirm
+ * and the publish confirm use (`:125-135`), so three destructive presses on
+ * one screen ask the same way. The inline sentence is drawn nowhere.
+ */
+export function copyToDraftTitle(version: number): string {
+  return `Copy v${version} to the draft?`
+}
+
+/**
+ * `"The draft is replaced with v" + v.v + ". The live site doesn't change
+ * until you publish."`
+ *
+ * TWO SENTENCES, and the second is the one that matters: the press sounds
+ * like a rollback and is not one. It replaces the DRAFT, and the public site
+ * keeps serving whatever is live until someone publishes — which the inline
+ * sentence it replaces never said.
+ */
+export function copyToDraftBody(version: number): string {
+  return `The draft is replaced with v${version}. The live site doesn't change until you publish.`
+}
+
+/** `ok: "Copy to draft"` (:223) — the verb, not a bare "Confirm". */
+export const COPY_TO_DRAFT_VERB = "Copy to draft"
+
+/** `"v" + v.v + " copied to the draft"` — `:223`. */
+export function copiedToDraft(version: number): string {
+  return `v${version} copied to the draft`
+}
+
+/**
+ * A publish that went through — `"v" + v + " is live on " + host`, `:228`.
+ *
+ * IT NAMES THE ADDRESS, like the dialog body that offered it. The press
+ * answered with nothing at all, so the one fact an operator wants after
+ * publishing — where the site now is — was only readable by going back to
+ * Settings.
+ */
+export function publishedSaid(version: number, host: string | null): string {
+  return `v${version} is live on ${host ?? "its address"}`
+}
+
 /* ───────────────────────── the publish dialog — :227 ──────────────────────── */
 
 /**

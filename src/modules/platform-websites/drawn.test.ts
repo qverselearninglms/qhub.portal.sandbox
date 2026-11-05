@@ -4,6 +4,9 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 
 import {
+  COPY_TO_DRAFT_VERB,
+  LOGO_REMOVED,
+  LOGO_UPDATED,
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
@@ -11,6 +14,12 @@ import {
   SOCIAL_PLACEHOLDER,
   addTone,
   checklistMarker,
+  copiedToDraft,
+  copyToDraftBody,
+  copyToDraftTitle,
+  publishedSaid,
+  themeApplied,
+  visibilitySaid,
   iconAsset,
   iconCellTone,
   domainLabel,
@@ -664,5 +673,104 @@ describe("the icon artwork", () => {
     )
 
     expect(missing).toEqual([])
+  })
+})
+
+describe("what a press says back", () => {
+  /*
+   * :185 — `T.label + (s.on ? " hidden" : " shown")`.
+   *
+   * `s.on` IS THE STATE BEFORE THE PRESS. Read as the state after, every one
+   * of these inverts — and an inverted sentence is still a grammatical
+   * sentence about a real section, which is exactly why it would survive a
+   * reading. The argument is named `wasVisible` for the same reason.
+   */
+  it("names the section and what just happened to it", () => {
+    expect(visibilitySaid("Hero & news", true)).toBe("Hero & news hidden")
+    expect(visibilitySaid("Hero & news", false)).toBe("Hero & news shown")
+  })
+
+  it("names the palette that was applied", () => {
+    // :211 — `t.name + " theme applied"`, the NAME and not the wire id.
+    expect(themeApplied("Savanna")).toBe("Savanna theme applied")
+    expect(themeApplied("Harmattan")).toBe("Harmattan theme applied")
+  })
+
+  it("says the two flat logo sentences", () => {
+    // :212 and :213. "Logo updated" is said for a replacement as well as a
+    // first upload, because the canvas says the same for both.
+    expect(LOGO_UPDATED).toBe("Logo updated")
+    expect(LOGO_REMOVED).toBe("Logo removed")
+  })
+
+  /*
+   * :228 — `"v" + v + " is live on " + host`. It names the ADDRESS, like the
+   * dialog body that offered it, and the press said nothing at all before.
+   */
+  it("names the version that went live and where it landed", () => {
+    expect(publishedSaid(4, "kasu.qhub.qverselearning.org")).toBe(
+      "v4 is live on kasu.qhub.qverselearning.org"
+    )
+  })
+
+  /*
+   * A SITE WITH NO ADDRESS YET falls back to the same words `publishBody`
+   * uses, rather than printing "null" into the one sentence that is supposed
+   * to tell an operator where to look.
+   */
+  it("falls back to the body's own words when there is no host", () => {
+    expect(publishedSaid(1, null)).toBe("v1 is live on its address")
+  })
+
+  /*
+   * A SOURCE SCAN, because one of these six has no other guard.
+   *
+   * `WebsiteBuilder.test.tsx` drives five of them through the real controls.
+   * The logo UPLOAD is the exception: `pickLogo` builds its `<input
+   * type="file">` with `document.createElement` and presses it, so there is
+   * no element in the tree to drive and no file to hand it. A mutation that
+   * dropped `toast(LOGO_UPDATED)` reddened this case and nothing else —
+   * which is the whole reason it is here rather than being left to the
+   * rendered suite.
+   */
+  it("is wired at every press, and none of them is silent", () => {
+    expect(CODE).toContain("toast(said)")
+    expect(CODE).toContain("toast(themeApplied(theme.name))")
+    expect(CODE).toContain("toast(LOGO_UPDATED)")
+    expect(CODE).toContain("toast(LOGO_REMOVED)")
+    expect(CODE).toContain("toast(copiedToDraft(going))")
+    expect(CODE).toContain("publishedSaid(")
+  })
+})
+
+describe("copying a version back to the draft", () => {
+  it("names the version in the question", () => {
+    expect(copyToDraftTitle(2)).toBe("Copy v2 to the draft?")
+  })
+
+  /*
+   * TWO SENTENCES, and the second is the one that matters: the press sounds
+   * like a rollback and is not one. The inline confirm it replaced said
+   * "This replaces the draft." — the first half, and not the half an
+   * operator is deciding on.
+   */
+  it("says the draft moves and the live site does not", () => {
+    expect(copyToDraftBody(2)).toBe(
+      "The draft is replaced with v2. The live site doesn't change until you publish."
+    )
+    expect(copyToDraftBody(2)).toContain("doesn't")
+  })
+
+  it("offers the verb, not a bare Confirm", () => {
+    expect(COPY_TO_DRAFT_VERB).toBe("Copy to draft")
+  })
+
+  it("answers with the version that was copied", () => {
+    expect(copiedToDraft(2)).toBe("v2 copied to the draft")
+  })
+
+  it("no longer draws the inline confirm it replaced", () => {
+    expect(CODE).not.toContain("This replaces the draft")
+    expect(CODE).toContain("title={copyToDraftTitle(confirming)}")
   })
 })

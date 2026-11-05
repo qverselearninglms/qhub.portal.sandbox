@@ -9,6 +9,9 @@ import { toast } from "sonner"
 
 import { socialStored, textDirty, trimmedOrNull } from "../autosave"
 import {
+  COPY_TO_DRAFT_VERB,
+  LOGO_REMOVED,
+  LOGO_UPDATED,
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
@@ -16,6 +19,9 @@ import {
   SOCIAL_PLACEHOLDER,
   addTone,
   checklistMarker,
+  copiedToDraft,
+  copyToDraftBody,
+  copyToDraftTitle,
   domainLabel,
   domainTone,
   iconAsset,
@@ -34,9 +40,12 @@ import {
   photoRemovable,
   photoThumb,
   photoVerb,
+  publishedSaid,
   removeItemConfirm,
   removeTone,
   seedListRow,
+  themeApplied,
+  visibilitySaid,
 } from "../drawn"
 import { SitePreview } from "./SitePreview"
 import { SiteIdentity } from "./SiteIdentity"
@@ -752,10 +761,26 @@ function SectionsTab({
                 disabled={readOnly || setVisibility.isPending}
                 onClick={(e) => {
                   e.stopPropagation()
-                  setVisibility.mutate({
-                    type: section.type,
-                    visible: !section.visible,
-                  })
+                  /*
+                    :185 — `act(…, T.label + (s.on ? " hidden" : " shown"))`.
+                    The press wrote and said nothing, so switching a section
+                    off was indistinguishable from a press that missed: the
+                    switch moves either way, and the preview beside it only
+                    redraws once the answer lands.
+
+                    `section.visible` IS THE STATE BEFORE THE PRESS, which is
+                    what the canvas reads too — a section that was on says
+                    "hidden".
+                  */
+                  const said = visibilitySaid(
+                    spec?.label ?? section.type,
+                    section.visible
+                  )
+
+                  setVisibility.mutate(
+                    { type: section.type, visible: !section.visible },
+                    { onSuccess: () => toast(said) }
+                  )
                 }}
                 style={{
                   /* :51 — 32×18 with NO border, and the off track is
@@ -1655,7 +1680,11 @@ function ThemeTab({
     input.onchange = () => {
       const file = input.files?.[0]
 
-      if (file) uploadLogo.mutate(file)
+      // :212 — a flat "Logo updated", said for a replacement as well as a
+      // first upload, because the canvas says the same for both.
+      if (file) {
+        uploadLogo.mutate(file, { onSuccess: () => toast(LOGO_UPDATED) })
+      }
     }
     input.click()
   }
@@ -1682,7 +1711,15 @@ function ThemeTab({
               key={id}
               type="button"
               disabled={readOnly || saveSettings.isPending}
-              onClick={() => saveSettings.mutate({ theme: id })}
+              onClick={() =>
+                // :211 — `t.name + " theme applied"`. The swatch gains its
+                // ring from the answer, which is otherwise the only sign the
+                // press did anything.
+                saveSettings.mutate(
+                  { theme: id },
+                  { onSuccess: () => toast(themeApplied(theme.name)) }
+                )
+              }
               style={{
                 textAlign: "left",
                 padding: 9,
@@ -1754,7 +1791,12 @@ function ThemeTab({
           <Btn
             kind="quiet"
             disabled={readOnly || removeLogo.isPending}
-            onClick={() => removeLogo.mutate(undefined)}
+            onClick={() =>
+              // :213.
+              removeLogo.mutate(undefined, {
+                onSuccess: () => toast(LOGO_REMOVED),
+              })
+            }
           >
             Remove
           </Btn>
@@ -2031,32 +2073,47 @@ function VersionsTab({
             </div>
           </div>
 
-          {!readOnly &&
-            (confirming === version.version ? (
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
-                  This replaces the draft.
-                </span>
-                <Btn
-                  disabled={copy.isPending}
-                  onClick={() => {
-                    copy.mutate(version.version)
-                    setConfirming(null)
-                  }}
-                >
-                  Confirm
-                </Btn>
-                <Btn kind="quiet" onClick={() => setConfirming(null)}>
-                  Cancel
-                </Btn>
-              </span>
-            ) : (
-              <Btn kind="quiet" onClick={() => setConfirming(version.version)}>
-                Copy to draft
-              </Btn>
-            ))}
+          {!readOnly && (
+            <Btn kind="quiet" onClick={() => setConfirming(version.version)}>
+              Copy to draft
+            </Btn>
+          )}
         </div>
       ))}
+
+      {/*
+        :223 — THE PANE'S OWN DIALOG, not a confirm built into the row.
+
+        What stood here was an inline treatment: a `var(--warn)` sentence,
+        "This replaces the draft.", beside a Confirm and a Cancel, swapped in
+        where the button had been. The canvas hands this press the same `cf`
+        dialog as the remove confirm and the publish confirm (`:125-135`), so
+        all three destructive presses on this screen ask the same way — and
+        the inline sentence is drawn nowhere.
+
+        The body is the half that was missing. The press SOUNDS like a
+        rollback and is not one: it replaces the draft, and the public site
+        keeps serving whatever is live until someone publishes.
+      */}
+      {confirming !== null && (
+        <SiteDialog
+          title={copyToDraftTitle(confirming)}
+          body={copyToDraftBody(confirming)}
+          onCancel={() => setConfirming(null)}
+          confirm={{
+            label: COPY_TO_DRAFT_VERB,
+            tone: "var(--accent)",
+            onPress: () => {
+              const going = confirming
+
+              copy.mutate(going, {
+                onSuccess: () => toast(copiedToDraft(going)),
+              })
+              setConfirming(null)
+            },
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -2379,8 +2436,31 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           busy={publish.isPending}
           onCancel={() => setPublishing(false)}
           onConfirm={() => {
+            /*
+              :228 — `"v" + v + " is live on " + host`. The press answered
+              with nothing at all, so the one fact an operator wants after
+              publishing — where the site now is — was only readable by going
+              back to Settings.
+
+              THE VERSION COMES OFF THE ANSWER, not off `site`. `useSiteWrite`
+              hands this callback the site the server replied with, and the
+              version it just minted is only in there; the cached `site` in
+              this render is the one that did not have it yet.
+            */
             publish.mutate(undefined, {
-              onSuccess: () => setPublishing(false),
+              onSuccess: (published) => {
+                setPublishing(false)
+                toast(
+                  publishedSaid(
+                    published.liveVersion ?? 0,
+                    liveHost(
+                      published.domain.instant.host,
+                      published.domain.custom?.host ?? null,
+                      published.domain.custom?.status ?? null
+                    )
+                  )
+                )
+              },
             })
           }}
         />

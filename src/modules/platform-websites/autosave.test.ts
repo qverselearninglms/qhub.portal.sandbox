@@ -192,11 +192,16 @@ describe("the pane that rests on them", () => {
    * swatch is a press rather than typing, so it saves itself, carrying its
    * one key. The canvas does the same with it (`act(…, t.name + " theme
    * applied")`, :211).
+   *
+   * ASSERTED AS THE PAYLOAD, not as the whole call. This read
+   * `"saveSettings.mutate({ theme: id })"` until the press gained its drawn
+   * success sentence, which split the call across lines and reddened a guard
+   * that had nothing to say about what changed. The payload is the claim.
    */
   it("keeps every settings write to the control that fired it", () => {
     expect(CODE).not.toContain("phone: phone.trim() || null")
     expect(CODE).toContain("saveSettings.mutate(patch, { onError: revert })")
-    expect(CODE).toContain("saveSettings.mutate({ theme: id })")
+    expect(CODE).toContain("{ theme: id },")
   })
 
   /*

@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   saveSection: vi.fn(),
   saveSettings: vi.fn(),
+  copyToDraft: vi.fn(),
+  uploadLogo: vi.fn(),
+  removeLogo: vi.fn(),
   toasts: [] as string[],
 }))
 
@@ -48,10 +51,13 @@ vi.mock("../hooks/use-site-mutations", () => ({
   }),
   useSaveSection: () => ({ mutate: mocks.saveSection, isPending: false }),
   useSaveSettings: () => ({ mutate: mocks.saveSettings, isPending: false }),
-  useUploadLogo: () => ({ mutate: vi.fn(), isPending: false }),
-  useRemoveLogo: () => ({ mutate: vi.fn(), isPending: false }),
+  useUploadLogo: () => ({ mutate: mocks.uploadLogo, isPending: false }),
+  useRemoveLogo: () => ({ mutate: mocks.removeLogo, isPending: false }),
   usePublishSite: () => ({ mutate: mocks.publish, isPending: false }),
-  useCopyVersionToDraft: () => ({ mutate: vi.fn(), isPending: false }),
+  useCopyVersionToDraft: () => ({
+    mutate: mocks.copyToDraft,
+    isPending: false,
+  }),
   useUploadPhoto: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
@@ -134,6 +140,10 @@ beforeEach(() => {
   mocks.publish.mockReset()
   mocks.saveSection.mockReset()
   mocks.saveSettings.mockReset()
+  mocks.copyToDraft.mockReset()
+  mocks.uploadLogo.mockReset()
+  mocks.removeLogo.mockReset()
+  mocks.toasts.length = 0
 })
 
 afterEach(() => {
@@ -1885,5 +1895,276 @@ describe("the settings pane, which saves the control that fired it", () => {
     await openSettings()
 
     expect(text()).not.toContain("Save settings")
+  })
+})
+
+/* ─────────────────────── what a press says back, `say()` :154 ──────────── */
+
+describe("the six presses that answer", () => {
+  /**
+   * A mutation that succeeds, handing the callback a site.
+   *
+   * THE PER-CALL `onSuccess` IS WHAT CARRIES THESE SENTENCES. The hook factory
+   * keeps the cache-replacing success and the refusal toast; the message
+   * belongs to the press, because it names the thing pressed — the section's
+   * label, the theme's name, the version's number — and the factory sees
+   * none of those.
+   */
+  const succeeds = (mock: ReturnType<typeof vi.fn>) =>
+    mock.mockImplementation(
+      (
+        _variables: unknown,
+        options?: { onSuccess?: (answer: unknown) => void }
+      ) => {
+        options?.onSuccess?.(site())
+      }
+    )
+
+  const said = () => mocks.toasts
+
+  /*
+   * :185 — `T.label + (s.on ? " hidden" : " shown")`, and `s.on` is the state
+   * BEFORE the press. Every one of these presses wrote and said nothing, so a
+   * switch thrown was indistinguishable from a press that missed.
+   */
+  it("names the section it hid, reading the state before the press", async () => {
+    succeeds(mocks.visibility)
+    await mount()
+
+    await act(async () => {
+      buttonsNamed("Hide Hero & news")[0].click()
+    })
+
+    expect(said()).toEqual(["Hero & news hidden"])
+  })
+
+  it("says shown for the other direction", async () => {
+    succeeds(mocks.visibility)
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, { visible: false }),
+        section("footer", 4, { alwaysOn: true }),
+      ],
+    })
+
+    await act(async () => {
+      buttonsNamed("Show Hero & news")[0].click()
+    })
+
+    expect(said()).toEqual(["Hero & news shown"])
+  })
+
+  it("names the palette that was applied", async () => {
+    succeeds(mocks.saveSettings)
+    await mount({ themes: ["harmattan", "savanna"] })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Theme")
+        ?.click()
+    })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => (b.textContent ?? "").includes("Savanna"))
+        ?.click()
+    })
+
+    expect(said()).toEqual(["Savanna theme applied"])
+  })
+
+  it("answers a removed logo", async () => {
+    succeeds(mocks.removeLogo)
+    await mount({ logoPath: "site-logos/11/a.png" })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Theme")
+        ?.click()
+    })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Remove")
+        ?.click()
+    })
+
+    expect(said()).toEqual(["Logo removed"])
+  })
+
+  /*
+   * :228 — THE VERSION COMES OFF THE ANSWER. `useSiteWrite` hands the
+   * callback the site the server replied with, and the version it just minted
+   * is only in there; the cached `site` in that render is the one that did
+   * not have it yet. Reading `site.liveVersion` would name the PREVIOUS
+   * version, or `null` on a first publish — a sentence that is wrong in the
+   * one number it exists to carry.
+   */
+  it("names the version that went live, and where", async () => {
+    mocks.publish.mockImplementation(
+      (
+        _variables: unknown,
+        options?: { onSuccess?: (answer: unknown) => void }
+      ) => {
+        options?.onSuccess?.(site({ liveVersion: 4, status: "LIVE" }))
+      }
+    )
+
+    await mount({ hasUnpublishedChanges: true })
+
+    await act(async () => {
+      buttonsNamed("Publish")[0].click()
+    })
+
+    /*
+     * SCOPED TO THE DIALOG. Before a first version the header's own control
+     * says a bare "Publish" too — `publishLabel(null)` (:177) — so a search
+     * of the whole page finds THAT button and presses it again, which
+     * re-opens the dialog and says nothing. The case failed on an empty
+     * toast list rather than on a wrong sentence, which is what sent me
+     * looking at the finder instead of the message.
+     */
+    await act(async () => {
+      Array.from(
+        host
+          .querySelector('[role="alertdialog"]')
+          ?.querySelectorAll("button") ?? []
+      )
+        .find((b) => b.textContent === "Publish")
+        ?.click()
+    })
+
+    expect(said()).toEqual(["v4 is live on kasu.qhub.qverselearning.org"])
+  })
+})
+
+describe("copying a version back to the draft, :223", () => {
+  const openVersions = async () => {
+    await mount({
+      liveVersion: 2,
+      status: "LIVE",
+      versions: [
+        {
+          version: 2,
+          publishedAt: "2026-11-04T09:00:00Z",
+          publishedByName: "Ada",
+          live: true,
+        },
+        {
+          version: 1,
+          publishedAt: "2026-11-01T09:00:00Z",
+          publishedByName: "Ada",
+          live: false,
+        },
+      ],
+    })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Versions")
+        ?.click()
+    })
+  }
+
+  const press = async (label: string) => {
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === label)
+        ?.click()
+    })
+  }
+
+  const dialog = () => host.querySelector('[role="alertdialog"]')
+
+  /*
+   * THE PANE'S ONE DIALOG CHROME, which the remove confirm and the publish
+   * confirm already use. What shipped swapped the row's button for an inline
+   * confirm: a `var(--warn)` sentence beside a Confirm and a Cancel.
+   */
+  it("asks in the dialog the pane's other destructive presses use", async () => {
+    await openVersions()
+    await press("Copy to draft")
+
+    expect(dialog()).toBeTruthy()
+    expect(dialog()?.getAttribute("aria-modal")).toBe("true")
+    expect(mocks.copyToDraft).not.toHaveBeenCalled()
+  })
+
+  /*
+   * THE BODY IS THE HALF THAT WAS MISSING. The press sounds like a rollback
+   * and is not one: it replaces the DRAFT, and the public site keeps serving
+   * whatever is live until someone publishes. "This replaces the draft."
+   * said the first half and not the second.
+   */
+  it("says which version, and that the live site does not move", async () => {
+    await openVersions()
+    await press("Copy to draft")
+
+    const words = (dialog()?.textContent ?? "").replace(/\s+/g, " ")
+
+    expect(words).toContain("Copy v2 to the draft?")
+    expect(words).toContain(
+      "The draft is replaced with v2. The live site doesn't change until you publish."
+    )
+    expect(host.textContent).not.toContain("This replaces the draft")
+  })
+
+  it("carries the drawn verb, not a bare Confirm", async () => {
+    await openVersions()
+    await press("Copy to draft")
+
+    expect(dialog()?.textContent).toContain("Copy to draft")
+    expect(dialog()?.textContent).not.toContain("Confirm")
+  })
+
+  it("names the version the row offered, not the first one", async () => {
+    await openVersions()
+
+    // The SECOND row — v1, the one that is not live, which is the row an
+    // operator actually reaches for.
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .filter((b) => b.textContent === "Copy to draft")[1]
+        ?.click()
+    })
+
+    expect((dialog()?.textContent ?? "").replace(/\s+/g, " ")).toContain(
+      "Copy v1 to the draft?"
+    )
+  })
+
+  it("copies on the confirm, and answers with the version", async () => {
+    mocks.copyToDraft.mockImplementation(
+      (
+        _variables: unknown,
+        options?: { onSuccess?: (answer: unknown) => void }
+      ) => {
+        options?.onSuccess?.(site())
+      }
+    )
+
+    await openVersions()
+    await press("Copy to draft")
+
+    await act(async () => {
+      Array.from(dialog()?.querySelectorAll("button") ?? [])
+        .find((b) => b.textContent === "Copy to draft")
+        ?.click()
+    })
+
+    expect(mocks.copyToDraft.mock.calls[0][0]).toBe(2)
+    expect(mocks.toasts).toEqual(["v2 copied to the draft"])
+    expect(dialog()).toBeNull()
+  })
+
+  it("writes nothing when the dialog is cancelled", async () => {
+    await openVersions()
+    await press("Copy to draft")
+    await press("Cancel")
+
+    expect(mocks.copyToDraft).not.toHaveBeenCalled()
+    expect(dialog()).toBeNull()
   })
 })
