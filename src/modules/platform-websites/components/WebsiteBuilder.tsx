@@ -5,7 +5,17 @@ import { useMemo, useState } from "react"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { clockWat, dayTimeWat } from "@/lib/datetime"
 
-import { SOCIAL_LABELS, domainLabel, domainTone, publishLabel } from "../drawn"
+import {
+  SOCIAL_LABELS,
+  checklistMarker,
+  domainLabel,
+  domainTone,
+  liveHost,
+  publishBody,
+  publishLabel,
+  publishOffered,
+  publishTitle,
+} from "../drawn"
 import { SitePreview } from "./SitePreview"
 import { SiteIdentity } from "./SiteIdentity"
 import { useSite } from "../hooks/use-site"
@@ -130,64 +140,68 @@ function PublishDialog({
       }}
     >
       <div style={{ ...PANEL, width: 520, maxWidth: "100%", padding: 18 }}>
-        <div style={{ fontSize: 16, fontWeight: 650 }}>
-          Publish this website
-        </div>
-        <div style={{ fontSize: 13, color: "var(--txt3)", marginTop: 4 }}>
-          {site.liveVersion === null
-            ? "This will make the site live for the first time."
-            : `This replaces version ${site.liveVersion} as the live site.`}
+        {/*
+          THE DRAWN DIALOG — `cf` at :227, rendered at :128-130.
+
+          IT IS TWO DIALOGS IN ONE, and the shipped title was neither: it read
+          "Publish this website" whether or not the site could be published.
+          The drawn title names the COUNT when something blocks, so an operator
+          knows what the dialog is for before reading a list.
+
+          ONE MARKED LIST, NOT TWO HEADED SECTIONS. "MUST BE FIXED FIRST" and
+          "WORTH KNOWING" were both authored; :227 draws a single `items` list
+          with a marker per row — `✕` in `var(--neg)` for a blocker, `!` in
+          `var(--warn)` for a note — at weight 700 beside text in
+          `var(--txt2)`.
+
+          And the clear body names the ADDRESS and says "straight away", which
+          is the fact being decided on. What shipped talked about the version
+          instead.
+        */}
+        <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}>
+          {publishTitle(blockers.length, site.liveVersion)}
         </div>
 
-        {blockers.length > 0 && (
-          <div style={{ marginTop: 14 }}>
-            <div
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                letterSpacing: "0.04em",
-                color: "var(--neg)",
-              }}
-            >
-              MUST BE FIXED FIRST
-            </div>
-            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-              {blockers.map((c) => (
-                <li
-                  key={c.text}
-                  style={{ fontSize: 13, color: "var(--txt)", marginTop: 4 }}
-                >
-                  {c.text}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <div
+          style={{
+            fontSize: 13,
+            color: "var(--txt2)",
+            marginTop: 6,
+            lineHeight: 1.55,
+          }}
+        >
+          {publishBody(
+            blockers.length,
+            warnings.length,
+            liveHost(
+              site.domain.instant.host,
+              site.domain.custom?.host ?? null,
+              site.domain.custom?.status ?? null
+            )
+          )}
+        </div>
 
-        {warnings.length > 0 && (
-          <div style={{ marginTop: 14 }}>
+        {site.checklist.map((item) => {
+          const marker = checklistMarker(item.level)
+
+          return (
             <div
+              key={item.text}
               style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                letterSpacing: "0.04em",
-                color: "var(--warn)",
+                display: "flex",
+                gap: 8,
+                fontSize: 12.5,
+                lineHeight: 1.5,
+                marginTop: 8,
               }}
             >
-              WORTH KNOWING
+              <span style={{ color: marker.tone, fontWeight: 700 }}>
+                {marker.mark}
+              </span>
+              <span style={{ color: "var(--txt2)" }}>{item.text}</span>
             </div>
-            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-              {warnings.map((c) => (
-                <li
-                  key={c.text}
-                  style={{ fontSize: 13, color: "var(--txt2)", marginTop: 4 }}
-                >
-                  {c.text}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+          )
+        })}
 
         <div
           style={{
@@ -200,15 +214,18 @@ function PublishDialog({
           <Btn onClick={onCancel} kind="quiet">
             Cancel
           </Btn>
-          <Btn
-            onClick={onConfirm}
-            disabled={busy || blockers.length > 0}
-            title={
-              blockers.length > 0 ? "Fix what must be fixed first." : undefined
-            }
-          >
-            {busy ? "Publishing…" : "Publish"}
-          </Btn>
+          {/*
+            ABSENT WHEN BLOCKED, not disabled — `okOn: !blk.length` (:227) puts
+            the button behind an `sc-if`, so a blocked dialog has Cancel and
+            nothing else. What shipped rendered it disabled with a `title`
+            tooltip: invisible to a keyboard, and an offer of a press that
+            cannot succeed.
+          */}
+          {publishOffered(blockers.length) && (
+            <Btn onClick={onConfirm} disabled={busy}>
+              {busy ? "Publishing…" : "Publish"}
+            </Btn>
+          )}
         </div>
       </div>
     </div>

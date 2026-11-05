@@ -99,3 +99,96 @@ export function publishTone(hasUnpublishedChanges: boolean): string {
 export function nothingToPublish(liveVersion: number): string {
   return `Nothing to publish — the draft matches v${liveVersion}.`
 }
+
+/* ───────────────────────── the publish dialog — :227 ──────────────────────── */
+
+/**
+ * The address the site goes live on — `host`, `Website Builder.dc.html:163`.
+ *
+ * `D.domain.custom && D.domain.status === "live" ? D.domain.custom : fb`. The
+ * custom domain ONLY once it is connected; a pending one is not where the site
+ * will be, so the sentence names the fallback instead and stays true.
+ */
+export function liveHost(
+  instantHost: string | null,
+  customHost: string | null,
+  customStatus: string | null
+): string | null {
+  return customHost !== null && customStatus === "CONNECTED"
+    ? customHost
+    : instantHost
+}
+
+/**
+ * The dialog's title — `cf.t`, `Website Builder.dc.html:227`.
+ *
+ * `blk.length ? "Fix " + blk.length + " thing" + (blk.length === 1 ? "" : "s")
+ * + " before publishing" : "Publish v" + ((L ? L.v : 0) + 1) + "?"`
+ *
+ * TWO DIALOGS IN ONE, and the shipped title was neither: it read "Publish this
+ * website" whether or not the thing could be published. A title that names the
+ * count tells an operator what the dialog is FOR before they read a list.
+ */
+export function publishTitle(
+  blockerCount: number,
+  liveVersion: number | null
+): string {
+  if (blockerCount > 0) {
+    return `Fix ${blockerCount} thing${blockerCount === 1 ? "" : "s"} before publishing`
+  }
+
+  return `Publish v${(liveVersion ?? 0) + 1}?`
+}
+
+/**
+ * The dialog's body — `cf.b`, `Website Builder.dc.html:227`.
+ *
+ * `blk.length ? "The site can't go live until these are done." : "It goes live
+ * on " + host + " straight away." + (ck.length ? " A few notes:" : "")`
+ *
+ * The clear path names the ADDRESS and says "straight away", which is the fact
+ * an operator is deciding on. What shipped said "This will make the site live
+ * for the first time." / "This replaces version N as the live site." — true,
+ * and about the version rather than about where it lands.
+ *
+ * "A few notes:" is appended only when there is something under it, so the
+ * colon never dangles over an empty list.
+ */
+export function publishBody(
+  blockerCount: number,
+  noteCount: number,
+  host: string | null
+): string {
+  if (blockerCount > 0) {
+    return "The site can't go live until these are done."
+  }
+
+  const where = host ?? "its address"
+
+  return `It goes live on ${where} straight away.${noteCount > 0 ? " A few notes:" : ""}`
+}
+
+/**
+ * A checklist item's marker — `cf.items`, `Website Builder.dc.html:227`.
+ *
+ * `m: x.lvl === "block" ? "✕" : "!"` with `c` the matching tone. ONE list with
+ * a marker per row, not the two headed sections that shipped: "MUST BE FIXED
+ * FIRST" and "WORTH KNOWING" are both authored, and neither is drawn.
+ */
+export function checklistMarker(level: string): { mark: string; tone: string } {
+  return level === "block"
+    ? { mark: "✕", tone: "var(--neg)" }
+    : { mark: "!", tone: "var(--warn)" }
+}
+
+/**
+ * Whether the dialog offers its verb at all — `cf.okOn`, `:227`.
+ *
+ * `okOn: !blk.length`. ABSENT, not disabled: the canvas renders the button
+ * behind an `sc-if`, so a blocked dialog has Cancel and nothing else. The
+ * shipped one rendered it disabled with a `title` tooltip, which a keyboard
+ * user never reads and which offers a press that cannot succeed.
+ */
+export function publishOffered(blockerCount: number): boolean {
+  return blockerCount === 0
+}

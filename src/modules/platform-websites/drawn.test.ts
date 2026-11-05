@@ -6,10 +6,15 @@ import { describe, expect, it } from "vitest"
 import {
   SOCIAL_LABELS,
   SOCIAL_PLACEHOLDER,
+  checklistMarker,
   domainLabel,
   domainTone,
+  liveHost,
   nothingToPublish,
+  publishBody,
   publishLabel,
+  publishOffered,
+  publishTitle,
   publishTone,
 } from "@/modules/platform-websites/drawn"
 
@@ -205,5 +210,131 @@ describe("the headings and labels the canvas spells differently", () => {
       "Nothing published yet. The site isn&apos;t live until you publish the"
     )
     expect(CODE).not.toContain("The public site says it")
+  })
+})
+
+/* ───────────────────────── the publish dialog — :227 ─────────────────────── */
+
+describe("the publish dialog's title", () => {
+  it("names the count when something blocks, and agrees with it", () => {
+    expect(publishTitle(1, 3)).toBe("Fix 1 thing before publishing")
+    expect(publishTitle(2, 3)).toBe("Fix 2 things before publishing")
+  })
+
+  it("names the version the press produces when nothing blocks", () => {
+    expect(publishTitle(0, 3)).toBe("Publish v4?")
+  })
+
+  it("counts from zero before the first publish", () => {
+    // `(L ? L.v : 0) + 1` — so the first publish is v1, not v0 or vNaN.
+    expect(publishTitle(0, null)).toBe("Publish v1?")
+  })
+
+  it("is neither of the two sentences that shipped", () => {
+    const titles = [publishTitle(0, 3), publishTitle(2, 3)]
+
+    // "Publish this website" was shown whether or not the site could be
+    // published, which is the one thing a title here should distinguish.
+    expect(titles).not.toContain("Publish this website")
+  })
+})
+
+describe("the publish dialog's body", () => {
+  it("names the address and says straight away", () => {
+    expect(publishBody(0, 0, "kasu.qhub.qverselearning.org")).toBe(
+      "It goes live on kasu.qhub.qverselearning.org straight away."
+    )
+  })
+
+  it("adds the notes clause only when there are notes under it", () => {
+    expect(publishBody(0, 2, "kasu.test")).toBe(
+      "It goes live on kasu.test straight away. A few notes:"
+    )
+    // So the colon never dangles over an empty list.
+    expect(publishBody(0, 0, "kasu.test")).not.toContain("A few notes")
+  })
+
+  it("says what blocks instead, when something does", () => {
+    expect(publishBody(1, 0, "kasu.test")).toBe(
+      "The site can't go live until these are done."
+    )
+  })
+
+  it("does not talk about the version, which is what shipped", () => {
+    const body = publishBody(0, 0, "kasu.test")
+
+    expect(body).not.toContain("replaces version")
+    expect(body).not.toContain("for the first time")
+  })
+})
+
+describe("where the site goes live", () => {
+  /*
+   * THE HALF THAT MATTERS. `host` (:163) is
+   * `D.domain.custom && D.domain.status === "live" ? D.domain.custom : fb` —
+   * the custom domain ONLY once it is connected. A pending domain is not where
+   * the site will be, so naming it in "It goes live on …" would tell an
+   * operator the site is about to appear at an address that does not resolve.
+   */
+  it("names a pending custom domain NOT at all", () => {
+    expect(
+      liveHost("kasu.qhub.qverselearning.org", "kasu.edu.ng", "WAITING_FOR_DNS")
+    ).toBe("kasu.qhub.qverselearning.org")
+  })
+
+  it("names an invalid one not at all either", () => {
+    expect(
+      liveHost("kasu.qhub.qverselearning.org", "kasu.edu.ng", "INVALID")
+    ).toBe("kasu.qhub.qverselearning.org")
+  })
+
+  it("names the custom domain once it is connected", () => {
+    expect(
+      liveHost("kasu.qhub.qverselearning.org", "kasu.edu.ng", "CONNECTED")
+    ).toBe("kasu.edu.ng")
+  })
+
+  it("falls back to the instant address when there is no custom one", () => {
+    expect(liveHost("kasu.qhub.qverselearning.org", null, null)).toBe(
+      "kasu.qhub.qverselearning.org"
+    )
+  })
+
+  it("reads as a sentence even with no address at all", () => {
+    // A school with neither is a state the payload allows, and the body still
+    // has to be a sentence rather than "It goes live on null straight away."
+    expect(publishBody(0, 0, liveHost(null, null, null))).toBe(
+      "It goes live on its address straight away."
+    )
+  })
+})
+
+describe("the checklist's markers, and whether the verb is offered", () => {
+  it("marks a blocker and a note differently, as :227 draws them", () => {
+    expect(checklistMarker("block")).toEqual({
+      mark: "\u2715",
+      tone: "var(--neg)",
+    })
+    expect(checklistMarker("warn")).toEqual({
+      mark: "!",
+      tone: "var(--warn)",
+    })
+  })
+
+  it("treats anything that is not a blocker as a note", () => {
+    // The canvas's test is `x.lvl === "block"`, so a level it has not seen
+    // reads as a note rather than as a blocker — the safe direction for a
+    // marker, since it does not hide the verb.
+    expect(checklistMarker("info").mark).toBe("!")
+  })
+
+  /*
+   * ABSENT, NOT DISABLED. `okOn: !blk.length` puts the button behind an
+   * `sc-if`. What shipped rendered it disabled with a `title` tooltip, which a
+   * keyboard user never reads, and which offers a press that cannot succeed.
+   */
+  it("offers the verb only when nothing blocks", () => {
+    expect(publishOffered(0)).toBe(true)
+    expect(publishOffered(1)).toBe(false)
   })
 })

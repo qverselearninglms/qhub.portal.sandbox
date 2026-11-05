@@ -160,15 +160,35 @@ describe("publishing", () => {
 
     expect(text()).toContain("The hero needs a headline.")
 
-    const confirm = buttonsNamed("Publish").find(
-      (b) => (b as HTMLButtonElement).disabled
-    )
+    /*
+     * THE VERB IS ABSENT, NOT DISABLED — `okOn: !blk.length`
+     * (Website Builder.dc.html:227) puts the button behind an `sc-if`, so a
+     * blocked dialog offers Cancel and nothing else.
+     *
+     * This case used to assert a DISABLED Publish existed inside the dialog,
+     * which pinned the authored structure: a disabled control with a `title`
+     * tooltip, invisible to a keyboard and offering a press that cannot
+     * succeed. Only the header's own Publish remains, and that is the one
+     * that opened this dialog.
+     */
+    expect(buttonsNamed("Publish").length).toBe(1)
+    expect(
+      buttonsNamed("Publish").some((b) => (b as HTMLButtonElement).disabled)
+    ).toBe(false)
 
-    expect(confirm).toBeTruthy()
+    // The title names the count, so the dialog says what it is for before the
+    // list is read.
+    expect(text()).toContain("Fix 1 thing before publishing")
+    // `text()` is `textContent`, so the entity is decoded by the time it is
+    // read — assert the glyph the operator sees.
+    expect(text()).toContain("The site can't go live until these are done.")
 
-    await act(async () => {
-      ;(confirm as HTMLButtonElement).click()
-    })
+    // The drawn marker, in place of a bullet under an authored heading.
+    expect(text()).toContain("\u2715The hero needs a headline.")
+
+    // And the marker is the drawn one, not a bullet under an authored heading.
+    expect(text()).not.toContain("MUST BE FIXED FIRST")
+    expect(text()).not.toContain("WORTH KNOWING")
 
     expect(mocks.publish).not.toHaveBeenCalled()
   })
