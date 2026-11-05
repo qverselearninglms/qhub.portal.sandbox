@@ -18,6 +18,16 @@ const mocks = vi.hoisted(() => ({
   reorder: vi.fn(),
   visibility: vi.fn(),
   publish: vi.fn(),
+  toasts: [] as string[],
+}))
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(
+    (message: string) => {
+      mocks.toasts.push(message)
+    },
+    { success: vi.fn(), error: vi.fn() }
+  ),
 }))
 
 vi.mock("../hooks/use-site", () => ({
@@ -72,6 +82,7 @@ const site = (over: Record<string, unknown> = {}) => ({
   liveVersion: null,
   status: "DRAFT_NOT_LIVE",
   draftSavedAt: null,
+  hasUnpublishedChanges: false,
   sections: [
     section("topbar", 1, { pinned: true }),
     section("header", 2, { alwaysOn: true }),
@@ -280,5 +291,100 @@ describe("a reader", () => {
     expect(switches).toHaveLength(1)
     expect((switches[0] as HTMLButtonElement).disabled).toBe(true)
     expect(buttonsNamed("Move Hero & news")).toHaveLength(0)
+  })
+})
+
+/* ──────────────── the press, and the button's own tone — :177, :226 ──────── */
+
+describe("pressing Publish with nothing to publish", () => {
+  const press = async () => {
+    await act(async () => {
+      buttonsNamed("Publish")[0].click()
+    })
+  }
+
+  /*
+   * :226 refuses the press and does NOT open the dialog:
+   *
+   *   if (L && !changed) {
+   *     this.say("Nothing to publish — the draft matches v" + L.v + "."); return;
+   *   }
+   *
+   * What shipped opened the dialog unconditionally, so an operator with no
+   * changes was asked to confirm a publish that would do nothing.
+   */
+  it("refuses, names the version, and opens no dialog", async () => {
+    mocks.toasts.length = 0
+
+    await mount({
+      liveVersion: 3,
+      status: "LIVE",
+      hasUnpublishedChanges: false,
+    })
+
+    await press()
+
+    expect(mocks.toasts).toEqual(["Nothing to publish — the draft matches v3."])
+    // The dialog's own title would be here if it had opened.
+    expect(text()).not.toContain("Publish v4?")
+    expect(mocks.publish).not.toHaveBeenCalled()
+  })
+
+  it("opens the dialog when the draft has moved", async () => {
+    mocks.toasts.length = 0
+
+    await mount({
+      liveVersion: 3,
+      status: "LIVE_WITH_UNPUBLISHED_CHANGES",
+      hasUnpublishedChanges: true,
+    })
+
+    await press()
+
+    expect(mocks.toasts).toEqual([])
+    expect(text()).toContain("Publish v4?")
+  })
+
+  /*
+   * AND IT OPENS BEFORE THE FIRST PUBLISH, dirty or not. The canvas asks about
+   * the live version first (`if (L && !changed)`), so a site that has never
+   * been published is never refused — which is the one school that most needs
+   * to publish.
+   */
+  it("opens the dialog on a site that has never been published", async () => {
+    mocks.toasts.length = 0
+
+    await mount({ liveVersion: null, hasUnpublishedChanges: false })
+
+    await press()
+
+    expect(mocks.toasts).toEqual([])
+    expect(text()).toContain("Publish v1?")
+  })
+
+  it("greys the button when there is nothing to publish", async () => {
+    // `pubBg` (:177) — the visual half of the refusal, so the button looks
+    // inert before it is pressed rather than only answering afterwards.
+    await mount({
+      liveVersion: 3,
+      status: "LIVE",
+      hasUnpublishedChanges: false,
+    })
+
+    expect(buttonsNamed("Publish")[0].getAttribute("style")).toContain(
+      "var(--txt4)"
+    )
+  })
+
+  it("lights it when the draft has moved", async () => {
+    await mount({
+      liveVersion: 3,
+      status: "LIVE_WITH_UNPUBLISHED_CHANGES",
+      hasUnpublishedChanges: true,
+    })
+
+    expect(buttonsNamed("Publish")[0].getAttribute("style")).toContain(
+      "var(--accent)"
+    )
   })
 })

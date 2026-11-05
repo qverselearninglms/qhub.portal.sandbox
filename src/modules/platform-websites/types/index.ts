@@ -498,6 +498,22 @@ export interface Site {
   liveVersion: number | null
   status: SiteStatus
   draftSavedAt: string | null
+
+  /**
+   * Whether the draft differs from what is live — the boolean `status` is
+   * composed FROM, served beside it.
+   *
+   * SERVED, NOT DERIVED HERE, for the reason `checklist` below is: parsing
+   * `"LIVE_WITH_UNPUBLISHED_CHANGES"` back into a boolean would make this a
+   * second authority on one fact and would break the moment the pill is
+   * re-worded. `TenantSiteService` answers it from `draft_dirty`, and its own
+   * note says why neither a timestamp comparison nor a snapshot diff works.
+   *
+   * FALSE BEFORE THE FIRST PUBLISH, even on a dirty draft: with nothing live
+   * there is nothing to differ from, which is what the canvas's own guard
+   * asks first (`if (L && !changed)`).
+   */
+  hasUnpublishedChanges: boolean
   sections: ReadonlyArray<SiteSection>
   domain: SiteDomain
   /**

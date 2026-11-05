@@ -5,6 +5,8 @@ import { useMemo, useState } from "react"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { clockWat, dayTimeWat } from "@/lib/datetime"
 
+import { toast } from "sonner"
+
 import {
   SOCIAL_LABELS,
   checklistMarker,
@@ -13,8 +15,10 @@ import {
   liveHost,
   publishBody,
   publishLabel,
+  nothingToPublish,
   publishOffered,
   publishTitle,
+  publishTone,
 } from "../drawn"
 import { SitePreview } from "./SitePreview"
 import { SiteIdentity } from "./SiteIdentity"
@@ -238,12 +242,15 @@ function Btn({
   disabled,
   kind = "solid",
   title,
+  tone,
 }: {
   children: React.ReactNode
   onClick?: () => void
   disabled?: boolean
   kind?: "solid" | "quiet"
   title?: string
+  /** `pubBg` (:177) — a solid button whose ground the drawing decides. */
+  tone?: string
 }) {
   return (
     <button
@@ -262,7 +269,8 @@ function Btn({
           kind === "solid"
             ? "1px solid var(--accent-brd)"
             : "1px solid var(--line-strong)",
-        background: kind === "solid" ? "var(--accent)" : "transparent",
+        background:
+          kind === "solid" ? (tone ?? "var(--accent)") : "transparent",
         color: kind === "solid" ? "#fff" : "var(--txt2)",
       }}
     >
@@ -1407,7 +1415,37 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
 
         {can("sites.publish") && (
           <Btn
-            onClick={() => setPublishing(true)}
+            tone={publishTone(site.hasUnpublishedChanges)}
+            onClick={() => {
+              /*
+                :226 — THE PRESS IS REFUSED WHEN THERE IS NOTHING TO PUBLISH,
+                and the dialog does not open:
+
+                  if (L && !changed) {
+                    this.say("Nothing to publish — the draft matches v"
+                             + L.v + "."); return;
+                  }
+
+                What shipped opened the dialog unconditionally, so an operator
+                with no changes was asked to confirm a publish that would do
+                nothing — and `pubBg` had no state to grey, which is why the
+                tone above and this guard are one change.
+
+                THE TOAST GOES THROUGH SONNER, which is already this pane's
+                voice: `use-site-mutations.ts` carries every save and publish
+                message through it. The canvas draws its own bottom-centre
+                toast (:138), and lifting that chrome for ONE message would
+                put two toast treatments on one screen — so it is left for a
+                slice that moves all of this pane's toasts together.
+              */
+              if (site.liveVersion !== null && !site.hasUnpublishedChanges) {
+                toast(nothingToPublish(site.liveVersion))
+
+                return
+              }
+
+              setPublishing(true)
+            }}
             title={
               blockers > 0
                 ? `${blockers} thing${blockers === 1 ? "" : "s"} must be fixed first.`
