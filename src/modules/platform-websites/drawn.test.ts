@@ -4,8 +4,11 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 
 import {
+  REMOVE_ITEM_BODY,
+  REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
   SOCIAL_PLACEHOLDER,
+  addTone,
   checklistMarker,
   domainLabel,
   domainTone,
@@ -16,6 +19,13 @@ import {
   publishOffered,
   publishTitle,
   publishTone,
+  listCapRefusal,
+  listCount,
+  listFloorRefusal,
+  listRowTitle,
+  removeItemConfirm,
+  removeTone,
+  seedListRow,
 } from "@/modules/platform-websites/drawn"
 
 /**
@@ -336,5 +346,110 @@ describe("the checklist's markers, and whether the verb is offered", () => {
   it("offers the verb only when nothing blocks", () => {
     expect(publishOffered(0)).toBe(true)
     expect(publishOffered(1)).toBe(false)
+  })
+})
+
+/* ───────────────────── the repeating list inside a section ─────────────── */
+
+describe("a section's repeating list", () => {
+  /*
+   * THE TWO REFUSALS NAME DIFFERENT THINGS, and that is the whole point of
+   * reading :201 and :206 side by side. The cap belongs to the LIST being
+   * added to (`LL.label`); the floor belongs to the SECTION that would stop
+   * rendering (`T.label`). The shipped code used the list's label for both.
+   */
+  it("names the list in the cap and the section in the floor", () => {
+    expect(listCapRefusal("News rail", 4)).toBe("News rail: up to 4.")
+    expect(listFloorRefusal("Hero & news", 1)).toBe(
+      "Hero & news needs at least 1."
+    )
+
+    // The same list, the same section: the sentences are not interchangeable.
+    expect(listCapRefusal("News rail", 4)).not.toContain("Hero")
+    expect(listFloorRefusal("Hero & news", 1)).not.toContain("News rail")
+  })
+
+  it("states the cap before the press, as the count", () => {
+    expect(listCount(2, 4)).toBe("2 of 4")
+    expect(listCount(4, 4)).toBe("4 of 4")
+  })
+
+  /*
+   * TINTED, NOT DISABLED. Both controls stay pressable at their limit and
+   * answer with a sentence; the tone is the warning that arrives first.
+   */
+  it("tints the add control at the cap and the remove at the floor", () => {
+    expect(addTone(3, 4)).toBe("var(--accent)")
+    expect(addTone(4, 4)).toBe("var(--txt4)")
+
+    expect(removeTone(2, 1)).toBe("var(--neg)")
+    expect(removeTone(1, 1)).toBe("var(--line-strong)")
+  })
+
+  /*
+   * TWO FALLBACKS, TWO LENGTHS — :202 and :206, reproduced rather than
+   * normalised. A collapsed row has to say something, so an unnamed one reads
+   * "Untitled"; a confirm that said "Remove “Untitled”?" would quote a
+   * placeholder back as though the operator had typed it.
+   */
+  it("names a row by its first field, and the confirm differently", () => {
+    expect(listRowTitle("Admissions")).toBe("Admissions")
+    expect(listRowTitle("")).toBe("Untitled")
+    expect(listRowTitle(null)).toBe("Untitled")
+
+    expect(removeItemConfirm("Admissions")).toBe("Remove “Admissions”?")
+    expect(removeItemConfirm("")).toBe("Remove “this item”?")
+    expect(removeItemConfirm(null)).toBe("Remove “this item”?")
+
+    // 60 in the row, 50 in the confirm.
+    const long = "x".repeat(80)
+
+    expect(listRowTitle(long)).toHaveLength(60)
+    expect(removeItemConfirm(long)).toContain("x".repeat(50))
+    expect(removeItemConfirm(long)).not.toContain("x".repeat(51))
+  })
+
+  it("uses curly quotes in the confirm, not straight ones", () => {
+    expect(removeItemConfirm("Apply")).toContain("“")
+    expect(removeItemConfirm("Apply")).toContain("”")
+    expect(removeItemConfirm("Apply")).not.toContain('"')
+  })
+
+  it("says what the removal does and does not do", () => {
+    expect(REMOVE_ITEM_BODY).toBe(
+      "It comes off the draft. The live site keeps it until you publish."
+    )
+    expect(REMOVE_ITEM_VERB).toBe("Remove")
+  })
+
+  /*
+   * NOT AN EMPTY OBJECT. `add` (:201) seeds every field, and each of the four
+   * branches matters: a collapsed row needs a title, an icon cell needs an
+   * icon to render, and the quick-links `lv` column decides which tab the row
+   * belongs to — a blank there puts the row on no tab at all.
+   */
+  it("seeds a new row rather than appending a blank", () => {
+    const row = seedListRow(
+      [
+        { key: "label", kind: "text" },
+        { key: "img", kind: "img" },
+        { key: "icon", kind: "icon" },
+        { key: "lv", kind: "text" },
+      ],
+      ["square-academic-cap-2", "diploma"]
+    )
+
+    expect(row).toEqual({
+      label: "New",
+      img: null,
+      icon: "square-academic-cap-2",
+      lv: "1",
+    })
+  })
+
+  it("leaves an icon null rather than guessing when the registry is empty", () => {
+    expect(seedListRow([{ key: "icon", kind: "icon" }], [])).toEqual({
+      icon: null,
+    })
   })
 })

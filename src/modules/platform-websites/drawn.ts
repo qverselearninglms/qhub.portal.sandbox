@@ -192,3 +192,133 @@ export function checklistMarker(level: string): { mark: string; tone: string } {
 export function publishOffered(blockerCount: number): boolean {
   return blockerCount === 0
 }
+
+/* ─────────────────────── the repeating list inside a section ───────────── */
+
+/**
+ * The count beside a list's label — `listN`, `Website Builder.dc.html:200`.
+ *
+ * `arr.length + " of " + LL.max`. It is the cap stated BEFORE the press, so
+ * the refusal below is a confirmation rather than a surprise.
+ */
+export function listCount(rows: number, max: number): string {
+  return `${rows} of ${max}`
+}
+
+/**
+ * The add control's tone — `addC`, `:200`.
+ *
+ * `arr.length < LL.max ? "var(--accent)" : "var(--txt4)"`. TINTED, NOT
+ * DISABLED. The control stays pressable at the cap and answers with
+ * `listCapRefusal()`; what shipped disabled the button and hung the sentence
+ * in a `title` tooltip, which a keyboard user never reads at all.
+ */
+export function addTone(rows: number, max: number): string {
+  return rows < max ? "var(--accent)" : "var(--txt4)"
+}
+
+/**
+ * The remove glyph's tone — `rmC`, `:202`.
+ *
+ * `arr.length > LL.min ? "var(--neg)" : "var(--line-strong)"`. Tinted on the
+ * same rule as the add control, and pressable at the floor for the same
+ * reason.
+ */
+export function removeTone(rows: number, min: number): string {
+  return rows > min ? "var(--neg)" : "var(--line-strong)"
+}
+
+/**
+ * The cap refusal — `:201`.
+ *
+ * `LL.label + ": up to " + LL.max + "."` — the LIST's own label, so an
+ * operator at the hero reads "News rail: up to 4." rather than the section's
+ * name.
+ */
+export function listCapRefusal(listLabel: string, max: number): string {
+  return `${listLabel}: up to ${max}.`
+}
+
+/**
+ * The floor refusal — `:206`.
+ *
+ * `T.label + " needs at least " + LL.min + "."` — and `T` is the SECTION, not
+ * the list. The two refusals name different things on purpose: a cap is a
+ * property of the list being added to, while a floor is a property of the
+ * section that would stop rendering. "Hero & news needs at least 1."
+ *
+ * The shipped sentence used the list's label for both, so the floor read
+ * "News rail needs at least 1." — true of nothing the server checks, because
+ * `SitePublishChecklist` blocks on the SECTION.
+ */
+export function listFloorRefusal(sectionLabel: string, min: number): string {
+  return `${sectionLabel} needs at least ${min}.`
+}
+
+/**
+ * A row's collapsed title — `items[].title`, `:202`.
+ *
+ * `String(it[LL.fields[0][0]] || "Untitled").slice(0, 60)`. THE ROW IS NAMED
+ * BY ITS OWN FIRST FIELD, which is what makes a collapsed list readable; the
+ * shipped rows were numbered `1`, `2`, `3` with every field open beneath
+ * them, so a seven-item menu was a wall of inputs.
+ */
+export function listRowTitle(first: unknown): string {
+  return String(first || "Untitled").slice(0, 60)
+}
+
+/**
+ * The same row, named inside the remove confirm — `cf.t`, `:206`.
+ *
+ * `"Remove “" + String(it[LL.fields[0][0]] || "this item").slice(0, 50) + "”?"`
+ *
+ * A DIFFERENT FALLBACK AND A DIFFERENT LENGTH from `listRowTitle()`, and both
+ * are reproduced rather than normalised: "Remove “Untitled”?" would name a
+ * placeholder as though it were the operator's own words, where "Remove this
+ * item?" reads as the question it is.
+ */
+export function removeItemConfirm(first: unknown): string {
+  return `Remove “${String(first || "this item").slice(0, 50)}”?`
+}
+
+/** The confirm's body — `cf.b`, `:206`. */
+export const REMOVE_ITEM_BODY =
+  "It comes off the draft. The live site keeps it until you publish."
+
+/** Its verb — `cf.ok`, `:206`. The ground is `cf.okBg`, `var(--neg)`. */
+export const REMOVE_ITEM_VERB = "Remove"
+
+/**
+ * A new row's starting values — `add`, `:201`.
+ *
+ * ```js
+ * LL.fields.forEach(f => n[f[0]] = f[2] === "img" ? null
+ *   : f[2] === "icon" ? Q.ICONS[0]
+ *   : f[0] === "lv" ? "1" : "New")
+ * ```
+ *
+ * NOT AN EMPTY OBJECT, which is what shipped. An empty row has no title to
+ * collapse under and no icon to render, so the canvas seeds every field: a
+ * photo stays absent, an icon takes the first of the registry, the quick-links
+ * `lv` column takes the tab it belongs to, and everything else says "New" —
+ * a word the operator overtypes rather than a blank they must find.
+ */
+export function seedListRow(
+  fields: ReadonlyArray<{ key: string; kind: string }>,
+  icons: ReadonlyArray<string>
+): Record<string, unknown> {
+  const row: Record<string, unknown> = {}
+
+  for (const field of fields) {
+    row[field.key] =
+      field.kind === "img"
+        ? null
+        : field.kind === "icon"
+          ? (icons[0] ?? null)
+          : field.key === "lv"
+            ? "1"
+            : "New"
+  }
+
+  return row
+}

@@ -8,10 +8,17 @@ import { clockWat, dayTimeWat } from "@/lib/datetime"
 import { toast } from "sonner"
 
 import {
+  REMOVE_ITEM_BODY,
+  REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
+  addTone,
   checklistMarker,
   domainLabel,
   domainTone,
+  listCapRefusal,
+  listCount,
+  listFloorRefusal,
+  listRowTitle,
   liveHost,
   publishBody,
   publishLabel,
@@ -19,6 +26,9 @@ import {
   publishOffered,
   publishTitle,
   publishTone,
+  removeItemConfirm,
+  removeTone,
+  seedListRow,
 } from "../drawn"
 import { SitePreview } from "./SitePreview"
 import { SiteIdentity } from "./SiteIdentity"
@@ -677,15 +687,35 @@ function SectionsTab({
   )
 }
 
-function IconBtn({
+/**
+ * A bare glyph control — `:72`, where the list row's three controls are
+ * `<span role="button">`s carrying a tone and nothing else.
+ *
+ * NOT `IconBtn`, which is a bordered 24×24 cell on `--panel`: inside a row
+ * that is ITSELF on `--panel` with a `--line-strong` edge, three of those
+ * read as a second row of cards. The drawing gives the glyph the tone and
+ * lets the padding be the hit area.
+ *
+ * A real `<button>` rather than the drawn `<span role="button">`, so the
+ * control is in the tab order and the estate's focus ring applies — the one
+ * place this file does not reproduce the canvas's element, and for the reason
+ * `focus-ring.test.ts` exists.
+ */
+function Glyph({
   children,
   label,
-  onClick,
+  size,
+  tone,
+  onPress,
   disabled,
 }: {
   children: React.ReactNode
   label: string
-  onClick: () => void
+  /** 10 for the arrows, 12 for the remove — `:72`. */
+  size: number
+  /** `var(--txt3)` for the arrows; `rmC` for the remove. */
+  tone: string
+  onPress: () => void
   disabled?: boolean
 }) {
   return (
@@ -695,16 +725,15 @@ function IconBtn({
       disabled={disabled}
       onClick={(e) => {
         e.stopPropagation()
-        onClick()
+        onPress()
       }}
       style={{
-        width: 24,
-        height: 24,
-        borderRadius: 6,
-        border: "1px solid var(--line-strong)",
-        background: "var(--panel)",
-        color: "var(--txt2)",
-        fontSize: 12,
+        fontSize: size,
+        color: tone,
+        background: "transparent",
+        border: "none",
+        padding: "2px 4px",
+        lineHeight: 1,
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.4 : 1,
       }}
@@ -752,6 +781,17 @@ function Inspector({
   }))
   const [forType, setForType] = useState(section.type)
 
+  /**
+   * Which list row is expanded — `S.open`, `:202-203`.
+   *
+   * ONE AT A TIME. `tog` sets `open` to an index or to `-1`, so opening a
+   * second row closes the first; `null` here is that `-1`.
+   */
+  const [openRow, setOpenRow] = useState<number | null>(null)
+
+  /** The row whose removal is being confirmed — `cf`, `:206`. */
+  const [pendingRemove, setPendingRemove] = useState<number | null>(null)
+
   /*
    * Re-seed when the operator selects a different section. A `key` on the
    * element would do it too; this keeps the remount visible in one place and
@@ -760,6 +800,10 @@ function Inspector({
   if (forType !== section.type) {
     setForType(section.type)
     setDraft({ ...section.data })
+    // An index into the PREVIOUS section's list would open an unrelated row,
+    // or a row that is not there.
+    setOpenRow(null)
+    setPendingRemove(null)
   }
 
   if (!spec) {
@@ -938,133 +982,276 @@ function Inspector({
       )}
 
       {list && (
-        <div style={{ marginTop: 16 }}>
+        <div
+          style={{
+            marginTop: 6,
+            paddingTop: 10,
+            borderTop: "1px solid var(--line)",
+          }}
+        >
+          {/*
+            THE HEADER ROW — `:69`. Label, count and the add control on ONE
+            line, the control pushed right by `margin-left:auto`.
+
+            What shipped put the count at the far right of a
+            `space-between` row and the add control on a line of its own
+            BELOW every row, so on a seven-item menu the way to add an
+            eighth was off the bottom of the list.
+          */}
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{list.label}</div>
+            <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+              {listCount(rows.length, list.max)}
+            </span>
+
+            {/*
+              TINTED AT THE CAP, NOT DISABLED — `addC` (:200) and `add`
+              (:201). The press is accepted and answered with the cap
+              sentence. What shipped disabled the button and hung that
+              sentence in a `title` tooltip: a keyboard user never reads it,
+              and a pointer user has to hover a dead control to find out
+              why it is dead.
+            */}
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                if (rows.length >= list.max) {
+                  toast(listCapRefusal(list.label, list.max))
+
+                  return
+                }
+
+                setDraft((d) => ({
+                  ...d,
+                  [list.key]: [
+                    ...((d[list.key] as unknown[]) ?? []),
+                    seedListRow(list.fields, ICONS),
+                  ],
+                }))
+
+                // `setState({ open: arr.length })` — the new row opens
+                // itself, so the operator is typing into it rather than
+                // hunting for which of eight collapsed rows just appeared.
+                setOpenRow(rows.length)
+              }}
+              style={{
+                marginLeft: "auto",
+                fontSize: 12,
+                fontWeight: 500,
+                color: addTone(rows.length, list.max),
+                background: "transparent",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 8,
+                padding: "5px 10px",
+                cursor: readOnly ? "not-allowed" : "pointer",
+                opacity: readOnly ? 0.55 : 1,
+              }}
+            >
+              + Add
+            </button>
+          </div>
+
           <div
             style={{
               display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
+              flexDirection: "column",
+              gap: 6,
+              marginTop: 8,
             }}
           >
-            <div style={{ fontSize: 12.5, fontWeight: 600 }}>{list.label}</div>
-            <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-              {rows.length} of {list.max}
-            </span>
+            {rows.map((row, index) => {
+              const cells = row as Record<string, unknown>
+              const first = cells[list.fields[0].key]
+              const open = openRow === index
+
+              return (
+                <div
+                  key={index}
+                  style={{
+                    border: "1px solid var(--line-strong)",
+                    borderRadius: 11,
+                    background: "var(--panel)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "8px 10px",
+                    }}
+                  >
+                    {/*
+                      THE ROW IS NAMED BY ITS OWN FIRST FIELD and collapses
+                      — `title`, `caret` and `tog` at :202-203. What shipped
+                      numbered the rows `1`, `2`, `3` and left every field
+                      open beneath each one, so a seven-item menu was a wall
+                      of inputs with nothing to scan.
+                    */}
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setOpenRow((current) =>
+                          current === index ? null : index
+                        )
+                      }
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "left",
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        fontSize: 12.5,
+                        fontWeight: 500,
+                        color: "var(--txt)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {open ? "▾" : "▸"} {listRowTitle(first)}
+                    </button>
+
+                    {/*
+                      THE DRAWN GLYPHS — :72. Bare ▲ ▼ ✕ at 10px/10px/12px
+                      in `padding:2px 4px` with no border, in place of three
+                      bordered 24×24 `IconBtn`s carrying ↑ ↓ ×.
+
+                      `up` and `down` (:204-205) are SILENT NO-OPS at the
+                      ends — `if (i === 0) return` — not disabled controls,
+                      and they carry the open row with the item they move.
+                    */}
+                    <Glyph
+                      label={`Move ${list.label} ${index + 1} up`}
+                      size={10}
+                      tone="var(--txt3)"
+                      disabled={readOnly}
+                      onPress={() => {
+                        if (index === 0) return
+
+                        setDraft((d) => {
+                          const next = [...((d[list.key] as unknown[]) ?? [])]
+                          const held = next[index]
+
+                          next[index] = next[index - 1]
+                          next[index - 1] = held
+
+                          return { ...d, [list.key]: next }
+                        })
+
+                        setOpenRow(index - 1)
+                      }}
+                    >
+                      ▲
+                    </Glyph>
+
+                    <Glyph
+                      label={`Move ${list.label} ${index + 1} down`}
+                      size={10}
+                      tone="var(--txt3)"
+                      disabled={readOnly}
+                      onPress={() => {
+                        if (index >= rows.length - 1) return
+
+                        setDraft((d) => {
+                          const next = [...((d[list.key] as unknown[]) ?? [])]
+                          const held = next[index]
+
+                          next[index] = next[index + 1]
+                          next[index + 1] = held
+
+                          return { ...d, [list.key]: next }
+                        })
+
+                        setOpenRow(index + 1)
+                      }}
+                    >
+                      ▼
+                    </Glyph>
+
+                    {/*
+                      TINTED AT THE FLOOR, NOT DISABLED — `rmC` (:202) and
+                      `rm` (:206), on the add control's rule. Above the
+                      floor the press opens a CONFIRM: what shipped removed
+                      the row on a single click with nothing to undo it, on
+                      a surface whose every other destructive press asks.
+                    */}
+                    <Glyph
+                      label={`Remove ${list.label} ${index + 1}`}
+                      size={12}
+                      tone={removeTone(rows.length, list.min)}
+                      disabled={readOnly}
+                      onPress={() => {
+                        if (rows.length <= list.min) {
+                          toast(listFloorRefusal(spec.label, list.min))
+
+                          return
+                        }
+
+                        setPendingRemove(index)
+                      }}
+                    >
+                      ✕
+                    </Glyph>
+                  </div>
+
+                  {open && (
+                    <div
+                      style={{
+                        padding: "2px 10px 10px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      {list.fields.map((field) =>
+                        renderField(
+                          `${index}-${field.key}`,
+                          field.label,
+                          field.kind,
+                          cells[field.key],
+                          (v) => putRow(index, field.key, v)
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
 
-          {rows.map((row, index) => (
-            <div
-              key={index}
-              style={{
-                ...PANEL,
-                padding: 10,
-                marginTop: 8,
-                boxShadow: "none",
-                background: "var(--panel)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
-                  {index + 1}
-                </span>
-                <span style={{ display: "flex", gap: 2 }}>
-                  <IconBtn
-                    label={`Move ${list.label} ${index + 1} up`}
-                    disabled={readOnly || index === 0}
-                    onClick={() =>
-                      setDraft((d) => {
-                        const next = [...((d[list.key] as unknown[]) ?? [])]
-                        const [r] = next.splice(index, 1)
-
-                        next.splice(index - 1, 0, r)
-
-                        return { ...d, [list.key]: next }
-                      })
-                    }
-                  >
-                    ↑
-                  </IconBtn>
-                  <IconBtn
-                    label={`Move ${list.label} ${index + 1} down`}
-                    disabled={readOnly || index >= rows.length - 1}
-                    onClick={() =>
-                      setDraft((d) => {
-                        const next = [...((d[list.key] as unknown[]) ?? [])]
-                        const [r] = next.splice(index, 1)
-
-                        next.splice(index + 1, 0, r)
-
-                        return { ...d, [list.key]: next }
-                      })
-                    }
-                  >
-                    ↓
-                  </IconBtn>
-                  <IconBtn
-                    label={`Remove ${list.label} ${index + 1}`}
-                    disabled={readOnly || rows.length <= list.min}
-                    onClick={() =>
-                      setDraft((d) => ({
-                        ...d,
-                        [list.key]: ((d[list.key] as unknown[]) ?? []).filter(
-                          (_, i) => i !== index
-                        ),
-                      }))
-                    }
-                  >
-                    ×
-                  </IconBtn>
-                </span>
-              </div>
-
-              {list.fields.map((field) =>
-                renderField(
-                  `${index}-${field.key}`,
-                  field.label,
-                  field.kind,
-                  (row as Record<string, unknown>)[field.key],
-                  (v) => putRow(index, field.key, v)
-                )
+          {pendingRemove !== null && rows[pendingRemove] !== undefined && (
+            <SiteDialog
+              title={removeItemConfirm(
+                (rows[pendingRemove] as Record<string, unknown>)[
+                  list.fields[0].key
+                ]
               )}
-            </div>
-          ))}
+              body={REMOVE_ITEM_BODY}
+              onCancel={() => setPendingRemove(null)}
+              confirm={{
+                label: REMOVE_ITEM_VERB,
+                tone: "var(--neg)",
+                onPress: () => {
+                  const going = pendingRemove
 
-          <div style={{ marginTop: 8 }}>
-            <Btn
-              kind="quiet"
-              disabled={readOnly || rows.length >= list.max}
-              title={
-                rows.length >= list.max
-                  ? `${list.label} holds at most ${list.max}.`
-                  : undefined
-              }
-              onClick={() =>
-                setDraft((d) => ({
-                  ...d,
-                  [list.key]: [...((d[list.key] as unknown[]) ?? []), {}],
-                }))
-              }
-            >
-              Add
-            </Btn>
-            {rows.length <= list.min && list.min > 0 && (
-              <span
-                style={{
-                  fontSize: 11.5,
-                  color: "var(--txt4)",
-                  marginLeft: 8,
-                }}
-              >
-                {list.label} needs at least {list.min}.
-              </span>
-            )}
-          </div>
+                  setDraft((d) => ({
+                    ...d,
+                    [list.key]: ((d[list.key] as unknown[]) ?? []).filter(
+                      (_, i) => i !== going
+                    ),
+                  }))
+
+                  setOpenRow(null)
+                  setPendingRemove(null)
+                },
+              }}
+            />
+          )}
         </div>
       )}
 

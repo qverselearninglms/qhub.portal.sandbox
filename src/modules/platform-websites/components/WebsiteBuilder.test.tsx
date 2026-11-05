@@ -615,3 +615,397 @@ describe("the confirm dialog, as :125-135 draws it", () => {
     expect(style).toContain("var(--txt2)")
   })
 })
+
+/* ───────────── a section's repeating list, as :69-80 and :200-206 draw it ─ */
+
+describe("the inspector's repeating list", () => {
+  /** The hero, whose list is `news` at min 1 / max 4. */
+  const openHero = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          d.textContent?.includes("Hero & news") &&
+          d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  const heroWith = (news: Array<Record<string, unknown>>) => ({
+    sections: [
+      section("topbar", 1, { pinned: true }),
+      section("header", 2, { alwaysOn: true }),
+      section("hero", 3, { data: { news } }),
+      section("footer", 4, { alwaysOn: true }),
+    ],
+  })
+
+  const press = async (label: string) => {
+    await act(async () => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.getAttribute("aria-label") === label
+      )
+
+      ;(button as HTMLButtonElement | undefined)?.click()
+    })
+  }
+
+  const pressText = async (exact: string) => {
+    await act(async () => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === exact
+      )
+
+      ;(button as HTMLButtonElement | undefined)?.click()
+    })
+  }
+
+  const story = (headline: string) => ({ t: headline, d: "12 Oct" })
+
+  /**
+   * The inspector's own row headers, in order, carets included.
+   *
+   * `text()` cannot stand in for this. The preview rendered beside the
+   * inspector draws the SERVER's sections, so a story's words are on screen
+   * whether or not the draft still holds the row — and the hero's top-level
+   * fields include their own "Headline", so that word is there either way.
+   * These buttons are the editor's list and nothing else.
+   */
+  const rowTitles = () =>
+    Array.from(host.querySelectorAll("button"))
+      .map((b) => b.textContent ?? "")
+      .filter((t) => t.startsWith("▸ ") || t.startsWith("▾ "))
+
+  /* ── the rows are named and collapsed ─────────────────────────────────── */
+
+  /*
+   * :202 — `title: String(it[LL.fields[0][0]] || "Untitled").slice(0, 60)`
+   * with `caret` and `tog`. The shipped rows were numbered 1, 2, 3 with every
+   * field open beneath each, so a seven-item menu was a wall of inputs.
+   */
+  it("names each row by its own first field, collapsed", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    expect(rowTitles()).toEqual(["\u25b8 Matriculation", "\u25b8 Convocation"])
+
+    // Collapsed. "Date" is the signal, not "Headline": the hero's own
+    // top-level fields include a "Headline" too, so that word is on screen
+    // either way and an assertion on it cannot fail.
+    expect(text()).not.toContain("Date")
+  })
+
+  it("opens one row at a time, and closes it again", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    await pressText("▸ Matriculation")
+    expect(text()).toContain("Date")
+
+    // `tog: open: S.open === i ? -1 : i` — opening the second closes the
+    // first, so the body on screen is only ever one row's.
+    await pressText("▸ Convocation")
+    expect(rowTitles()).toEqual(["▸ Matriculation", "▾ Convocation"])
+
+    await pressText("▾ Convocation")
+    expect(rowTitles()).toEqual(["▸ Matriculation", "▸ Convocation"])
+    expect(text()).not.toContain("Date")
+  })
+
+  /* ── the cap ──────────────────────────────────────────────────────────── */
+
+  it("states the cap beside the label before anything is pressed", async () => {
+    await openHero(heroWith([story("One"), story("Two")]))
+
+    expect(text()).toContain("2 of 4")
+  })
+
+  /*
+   * :201 — the press is ACCEPTED at the cap and answered. What shipped
+   * disabled the control and hung the sentence in a `title` tooltip, which a
+   * keyboard user never reads.
+   */
+  it("refuses the fifth story by name, and adds nothing", async () => {
+    await openHero(
+      heroWith([story("One"), story("Two"), story("Three"), story("Four")])
+    )
+
+    mocks.toasts.length = 0
+
+    await pressText("+ Add")
+
+    expect(mocks.toasts).toEqual(["News rail: up to 4."])
+    expect(text()).toContain("4 of 4")
+
+    // And the control answered rather than sat inert.
+    const add = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "+ Add"
+    )
+
+    expect((add as HTMLButtonElement).disabled).toBe(false)
+    expect(add?.getAttribute("style")).toContain("var(--txt4)")
+  })
+
+  it("adds a seeded row below the cap, and opens it", async () => {
+    await openHero(heroWith([story("One")]))
+
+    mocks.toasts.length = 0
+
+    await pressText("+ Add")
+
+    expect(mocks.toasts).toEqual([])
+    expect(text()).toContain("2 of 4")
+
+    // `add` seeds every field and opens the new row — :201. An empty object,
+    // which is what shipped, gives the row no title to collapse under.
+    expect(text()).toContain("▾ New")
+    expect(text()).toContain("Headline")
+  })
+
+  /* ── the floor ────────────────────────────────────────────────────────── */
+
+  /*
+   * :206 — and the sentence names the SECTION, because that is what stops
+   * rendering. The shipped sentence named the list and sat permanently on
+   * screen beside the add button whether or not anyone had pressed anything.
+   */
+  it("refuses the last story, naming the section", async () => {
+    await openHero(heroWith([story("Only one")]))
+
+    mocks.toasts.length = 0
+
+    await press("Remove News rail 1")
+
+    expect(mocks.toasts).toEqual(["Hero & news needs at least 1."])
+    expect(text()).toContain("Only one")
+
+    // No dialog: the refusal is the whole answer.
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull()
+  })
+
+  it("does not say the floor sentence until the press", async () => {
+    await openHero(heroWith([story("Only one")]))
+
+    expect(text()).not.toContain("needs at least")
+  })
+
+  /*
+   * TWO CASES, NOT ONE. A second `mount()` in the same case re-renders the
+   * SAME component instance: the inspector stays open on the hero, so the
+   * click finds no section row, and `forType` is unchanged so the draft is
+   * not re-seeded. The second tone was being read off the first site.
+   */
+  it("tints the remove glyph at the floor", async () => {
+    await openHero(heroWith([story("Only one")]))
+
+    const glyph = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Remove News rail 1"
+    )
+
+    expect(glyph?.getAttribute("style")).toContain("var(--line-strong)")
+  })
+
+  it("lights it as soon as there is one to spare", async () => {
+    await openHero(heroWith([story("One"), story("Two")]))
+
+    const glyph = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Remove News rail 1"
+    )
+
+    expect(glyph?.getAttribute("style")).toContain("var(--neg)")
+  })
+
+  /* ── the confirm ──────────────────────────────────────────────────────── */
+
+  /*
+   * :206 builds a `cf` — the same dialog shape the publish confirm uses. What
+   * shipped removed the row on a single click, on a surface whose every other
+   * destructive press asks first.
+   */
+  it("asks before removing, naming the row", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    await press("Remove News rail 1")
+
+    const dialog = host.querySelector('[role="alertdialog"]')
+
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain("Remove “Matriculation”?")
+    expect(dialog?.textContent).toContain(
+      "It comes off the draft. The live site keeps it until you publish."
+    )
+
+    // Still there — asking is not doing.
+    expect(rowTitles()).toEqual(["▸ Matriculation", "▸ Convocation"])
+  })
+
+  it("removes it on the confirm, and keeps it on Cancel", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    await press("Remove News rail 1")
+    await pressText("Cancel")
+
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(rowTitles()).toEqual(["▸ Matriculation", "▸ Convocation"])
+
+    await press("Remove News rail 1")
+    await pressText("Remove")
+
+    // `rowTitles()`, not `text()`: the PREVIEW beside the inspector renders
+    // the SERVER's sections, so the removed story is still on screen until
+    // the section is saved. A `text()` assertion here would be reading the
+    // preview and calling it the editor.
+    expect(rowTitles()).toEqual(["▸ Convocation"])
+    expect(text()).toContain("1 of 4")
+  })
+
+  it("gives the confirm the drawn destructive ground", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    await press("Remove News rail 1")
+
+    const confirm = Array.from(
+      host.querySelector('[role="alertdialog"]')?.querySelectorAll("button") ??
+        []
+    ).find((b) => b.textContent === "Remove")
+
+    // `okBg: "var(--neg)"` — the same chrome as the publish confirm, a
+    // different ground, which is what `cf.okBg` is for.
+    expect(confirm?.getAttribute("style")).toContain("var(--neg)")
+    expect(confirm?.getAttribute("style")).toContain("border-radius: 10px")
+  })
+
+  /* ── reordering ───────────────────────────────────────────────────────── */
+
+  /*
+   * :204-205 — SILENT NO-OPS at the ends, not disabled controls, and the open
+   * row travels with the item it moves.
+   */
+  it("moves a row and carries the open body with it", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    await pressText("▸ Convocation")
+    await press("Move News rail 2 up")
+
+    // Convocation is now first AND still the open one.
+    expect(text()).toContain("▾ Convocation")
+    expect(text()).toContain("▸ Matriculation")
+  })
+
+  it("does nothing at the ends rather than refusing", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    mocks.toasts.length = 0
+
+    const up = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Move News rail 1 up"
+    )
+
+    expect((up as HTMLButtonElement).disabled).toBe(false)
+
+    await press("Move News rail 1 up")
+
+    expect(mocks.toasts).toEqual([])
+    expect(text()).toContain("▸ Matriculation")
+  })
+
+  /* ── the row's own chrome ─────────────────────────────────────────────── */
+
+  /*
+   * SIX VALUES THAT NOTHING WAS READING. Each of these mutated cleanly green
+   * on the first pass, which means the drawn row could have been undone by
+   * the next edit in this file without a single case noticing. They are
+   * geometry, so they are asserted off the style attribute rather than
+   * inferred from behaviour.
+   */
+  it("gives the row the drawn edge, radius and ground", async () => {
+    await openHero(heroWith([story("Matriculation")]))
+
+    const title = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "▸ Matriculation"
+    )
+    const header = title?.parentElement
+    const row = header?.parentElement
+    const style = row?.getAttribute("style") ?? ""
+
+    // :71 — `--line-strong` at radius 11, not `PANEL`'s `--line` at 10.
+    //
+    // happy-dom SPLITS a `border` shorthand whose colour is a custom
+    // property into width/style/colour longhands, so the shorthand string is
+    // never in the attribute. The colour longhand is the discriminating half:
+    // `--line` does not contain `-strong`.
+    expect(style).toContain("border-color: var(--line-strong)")
+    expect(style).toContain("border-radius: 11px")
+    expect(style).toContain("var(--panel)")
+
+    // :72 — the padding is on the HEADER, not the row, so a collapsed row is
+    // the header's height and nothing more.
+    expect(header?.getAttribute("style")).toContain("padding: 8px 10px")
+    expect(header?.getAttribute("style")).toContain("gap: 6px")
+
+    // :70 — the rows are a 6px column, not an 8px margin on each.
+    expect(row?.parentElement?.getAttribute("style")).toContain("gap: 6px")
+  })
+
+  it("insets the open body as drawn, tight to the header", async () => {
+    await openHero(heroWith([story("Matriculation")]))
+
+    await pressText("▸ Matriculation")
+
+    const title = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "▾ Matriculation"
+    )
+    const body = title?.parentElement?.parentElement?.lastElementChild
+    const style = body?.getAttribute("style") ?? ""
+
+    // :73 — `padding:2px 10px 10px`, which closes the gap under the header
+    // rather than repeating it.
+    expect(style).toContain("padding: 2px 10px 10px")
+    expect(style).toContain("gap: 8px")
+  })
+
+  it("puts the add control on the label's line, pushed right", async () => {
+    await openHero(heroWith([story("Matriculation")]))
+
+    const add = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "+ Add"
+    )
+    const style = add?.getAttribute("style") ?? ""
+
+    // :69 — `margin-left:auto` inside the label's own row. What shipped put
+    // it on a line BELOW every row, so on a seven-item menu the way to add
+    // an eighth was off the bottom of the list.
+    expect(style).toContain("margin-left: auto")
+    expect(style).toContain("border-color: var(--line-strong)")
+    expect(style).toContain("border-radius: 8px")
+    expect(style).toContain("padding: 5px 10px")
+    expect(style).toContain("font-size: 12px")
+
+    // The label and the count are its siblings, not a `space-between` row
+    // with the count at the far edge.
+    const header = add?.parentElement
+
+    expect(header?.children).toHaveLength(3)
+    expect(header?.getAttribute("style")).not.toContain("space-between")
+    expect(header?.firstElementChild?.textContent).toBe("News rail")
+  })
+
+  it("draws the glyphs bare, not as bordered cells", async () => {
+    await openHero(heroWith([story("Matriculation"), story("Convocation")]))
+
+    const up = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.getAttribute("aria-label") === "Move News rail 1 up"
+    )
+    const style = up?.getAttribute("style") ?? ""
+
+    // :72 — 10px, `--txt3`, `padding:2px 4px`, no border. `IconBtn` was a
+    // bordered 24×24 cell on `--panel`, inside a row already on `--panel`.
+    expect(style).toContain("font-size: 10px")
+    expect(style).toContain("var(--txt3)")
+    expect(style).toContain("padding: 2px 4px")
+    expect(style).toContain("border: none")
+    expect(style).not.toContain("width: 24px")
+    expect(up?.textContent).toBe("▲")
+  })
+})
