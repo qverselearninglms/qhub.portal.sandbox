@@ -188,6 +188,26 @@ describe("the one write that answers in the field, not in a toast", () => {
   })
 
   /*
+   * AND THE GATE STILL FILTERS ON IT — a source assertion, because nothing
+   * else can make this one.
+   *
+   * `photo-upload-key.test.tsx` proves the two keys match against a real
+   * client, but it asks `useIsMutating` in a probe of its own. The builder's
+   * suite MOCKS the hook and feeds the count in, so the shell's own filter
+   * argument is never exercised anywhere: a mutation dropping it to a bare
+   * `useIsMutating()` passed all 250 cases.
+   *
+   * What that would do is not subtle. Every blur on this pane starts a
+   * section save, so an unfiltered count would grey Publish on and off
+   * through an ordinary editing session — and B137 §2(c)'s note, which says
+   * photos, would be on screen while no photo was uploading.
+   */
+  it("counts photo uploads and not every write in flight", () => {
+    expect(CODE).toContain("useIsMutating({ mutationKey: photoUploadKey })")
+    expect(CODE).not.toContain("useIsMutating()")
+  })
+
+  /*
    * AND EVERY OTHER WRITE STILL TOASTS. The factory above it is what carries
    * them, so taking the photo upload out of that voice must not have taken
    * the rest with it.
