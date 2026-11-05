@@ -388,3 +388,124 @@ describe("pressing Publish with nothing to publish", () => {
     )
   })
 })
+
+/* ─────────── the sections row's geometry, and the warning that was absent ── */
+
+describe("the section row, as :48-51 draws it", () => {
+  /*
+   * THE ARROWS MOVED SIDES. :48 puts a VERTICAL `▲`/`▼` stack at the row's
+   * LEFT EDGE, before the label. What shipped used `↑`/`↓` — different glyphs
+   * — as two bordered buttons laid out horizontally on the RIGHT, so the
+   * control that reorders sat where the control that hides sits, on the far
+   * side of the row from the thing it moves.
+   */
+  it("draws the drawn glyphs, not arrows of its own choosing", async () => {
+    await mount()
+
+    expect(text()).toContain("▲")
+    expect(text()).toContain("▼")
+    expect(text()).not.toContain("↑")
+    expect(text()).not.toContain("↓")
+  })
+
+  it("stacks them vertically", async () => {
+    await mount()
+
+    const up = Array.from(host?.querySelectorAll("button") ?? []).find((b) =>
+      b.getAttribute("aria-label")?.startsWith("Move Hero")
+    )
+
+    expect(up?.parentElement?.getAttribute("style")).toContain(
+      "flex-direction: column"
+    )
+  })
+
+  it("greys the glyph itself at the ends, not a button around it", async () => {
+    await mount()
+
+    const up = Array.from(host?.querySelectorAll("button") ?? []).find(
+      (b) => b.getAttribute("aria-label") === "Move Hero & news up"
+    )
+
+    // The first movable section cannot go up, and :48 tones the glyph
+    // `var(--line-strong)` rather than fading a bordered control.
+    const style = up?.getAttribute("style") ?? ""
+
+    expect(style).toContain("var(--line-strong)")
+    expect(style).toContain("border: none")
+  })
+
+  it("pills the ALWAYS ON marker and says what it means", async () => {
+    await mount()
+
+    const pill = Array.from(host?.querySelectorAll("span") ?? []).find(
+      (el) => el.textContent === "ALWAYS ON"
+    )
+
+    // :50 — a pill on `var(--panel)` at radius 999, with the drawn `title`.
+    expect(pill?.getAttribute("title")).toBe("Always shown")
+    expect(pill?.getAttribute("style")).toContain("var(--panel)")
+    expect(pill?.getAttribute("style")).toContain("border-radius: 999px")
+  })
+
+  it("draws the switch at 32×18 with no border", async () => {
+    await mount()
+
+    const toggle = Array.from(host?.querySelectorAll("button") ?? []).find(
+      (b) => b.getAttribute("aria-label")?.startsWith("Hide Hero")
+    )
+    const style = toggle?.getAttribute("style") ?? ""
+
+    // :51. The shipped 38×22 carried a border the canvas does not draw, which
+    // on a panel ground read as a third state.
+    expect(style).toContain("width: 32px")
+    expect(style).toContain("height: 18px")
+    expect(style).toContain("border: none")
+  })
+})
+
+describe("the inspector's hidden-section warning", () => {
+  const openHero = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          // `includes`, not `startsWith`: the row's text now OPENS with the
+          // reorder glyphs, because :48 puts that stack at the left edge
+          // before the label. A `startsWith` here was the first thing to
+          // notice the arrows had moved.
+          d.textContent?.includes("Hero & news") &&
+          d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  /*
+   * :59, GATED ON `offOn: !cur.on` — ABSENT ENTIRELY BEFORE THIS. An operator
+   * could fill in a hero, save it, look at the preview and see nothing, with
+   * the explanation one tab away in a list they had just left.
+   */
+  it("says so, and says where to fix it", async () => {
+    await openHero({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, { visible: false }),
+        section("footer", 4, { alwaysOn: true }),
+      ],
+    })
+
+    expect(text()).toContain(
+      "Hidden on the site. Switch it on in the section list to show it."
+    )
+  })
+
+  it("stays quiet on a section that is switched on", async () => {
+    await openHero()
+
+    expect(text()).not.toContain("Hidden on the site")
+  })
+})

@@ -427,6 +427,67 @@ function SectionsTab({
               opacity: section.visible ? 1 : 0.6,
             }}
           >
+            {/*
+              :48 — A VERTICAL STACK AT THE ROW'S LEFT EDGE, before the label:
+              `▲` over `▼` at 10px, gap 2, `padding:1px 3px`. No border and no
+              background — the disabled tone is on the GLYPH itself
+              (`var(--line-strong)`), not on a button around it.
+
+              What shipped used `↑` / `↓` — different glyphs — as two 24×24
+              bordered buttons laid out horizontally on the row's RIGHT, so
+              the control that reorders sat where the control that hides sits,
+              on the far side of the row from the thing it moves.
+            */}
+            {canMove && !readOnly && (
+              <span
+                style={{ display: "flex", flexDirection: "column", gap: 2 }}
+              >
+                <button
+                  type="button"
+                  aria-label={`Move ${spec?.label ?? section.type} up`}
+                  disabled={at <= 0 || reorder.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    move(section.type, -1)
+                  }}
+                  style={{
+                    border: "none",
+                    background: "none",
+                    padding: "1px 3px",
+                    fontSize: 10,
+                    lineHeight: 1,
+                    cursor: at <= 0 ? "default" : "pointer",
+                    color: at <= 0 ? "var(--line-strong)" : "var(--txt3)",
+                  }}
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${spec?.label ?? section.type} down`}
+                  disabled={at >= movable.length - 1 || reorder.isPending}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    move(section.type, 1)
+                  }}
+                  style={{
+                    border: "none",
+                    background: "none",
+                    padding: "1px 3px",
+                    fontSize: 10,
+                    lineHeight: 1,
+                    cursor: at >= movable.length - 1 ? "default" : "pointer",
+                    color:
+                      at >= movable.length - 1
+                        ? "var(--line-strong)"
+                        : "var(--txt3)",
+                  }}
+                >
+                  ▼
+                </button>
+              </span>
+            )}
+
             <div style={{ minWidth: 0, flex: 1 }}>
               <div
                 style={{ fontSize: 13, fontWeight: 600, color: "var(--txt)" }}
@@ -434,11 +495,19 @@ function SectionsTab({
                 {spec?.label ?? section.type}
                 {section.alwaysOn && (
                   <span
+                    /* :50 — a pill on `var(--panel)` at radius 999, with the
+                       drawn `title` that says what the words mean. What
+                       shipped was bare text: no ground, no radius, no title,
+                       so the only explanation of "ALWAYS ON" was itself. */
+                    title="Always shown"
                     style={{
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      letterSpacing: "0.04em",
-                      color: "var(--txt4)",
+                      fontSize: 10,
+                      fontWeight: 600,
+                      letterSpacing: ".05em",
+                      color: "var(--txt3)",
+                      background: "var(--panel)",
+                      padding: "3px 7px",
+                      borderRadius: 999,
                       marginLeft: 7,
                     }}
                   >
@@ -450,25 +519,6 @@ function SectionsTab({
                 {spec?.sub ?? ""}
               </div>
             </div>
-
-            {canMove && !readOnly && (
-              <span style={{ display: "flex", gap: 2 }}>
-                <IconBtn
-                  label={`Move ${spec?.label ?? section.type} up`}
-                  disabled={at <= 0 || reorder.isPending}
-                  onClick={() => move(section.type, -1)}
-                >
-                  ↑
-                </IconBtn>
-                <IconBtn
-                  label={`Move ${spec?.label ?? section.type} down`}
-                  disabled={at >= movable.length - 1 || reorder.isPending}
-                  onClick={() => move(section.type, 1)}
-                >
-                  ↓
-                </IconBtn>
-              </span>
-            )}
 
             {!section.alwaysOn && (
               <button
@@ -483,25 +533,32 @@ function SectionsTab({
                   })
                 }}
                 style={{
-                  width: 38,
-                  height: 22,
+                  /* :51 — 32×18 with NO border, and the off track is
+                     `var(--line-strong)` rather than `var(--panel)`. The
+                     shipped 38×22 carried a border the canvas does not draw,
+                     which on a panel ground read as a third state. */
+                  width: 32,
+                  height: 18,
+                  flex: "0 0 32px",
                   borderRadius: 999,
-                  border: "1px solid var(--line-strong)",
+                  border: "none",
                   background: section.visible
                     ? "var(--accent)"
-                    : "var(--panel)",
+                    : "var(--line-strong)",
                   position: "relative",
                   cursor: readOnly ? "not-allowed" : "pointer",
-                  flex: "0 0 auto",
                 }}
               >
                 <span
                   style={{
+                    /* :51/:181 — a 14px knob at `left: 16px` on and `2px`
+                       off, inside the 32×18 track above. The shipped 16px
+                       knob at 18px sat 2px short of the track's own edge. */
                     position: "absolute",
                     top: 2,
-                    left: section.visible ? 18 : 2,
-                    width: 16,
-                    height: 16,
+                    left: section.visible ? 16 : 2,
+                    width: 14,
+                    height: 14,
                     borderRadius: 999,
                     background: "#fff",
                     transition: "left 120ms",
@@ -745,6 +802,30 @@ function Inspector({
       <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
         {spec.sub}
       </div>
+
+      {/*
+        :59, GATED ON `offOn: !cur.on` — ABSENT ENTIRELY BEFORE THIS.
+
+        The inspector gave no sign that the section being edited was switched
+        off, so an operator could fill in a hero, save it, look at the preview
+        and see nothing — with the explanation one tab away in a list they had
+        just left. The sentence also says where to fix it, which is the half a
+        bare "hidden" badge would not.
+      */}
+      {!section.visible && (
+        <div
+          style={{
+            fontSize: 12,
+            background: "var(--warn-bg)",
+            color: "var(--warn)",
+            padding: "8px 10px",
+            borderRadius: 9,
+            marginTop: 10,
+          }}
+        >
+          Hidden on the site. Switch it on in the section list to show it.
+        </div>
+      )}
 
       {spec.fields.map((field) =>
         renderField(field.key, field.label, field.kind, draft[field.key], (v) =>
@@ -1529,9 +1610,31 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           {tab === "Sections" &&
             (current ? (
               <div>
-                <Btn kind="quiet" onClick={() => setSelected(null)}>
-                  ← All sections
-                </Btn>
+                {/*
+                  :57 — plain accent text, and U+2039 SINGLE LEFT-POINTING
+                  ANGLE QUOTATION MARK. What shipped was U+2190 (a full
+                  arrow) inside a bordered quiet button, which reads as a
+                  control of the same weight as Publish rather than as a way
+                  back up a level.
+
+                  Still a real <button>: the canvas draws an onClick div
+                  because a canvas has no keyboard.
+                */}
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  style={{
+                    border: "none",
+                    background: "none",
+                    padding: 0,
+                    fontFamily: "inherit",
+                    fontSize: 12.5,
+                    color: "var(--accent)",
+                    cursor: "pointer",
+                  }}
+                >
+                  ‹ All sections
+                </button>
                 <div style={{ marginTop: 10 }}>
                   <Inspector
                     site={site}
