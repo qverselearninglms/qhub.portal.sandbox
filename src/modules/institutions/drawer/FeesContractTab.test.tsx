@@ -26,6 +26,10 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   setActive: vi.fn(),
   setActiveState: { isPending: false, isError: false, error: null as unknown },
+  addFee: vi.fn(),
+  addFeeState: { isPending: false, isError: false, error: null as unknown },
+  removeFee: vi.fn(),
+  removeFeeState: { isPending: false, isError: false, error: null as unknown },
 }))
 
 vi.mock("@/modules/institutions/hooks/use-fee-contract", () => ({
@@ -43,6 +47,14 @@ vi.mock("@/modules/institutions/hooks/use-fee-contract", () => ({
   useSetFeeActive: () => ({
     mutate: mocks.setActive,
     ...mocks.setActiveState,
+  }),
+  useAddContractFee: () => ({
+    mutate: mocks.addFee,
+    ...mocks.addFeeState,
+  }),
+  useRemoveContractFee: () => ({
+    mutate: mocks.removeFee,
+    ...mocks.removeFeeState,
   }),
 }))
 
@@ -146,6 +158,14 @@ beforeEach(() => {
   mocks.setActiveState.isPending = false
   mocks.setActiveState.isError = false
   mocks.setActiveState.error = null
+  mocks.addFee.mockReset()
+  mocks.addFeeState.isPending = false
+  mocks.addFeeState.isError = false
+  mocks.addFeeState.error = null
+  mocks.removeFee.mockReset()
+  mocks.removeFeeState.isPending = false
+  mocks.removeFeeState.isError = false
+  mocks.removeFeeState.error = null
 })
 
 describe("the per-row on/off knob", () => {
@@ -650,5 +670,222 @@ describe("the header line", () => {
     mount(tab())
 
     expect(text()).not.toContain("effective from")
+  })
+})
+
+/* ──────── "+ Add another fee", and the ✕ that is the family rule ──────── */
+
+/**
+ * ===================================================================
+ * THE TWO DRAWN WRITES THIS PANE HAD NO CONTROL FOR
+ * ===================================================================
+ * `Fee Contract Setup.dc.html` draws a dashed "+ Add another fee" with a
+ * caption under it (:96-97) and a per-row ✕ (:85). Neither shipped — and
+ * EVERYTHING UNDER THEM already existed with no caller: the endpoints
+ * (`POST`/`DELETE …/fee-contract/fees`), the service methods (`addFee`,
+ * `removeFee`) and the hooks (`useAddContractFee`, `useRemoveContractFee`).
+ * So the contract could be authored by curl and not by the screen that is
+ * for authoring it.
+ */
+describe("adding a fee", () => {
+  const addButton = () =>
+    Array.from(host?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent === "+ Add another fee"
+    ) as HTMLButtonElement | undefined
+
+  it("draws the control and its caption as the canvas writes them", () => {
+    mocks.read.mockReturnValue(loaded(aCard()))
+    mount(tab())
+
+    expect(addButton()).toBeTruthy()
+    expect(text()).toContain(
+      "For anything else the contract names — acceptance, ID card, convocation."
+    )
+    /*
+     * The dashed accent border is the drawing (:96), not a house button —
+     * asserted in PARTS because jsdom splits a `border` shorthand that holds
+     * a custom property into `border-width/style/color` all set to the
+     * variable. The browser resolves it correctly; this is the test
+     * environment's parse, and the two parts still fail on a solid border or
+     * a different token.
+     */
+    const style = addButton()?.getAttribute("style") ?? ""
+
+    expect(style).toContain("dashed")
+    expect(style).toContain("var(--accent-brd)")
+  })
+
+  /**
+   * THE CANVAS'S OWN DEFAULTS (`addFee` :605 over `mk` :389), and the two
+   * that are NOT the canvas's are the ones to watch: `category: "OTHER"`
+   * because the three session-scoped categories would make `sessionId`
+   * required, and NO `feeKey` because the API's is `Rule::in(FeeFamilies::
+   * ALL)` and a generated one would 422.
+   */
+  it("sends the drawn defaults, and no family key", () => {
+    mocks.read.mockReturnValue(loaded(aCard()))
+    mount(tab())
+
+    act(() => addButton()?.click())
+
+    expect(mocks.addFee).toHaveBeenCalledTimes(1)
+
+    const [body] = mocks.addFee.mock.calls[0] as [Record<string, unknown>]
+
+    expect(body).toEqual({
+      name: "New fee",
+      category: "OTHER",
+      amount: 0,
+      trigger: "bursary",
+      cadence: "once",
+    })
+    expect("feeKey" in body).toBe(false)
+  })
+
+  it("says so in the server's own words when the write is refused", () => {
+    mocks.read.mockReturnValue(loaded(aCard()))
+    mocks.addFeeState.isError = true
+    mocks.addFeeState.error = {
+      response: {
+        data: {
+          message:
+            "This institution already has a fee with that name and category for the same programme type, session and currency.",
+        },
+      },
+    }
+    mount(tab())
+
+    // The server's sentence, not "That fee could not be added." — on this
+    // pane the refusal is always more specific than anything written here.
+    expect(text()).toContain("already has a fee with that name")
+  })
+})
+
+describe("the per-row ✕, which is the family rule", () => {
+  const crosses = () =>
+    Array.from(host?.querySelectorAll("button") ?? []).filter(
+      (b) => b.getAttribute("title") === "Remove this fee"
+    )
+
+  /**
+   * ===================================================================
+   * THE DISCRIMINATING CASE, AND IT IS WHY THIS GUARD EXISTS
+   * ===================================================================
+   * `TenantFeeDraftService::delete()` validates NOTHING about families. It
+   * writes the trail, deletes the row, and lets the database refuse only
+   * where an invoice was raised. So on a sole-member reg/acc/tui row, hiding
+   * this control is the WHOLE of B133 §2's immutable-key rule as far as any
+   * surface is concerned — offer it and an operator can take Registration
+   * off a school's contract and the server will agree.
+   */
+  it("is withheld from a fee that is the only member of its family", () => {
+    mocks.read.mockReturnValue(
+      loaded(aCard({ live: { format: 2, fees: [aFee({ feeKey: "reg" })] } }))
+    )
+    mount(tab())
+
+    expect(crosses()).toHaveLength(0)
+  })
+
+  it("is offered on a custom fee, which has no family at all", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [aFee({ feeTypeId: 9, feeKey: null, name: "ID card" })],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    expect(crosses()).toHaveLength(1)
+  })
+
+  it("is offered on a family fee once a sibling shares the key", () => {
+    // Two rows of one family: either can go, and one is left behind.
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [
+              aFee({ feeTypeId: 1, feeKey: "tui", name: "Tuition" }),
+              aFee({
+                feeTypeId: 2,
+                feeKey: "tui",
+                name: "Tuition · part-time",
+              }),
+            ],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    expect(crosses()).toHaveLength(2)
+  })
+
+  it("removes the fee it sits on", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [aFee({ feeTypeId: 42, feeKey: null, name: "ID card" })],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    act(() => (crosses()[0] as HTMLButtonElement).click())
+
+    expect(mocks.removeFee).toHaveBeenCalledWith(42)
+  })
+
+  it("leaves room for itself so it cannot sit under the knob", () => {
+    // The knob is laid over the row at right:12 and is 34 wide; the ✕ is 24
+    // at right:54. Without the wider padding the row's text runs under both.
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [aFee({ feeTypeId: 9, feeKey: null, name: "ID card" })],
+          },
+        })
+      )
+    )
+    mount(tab())
+
+    const row = Array.from(host?.querySelectorAll("button") ?? []).find((b) =>
+      b.textContent?.includes("ID card")
+    )
+
+    expect(row?.getAttribute("style")).toContain("padding: 11px 84px 11px 12px")
+  })
+
+  it("says so in the server's own words when the delete is refused", () => {
+    mocks.read.mockReturnValue(
+      loaded(
+        aCard({
+          live: {
+            format: 2,
+            fees: [aFee({ feeTypeId: 9, feeKey: null, name: "ID card" })],
+          },
+        })
+      )
+    )
+    mocks.removeFeeState.isError = true
+    mocks.removeFeeState.error = {
+      response: {
+        data: { message: "An invoice was raised against that fee." },
+      },
+    }
+    mount(tab())
+
+    expect(text()).toContain("An invoice was raised against that fee.")
   })
 })

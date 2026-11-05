@@ -10,8 +10,10 @@ import {
   FEES_CONTRACT_PANE_TITLE,
 } from "@/modules/institutions/drawer/pane-signposts"
 import {
+  useAddContractFee,
   useFeeContract,
   usePublishContract,
+  useRemoveContractFee,
   useSaveContractDraft,
   useSetFeeActive,
 } from "@/modules/institutions/hooks/use-fee-contract"
@@ -374,6 +376,38 @@ function Header({
   )
 }
 
+/**
+ * Whether a fee's ✕ shows — `r.rmOn`, Fee Contract Setup.dc.html:445 and :451.
+ *
+ * The canvas is `x.kind === "Custom" || famN(x.key) > 1`: a fee with no family
+ * can always go, and a fee in a family can go while a sibling is left behind.
+ * In production terms a family is `feeKey`, which the API serves as null for a
+ * custom fee and never lets a row re-point once written.
+ *
+ * ===================================================================
+ * THIS RULE IS THE ONLY THING KEEPING THE THREE STANDARD FEES ON A CONTRACT
+ * ===================================================================
+ * `TenantFeeDraftService::delete()` validates NOTHING about families — it
+ * writes the trail, deletes the row, and lets the DATABASE refuse where an
+ * invoice was raised against it. So hiding the ✕ is not a courtesy here, it
+ * is the whole of B133 §2's immutable-key rule as far as this surface is
+ * concerned: offer it on a sole-member reg/acc/tui row and an operator can
+ * take Registration off a school's contract.
+ *
+ * That is the INVERSE of the usual hazard on this pane — a UI offering what
+ * the backend refuses. Here the backend would accept it. If the rule is meant
+ * to be a rule, it belongs on the server as well; raised, and the control is
+ * drawn as the canvas draws it meanwhile.
+ */
+export function removableFee(
+  fee: Pick<WireContractFee, "feeKey">,
+  fees: Array<Pick<WireContractFee, "feeKey">>
+): boolean {
+  if (fee.feeKey === null) return true
+
+  return fees.filter((other) => other.feeKey === fee.feeKey).length > 1
+}
+
 function FeeList({
   tenantId,
   contract,
@@ -396,6 +430,8 @@ function FeeList({
    * seeds every new school three INACTIVE rows is the state it meets first.
    */
   const setActive = useSetFeeActive(tenantId)
+  const addFee = useAddContractFee(tenantId)
+  const removeFee = useRemoveContractFee(tenantId)
 
   return (
     <div style={CARD}>
@@ -445,6 +481,7 @@ function FeeList({
         {fees.map((fee) => {
           const tag = feeTag(fee, short)
           const scoped = isScoped(fee.appliesTo)
+          const removable = removableFee(fee, fees)
 
           return (
             /*
@@ -488,8 +525,16 @@ function FeeList({
                       : "transparent"
                   }`,
                   borderRadius: 13,
-                  // Room on the right for the knob, which is laid over the row.
-                  padding: "11px 52px 11px 12px",
+                  /*
+                   * Room on the right for the knob, which is laid over the
+                   * row — and for the ✕ beside it when the fee can go. The
+                   * canvas puts both in one flex row after a `flex:1` name
+                   * block (Fee Contract Setup.dc.html:80-86); here they are
+                   * laid over a real <button>, so the room is padding.
+                   */
+                  padding: removable
+                    ? "11px 84px 11px 12px"
+                    : "11px 52px 11px 12px",
                   opacity: fee.isActive ? 1 : 0.6,
                 }}
               >
@@ -564,6 +609,61 @@ function FeeList({
               </button>
 
               {/*
+                THE ✕ — Fee Contract Setup.dc.html:85. 24×24, radius 7, a
+                `var(--line-strong)` border, an 11px `var(--txt3)` glyph, and
+                the drawn `title="Remove this fee"`.
+
+                LEFT OF THE KNOB, which is where the canvas's flex row puts
+                it, and laid over the row for the same reason the knob is: the
+                row is a real <button> and a button cannot nest. `right` is
+                the knob's 12 + its 34 + the canvas's 8px gap.
+
+                DELETED, NOT DEACTIVATED, and the two really are different
+                acts — the knob is `is_active` and keeps the row's history,
+                the ✕ takes the fee off the contract. The server says so in
+                its own words and refuses the delete where an invoice was
+                raised against the fee, which is the refusal that matters.
+
+                NO UNDO. The canvas draws one on its toast (`:352`) and it is
+                not liftable: three keys the editor writes — `commissionBps`,
+                `waivers` and `codes` — exist only on the UPDATE validator,
+                and `validated()` strips an unlisted key before the write. So
+                restoring one fee is create + patch + activation + N rule
+                posts, under a NEW id, non-atomic. A confirm-before-remove is
+                asked of Design instead; until then the ✕ is a single press
+                and the server's refusals are what protect it.
+              */}
+              {removable && (
+                <button
+                  type="button"
+                  title="Remove this fee"
+                  aria-label={`Remove ${fee.name}`}
+                  disabled={removeFee.isPending}
+                  onClick={() => removeFee.mutate(fee.feeTypeId)}
+                  style={{
+                    position: "absolute",
+                    top: 12,
+                    right: 54,
+                    width: 24,
+                    height: 24,
+                    flex: "0 0 24px",
+                    borderRadius: 7,
+                    border: "1px solid var(--line-strong)",
+                    background: "none",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 11,
+                    fontFamily: "inherit",
+                    color: "var(--txt3)",
+                    cursor: "pointer",
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+
+              {/*
               THE KNOB. 34×18, accent when on — Fee Contract Setup.dc.html's
               `knob(on, toggle)`: `bg: on ? var(--accent) : var(--line-strong)`
               with the dot at 18px or 2px.
@@ -621,6 +721,114 @@ function FeeList({
           )
         })}
       </div>
+
+      {/*
+        "+ Add another fee" — Fee Contract Setup.dc.html:96, and its caption
+        at :97. A dashed accent border, centred, 12.5px/500.
+
+        A real <button>, as every other control on this pane is: the canvas
+        draws an onClick div because a canvas has no keyboard.
+
+        THE DEFAULTS ARE THE CANVAS'S OWN (`addFee`, :605, over `mk`, :389):
+        `name: "New fee"`, `trigger: "bursary"`, `cadence: "once"` and a flat
+        amount of 0 — and `on: true`, which is why nothing here switches the
+        new fee off. `bursary` and `once` are both real enum values
+        (`FeeTriggers::BURSARY`, `FeeCadences::ONCE`), and `OTHER` is the
+        category a custom fee takes: the three session-scoped categories
+        would make `sessionId` required, which the canvas's new fee has not
+        got.
+
+        NO `feeKey`. The canvas generates one; the API's `feeKey` is
+        `Rule::in(FeeFamilies::ALL)` and a family is written once and never
+        re-pointed, so a generated key would 422. Null is what the server
+        serves for a custom fee and is what makes this one removable.
+
+        A SECOND PRESS CAN 422, and that is the server's own voice rather than
+        a gate invented here: the unique key spans (programme category,
+        category, name, session, currency), so a second "New fee" in the same
+        scope collides and the refusal reads "Edit that fee instead of adding
+        a second one". That sentence is aimed at a name an operator typed, and
+        here the button chose it — raised as server copy. The refusal is
+        surfaced below rather than swallowed.
+      */}
+      <button
+        type="button"
+        disabled={addFee.isPending}
+        onClick={() =>
+          addFee.mutate(
+            {
+              name: "New fee",
+              category: "OTHER",
+              amount: 0,
+              trigger: "bursary",
+              cadence: "once",
+            },
+            // The canvas selects the fee it just made (`sel: id`), so the
+            // editor beside the list opens on it.
+            { onSuccess: (created) => onSelect(created.feeTypeId) }
+          )
+        }
+        style={{
+          marginTop: 10,
+          width: "100%",
+          fontSize: 12.5,
+          fontWeight: 500,
+          fontFamily: "inherit",
+          color: "var(--accent)",
+          border: "1px dashed var(--accent-brd)",
+          borderRadius: 12,
+          padding: 10,
+          textAlign: "center",
+          background: "none",
+          cursor: "pointer",
+        }}
+      >
+        + Add another fee
+      </button>
+
+      <div
+        style={{
+          fontSize: 11,
+          color: "var(--txt4)",
+          marginTop: 8,
+          lineHeight: 1.5,
+        }}
+      >
+        For anything else the contract names — acceptance, ID card, convocation.
+      </div>
+
+      {/*
+        Both writes answer in the shipped failure voice, beside the knob's own
+        refusal above — B144 §A1's one voice across the console. The server's
+        sentence first, because on this pane it is always more specific than
+        anything written here: an invoice raised against a fee, a duplicate in
+        the same scope, a term the model refuses.
+      */}
+      {addFee.isError && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--neg)",
+            marginTop: 8,
+            lineHeight: 1.5,
+          }}
+        >
+          {serverWords(addFee.error) ?? "That fee could not be added."}
+        </div>
+      )}
+
+      {removeFee.isError && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--neg)",
+            marginTop: 8,
+            lineHeight: 1.5,
+          }}
+        >
+          {serverWords(removeFee.error) ?? "That fee could not be removed."}
+        </div>
+      )}
     </div>
   )
 }
