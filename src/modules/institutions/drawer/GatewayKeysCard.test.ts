@@ -1,6 +1,24 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
+
+/**
+ * The card's source, comments stripped, for the one assertion that is about
+ * a string the card no longer SENDS rather than one it renders: a toast fires
+ * on a mutation and never reaches `renderToStaticMarkup`.
+ */
+const CODE = readFileSync(
+  path.resolve(
+    process.cwd(),
+    "src/modules/institutions/drawer/GatewayKeysCard.tsx"
+  ),
+  "utf8"
+)
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 
 /**
  * The gateway card replaces a surface that was reporting the wrong thing: the
@@ -129,7 +147,158 @@ describe("the gateway keys card", () => {
     const html = await render(config())
 
     expect(html).toContain("Public key")
-    expect(html).toContain("globalpay_public_key")
+  })
+
+  /*
+   * ===================================================================
+   * THE ROW HEADER, AS MI:3501 DRAWS IT
+   * ===================================================================
+   * The case above used to assert that `globalpay_public_key` — the raw row
+   * name — rendered. It did, and the canvas draws no such cell: the slot
+   * beside the label holds the TIER. So that assertion was pinning the
+   * deviation, which is why removing it is the fix and not a weakening.
+   */
+  it("prints the drawn label at the drawn weight, and not the row's key", async () => {
+    const html = await render(config())
+
+    expect(html).toContain(
+      '<div style="font-size:13px;font-weight:500">Public key (sent as apiKey)</div>'
+    )
+    expect(html).not.toContain("globalpay_public_key")
+  })
+
+  it("draws the tier chip beside it, toned by which gate the row blocks", async () => {
+    // `requiredFor: "checkout"` on the fixture, so `var(--series2)`.
+    expect(await render(config())).toContain(
+      '<span class="qhub-mono" style="font-size:9.5px;color:var(--series2)">Before checkout</span>'
+    )
+  })
+
+  it("tones a verify-tier row differently, since the two gates are not one", async () => {
+    const html = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_secret_key",
+            label: "Secret key",
+            kind: "secret",
+            owner: "institution",
+            platformWritten: true,
+            requiredFor: "verify",
+            set: true,
+            value: null,
+          },
+        ],
+      })
+    )
+
+    expect(html).toContain(
+      '<span class="qhub-mono" style="font-size:9.5px;color:var(--warn)">Before verify</span>'
+    )
+  })
+
+  /*
+   * NO CHIP ON THE THIRD TIER. `globalpay_base_url` is `required_for`
+   * FOR_NOTHING and the canvas's derivation is a two-armed ternary, so there
+   * is no drawn treatment for it. A chip reading "Before checkout" on a row
+   * whose own declaration says "unset is a configured state and never a gap"
+   * would contradict the readiness register.
+   */
+  it("draws no tier chip for a row that gates neither", async () => {
+    const html = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_base_url",
+            label: "API host",
+            kind: "url",
+            owner: "platform",
+            platformWritten: true,
+            requiredFor: "nothing",
+            set: true,
+            value: "https://api.globalpay.test",
+          },
+        ],
+      })
+    )
+
+    expect(html).toContain("API host")
+    expect(html).not.toContain("Before checkout")
+    expect(html).not.toContain("Before verify")
+  })
+
+  /*
+   * ===================================================================
+   * THE STATE LINE'S THREE STATES (MI:3501, gateway.js:150)
+   * ===================================================================
+   * The card printed a right-aligned "Set" / "Not set" and NEVER a value, so
+   * a row the API discloses in full read as the word "Set". The third state
+   * is the one that was missing entirely.
+   */
+  it("says Not set, in the drawn refusal tone, for a row with nothing in it", async () => {
+    expect(await render(config())).toContain(
+      '<div class="qhub-mono" style="font-size:11px;color:var(--neg);margin-top:2px">Not set</div>'
+    )
+  })
+
+  it("says stored encrypted only where the API actually withholds the value", async () => {
+    const html = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_secret_key",
+            label: "Secret key",
+            kind: "secret",
+            owner: "institution",
+            platformWritten: true,
+            requiredFor: "verify",
+            set: true,
+            value: null,
+          },
+        ],
+      })
+    )
+
+    expect(html).toContain(
+      'color:var(--txt2);margin-top:2px">Set · stored encrypted · never shown<'
+    )
+  })
+
+  /*
+   * THE THIRD STATE, AND THE DISCRIMINATING ONE. `set: true` with a non-null
+   * `value` is a row the server chose to disclose — `shownValue()` returns
+   * null for a credential and for an unset row, so a value arriving at all IS
+   * the server's answer to the disclosure question. The card must print it,
+   * and must NOT claim it is encrypted.
+   */
+  it("prints the value itself for a row the server discloses", async () => {
+    const html = await render(
+      config({
+        data: [
+          {
+            key: "globalpay_base_url",
+            label: "API host",
+            kind: "url",
+            owner: "platform",
+            platformWritten: true,
+            requiredFor: "nothing",
+            set: true,
+            value: "https://api.globalpay.test",
+          },
+        ],
+      })
+    )
+
+    expect(html).toContain(
+      'color:var(--txt2);margin-top:2px">https://api.globalpay.test<'
+    )
+    /*
+     * Scoped to the STATE LINE, not the document: the card's drawn sub-line
+     * legitimately contains "stored encrypted" — that is sentence one, and it
+     * is true of the two rows it names. A bare negative here was asserting
+     * against the copy this same commit lifted.
+     */
+    expect(html).not.toContain('margin-top:2px">Set · stored encrypted')
   })
 
   /**
@@ -318,5 +487,80 @@ describe("the gateway keys card", () => {
 
   it("renders nothing until the read answers", async () => {
     expect(await render(undefined)).toBe("")
+  })
+})
+
+/*
+ * ===================================================================
+ * THE SUB-LINE — MI:3498, AND THE SENTENCE THAT IS WITHHELD
+ * ===================================================================
+ * The canvas draws one static sub-line directly under the `Keys` head. It had
+ * been re-authored into a single sentence and moved to the FOOT of the card,
+ * after the row loop, at `var(--txt4)`/1.6 instead of `var(--txt3)`/1.5.
+ *
+ * The re-authoring also made it FALSE. "Keys are stored encrypted and never
+ * shown again" is a universal claim, and only `KIND_SECRET` is encrypted —
+ * every public, URL, identifier and choice row on this card is stored in the
+ * clear and handed back in full. The drawn sentence SCOPES the claim to the
+ * two rows it is true of.
+ */
+describe("the drawn sub-line", () => {
+  it("renders sentence one with its scope intact, under the head", async () => {
+    const html = await render(config())
+
+    // Position: the head div is immediately followed by the sub-line div, as
+    // MI:3497-3498 draws them. Asserted together so a sub-line that drifted
+    // back to the foot fails here rather than passing on a substring.
+    expect(html).toContain(
+      '<div style="font-size:15px;font-weight:600">Keys</div>' +
+        '<div style="font-size:12px;color:var(--txt3);margin-top:2px;line-height:1.5">' +
+        "Secret key and webhook secret are write-only — stored encrypted, " +
+        "never shown; Replace is the only edit."
+    )
+  })
+
+  it("renders sentence three, which points at a card that ships", async () => {
+    // `PaymentChangesCard` mounts on this same pane, and the write abandons
+    // itself if the audit row cannot be written — so this sentence is true.
+    expect(await render(config())).toContain(
+      "Who changed what, and when, is in Changes."
+    )
+  })
+
+  it("no longer makes the re-authored universal claim", async () => {
+    const html = await render(config())
+
+    expect(html).not.toContain("Keys are stored encrypted and never shown")
+    // And the toast's copy of the same false claim is gone with it.
+    expect(CODE).not.toContain("cannot be read back")
+  })
+
+  /*
+   * THE WITHHELD SENTENCE. "The public key is made for the browser and shown
+   * in full." True on Credo and on Paystack, FALSE on Global Pay — where
+   * `globalpay_public_key` is the AES-256 key a delivery is decrypted with
+   * (`GatewayKeys.php:1020`, sole entry of `WEBHOOK_AES_KEY_ROWS` at `:1215`).
+   * The canvas draws the sub-line once, above a provider-dependent loop, so
+   * one sentence has to be true of all three and is not.
+   *
+   * This guard exists because a later pass reading only the canvas would
+   * "restore" it, and the restored sentence would tell an operator that the
+   * key authenticating Qverse's own inbound webhooks is safe to hand to a
+   * front end. The question is whether such a row should be DISCLOSED at all,
+   * which is a server question — see
+   * DESIGN_NOTE_the_keys_sub_line_calls_a_webhook_auth_key_a_browser_key.md.
+   */
+  it("withholds the middle sentence, because it is false on the live provider", async () => {
+    const html = await render(config())
+
+    expect(html).not.toContain("made for the browser")
+    expect(html).not.toContain("shown in full")
+  })
+
+  it("still carries the two sentences that are true, so the guard cannot be satisfied by dropping the sub-line", async () => {
+    const html = await render(config())
+
+    expect(html).toContain("Secret key and webhook secret are write-only")
+    expect(html).toContain("is in Changes.")
   })
 })

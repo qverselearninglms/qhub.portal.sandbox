@@ -987,3 +987,49 @@ describe("the invoice row's drawn hover", () => {
     expect(FLAT).not.toContain("onMouseEnter=")
   })
 })
+
+/*
+ * ===================================================================
+ * THE OUTSTANDING TILE IS A FACT ABOUT THE SCHOOL, NOT ABOUT THE FILTER
+ * ===================================================================
+ * It was passed `rows` — the status/period filter's output — so clicking the
+ * drawn "Paid" segment made the tile answer "Nothing due" over a school that
+ * owed money, and clicking a period silently narrowed the debt to that
+ * period. A money total that moves when you change what you are LOOKING at
+ * is not reporting a balance.
+ *
+ * ASSERTED AT SOURCE, AND THE LIMIT IS WORTH STATING. The filter is `useState`
+ * inside the component, so server-rendered markup only ever shows the default
+ * "All" — where `all` and `rows` are the same set and no rendered assertion
+ * can tell the two apart. The wiring is the thing that broke, so the wiring is
+ * what is pinned, and the pair below is what makes it discriminating: an
+ * over-correction that moved the ROW LIST onto `all` too would satisfy the
+ * first assertion and fail the second.
+ *
+ * The canvas cannot settle it either way — `dBillStats` (MI:8102-8107) is a
+ * static literal with sample values and derives nothing. What it does show is
+ * that this pane distinguishes the two sets on purpose: `iCount` (MI:8110) is
+ * "{shown} of {total} invoices", a sentence that only reads if the surface
+ * knows the shown set is a slice.
+ */
+describe("the Outstanding tile's scope", () => {
+  it("totals every invoice, not the filtered slice", () => {
+    expect(CODE).toContain('<Stat label="Outstanding" value={outstanding(all)}')
+    // The JSX-attribute form, because the prose above quotes the old call and
+    // `CODE` strips only line comments.
+    expect(CODE).not.toContain("value={outstanding(rows)}")
+  })
+
+  it("still shows the FILTERED invoices in the list and its count", () => {
+    // So the fix cannot be "everything reads `all`", which would make the
+    // status segment and the period tabs do nothing at all.
+    expect(CODE).toContain("{rows.map(")
+    expect(CODE).toContain("invoiceCount(rows.length, all.length)")
+  })
+
+  it("keeps the derivation of the filtered set where it was", () => {
+    expect(CODE).toContain(
+      "const rows = all.filter( (i) => matchesStatus(i, status) && withinPeriod(i, period) )"
+    )
+  })
+})

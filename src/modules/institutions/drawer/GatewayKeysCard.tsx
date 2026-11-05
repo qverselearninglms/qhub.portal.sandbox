@@ -89,6 +89,76 @@ type GatewayConfig = {
 
 const PLATFORM = "platform"
 
+/**
+ * The tier chip beside a key's label — `k.tier` / `k.tierC` (MI:3501).
+ *
+ * `gateway.js:153` derives it: `s[3] === "checkout" ? "Before checkout" :
+ * "Before verify"`, in `var(--series2)` and `var(--warn)` respectively. B84's
+ * rule is what it is for — a checkout never opens unless BOTH tiers are
+ * complete, so "which of the two does this row block" is the question an
+ * operator is actually asking of this list.
+ *
+ * It reads `requiredFor`, which the API already serves
+ * (`TenantGatewayConfigService::describe()`, the row's `'requiredFor' =>
+ * $descriptor['required_for']`).
+ *
+ * NO CHIP FOR `nothing`. The canvas's derivation is a two-armed ternary, so a
+ * third tier has no drawn treatment — and one row really is in it,
+ * `globalpay_base_url` (`GatewayKeys.php`, `required_for` FOR_NOTHING). Its
+ * own declaration explains why: there is no readiness clause for a missing
+ * API host, an unset host defaults to the documented one, "so unset is a
+ * configured state and never a gap". A chip reading "Before checkout" on it
+ * would contradict the register. Returning null is the honest answer until
+ * Design draws a third.
+ */
+function tierChip(
+  requiredFor: string
+): { label: string; color: string } | null {
+  if (requiredFor === "checkout") {
+    return { label: "Before checkout", color: "var(--series2)" }
+  }
+
+  if (requiredFor === "verify") {
+    return { label: "Before verify", color: "var(--warn)" }
+  }
+
+  return null
+}
+
+/**
+ * The state line under a key's label — `k.state` / `k.stateC` (MI:3501).
+ *
+ * `gateway.js:150` is `v ? (s[2] ? "Set · stored encrypted · never shown" :
+ * v.val) : "Not set"`, toned `var(--txt2)` when set and `var(--neg)` when not.
+ *
+ * THREE STATES, AND THE SHIPPED CARD HAD ONE AND A HALF. It printed a
+ * right-aligned "Set" / "Not set" and never a value — so a row the API
+ * discloses IN FULL was displayed as the word "Set", and the drawn
+ * distinction between a withheld credential and a readable one was gone.
+ *
+ * READ OFF THE WIRE RATHER THAN OFF `kind`. `value` is null exactly when the
+ * API would not disclose the row — `shownValue()` returns null for a
+ * credential or an unset row, and `set` carries the difference between them.
+ * So "withheld" is `set && value === null`, which is the server's own answer
+ * to the disclosure question rather than this card's second guess at it.
+ * `kind === "secret"` is ALMOST that test and not quite: a row stranded by an
+ * APP_KEY rotation answers `set: false`, and a public row held encrypted
+ * answers `value: null` without being a secret.
+ */
+function stateLine(descriptor: CredentialRow): { text: string; color: string } {
+  if (!descriptor.set) {
+    return { text: "Not set", color: "var(--neg)" }
+  }
+
+  return {
+    text:
+      descriptor.value === null
+        ? "Set · stored encrypted · never shown"
+        : descriptor.value,
+    color: "var(--txt2)",
+  }
+}
+
 export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -121,7 +191,32 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
         return next
       })
       queryClient.invalidateQueries({ queryKey })
-      toast.success("Saved. It is stored encrypted and cannot be read back.")
+      /*
+       * THE SECOND CLAUSE WENT, BECAUSE IT WAS FALSE FOR MOST OF THESE ROWS.
+       * This fired for EVERY row the card writes, with no reference to
+       * `descriptor.kind`, and only `KIND_SECRET` is encrypted
+       * (`TenantCredential::put()` — `$encrypted = kind === KIND_SECRET`).
+       * `globalpay_public_key`, `globalpay_base_url`, `globalpay_merchant_id`,
+       * `paystack_public_key`, `credo_mode` and `credo_business_code` are all
+       * stored in the clear and handed straight back by `shownValue()`, so the
+       * toast told an operator a value was unreadable and the very next read
+       * printed it.
+       *
+       * The claim is not lost: it is DRAWN as a per-row state —
+       * "Set · stored encrypted · never shown" (MI:3501), now shipped in
+       * `stateLine()`, where it appears only on the rows the API actually
+       * withholds.
+       *
+       * AND "Saved." IS NOT THE DRAWN SENTENCE EITHER. `gateway.js:157` says
+       * "{actor} set {Provider}'s {key} for {SHORT}." (+ " Run a new test
+       * charge." while the live mode is the one in use), composed from
+       * `pgAudit.config`. That needs the operator's name and the school's
+       * short name, and this card is handed neither — it takes `tenantId`
+       * alone. Raised with Design with that dependency named rather than
+       * half-composed here; dropping a false clause is a deletion, inventing
+       * the replacement sentence would not be.
+       */
+      toast.success("Saved.")
     },
     onError: (error) => toast.error(writeFailure(error)),
   })
@@ -170,6 +265,48 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
       <div style={{ fontSize: 15, fontWeight: 600 }}>Keys</div>
 
       {/*
+        MI:3498's sub-line, UNDER THE HEAD at its drawn treatment — it had been
+        re-authored into one sentence and moved to the foot of the card, after
+        the row loop, at `var(--txt4)`/1.6.
+
+        SENTENCES ONE AND THREE, VERBATIM. Both are true of this API:
+         - Only `KIND_SECRET` is encrypted (`TenantCredential::put()`), and
+           `KIND_SECRET` is absent from `SHOWN_KINDS`, so `shownValue()`
+           returns null for exactly the two rows this sentence names. The
+           re-authored version said "Keys are", universally, which was false
+           for every public, URL, identifier and choice row on the card.
+         - `TenantGatewayConfigService` writes the audit row FIRST and abandons
+           the write if the trail could not be written, and
+           `PaymentChangesCard` — the "Changes" this points at — mounts beside
+           this card on the same pane.
+
+        THE MIDDLE SENTENCE IS WITHHELD: "The public key is made for the
+        browser and shown in full." True on Credo and on Paystack, whose own
+        declaration note says "the public key is for Paystack's client-side
+        Inline" — and FALSE on Global Pay, the provider new checkouts run on,
+        where `globalpay_public_key` is the AES-256 key a delivery is
+        decrypted with and the sole entry of `WEBHOOK_AES_KEY_ROWS`. The
+        canvas draws this sub-line ONCE, above a provider-dependent loop, so
+        one sentence has to be true of all three and is not. Raised in
+        DESIGN_NOTE_the_keys_sub_line_calls_a_webhook_auth_key_a_browser_key.md
+        — it asks whether such a row should be disclosed at all, which is a
+        server question, so the sentence waits on that rather than being
+        reworded here.
+      */}
+      <div
+        style={{
+          fontSize: 12,
+          color: "var(--txt3)",
+          marginTop: 2,
+          lineHeight: 1.5,
+        }}
+      >
+        Secret key and webhook secret are write-only — stored encrypted, never
+        shown; Replace is the only edit. Who changed what, and when, is in
+        Changes.
+      </div>
+
+      {/*
         `?? []` LIKE EVERY OTHER CARD IN THIS DRAWER (HeldPaymentsCard:171 is
         `queue.data ?? []`). A card must not white-screen a whole tab because a
         payload arrived thinner than its type promised — the type is a claim
@@ -209,34 +346,56 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
         const writable =
           descriptor.platformWritten ?? descriptor.owner === PLATFORM
         const draft = drafts[descriptor.key] ?? ""
+        const tier = tierChip(descriptor.requiredFor)
+        const state = stateLine(descriptor)
 
         return (
           <div
             key={descriptor.key}
-            style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}
+            // MI:3500's own `padding:11px 0`.
+            style={{ padding: "11px 0", borderBottom: "1px solid var(--line)" }}
           >
+            {/*
+              MI:3501. The label and its tier chip share a baseline, the state
+              line sits under them at `margin-top:2px`, and the edit control
+              is the row's third child rather than a right-aligned word.
+
+              THE RAW ROW NAME IS GONE. A mono `globalpay_secret_key` was
+              printed beside the drawn label, and the canvas draws no such
+              cell — it draws the tier there. The key spelling is a storage
+              detail; the tier is what decides whether this row is stopping a
+              checkout or a verification.
+            */}
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 13, color: "var(--txt)" }}>
-                {descriptor.label}
-              </span>
-              <span
-                style={{
-                  fontFamily: "var(--mono, ui-monospace), monospace",
-                  fontSize: 11,
-                  color: "var(--txt4)",
-                }}
-              >
-                {descriptor.key}
-              </span>
-              <span
-                style={{
-                  marginLeft: "auto",
-                  fontSize: 12,
-                  color: isSet ? "var(--accent)" : "var(--txt4)",
-                }}
-              >
-                {isSet ? "Set" : "Not set"}
-              </span>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 13, fontWeight: 500 }}>
+                    {descriptor.label}
+                  </div>
+
+                  {tier !== null && (
+                    <span
+                      className="qhub-mono"
+                      style={{ fontSize: 9.5, color: tier.color }}
+                    >
+                      {tier.label}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className="qhub-mono"
+                  style={{ fontSize: 11, color: state.color, marginTop: 2 }}
+                >
+                  {state.text}
+                </div>
+              </div>
             </div>
 
             {!writable ? (
@@ -292,18 +451,6 @@ export function GatewayKeysCard({ tenantId }: { tenantId: number }) {
           </div>
         )
       })}
-
-      <div
-        style={{
-          fontSize: 12,
-          color: "var(--txt4)",
-          paddingTop: 12,
-          lineHeight: 1.6,
-        }}
-      >
-        Keys are stored encrypted and never shown again; replacing is the only
-        edit.
-      </div>
     </section>
   )
 }

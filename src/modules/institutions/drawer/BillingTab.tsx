@@ -259,7 +259,32 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
                   : "var(--txt)"
           }
         />
-        <Stat label="Outstanding" value={outstanding(rows)} />
+        {/*
+          OVER `all`, NOT `rows` — THE FILTER IS FOR BROWSING, THE TILE IS A
+          FACT ABOUT THE SCHOOL.
+
+          This read `outstanding(rows)`, and `rows` is the status/period
+          filter's output (:213). So clicking the drawn "Paid" segment made
+          the tile answer "Nothing due" over a school that owes money, and
+          clicking a period narrowed the debt to that period without saying
+          so. A tile that moves when you change what you are LOOKING at is
+          not reporting a balance.
+
+          The canvas cannot settle this one either way: `dBillStats`
+          (MI:8102-8107) is a static literal with sample values, so it
+          derives nothing. What it does show is that this pane distinguishes
+          the two sets deliberately — `iCount` (MI:8110) is
+          "{shown} of {total} invoices", which only reads as a sentence if
+          the surface knows that the shown set is a slice.
+
+          The drawn tile also carries `color: var(--neg)` on both its value
+          and its delta, where this one sets neither. NOT lifted: the literal
+          cannot say whether Outstanding is ALWAYS negative-toned or whether
+          that sample is red because its one invoice is overdue, and the
+          fleet-wide tile beside it (MI:8348) draws the same label with
+          `var(--txt)` and a warn delta. Asked of Design rather than guessed.
+        */}
+        <Stat label="Outstanding" value={outstanding(all)} />
         <Stat
           label="Invoices"
           value={String(rows.length)}
@@ -695,7 +720,13 @@ function Seg({
 }
 
 /**
- * Outstanding across the shown invoices.
+ * Outstanding across the invoices it is GIVEN — and the tile gives it all of
+ * them, never the filtered set.
+ *
+ * The sentence here used to read "across the shown invoices", which described
+ * the defect as though it were the design: the one caller passed the
+ * status/period filter's output, so the tile denied money that was owed as
+ * soon as an operator clicked "Paid". The caller says why it passes `all`.
  *
  * Per-currency, never summed. An institution billed in two currencies gets
  * both totals side by side — adding them would invent an exchange rate
