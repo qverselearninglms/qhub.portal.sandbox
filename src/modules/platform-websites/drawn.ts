@@ -31,6 +31,26 @@ export const SOCIAL_LABELS: Record<string, string> = {
 export const SOCIAL_PLACEHOLDER = "Leave empty to hide"
 
 /**
+ * The four social rows the canvas draws, in its own order — `socF`, `:216`.
+ *
+ * A FIXED LIST, which `Object.keys(site.socials)` is not. The server drops an
+ * empty link rather than storing it (`TenantSiteService.php:535`), so a
+ * pane deriving its rows from the served record loses a row the moment its
+ * link is cleared — and gains none for a network the school has never filled
+ * in. The canvas draws all four always and lets each one be empty.
+ *
+ * Kept beside `SOCIAL_LABELS` rather than replacing it: the labels stay keyed
+ * by the wire value, so a network the backend gains before Design names it
+ * still falls through to its own key.
+ */
+export const SOCIAL_NETWORKS: ReadonlyArray<string> = [
+  "facebook",
+  "instagram",
+  "linkedin",
+  "x",
+]
+
+/**
  * The custom domain's four drawn states — `Website Builder.dc.html:218`.
  *
  * ```

@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   reorder: vi.fn(),
   visibility: vi.fn(),
   publish: vi.fn(),
+  saveSection: vi.fn(),
+  saveSettings: vi.fn(),
   toasts: [] as string[],
 }))
 
@@ -44,8 +46,8 @@ vi.mock("../hooks/use-site-mutations", () => ({
     mutate: mocks.visibility,
     isPending: false,
   }),
-  useSaveSection: () => ({ mutate: vi.fn(), isPending: false }),
-  useSaveSettings: () => ({ mutate: vi.fn(), isPending: false }),
+  useSaveSection: () => ({ mutate: mocks.saveSection, isPending: false }),
+  useSaveSettings: () => ({ mutate: mocks.saveSettings, isPending: false }),
   useUploadLogo: () => ({ mutate: vi.fn(), isPending: false }),
   useRemoveLogo: () => ({ mutate: vi.fn(), isPending: false }),
   usePublishSite: () => ({ mutate: mocks.publish, isPending: false }),
@@ -130,6 +132,8 @@ beforeEach(() => {
   mocks.reorder.mockReset()
   mocks.visibility.mockReset()
   mocks.publish.mockReset()
+  mocks.saveSection.mockReset()
+  mocks.saveSettings.mockReset()
 })
 
 afterEach(() => {
@@ -1500,5 +1504,386 @@ describe("the Versions tab with nothing published", () => {
     })
 
     expect(host.textContent).not.toContain("Nothing published yet")
+  })
+})
+
+/* ───────────────────────────── the pane saves itself, :162 ─────────────── */
+
+describe("saving, which nothing on screen asks for", () => {
+  const openHero = async (data: Record<string, unknown> = {}) => {
+    await mount({
+      sections: [
+        section("topbar", 1, { pinned: true }),
+        section("header", 2, { alwaysOn: true }),
+        section("hero", 3, { data }),
+        section("footer", 4, { alwaysOn: true }),
+      ],
+      draftSavedAt: "2026-11-05T09:12:00.000Z",
+    })
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          d.textContent?.includes("Hero & news") &&
+          d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  /** A field by its drawn label — `Field` puts the label in the control's own `<label>`. */
+  const control = (label: string) =>
+    Array.from(host.querySelectorAll("label"))
+      .find((l) => l.querySelector("div")?.textContent === label)
+      ?.querySelector("input, textarea") as
+      | HTMLInputElement
+      | HTMLTextAreaElement
+      | undefined
+
+  /**
+   * Type into a control the way the browser does.
+   *
+   * REACT LISTENS TO THE SETTER, NOT THE PROPERTY. Assigning `.value`
+   * directly fires no `onChange`, so the component never learns the field was
+   * touched and a case written that way asserts against a field nobody has
+   * typed in. The prototype setter plus an `input` event is what React reads.
+   */
+  const type = async (label: string, value: string) => {
+    const el = control(label)
+
+    expect(el, `no field labelled ${JSON.stringify(label)}`).toBeTruthy()
+    expect(
+      el?.value,
+      `${JSON.stringify(label)} already holds ${JSON.stringify(value)}, so typing it fires nothing`
+    ).not.toBe(value)
+
+    const prototype =
+      el instanceof window.HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set
+
+    await act(async () => {
+      setter?.call(el, value)
+      el?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    expect(el?.value).toBe(value)
+  }
+
+  /**
+   * Leave the field.
+   *
+   * `focusout`, NOT `blur`: React has attached one listener at the root
+   * since 17, and the event that reaches `onBlur` from there is the bubbling
+   * one. A `blur` event does not bubble, so dispatching that fires nothing
+   * and every case below would pass on a pane that saved nowhere.
+   */
+  const leave = async (label: string) => {
+    const el = control(label)
+
+    expect(el, `no field labelled ${JSON.stringify(label)}`).toBeTruthy()
+
+    await act(async () => {
+      el?.dispatchEvent(new Event("focusout", { bubbles: true }))
+    })
+  }
+
+  const saved = () => mocks.saveSection.mock.calls.at(-1)?.[0]
+
+  it("saves a field when it is left, carrying the whole section", async () => {
+    await openHero({ btn: "Apply", rail: "Latest" })
+
+    await type("Button", "Apply now")
+
+    expect(mocks.saveSection).not.toHaveBeenCalled()
+
+    await leave("Button")
+
+    expect(mocks.saveSection).toHaveBeenCalledTimes(1)
+    expect(saved()).toEqual({
+      type: "hero",
+      /*
+       * THE WHOLE `data`, because the endpoint takes the whole `data`:
+       * `updateSection` validates `data` as a required array and stores it
+       * (`PlatformTenantSiteController.php:56`). A patch of one key would
+       * clear the rail label beside it.
+       */
+      data: { btn: "Apply now", rail: "Latest" },
+    })
+  })
+
+  it("writes nothing when a field is left untouched", async () => {
+    await openHero({ btn: "Apply" })
+
+    await leave("Button")
+
+    expect(mocks.saveSection).not.toHaveBeenCalled()
+  })
+
+  /*
+   * THE GUARD COMPARES AGAINST THE SERVER, not against the draft as the
+   * inspector opened it. A guard written the second way would still be dirty
+   * here — the draft has been edited twice — and would write a value the
+   * server already holds, on a field the operator thought better of.
+   */
+  it("writes nothing when the value is typed back to what the server holds", async () => {
+    await openHero({ btn: "Apply" })
+
+    await type("Button", "Apply now")
+    await type("Button", "Apply")
+    await leave("Button")
+
+    expect(mocks.saveSection).not.toHaveBeenCalled()
+  })
+
+  it("saves a textarea on the same rule", async () => {
+    await openHero({ text: "Old" })
+
+    await type("Text", "New")
+    await leave("Text")
+
+    expect(saved()).toEqual({ type: "hero", data: { text: "New" } })
+  })
+
+  /*
+   * A PRESS IS NOT TYPING. There is nothing half-finished about an icon
+   * chosen, a row added, a row moved or a row removed, so each saves itself
+   * rather than waiting for a blur that may never come — the operator can
+   * reorder a menu and switch tabs without touching a field.
+   */
+  it("saves on the press when a row is added", async () => {
+    await openHero({ news: [{ t: "Open day", d: "12 Nov" }] })
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => (b.textContent ?? "").includes("+ Add"))
+        ?.click()
+    })
+
+    expect(mocks.saveSection).toHaveBeenCalledTimes(1)
+    expect((saved()?.data as { news: unknown[] }).news).toHaveLength(2)
+  })
+
+  it("saves on the press when a row is reordered", async () => {
+    await openHero({
+      news: [
+        { t: "First", d: "1 Nov" },
+        { t: "Second", d: "2 Nov" },
+      ],
+    })
+
+    await act(async () => {
+      buttonsNamed("Move News rail 2 up")[0].click()
+    })
+
+    expect(mocks.saveSection).toHaveBeenCalledTimes(1)
+    expect(
+      (saved()?.data as { news: { t: string }[] }).news.map((r) => r.t)
+    ).toEqual(["Second", "First"])
+  })
+
+  it("saves on the press that confirms a removal, not on the one that asks", async () => {
+    await openHero({
+      news: [
+        { t: "First", d: "1 Nov" },
+        { t: "Second", d: "2 Nov" },
+      ],
+    })
+
+    await act(async () => {
+      buttonsNamed("Remove News rail 2")[0].click()
+    })
+
+    // The confirm is open and nothing has been written.
+    expect(host.querySelector('[role="alertdialog"]')).toBeTruthy()
+    expect(mocks.saveSection).not.toHaveBeenCalled()
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Remove")
+        ?.click()
+    })
+
+    expect(mocks.saveSection).toHaveBeenCalledTimes(1)
+    expect(
+      (saved()?.data as { news: { t: string }[] }).news.map((r) => r.t)
+    ).toEqual(["First"])
+  })
+
+  /*
+   * A REFUSED WRITE PUTS THE CONTROL BACK, which is the canvas's own
+   * behaviour: `act()` (:162) applies a change to the store and re-renders
+   * from it, so a change the store refuses is simply not on screen
+   * afterwards. A control left holding a value the server rejected is worse
+   * than refusing it, because the operator walks away believing it saved.
+   */
+  it("puts the field back to what the server holds when the write is refused", async () => {
+    mocks.saveSection.mockImplementation(
+      (
+        _variables: unknown,
+        options?: { onError?: (error: unknown) => void }
+      ) => {
+        options?.onError?.(new Error("refused"))
+      }
+    )
+
+    await openHero({ btn: "Apply" })
+
+    await type("Button", "Apply now")
+    await leave("Button")
+
+    expect(control("Button")?.value).toBe("Apply")
+  })
+
+  /*
+   * AND NOTHING ON SCREEN ASKS FOR ANY OF IT. The canvas has no Save
+   * control, and the one saved line it draws is the header's `savedLine`
+   * (:32) — `drawn.test.ts` guards the strings; this is the pane, with a
+   * section open and a save time on the wire, which is the state the second
+   * line used to appear in.
+   */
+  it("offers no Save button, and draws one saved line", async () => {
+    await openHero({ btn: "Apply" })
+
+    expect(text()).not.toContain("Save section")
+    expect(text()).not.toContain("Draft saved")
+    expect(text()).toContain("Saved ")
+  })
+})
+
+describe("the settings pane, which saves the control that fired it", () => {
+  const openSettings = async (over: Record<string, unknown> = {}) => {
+    await mount(over)
+
+    await act(async () => {
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Settings")
+        ?.click()
+    })
+  }
+
+  const control = (label: string) =>
+    Array.from(host.querySelectorAll("label"))
+      .find((l) => l.querySelector("div")?.textContent === label)
+      ?.querySelector("input") as HTMLInputElement | undefined
+
+  const type = async (label: string, value: string) => {
+    const el = control(label)
+
+    expect(el, `no field labelled ${JSON.stringify(label)}`).toBeTruthy()
+
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set
+
+    await act(async () => {
+      setter?.call(el, value)
+      el?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    expect(el?.value).toBe(value)
+  }
+
+  const leave = async (label: string) => {
+    await act(async () => {
+      control(label)?.dispatchEvent(new Event("focusout", { bubbles: true }))
+    })
+  }
+
+  /*
+   * ONE KEY, because `updateSettings` validates every key `sometimes` and
+   * fills only the columns the body carries
+   * (`TenantSiteService.php:508-526`). The button this replaced sent all
+   * four values on every press, so a phone number the server refused took
+   * the email with it.
+   */
+  it("sends the detail that changed and no other", async () => {
+    await openSettings()
+
+    await type("Phone", "0701 222 3344")
+    await leave("Phone")
+
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(1)
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({
+      phone: "0701 222 3344",
+    })
+  })
+
+  it("sends an emptied detail as null, not as a blank", async () => {
+    await openSettings()
+
+    await type("Email", "   ")
+    await leave("Email")
+
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({ email: null })
+  })
+
+  it("writes nothing when a detail is left untouched", async () => {
+    await openSettings()
+
+    await leave("Phone")
+    await leave("Email")
+    await leave("Address")
+
+    expect(mocks.saveSettings).not.toHaveBeenCalled()
+  })
+
+  /*
+   * THE WHOLE RECORD for a social link, because `socials` is one JSON column
+   * and the write REPLACES it (`TenantSiteService.php:528-539`). A patch of
+   * the one key that changed would clear the other three.
+   */
+  it("sends every social link when one of them changes", async () => {
+    await openSettings({ socials: { instagram: "ig.com/kasu" } })
+
+    await type("Facebook", "fb.com/kasu")
+    await leave("Facebook")
+
+    expect(mocks.saveSettings.mock.calls[0][0]).toEqual({
+      socials: { instagram: "ig.com/kasu", facebook: "fb.com/kasu" },
+    })
+  })
+
+  /*
+   * ALL FOUR ROWS, whatever the wire carries. The pane derived them from
+   * `Object.keys(site.socials)`, and the server drops an empty link rather
+   * than storing it — so a school with four links that cleared one answered
+   * with three, and the fourth row left the pane. On blur that would happen
+   * mid-edit, taking the row out from under the cursor.
+   */
+  it("draws the four drawn rows when the wire carries one", async () => {
+    await openSettings({ socials: { instagram: "ig.com/kasu" } })
+
+    expect(control("Facebook")).toBeTruthy()
+    expect(control("Instagram")?.value).toBe("ig.com/kasu")
+    expect(control("LinkedIn")).toBeTruthy()
+    expect(control("X")).toBeTruthy()
+  })
+
+  it("puts the detail back when the write is refused", async () => {
+    mocks.saveSettings.mockImplementation(
+      (
+        _variables: unknown,
+        options?: { onError?: (error: unknown) => void }
+      ) => {
+        options?.onError?.(new Error("refused"))
+      }
+    )
+
+    await openSettings()
+
+    await type("Phone", "0701 222 3344")
+    await leave("Phone")
+
+    expect(control("Phone")?.value).toBe("0803 000 1122")
+  })
+
+  it("offers no Save button", async () => {
+    await openSettings()
+
+    expect(text()).not.toContain("Save settings")
   })
 })

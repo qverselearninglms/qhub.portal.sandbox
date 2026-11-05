@@ -7,6 +7,7 @@ import {
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
+  SOCIAL_NETWORKS,
   SOCIAL_PLACEHOLDER,
   addTone,
   checklistMarker,
@@ -99,7 +100,48 @@ describe("the social rows", () => {
   it("is wired, and the raw key no longer reaches the label", () => {
     expect(CODE).toContain("label={SOCIAL_LABELS[network] ?? network}")
     expect(CODE).not.toContain("<Field key={network} label={network}>")
-    expect(CODE).toContain('placeholder="Leave empty to hide"')
+  })
+
+  /*
+   * THE PLACEHOLDER WAS DECLARED AND NOT USED, and the guard above is why it
+   * went unnoticed: it asserted the CONSTANT's value in one case and the
+   * component's own LITERAL in another, so both passed while nothing
+   * connected them. The pane held its own copy of the sentence.
+   *
+   * The two halves are one assertion now — the constant is what the input
+   * reads, and the literal is gone from the component.
+   */
+  it("reads the placeholder from the constant, not a second copy of it", () => {
+    expect(CODE).toContain("placeholder={SOCIAL_PLACEHOLDER}")
+    expect(CODE).not.toContain('placeholder="Leave empty to hide"')
+  })
+
+  /*
+   * THE DRAWN FOUR, ALWAYS. `socF` (:216) is a fixed list and the pane
+   * derived its rows from the served record instead — which the server does
+   * not promise, because `updateSettings` drops an empty link rather than
+   * storing it (`TenantSiteService.php:535`). A school with four links that
+   * cleared one answered with three, and the fourth row left the pane.
+   *
+   * It mattered more once the pane saved on blur: the row would go out from
+   * under the cursor mid-edit rather than after a press.
+   */
+  it("draws the four `socF` names, whatever the wire carries", () => {
+    expect(SOCIAL_NETWORKS).toEqual(["facebook", "instagram", "linkedin", "x"])
+    expect(Object.keys(SOCIAL_LABELS)).toEqual([...SOCIAL_NETWORKS])
+  })
+
+  it("no longer takes its rows from the served record", () => {
+    expect(CODE).toContain("{SOCIAL_NETWORKS.map((network) => (")
+    expect(CODE).not.toContain("Object.keys(site.socials)")
+  })
+
+  /*
+   * An invented sentence above the rows. :100 puts the heading straight
+   * against them, and each row's own placeholder already says it.
+   */
+  it("draws no sentence the canvas does not draw above the rows", () => {
+    expect(CODE).not.toContain("An empty link is hidden on the site")
   })
 })
 
@@ -190,17 +232,34 @@ describe("the header's saved line", () => {
   })
 
   /*
-   * A SECOND "Draft saved" SURVIVES, DELIBERATELY, and it is not this line.
-   * It sits beside the inspector's "Save section" button — and that BUTTON is
-   * itself undrawn: `Website Builder.dc.html:171` has every field's `onChange`
-   * call `act()` directly, so the canvas has no Save buttons at all and no
-   * line beside one. Both go together when the autosave item lands; removing
-   * the line now would leave a Save button with no feedback, which is worse
-   * than either state. Pinned so the pair cannot be half-done and forgotten.
+   * AND IT IS THE ONLY ONE. A second "Draft saved" used to sit beside the
+   * inspector's "Save section" button, and that button was itself undrawn:
+   * `Website Builder.dc.html:162` has every field's `onChange` call `act()`
+   * directly, so the canvas has no Save control anywhere and no line beside
+   * one.
+   *
+   * The pair was PINNED HERE until autosave landed, because taking the line
+   * away first would have left a Save button with no feedback — worse than
+   * either state. Autosave has landed (`../autosave`), so the guard inverts:
+   * both are gone, and neither can come back without reddening this.
+   *
+   * THE SETTINGS BUTTON WAS PINNED BY NOTHING, which is why it is named here
+   * too. It sent all four contact values on every press, so a refused phone
+   * number took the email with it.
    */
-  it("leaves the inspector's own saved line alone until autosave lands", () => {
-    expect(CODE).toContain("Draft saved {dayTimeWat(site.draftSavedAt)}")
-    expect(CODE).toContain('"Save section"')
+  it("is the only saved line, and no Save button survives", () => {
+    expect(CODE).not.toContain("Draft saved")
+    /*
+     * UNQUOTED, which is not a detail. These read `'"Save section"'` at
+     * first — the literal from the old `{save.isPending ? "Saving…" :
+     * "Save section"}` — and a mutation put the button back as plain JSX
+     * text, `<Btn …>Save section</Btn>`, which the guard sailed past. It was
+     * the rendered case next door that caught it. A guard shaped around the
+     * one spelling the code happened to use only ever catches that spelling.
+     */
+    expect(CODE).not.toContain("Save section")
+    expect(CODE).not.toContain("Save settings")
+    expect(CODE).not.toContain("Saving\u2026")
   })
 
   it("draws nothing at all when nothing has been saved", () => {

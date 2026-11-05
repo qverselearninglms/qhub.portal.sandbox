@@ -7,10 +7,13 @@ import { clockWat, dayTimeWat } from "@/lib/datetime"
 
 import { toast } from "sonner"
 
+import { socialStored, textDirty, trimmedOrNull } from "../autosave"
 import {
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
+  SOCIAL_NETWORKS,
+  SOCIAL_PLACEHOLDER,
   addTone,
   checklistMarker,
   domainLabel,
@@ -54,7 +57,9 @@ import {
   SECTION_TYPES,
   THEMES,
   type Site,
+  type SiteContact,
   type SiteSection,
+  type SiteSettingsPayload,
   themeById,
 } from "../types"
 
@@ -867,13 +872,50 @@ function Glyph({
  * caps here are what stops an operator writing a list the site cannot render,
  * and the floor is drawn as a reason rather than a silent disabled button.
  */
+/** The draft with one list row's field replaced. */
+function withRow(
+  draft: Record<string, unknown>,
+  listKey: string,
+  index: number,
+  key: string,
+  value: unknown
+): Record<string, unknown> {
+  const next = [...((draft[listKey] as unknown[] | undefined) ?? [])]
+
+  next[index] = { ...(next[index] as Record<string, unknown>), [key]: value }
+
+  return { ...draft, [listKey]: next }
+}
+
+/**
+ * What the server holds for one list row — the blur guard's other side.
+ *
+ * An empty row rather than a throw for an index the server has never seen:
+ * every way a row appears saves itself, so the only way to be here is a save
+ * that was refused, and that reverts the draft anyway.
+ */
+function storedRow(
+  data: Record<string, unknown>,
+  listKey: string,
+  index: number
+): Record<string, unknown> {
+  const held = (data[listKey] as unknown[] | undefined) ?? []
+
+  return (held[index] as Record<string, unknown> | undefined) ?? {}
+}
+
+/**
+ * The selected section's fields.
+ *
+ * IT TAKES NO `site`. It used to, for the saved line beside its Save button;
+ * the one saved line the canvas draws is the header's, and that one is drawn
+ * by the screen.
+ */
 function Inspector({
-  site,
   tenantId,
   section,
   readOnly,
 }: {
-  site: Site
   tenantId: number
   section: SiteSection
   readOnly: boolean
@@ -897,6 +939,20 @@ function Inspector({
 
   /** The row whose removal is being confirmed — `cf`, `:206`. */
   const [pendingRemove, setPendingRemove] = useState<number | null>(null)
+
+  /**
+   * Set by anything that wants the draft saved; cleared by the save it asks
+   * for. The write itself happens in the effect below, against the draft as
+   * that render drew it.
+   *
+   * WHY NOT SAVE FROM THE HANDLER: the photo field's setter runs after two
+   * waits — the operator choosing a file, then the upload answering — and by
+   * then the render that pressed Upload can be several keystrokes old. A
+   * handler that read its own render's `draft` would send the section as it
+   * looked BEFORE those keystrokes, and the server's answer would draw them
+   * away. Asking for the save instead, and letting a functional `setDraft`
+   * merge the photo into whatever the draft has become, keeps both.
+   */
 
   /*
    * Re-seed when the operator selects a different section. A `key` on the
@@ -924,20 +980,66 @@ function Inspector({
   const rows =
     (list ? (draft[list.key] as unknown[] | undefined) : undefined) ?? []
 
+  /**
+   * Save the section as `after` leaves it, and put the draft back to what the
+   * server holds if the write is refused.
+   *
+   * THE REVERT IS THE CANVAS'S OWN BEHAVIOUR. `act()` (:162) applies a change
+   * to the store and re-renders from it, so a change the store refuses is
+   * simply not on screen afterwards. Here the draft is a copy and nothing
+   * undoes it unless this does — and a control still holding a value the
+   * server rejected is the one state worse than refusing it, because the
+   * operator walks away believing it saved.
+   *
+   * NO SENTENCE IS DRAWN HERE. `useSiteWrite` already answers a refused write
+   * with the server's own words, and a line beside the control would say it
+   * twice. That is where this parts from the Registration Form Builder, whose
+   * save hook is silent and whose inspector draws the sentence itself.
+   */
+  const commit = (after: Record<string, unknown>) =>
+    save.mutate(
+      { type: section.type, data: after },
+      { onError: () => setDraft({ ...section.data }) }
+    )
+
+  /**
+   * The canvas's own `act()` (:162), under its own name — change the draft
+   * and save the result. Every press that is not typing goes through it.
+   *
+   * THE DRAFT IS UPDATED FUNCTIONALLY AND THE PAYLOAD IS NOT, deliberately.
+   * The photo field's setter runs after two waits — the operator choosing a
+   * file, then the upload answering — so `draft` here can be a few keystrokes
+   * old by the time it runs. Those keystrokes stay on screen, because the
+   * functional update merges the photo into whatever the draft has become,
+   * and they save themselves when their own field is left. What this write
+   * misses is carrying them EARLY, which costs nothing. A copy of the draft
+   * kept outside React to avoid that would be a second source of truth for
+   * the one thing on this pane that has to have one.
+   */
+  const act = (
+    change: (d: Record<string, unknown>) => Record<string, unknown>
+  ) => {
+    setDraft(change)
+    commit(change(draft))
+  }
+
+  /**
+   * A text field has been LEFT. It saves only if it holds something other
+   * than what the server holds, so tabbing through an untouched inspector
+   * writes nothing at all.
+   *
+   * `draft` is current here: a keystroke's render is flushed before the
+   * browser delivers the blur that follows it.
+   */
+  const leave = (value: unknown, stored: unknown) => {
+    if (textDirty(value, stored)) commit(draft)
+  }
+
   const put = (key: string, value: unknown) =>
     setDraft((d) => ({ ...d, [key]: value }))
 
   const putRow = (index: number, key: string, value: unknown) =>
-    setDraft((d) => {
-      const next = [...((d[list!.key] as unknown[] | undefined) ?? [])]
-
-      next[index] = {
-        ...(next[index] as Record<string, unknown>),
-        [key]: value,
-      }
-
-      return { ...d, [list!.key]: next }
-    })
+    setDraft((d) => withRow(d, list!.key, index, key, value))
 
   const pickPhoto = async (onPath: (path: string) => void) => {
     const input = document.createElement("input")
@@ -968,15 +1070,27 @@ function Inspector({
     input.click()
   }
 
-  const renderField = (
-    key: string,
-    label: string,
-    kind: string,
-    value: unknown,
-    set: (v: unknown) => void,
+  /**
+   * One field, in one of the two drawn scales.
+   *
+   * `set` writes the draft and nothing else — it is what a keystroke calls,
+   * and the write waits for `leave`. `setNow` writes the draft AND saves,
+   * which is what a press that is not typing calls: an icon chosen, a photo
+   * chosen, a photo removed. `stored` is what the server holds for this
+   * field, which is the other side of the blur guard.
+   */
+  const renderField = (field: {
+    key: string
+    label: string
+    kind: string
+    value: unknown
+    stored: unknown
+    set: (v: unknown) => void
+    setNow: (v: unknown) => void
     /** `"section"` for `:61-66`, `"row"` for `:73-79`. */
     scale: FieldScale
-  ) => {
+  }) => {
+    const { key, label, kind, value, stored, set, setNow, scale } = field
     const size = FIELD_SCALES[scale]
 
     if (kind === "area") {
@@ -987,6 +1101,7 @@ function Inspector({
             disabled={readOnly}
             value={String(value ?? "")}
             onChange={(e) => set(e.target.value)}
+            onBlur={() => leave(value, stored)}
             style={{
               ...fieldInputStyle(scale),
               resize: "vertical",
@@ -1036,7 +1151,7 @@ function Inspector({
             <button
               type="button"
               disabled={readOnly || photo.isPending}
-              onClick={() => void pickPhoto((path) => set(path))}
+              onClick={() => void pickPhoto((path) => setNow(path))}
               style={{
                 fontSize: size.upload.fontSize,
                 color: "var(--txt2)",
@@ -1065,7 +1180,7 @@ function Inspector({
             {photoRemovable(kind, value) && !readOnly && (
               <button
                 type="button"
-                onClick={() => set(null)}
+                onClick={() => setNow(null)}
                 style={{
                   fontSize: size.upload.fontSize,
                   color: "var(--neg)",
@@ -1115,7 +1230,7 @@ function Inspector({
                   aria-label={icon}
                   aria-pressed={icon === value}
                   disabled={readOnly}
-                  onClick={() => set(icon)}
+                  onClick={() => setNow(icon)}
                   style={{
                     aspectRatio: "1",
                     borderRadius: size.icon.borderRadius,
@@ -1157,6 +1272,7 @@ function Inspector({
           disabled={readOnly}
           value={String(value ?? "")}
           onChange={(e) => set(e.target.value)}
+          onBlur={() => leave(value, stored)}
           style={fieldInputStyle(scale)}
         />
       </Field>
@@ -1195,14 +1311,16 @@ function Inspector({
       )}
 
       {spec.fields.map((field) =>
-        renderField(
-          field.key,
-          field.label,
-          field.kind,
-          draft[field.key],
-          (v) => put(field.key, v),
-          "section"
-        )
+        renderField({
+          key: field.key,
+          label: field.label,
+          kind: field.kind,
+          value: draft[field.key],
+          stored: section.data[field.key],
+          set: (v) => put(field.key, v),
+          setNow: (v) => act((d) => ({ ...d, [field.key]: v })),
+          scale: "section",
+        })
       )}
 
       {list && (
@@ -1246,7 +1364,7 @@ function Inspector({
                   return
                 }
 
-                setDraft((d) => ({
+                act((d) => ({
                   ...d,
                   [list.key]: [
                     ...((d[list.key] as unknown[]) ?? []),
@@ -1357,7 +1475,7 @@ function Inspector({
                       onPress={() => {
                         if (index === 0) return
 
-                        setDraft((d) => {
+                        act((d) => {
                           const next = [...((d[list.key] as unknown[]) ?? [])]
                           const held = next[index]
 
@@ -1381,7 +1499,7 @@ function Inspector({
                       onPress={() => {
                         if (index >= rows.length - 1) return
 
-                        setDraft((d) => {
+                        act((d) => {
                           const next = [...((d[list.key] as unknown[]) ?? [])]
                           const held = next[index]
 
@@ -1433,14 +1551,21 @@ function Inspector({
                       }}
                     >
                       {list.fields.map((field) =>
-                        renderField(
-                          `${index}-${field.key}`,
-                          field.label,
-                          field.kind,
-                          cells[field.key],
-                          (v) => putRow(index, field.key, v),
-                          "row"
-                        )
+                        renderField({
+                          key: `${index}-${field.key}`,
+                          label: field.label,
+                          kind: field.kind,
+                          value: cells[field.key],
+                          stored: storedRow(section.data, list.key, index)[
+                            field.key
+                          ],
+                          set: (v) => putRow(index, field.key, v),
+                          setNow: (v) =>
+                            act((d) =>
+                              withRow(d, list.key, index, field.key, v)
+                            ),
+                          scale: "row",
+                        })
                       )}
                     </div>
                   )}
@@ -1464,7 +1589,7 @@ function Inspector({
                 onPress: () => {
                   const going = pendingRemove
 
-                  setDraft((d) => ({
+                  act((d) => ({
                     ...d,
                     [list.key]: ((d[list.key] as unknown[]) ?? []).filter(
                       (_, i) => i !== going
@@ -1480,23 +1605,18 @@ function Inspector({
         </div>
       )}
 
-      {!readOnly && (
-        <div style={{ marginTop: 16 }}>
-          <Btn
-            disabled={save.isPending}
-            onClick={() => save.mutate({ type: section.type, data: draft })}
-          >
-            {save.isPending ? "Saving…" : "Save section"}
-          </Btn>
-          {site.draftSavedAt && (
-            <span
-              style={{ fontSize: 11.5, color: "var(--txt4)", marginLeft: 10 }}
-            >
-              Draft saved {dayTimeWat(site.draftSavedAt)}
-            </span>
-          )}
-        </div>
-      )}
+      {/*
+        NO SAVE BUTTON HERE, AND NO SAVED LINE BESIDE ONE — the canvas has
+        neither. Every field's `onChange` calls `act()` (:162), and the
+        header's `savedLine` (:32) is the whole of the feedback, which is
+        already drawn.
+
+        What stood here was a "Save section" button and a second "Draft
+        saved" line. The pair was pinned by a guard that said so, because
+        taking the line away first would have left a Save button with no
+        feedback — a worse state than either. Both go now, together, and
+        `../autosave` holds the rule that replaces them.
+      */}
     </div>
   )
 }
@@ -1647,6 +1767,22 @@ function ThemeTab({
   )
 }
 
+/**
+ * The three contact rows — `setF`, `Website Builder.dc.html:215`.
+ *
+ * ITS DRAWN PLACEHOLDERS ARE NOT HERE. :215 gives each row one ("0803 000
+ * 1122", "info@school.edu.ng", "Street, city"), and they land with the rest
+ * of this pane's own treatment: :102 puts a social row's 76px label BESIDE
+ * its input, :105 draws the domain field in Geist Mono, and `FIELD_SCALES`
+ * above holds this pane's geometry still until that element is lifted whole.
+ * Adding the placeholders alone would be a third of one element.
+ */
+const CONTACT_FIELDS: ReadonlyArray<[keyof SiteContact, string]> = [
+  ["phone", "Phone"],
+  ["email", "Email"],
+  ["address", "Address"],
+]
+
 function SettingsTab({
   site,
   tenantId,
@@ -1658,62 +1794,82 @@ function SettingsTab({
 }) {
   const saveSettings = useSaveSettings(tenantId)
 
-  const [phone, setPhone] = useState(site.contact.phone ?? "")
-  const [email, setEmail] = useState(site.contact.email ?? "")
-  const [address, setAddress] = useState(site.contact.address ?? "")
+  const [contact, setContact] = useState<Record<string, string>>(() => ({
+    phone: site.contact.phone ?? "",
+    email: site.contact.email ?? "",
+    address: site.contact.address ?? "",
+  }))
   const [socials, setSocials] = useState<Record<string, string>>(() => ({
     ...site.socials,
   }))
 
-  const networks = Object.keys(site.socials).length
-    ? Object.keys(site.socials)
-    : ["facebook", "instagram", "linkedin", "x"]
+  /**
+   * One detail, saved on its own when its field is left.
+   *
+   * THE PUT IS A PATCH. `updateSettings` validates every key `sometimes` and
+   * fills only the columns the body carries (`TenantSiteService.php:522`), so
+   * a field saves itself and cannot carry a neighbour it has no business
+   * writing. A refused write puts that one control back to what the server
+   * holds; the sentence is the hook's, as everywhere else on this screen.
+   */
+  const commit = (patch: SiteSettingsPayload, revert: () => void) =>
+    saveSettings.mutate(patch, { onError: revert })
 
   return (
     <div>
       {/* :98 — "Contact details". */}
       <div style={{ fontSize: 12.5, fontWeight: 600 }}>Contact details</div>
-      <Field label="Phone" scale="settings">
-        <input
-          type="text"
-          disabled={readOnly}
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          style={fieldInputStyle("settings")}
-        />
-      </Field>
-      <Field label="Email" scale="settings">
-        <input
-          type="text"
-          disabled={readOnly}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={fieldInputStyle("settings")}
-        />
-      </Field>
-      <Field label="Address" scale="settings">
-        <input
-          type="text"
-          disabled={readOnly}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          style={fieldInputStyle("settings")}
-        />
-      </Field>
+      {CONTACT_FIELDS.map(([key, label]) => (
+        <Field key={key} label={label} scale="settings">
+          <input
+            type="text"
+            disabled={readOnly}
+            value={contact[key] ?? ""}
+            onChange={(e) =>
+              setContact((c) => ({ ...c, [key]: e.target.value }))
+            }
+            onBlur={() => {
+              const stored = site.contact[key]
+              const next = trimmedOrNull(contact[key] ?? "")
+
+              if (next === stored) return
+
+              const patch: SiteSettingsPayload = {}
+
+              patch[key] = next
+
+              commit(patch, () =>
+                setContact((c) => ({ ...c, [key]: stored ?? "" }))
+              )
+            }}
+            style={fieldInputStyle("settings")}
+          />
+        </Field>
+      ))}
 
       <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 16 }}>
         Social links
-      </div>
-      <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 2 }}>
-        An empty link is hidden on the site.
       </div>
       {/*
         THE DRAWN LABELS, not the wire keys. `socF` (:216) pairs each key with
         its own capitalisation — Facebook · Instagram · LinkedIn · X — and the
         shipped rows printed the raw lower-case key, so an operator read
         "linkedin" and "x".
+
+        AND THE DRAWN FOUR, not the keys the wire happens to carry. The rows
+        came from `Object.keys(site.socials)`, which the server does not
+        promise: it drops an empty link rather than storing it
+        (`TenantSiteService.php:535`), so a school with four links that
+        cleared one answered with three, and the fourth row left the pane.
+        Behind a Save button that happened on the press. On blur it would
+        happen mid-edit, taking the row out from under the cursor — which is
+        why the undrawn derivation goes with this slice rather than its own.
+
+        The sentence that stood above these rows ("An empty link is hidden on
+        the site.") is drawn nowhere. :100 puts the heading straight against
+        the rows, and each row's own placeholder already says it.
       */}
-      {networks.map((network) => (
+      {SOCIAL_NETWORKS.map((network) => (
         <Field
           key={network}
           label={SOCIAL_LABELS[network] ?? network}
@@ -1722,33 +1878,36 @@ function SettingsTab({
           <input
             type="text"
             disabled={readOnly}
-            placeholder="Leave empty to hide"
+            placeholder={SOCIAL_PLACEHOLDER}
             value={socials[network] ?? ""}
             onChange={(e) =>
               setSocials((s) => ({ ...s, [network]: e.target.value }))
             }
+            onBlur={() => {
+              const stored = site.socials[network] ?? ""
+
+              if (socialStored(socials[network] ?? "") === stored) return
+
+              /*
+                THE WHOLE RECORD, not this one link. `updateSettings` REPLACES
+                `socials` with what the body carries — it is one JSON column —
+                so a patch of one key would clear the other three.
+              */
+              commit({ socials }, () =>
+                setSocials((s) => ({ ...s, [network]: stored }))
+              )
+            }}
             style={fieldInputStyle("settings")}
           />
         </Field>
       ))}
 
-      {!readOnly && (
-        <div style={{ marginTop: 14 }}>
-          <Btn
-            disabled={saveSettings.isPending}
-            onClick={() =>
-              saveSettings.mutate({
-                phone: phone.trim() || null,
-                email: email.trim() || null,
-                address: address.trim() || null,
-                socials,
-              })
-            }
-          >
-            {saveSettings.isPending ? "Saving…" : "Save settings"}
-          </Btn>
-        </div>
-      )}
+      {/*
+        NO "Save settings" BUTTON — :99 and :102 give every field's `onChange`
+        a direct `act()` and the canvas draws no Save control on this pane
+        either. What it replaced also sent all four values on every press, so
+        a refused phone number took the email with it.
+      */}
 
       {/*
         THE ADDRESS, READ-ONLY. B114's Settings tab also offers a custom domain
@@ -2178,7 +2337,6 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
                 </button>
                 <div style={{ marginTop: 10 }}>
                   <Inspector
-                    site={site}
                     tenantId={tenantId}
                     section={current}
                     readOnly={readOnly}
