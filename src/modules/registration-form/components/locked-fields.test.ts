@@ -21,20 +21,34 @@ import {
  * unnamed sentence keeps a path for exactly that case.
  */
 describe("LOCKED_FIELD_NAMES", () => {
-  it("names all eleven", () => {
-    expect(Object.keys(LOCKED_FIELD_NAMES)).toHaveLength(11)
+  /*
+   * FIFTEEN SINCE B157 §6 LOCKED THE PROGRAMME, and this count said eleven
+   * while `LockedField::KEYS` said fifteen — so `programme`, `entry`, `mode`
+   * and `gender` were unnamed, and the count agreed with the gap instead of
+   * catching it.
+   *
+   * The harm was not the sentence. `canRestoreLockedField()` is false without
+   * a name, so "Restore {label}" was HIDDEN for those four: a registrar told
+   * something required is missing, not told what, with no way to put it back.
+   */
+  it("names all fifteen", () => {
+    expect(Object.keys(LOCKED_FIELD_NAMES)).toHaveLength(15)
   })
 
   it("names every key the seed locks", () => {
     expect(Object.keys(LOCKED_FIELD_NAMES).sort()).toEqual([
       "consent",
       "email",
+      "entry",
       "faculty",
       "first",
+      "gender",
       "jamb",
       "level",
       "matric",
+      "mode",
       "phone",
+      "programme",
       "ptype",
       "state",
       "surname",
@@ -285,7 +299,33 @@ describe("restoreLockedFieldAction", () => {
     expect(restoreLockedFieldAction("jamb")).toContain("JAMB")
   })
 
+  /*
+   * THE FOUR B157 §6 LOCKED, which this offered nothing for.
+   *
+   * `canRestoreLockedField()` is false without a name, so the repair was
+   * HIDDEN on every one of them — a registrar told that something required
+   * is missing, not told what, and given no way to put it back. These are
+   * the four seeded on every new form, so it was the ordinary case rather
+   * than an edge.
+   *
+   * Their labels are the canvas's own seed strings and the API seeds the
+   * same four, which is why none of them needs a mid-sentence variant: they
+   * are names, not phrases.
+   */
+  it("names the four the programme lock added", () => {
+    expect(restoreLockedFieldAction("programme")).toBe("Restore Programme")
+    expect(restoreLockedFieldAction("entry")).toBe("Restore Entry mode")
+    expect(restoreLockedFieldAction("mode")).toBe("Restore Mode of study")
+    expect(restoreLockedFieldAction("gender")).toBe("Restore Gender")
+  })
+
   it("offers nothing for a key it cannot name", () => {
+    /*
+      `guardian` is the stand-in for a key the map has not caught up with —
+      it is NOT in `LockedField::KEYS`. The point of the case is that the
+      unnamed path still exists; it is not a claim that any seeded key lacks
+      a name, which is what let the real four hide here.
+    */
     expect(restoreLockedFieldAction("guardian")).toBeNull()
     expect(restoreLockedFieldAction(null)).toBeNull()
     expect(restoreLockedFieldAction(7)).toBeNull()

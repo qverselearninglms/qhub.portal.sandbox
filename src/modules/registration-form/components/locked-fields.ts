@@ -51,11 +51,29 @@
  * missing — every KASU form must ask it." The key had no entry at all rather
  * than that, and the gap was escalated.
  *
- * §3 RULES A `short` PER LOCKED FIELD, of which the other ten are their own
+ * §3 RULES A `short` PER LOCKED FIELD, of which the others are their own
  * label — so one map still serves, and this is it. The lower-case variant §3
  * also rules ("restore the consent box") belongs to B110 §3's restore action,
  * which has no endpoint to call; it is not written here because an unused
  * export is indistinguishable from dead code.
+ *
+ * ===================================================================
+ * FIFTEEN, NOT ELEVEN — AND THE FOUR MISSING ONES HID THEIR OWN REPAIR
+ * ===================================================================
+ * `LockedField::KEYS` has carried fifteen since B157 §6 locked the
+ * programme: `programme`, `entry`, `mode` and `gender` joined the eleven,
+ * and `RegistrationFormDefaults` seeds all four on every new form
+ * (`:387`, `:435`, `:446`, `:458`). This map stayed at eleven.
+ *
+ * That is not a copy gap. `canRestoreLockedField()` returns false when this
+ * map has no entry, so `restoreActionLabel()` answered null and the "Restore
+ * {label}" action was HIDDEN for exactly those four — a registrar told that
+ * something required is missing, not told what, and given no way to put it
+ * back. An absent affordance wearing copy's clothes.
+ *
+ * The four names are the canvas's own seed labels (`regform.js:55`, `:68-72`)
+ * and the API seeds the same four strings, so the two sides agree by
+ * construction rather than by coincidence.
  */
 export const LOCKED_FIELD_NAMES: Record<string, string> = {
   matric: "Matric number",
@@ -68,6 +86,10 @@ export const LOCKED_FIELD_NAMES: Record<string, string> = {
   faculty: "Faculty",
   level: "Level",
   ptype: "Programme type",
+  programme: "Programme",
+  entry: "Entry mode",
+  mode: "Mode of study",
+  gender: "Gender",
   consent: "The consent box",
 }
 
@@ -159,14 +181,16 @@ export function canRestoreLockedField(lockedField: unknown): boolean {
 /**
  * The name as it reads INSIDE a sentence (B111 §3's `short` entry).
  *
- * TEN OF THE ELEVEN ARE THEIR OWN LABEL. The consent box is the exception
- * and the reason this exists: its name begins with an article, so B110 §3's
- * "Restore {label}" would read "Restore The consent box". B111 §3 rules the
- * lower-case form for exactly this position.
+ * FOURTEEN OF THE FIFTEEN ARE THEIR OWN LABEL. The consent box is the
+ * exception and the reason this exists: its name begins with an article, so
+ * B110 §3's "Restore {label}" would read "Restore The consent box". B111 §3
+ * rules the lower-case form for exactly this position.
  *
  * NOT A BLANKET `toLowerCase()`, which would give "Restore matric number"
- * and "Restore jamb registration number" — the other ten are names, not
- * phrases.
+ * and "Restore jamb registration number" — the other fourteen are names, not
+ * phrases. The four added for B157 §6 are names too ("Restore Programme",
+ * "Restore Entry mode", "Restore Mode of study", "Restore Gender"), so none
+ * of them needs an entry here either.
  */
 const MID_SENTENCE: Record<string, string> = {
   consent: "the consent box",
