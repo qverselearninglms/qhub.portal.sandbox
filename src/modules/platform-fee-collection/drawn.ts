@@ -649,8 +649,18 @@ export const CHANGE_NOT_SAVED = "That change didn't save."
  *     field map and its defaults, the status, the last sync, the runs, the
  *     blocking sentence and the refused rows. The console's `FeeCollection`
  *     interface simply did not model the key.
- *   - `st.claims` IS carried, inside that same `api.refused`, and separately
- *     at `GET …/fee-collection/refusals`.
+ *   - `st.claims` IS NOT CARRIED, and an earlier version of this note said
+ *     it was — that it arrived "inside that same `api.refused`". It does not,
+ *     and the two are not the same thing. `api.refused` is the canvas's
+ *     `A.unmatched`: rows the importer could not settle. `st.claims` is the
+ *     PAYMENTS LEDGER (`collection.js:29-35`) — a matched row becomes a
+ *     confirmed claim, a student can submit a pending one, and the bursary
+ *     confirms, rejects with a reason or records a counter payment. No model,
+ *     no table and no route for that state machine exists in either repo; the
+ *     only "pending claim" in the API is accommodation's, which is unrelated.
+ *     It is recorded in `DEFERRED_BACKLOG.md` rather than inferred from here.
+ *   - the refused rows are also served separately at
+ *     `GET …/fee-collection/refusals`.
  *   - `st.lists` IS NOT, in this console, and must not be: the user's ruling
  *     of 2026-10-26 (`DEFERRED_BACKLOG.md` §0 of the ingestion
  *     prerequisites) corrects `RULINGS_B133.md` §1 and puts the upload, the
