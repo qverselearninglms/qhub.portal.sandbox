@@ -5,7 +5,97 @@ import type { RegistrationField, RegistrationPaletteRow } from "../types"
  * length/number bounds and the file rules.
  */
 
-/** The pinned options' note — the canvas's own. */
+/** The palette type the programme question carries. */
+export const PROGRAMME_TYPE = "programme"
+
+/* ───────────── the programme field's own panel — :145-149 ──────────────── */
+
+/**
+ * WHERE A PROGRAMME'S OPTIONS COME FROM — `Registration Form Builder.dc.html`
+ * `:147`, verbatim, and ruled twice (B138 §81, §137).
+ *
+ * IT IS NOT THE FEE-CONTRACT NOTE, and that is the whole point of this
+ * constant existing. Before it, a programme field drew
+ * `PINNED_OPTIONS_NOTE`, which names the fee contract — so a registrar
+ * wanting to change what students can choose was sent to Fees & contract,
+ * where programmes are not edited.
+ */
+export const PROGRAMME_OPTIONS_NOTE =
+  "Options come from Programmes · only Open programmes are listed · change them in Programmes."
+
+/**
+ * WHAT APPLICANTS SEE — `:149`, as B167 §4 re-worded it.
+ *
+ * THE OLD WORDING PROMISED SOMETHING THE STUDENT FORM DOES NOT DRAW: "a
+ * searchable list, grouped by faculty". `Registration Form.dc.html:231`
+ * draws a plain select, filtered by the faculty AND programme-type answers.
+ * B167 §4 settled it the honest way round — the footnote describes the
+ * select, and no searchable or grouped control is built — so this sentence
+ * is the ruling's, not the canvas's earlier one.
+ */
+export const PROGRAMME_APPLICANTS_NOTE =
+  "Students pick from a list filtered to the faculty and programme type they chose."
+
+/**
+ * What the list says when the school has opened nothing — `:535`'s own
+ * fallback for an empty `ps`.
+ *
+ * DIFFERENT FROM THE STUDENT'S SENTENCE, deliberately. A student is told
+ * `Registration Form.dc.html:224`'s "{SHORT} hasn't opened any programmes for
+ * registration yet. Check back later, or contact the registry." — which is
+ * addressed to someone who can only wait. This one is addressed to the
+ * registrar who can go and open one.
+ */
+export const NO_PROGRAMME_OPEN = "No programme is open for enrolment yet."
+
+/**
+ * One row of the programme list — `:535`.
+ *
+ * THE CANVAS COMPOSES `name · type · {years} years` AND THE DURATION IS NOT
+ * SERVED. `AdmissionListDimensions::facets()` selects the name, the faculty
+ * and `program_category`, and its docblock states the omission of a degree
+ * facet as deliberate; nothing carries `duration_years` to this surface. So
+ * the row is composed to `name · type`, which is what the facets do carry,
+ * and the duration segment is held with the question written down rather than
+ * filled with a guess.
+ *
+ * THE TYPE SEGMENT IS DROPPED WHEN THERE IS NO FACET, as the canvas drops it
+ * (`p.type ? " · " + p.type : ""`). An old published form carries no facets at
+ * all, and a row reading "B.Sc. Microbiology · " would be worse than the name
+ * alone.
+ */
+export function programmeRow(
+  name: string,
+  facets: Record<string, { faculty: string | null; type: string | null }>
+): string {
+  const type = facets[name]?.type ?? null
+
+  return type === null || type === "" ? name : `${name} · ${type}`
+}
+
+/**
+ * The list the panel draws — at most six, as `:535` slices it.
+ *
+ * SIX, NOT ALL. A school with forty open programmes would otherwise push the
+ * footnote and every control below it off the inspector, and the panel is
+ * there to say WHERE the options come from rather than to be the catalogue.
+ */
+export const PROGRAMME_LIST_SHOWN = 6
+
+export function programmeList(
+  options: ReadonlyArray<string>,
+  facets: Record<string, { faculty: string | null; type: string | null }>
+): string[] {
+  if (options.length === 0) {
+    return [NO_PROGRAMME_OPEN]
+  }
+
+  return options
+    .slice(0, PROGRAMME_LIST_SHOWN)
+    .map((name) => programmeRow(name, facets))
+}
+
+/** The pinned options' note — the canvas's own, for faculty / level / ptype. */
 export const PINNED_OPTIONS_NOTE =
   "These match the fee contract's rules so every student can be priced — change them in Fees & contract."
 
@@ -69,22 +159,55 @@ export const ACCEPTED_FILE_TYPES = ["PDF", "JPG", "PNG", "DOCX"]
 export const MAX_MEGABYTES = [1, 2, 5, 10]
 
 /**
- * How the options list is drawn: not at all, as read-only chips, or as
- * editable rows.
+ * How the options list is drawn: not at all, as the programme panel, as
+ * read-only chips, or as editable rows.
  *
- * PINNED IS PER FIELD, NOT PER TYPE. Exactly three locked keys have pinned
- * options — faculty, level and programme type — and the server answers it as
- * `optionsPinned` on the field. The canvas decides it from a copied `FEEKEYS`
- * list which carries FIVE entries including "programme", and `state` is in it
- * although `state` is a fee key whose options are NOT pinned. So the copy is
- * wrong twice over; the served flag is not.
+ * PINNED IS PER FIELD, NOT PER TYPE. The server answers it as `optionsPinned`
+ * on the field, and `LockedField::PINNED_OPTION_KEYS` carries FOUR — faculty,
+ * level, programme type and programme. The canvas decides it from a copied
+ * `FEEKEYS` list instead, which is a different list for a different purpose,
+ * so the served flag is the one to read.
+ *
+ * (This docblock said "exactly three locked keys have pinned options" and
+ * named the first three. `programme` joined them with B157 §6, and the
+ * sentence was not revisited — nor was the API's own docblock at
+ * `LockedField.php:118`, which says the same three about its own four-entry
+ * array. Both are corrected.)
+ *
+ * ===================================================================
+ * `programme` IS ITS OWN MODE, AND FALLING INTO `pinned` WAS A DEFECT
+ * ===================================================================
+ * The programme field is pinned, so it landed in `"pinned"` and drew
+ * `PINNED_OPTIONS_NOTE` — "These match the fee contract's rules so every
+ * student can be priced — change them in Fees & contract." That sentence is
+ * about faculty, level and programme type, and it sent a registrar to the
+ * wrong screen: a programme's options come from Programmes, not from the fee
+ * contract.
+ *
+ * The canvas never draws the fee-contract note there. Its options panel is
+ * gated on `optsOn: choice` where `choice` is `["select", "radio", "checks"]`
+ * (`Registration Form Builder.dc.html:526, :536`) — `programme` is not in
+ * that list — and the programme field gets a panel of its own at `:145-149`,
+ * behind `progOn: f.type === "programme"` (`:535`). Two distinct panels by
+ * design, and this function had one branch for both.
  */
 export function optionsMode(
   field: RegistrationField,
   row: RegistrationPaletteRow | undefined
-): "none" | "pinned" | "editable" {
+): "none" | "programme" | "pinned" | "editable" {
   if (!(row?.takesOptions ?? false)) {
     return "none"
+  }
+
+  /*
+   * ASKED OF THE TYPE, as the canvas asks it (`f.type === "programme"`), and
+   * not of the locked key. A field's type is what decides which control it
+   * is; the locked key is what decides whether it may be removed. They agree
+   * on every seeded form — and if they ever diverge, it is the type that says
+   * what to draw.
+   */
+  if (field.type === PROGRAMME_TYPE) {
+    return "programme"
   }
 
   return field.optionsPinned ? "pinned" : "editable"

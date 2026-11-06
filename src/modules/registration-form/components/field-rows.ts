@@ -13,9 +13,14 @@ import { FIELD_TYPE_LABELS } from "./field-palette"
  * `Q.FEEKEYS.indexOf(x.locked) >= 0 ? "LOCKED · USED FOR FEES" : "LOCKED"`,
  * and the API already answers exactly those two strings as `lockedBadge`
  * (`LockedField::badgeFor()` → `BADGE_LOCKED` / `BADGE_LOCKED_USED_FOR_FEES`).
- * Recomputing it would mean holding a copy of `LockedField::FEE_KEYS` — and
- * the canvas's own copy is ALREADY WRONG: its `FEEKEYS` carries five entries
- * including "programme" where the server's carries four.
+ * Recomputing it would mean holding a copy of `LockedField::FEE_KEYS`, and a
+ * copy is exactly what goes stale: this sentence used to read "the canvas's
+ * own copy is ALREADY WRONG: its `FEEKEYS` carries five entries including
+ * 'programme' where the server's carries four." The server's carries FIVE
+ * now — B157 §6 made the programme a fee key, and `LockedField::FEE_KEYS`'s
+ * own docblock says "The FIVE the fee contract prices against". So the
+ * canvas was right and the note was wrong, which is the argument for reading
+ * the served badge rather than either list.
  *
  * Likewise the conditional tag names its source field, and the snapshot
  * serves `condition.fieldLabel` for it. Looking the source up among the

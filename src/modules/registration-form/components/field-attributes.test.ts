@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
 
 import type { RegistrationField, RegistrationPaletteRow } from "../types"
@@ -21,6 +23,11 @@ import {
   showsLengthBounds,
   showsNumberBounds,
   toggledAccept,
+  NO_PROGRAMME_OPEN,
+  PROGRAMME_APPLICANTS_NOTE,
+  PROGRAMME_OPTIONS_NOTE,
+  programmeList,
+  programmeRow,
 } from "./field-attributes"
 
 const aField = (over: Partial<RegistrationField> = {}): RegistrationField =>
@@ -65,13 +72,49 @@ describe("how the options list is drawn", () => {
   })
 
   /**
-   * PINNED IS PER FIELD, from the served `optionsPinned`. The canvas decides
-   * it from a copied FEEKEYS list that is wrong twice: it carries five entries
-   * including "programme", and it includes `state`, which is a fee key whose
-   * options are NOT pinned.
+   * PINNED IS PER FIELD, from the served `optionsPinned` — and
+   * `LockedField::PINNED_OPTION_KEYS` carries FOUR of them: faculty, level,
+   * programme type and programme. `state` is a fee key whose options are the
+   * fixed list of Nigerian states and are NOT pinned, which is why reading
+   * the served flag beats mirroring either list.
    */
   it("is read-only where the server says the options are pinned", () => {
     expect(optionsMode(aField({ optionsPinned: true }), row())).toBe("pinned")
+  })
+
+  /*
+   * THE PROGRAMME FIELD IS ITS OWN MODE, AND THIS IS THE DEFECT IT CLOSES.
+   *
+   * A programme field is `optionsPinned`, so it fell into `"pinned"` and drew
+   * `PINNED_OPTIONS_NOTE` — "change them in Fees & contract" — which sent a
+   * registrar who wanted to change what students can choose to a screen where
+   * programmes are not edited. Its options come from Programmes.
+   *
+   * THE PAIR IS THE ASSERTION. The same `optionsPinned: true` has to answer
+   * differently by type, so neither half alone can carry it: drop the new
+   * branch and the first fails; return "programme" for everything pinned and
+   * the second does.
+   */
+  it("gives the programme field a mode of its own, not the pinned one", () => {
+    expect(
+      optionsMode(aField({ type: "programme", optionsPinned: true }), row())
+    ).toBe("programme")
+
+    expect(
+      optionsMode(aField({ type: "select", optionsPinned: true }), row())
+    ).toBe("pinned")
+  })
+
+  /*
+   * ASKED OF THE TYPE, as the canvas asks it (`f.type === "programme"`), so a
+   * programme field that is somehow not flagged pinned still draws its own
+   * panel rather than falling through to editable rows — which would offer a
+   * registrar the chance to type a programme list by hand.
+   */
+  it("draws the programme panel on the type even without the pinned flag", () => {
+    expect(
+      optionsMode(aField({ type: "programme", optionsPinned: false }), row())
+    ).toBe("programme")
   })
 
   it("is absent when the palette has no row for the type", () => {
@@ -362,5 +405,164 @@ describe("the bounds rows' gates", () => {
     expect(BOUNDS_UNIT_CHARACTERS).toBe("characters")
     expect(BOUNDS_UNIT_VALUE).toBe("value")
     expect(BOUNDS_UNIT_VALUE).not.toBe("")
+  })
+})
+
+/* ──────────── the programme field's own panel — :145-149, B167 §4 ───────── */
+
+describe("where a programme's options come from", () => {
+  const facets = {
+    "B.Sc. Microbiology": { faculty: "Science", type: "Degree" },
+    "Certificate in Education": { faculty: "Education", type: "Certificate" },
+  }
+
+  /*
+   * NOT THE FEE-CONTRACT SENTENCE, which is the whole point of the constant.
+   * Asserted against it by name, because the failure this closes was drawing
+   * that one here.
+   */
+  it("says the options come from Programmes, and not from the fee contract", () => {
+    expect(PROGRAMME_OPTIONS_NOTE).toBe(
+      "Options come from Programmes · only Open programmes are listed · " +
+        "change them in Programmes."
+    )
+    expect(PROGRAMME_OPTIONS_NOTE).not.toBe(PINNED_OPTIONS_NOTE)
+    expect(PROGRAMME_OPTIONS_NOTE).not.toContain("Fees & contract")
+  })
+
+  /*
+   * B167 §4's WORDING, NOT THE CANVAS'S EARLIER ONE. The old footnote
+   * promised "a searchable list, grouped by faculty" and the student form
+   * draws a plain filtered select — so the ruling re-worded the footnote
+   * rather than building the control, and the withdrawn promise is asserted
+   * absent.
+   */
+  it("describes the select students actually get", () => {
+    expect(PROGRAMME_APPLICANTS_NOTE).toBe(
+      "Students pick from a list filtered to the faculty and programme type " +
+        "they chose."
+    )
+    expect(PROGRAMME_APPLICANTS_NOTE).not.toContain("searchable")
+    expect(PROGRAMME_APPLICANTS_NOTE).not.toContain("grouped")
+  })
+
+  it("composes a row as the name and its type", () => {
+    expect(programmeRow("B.Sc. Microbiology", facets)).toBe(
+      "B.Sc. Microbiology · Degree"
+    )
+  })
+
+  /*
+   * AND DROPS THE TYPE SEGMENT WHEN THERE IS NO FACET, as the canvas drops it
+   * (`p.type ? " · " + p.type : ""`). An old published form carries no facets
+   * at all, and a row reading "B.Sc. Microbiology · " is worse than the name
+   * alone.
+   */
+  it("drops the segment rather than trailing a separator", () => {
+    expect(programmeRow("B.Sc. Microbiology", {})).toBe("B.Sc. Microbiology")
+    expect(programmeRow("X", { X: { faculty: null, type: null } })).toBe("X")
+    expect(programmeRow("X", { X: { faculty: null, type: "" } })).toBe("X")
+  })
+
+  /*
+   * THE DURATION SEGMENT IS HELD. The canvas composes `name · type · {years}
+   * years` and nothing serves a duration to this surface —
+   * `AdmissionListDimensions::facets()` selects the name, the faculty and the
+   * category, and states the omission as deliberate. So the row carries what
+   * the facets carry, and this asserts the guess was not made.
+   */
+  it("does not invent a duration", () => {
+    expect(programmeRow("B.Sc. Microbiology", facets)).not.toContain("years")
+  })
+
+  it("lists the open programmes, six at most", () => {
+    const many = Array.from({ length: 9 }, (_, at) => `P${at}`)
+
+    expect(programmeList(many, {})).toHaveLength(6)
+    expect(programmeList(many, {})[0]).toBe("P0")
+    expect(programmeList(many, {})).not.toContain("P6")
+  })
+
+  /*
+   * AND SAYS SO WHEN THERE ARE NONE — the registrar's sentence, which is NOT
+   * the student's. A student is told to check back later; a registrar can go
+   * and open one.
+   */
+  it("tells the registrar when nothing is open", () => {
+    expect(programmeList([], {})).toEqual([
+      "No programme is open for enrolment yet.",
+    ])
+    expect(NO_PROGRAMME_OPEN).not.toContain("Check back later")
+  })
+})
+
+/* ──────────────── and the inspector is actually wired to it ─────────────── */
+
+describe("the inspector draws the branch these rules describe", () => {
+  /*
+   * A SOURCE ASSERTION, AND IT IS THE ONLY KIND AVAILABLE HERE. Nothing in
+   * this estate mounts the inspector's options region — `grep -rln
+   * "optionsMode"` over `src/` finds this file and `FieldInspector.tsx` and
+   * nothing else — so every case above proves a RULE and none of them proves
+   * the component obeys it. A `"programme"` mode that no branch renders is a
+   * function returning a string into a void, and all forty-odd cases above
+   * would still pass.
+   */
+  const CODE = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "src/modules/registration-form/components/FieldInspector.tsx"
+    ),
+    "utf8"
+  )
+
+  it("renders the programme branch, with all three of its parts", () => {
+    expect(CODE).toContain('mode === "programme"')
+    expect(CODE).toContain("PROGRAMME_OPTIONS_NOTE")
+    expect(CODE).toContain("PROGRAMME_APPLICANTS_NOTE")
+    expect(CODE).toContain("programmeList(")
+  })
+
+  /*
+   * AND IT IS TESTED BEFORE THE PINNED ONE, which is the whole defect in one
+   * assertion.
+   *
+   * A programme field is `optionsPinned`, so a `mode === "pinned"` test
+   * reached first would swallow it and draw the fee-contract note again — the
+   * exact behaviour this work corrects. Ordering is not something the pure
+   * function can express, and it is not something a reader would think to
+   * check, so it is asserted here as a position comparison rather than as a
+   * shape.
+   */
+  it("tests for the programme mode before the pinned one", () => {
+    const programme = CODE.indexOf('mode === "programme"')
+    const pinned = CODE.indexOf('mode === "pinned"')
+
+    expect(programme, "the programme branch").toBeGreaterThan(-1)
+    expect(pinned, "the pinned branch").toBeGreaterThan(-1)
+    expect(programme).toBeLessThan(pinned)
+  })
+
+  /*
+   * AND THE FEE-CONTRACT NOTE IS STILL DRAWN, for the three fields it is
+   * about. Removing it would be the opposite overcorrection, and faculty,
+   * level and programme type each genuinely take their options from the
+   * contract's rule dimensions.
+   */
+  it("keeps the fee-contract note for the fields it is about", () => {
+    expect(CODE).toContain("PINNED_OPTIONS_NOTE")
+  })
+
+  /*
+   * THE READER IS PROVED TO WORK, so the three assertions above can fail.
+   * Without this, a path that silently read nothing would satisfy every
+   * `toContain` by comparing against the empty string... and in fact would
+   * not — but it WOULD fail in a way that reads as a missing branch rather
+   * than as a broken test, which is the confusion worth spending four lines
+   * to avoid.
+   */
+  it("read the component it is asserting about", () => {
+    expect(CODE.length).toBeGreaterThan(1000)
+    expect(CODE).toContain("export function FieldInspector")
   })
 })

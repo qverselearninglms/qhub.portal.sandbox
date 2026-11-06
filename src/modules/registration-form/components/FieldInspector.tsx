@@ -6,6 +6,11 @@ import { toast } from "sonner"
 
 import { ConfirmDialog } from "@/modules/registration-form/components/ConfirmDialog"
 import {
+  PROGRAMME_APPLICANTS_NOTE,
+  PROGRAMME_OPTIONS_NOTE,
+  programmeList,
+} from "./field-attributes"
+import {
   type Confirm,
   confirmFieldDelete,
 } from "@/modules/registration-form/components/confirm-dialog"
@@ -449,7 +454,75 @@ function Panel({
         <>
           <div style={{ ...LABEL, margin: "16px 0 6px" }}>Options</div>
 
-          {mode === "pinned" ? (
+          {mode === "programme" ? (
+            /*
+              THE PROGRAMME FIELD'S OWN PANEL — `:145-149`, behind the
+              canvas's `progOn: f.type === "programme"` (`:535`).
+
+              IT REPLACES THE WRONG PANEL, which is why this branch comes
+              first. A programme field is `optionsPinned`, so it used to fall
+              into `"pinned"` and draw the FEE-CONTRACT note — sending a
+              registrar who wanted to change what students can choose to
+              Fees & contract, where programmes are not edited. The canvas
+              never draws that sentence here: its options panel excludes
+              `programme` from `choice` (`:526`, `:536`) and gives the field
+              a panel of its own.
+
+              NO CHIPS AND NOTHING TO EDIT. The options are the school's OPEN
+              programmes, resolved server-side from `programs`, so there is
+              nothing on this panel to press — which is what the two
+              sentences are for: they say where the list comes from and what
+              an applicant will see.
+            */
+            <>
+              <div
+                style={{
+                  background: "var(--panel)",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  fontSize: 12,
+                  color: "var(--txt2)",
+                  lineHeight: 1.55,
+                }}
+              >
+                {PROGRAMME_OPTIONS_NOTE}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                  marginTop: 8,
+                }}
+              >
+                {programmeList(
+                  field.options ?? [],
+                  draft?.programmeFacets ?? {}
+                ).map((line) => (
+                  <div
+                    key={line}
+                    style={{ fontSize: 12, color: "var(--txt2)" }}
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "var(--txt4)",
+                  marginTop: 8,
+                  lineHeight: 1.5,
+                }}
+              >
+                {PROGRAMME_APPLICANTS_NOTE}
+              </div>
+
+              <FieldRefusal refusal={refusal} at="options" />
+            </>
+          ) : mode === "pinned" ? (
             <>
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                 {(field.options ?? []).map((option) => (
