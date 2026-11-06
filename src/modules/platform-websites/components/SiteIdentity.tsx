@@ -103,7 +103,8 @@ export function StatusPill({ site }: { site: Site }) {
 }
 
 /**
- * The template and the theme, as the header card names them.
+ * The template and the theme, as the header card names them — THE DRAWER'S
+ * headline, per B167 §1.
  *
  * `campus` is title-cased to "Campus" and anything else is passed through:
  * one template exists, and a second one arriving should read as whatever the
@@ -113,6 +114,32 @@ export function siteHeadline(site: Site): string {
   const template = site.template === "campus" ? "Campus" : site.template
 
   return `${template} · ${themeById(site.theme).name} theme`
+}
+
+/**
+ * The school's name — `Website Builder.dc.html:30`, THE BUILDER'S headline.
+ *
+ * ===================================================================
+ * TWO HEADLINES, ONE PILL — B167 §1(b)
+ * ===================================================================
+ * The question this answers was whether to make the headline the same in both
+ * surfaces. It is not: the institution drawer's header already names the
+ * school a few pixels above its Website signpost, so the name there would be
+ * the same fact twice on one pane, while in the builder — which opens full
+ * screen, with no drawer around it — the name is the point.
+ *
+ * So the headline is the SURFACE's and the pill is SHARED. The pill is the one
+ * that had to stay shared: two copies of a status pill is two answers to "is
+ * this school's site live", and the one in the pane an operator glances at
+ * would be the one to go stale. A headline cannot go stale that way, because
+ * each surface composes it from the same `site` in the same render.
+ *
+ * `SiteIdentity` therefore takes its headline as a prop rather than choosing
+ * by a surface flag. A flag would put the decision inside this file, where
+ * neither caller can see which branch it is getting.
+ */
+export function schoolHeadline(site: Site): string {
+  return site.schoolName
 }
 
 /**
@@ -127,14 +154,22 @@ export function siteAddress(site: Site): string {
   return site.domain.instant.host ?? "No address yet"
 }
 
-/** The headline, the address and the pill, in B114's order. */
-export function SiteIdentity({ site }: { site: Site }) {
+/**
+ * The headline, the address and the pill, in B114's order.
+ *
+ * `headline` is the caller's — see `schoolHeadline` above for why.
+ */
+export function SiteIdentity({
+  site,
+  headline,
+}: {
+  site: Site
+  headline: string
+}) {
   return (
     <>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>
-          {siteHeadline(site)}
-        </div>
+        <div style={{ fontSize: 14, fontWeight: 600 }}>{headline}</div>
         <div
           style={{
             fontFamily: MONO,

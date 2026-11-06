@@ -18,7 +18,8 @@ import {
   LOGO_UPDATED,
   PHOTO_UPLOADING,
   PHOTO_UPLOAD_FAILED,
-  PUBLISH_WAITS_FOR_PHOTOS,
+  previewNote,
+  PUBLISH_WAITS_FOR_UPLOADS,
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
   SOCIAL_LABELS,
@@ -65,7 +66,7 @@ import {
   visibilitySaid,
 } from "../drawn"
 import { SitePreview } from "./SitePreview"
-import { SiteIdentity } from "./SiteIdentity"
+import { SiteIdentity, schoolHeadline } from "./SiteIdentity"
 import { useSite } from "../hooks/use-site"
 import {
   useCopyVersionToDraft,
@@ -75,7 +76,7 @@ import {
   useSaveSection,
   useSaveSettings,
   useSetSectionVisibility,
-  photoUploadKey,
+  uploadKey,
   useUploadLogo,
   useUploadPhoto,
 } from "../hooks/use-site-mutations"
@@ -2573,13 +2574,28 @@ function VersionsTab({
  * THE SHELL
  * ===================================================================== */
 
+/**
+ * What the two preview frames scale to.
+ *
+ * NAMED BECAUSE THE NOTE UNDER THE FRAME REPORTS IT — `:121` prints
+ * "Desktop preview at {n}%", and a second literal would be a sentence that
+ * eventually disagrees with the frame above it.
+ */
+const PREVIEW_SCALE: Record<"Desktop" | "Phone", number> = {
+  Desktop: 0.42,
+  Phone: 0.9,
+}
+
 export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
   const { data: site, isLoading, isError } = useSite(tenantId)
   const { can } = usePlatformPermissions()
   const publish = usePublishSite(tenantId)
 
-  /** How many photos are in flight anywhere in the builder — B137 §2(c). */
-  const uploads = useIsMutating({ mutationKey: photoUploadKey })
+  /**
+   * How many uploads are in flight anywhere in the builder — B137 §2(c), as
+   * widened by B167 §2 to count the logo as well as section photos.
+   */
+  const uploads = useIsMutating({ mutationKey: uploadKey })
 
   const [tab, setTab] = useState<TabName>("Sections")
   const [selected, setSelected] = useState<string | null>(null)
@@ -2640,7 +2656,7 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
             signpost pane (B132 §3), because two copies of a status pill is
             two answers to "is this school's site live" and the one an operator
             glances at would be the one to go stale. */}
-        <SiteIdentity site={site} />
+        <SiteIdentity site={site} headline={schoolHeadline(site)} />
 
         {/*
           `savedLine` (:172) is `"Saved " + HH:MM`, and the EMPTY STRING when
@@ -2717,20 +2733,26 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
           public page does not.
 
           THE GATE IS READ THROUGH THE MUTATION KEY. Publish is here and the
-          uploads are inside the inspector, two components apart;
-          `useIsMutating` answers "is any photo in flight" without threading
-          state down through the section list, and it keeps counting when two
-          fields upload at once, which §2(c) explicitly allows.
+          section-photo uploads are inside the inspector, two components
+          apart; `useIsMutating` answers "is any file in flight" without
+          threading state down through the section list, and it keeps counting
+          when two fields upload at once, which §2(c) explicitly allows.
 
-          PHOTOS ONLY, as ruled. A logo upload has the same shape and the
-          same risk, and §2(c) is written about section photos — its note
-          says "photos". Widening the gate would mean widening that sentence,
-          so the logo case is raised with Design rather than covered by a
-          line that does not describe it.
+          BOTH UPLOADS, per B167 §2. The logo had the same shape and the same
+          risk, and the gate did not cover it: §2(c) was written about section
+          photos and its note said "photos", so widening the gate meant
+          widening that sentence, and the sentence was Design's. It is now
+          "Wait for uploads to finish." — one gate, one note, counted across
+          both mutations.
+
+          A LOGO REMOVAL IS NOT COUNTED. It is not an upload, so the note
+          would be wrong over it, and unlike an upload it answers the site it
+          changed, so there is no window in which this console holds a draft
+          the server has already moved past.
         */}
         {can("sites.publish") && uploads > 0 && (
           <span style={{ fontSize: 11.5, color: "var(--warn)" }}>
-            {PUBLISH_WAITS_FOR_PHOTOS}
+            {PUBLISH_WAITS_FOR_UPLOADS}
           </span>
         )}
 
@@ -2911,8 +2933,33 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
             site={site}
             selected={selected}
             width={device === "Phone" ? 390 : 1200}
-            scale={device === "Phone" ? 0.9 : 0.42}
+            scale={PREVIEW_SCALE[device]}
           />
+
+          {/*
+            `:121` — WHAT THE PREVIEW IS, under the frame. 12px `var(--txt3)`,
+            8px above, `0 2px` either side, line-height 1.5.
+
+            Drawn by B167 §3. Both sentences were composed in the canvas's
+            view-model and rendered nowhere, so the placement was Design's to
+            make; the desktop one is the half that earns it, because "this is
+            the draft" is a fact no other element on this pane states.
+
+            THE PERCENTAGE COMES OFF THE SAME CONSTANT THE FRAME SCALES BY.
+            Two literals would be one sentence reporting a number the screen
+            does not show.
+          */}
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--txt3)",
+              marginTop: 8,
+              padding: "0 2px",
+              lineHeight: 1.5,
+            }}
+          >
+            {previewNote(device, PREVIEW_SCALE[device])}
+          </div>
         </div>
       </div>
 

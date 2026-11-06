@@ -15,6 +15,7 @@ import {
   REGISTER_PATH,
   SOCIAL_PLACEHOLDER,
   TEMPLATE_IN_USE,
+  PUBLISH_WAITS_FOR_UPLOADS,
   addTone,
   addressNote,
   checklistMarker,
@@ -51,6 +52,7 @@ import {
   photoVerb,
   removeTone,
   seedListRow,
+  previewNote,
 } from "@/modules/platform-websites/drawn"
 
 /**
@@ -1005,5 +1007,51 @@ describe("the Settings pane's drawn rows and sentence", () => {
     expect(CODE).not.toContain("Check connection")
     expect(CODE).not.toContain("sites.qverselearning.org")
     expect(CODE).not.toContain("CNAME")
+  })
+})
+
+describe("the preview's own note, :121 (B167 §3)", () => {
+  /*
+   * COMPOSED IN THE CANVAS AND DRAWN NOWHERE until B167 §3 placed it. Both
+   * sentences are `pvNote`'s, unchanged — `Website Builder.dc.html:233-234`.
+   */
+  it("says what the phone preview is", () => {
+    expect(previewNote("Phone", 0.9)).toBe(
+      "Phone preview · 390 px wide. Edits show here as you type."
+    )
+  })
+
+  /*
+   * THE DESKTOP SENTENCE IS THE ONE THAT EARNS ITS PLACE: "this is the draft.
+   * The live site changes only when you publish." is a fact no other element
+   * on the pane states, and the misreading it prevents — editing for ten
+   * minutes believing the public site is following along — is the expensive
+   * one.
+   */
+  it("says what the desktop preview is, and that it is the draft", () => {
+    expect(previewNote("Desktop", 0.42)).toBe(
+      "Desktop preview at 42% · this is the draft. " +
+        "The live site changes only when you publish."
+    )
+  })
+
+  /*
+   * AND THE PERCENTAGE IS THE SCALE IT IS GIVEN, not a literal. The canvas
+   * derives it from the container (`Math.min(1, cw / 1280)`); this console
+   * renders at a fixed scale and the sentence must report THAT one. A
+   * hard-coded 42 would pass the case above and lie the moment the frame's
+   * scale changed, which is exactly the drift this asserts against.
+   */
+  it("reports whatever scale the frame is actually at", () => {
+    expect(previewNote("Desktop", 0.5)).toContain("at 50%")
+    expect(previewNote("Desktop", 1)).toContain("at 100%")
+  })
+
+  /*
+   * THE GATE'S NOTE, re-worded by B167 §2 — it said "photos" while the gate
+   * it explains now counts the logo too.
+   */
+  it("asks for uploads rather than for photos", () => {
+    expect(PUBLISH_WAITS_FOR_UPLOADS).toBe("Wait for uploads to finish.")
   })
 })

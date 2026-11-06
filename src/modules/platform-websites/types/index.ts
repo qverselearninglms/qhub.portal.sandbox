@@ -504,6 +504,24 @@ export interface Site {
    * the console and that warning cannot disagree about the same school.
    */
   shortName: string
+
+  /**
+   * The school's name, which the builder's header PRINTS as its headline —
+   * `Website Builder.dc.html:30`, 14/600.
+   *
+   * B167 §1 settled a question this field is the whole of: the canvas draws
+   * the school's name there, and the shipped header composed "Campus ·
+   * {Theme} theme" instead because this read served no name at all. The
+   * ruling keeps the composed line for the institution drawer's Website
+   * signpost — the drawer header already names the school — and gives the
+   * builder the name. One field, two headlines.
+   *
+   * NEVER EMPTY. `tenants.name` is nullable, and the server falls back to the
+   * slug rather than to an empty headline; `shortName` cannot stand in for it
+   * because its own fallback derives initials FROM the name.
+   */
+  schoolName: string
+
   contact: SiteContact
   socials: Record<string, string>
   liveVersion: number | null

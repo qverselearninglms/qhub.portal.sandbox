@@ -8,7 +8,10 @@ import {
   READ_FAILED_BUTTON,
   readState,
 } from "@/modules/platform-fee-collection/drawn"
-import { SiteIdentity } from "@/modules/platform-websites/components/SiteIdentity"
+import {
+  SiteIdentity,
+  siteHeadline,
+} from "@/modules/platform-websites/components/SiteIdentity"
 import { websiteKeys } from "@/modules/platform-websites/hooks/query-keys"
 import { platformWebsitesService } from "@/modules/platform-websites/services/platform-websites.service"
 import {
@@ -110,7 +113,7 @@ export function WebsiteTab({ tenantId }: { tenantId: number }) {
         }}
       >
         {site.data ? (
-          <SiteIdentity site={site.data} />
+          <SiteIdentity site={site.data} headline={siteHeadline(site.data)} />
         ) : (
           /*
            * §6a's THREE READ STATES, and they are Design's now.

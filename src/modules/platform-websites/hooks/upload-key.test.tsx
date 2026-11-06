@@ -9,15 +9,16 @@ import {
 } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { photoUploadKey } from "./use-site-mutations"
+import { uploadKey } from "./use-site-mutations"
 
 /**
  * DOES THE PUBLISH GATE'S KEY ACTUALLY MATCH THE UPLOAD'S?
  *
- * B137 §2(c) disables Publish while a photo upload is pending. The shell asks
- * `useIsMutating({ mutationKey: photoUploadKey })`; `useUploadPhoto`
- * registers `mutationKey: photoUploadKey`. They sit two components apart and
- * nothing else connects them.
+ * B137 §2(c) disables Publish while an upload is pending — section photos,
+ * and the logo too since B167 §2 widened it. The shell asks
+ * `useIsMutating({ mutationKey: uploadKey })`; `useUploadPhoto` and
+ * `useUploadLogo` each register `mutationKey: uploadKey`. They sit two
+ * components apart and nothing else connects them.
  *
  * ===================================================================
  * WHY THE BUILDER'S OWN SUITE IS NOT ENOUGH
@@ -51,11 +52,11 @@ let land: Array<() => void> = []
  * count is read off the DOM the component actually drew.
  */
 function Gate({ n, keyed }: { n: number; keyed: boolean }) {
-  const pending = useIsMutating({ mutationKey: photoUploadKey })
+  const pending = useIsMutating({ mutationKey: uploadKey })
   const uploads = Array.from({ length: n }, (_, at) =>
     // eslint-disable-next-line react-hooks/rules-of-hooks -- `n` is fixed per mount
     useMutation({
-      ...(keyed ? { mutationKey: photoUploadKey } : {}),
+      ...(keyed ? { mutationKey: uploadKey } : {}),
       mutationFn: () =>
         new Promise<void>((resolve) => {
           land[at] = resolve
@@ -167,7 +168,7 @@ afterEach(() => {
 })
 
 describe("the key the publish gate counts", () => {
-  it("rises while a photo upload is in flight and falls when it lands", async () => {
+  it("rises while an upload is in flight and falls when it lands", async () => {
     await mount(1)
 
     expect(count()).toBe(0)
@@ -176,7 +177,7 @@ describe("the key the publish gate counts", () => {
 
     /*
      * THE WHOLE POINT OF THE FILE. If `useIsMutating`'s filter did not match
-     * what `useUploadPhoto` registers this never leaves 0 — and nothing else
+     * what the upload hooks register this never leaves 0 — and nothing else
      * in the estate would notice.
      */
     await until(1)
@@ -207,9 +208,12 @@ describe("the key the publish gate counts", () => {
 
   /*
    * AND IT DOES NOT COUNT EVERY WRITE. The other site mutations go through
-   * `useSiteWrite` with no key of their own, so a section save or a publish
-   * must not hold the gate shut — that would make the builder unusable rather
-   * than merely unprotected, and it is the failure a too-broad filter causes.
+   * `useSiteWrite` without passing it a key, so a section save, a logo
+   * REMOVAL or a publish must not hold the gate shut — that would make the
+   * builder unusable rather than merely unprotected, and it is the failure a
+   * too-broad filter causes. `useSiteWrite` now takes an optional key, which
+   * is how the logo UPLOAD joins the count; the test below is what keeps the
+   * optional half honest.
    */
   it("ignores a mutation that carries no key", async () => {
     await mount(1, false)

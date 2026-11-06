@@ -311,13 +311,57 @@ export const PHOTO_UPLOADING = "Uploading\u2026"
 export const PHOTO_UPLOAD_FAILED = "That photo didn't upload. Try again."
 
 /**
- * Why Publish is refused while a photo is in flight — §2(c).
+ * Why Publish is refused while a file is in flight — B137 §2(c), re-worded by
+ * B167 §2.
  *
  * A VISIBLE LINE, not a `title`. The same reason the list's cap refusal is a
  * toast rather than a tooltip: a keyboard user never reads a `title`, and a
  * pointer user has to hover a dead control to find out why it is dead.
+ *
+ * IT SAID "photos", AND THE GATE MEANT IT. §2(c) was written about section
+ * photos only; B167 §2 widened it to the logo upload as well, which is one
+ * gate counted across both mutations — so the sentence had to stop naming one
+ * of them. "uploads" covers both without listing either.
  */
-export const PUBLISH_WAITS_FOR_PHOTOS = "Wait for photos to finish uploading."
+export const PUBLISH_WAITS_FOR_UPLOADS = "Wait for uploads to finish."
+
+/* ───────────────── the preview's own note — :121 ───────────────── */
+
+/**
+ * What the preview is, under the frame — `pvNote`,
+ * `Website Builder.dc.html:233-234`, drawn at `:121`.
+ *
+ * ===================================================================
+ * COMPOSED IN THE CANVAS AND DRAWN NOWHERE, UNTIL B167 §3
+ * ===================================================================
+ * Both sentences were built in the view-model and `grep pvNote` over the whole
+ * canvas returned only the two definitions — there was a blank line under the
+ * frame where a note would sit. A drawn sentence with no drawn position is a
+ * placement decision, so it went to Design rather than under the frame on my
+ * guess. B167 §3 placed it there and left both sentences unchanged.
+ *
+ * THE DESKTOP ONE EARNS ITS PLACE. It carries a fact nothing else on the pane
+ * states — that the preview is the DRAFT, not the live site — which is the
+ * misreading most likely to cost an operator a surprise.
+ *
+ * THE PERCENTAGE IS THE SCALE WE ACTUALLY RENDER AT. The canvas derives it
+ * from its container (`Math.min(1, cw / 1280)`); this console renders the
+ * desktop preview at a fixed scale, and the sentence must report THAT, or it
+ * tells the operator a number the screen does not show.
+ */
+export function previewNote(
+  device: "Desktop" | "Phone",
+  scale: number
+): string {
+  if (device === "Phone") {
+    return "Phone preview · 390 px wide. Edits show here as you type."
+  }
+
+  return (
+    `Desktop preview at ${Math.round(scale * 100)}% · this is the draft. ` +
+    "The live site changes only when you publish."
+  )
+}
 
 /* ─────────────────────────── the logo plate — :92-93 ─────────────────────── */
 

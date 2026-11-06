@@ -66,7 +66,7 @@ vi.mock("../hooks/use-site-mutations", () => ({
     mutate: mocks.visibility,
     isPending: false,
   }),
-  photoUploadKey: ["platform", "site", "photo"],
+  uploadKey: ["platform", "site", "upload"],
   useSaveSection: () => ({ mutate: mocks.saveSection, isPending: false }),
   useSaveSettings: () => ({ mutate: mocks.saveSettings, isPending: false }),
   useUploadLogo: () => ({ mutate: mocks.uploadLogo, isPending: false }),
@@ -109,6 +109,7 @@ const site = (over: Record<string, unknown> = {}) => ({
   logoPath: null,
   logoUrl: null,
   shortName: "SCF",
+  schoolName: "Site Console Fixture",
   contact: { phone: "0803 000 1122", email: "a@b.ng", address: "Kaduna" },
   socials: {},
   liveVersion: null,
@@ -2453,9 +2454,14 @@ describe("the template card, which the pane had no trace of", () => {
 
     /*
       FOUND BY THE CHIP, not by the word "Campus". A `startsWith("Campus")`
-      search found the HEADER's identity line first — `SiteIdentity` draws
-      "Campus · Harmattan theme" above the tabs — and that element wraps ten
-      buttons, so the assertion failed on a region that is not this card.
+      search found the HEADER's identity line first — the builder's header
+      drew "Campus · Harmattan theme" above the tabs — and that element wraps
+      ten buttons, so the assertion failed on a region that is not this card.
+
+      THAT HEADLINE IS NOW THE SCHOOL'S NAME (B167 §1), so the word "Campus"
+      no longer appears there at all. The chip is kept as the finder anyway:
+      it names the thing being asserted about, and it does not go stale the
+      next time a headline is re-worded.
     */
     const card = Array.from(host.querySelectorAll("div")).find(
       (d) =>
@@ -2717,21 +2723,35 @@ describe("the site's address, which was printed as a bare host", () => {
   })
 })
 
-/* ─────────── a photo while it uploads — RULINGS_B137.md §2(c) ───────────── */
+/* ────── a file while it uploads — B137 §2(c), widened by B167 §2 ─────── */
 
-describe("the publish gate while a photo is in flight", () => {
+describe("the publish gate while an upload is in flight", () => {
   /*
    * THE DEFECT THIS CLOSES IS REAL. `uploadPhoto` stores bytes and answers a
    * path; it is the SECTION SAVE that puts the path into the draft.
    * Publishing between those two mints a version with the photo missing, and
    * nothing afterwards says so — the operator sees the photo in the console,
    * because the draft has it by then, and the public page does not.
+   *
+   * THE LOGO HAD THE SAME HOLE until B167 §2. §2(c) was written about section
+   * photos, so the gate was built for them and the logo upload went ungated —
+   * same route shape, same race, a version minted without the crest. The
+   * ruling widened the gate to both and re-worded the note with it, which is
+   * why every sentence in this block changed.
    */
   it("refuses Publish and says why, visibly", async () => {
     mocks.uploads.mockReturnValue(1)
     await mount({ hasUnpublishedChanges: true })
 
-    expect(host.textContent).toContain("Wait for photos to finish uploading.")
+    expect(host.textContent).toContain("Wait for uploads to finish.")
+
+    /*
+      AND IT NO LONGER NAMES ONE OF THEM. The old sentence said "photos"
+      while the gate counted the logo too, which is the drift B167 §2 closed;
+      asserting the new words without asserting the old ones gone would pass
+      on a header that showed both.
+    */
+    expect(host.textContent).not.toContain("photos to finish")
 
     const publish = buttonsNamed("Publish")[0] as HTMLButtonElement
 
@@ -2748,7 +2768,7 @@ describe("the publish gate while a photo is in flight", () => {
     await mount({ hasUnpublishedChanges: true })
 
     const said = Array.from(host.querySelectorAll("span")).find(
-      (el) => el.textContent === "Wait for photos to finish uploading."
+      (el) => el.textContent === "Wait for uploads to finish."
     )
 
     expect(said).toBeTruthy()
@@ -2758,7 +2778,7 @@ describe("the publish gate while a photo is in flight", () => {
   it("says nothing and offers the press when nothing is uploading", async () => {
     await mount({ hasUnpublishedChanges: true })
 
-    expect(host.textContent).not.toContain("Wait for photos")
+    expect(host.textContent).not.toContain("Wait for uploads")
     expect((buttonsNamed("Publish")[0] as HTMLButtonElement).disabled).toBe(
       false
     )
@@ -2782,7 +2802,7 @@ describe("the publish gate while a photo is in flight", () => {
       to `uploads === 1` survived it: the press stayed refused and the reason
       disappeared, which is the worse half of the two.
     */
-    expect(host.textContent).toContain("Wait for photos to finish uploading.")
+    expect(host.textContent).toContain("Wait for uploads to finish.")
   })
 })
 
@@ -3310,5 +3330,76 @@ describe("a published version's row", () => {
 
     expect(press?.tagName).toBe("BUTTON")
     expect(press?.getAttribute("type")).toBe("button")
+  })
+})
+
+describe("the note under the preview frame, :121 (B167 §3)", () => {
+  const noteEl = () =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Desktop preview at")
+    )
+
+  /*
+   * DRAWN AT LAST. `pvNote` was composed in the canvas's view-model and
+   * rendered nowhere — `grep pvNote` over the whole file returned only its
+   * two definitions, and there was a blank line under the frame where a note
+   * would sit. B167 §3 placed it there with the geometry below.
+   */
+  it("sits under the frame in the drawn treatment", async () => {
+    await mount()
+
+    const note = noteEl()
+
+    expect(note, "the preview note").toBeTruthy()
+
+    const style = note?.getAttribute("style") ?? ""
+
+    expect(style).toContain("font-size: 12px")
+    expect(style).toContain("color: var(--txt3)")
+    expect(style).toContain("margin-top: 8px")
+    expect(style).toContain("padding: 0px 2px")
+    expect(style).toContain("line-height: 1.5")
+  })
+
+  /*
+   * AND IT SAYS THE DESKTOP SENTENCE, with the percentage the frame is
+   * actually at. A note that named the other device, or a percentage that did
+   * not match the scale beside it, would be worse than no note: the one fact
+   * it carries is that what is on screen is the DRAFT.
+   */
+  it("names the desktop preview and its real scale", async () => {
+    await mount()
+
+    expect(noteEl()?.textContent).toBe(
+      "Desktop preview at 42% · this is the draft. " +
+        "The live site changes only when you publish."
+    )
+  })
+
+  /*
+   * AND IT FOLLOWS THE TOGGLE. Both sentences are drawn, one per device, so a
+   * note wired to the frame but not to the device would be a fixed sentence
+   * under a changing preview — which reads as the pane telling the operator
+   * the wrong width.
+   *
+   * THE DESKTOP SENTENCE IS ASSERTED GONE, not just the phone one present:
+   * rendering both is the failure a second element would cause, and asking
+   * only for the phone words would pass through it.
+   */
+  it("switches to the phone sentence with the device", async () => {
+    await mount()
+
+    await act(async () => {
+      const phone = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === "Phone"
+      )
+
+      ;(phone as HTMLButtonElement | undefined)?.click()
+    })
+
+    expect(host.textContent).toContain(
+      "Phone preview · 390 px wide. Edits show here as you type."
+    )
+    expect(host.textContent).not.toContain("Desktop preview at")
   })
 })

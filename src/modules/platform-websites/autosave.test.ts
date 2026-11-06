@@ -184,7 +184,37 @@ describe("the one write that answers in the field, not in a toast", () => {
   })
 
   it("still runs under the key the publish gate counts", () => {
-    expect(uploadPhoto()).toContain("mutationKey: photoUploadKey")
+    expect(uploadPhoto()).toContain("mutationKey: uploadKey")
+  })
+
+  /*
+   * AND SO DOES THE LOGO — B167 §2.
+   *
+   * The gate was built for section photos because §2(c) was written about
+   * them, and the logo upload went ungated: same route shape, same race,
+   * same consequence — a publish landing between the press and the answer
+   * mints a version without the crest. B167 §2 widened the ruling to both.
+   *
+   * BOTH HALVES, because only the pair discriminates. Asserting the upload
+   * carries the key says nothing about whether the key is being handed out
+   * to every site write — `useSiteWrite` takes it as an optional argument
+   * now, and passing it from the factory instead of from this one call site
+   * would gate the builder on every blur. The removal is the control: it
+   * goes through the same factory, it must NOT be counted, and the note the
+   * gate shows ("Wait for uploads to finish.") is why.
+   */
+  it("counts the logo upload and not the logo removal", () => {
+    const logo = HOOKS.slice(
+      HOOKS.indexOf("export function useUploadLogo"),
+      HOOKS.indexOf("export function useRemoveLogo")
+    )
+    const remove = HOOKS.slice(
+      HOOKS.indexOf("export function useRemoveLogo"),
+      HOOKS.indexOf("export function usePublishSite")
+    )
+
+    expect(logo).toContain("uploadKey")
+    expect(remove).not.toContain("uploadKey")
   })
 
   /*
@@ -199,11 +229,11 @@ describe("the one write that answers in the field, not in a toast", () => {
    *
    * What that would do is not subtle. Every blur on this pane starts a
    * section save, so an unfiltered count would grey Publish on and off
-   * through an ordinary editing session — and B137 §2(c)'s note, which says
-   * photos, would be on screen while no photo was uploading.
+   * through an ordinary editing session — and the gate's note, which says
+   * uploads, would be on screen while nothing was uploading.
    */
-  it("counts photo uploads and not every write in flight", () => {
-    expect(CODE).toContain("useIsMutating({ mutationKey: photoUploadKey })")
+  it("counts uploads and not every write in flight", () => {
+    expect(CODE).toContain("useIsMutating({ mutationKey: uploadKey })")
     expect(CODE).not.toContain("useIsMutating()")
   })
 

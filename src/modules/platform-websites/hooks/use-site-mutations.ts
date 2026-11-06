@@ -34,11 +34,13 @@ import { websiteKeys } from "./query-keys"
  */
 function useSiteWrite<TArgs>(
   tenantId: number,
-  act: (args: TArgs) => Promise<Site>
+  act: (args: TArgs) => Promise<Site>,
+  mutationKey?: readonly unknown[]
 ) {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey,
     mutationFn: act,
     onSuccess: (site) => {
       queryClient.setQueryData(websiteKeys.site(tenantId), site)
@@ -75,9 +77,26 @@ export function useSaveSection(tenantId: number) {
   )
 }
 
+/**
+ * The logo, which answers a site AND runs under the publish gate's key.
+ *
+ * B167 §2 widened B137 §2(c)'s gate from section photos to both uploads. The
+ * hazard is the same shape and it is specific to uploads: a publish landing
+ * between the press and the answer mints a version without the file. Every
+ * other write on this screen answers the site it changed, so the console is
+ * never holding a draft the server has already moved past; an upload's answer
+ * is what makes the draft current, and until it lands a publish would mint
+ * from the one before it.
+ *
+ * `useRemoveLogo` is NOT keyed, deliberately. A removal is not an upload, so
+ * the note ("Wait for uploads to finish.") would be wrong over it, and it
+ * answers a site like the other writes do.
+ */
 export function useUploadLogo(tenantId: number) {
-  return useSiteWrite<File>(tenantId, (file) =>
-    platformWebsitesService.uploadLogo(tenantId, file)
+  return useSiteWrite<File>(
+    tenantId,
+    (file) => platformWebsitesService.uploadLogo(tenantId, file),
+    uploadKey
   )
 }
 
@@ -108,17 +127,24 @@ export function useCopyVersionToDraft(tenantId: number) {
 }
 
 /**
- * The key every photo upload runs under, so `useIsMutating` can answer "is
- * any photo in flight" from anywhere in the builder.
+ * The key every upload runs under, so `useIsMutating` can answer "is any file
+ * in flight" from anywhere in the builder.
  *
  * B137 §2(c) disables PUBLISH while one is — and Publish lives in the shell
- * while the uploads happen inside the inspector, two components apart. The
- * alternative was lifting the mutation to the shell and threading its state
- * down through the section list; a key is the same fact, read where it is
- * needed, and it keeps counting correctly when two fields upload at once
- * ("each upload is independent").
+ * while the section-photo uploads happen inside the inspector, two components
+ * apart. The alternative was lifting the mutation to the shell and threading
+ * its state down through the section list; a key is the same fact, read where
+ * it is needed, and it keeps counting correctly when two fields upload at
+ * once ("each upload is independent").
+ *
+ * ITS NAME SAID `photo`, AND THAT WAS THE WHOLE OF THE GAP. B137 §2(c) was
+ * worded about section photos, so the gate was built for them, and the logo
+ * upload — same route shape, same race, same consequence — went ungated. B167
+ * §2 widened the ruling to both and re-worded its note; the key is renamed
+ * with it, because a gate whose name says photo while it also counts the logo
+ * is a comment that disagrees with its own code.
  */
-export const photoUploadKey = ["platform", "site", "photo"] as const
+export const uploadKey = ["platform", "site", "upload"] as const
 
 /**
  * A section photo, which does NOT answer a site and so does not go through
@@ -138,7 +164,7 @@ export const photoUploadKey = ["platform", "site", "photo"] as const
  */
 export function useUploadPhoto(tenantId: number) {
   return useMutation({
-    mutationKey: photoUploadKey,
+    mutationKey: uploadKey,
     mutationFn: (file: File) =>
       platformWebsitesService.uploadPhoto(tenantId, file),
   })
