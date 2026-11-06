@@ -3620,6 +3620,12 @@ describe("the submissions tab", () => {
     feesPaidMinor: 250000,
     feesSettledMinor: 250000,
     feesTotalMinor: 750000,
+    enrolment: {
+      state: "PENDING",
+      studentId: null,
+      studentName: null,
+      studentMatric: null,
+    },
   }
 
   const read = (over: Record<string, unknown> = {}) => ({
@@ -3795,6 +3801,19 @@ describe("the submissions tab", () => {
         matric: "KASU/2026/00123",
         submittedAt: "2026-10-22T09:05:00.000000Z",
         status: "COMPLETE",
+        /*
+         * THE TWO DETAIL FIXTURES IN THIS FILE TAKE DIFFERENT STATES ON
+         * PURPOSE: this one is `MATRIC_TAKEN`, the warn arm of the pill, and
+         * the one below is `ENROLLED`, the accent arm. Both COMPLETE and both
+         * `PENDING` would have left the modal's pill drawing one branch,
+         * which is the branch that was already shipped.
+         */
+        enrolment: {
+          state: "MATRIC_TAKEN",
+          studentId: 91,
+          studentName: "Amina Abubakar",
+          studentMatric: "KASU/2026/00123",
+        },
         formVersion: 3,
         contractVersion: 2,
         invoices: [
@@ -3843,6 +3862,12 @@ describe("the submissions tab", () => {
     expect(modal?.textContent).toContain("Your details")
     expect(modal?.textContent).toContain("Surname")
 
+    // THE MODAL'S PILL READS THE SERVED STATE. Before A1 it composed from
+    // the status alone, so this registration — complete, but with its matric
+    // already held by another student — read a plain positive "COMPLETE"
+    // in the one place a registrar reads a single registration closely.
+    expect(modal?.textContent).toContain("COMPLETE · MATRIC ALREADY A STUDENT")
+
     await act(async () => {
       ;(
         host.querySelector('[aria-label="Close"]') as HTMLButtonElement
@@ -3862,6 +3887,12 @@ describe("the submissions tab", () => {
         matric: "KASU/2026/00123",
         submittedAt: "2026-10-22T09:05:00.000000Z",
         status: "COMPLETE",
+        enrolment: {
+          state: "ENROLLED",
+          studentId: 44,
+          studentName: "Abubakar Amina",
+          studentMatric: "KASU/2026/00123",
+        },
         formVersion: 1,
         contractVersion: null,
         invoices: [

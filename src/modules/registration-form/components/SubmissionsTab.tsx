@@ -410,8 +410,20 @@ export function SubmissionsTab({
               </div>
 
               {detail.data === undefined ? null : (
-                <span style={PILL(submissionStatusChip(detail.data.status))}>
-                  {submissionStatusChip(detail.data.status).text}
+                <span
+                  style={PILL(
+                    submissionStatusChip(
+                      detail.data.status,
+                      detail.data.enrolment.state
+                    )
+                  )}
+                >
+                  {
+                    submissionStatusChip(
+                      detail.data.status,
+                      detail.data.enrolment.state
+                    ).text
+                  }
                 </span>
               )}
 

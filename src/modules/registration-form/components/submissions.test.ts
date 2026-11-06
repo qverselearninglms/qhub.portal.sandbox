@@ -20,9 +20,32 @@ import {
 import type {
   SubmissionDetail,
   SubmissionInvoice,
+  SubmissionEnrolment,
+  SubmissionEnrolmentState,
   SubmissionRow,
   SubmissionsSummary,
 } from "@/modules/registration-form/components/submissions"
+
+/**
+ * The served enrolment record, defaulting to the state the fixture's own
+ * status implies.
+ *
+ * EACH FIXTURE BELOW TAKES A CONSEQUENTIAL ONE. `row()` is AWAITING_PAYMENT,
+ * whose only legal state is PENDING — the server returns it for any status
+ * that is not COMPLETE — and `detail()` is COMPLETE, so it takes ENROLLED.
+ * A fixture pair that both read PENDING would let the four tagged cells go
+ * untested while every assertion still passed.
+ */
+const enrolment = (
+  state: SubmissionEnrolmentState,
+  over: Partial<SubmissionEnrolment> = {}
+): SubmissionEnrolment => ({
+  state,
+  studentId: null,
+  studentName: null,
+  studentMatric: null,
+  ...over,
+})
 
 const row = (over: Partial<SubmissionRow> = {}): SubmissionRow => ({
   id: 7,
@@ -35,6 +58,7 @@ const row = (over: Partial<SubmissionRow> = {}): SubmissionRow => ({
   feesPaidMinor: 0,
   feesSettledMinor: 0,
   feesTotalMinor: 750000,
+  enrolment: enrolment("PENDING"),
   ...over,
 })
 
@@ -69,6 +93,7 @@ const detail = (over: Partial<SubmissionDetail> = {}): SubmissionDetail => ({
   contractVersion: 2,
   invoices: [],
   groups: [],
+  enrolment: enrolment("ENROLLED"),
   ...over,
 })
 
@@ -195,20 +220,103 @@ describe("one row", () => {
 })
 
 describe("the status pill", () => {
-  it("draws COMPLETE for the one positive state", () => {
-    expect(submissionStatusChip("COMPLETE")).toEqual({
+  it("spells a status that is not complete without its underscore", () => {
+    const chip = submissionStatusChip("AWAITING_PAYMENT", "PENDING")
+
+    expect(chip.text).toBe("AWAITING PAYMENT")
+    expect(chip.text).not.toContain("_")
+    expect(chip.color).toBe("var(--warn)")
+  })
+
+  it("reads plain COMPLETE while the account is still being provisioned", () => {
+    // PENDING WITH A COMPLETE STATUS IS REACHABLE, and the canvas's chain
+    // never drew the pair — its `done` branch falls through to "PROGRAMME
+    // NEEDED". Tagging it would send a registrar to repair a registration
+    // that needs nothing, so the tag is empty and the colour stays positive.
+    expect(submissionStatusChip("COMPLETE", "PENDING")).toEqual({
       text: "COMPLETE",
       color: "var(--accent)",
       background: "var(--accent-soft)",
     })
   })
 
-  it("spells the other state without its underscore", () => {
-    const chip = submissionStatusChip("AWAITING_PAYMENT")
+  it("appends the canvas's own word for each of the four tagged states", () => {
+    // VERBATIM FROM `:657`, and the four are asserted together because the
+    // defect this replaced was that ALL FOUR read the same thing. A test per
+    // state would have passed on any three of them.
+    expect(submissionStatusChip("COMPLETE", "ENROLLED").text).toBe(
+      "COMPLETE · ENROLLED"
+    )
+    expect(submissionStatusChip("COMPLETE", "LINKED").text).toBe(
+      "COMPLETE · LINKED"
+    )
+    expect(submissionStatusChip("COMPLETE", "PROGRAMME_NEEDED").text).toBe(
+      "COMPLETE · PROGRAMME NEEDED"
+    )
+    expect(submissionStatusChip("COMPLETE", "MATRIC_TAKEN").text).toBe(
+      "COMPLETE · MATRIC ALREADY A STUDENT"
+    )
+  })
 
-    expect(chip.text).toBe("AWAITING PAYMENT")
-    expect(chip.text).not.toContain("_")
-    expect(chip.color).toBe("var(--warn)")
+  it("does not name MATRIC_TAKEN after its own constant", () => {
+    // The one tag whose drawn words are NOT the state name spaced out. A
+    // transcription that reached for the obvious would read "MATRIC TAKEN",
+    // which is a state name and not a sentence to a registrar.
+    const chip = submissionStatusChip("COMPLETE", "MATRIC_TAKEN")
+
+    expect(chip.text).toContain("ALREADY A STUDENT")
+    expect(chip.text).not.toContain("MATRIC TAKEN")
+  })
+
+  it("gives the five texts five distinct values", () => {
+    // THE DEFECT IN ONE ASSERTION. What shipped had two texts for five
+    // states, so any mapping that collapses two of them again reddens here
+    // even if each individual expectation above were relaxed.
+    const states: SubmissionEnrolmentState[] = [
+      "ENROLLED",
+      "LINKED",
+      "PROGRAMME_NEEDED",
+      "MATRIC_TAKEN",
+    ]
+    const texts = states.map((s) => submissionStatusChip("COMPLETE", s).text)
+
+    expect(new Set([...texts, "AWAITING PAYMENT"]).size).toBe(5)
+  })
+
+  it("flags the two repairable states with the awaiting-payment colour", () => {
+    // THE COLOUR IS TWO-WAY, NOT FIVE-WAY — the canvas's `tone` is accent
+    // only for the two that ended in a student. A complete registration that
+    // raised no student reads as needing attention, in the SAME warn as a
+    // registration nobody has paid for: that equality is the claim.
+    const awaiting = submissionStatusChip("AWAITING_PAYMENT", "PENDING")
+
+    for (const state of ["PROGRAMME_NEEDED", "MATRIC_TAKEN"] as const) {
+      const chip = submissionStatusChip("COMPLETE", state)
+
+      expect(chip.color).toBe(awaiting.color)
+      expect(chip.background).toBe(awaiting.background)
+    }
+  })
+
+  it("keeps the accent for the two that ended in a student", () => {
+    for (const state of ["ENROLLED", "LINKED"] as const) {
+      expect(submissionStatusChip("COMPLETE", state)).toEqual({
+        text: `COMPLETE · ${state}`,
+        color: "var(--accent)",
+        background: "var(--accent-soft)",
+      })
+    }
+  })
+
+  it("reads the row's served state and not its status alone", () => {
+    // The wiring, at the one call the list makes. A rowView that passed a
+    // hardcoded state — or dropped the argument — would still draw a pill.
+    const view = submissionRowView(
+      row({ status: "COMPLETE", enrolment: enrolment("MATRIC_TAKEN") })
+    )
+
+    expect(view.status.text).toBe("COMPLETE · MATRIC ALREADY A STUDENT")
+    expect(view.status.color).toBe("var(--warn)")
   })
 })
 

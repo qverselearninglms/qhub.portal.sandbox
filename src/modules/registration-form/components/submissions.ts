@@ -29,6 +29,44 @@ import { publishedAtLine } from "./publish-tab"
  * The canvas is the spec for the WORDS; the server is the spec for the data.
  */
 
+/**
+ * WHAT THE REGISTRATION BECAME — `SubmissionEnrolment`'s five, B155 §2 and
+ * B157 §5.
+ *
+ * The five are the SERVER's own constants and the four tagged ones are the
+ * canvas's own words, which is what lets the cell below be composed without a
+ * translation table on the wire: no sentence travels, as nowhere else in this
+ * module does.
+ *
+ * WHY A UNION AND NOT `string`. The tag table under it is keyed by this type,
+ * so a sixth server state cannot be added to the union without the table
+ * failing to typecheck — which is the point. An unmapped state would otherwise
+ * draw "COMPLETE · undefined" in a registrar's list and nothing would fail.
+ */
+export type SubmissionEnrolmentState =
+  | "ENROLLED"
+  | "LINKED"
+  | "PROGRAMME_NEEDED"
+  | "MATRIC_TAKEN"
+  | "PENDING"
+
+/**
+ * The state and the student it is ABOUT, as `enrolmentBySubmission()` serves
+ * it on both reads.
+ *
+ * THE NAMED STUDENT IS NOT ALWAYS THIS SUBMISSION'S. For `ENROLLED` and
+ * `LINKED` it is the one the submission names; for `MATRIC_TAKEN` it is the
+ * OTHER student, the one the registrar has to decide is or is not the same
+ * person. The server's own note says so, and the repair panels (A2, A3) read
+ * these three fields — the pill reads only `state`.
+ */
+export type SubmissionEnrolment = {
+  state: SubmissionEnrolmentState
+  studentId: number | null
+  studentName: string | null
+  studentMatric: string | null
+}
+
 /** One row of the list, as `RegistrationSubmissionsRead::rows()` serves it. */
 export type SubmissionRow = {
   id: number
@@ -41,6 +79,7 @@ export type SubmissionRow = {
   feesPaidMinor: number
   feesSettledMinor: number
   feesTotalMinor: number
+  enrolment: SubmissionEnrolment
 }
 
 /** The four figures above the list. */
@@ -91,6 +130,7 @@ export type SubmissionDetail = {
   contractVersion: number | null
   invoices: SubmissionInvoice[]
   groups: SubmissionGroup[]
+  enrolment: SubmissionEnrolment
 }
 
 /** The filter keys the API validates — `in:all,wait,done`. */
@@ -220,20 +260,90 @@ export type SubmissionStatusChip = {
 }
 
 /**
- * The status pill (`:582`).
+ * The four tags the canvas appends to COMPLETE, in its own words (`:657`).
  *
- * COMPLETE IS THE ONLY POSITIVE STATE and everything else reads as awaiting
- * payment, which is the canvas's own `done ? … : …` — the server's two
- * statuses are COMPLETE and AWAITING_PAYMENT, and drawing the raw value
- * would show the underscore.
+ * TRANSCRIBED, NOT NAMED HERE. `MATRIC_TAKEN` reads "MATRIC ALREADY A
+ * STUDENT" and not "MATRIC TAKEN": the cell is a sentence to a registrar, not
+ * a state name, and the canvas picked those words. `PROGRAMME_NEEDED` is the
+ * one state whose tag happens to be its own name with the underscore spaced.
+ *
+ * `PENDING` MAPS TO NO TAG, which is the server's own ruling on it — "Not a
+ * problem, and not tagged: there is nothing wrong with a registration that is
+ * still being paid for" (`SubmissionEnrolment`). It is reachable WITH a
+ * COMPLETE status, for the few seconds between settlement and the account
+ * being provisioned, and the canvas's chain never drew that pair: its `done`
+ * branch falls through to "PROGRAMME NEEDED", which would tell a registrar to
+ * repair a registration that needs nothing. So the empty tag is load-bearing
+ * and the cell reads plain "COMPLETE" there.
  */
-export function submissionStatusChip(status: string): SubmissionStatusChip {
-  const done = status === "COMPLETE"
+const ENROLMENT_TAG: Readonly<Record<SubmissionEnrolmentState, string>> = {
+  ENROLLED: "ENROLLED",
+  LINKED: "LINKED",
+  PROGRAMME_NEEDED: "PROGRAMME NEEDED",
+  MATRIC_TAKEN: "MATRIC ALREADY A STUDENT",
+  PENDING: "",
+}
+
+/**
+ * The two a registrar can act on — `SubmissionEnrolment::REPAIRABLE`.
+ *
+ * THIS IS WHAT DRIVES THE COLOUR, and the colour is two-way and not five-way.
+ * The canvas's own `tone` is `done && (ceDone || dupLinked) ? accent : warn`
+ * (`:657`): accent for the two that ended in a student, warn for the two that
+ * need a repair — the SAME warn as AWAITING PAYMENT. So a COMPLETE
+ * registration that could not be enrolled is drawn as needing attention, not
+ * as finished, which is the whole reason the five states are worth drawing.
+ */
+const REPAIRABLE: ReadonlyArray<SubmissionEnrolmentState> = [
+  "PROGRAMME_NEEDED",
+  "MATRIC_TAKEN",
+]
+
+/**
+ * The status pill (`:582`, composed at `:657`).
+ *
+ * ===================================================================
+ * FIVE STATES, AND THE COLOUR IS NOT THE STATUS
+ * ===================================================================
+ * What shipped before this read `done ? COMPLETE : AWAITING PAYMENT` and so
+ * drew the accent on every complete registration — including the two that
+ * raised no student at all. A registrar scanning an intake for the rows that
+ * need work saw a column of positive pills and no way to tell which four of a
+ * hundred needed a hand; the repair those rows need is the one thing this
+ * cell exists to surface.
+ *
+ * THE ARGUMENT IS THE STATE AND NOT THE WHOLE `SubmissionEnrolment`, because
+ * the pill reads nothing else from it. Passing the record would let a caller
+ * hand this function the student fields it has no business reading, and the
+ * repair panels that DO read them take the record.
+ *
+ * NOT COMPLETE STILL READS "AWAITING PAYMENT" rather than the raw status, on
+ * both reads. The canvas's detail (`:666`) falls back to `so.status` where
+ * its list says "AWAITING PAYMENT", and its own store holds `"UNPAID"` there
+ * — a word production does not have. Lifting that fallback would print
+ * `AWAITING_PAYMENT`, underscore and all, in the one place a registrar reads
+ * a single registration closely. The divergence is older than this change and
+ * is kept.
+ */
+export function submissionStatusChip(
+  status: string,
+  enrolment: SubmissionEnrolmentState
+): SubmissionStatusChip {
+  if (status !== "COMPLETE") {
+    return {
+      text: "AWAITING PAYMENT",
+      color: "var(--warn)",
+      background: "var(--warn-bg)",
+    }
+  }
+
+  const tag: string = ENROLMENT_TAG[enrolment] ?? ""
+  const flagged = REPAIRABLE.includes(enrolment)
 
   return {
-    text: done ? "COMPLETE" : "AWAITING PAYMENT",
-    color: done ? "var(--accent)" : "var(--warn)",
-    background: done ? "var(--accent-soft)" : "var(--warn-bg)",
+    text: tag === "" ? "COMPLETE" : `COMPLETE · ${tag}`,
+    color: flagged ? "var(--warn)" : "var(--accent)",
+    background: flagged ? "var(--warn-bg)" : "var(--accent-soft)",
   }
 }
 
@@ -270,7 +380,7 @@ export function submissionRowView(row: SubmissionRow): SubmissionRowView {
         ? `${nairaFromMinor(row.feesPaidMinor)} / ${nairaFromMinor(row.feesTotalMinor)}`
         : "None",
     when: publishedAtLine(row.submittedAt),
-    status: submissionStatusChip(row.status),
+    status: submissionStatusChip(row.status, row.enrolment.state),
   }
 }
 
