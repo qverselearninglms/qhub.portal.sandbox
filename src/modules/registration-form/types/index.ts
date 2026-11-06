@@ -130,6 +130,25 @@ export type RegistrationDraft = {
   /** The consent field, which sits outside the steps. */
   consent: RegistrationField | null
   footer: { notice: string }
+
+  /**
+   * Each OPEN programme's faculty and type, keyed by its name — B167 §4.
+   *
+   * ON THE DRAFT READ AS WELL AS THE PUBLISHED ONE, because the draft read
+   * and the snapshot are built by the same `RegistrationFormSnapshot::build()`
+   * — so the preview can filter the programme list exactly as the student's
+   * form does. That is the preview's whole purpose: "a preview exists to catch
+   * a form that renders wrongly", and a preview that offered every programme
+   * where the student sees one faculty's would be the surface hiding the thing
+   * it was built to reveal.
+   *
+   * Optional for the same reason as on `PublicFormOpen`: a response cached
+   * from before this deploy is a real thing a browser can be holding.
+   */
+  programmeFacets?: Record<
+    string,
+    { faculty: string | null; type: string | null }
+  >
 }
 
 /**

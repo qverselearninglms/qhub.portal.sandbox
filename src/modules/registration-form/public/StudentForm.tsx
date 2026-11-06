@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { FieldRender } from "@/modules/registration-form/components/FieldRender"
+import {
+  type ProgrammeFacets,
+  isProgrammeField,
+  programmeControl,
+} from "@/modules/registration-form/components/programme-control"
 import type {
   Answer,
   RenderableField,
@@ -27,6 +32,7 @@ import {
   START_OVER_LABEL,
   clampStep,
   errorBannerSaid,
+  allFields,
   fieldsOn,
   progressStrip,
   reviewSections,
@@ -280,10 +286,47 @@ export function StudentForm({
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [serverRefusals, steps])
 
+  const facets: ProgrammeFacets = form.programmeFacets ?? {}
+
   const answer = (field: number, value: Answer) => {
     const next = new Map(answers)
 
     next.set(field, value)
+
+    /*
+      `:231` — A PROGRAMME ANSWER THAT HAS LEFT THE LIST IS CLEARED.
+      Answering faculty or programme type narrows the programme options, and a
+      programme already chosen may no longer be among them.
+
+      IN THE HANDLER, NOT IN RENDER. The canvas does this from render
+      (`setTimeout(() => setAns(f.id, ""), 0)`), which this estate's React
+      Compiler lint forbids and which only fires while the field is mounted —
+      and faculty is often a step BEFORE programme, so the programme field is
+      unmounted at exactly the moment its answer goes stale. Here it is
+      cleared by the change that caused it, wherever the two questions sit.
+
+      THE FIELD ITSELF IS SKIPPED. Setting the programme makes its own answer
+      current by definition, and re-deriving it from `next` would clear a
+      choice the student just made if the facets happened to be absent.
+    */
+    const fields = allFields(steps)
+    const programme = fields.find(isProgrammeField)
+
+    if (programme !== undefined && programme.id !== field) {
+      const after = programmeControl({
+        field: programme,
+        fields,
+        answers: next,
+        facets,
+        short: form.short ?? "",
+        slug,
+      })
+
+      if (after.stale) {
+        next.set(programme.id, "")
+      }
+    }
+
     setAnswers(next)
     keep(next, step)
 
@@ -609,17 +652,47 @@ export function StudentForm({
               marginTop: 18,
             }}
           >
-            {fieldsOn(steps, step, answers).map((field) => (
-              <FieldWithRefusal
-                key={field.id}
-                field={field}
-                answer={answers.get(field.id)}
-                brand={brand}
-                onAnswer={(value) => answer(field.id, value)}
-                refusal={shown ? refusals.get(field.id) : undefined}
-                context={context}
-              />
-            ))}
+            {fieldsOn(steps, step, answers).map((field) => {
+              /*
+                THE PROGRAMME QUESTION IS REWRITTEN BEFORE IT IS DRAWN — a
+                `select` over the filtered list, or a `note` when the school
+                has opened nothing. `:231` reassigns the field's own type and
+                options in the same way, and it is the only way `FieldRender`
+                can draw this field without knowing what a programme is.
+              */
+              const drawn = isProgrammeField(field)
+                ? programmeControl({
+                    field,
+                    fields: allFields(steps),
+                    answers,
+                    facets,
+                    short: form.short ?? "",
+                    slug,
+                  })
+                : null
+
+              return (
+                <FieldWithRefusal
+                  key={field.id}
+                  field={drawn?.field ?? field}
+                  /*
+                    A STALE HELD ANSWER IS DRAWN BLANK. A resumed draft can
+                    carry a programme that no longer qualifies with no change
+                    event to clear it, and a `select` whose value is absent
+                    from its options renders empty anyway — so this makes the
+                    control and the validator agree that nothing is chosen,
+                    and the field refuses on Continue rather than submitting a
+                    programme the filter hides.
+                  */
+                  answer={drawn?.stale === true ? "" : answers.get(field.id)}
+                  brand={brand}
+                  onAnswer={(value) => answer(field.id, value)}
+                  refusal={shown ? refusals.get(field.id) : undefined}
+                  context={context}
+                  optionLabels={drawn?.labels}
+                />
+              )
+            })}
           </div>
         )}
 
@@ -725,6 +798,7 @@ function FieldWithRefusal({
   onAnswer,
   refusal,
   context,
+  optionLabels,
 }: {
   field: RenderableField
   answer: Answer
@@ -732,6 +806,7 @@ function FieldWithRefusal({
   onAnswer: (value: Answer) => void
   refusal: AnswerRefusal | undefined
   context: CheckContext
+  optionLabels?: Record<string, string> | null
 }) {
   const said =
     refusal === undefined ? "" : answerRefusalSaid(refusal, field, context)
@@ -743,6 +818,7 @@ function FieldWithRefusal({
         answer={answer}
         brand={brand}
         onAnswer={onAnswer}
+        optionLabels={optionLabels}
       />
       {said === "" ? null : (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>

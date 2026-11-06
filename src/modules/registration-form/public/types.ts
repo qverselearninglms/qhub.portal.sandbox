@@ -116,6 +116,20 @@ export type PublicOpenSettings = PublicSettings & {
   afterSubmitMessage: string | null
 }
 
+/**
+ * One open programme's faculty and type — B167 §4.
+ *
+ * Both nullable, and the faculty's null is the one that happens: a
+ * programme's faculty is derived through `department->faculty`, and
+ * `department_id` is nullable, so a programme created without a department
+ * has none. The student's select drops it once a faculty is answered, which
+ * is what `programmes.js:33` does with it.
+ */
+export type ProgrammeFacet = {
+  faculty: string | null
+  type: string | null
+}
+
 /** The form a student can actually fill in. */
 export type PublicFormOpen = Published & {
   state: "OPEN"
@@ -123,6 +137,22 @@ export type PublicFormOpen = Published & {
   steps: PublicStep[]
   /** The agreement, which sits outside the steps. */
   consent: import("../components/field-renderer").RenderableField | null
+
+  /**
+   * Each OPEN programme's faculty and type, keyed by its name — B167 §4.
+   *
+   * The programme field's options are the names, and the select narrows them
+   * by the faculty and programme-type answers before it; a name cannot be
+   * filtered on its own.
+   *
+   * AN EMPTY OBJECT FOR A FORM PUBLISHED BEFORE THE KEY EXISTED. The server
+   * answers `{}` rather than null or a missing key, so there is one shape to
+   * read and "no facets" means the same as "no programme has one" — the
+   * frozen option list is offered whole and nothing is hidden. Declared
+   * optional anyway, because a cached response from before this deploy is a
+   * real thing a browser can be holding.
+   */
+  programmeFacets?: Record<string, ProgrammeFacet>
 }
 
 /** Published, but the window has not opened. */

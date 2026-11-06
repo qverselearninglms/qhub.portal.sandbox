@@ -5,6 +5,11 @@ import { useState } from "react"
 import { previewColour } from "@/modules/registration-form/components/branding-tab"
 import { FieldRender } from "@/modules/registration-form/components/FieldRender"
 import {
+  type ProgrammeFacets,
+  isProgrammeField,
+  programmeControl,
+} from "@/modules/registration-form/components/programme-control"
+import {
   type Answer,
   visibleFields,
 } from "@/modules/registration-form/components/field-renderer"
@@ -58,8 +63,36 @@ export function PreviewTab({
   const brand = previewColour(draft?.brand)
   const all = steps.flatMap((each) => each.fields)
 
+  const facets: ProgrammeFacets = draft?.programmeFacets ?? {}
+
+  /*
+   * THE PROGRAMME ANSWER IS CLEARED WHEN IT LEAVES THE LIST, exactly as the
+   * student's form does it (`:231`) — the preview exists to catch a form that
+   * renders wrongly, so a rule it did not share would hide the drift it is
+   * meant to show.
+   */
   const answer = (id: number, value: Answer) =>
-    setAnswers((held) => new Map(held).set(id, value))
+    setAnswers((held) => {
+      const next = new Map(held).set(id, value)
+      const programme = all.find(isProgrammeField)
+
+      if (programme !== undefined && programme.id !== id) {
+        const after = programmeControl({
+          field: programme,
+          fields: all,
+          answers: next,
+          facets,
+          short: draft?.short ?? "",
+          slug: draft?.slug ?? "",
+        })
+
+        if (after.stale) {
+          next.set(programme.id, "")
+        }
+      }
+
+      return next
+    })
 
   return (
     <div>
@@ -245,15 +278,32 @@ export function PreviewTab({
                   marginTop: 16,
                 }}
               >
-                {visibleFields(all, step.fields, answers).map((field) => (
-                  <FieldRender
-                    key={field.id}
-                    field={field}
-                    answer={answers.get(field.id)}
-                    brand={brand}
-                    onAnswer={(value) => answer(field.id, value)}
-                  />
-                ))}
+                {visibleFields(all, step.fields, answers).map((field) => {
+                  /* The programme question, rewritten before it is drawn. */
+                  const drawn = isProgrammeField(field)
+                    ? programmeControl({
+                        field,
+                        fields: all,
+                        answers,
+                        facets,
+                        short: draft?.short ?? "",
+                        slug: draft?.slug ?? "",
+                      })
+                    : null
+
+                  return (
+                    <FieldRender
+                      key={field.id}
+                      field={drawn?.field ?? field}
+                      answer={
+                        drawn?.stale === true ? "" : answers.get(field.id)
+                      }
+                      brand={brand}
+                      onAnswer={(value) => answer(field.id, value)}
+                      optionLabels={drawn?.labels}
+                    />
+                  )
+                })}
               </div>
 
               <div

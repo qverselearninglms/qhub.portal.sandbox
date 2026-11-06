@@ -65,11 +65,20 @@ describe("controlKind", () => {
   })
 
   /**
-   * THE PROGRAMME PICKER IS THE FOURTEENTH TYPE AND IS NOT DRAWN. Its
-   * scaffolding is net-new across the stack and deferred: a nullable
-   * program_id, a `type` key on PATCH, render-time options, a submit refusal
-   * and three checklist entries. Falling through to a text box would quietly
-   * offer a free-text answer where a chosen programme belongs.
+   * THE PROGRAMME PICKER IS THE FOURTEENTH TYPE AND IS STILL NOT DRAWN HERE —
+   * as a FAIL-SAFE now, not as a deferral (B167 §4).
+   *
+   * The field is rewritten into a `select` or a `note` by
+   * `programme-control.ts` before it reaches the renderer, because what it
+   * draws depends on the faculty and programme-type answers, which the
+   * renderer is never handed. A call site that forgets to rewrite it draws
+   * nothing, which is loud in a preview and safe in a form.
+   *
+   * Falling through to a text box is the failure this still guards: it would
+   * quietly offer a free-text answer where a chosen programme belongs, and
+   * `RegistrationStudentCreator::programmeFor()` resolves on an exact name,
+   * so the typing would make no student and land in the registry's by-hand
+   * repair queue.
    */
   it("refuses to guess at the programme picker", () => {
     expect(controlKind("programme")).toBe("unsupported")

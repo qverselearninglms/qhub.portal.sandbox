@@ -773,3 +773,294 @@ describe("a student registering late", () => {
     expect(host.textContent).not.toContain("Late registration")
   })
 })
+
+/* ───────────── the programme question — B167 §4, canvas :224-240 ────────── */
+
+describe("the programme question, as a student meets it", () => {
+  const FACULTY = field({
+    id: 30,
+    type: "select",
+    label: "Faculty",
+    locked: "faculty",
+    options: ["Science", "Education"],
+  })
+
+  const PROGRAMME = field({
+    id: 31,
+    type: "programme",
+    label: "Programme",
+    locked: "programme",
+    options: [
+      "B.Sc. Microbiology",
+      "B.Sc. Computer Science",
+      "Certificate in Education",
+    ],
+  })
+
+  const FACETS = {
+    "B.Sc. Microbiology": { faculty: "Science", type: "Degree" },
+    "B.Sc. Computer Science": { faculty: "Science", type: "Degree" },
+    "Certificate in Education": {
+      faculty: "Education",
+      type: "Certificate",
+    },
+  }
+
+  /** One step carrying the faculty and programme questions together. */
+  const onOneStep = (over: Partial<PublicFormOpen> = {}) =>
+    mount({
+      programmeFacets: FACETS,
+      steps: [
+        {
+          id: 1,
+          position: 1,
+          title: "Course of study",
+          description: null,
+          fields: [FACULTY, PROGRAMME],
+        },
+      ],
+      ...over,
+    })
+
+  const selectFor = (label: string): HTMLSelectElement => {
+    const found = [...host.querySelectorAll("select")].find(
+      (each) => each.getAttribute("aria-label") === label
+    )
+
+    if (found === undefined) {
+      throw new Error(`no select labelled "${label}"`)
+    }
+
+    return found as HTMLSelectElement
+  }
+
+  const choose = (label: string, value: string) => {
+    const select = selectFor(label)
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLSelectElement.prototype,
+        "value"
+      )?.set
+
+      setter?.call(select, value)
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  const offered = (label: string) =>
+    [...selectFor(label).querySelectorAll("option")]
+      .map((each) => each.getAttribute("value") ?? "")
+      .filter((each) => each !== "")
+
+  /*
+   * IT IS DRAWN AT ALL, which is the whole of B167 §4's frontend half.
+   * `controlKind()` answered `unsupported` for this type, so the field
+   * rendered NOTHING: every newly seeded form silently omitted the one
+   * question that creates the student record, published clean, and landed its
+   * submissions in the state the registry's by-hand repair panel exists to
+   * fix.
+   */
+  it("is a select over the school's open programmes", () => {
+    onOneStep()
+
+    expect(offered("Programme")).toEqual([
+      "B.Sc. Microbiology",
+      "B.Sc. Computer Science",
+      "Certificate in Education",
+    ])
+  })
+
+  /*
+   * LABELLED WITH THE DEGREE AT THE END — `:240`. The VALUE stays the raw
+   * name, because the server resolves on `LOWER(TRIM(name))` and a label
+   * submitted in its place would make no student.
+   */
+  it("moves the degree to the end of each label and leaves the value alone", () => {
+    onOneStep()
+
+    const first = selectFor("Programme").querySelectorAll("option")[1]
+
+    expect(first.textContent).toBe("Microbiology · B.Sc.")
+    expect(first.getAttribute("value")).toBe("B.Sc. Microbiology")
+  })
+
+  /*
+   * AND IT NARROWS WHEN THE FACULTY IS ANSWERED — `:230`. The pair of
+   * assertions is the point: the full list before, one faculty's after.
+   */
+  it("narrows to the chosen faculty's programmes", () => {
+    onOneStep()
+
+    expect(offered("Programme")).toHaveLength(3)
+
+    choose("Faculty", "Education")
+
+    expect(offered("Programme")).toEqual(["Certificate in Education"])
+  })
+
+  /*
+   * A CHOSEN PROGRAMME THAT LEAVES THE LIST IS CLEARED — `:231`.
+   *
+   * The canvas does this from render with a `setTimeout`; this estate's React
+   * Compiler lint forbids a render-phase write, so it is done in the handler
+   * that caused it. Asserted through the DOM rather than through the clearing
+   * mechanism, so either implementation would satisfy it.
+   */
+  it("clears a programme the new faculty no longer offers", () => {
+    onOneStep()
+
+    choose("Programme", "B.Sc. Microbiology")
+
+    expect(selectFor("Programme").value).toBe("B.Sc. Microbiology")
+
+    choose("Faculty", "Education")
+
+    expect(selectFor("Programme").value).toBe("")
+  })
+
+  /*
+   * AND A STILL-VALID ANSWER SURVIVES the faculty being re-answered with the
+   * same value. Without this half, "clear it always" would pass the case
+   * above — and a student would lose their choice every time they touched the
+   * question before it.
+   */
+  it("keeps a programme the chosen faculty still offers", () => {
+    onOneStep()
+
+    choose("Faculty", "Science")
+    choose("Programme", "B.Sc. Microbiology")
+    choose("Faculty", "Science")
+
+    expect(selectFor("Programme").value).toBe("B.Sc. Microbiology")
+  })
+
+  /*
+   * NO OPEN PROGRAMMES AT ALL — `:224`'s sentence in place of the question.
+   */
+  it("says so when the school has opened no programmes", () => {
+    onOneStep({
+      steps: [
+        {
+          id: 1,
+          position: 1,
+          title: "Course of study",
+          description: null,
+          fields: [FACULTY, { ...PROGRAMME, options: [] }],
+        },
+      ],
+    })
+
+    expect(host.textContent).toContain(
+      "KASU hasn't opened any programmes for registration yet. " +
+        "Check back later, or contact the registry."
+    )
+
+    /*
+      AND THERE IS NO PROGRAMME SELECT TO PRESS. Asserting the sentence alone
+      would pass on a form that drew both — the note above an empty dropdown,
+      which reads as a control that is merely broken.
+    */
+    expect(
+      [...host.querySelectorAll("select")].some(
+        (each) => each.getAttribute("aria-label") === "Programme"
+      )
+    ).toBe(false)
+  })
+
+  /*
+   * AND THE ANSWER IS ACTUALLY GONE, not merely undrawn.
+   *
+   * ===================================================================
+   * THE CASE ABOVE DOES NOT DISCRIMINATE, AND THIS ONE DOES
+   * ===================================================================
+   * Two mechanisms blank that select: the handler clears the answer, and the
+   * render draws a stale answer as empty. While both questions are on screen
+   * they are indistinguishable — the DOM assertion above passes with either
+   * one alone.
+   *
+   * It is the SEPARATE-STEPS case that tells them apart, and it is also the
+   * real one: faculty normally sits on an earlier step than programme, so the
+   * programme field is UNMOUNTED at the moment its answer goes stale, and
+   * nothing in render can touch it. Only the handler's write can, and the
+   * place it shows is what the device remembers — which is the state a
+   * resumed draft is rebuilt from, and the state the submit sends.
+   *
+   * So this case reads the progress store, with the programme question off
+   * screen. Remove the clear from `answer()` and it holds the stale name.
+   */
+  it("clears the stored answer even with the programme question off screen", () => {
+    const store = memory()
+
+    mount(
+      {
+        programmeFacets: FACETS,
+        steps: [
+          {
+            id: 1,
+            position: 1,
+            title: "Course of study",
+            description: null,
+            fields: [FACULTY],
+          },
+          {
+            id: 2,
+            position: 2,
+            title: "Programme",
+            description: null,
+            fields: [PROGRAMME],
+          },
+        ],
+      },
+      store
+    )
+
+    choose("Faculty", "Science")
+    click("Continue")
+    choose("Programme", "B.Sc. Microbiology")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    expect(
+      store.getItem(progressKey("kasu")),
+      "a vacuous pass if the answer was never stored"
+    ).toContain("B.Sc. Microbiology")
+
+    /* Back to the faculty question, where the programme field is unmounted. */
+    click("Back")
+
+    expect(
+      [...host.querySelectorAll("select")].some(
+        (each) => each.getAttribute("aria-label") === "Programme"
+      ),
+      "the programme field has to be off screen for this case to mean anything"
+    ).toBe(false)
+
+    choose("Faculty", "Education")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    expect(store.getItem(progressKey("kasu"))).not.toContain(
+      "B.Sc. Microbiology"
+    )
+  })
+
+  /*
+   * AN OLD PUBLISHED FORM, whose snapshot has no facets, offers its frozen
+   * list whole rather than filtering to nothing. Those forms draw no
+   * programme control at all today, so a superset hides nothing — whereas
+   * treating "no facet" as "no faculty" would empty the list the moment a
+   * student answered the question before it.
+   */
+  it("offers the frozen list whole when the snapshot carries no facets", () => {
+    onOneStep({ programmeFacets: undefined })
+
+    choose("Faculty", "Education")
+
+    expect(offered("Programme")).toHaveLength(3)
+  })
+})

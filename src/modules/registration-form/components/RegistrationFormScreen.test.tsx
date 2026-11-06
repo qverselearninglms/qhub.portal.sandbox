@@ -2205,7 +2205,9 @@ describe("the preview tab", () => {
 
   const withForm = (
     steps: Record<string, unknown>[],
-    brandOver: Record<string, unknown> = {}
+    brandOver: Record<string, unknown> = {},
+    /* Each open programme's faculty and type — B167 §4. */
+    programmeFacets: Record<string, unknown> = {}
   ) => {
     const held = mocks.draft()
 
@@ -2215,6 +2217,7 @@ describe("the preview tab", () => {
         ...held.data,
         draft: {
           ...held.data.draft,
+          programmeFacets,
           short: "KASU",
           school: "Kaduna State University",
           brand: {
@@ -2720,19 +2723,93 @@ describe("the preview tab", () => {
   })
 
   /**
-   * THE FOURTEENTH TYPE DRAWS NO CONTROL, and the field's own label is still
-   * shown so the registrar can see WHICH field is not previewable. Nothing is
-   * invented beyond that, because no sentence is drawn for it.
+   * THE FOURTEENTH TYPE IS DRAWN NOW — B167 §4.
+   *
+   * It used to draw no control at all, and this case asserted that: the
+   * field's label and nothing else. The preview is where that mattered most,
+   * because the preview exists to catch a form that renders wrongly, and a
+   * registrar looking at it saw a label with no question under it and no
+   * sentence saying why.
+   *
+   * WITH NO OPEN PROGRAMMES — which is this fixture, whose field carries no
+   * options — the drawn answer is `:224`'s sentence IN PLACE of the question.
+   * That is the state a school hits before the registry opens anything, and
+   * it is the state every previously-seeded form was in.
    */
-  it("draws no control for the programme picker", async () => {
+  it("draws the no-open-programmes sentence for the programme picker", async () => {
     withForm([
       aStep(1, 1, [field(11, { type: "programme", label: "Programme" })]),
     ])
     await openPreview()
 
-    expect(host.textContent).toContain("Programme")
+    expect(host.textContent).toContain(
+      "KASU hasn't opened any programmes for registration yet. " +
+        "Check back later, or contact the registry."
+    )
+
+    /*
+      AND NO DROPDOWN UNDER IT. The note replaces the question rather than
+      sitting above an empty one, which is the shape `:231` draws — asserting
+      the sentence alone would pass on a preview showing both.
+    */
     expect(byLabel("Programme")).toBeNull()
     expect(host.querySelectorAll("select")).toHaveLength(0)
+  })
+
+  /**
+   * AND IT IS A SELECT ONCE THE SCHOOL HAS OPEN PROGRAMMES, filtered and
+   * labelled exactly as the student's form does it — `:230` and `:240`.
+   *
+   * THE PREVIEW SHARES THE RULE, which is the point of there being one
+   * renderer: a preview that offered every programme where the student sees
+   * one faculty's would be the surface hiding the drift it was built to
+   * reveal.
+   */
+  it("draws the programme picker as a filtered select once programmes are open", async () => {
+    withForm(
+      [
+        aStep(1, 1, [
+          field(11, {
+            type: "select",
+            label: "Faculty",
+            locked: "faculty",
+            options: ["Science", "Education"],
+          }),
+          field(12, {
+            type: "programme",
+            label: "Programme",
+            locked: "programme",
+            options: ["B.Sc. Microbiology", "Certificate in Education"],
+          }),
+        ]),
+      ],
+      {},
+      {
+        "B.Sc. Microbiology": { faculty: "Science", type: "Degree" },
+        "Certificate in Education": {
+          faculty: "Education",
+          type: "Certificate",
+        },
+      }
+    )
+    await openPreview()
+
+    const select = byLabel("Programme") as HTMLSelectElement | null
+
+    expect(select, "the programme select").not.toBeNull()
+
+    const options = [...(select?.querySelectorAll("option") ?? [])]
+      .map((each) => each.getAttribute("value") ?? "")
+      .filter((each) => each !== "")
+
+    expect(options).toEqual(["B.Sc. Microbiology", "Certificate in Education"])
+
+    /* `:240` — the degree moves to the end; the value stays the raw name. */
+    expect(
+      [...(select?.querySelectorAll("option") ?? [])].map(
+        (each) => each.textContent
+      )
+    ).toContain("Microbiology · B.Sc.")
   })
 
   it("survives a form with no stored steps at all", async () => {

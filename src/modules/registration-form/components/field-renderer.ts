@@ -77,13 +77,26 @@ export type ControlKind =
 /**
  * The control a type draws.
  *
- * `unsupported` IS A REAL ANSWER AND NOT AN ERROR. The palette has fourteen
- * types and the drawn form dispatches thirteen; the fourteenth is
- * `programme`, whose picker is net-new across the stack and deliberately
- * deferred — a nullable `program_id`, a `type` key on PATCH, render-time
- * options, a submit refusal and three checklist entries, none of them built.
- * A renderer that fell through to a text box would quietly offer a free-text
- * answer where a chosen programme belongs.
+ * `unsupported` IS A REAL ANSWER AND NOT AN ERROR, and `programme` is still
+ * the type that gets it — but for a different reason now.
+ *
+ * IT USED TO BE A DEFERRAL, AND THE DEFERRAL'S REASONS WERE STALE. This
+ * docblock said the picker was "net-new across the stack" and listed five
+ * missing pieces. Checked against the API before B167 §4 was built, four of
+ * the five already existed: the field is seeded and locked on every form, its
+ * options ARE served (`programme` is on `LockedField::PINNED_OPTION_KEYS`),
+ * the submit refusal exists (`RegistrationStudentCreator::NO_PROGRAMME`), and
+ * the answer resolves by id or exact name. Only the control was missing — and
+ * because this function answered `unsupported`, every newly seeded form
+ * silently omitted the one question that creates the student record.
+ *
+ * IT STAYS `unsupported` AS A FAIL-SAFE. The programme field is rewritten
+ * into a `select` or a `note` by `programme-control.ts` BEFORE it reaches the
+ * renderer, because what it draws depends on answers the renderer is never
+ * handed. A caller that forgets to rewrite it therefore draws nothing, which
+ * is loud in a preview and safe in a form; falling through to a text box
+ * would quietly offer a free-text answer where a chosen programme belongs,
+ * and `programmeFor()` would resolve the typing to no programme at all.
  */
 export function controlKind(type: string): ControlKind {
   if (["text", "email", "phone", "number"].includes(type)) {

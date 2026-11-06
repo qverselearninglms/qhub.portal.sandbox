@@ -44,17 +44,26 @@ const CONTROL = {
  *
  * `brand` IS THE FORM'S COLOUR, used for the chosen radio and the ticked box,
  * which is how the drawn form carries the school's colour into the controls.
+ *
+ * `optionLabels` LETS AN OPTION BE CALLED SOMETHING OTHER THAN ITS VALUE,
+ * which only the programme question needs: `Registration Form.dc.html:240`
+ * maps each option to `{ v: o, label: lb }` and moves the degree to the end,
+ * so "B.Sc. Microbiology" is drawn "Microbiology · B.Sc." while the submitted
+ * value stays the raw name the server resolves. Absent, every option is
+ * called what it is, which is the case for the other twelve types.
  */
 export function FieldRender({
   field,
   answer,
   brand,
   onAnswer,
+  optionLabels,
 }: {
   field: RenderableField
   answer: Answer
   brand: string
   onAnswer: (value: Answer) => void
+  optionLabels?: Record<string, string> | null
 }) {
   const kind = controlKind(field.type)
   const value = typeof answer === "string" ? answer : ""
@@ -137,7 +146,7 @@ export function FieldRender({
           <option value="">{CHOOSE_PROMPT}</option>
           {renderOptions(field).map((option) => (
             <option key={option} value={option}>
-              {option}
+              {optionLabels?.[option] ?? option}
             </option>
           ))}
         </select>
