@@ -89,6 +89,21 @@ export interface Subscription {
   mrrMinor: number | null
   /** What one full period is worth at today's roll. */
   contractValueMinor: number | null
+
+  /**
+   * The day this subscription renews next — the drawn "Next renewal" tile
+   * (B167 §5).
+   *
+   * `nextPeriod()`'s own start, counted by `BillingService::nextRenewalOn()`.
+   * SERVED AND NOT DERIVED HERE for the reason `overdueDays` above is: the
+   * console must never work out a date of record for itself, or a laptop on a
+   * wrong clock prints a different renewal beside the same subscription.
+   *
+   * Null for a plan the scheduled run cannot bill by itself — a session plan
+   * is billed by hand and has no period length, so there is no next renewal
+   * to name.
+   */
+  nextRenewalOn: string | null
 }
 
 export interface Invoice {

@@ -225,6 +225,22 @@ export function monthWat(instant: string | Date): string {
 }
 
 /**
+ * "Feb 2027" — the Lagos month and year an instant falls in, for a surface
+ * that names a month without a day in it. Empty when unreadable.
+ *
+ * Drawn by the billing drawer's "Next renewal" tile
+ * (`Marketing Intelligence.dc.html:8110`, B167 §5). Composed from the two
+ * helpers above rather than from a second `Intl` call, so there is one
+ * authority on which zone a console date is read in — which is the whole
+ * point of `console-dates.test.ts`.
+ */
+export function monthYearWat(instant: string | Date): string {
+  const day = watDay(instant)
+
+  return day === "" ? "" : `${monthWat(instant)} ${day.slice(0, 4)}`
+}
+
+/**
  * "13" — the day of the Lagos month an instant falls on, no leading zero, for
  * a chart that labels its columns by date. Empty when unreadable.
  */

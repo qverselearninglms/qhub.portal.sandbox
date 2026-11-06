@@ -103,6 +103,7 @@ function subscription(over: Partial<Subscription> = {}): Subscription {
     billedOnDemand: false,
     mrrMinor: 6_000_000,
     contractValueMinor: 6_000_000,
+    nextRenewalOn: "2027-02-01",
     ...over,
   }
 }

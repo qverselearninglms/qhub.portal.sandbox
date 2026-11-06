@@ -191,6 +191,15 @@ function renderSubscribed(
       interval: "ANNUAL",
       inTrial: false,
       contractValueMinor: 18600000,
+      currency: "NGN",
+      /*
+       * B167 §5's two: the portal's own read-only state, which drives the
+       * strip's second line, and the served renewal date behind the fourth
+       * tile. Both default to the ordinary healthy case so a case that varies
+       * one is varying exactly one thing.
+       */
+      portalReadOnly: false,
+      nextRenewalOn: "2027-02-01",
       ...over,
     },
   ]
@@ -934,9 +943,22 @@ describe("the card is added to the tab, not swapped in", () => {
     expect(html.indexOf("Student fee revenue")).toBeLessThan(
       html.indexOf(">Plan</div>")
     )
+
+    /*
+      THE SOURCE HALF IS ANCHORED ON THE CARD, not on what follows it.
+      It used to read `<FeeRevenueCard … /> <div style={{ background:
+      "var(--card)"` — the card immediately followed by the stat grid — and
+      B167 §5 put the Subscription strip between the two, so the assertion
+      failed on a change that moved nothing it is about.
+
+      What it is about is that the card is FIRST: added to the tab rather
+      than swapped into the grid's place. That is the opening of the returned
+      tree, and it stays true however many cards follow.
+    */
     expect(CODE).toContain(
-      '<FeeRevenueCard tenantId={tenantId} /> <div style={{ background: "var(--card)"'
+      'flexDirection: "column", gap: 16 }}> {/* The tab\'s top card'
     )
+    expect(CODE).toContain("<FeeRevenueCard tenantId={tenantId} />")
   })
 })
 
@@ -1169,5 +1191,208 @@ describe("the drawn tiles", () => {
 
     expect(html).toContain("Billed annually · payments by transfer")
     expect(html).toContain("No subscription")
+  })
+})
+
+/* ──────── the subscription strip and the four tiles — B167 §5 ──────────── */
+
+describe("the subscription strip above the tiles", () => {
+  /*
+   * WHY IT EXISTS. The four drawn tiles are a FIXED four-up grid, so shipping
+   * them as drawn REPLACED the shipped four — and the slot that went was
+   * Status, which was the only place in the whole institutions drawer that
+   * could print PAST DUE, LAPSED or TRIAL. B167 §5 put it back as a strip.
+   */
+  it("names the subscription and draws its status as a pill", () => {
+    const html = renderSubscribed()
+
+    expect(html).toContain(">Subscription</span>")
+    expect(html).toContain(">ACTIVE</span>")
+  })
+
+  /*
+   * THE DRAWN WORDS, THROUGH `statusLabel` — MI:8105's `ST` map spells
+   * PAST_DUE as "PAST DUE" and TRIALING as "TRIAL", and the wire's
+   * underscored spellings appear in no draft.
+   */
+  it("spells each status the way the drafts do", () => {
+    expect(renderSubscribed({ status: "PAST_DUE" })).toContain(
+      ">PAST DUE</span>"
+    )
+    expect(renderSubscribed({ status: "PAST_DUE" })).not.toContain("PAST_DUE<")
+
+    expect(renderSubscribed({ status: "TRIALING", inTrial: true })).toContain(
+      ">TRIAL</span>"
+    )
+    expect(renderSubscribed({ status: "LAPSED" })).toContain(">LAPSED</span>")
+  })
+
+  /*
+   * THE TONES ARE §5's FOUR: accent for ACTIVE, warn for TRIAL, neg for both
+   * PAST DUE and LAPSED. Asserted through the rendered style rather than
+   * through `statusTone`, which has its own suite — what this needs to know
+   * is that the pill is wired to it at all.
+   *
+   * PAST DUE IS THE ONE THAT MATTERS, and it is checked against the healthy
+   * tone by name: an institution that has stopped paying must never be drawn
+   * in the colour of one that is.
+   */
+  it("gives each status its ruled tone", () => {
+    expect(renderSubscribed({ status: "ACTIVE" })).toContain(
+      "color:var(--accent)"
+    )
+
+    const late = renderSubscribed({ status: "PAST_DUE" })
+
+    expect(late).toContain("color:var(--neg)")
+    expect(late).not.toContain("color:var(--accent);background:var(--good-bg)")
+
+    expect(renderSubscribed({ status: "TRIALING", inTrial: true })).toContain(
+      "color:var(--warn)"
+    )
+  })
+
+  /*
+   * A CANCELLED SUBSCRIPTION TAKES THE IDLE PAIR, which the tile this
+   * replaced already gave it. The canvas's own `ST[s] || ST.ACTIVE` fallback
+   * would paint it accent — a cancelled subscription drawn as a healthy one —
+   * and its sample data holds no cancelled row to reveal that.
+   */
+  it("does not draw a cancelled subscription as a healthy one", () => {
+    const html = renderSubscribed({ status: "CANCELLED" })
+
+    expect(html).toContain(">CANCELLED</span>")
+    expect(html).toContain("color:var(--txt3)")
+    expect(html).not.toContain("color:var(--accent);background:var(--good-bg)")
+  })
+
+  /*
+   * THE READ-ONLY LINE FOLLOWS `portalReadOnly`, as §5 says — NOT the status.
+   * The canvas derives it as `s === "LAPSED"`, and the server is explicit
+   * that these are different questions: PAST_DUE is not read-only ("an
+   * ageing invoice does not close a university mid-term"), and a cancelled
+   * subscription stays writable until the period it paid for runs out.
+   *
+   * BOTH ARMS ON THE SAME STATUS, which is what makes this discriminating: a
+   * line derived from LAPSED would pass the first and fail the second.
+   */
+  it("shows the read-only line only when the portal really is read-only", () => {
+    expect(
+      renderSubscribed({ status: "LAPSED", portalReadOnly: true })
+    ).toContain("Portal is read-only until the outstanding invoice is paid.")
+
+    expect(
+      renderSubscribed({ status: "LAPSED", portalReadOnly: false })
+    ).not.toContain("Portal is read-only")
+
+    expect(
+      renderSubscribed({ status: "PAST_DUE", portalReadOnly: false })
+    ).not.toContain("Portal is read-only")
+  })
+
+  /*
+   * AND NO STRIP AT ALL WITHOUT A SUBSCRIPTION. The Plan tile already says
+   * "No subscription"; a strip reading "Subscription —" above it would state
+   * the same absence twice, and §5 draws no state for it.
+   */
+  it("is absent for a school with no subscription", () => {
+    const html = render()
+
+    expect(html).toContain("No subscription")
+    expect(html).not.toContain(">Subscription</span>")
+  })
+})
+
+describe("the four billing tiles, as drawn", () => {
+  /*
+   * MI:8107-8110 — Plan / Contract value / Outstanding / Next renewal. The
+   * shipped four were Plan / Status / Outstanding / Invoices, and the grid is
+   * a fixed `repeat(4, …)`, so both replacements are the lift rather than an
+   * addition.
+   */
+  it("draws the drawn four, and neither of the two it replaced", () => {
+    const html = renderSubscribed()
+
+    /*
+      MATCHED ON THE TILE LABEL'S OWN TREATMENT, not on the word.
+      `not.toContain(">Invoices</div>")` failed here, and correctly: the
+      invoice CARD below the grid is headed "Invoices" at 15/600, so the
+      negative was reading a region it is not about. The tile label is the
+      12.5px `--txt3` run with the 6px gap under it, and nothing else on this
+      tab is.
+    */
+    const tile = (label: string) => `margin-bottom:6px">${label}<`
+
+    for (const label of [
+      "Plan",
+      "Contract value",
+      "Outstanding",
+      "Next renewal",
+    ]) {
+      expect(html, label).toContain(tile(label))
+    }
+
+    expect(html).not.toContain(tile("Status"))
+    expect(html).not.toContain(tile("Invoices"))
+
+    /* And the card below still has its own heading, which is not a tile. */
+    expect(html).toContain('font-weight:600">Invoices</div>')
+  })
+
+  /*
+   * CONTRACT VALUE, formatted the way Outstanding beside it is. Two money
+   * tiles in one row read by different formatters would be the row
+   * disagreeing with itself.
+   */
+  it("states the contract value in the same money format as Outstanding", () => {
+    const html = renderSubscribed({
+      contractValueMinor: 18_600_000,
+      currency: "NGN",
+    })
+
+    expect(html).toContain("₦186,000.00")
+  })
+
+  /*
+   * AND ITS DELTA NAMES THE PERIOD THE FIGURE IS FOR. `contractValueMinor` is
+   * what ONE FULL PERIOD is worth, so a monthly plan reporting "/year" would
+   * overstate its contract twelvefold. The drawn "/year" is the sample's own
+   * annual plan.
+   */
+  it("names the period the contract value is for", () => {
+    expect(renderSubscribed({ interval: "ANNUAL" })).toContain(">/year</div>")
+    expect(renderSubscribed({ interval: "MONTHLY" })).toContain(">/month</div>")
+    expect(renderSubscribed({ interval: "QUARTERLY" })).toContain(
+      ">/quarter</div>"
+    )
+    expect(renderSubscribed({ interval: "SESSION" })).toContain(
+      ">/session</div>"
+    )
+  })
+
+  /*
+   * NEXT RENEWAL — the served date as a Lagos month and year, with the drawn
+   * "auto" beside it.
+   */
+  it("names the month the subscription renews in", () => {
+    const html = renderSubscribed({ nextRenewalOn: "2027-02-01" })
+
+    expect(html).toContain(">Feb 2027</div>")
+    expect(html).toContain(">auto</div>")
+  })
+
+  /*
+   * AND A SESSION PLAN NAMES NO RENEWAL. The server answers null for a plan
+   * the run cannot bill by itself; "auto" beside it would be the one word
+   * that is certainly wrong, so the delta goes with the date.
+   */
+  it("says nothing about a renewal the server did not name", () => {
+    const html = renderSubscribed({
+      interval: "SESSION",
+      nextRenewalOn: null,
+    })
+
+    expect(html).toContain(">Next renewal</div>")
+    expect(html).not.toContain(">auto</div>")
   })
 })

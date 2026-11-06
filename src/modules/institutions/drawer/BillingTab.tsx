@@ -2,8 +2,11 @@
 
 import { useState } from "react"
 
-import { dayYearWat, todayWat, watDay } from "@/lib/datetime"
-import { statusLabel } from "@/modules/billing/components/SubscriptionsTable"
+import { dayYearWat, monthYearWat, todayWat, watDay } from "@/lib/datetime"
+import {
+  statusLabel,
+  statusTone,
+} from "@/modules/billing/components/SubscriptionsTable"
 /*
  * ALIASED, because there are two `statusLabel`s and they take different
  * things: `SubscriptionsTable`'s names a SubscriptionStatus for the stat tile
@@ -25,7 +28,7 @@ import {
   useSubscriptions,
 } from "@/modules/billing/hooks/use-billing"
 import { formatMinor } from "@/modules/billing/lib/money"
-import type { Invoice } from "@/modules/billing/types"
+import type { BillingInterval, Invoice } from "@/modules/billing/types"
 import { FeeRevenueCard } from "@/modules/institutions/drawer/FeeRevenueCard"
 import {
   DateRangeChip,
@@ -233,6 +236,81 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           school. */}
       <FeeRevenueCard tenantId={tenantId} />
 
+      {/*
+        THE SUBSCRIPTION STRIP — MI:2965, ruled into place by B167 §5.
+
+        ===================================================================
+        WHY THERE IS A STRIP AT ALL
+        ===================================================================
+        The four drawn tiles are Plan / Contract value / Outstanding / Next
+        renewal in a FIXED four-up grid, so lifting them REPLACES the shipped
+        four rather than adding to them — and the slot that goes is Status,
+        which was the only place in the entire institutions drawer that could
+        print PAST DUE, LAPSED or TRIAL. `useSubscriptions` has exactly one
+        caller here.
+
+        Displacing it would make a past-due institution indistinguishable
+        from a healthy one anywhere in the drawer, and the project
+        disciplines forbid inventing a fifth tile or a pill to put it back.
+        So it went to Design, and §5 drew this: the label, the status pill,
+        and LAPSED's consequence beside it.
+
+        THE PILL'S TONES ARE `statusTone`'s, not a second set. The fleet
+        table's pill and this one answer the same question, and two tone maps
+        would eventually disagree about what colour a lapsed trial is — the
+        same argument that keeps the websites header's status pill shared.
+        §5's four tones are that function's four; its fifth, CANCELLED, takes
+        the idle pair, which the tile this replaces already used for it. The
+        canvas's own `ST[s] || ST.ACTIVE` fallback would have painted a
+        cancelled subscription accent-green, and its sample data has no
+        cancelled row to reveal that.
+
+        THE READ-ONLY LINE IS `portalReadOnly`'s, as §5 says — not the
+        canvas's `dSubRoOn: s === "LAPSED"`. They are different questions and
+        the server is explicit about it: PAST_DUE is NOT read-only ("an
+        ageing invoice does not close a university mid-term") and a cancelled
+        subscription stays writable until the period it paid for runs out. A
+        line derived from the status would promise a read-only portal that is
+        still accepting work.
+
+        NO STRIP WITHOUT A SUBSCRIPTION. The Plan tile below already says "No
+        subscription"; a strip reading "Subscription —" above it would be the
+        same absence stated twice, and §5 draws no state for it.
+      */}
+      {subscription === null ? null : (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            marginBottom: -6,
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+            Subscription
+          </span>
+          <span
+            style={{
+              fontFamily: "var(--font-mono), 'Geist Mono', monospace",
+              fontSize: 10,
+              letterSpacing: "0.07em",
+              padding: "3px 9px",
+              borderRadius: 999,
+              whiteSpace: "nowrap",
+              ...statusTone(subscription.status),
+            }}
+          >
+            {statusLabel(subscription.status)}
+          </span>
+          {subscription.portalReadOnly ? (
+            <span style={{ fontSize: 12, color: "var(--neg)" }}>
+              Portal is read-only until the outstanding invoice is paid.
+            </span>
+          ) : null}
+        </div>
+      )}
+
       <div
         style={{
           background: "var(--card)",
@@ -264,25 +342,37 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           delta={subscription?.interval?.toLowerCase() ?? ""}
           deltaColor="var(--txt4)"
         />
+        {/*
+          CONTRACT VALUE, the drawn second tile — MI:8108, `{ label:
+          "Contract value", value: "$186k", delta: "/year" }`. B167 §5 ships
+          the four tiles as drawn, and this slot held Status, which has moved
+          to the strip above.
+
+          `contractValueMinor` IS WHAT ONE FULL PERIOD IS WORTH at today's
+          roll, which is why the delta names the period rather than saying
+          "/year" on a monthly plan. The drawn "/year" is the sample's own
+          annual plan; the four intervals each get their noun.
+
+          FORMATTED BY `formatMinor`, which is what Outstanding beside it
+          uses — two money tiles in one row read by different formatters
+          would be the row disagreeing with itself. The drawn "$186k" is a
+          static literal's sample, and this pane's own compact format is
+          `compactMoney`'s m/bn scale rather than a thousands one, so the
+          sample settles neither.
+        */}
         <Stat
-          label="Status"
-          // The drawn words, through the console table's own labeller, not the
-          // column name: bundle 67 ruling 20 (README:1501-1502) draws this
-          // state as "PAST DUE", and this tile had been printing the wire's
-          // "PAST_DUE" — a word no draft contains, on the one tile in the
-          // drawer that says whether the institution is paying. Shared with
-          // the table rather than re-spelled so the drawer and the fleet list
-          // cannot drift apart on what a status is called.
-          value={subscription === null ? "—" : statusLabel(subscription.status)}
-          color={
-            subscription?.status === "ACTIVE"
-              ? "var(--accent)"
-              : subscription?.status === "PAST_DUE"
-                ? "var(--neg)"
-                : subscription?.status === "CANCELLED"
-                  ? "var(--txt3)"
-                  : "var(--txt)"
+          label="Contract value"
+          value={
+            subscription?.contractValueMinor == null ||
+            subscription.currency === null
+              ? "—"
+              : formatMinor(
+                  subscription.contractValueMinor,
+                  subscription.currency
+                )
           }
+          delta={periodNote(subscription?.interval ?? null)}
+          deltaColor="var(--txt4)"
         />
         {/*
           OVER `all`, NOT `rows` — THE FILTER IS FOR BROWSING, THE TILE IS A
@@ -334,13 +424,34 @@ export function BillingTab({ tenantId }: { tenantId: number }) {
           deltaColor="var(--neg)"
           color={owed > 0 ? "var(--neg)" : undefined}
         />
+        {/*
+          NEXT RENEWAL, the drawn fourth tile — MI:8110, `{ label: "Next
+          renewal", value: "Feb 2027", delta: "auto" }`. It replaces an
+          Invoices count that the card below already states twice: the
+          "{shown} of {total} invoices" line beside Reset, and the rows
+          themselves.
+
+          THE DATE IS SERVED, NOT DERIVED. `nextRenewalOn` is
+          `nextPeriod()`'s own start; working it out here from
+          `invoicedThrough` plus an interval would make this a second
+          authority on a date of record, which is exactly what the
+          presenter's note on `overdueDays` forbids.
+
+          NULL IS A SESSION PLAN, billed by hand, with no period length and
+          so no renewal to name. Drawn as the em dash this file already uses
+          for an absent date (`stamp()`) with no delta — the canvas draws no
+          state for it, and "auto" is the one word that would certainly be
+          wrong there.
+        */}
         <Stat
-          label="Invoices"
-          value={String(rows.length)}
-          delta={`${rows.filter((i) => i.isOverdue).length} overdue`}
-          deltaColor={
-            rows.some((i) => i.isOverdue) ? "var(--neg)" : "var(--txt3)"
+          label="Next renewal"
+          value={
+            subscription?.nextRenewalOn == null
+              ? "—"
+              : monthYearWat(subscription.nextRenewalOn)
           }
+          delta={subscription?.nextRenewalOn == null ? "" : "auto"}
+          deltaColor="var(--txt4)"
         />
       </div>
 
@@ -800,6 +911,32 @@ function Seg({
  * both totals side by side — adding them would invent an exchange rate
  * nobody chose.
  */
+/**
+ * What the Contract value tile's delta says — the period the figure is for.
+ *
+ * MI:8108 draws "/year" beside an annual plan's contract value, and
+ * `contractValueMinor` is "what one full period is worth at today's roll" —
+ * so the slash-noun has to follow the interval, or a monthly subscription
+ * would report its month as a year.
+ *
+ * EMPTY FOR NO INTERVAL, like the Plan tile's own delta does (`?? ""`): there
+ * is no period to name, and the figure beside it is the em dash anyway.
+ */
+export function periodNote(interval: BillingInterval | null): string {
+  switch (interval) {
+    case "MONTHLY":
+      return "/month"
+    case "QUARTERLY":
+      return "/quarter"
+    case "ANNUAL":
+      return "/year"
+    case "SESSION":
+      return "/session"
+    default:
+      return ""
+  }
+}
+
 function outstanding(invoices: Invoice[]): string {
   const byCurrency = new Map<string, number>()
 
