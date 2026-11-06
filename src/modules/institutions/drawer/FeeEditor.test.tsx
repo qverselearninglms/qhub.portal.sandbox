@@ -111,6 +111,7 @@ const aFee = (over: Partial<WireContractFee> = {}): WireContractFee => ({
   allowsWaivers: true,
   allowsCodes: false,
   allowsInstalments: false,
+  partMinBps: 5000,
   family: "tui",
   familyLabel: "Tuition fee",
   ...over,

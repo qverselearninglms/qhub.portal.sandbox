@@ -2,6 +2,21 @@
 
 import { serverWords } from "@/lib/api-error"
 import {
+  ON_THE_BILL_LABEL,
+  PART_MIN_LABEL,
+  PART_MIN_NOTE,
+  REFUNDS_LABEL,
+  REFUND_CHIPS,
+  REFUND_DAYS_SUFFIX,
+  REFUND_WITHIN,
+  SECTION_7_HEADING,
+  onTheBillValue,
+  partMinChips,
+  partMinSelected,
+  refundDaysShown,
+  toggleRows,
+} from "./feeContractSection7"
+import {
   CADENCE_CHIPS,
   CATEGORY_CHIPS,
   GATE_CHIPS,
@@ -350,6 +365,208 @@ export function FeeEditor({
           value={fee.dueDays ?? 0}
           onCommit={(n) => write({ dueDays: n })}
         />
+      </div>
+
+      {/*
+        §7 · REDUCTIONS, REFUNDS & INSTALMENTS — `:259-275`.
+
+        ONE OF THE TWO SECTIONS THIS EDITOR DID NOT HAVE, and the API was not
+        the reason: `FeeContractSnapshot` had been serving six of its seven
+        fields to this very pane, three of them unwritable until B167's work
+        added their rules, and `partMinBps` served nowhere at all.
+
+        THREE TOGGLES, NOT THE DRAWN FOUR. "Part payments" has no column and
+        no stated representation for "off" — see `feeContractSection7`'s own
+        note and the API repo's backlog. The percentage chips ship without
+        that gate, because `part_min_bps` always holds a value.
+      */}
+      <div style={CARD}>
+        <div style={SECTION}>{SECTION_7_HEADING}</div>
+
+        {toggleRows(fee, short).map((row) => (
+          <Toggle
+            key={row.key}
+            label={row.label}
+            sub={row.sub}
+            on={row.on}
+            available={row.available}
+            onToggle={() =>
+              write(
+                row.key === "waivers"
+                  ? { waivers: !row.on }
+                  : row.key === "codes"
+                    ? { codes: !row.on }
+                    : { allowInstallments: !row.on }
+              )
+            }
+          />
+        ))}
+
+        {/*
+          `:266` — the smallest first payment, at the drawn 46px indent that
+          lines it up under the rows' text rather than under their knobs.
+        */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            padding: "6px 0 10px 46px",
+          }}
+        >
+          <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+            {PART_MIN_LABEL}
+          </span>
+          <Chips
+            chips={partMinChips()}
+            selected={partMinSelected(fee.partMinBps)}
+            onPick={(value) => write({ partMinBps: Number(value) })}
+            small
+            inline
+          />
+          <span style={{ fontSize: 11.5, color: "var(--txt4)" }}>
+            {PART_MIN_NOTE}
+          </span>
+        </div>
+
+        {/* `:267-270` — the policy, and its window where it has one. */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+            {REFUNDS_LABEL}
+          </span>
+          <Chips
+            chips={REFUND_CHIPS}
+            selected={fee.refundPolicy}
+            onPick={(value) => write({ refundPolicy: value })}
+            small
+            inline
+          />
+          {refundDaysShown(fee.refundPolicy) && (
+            <>
+              <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+                {REFUND_WITHIN}
+              </span>
+              <Percent
+                label=""
+                suffix={REFUND_DAYS_SUFFIX}
+                value={fee.refundDays}
+                onCommit={(n) => write({ refundDays: n })}
+              />
+            </>
+          )}
+        </div>
+
+        {/*
+          `:273-274` — a STATEMENT and not a control.
+          `FeeInvoiceGrouping::ALL` has one member, so there is no second
+          answer to offer, and the canvas draws the consequence rather than a
+          choice.
+        */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
+            {ON_THE_BILL_LABEL}
+          </span>
+          <span style={{ fontSize: 12.5, color: "var(--txt)" }}>
+            {onTheBillValue(fee.invoiceGrouping)}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The canvas's knob (`:262`), as a real control.
+ *
+ * A BUTTON WITH `role="switch"`, not a pressable div. The canvas draws two
+ * divs because it has no accessibility to answer to; this pane does, and a
+ * term that decides whether a student can be given a discount is not one to
+ * leave off the keyboard.
+ *
+ * `available: false` IS `disabled`, which is `:510`'s state: drawn, off and
+ * inert. The sub-line under it explains why, and a row an operator could
+ * still press would contradict its own explanation.
+ */
+function Toggle({
+  label,
+  sub,
+  on,
+  available,
+  onToggle,
+}: {
+  label: string
+  sub: string
+  on: boolean
+  available: boolean
+  onToggle: () => void
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "10px 0",
+        borderBottomWidth: 1,
+        borderBottomStyle: "solid",
+        borderBottomColor: "var(--line)",
+      }}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        disabled={!available}
+        onClick={onToggle}
+        style={{
+          position: "relative",
+          width: 34,
+          height: 18,
+          flex: "0 0 34px",
+          borderRadius: 999,
+          border: "none",
+          padding: 0,
+          background: on ? "var(--accent)" : "var(--line-strong)",
+          cursor: available ? "pointer" : "default",
+          opacity: available ? 1 : 0.6,
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 2,
+            left: on ? 18 : 2,
+            width: 14,
+            height: 14,
+            borderRadius: 999,
+            background: "#fff",
+            boxShadow: "0 1px 3px rgba(8,12,18,.3)",
+          }}
+        />
+      </button>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 13 }}>{label}</div>
+        <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 1 }}>
+          {sub}
+        </div>
       </div>
     </div>
   )

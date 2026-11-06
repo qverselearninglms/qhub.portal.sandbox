@@ -139,6 +139,7 @@ const aFee = (over: Record<string, unknown> = {}) => ({
   allowsWaivers: true,
   allowsCodes: false,
   allowsInstalments: false,
+  partMinBps: 5000,
   family: "reg",
   familyLabel: "Registration fee",
   ...over,

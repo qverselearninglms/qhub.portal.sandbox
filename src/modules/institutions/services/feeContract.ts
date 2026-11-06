@@ -98,6 +98,20 @@ export type WireContractFee = {
   allowsWaivers: boolean
   allowsCodes: boolean
   allowsInstalments: boolean
+
+  /**
+   * The smallest first payment, in basis points — snapshot FORMAT 3.
+   *
+   * A CONTRACT TERM whose invoice half shipped first. `invoices.part_min_bps`
+   * has been pinning the figure a student was actually told since
+   * `2026_12_27_000001`, while the contract's own column was served nowhere
+   * and writable through no route — so the pane could not show what the
+   * school had agreed, only what a particular debt had been told.
+   *
+   * Always a number: `FeePartPayment::normaliseBps()` clamps it on the way
+   * out as well as in, and defaults an unreadable value to 5000.
+   */
+  partMinBps: number
   /**
    * BOTH ARE NULL TOGETHER when a fee has no family. Not an empty string —
    * the API serves null precisely so `familyLabel ?? family` falls back
@@ -210,6 +224,25 @@ export type FeeDraftWrite = {
   waivers?: boolean
   codes?: boolean
   trigger?: string | null
+
+  /**
+   * §7's four — `Fee Contract Setup.dc.html:259-275`.
+   *
+   * THE WRITE NAMES DIFFER FROM THE READ NAMES for two of them, which is this
+   * type's own convention a few lines up: `waivers` writes `allowsWaivers`,
+   * `trigger` writes `raisedWhen`. These four happen to match, and they are
+   * listed anyway rather than left to a reader to assume.
+   *
+   * ALL FOUR NORMALISE SERVER-SIDE. `FeeType::saving()` is the one authority
+   * — `FeeRefunds::normalise()` settles the policy and its window together,
+   * `FeePartPayment::normaliseBps()` the basis points,
+   * `FeeInvoiceGrouping::normalise()` the grouping — so this surface sends
+   * what was pressed and shows what comes back.
+   */
+  refundPolicy?: string
+  refundDays?: number
+  invoiceGrouping?: string
+  partMinBps?: number
   cadence?: string | null
   gate?: string | null
   dueDays?: number | null
