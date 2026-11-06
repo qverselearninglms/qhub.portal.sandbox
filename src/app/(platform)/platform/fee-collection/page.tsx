@@ -4,7 +4,9 @@ import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 
 import { useInstitution } from "@/modules/institutions/hooks/use-institutions"
+import { CouldNotMatchCard } from "@/modules/platform-fee-collection/components/CouldNotMatchCard"
 import { FeeCollectionPanel } from "@/modules/platform-fee-collection/components/FeeCollectionPanel"
+import { PaymentApiCard } from "@/modules/platform-fee-collection/components/PaymentApiCard"
 import {
   tenantIdFromParam,
   COLLECTION_PANE_TITLE,
@@ -130,7 +132,29 @@ export default function PlatformFeeCollectionPage() {
       </div>
 
       {school !== null ? (
-        <FeeCollectionPanel tenantId={school.id} short={school.shortName} />
+        /*
+          THE SCREEN'S CARDS, in the canvas's own order and at its own gap
+          (`:25`, 14px). Each card decides for itself whether it is drawn:
+          the mode card always, the payment-API card in API mode (`:174`),
+          and the couldn't-match card only when something was refused
+          (`:203`).
+
+          THREE READS OR ONE? One. All three call `useFeeCollection(tenantId)`
+          and react-query serves them from the same cache entry, so the cards
+          stay independent — each knows its own drawn condition — without the
+          page threading a payload down to them.
+
+          The paid-list card (`:60-69`) is deliberately not here: the user's
+          ruling of 2026-10-26 puts the upload, the template download and the
+          couldn't-match actions in the SCHOOL'S portal behind
+          `payments.manage`, which is also why this file's own docblock says
+          there is no school-side page on this route.
+        */
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <FeeCollectionPanel tenantId={school.id} short={school.shortName} />
+          <PaymentApiCard tenantId={school.id} short={school.shortName} />
+          <CouldNotMatchCard tenantId={school.id} />
+        </div>
       ) : (
         <div
           style={{

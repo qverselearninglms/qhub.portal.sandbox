@@ -330,10 +330,18 @@ describe("B144 §A1 — the console's failure voice", () => {
      * each still passes it, and that nothing else has quietly started to —
      * which would be a per-verb string again, wearing the composer's clothes.
      *
-     * THE THIRD ENTRY ARRIVED WITH B144 §G6. The MFA confirm used to be §A1's
+     * THE MFA ENTRY ARRIVED WITH B144 §G6. The MFA confirm used to be §A1's
      * one exception, composing privately because no bundle had worded a wrong
      * code; §G6 worded it, so its fallback is drawn and it joined the
      * composer rather than staying listed.
+     *
+     * THE LIST IS PER CALL, NOT PER FILE, which is why fee-collection appears
+     * three times: its mode card, its payment-API settings and its API key
+     * each write through their own hook, and all three fall back to the same
+     * drawn `CHANGE_NOT_SAVED` because the canvas drew that sentence for this
+     * screen's writes (`act()`, :137) rather than for one of them. Counting
+     * files instead would hide a fourth hook arriving with a fallback of its
+     * own invention, which is the drift this guard exists to catch.
      */
     const passing = consoleSources()
       .flatMap((full) =>
@@ -344,6 +352,10 @@ describe("B144 §A1 — the console's failure voice", () => {
       .sort()
 
     expect(passing).toEqual([
+      // The mode card, the payment-API settings and the API key — one hook
+      // each, one drawn sentence between them. See the note above.
+      "platform-fee-collection/hooks/use-fee-collection-mutations.ts  writeFailure(error, CHANGE_NOT_SAVED)",
+      "platform-fee-collection/hooks/use-fee-collection-mutations.ts  writeFailure(error, CHANGE_NOT_SAVED)",
       "platform-fee-collection/hooks/use-fee-collection-mutations.ts  writeFailure(error, CHANGE_NOT_SAVED)",
       "platform-settings/hooks/use-platform-settings.ts  writeFailure(e, PLATFORM_MFA_CODE_REFUSED)",
       "platform-structure/components/StructureTab.tsx  writeFailure(error, DID_NOT_SAVE)",
