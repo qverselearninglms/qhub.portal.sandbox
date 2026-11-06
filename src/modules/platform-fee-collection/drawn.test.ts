@@ -22,6 +22,17 @@ import {
   toggleWaysToPay,
   BANK_FIELDS,
   MODE_PILLS,
+  apiPill,
+  lastSyncSaid,
+  syncAgo,
+  apiKeyPlaceholder,
+  unitNote,
+  API_CONTROLS_WITHOUT_A_CONSOLE_ROUTE,
+  API_FIELD_ROWS,
+  syncRunLine,
+  couldNotMatchHeading,
+  COULD_NOT_MATCH_NOTE,
+  refusedWhere,
 } from "./drawn"
 import { MODE_LABELS } from "./types"
 
@@ -589,5 +600,192 @@ describe("which read state a query is in", () => {
     expect(
       readState({ status: 500, data: { message: "Server Error" } }, true)
     ).toEqual({ text: "This didn't load. Try again.", retry: true })
+  })
+})
+
+/* ───────── the payment-API card's copy and derivations — :71-101 ───────── */
+
+describe("the payment-API status pill, :187", () => {
+  it("names each of the three states in the drawn words", () => {
+    expect(apiPill("connected").text).toBe("CONNECTED")
+    expect(apiPill("failing").text).toBe("FAILING")
+    expect(apiPill("untested").text).toBe("NOT TESTED")
+  })
+
+  /*
+   * THE UNTESTED TONE IS THE ONE THAT MATTERS. A connection nobody has tested
+   * is not a failing one, and drawing it in neg would have an operator
+   * chasing a fault that has not happened.
+   */
+  it("does not draw an untested connection as a failing one", () => {
+    expect(apiPill("untested").color).toBe("var(--txt3)")
+    expect(apiPill("untested").color).not.toBe(apiPill("failing").color)
+    expect(apiPill("connected").color).toBe("var(--accent)")
+    expect(apiPill("failing").color).toBe("var(--neg)")
+  })
+
+  /* And an unknown word is untested rather than confidently anything. */
+  it("treats a status it does not know as untested", () => {
+    expect(apiPill("").text).toBe("NOT TESTED")
+    expect(apiPill("retrying").text).toBe("NOT TESTED")
+  })
+})
+
+describe("the last-sync line, :188 over ago() at :173", () => {
+  const NOW = new Date("2026-11-05T12:00:00+01:00")
+
+  it("says never when nothing has synced", () => {
+    expect(lastSyncSaid(null, NOW)).toBe("Last sync never")
+  })
+
+  it("says just now under a minute, and counts the minutes under an hour", () => {
+    expect(syncAgo("2026-11-05T11:59:40+01:00", NOW)).toBe("just now")
+    expect(syncAgo("2026-11-05T11:35:00+01:00", NOW)).toBe("25 min ago")
+    expect(syncAgo("2026-11-05T11:01:00+01:00", NOW)).toBe("59 min ago")
+  })
+
+  /*
+   * AND FALLS BACK TO THE DATE PAST AN HOUR, through the Lagos-day helper
+   * every console date goes through. "61 min ago" is not a sentence anyone
+   * reads, and a relative line read off the reader's own clock is what
+   * `console-dates.test.ts` exists to stop.
+   */
+  it("falls back to the date past an hour", () => {
+    const said = syncAgo("2026-11-05T10:00:00+01:00", NOW)
+
+    expect(said).not.toContain("min ago")
+    expect(said).toContain("2026")
+  })
+
+  /* An unparseable instant is never, not NaN. */
+  it("says never rather than printing a NaN", () => {
+    expect(syncAgo("not a date", NOW)).toBe("never")
+    expect(syncAgo("", NOW)).toBe("never")
+  })
+})
+
+describe("the API key field, :190", () => {
+  /*
+   * WHETHER, NEVER WHAT — B152 §2. There is no route that returns the value,
+   * so the placeholder says the key is set instead of showing anything.
+   */
+  it("says a stored key is stored, and never shows it", () => {
+    expect(apiKeyPlaceholder(true, "KASU")).toBe(
+      "Set · stored encrypted · never shown"
+    )
+  })
+
+  it("asks for the school's own key when there is none", () => {
+    expect(apiKeyPlaceholder(false, "KASU")).toBe("Paste the key KASU gave you")
+  })
+})
+
+describe("what each amount unit means, :195", () => {
+  /*
+   * THE UNSET BRANCH IS THE IMPORTANT ONE. `api_unit` is nullable with no
+   * default, deliberately, and the sentence names the consequence: a wrong
+   * unit multiplies or divides every payment by 100.
+   */
+  it("says the unit is required, and why", () => {
+    expect(unitNote(null)).toContain("Required. There's no default")
+    expect(unitNote(null)).toContain(
+      "multiplies or divides every payment by 100"
+    )
+  })
+
+  it("reads an example in each unit", () => {
+    expect(unitNote("naira")).toBe("1500.00 is read as ₦1,500.00.")
+    expect(unitNote("kobo")).toBe("150000 is read as ₦1,500.00.")
+  })
+
+  /*
+   * AND IT NAMES NO CONTROL THIS CONSOLE HAS NOT GOT. The drawn note ends
+   * "Test connection shows the first rows converted, so you can check them."
+   * — and Test connection exists only on the school's host, so the clause
+   * would point at a button that is not on this screen. Withheld, and raised,
+   * rather than re-worded.
+   */
+  it("does not point the operator at a control the console lacks", () => {
+    for (const unit of [null, "naira", "kobo"]) {
+      expect(unitNote(unit)).not.toContain("Test connection")
+    }
+
+    expect(API_CONTROLS_WITHOUT_A_CONSOLE_ROUTE.map((x) => x.label)).toEqual([
+      "Test connection",
+      "Sync now",
+      "Dismiss",
+    ])
+  })
+})
+
+describe("the field map's five rows, :200", () => {
+  /*
+   * THE LABELS ARE THE CANVAS'S AND THE KEYS ARE THE SERVER'S. The canvas
+   * writes `matric / fee / amount / ref / paidAt`; `SchoolApiFields` names
+   * them `matric_no / fee_code / amount_minor / reference / paid_at`, and
+   * those are what the map is keyed by and what the PUT validates. A row
+   * keyed the canvas's way would write a key the server drops.
+   */
+  it("uses the drawn labels over the wire's own keys", () => {
+    expect(API_FIELD_ROWS).toEqual([
+      { key: "matric_no", label: "Matric number" },
+      { key: "fee_code", label: "Fee code" },
+      { key: "amount_minor", label: "Amount" },
+      { key: "reference", label: "Reference" },
+      { key: "paid_at", label: "Paid on" },
+    ])
+  })
+})
+
+describe("a sync run's line, :202", () => {
+  it("says nothing was found when a run read no rows", () => {
+    expect(syncRunLine({ rows: 0, matched: 0, unreadable: 0 })).toBe(
+      "No new payments"
+    )
+  })
+
+  it("counts what matched, and appends what did not", () => {
+    expect(syncRunLine({ rows: 4, matched: 4, unreadable: 0 })).toBe(
+      "4 matched"
+    )
+    expect(syncRunLine({ rows: 6, matched: 4, unreadable: 2 })).toBe(
+      "4 matched · 2 couldn't match"
+    )
+  })
+
+  /*
+   * THE CLAUSE IS APPENDED ONLY WHEN THERE IS SOMETHING TO SAY — the canvas's
+   * `(s.unmatched ? … : "")`. "4 matched · 0 couldn't match" reads as a
+   * problem that did not happen.
+   */
+  it("says nothing about rows that all matched", () => {
+    expect(syncRunLine({ rows: 4, matched: 4, unreadable: 0 })).not.toContain(
+      "couldn't match"
+    )
+  })
+})
+
+describe("the couldn't-match card, :96-101", () => {
+  it("counts the rows in its heading, and keeps the drawn sentence", () => {
+    expect(couldNotMatchHeading(2)).toBe("Couldn't match · 2")
+    expect(COULD_NOT_MATCH_NOTE).toBe(
+      "These invoices stay unpaid until fixed at source and sent again."
+    )
+  })
+
+  /*
+   * WHERE A ROW CAME FROM IS THE SOURCE'S ANSWER, not an inference from the
+   * number. An upload names the line in the bursary's own file; a pull has no
+   * line to name, and a client guessing from `line` would call line 0 an API
+   * row — or worse, send a bursary to line 0 of their spreadsheet.
+   */
+  it("names an upload's line and an API pull's absence of one", () => {
+    expect(refusedWhere({ where: "line", line: 2 })).toBe("Line 2")
+    expect(refusedWhere({ where: "api", line: 0 })).toBe("From the API")
+  })
+
+  /* And the source wins even when a pulled row carries a number. */
+  it("trusts the source over the number it came with", () => {
+    expect(refusedWhere({ where: "api", line: 7 })).toBe("From the API")
   })
 })

@@ -163,6 +163,123 @@ export interface FeeCollection {
    * would be told the wrong one.
    */
   accessRateCeilingMinor: number
+
+  /**
+   * The payment-API card — `Fee Collection.dc.html:71-94`.
+   *
+   * ===================================================================
+   * ALREADY ON THIS READ, AND THE CONSOLE WAS DROPPING IT
+   * ===================================================================
+   * `show()` has ended with `'api' => app(SchoolApiConnection::class)->card()`
+   * all along, and this interface did not model it — so the card's whole
+   * contents arrived on every read and nothing could draw them. The two write
+   * routes beside it (`PUT …/fee-collection/api` and `…/api/key`) had NO
+   * frontend caller at all.
+   *
+   * It is served whatever the mode: `blockedBy` answers the sentence for a
+   * school whose fees Qverse collects, rather than the key being absent.
+   */
+  api: FeeCollectionApi
+}
+
+/** One of the schedule options, with the server's own label for it. */
+export interface FeeCollectionScheduleOption {
+  value: string
+  label: string
+}
+
+/** One API pull, as `SchoolApiConnection::runs()` reports it. */
+export interface FeeCollectionApiRun {
+  id: number
+  status: string
+  counts: {
+    rows: number
+    matched: number
+    settled: number
+    unreadable: number
+    alreadyImported: number
+  }
+  failureCode: string | null
+  /** Who pressed Sync now, or what acted when nobody did (B149 §1). */
+  actorName: string | null
+  startedBy: number | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+/**
+ * One row that could not be matched — B152 §1's card, `:96-101`.
+ *
+ * `where` IS THE SOURCE AND NOT A GUESS FROM THE NUMBER. An upload's row knows
+ * the line in the bursary's own file, counting the header as line 1; a pulled
+ * row has no line to name. The server decides which, so a client never has to
+ * infer it — and `line` is genuinely the file's line since the fix recorded in
+ * `DEFERRED_BACKLOG.md` §4b.
+ */
+export interface FeeCollectionRefusedRow {
+  id: number
+  runId: number
+  where: "line" | "api"
+  line: number
+  matricNumber: string | null
+  fee: string | null
+  amount: string | null
+  amountMinor: number | null
+  /** The server's own naira spelling, so two surfaces cannot disagree. */
+  amountNaira: string | null
+  reference: string | null
+  outcome: string
+  reasons: ReadonlyArray<string> | null
+  /** B136's words for this verdict, or null where it wrote none. */
+  why: string | null
+}
+
+/**
+ * `SchoolApiConnection::card()` — everything the payment-API card draws.
+ *
+ * THE KEY IS WHETHER, NEVER WHAT. `keySet` is a boolean and there is no route
+ * that returns the value: B152 §2 makes it "write-only, the same as gateway
+ * secrets". The placeholder is composed from the boolean.
+ *
+ * `hasCursor` IS PRESENCE AND NOT VALUE for the same reason — a provider's
+ * cursor may be a signed token, and printing it would put their opaque state
+ * on a screen and into a support ticket.
+ */
+export interface FeeCollectionApi {
+  mode: CollectionMode
+  schoolCollects: boolean
+
+  endpoint: string | null
+  /** Whether a key is stored. The value has no route. */
+  keySet: boolean
+
+  /** `kobo` | `naira`, or null while nobody has said — there is no default. */
+  unit: string | null
+  units: ReadonlyArray<string>
+
+  schedule: string
+  scheduleLabel: string
+  schedules: ReadonlyArray<FeeCollectionScheduleOption>
+
+  /** Ours => theirs, merged over the defaults, so five rows always render. */
+  fieldMap: Record<string, string>
+  fieldDefaults: Record<string, string>
+
+  /** `connected` | `failing` | `untested`. */
+  status: string
+  testedAt: string | null
+  lastSyncAt: string | null
+  hasCursor: boolean
+
+  runs: ReadonlyArray<FeeCollectionApiRun>
+
+  /**
+   * The sentence that stops Test connection and Sync now, or null — one of
+   * `SchoolApiConnection`'s four, each naming what is missing.
+   */
+  blockedBy: string | null
+
+  refused: ReadonlyArray<FeeCollectionRefusedRow>
 }
 
 /**
@@ -188,4 +305,27 @@ export interface FeeCollectionUpdate {
   bankAccountNumber?: string | null
   bankAccountName?: string | null
   waysToPay?: ReadonlyArray<WayToPay>
+}
+
+/**
+ * `PUT /platform/tenants/{tenant}/fee-collection/api` — the request body.
+ *
+ * Optional for the same reason the body above is: the drawn card writes a
+ * chip or a field at a time, and the endpoint's rules are all `sometimes`.
+ *
+ * `endpoint` IS `nullable` AND `starts_with:https://`. The server will not
+ * take a plain-HTTP address for a route that carries a school's payment
+ * records, and the drawn label says so in the field's own words: "Endpoint
+ * (HTTPS, returns paid students as JSON)".
+ *
+ * `fieldMap` IS OURS => THEIRS, the same direction the read serves it in. The
+ * drawn row reads left to right as theirs → ours because that is how a
+ * bursary's spreadsheet is read; the wire is keyed by our field, because ours
+ * is the closed set.
+ */
+export interface FeeCollectionApiUpdate {
+  endpoint?: string | null
+  unit?: string | null
+  schedule?: string
+  fieldMap?: Record<string, string>
 }

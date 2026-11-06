@@ -5,7 +5,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { platformFeeCollectionService } from "../services/platform-fee-collection.service"
-import type { FeeCollection, FeeCollectionUpdate } from "../types"
+import type {
+  FeeCollection,
+  FeeCollectionApiUpdate,
+  FeeCollectionUpdate,
+} from "../types"
 
 import { feeCollectionKeys } from "./query-keys"
 
@@ -38,6 +42,50 @@ export function useSaveFeeCollection(tenantId: number) {
 
   return useMutation<FeeCollection, unknown, FeeCollectionUpdate>({
     mutationFn: (body) => platformFeeCollectionService.update(tenantId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: feeCollectionKeys.feeCollection(tenantId),
+      })
+    },
+    onError: (error) => toast.error(writeFailure(error, CHANGE_NOT_SAVED)),
+  })
+}
+
+/**
+ * The payment-API card's two writes, which answer the same body and
+ * invalidate the same read.
+ *
+ * SEPARATE HOOKS AND NOT ONE, because the two routes are not interchangeable.
+ * `PUT …/api` takes any subset of four keys; `PUT …/api/key` takes `key` as
+ * `present|nullable` — there is no partial form of it, and an empty string is
+ * how the key is CLEARED rather than left alone. Collapsing them would make
+ * "save the endpoint" and "wipe the key" one call shape apart.
+ *
+ * `TENANT_ALREADY_LIVE` IS THE REFUSAL THESE WILL MOSTLY MEET, and it is the
+ * server's own sentence — "This school is live, so its payments API is its
+ * own to change in its portal." `writeFailure` lifts it, so the operator is
+ * told whose the setting now is rather than that something failed.
+ */
+export function useSaveFeeCollectionApi(tenantId: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation<FeeCollection, unknown, FeeCollectionApiUpdate>({
+    mutationFn: (body) =>
+      platformFeeCollectionService.updateApi(tenantId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: feeCollectionKeys.feeCollection(tenantId),
+      })
+    },
+    onError: (error) => toast.error(writeFailure(error, CHANGE_NOT_SAVED)),
+  })
+}
+
+export function useStoreFeeCollectionApiKey(tenantId: number) {
+  const queryClient = useQueryClient()
+
+  return useMutation<FeeCollection, unknown, string | null>({
+    mutationFn: (key) => platformFeeCollectionService.storeKey(tenantId, key),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: feeCollectionKeys.feeCollection(tenantId),

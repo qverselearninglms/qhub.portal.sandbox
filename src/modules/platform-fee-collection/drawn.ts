@@ -1,3 +1,5 @@
+import { dayYearWat } from "@/lib/datetime"
+
 import { envelopeMessage, noConnection } from "@/lib/api-error"
 import { naira } from "@/modules/institutions/drawer/feeContractMoney"
 import { missingPermission } from "@/modules/platform-shared/MissingPermissionBanner"
@@ -627,3 +629,283 @@ export function writeFailure(error: unknown, drawn: string = WRITE_FAILED) {
  * not" is withdrawn).
  */
 export const CHANGE_NOT_SAVED = "That change didn't save."
+
+/* ═════════ the payment-API card and the couldn't-match card — :71-101 ═════ */
+
+/**
+ * THE SECOND AND THIRD OF THE SCREEN'S FIVE CARDS, drawn at last.
+ *
+ * ===================================================================
+ * WHAT WAS ACTUALLY MISSING, AND WHAT WAS NOT
+ * ===================================================================
+ * `FeeCollectionPanel`'s docblock said four of the five cards "read and write
+ * state that endpoint does not carry (`st.lists`, `st.api`, `st.claims`, all
+ * of it the canvas's own `localStorage`)". Two thirds of that was right when
+ * it was written and is not now:
+ *
+ *   - `st.api` IS carried. `show()` ends with `'api' =>
+ *     SchoolApiConnection::card()`, which serves the endpoint, whether a key
+ *     is set, the unit and its options, the schedule and its labels, the
+ *     field map and its defaults, the status, the last sync, the runs, the
+ *     blocking sentence and the refused rows. The console's `FeeCollection`
+ *     interface simply did not model the key.
+ *   - `st.claims` IS carried, inside that same `api.refused`, and separately
+ *     at `GET …/fee-collection/refusals`.
+ *   - `st.lists` IS NOT, in this console, and must not be: the user's ruling
+ *     of 2026-10-26 (`DEFERRED_BACKLOG.md` §0 of the ingestion
+ *     prerequisites) corrects `RULINGS_B133.md` §1 and puts the upload, the
+ *     template download and the "couldn't match" ACTIONS in the SCHOOL'S
+ *     portal behind `payments.manage`. Drawing them here would ship against
+ *     a ruling.
+ *
+ * ===================================================================
+ * THREE DRAWN CONTROLS ARE WITHHELD, FOR THE ROUTE TABLE'S REASON
+ * ===================================================================
+ * `Test connection` (:73), `Sync now` (:73) and `Dismiss` (:99) exist only on
+ * the SCHOOL's host — `routes/api/fee.php` has `POST …/api/test`,
+ * `POST …/api/sync` and `POST …/refusals/{row}/dismiss`; the platform route
+ * table has none of the three. The console CONFIGURES the connection and the
+ * school OPERATES it, which is the same split `updateApi`'s own refusal
+ * states: once a school is live, "its payments API is its own to change in
+ * its portal".
+ *
+ * A button whose press 404s is worse than an absent one, and the same
+ * judgement was made on the Websites pane's editable custom-domain field. The
+ * three are enumerated below so the gap is a list rather than a silence.
+ */
+
+/** The three the console cannot press, with the host that owns each. */
+export const API_CONTROLS_WITHOUT_A_CONSOLE_ROUTE = [
+  { label: "Test connection", route: "POST /api/v1/fee/collection/api/test" },
+  { label: "Sync now", route: "POST /api/v1/fee/collection/api/sync" },
+  {
+    label: "Dismiss",
+    route: "POST /api/v1/fee/collection/refusals/{row}/dismiss",
+  },
+] as const
+
+/**
+ * The status pill — `:187`.
+ *
+ * `ok` / `error` / else in the canvas; `connected` / `failing` / `untested`
+ * on the wire. The third is the one that matters: a connection nobody has
+ * tested is NOT a failing one, and drawing it in neg would have an operator
+ * chasing a fault that has not happened.
+ */
+export function apiPill(status: string): {
+  text: string
+  color: string
+  background: string
+} {
+  if (status === "connected") {
+    return {
+      text: "CONNECTED",
+      color: "var(--accent)",
+      background: "var(--accent-soft)",
+    }
+  }
+
+  if (status === "failing") {
+    return { text: "FAILING", color: "var(--neg)", background: "var(--neg-bg)" }
+  }
+
+  return {
+    text: "NOT TESTED",
+    color: "var(--txt3)",
+    background: "var(--panel)",
+  }
+}
+
+/** The drawn "never" for a sync that has not happened — `ago()`, `:173`. */
+export const NEVER = "never"
+
+/** And the drawn "just now", under a minute. */
+export const JUST_NOW = "just now"
+
+/**
+ * "Last sync {ago}" — `:188` over `ago()` at `:173`.
+ *
+ * THE CANVAS'S THREE BRANCHES: nothing recorded is "never", under a minute is
+ * "just now", under an hour is "{n} min ago", and anything older falls back
+ * to the date.
+ *
+ * `now` IS INJECTED rather than read, so this is testable and so the Lagos
+ * day the fallback prints comes from the one helper every console date goes
+ * through. A relative line read off the reader's own clock is the defect
+ * `console-dates.test.ts` exists to stop.
+ */
+export function lastSyncSaid(
+  at: string | null,
+  now: Date = new Date()
+): string {
+  return `Last sync ${syncAgo(at, now)}`
+}
+
+export function syncAgo(at: string | null, now: Date = new Date()): string {
+  if (at === null || at === "") {
+    return NEVER
+  }
+
+  const then = Date.parse(at)
+
+  if (Number.isNaN(then)) {
+    return NEVER
+  }
+
+  const minutes = Math.round((now.getTime() - then) / 60_000)
+
+  if (minutes < 1) {
+    return JUST_NOW
+  }
+
+  if (minutes < 60) {
+    return `${minutes} min ago`
+  }
+
+  return dayYearWat(at)
+}
+
+/**
+ * The API key field's placeholder — `:190`.
+ *
+ * B152 §2's words for a stored secret, which the gateway cards already use:
+ * the value has no route that returns it, so the field says that it is set
+ * rather than showing anything.
+ */
+export function apiKeyPlaceholder(keySet: boolean, short: string): string {
+  return keySet
+    ? "Set · stored encrypted · never shown"
+    : `Paste the key ${short} gave you`
+}
+
+/** The endpoint field's own label and placeholder — `:76`. */
+export const API_ENDPOINT_LABEL =
+  "Endpoint (HTTPS, returns paid students as JSON)"
+
+export const API_ENDPOINT_PLACEHOLDER =
+  "https://portal.kasu.edu.ng/api/payments"
+
+export const API_KEY_LABEL = "API key"
+
+export const API_KEY_SAVE = "Save key"
+
+/** The schedule chips' heading — `:79`. */
+export const API_SCHEDULE_LABEL = "Check for new payments"
+
+/** The unit chips' heading — `:83`. */
+export const API_UNIT_LABEL = "Their amounts are in"
+
+/** The two mapping headings — `:86` and `:88`. */
+export const API_FIELD_MAP_LABEL = "Their field → our field"
+
+export const API_FEE_MAP_LABEL = "Their fee code → our fee"
+
+/**
+ * What each unit means, in money — `unitNote`, `:195`.
+ *
+ * ===================================================================
+ * THE SECOND SENTENCE IS WITHHELD, AND IT IS NOT A TRIM FOR BREVITY
+ * ===================================================================
+ * The drawn note ends "Test connection shows the first rows converted, so you
+ * can check them." The console has no Test connection — the verb is the
+ * school's (see `API_CONTROLS_WITHOUT_A_CONSOLE_ROUTE`) — so that clause would
+ * point an operator at a control that is not on their screen.
+ *
+ * The first sentence is the one that does the work, and it does it alone: it
+ * says what the stored choice MEANS, which is the whole reason the field is
+ * not defaulted. Raised with Design rather than re-worded here.
+ *
+ * THE THIRD BRANCH IS THE IMPORTANT ONE. `api_unit` is nullable and there is
+ * no default, deliberately: "a wrong unit multiplies or divides every payment
+ * by 100". That sentence ships whole, because it names a consequence and not
+ * a control.
+ */
+export function unitNote(unit: string | null): string {
+  if (unit === "naira") {
+    return "1500.00 is read as ₦1,500.00."
+  }
+
+  if (unit === "kobo") {
+    return "150000 is read as ₦1,500.00."
+  }
+
+  return (
+    "Required. There's no default: a wrong unit multiplies or divides " +
+    "every payment by 100."
+  )
+}
+
+/** What each unit chip is called. The wire's words are not the drawn ones. */
+export const UNIT_LABELS: Record<string, string> = {
+  kobo: "Kobo",
+  naira: "Naira",
+}
+
+export function unitLabel(unit: string): string {
+  return UNIT_LABELS[unit] ?? unit
+}
+
+/**
+ * The five field-map rows, in the drawn order with the drawn labels —
+ * `maps`, `:200`.
+ *
+ * KEYED BY THE SERVER'S FIELD NAMES, not the canvas's. The canvas writes
+ * `matric / fee / amount / ref / paidAt`; `SchoolApiFields` names them
+ * `matric_no / fee_code / amount_minor / reference / paid_at`, and those are
+ * the keys the wire's map uses and the PUT validates. The LABELS are the
+ * canvas's, verbatim.
+ *
+ * ORDER IS THE CANVAS'S and not the defaults map's, because the drawn order
+ * is the order a bursary's own sheet reads: who, what, how much, which
+ * payment, when.
+ */
+export const API_FIELD_ROWS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: "matric_no", label: "Matric number" },
+  { key: "fee_code", label: "Fee code" },
+  { key: "amount_minor", label: "Amount" },
+  { key: "reference", label: "Reference" },
+  { key: "paid_at", label: "Paid on" },
+]
+
+/**
+ * One sync run's line — `syncs`, `:202`.
+ *
+ * "{n} matched" with " · {m} couldn't match" appended only when there were
+ * any, and "No new payments" for a run that read nothing. The canvas asks
+ * `s.got`; the wire carries the counts, so this asks whether the run read any
+ * rows at all.
+ */
+export function syncRunLine(counts: {
+  rows: number
+  matched: number
+  unreadable: number
+}): string {
+  if (counts.rows === 0) {
+    return "No new payments"
+  }
+
+  const unmatched = counts.rows - counts.matched
+
+  return unmatched > 0
+    ? `${counts.matched} matched · ${unmatched} couldn't match`
+    : `${counts.matched} matched`
+}
+
+/**
+ * Where a refused row came from — `uns`, `:204`.
+ *
+ * "Line {n}" for an upload, counting the header as line 1, and "From the API"
+ * for a pull. The SOURCE decides, which is why the wire carries `where`: a
+ * client inferring it from the number would call line 0 an API row.
+ */
+export function refusedWhere(row: { where: string; line: number }): string {
+  return row.where === "api" ? "From the API" : `Line ${row.line}`
+}
+
+/** The couldn't-match card's heading and its one sentence — `:98`. */
+export function couldNotMatchHeading(count: number): string {
+  return `Couldn't match · ${count}`
+}
+
+export const COULD_NOT_MATCH_NOTE =
+  "These invoices stay unpaid until fixed at source and sent again."
