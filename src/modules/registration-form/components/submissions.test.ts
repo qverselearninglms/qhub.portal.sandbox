@@ -240,10 +240,11 @@ describe("the status pill", () => {
     })
   })
 
-  it("appends the canvas's own word for each of the four tagged states", () => {
-    // VERBATIM FROM `:657`, and the four are asserted together because the
-    // defect this replaced was that ALL FOUR read the same thing. A test per
-    // state would have passed on any three of them.
+  it("appends each tagged state's own drawn word", () => {
+    // VERBATIM — the first four from `:657`, the fifth from B160 §0 — and
+    // they are asserted together because the defect this replaced was that
+    // ALL OF THEM read the same thing. A test per state would have passed on
+    // any four of them.
     expect(submissionStatusChip("COMPLETE", "ENROLLED").text).toBe(
       "COMPLETE · ENROLLED"
     )
@@ -256,6 +257,31 @@ describe("the status pill", () => {
     expect(submissionStatusChip("COMPLETE", "MATRIC_TAKEN").text).toBe(
       "COMPLETE · MATRIC ALREADY A STUDENT"
     )
+    expect(submissionStatusChip("COMPLETE", "GO_LIVE_TEST").text).toBe(
+      "COMPLETE · Go-live test"
+    )
+  })
+
+  it("keeps B160 §0's own casing for the go-live test tag", () => {
+    // THE ONE TAG NOT IN CAPITALS, and the pill applies no text-transform, so
+    // this is what a registrar reads. Capitalising it to match its four
+    // neighbours would be a visual decision this module does not get to make
+    // — so the assertion is on the ruling's bytes, not on what looks tidy.
+    const chip = submissionStatusChip("COMPLETE", "GO_LIVE_TEST")
+
+    expect(chip.text).toContain("Go-live test")
+    expect(chip.text).not.toContain("GO-LIVE TEST")
+  })
+
+  it("does not flag the go-live test as needing a repair", () => {
+    // B160 §0: the state "isn't in `REPAIRABLE`". What REPAIRABLE drives here
+    // is the warn colour, and before the sixth state existed this row read
+    // PROGRAMME_NEEDED — a warn pill beside a button that always refused.
+    const test = submissionStatusChip("COMPLETE", "GO_LIVE_TEST")
+    const needed = submissionStatusChip("COMPLETE", "PROGRAMME_NEEDED")
+
+    expect(test.color).toBe("var(--accent)")
+    expect(test.color).not.toBe(needed.color)
   })
 
   it("does not name MATRIC_TAKEN after its own constant", () => {
@@ -268,19 +294,25 @@ describe("the status pill", () => {
     expect(chip.text).not.toContain("MATRIC TAKEN")
   })
 
-  it("gives the five texts five distinct values", () => {
-    // THE DEFECT IN ONE ASSERTION. What shipped had two texts for five
-    // states, so any mapping that collapses two of them again reddens here
-    // even if each individual expectation above were relaxed.
+  it("gives every tagged state a text of its own", () => {
+    // THE DEFECT IN ONE ASSERTION. What shipped had two texts for the whole
+    // population, so any mapping that collapses two of them again reddens
+    // here even if each individual expectation above were relaxed.
+    //
+    // THE EXPECTED COUNT IS DERIVED FROM THE LIST, not typed. Written as a
+    // literal it would have said 5, and adding B160 §0's sixth state would
+    // have left a 5 that equalled the new text count and inverted the claim
+    // into "two of the six collapse, as expected".
     const states: SubmissionEnrolmentState[] = [
       "ENROLLED",
       "LINKED",
       "PROGRAMME_NEEDED",
       "MATRIC_TAKEN",
+      "GO_LIVE_TEST",
     ]
     const texts = states.map((s) => submissionStatusChip("COMPLETE", s).text)
 
-    expect(new Set([...texts, "AWAITING PAYMENT"]).size).toBe(5)
+    expect(new Set([...texts, "AWAITING PAYMENT"]).size).toBe(states.length + 1)
   })
 
   it("flags the two repairable states with the awaiting-payment colour", () => {

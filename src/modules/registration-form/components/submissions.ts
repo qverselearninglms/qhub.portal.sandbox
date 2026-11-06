@@ -30,13 +30,13 @@ import { publishedAtLine } from "./publish-tab"
  */
 
 /**
- * WHAT THE REGISTRATION BECAME — `SubmissionEnrolment`'s five, B155 §2 and
- * B157 §5.
+ * WHAT THE REGISTRATION BECAME — `SubmissionEnrolment`'s six, B155 §2,
+ * B157 §5 and B160 §0.
  *
- * The five are the SERVER's own constants and the four tagged ones are the
- * canvas's own words, which is what lets the cell below be composed without a
- * translation table on the wire: no sentence travels, as nowhere else in this
- * module does.
+ * The six are the SERVER's own constants and their tags are drawn words —
+ * four from the canvas, one from B160 §0 — which is what lets the cell below
+ * be composed without a translation table on the wire: no sentence travels, as
+ * nowhere else in this module does.
  *
  * WHY A UNION AND NOT `string`. The tag table under it is keyed by this type,
  * so a sixth server state cannot be added to the union without the table
@@ -48,6 +48,7 @@ export type SubmissionEnrolmentState =
   | "LINKED"
   | "PROGRAMME_NEEDED"
   | "MATRIC_TAKEN"
+  | "GO_LIVE_TEST"
   | "PENDING"
 
 /**
@@ -267,6 +268,14 @@ export type SubmissionStatusChip = {
  * a state name, and the canvas picked those words. `PROGRAMME_NEEDED` is the
  * one state whose tag happens to be its own name with the underscore spaced.
  *
+ * `GO_LIVE_TEST` IS B160 §0'S, NOT THE CANVAS'S, and it is the one tag not
+ * typed in capitals. §0 gives the bytes as "Go-live test" — for this cell, for
+ * the waiver list row and for the composer's chip — and the pill applies no
+ * `text-transform`, so that is what a registrar reads. Capitalising it to
+ * match its four neighbours would be a visual decision, which this module
+ * does not get to make; the inconsistency is the ruling's and is raised with
+ * Design rather than papered over here.
+ *
  * `PENDING` MAPS TO NO TAG, which is the server's own ruling on it — "Not a
  * problem, and not tagged: there is nothing wrong with a registration that is
  * still being paid for" (`SubmissionEnrolment`). It is reachable WITH a
@@ -281,18 +290,26 @@ const ENROLMENT_TAG: Readonly<Record<SubmissionEnrolmentState, string>> = {
   LINKED: "LINKED",
   PROGRAMME_NEEDED: "PROGRAMME NEEDED",
   MATRIC_TAKEN: "MATRIC ALREADY A STUDENT",
+  GO_LIVE_TEST: "Go-live test",
   PENDING: "",
 }
 
 /**
  * The two a registrar can act on — `SubmissionEnrolment::REPAIRABLE`.
  *
- * THIS IS WHAT DRIVES THE COLOUR, and the colour is two-way and not five-way.
+ * THIS IS WHAT DRIVES THE COLOUR, and the colour is two-way and not six-way.
  * The canvas's own `tone` is `done && (ceDone || dupLinked) ? accent : warn`
  * (`:657`): accent for the two that ended in a student, warn for the two that
  * need a repair — the SAME warn as AWAITING PAYMENT. So a COMPLETE
  * registration that could not be enrolled is drawn as needing attention, not
- * as finished, which is the whole reason the five states are worth drawing.
+ * as finished, which is the whole reason the states are worth drawing.
+ *
+ * `GO_LIVE_TEST` TAKES THE ACCENT, and that is an inference rather than a
+ * drawn colour: B160 §0 states only that the state "isn't in `REPAIRABLE`".
+ * What `REPAIRABLE` drives here is precisely the warn and the repair offer, so
+ * a state the ruling puts outside it is outside both. Written down as an
+ * inference because it is one — if Design wants the test row to read as
+ * neither finished nor broken, that is a third tone and a question for them.
  */
 const REPAIRABLE: ReadonlyArray<SubmissionEnrolmentState> = [
   "PROGRAMME_NEEDED",
@@ -307,7 +324,7 @@ const REPAIRABLE: ReadonlyArray<SubmissionEnrolmentState> = [
  * ===================================================================
  * What shipped before this read `done ? COMPLETE : AWAITING PAYMENT` and so
  * drew the accent on every complete registration — including the two that
- * raised no student at all. A registrar scanning an intake for the rows that
+ * raised no student at all, and the go-live test that was never going to. A registrar scanning an intake for the rows that
  * need work saw a column of positive pills and no way to tell which four of a
  * hundred needed a hand; the repair those rows need is the one thing this
  * cell exists to surface.
