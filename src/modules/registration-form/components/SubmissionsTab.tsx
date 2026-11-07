@@ -3,6 +3,15 @@
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { CompleteEnrolmentPanel } from "@/modules/registration-form/components/CompleteEnrolmentPanel"
+import {
+  GO_LIVE_TEST_LINE,
+  enrolmentRefusalSentence,
+  goLiveTestLineShown,
+  repairPanelShown,
+  studentRecordCreatedLine,
+  studentRecordLineShown,
+} from "@/modules/registration-form/components/complete-enrolment"
 import {
   SUBMISSION_COLUMNS,
   SUBMISSION_EMPTY,
@@ -20,6 +29,7 @@ import {
   submissionsFilename,
 } from "@/modules/registration-form/components/submissions"
 import {
+  useCompleteEnrolment,
   useExportSubmissions,
   useSubmission,
   useSubmissions,
@@ -70,8 +80,23 @@ const PILL = (tone: { color: string; background: string }) =>
  */
 export function SubmissionsTab({
   draft,
+  mayWrite = true,
 }: {
   draft: RegistrationDraft | undefined
+  /**
+   * NET-NEW ON THIS TAB, and it is A2 that needed it. Every other writing
+   * tab has taken it since B110; this one did not, because its only verb was
+   * the export — which reads. "Complete enrolment" puts somebody on the
+   * school's roll, and the endpoint is gated on `admissions.manage`, so a
+   * read-only role must not be offered the button at all.
+   *
+   * DEFAULTED TRUE to match the screen's own default (`:70`) rather than
+   * failing closed. The gate that matters is the server's; this one stops a
+   * role being shown a press that would 403, and a default of false would
+   * hide the repair from every caller that has not been updated — including
+   * the three the screen already passes it to.
+   */
+  mayWrite?: boolean
 }) {
   const [filter, setFilter] = useState<SubmissionFilter>("all")
   const [search, setSearch] = useState("")
@@ -80,12 +105,23 @@ export function SubmissionsTab({
   const list = useSubmissions(filter, search)
   const detail = useSubmission(open)
   const exporting = useExportSubmissions()
+  const repair = useCompleteEnrolment()
 
   const summary = list.data?.summary
   const counts = list.data?.counts ?? { all: 0, wait: 0, done: 0 }
   const rows = (list.data?.rows ?? []).map(submissionRowView)
 
   const short = draft?.short ?? ""
+
+  /*
+   * HOISTED SO TYPESCRIPT CAN NARROW IT ONCE. The repair blocks below are
+   * each guarded on the detail having arrived, but the submit handler is a
+   * closure — narrowing from an enclosing JSX conditional does not reach
+   * inside one, so reading `detail.data.id` there needs a fallback, and the
+   * only honest fallback for a submission id is no request at all. A const
+   * narrows for the closure too, and the fallback disappears.
+   */
+  const openRow = detail.data
 
   const download = () => {
     exporting.mutate(undefined, {
@@ -449,6 +485,71 @@ export function SubmissionsTab({
                 ✕
               </button>
             </div>
+
+            {/*
+             * THE REPAIR BLOCKS SIT BETWEEN THE HEADER AND "INVOICES RAISED",
+             * which is the canvas's own order: `:404` the panel, `:412` the
+             * dup panel (A3), `:419` its success line, `:421` the go-live
+             * line, `:422` this one, `:423` the invoices heading. A registrar
+             * opening a broken row reads what to do about it before reading
+             * what it was billed.
+             *
+             * ONE STATE PICKS ONE BLOCK. The three gates below are mutually
+             * exclusive because they test one served enum, which is not true
+             * of the canvas: `ceOn` (`:667`) has no go-live term, so a
+             * go-live row would draw the panel AND the sentence saying the
+             * panel isn't offered. The canvas was never exercised in that
+             * state — `goLiveTest` appears nowhere in `regform.js` — and the
+             * sixth enrolment state is what makes the gates disjoint here.
+             */}
+            {openRow === undefined ||
+            !repairPanelShown(openRow.enrolment.state) ? null : (
+              <CompleteEnrolmentPanel
+                key={openRow.id}
+                detail={openRow}
+                mayWrite={mayWrite}
+                pending={repair.isPending}
+                onSubmit={(body, onRefused) =>
+                  repair.mutate(
+                    { id: openRow.id, body },
+                    {
+                      onError: (error) =>
+                        onRefused(enrolmentRefusalSentence(error)),
+                    }
+                  )
+                }
+              />
+            )}
+
+            {openRow === undefined ||
+            !goLiveTestLineShown(openRow.enrolment.state) ? null : (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--warn)",
+                  background: "var(--warn-bg)",
+                  borderRadius: 8,
+                  padding: "8px 11px",
+                  marginTop: 12,
+                  lineHeight: 1.5,
+                }}
+              >
+                {GO_LIVE_TEST_LINE}
+              </div>
+            )}
+
+            {openRow === undefined ||
+            !studentRecordLineShown(openRow.enrolment.state) ? null : (
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: "var(--accent)",
+                  marginTop: 12,
+                }}
+              >
+                {studentRecordCreatedLine(openRow.reference)}
+              </div>
+            )}
 
             {(detail.data?.invoices ?? []).length === 0 ? null : (
               <>

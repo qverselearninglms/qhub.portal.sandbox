@@ -17,6 +17,7 @@ import {
   submissionsExportedToast,
   submissionsFilename,
 } from "@/modules/registration-form/components/submissions"
+import type { EnrolmentPicks } from "@/modules/registration-form/components/complete-enrolment"
 import type {
   SubmissionDetail,
   SubmissionInvoice,
@@ -44,6 +45,31 @@ const enrolment = (
   studentId: null,
   studentName: null,
   studentMatric: null,
+  ...over,
+})
+
+/**
+ * The four vocabularies the repair panel is drawn from.
+ *
+ * THE TWO PROGRAMMES DIFFER IN THE DIMENSION THAT MATTERS: one has a ladder
+ * and one does not, which is the only fact `levelNeeded()` reads. A pair that
+ * both had levels would leave the cohort arm untested while every assertion
+ * passed.
+ */
+const picks = (over: Partial<EnrolmentPicks> = {}): EnrolmentPicks => ({
+  programmes: [
+    {
+      id: 11,
+      name: "Laddered Programme",
+      levels: [
+        { id: 1, name: "100 Level" },
+        { id: 2, name: "200 Level" },
+      ],
+    },
+    { id: 12, name: "Cohort Programme", levels: [] },
+  ],
+  entryModes: ["UTME", "Direct entry", "Transfer"],
+  modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
   ...over,
 })
 
@@ -94,6 +120,7 @@ const detail = (over: Partial<SubmissionDetail> = {}): SubmissionDetail => ({
   invoices: [],
   groups: [],
   enrolment: enrolment("ENROLLED"),
+  picks: picks(),
   ...over,
 })
 

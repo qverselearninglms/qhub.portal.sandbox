@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   submissions: vi.fn(),
   submission: vi.fn(),
   exportSubmissions: vi.fn(),
+  completeEnrolment: vi.fn(),
 }))
 
 vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
@@ -67,6 +68,7 @@ vi.mock("@/modules/registration-form/hooks/use-registration-form", () => ({
     mocks.submissions(filter, search),
   useSubmission: (id: number | null) => mocks.submission(id),
   useExportSubmissions: () => mocks.exportSubmissions(),
+  useCompleteEnrolment: () => mocks.completeEnrolment(),
 }))
 
 vi.mock("sonner", () => ({
@@ -79,6 +81,7 @@ import { COPY_REFUSED } from "@/modules/registration-form/components/publish-tab
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+let enrolmentCompleted: ReturnType<typeof vi.fn>
 
 /** The dialog, if one is open (B113.1). */
 const dialog = () =>
@@ -280,6 +283,11 @@ beforeEach(() => {
   mocks.submission.mockReturnValue({ data: undefined })
   mocks.exportSubmissions.mockReturnValue({
     mutate: vi.fn(),
+    isPending: false,
+  })
+  enrolmentCompleted = vi.fn()
+  mocks.completeEnrolment.mockReturnValue({
+    mutate: enrolmentCompleted,
     isPending: false,
   })
 })
@@ -6774,5 +6782,368 @@ describe("the field inspector", () => {
     expect((byLabel("Question") as HTMLTextAreaElement).disabled).toBe(true)
     expect(host.textContent).not.toContain("+ Add option")
     expect(byLabel("Remove option 1")).toBeNull()
+  })
+})
+
+/**
+ * B155 §2's "Complete enrolment" — A2.
+ *
+ * ===================================================================
+ * WHY A SCREEN TEST AND NOT ONLY THE PURE MODULE'S
+ * ===================================================================
+ * `complete-enrolment.test.ts` proves the copy, the gates and the rules.
+ * None of that proves the panel is MOUNTED, that it is mounted for the right
+ * state, or that the body reaching the service carries the keys the
+ * controller reads — and the controller reads `entryMode`/`modeOfStudy`
+ * where the service it delegates to takes `entry`/`mode`. A near-miss on
+ * either comes back as a 422 naming the pick as missing, which in the panel
+ * is indistinguishable from a registrar leaving the select empty.
+ */
+describe("the Complete enrolment panel", () => {
+  const PICKS = {
+    programmes: [
+      {
+        id: 11,
+        name: "Laddered Programme",
+        levels: [
+          { id: 1, name: "100 Level" },
+          { id: 2, name: "200 Level" },
+        ],
+      },
+      { id: 12, name: "Cohort Programme", levels: [] },
+    ],
+    entryModes: ["UTME", "Direct entry", "Transfer"],
+    modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
+  }
+
+  const ROW = {
+    id: 7,
+    reference: "REG-2026-0007",
+    name: "Abubakar Amina",
+    matric: "KASU/2026/00123",
+    programme: "Science · 100 Level · DEGREE",
+    submittedAt: "2026-10-22T09:05:00.000000Z",
+    status: "COMPLETE",
+    feesPaidMinor: 750000,
+    feesSettledMinor: 750000,
+    feesTotalMinor: 750000,
+    enrolment: {
+      state: "PROGRAMME_NEEDED",
+      studentId: null,
+      studentName: null,
+      studentMatric: null,
+    },
+  }
+
+  const detailFor = (state: string) => ({
+    data: {
+      id: 7,
+      reference: "REG-2026-0007",
+      name: "Abubakar Amina",
+      matric: "KASU/2026/00123",
+      submittedAt: "2026-10-22T09:05:00.000000Z",
+      status: "COMPLETE",
+      formVersion: 1,
+      contractVersion: null,
+      invoices: [],
+      groups: [],
+      enrolment: {
+        state,
+        studentId: null,
+        studentName: null,
+        studentMatric: null,
+      },
+      picks: PICKS,
+    },
+  })
+
+  const listOf = (state: string) => ({
+    data: {
+      rows: [{ ...ROW, enrolment: { ...ROW.enrolment, state } }],
+      summary: {
+        submitted: 1,
+        complete: 1,
+        awaiting: 0,
+        outstandingMinor: 0,
+        collectedMinor: 750000,
+      },
+      counts: { all: 1, wait: 0, done: 1 },
+    },
+  })
+
+  /**
+   * Set a `<select>` through React's own value tracker.
+   *
+   * A PLAIN `el.value = x` NEVER FIRES `onChange`. React installs a value
+   * setter on the element and compares against its tracked value, so an
+   * assignment that bypasses the prototype setter looks to React like no
+   * change at all — the handler never runs and the assertion fails as if the
+   * component ignored the input.
+   */
+  const choose = async (select: HTMLSelectElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLSelectElement.prototype,
+      "value"
+    )?.set
+
+    await act(async () => {
+      setter?.call(select, value)
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  const openDetail = async (state: string) => {
+    mocks.submissions.mockReturnValue(listOf(state))
+    mocks.submission.mockReturnValue(detailFor(state))
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    return host.querySelector('[role="dialog"]') as HTMLElement
+  }
+
+  const selectById = (id: string) =>
+    host.querySelector(`#${id}`) as HTMLSelectElement
+
+  /** This tab's own draft: it reads the short name and the session. */
+  const withDraft = () =>
+    mocks.draft.mockReturnValue({
+      data: {
+        draft: {
+          slug: "kasu",
+          school: "Kaduna State University",
+          short: "KASU",
+          settings: { session: "2026/2027" },
+          steps: [],
+          consent: null,
+        },
+        palette: [],
+        lockedFields: [],
+        checklist: { blocks: [], warns: [], informs: [], canPublish: true },
+      },
+      isPending: false,
+      isError: false,
+    })
+
+  it("is drawn for a registration that needs a programme", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    expect(modal.textContent).toContain("Complete enrolment")
+    expect(modal.textContent).toContain("Create student record")
+    expect(modal.textContent).toContain("Choose them to create it.")
+  })
+
+  it("offers the four selects the server served, and nothing invented", async () => {
+    await openDetail("PROGRAMME_NEEDED")
+
+    const entry = Array.from(selectById("ce-entry").options).map((o) => o.value)
+    const mode = Array.from(selectById("ce-mode").options).map((o) => o.value)
+
+    // The placeholder plus exactly what `picks` carried. An "Other" here
+    // would be B155's withdrawn option reappearing from a hardcoded list.
+    expect(entry).toEqual(["", "UTME", "Direct entry", "Transfer"])
+    expect(mode).toEqual(["", "Full-time", "Part-time", "Sandwich", "Distance"])
+    expect(entry).not.toContain("Other")
+  })
+
+  it("fills the Level select only once a laddered programme is chosen", async () => {
+    await openDetail("PROGRAMME_NEEDED")
+
+    // Before any programme: the select is drawn but offers only the
+    // placeholder. Drawn rather than removed, so the two-column grid holds.
+    expect(selectById("ce-level").options).toHaveLength(1)
+
+    await choose(selectById("ce-programme"), "11")
+
+    expect(
+      Array.from(selectById("ce-level").options).map((o) => o.textContent)
+    ).toEqual(["Choose…", "100 Level", "200 Level"])
+  })
+
+  it("empties the Level select for a cohort programme", async () => {
+    await openDetail("PROGRAMME_NEEDED")
+
+    await choose(selectById("ce-programme"), "12")
+
+    expect(selectById("ce-level").options).toHaveLength(1)
+  })
+
+  it("names what is missing instead of submitting", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    expect(modal.textContent).toContain(
+      "Choose the programme, level, entry mode, mode of study."
+    )
+    expect(enrolmentCompleted).not.toHaveBeenCalled()
+  })
+
+  it("sends the controller's own key spellings", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    await choose(selectById("ce-programme"), "11")
+    await choose(selectById("ce-level"), "2")
+    await choose(selectById("ce-entry"), "Direct entry")
+    await choose(selectById("ce-mode"), "Part-time")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    expect(enrolmentCompleted).toHaveBeenCalledTimes(1)
+    expect(enrolmentCompleted.mock.calls[0][0]).toEqual({
+      id: 7,
+      body: {
+        programId: 11,
+        levelId: 2,
+        entryMode: "Direct entry",
+        modeOfStudy: "Part-time",
+      },
+    })
+  })
+
+  it("sends a null level for a cohort programme rather than omitting it", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    await choose(selectById("ce-programme"), "12")
+    await choose(selectById("ce-entry"), "UTME")
+    await choose(selectById("ce-mode"), "Full-time")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    expect(enrolmentCompleted).toHaveBeenCalledTimes(1)
+    expect(enrolmentCompleted.mock.calls[0][0].body).toEqual({
+      programId: 12,
+      levelId: null,
+      entryMode: "UTME",
+      modeOfStudy: "Full-time",
+    })
+  })
+
+  it("drops a level the newly chosen programme does not offer", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    await choose(selectById("ce-programme"), "11")
+    await choose(selectById("ce-level"), "2")
+    await choose(selectById("ce-programme"), "12")
+    await choose(selectById("ce-entry"), "UTME")
+    await choose(selectById("ce-mode"), "Full-time")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    // `levelFrom()` checks only that a level EXISTS, not that it is on the
+    // chosen programme's ladder, so a leftover 2 would have been written and
+    // would claim a level this cohort student is not at.
+    expect(enrolmentCompleted.mock.calls[0][0].body.levelId).toBeNull()
+  })
+
+  it("draws the refusal in its own slot and raises no toast", async () => {
+    const { toast } = (await import("sonner")) as unknown as {
+      toast: { error: ReturnType<typeof vi.fn> }
+    }
+
+    toast.error.mockClear()
+
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    enrolmentCompleted.mockImplementation(
+      (
+        _vars: unknown,
+        handlers: { onError?: (error: unknown) => void } | undefined
+      ) => {
+        handlers?.onError?.({
+          status: 422,
+          data: { error: { code: "ENROLMENT_NO_ACCOUNT" } },
+        })
+      }
+    )
+
+    await choose(selectById("ce-programme"), "12")
+    await choose(selectById("ce-entry"), "UTME")
+    await choose(selectById("ce-mode"), "Full-time")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    // INLINE, NOT A TOAST — `:408` is the canvas's error slot and the panel
+    // is on screen when the refusal arrives. B157 §7's exact words.
+    expect(modal.textContent).toContain(
+      "This registration has no account yet. Try again in a minute."
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("is withheld from the go-live test, which reads §0's line instead", async () => {
+    const modal = await openDetail("GO_LIVE_TEST")
+
+    expect(modal.textContent).toContain("Go-live test · no student record.")
+    expect(modal.textContent).toContain("Complete enrolment isn't offered.")
+    // The sentence and the panel must never be on screen together — which
+    // the canvas's own `ceOn` does not prevent.
+    expect(modal.querySelector("#ce-programme")).toBeNull()
+    expect(modal.textContent).not.toContain("Create student record")
+  })
+
+  it("reports the student once the repair has landed", async () => {
+    const modal = await openDetail("ENROLLED")
+
+    expect(modal.textContent).toContain(
+      "✓ Student record created. They now appear on Students, tagged " +
+        "“Registered · REG-2026-0007”."
+    )
+    expect(modal.querySelector("#ce-programme")).toBeNull()
+  })
+
+  it("offers no repair to a role that cannot write", async () => {
+    mocks.submissions.mockReturnValue(listOf("PROGRAMME_NEEDED"))
+    mocks.submission.mockReturnValue(detailFor("PROGRAMME_NEEDED"))
+
+    withDraft()
+    await act(async () => {
+      root.render(<RegistrationFormScreen mayWrite={false} />)
+    })
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    const modal = host.querySelector('[role="dialog"]') as HTMLElement
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    expect(button.disabled).toBe(true)
+
+    await act(async () => button.click())
+
+    expect(enrolmentCompleted).not.toHaveBeenCalled()
   })
 })

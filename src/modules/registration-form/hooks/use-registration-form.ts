@@ -334,6 +334,66 @@ export function useImportAdmissionList() {
   })
 }
 
+/**
+ * "Complete enrolment" — B155 §2, A2.
+ *
+ * ===================================================================
+ * REPLACES THE DETAIL IT WAS CALLED FROM, AND INVALIDATES THE LIST
+ * ===================================================================
+ * Two different moves for two different reasons.
+ *
+ * The POST answers with the whole detail — the controller returns
+ * `$this->read->detail($row->refresh())` — so the new state is already in
+ * hand. Writing it into the cache means the panel closes and the pill flips
+ * to "COMPLETE · ENROLLED" in one render, which is what the canvas draws
+ * (`ceOn` goes false and `ceDoneOn` true from the same fact). Invalidating
+ * instead would blank the modal for a round trip and then redraw it.
+ *
+ * The LIST is a different query and its row changed too — the same pill, and
+ * the "Complete" KPI above it. That one has to be refetched, because the
+ * answer in hand describes one submission and the list read carries counts
+ * over the whole intake. `submissionsAll` is used rather than the exact key:
+ * the tab's query is keyed by filter AND search, so the open view is one of
+ * many and a repair changes which filter the row belongs to.
+ *
+ * NOT THE STUDENTS READ, which this write also affects — it creates a
+ * `students` row. That list lives in another module with its own keys, is not
+ * mounted behind this modal, and refetches on its own mount. Naming it here
+ * would reach across a module boundary to invalidate a query that nobody
+ * holding this modal open is looking at.
+ */
+export function useCompleteEnrolment() {
+  const host = useRegistrationFormHost()
+  const service = useMemo(() => createRegistrationFormService(host), [host])
+
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: number
+      body: {
+        programId: number
+        levelId: number | null
+        entryMode: string
+        modeOfStudy: string
+      }
+    }) => service.completeEnrolment(id, body),
+    onSuccess: (detail, { id }) => {
+      queryClient.setQueryData(
+        registrationFormKeys.submission(host, id),
+        detail
+      )
+
+      void queryClient.invalidateQueries({
+        queryKey: registrationFormKeys.submissionsAll(host),
+      })
+    },
+  })
+}
+
 export function usePublishVersion() {
   const host = useRegistrationFormHost()
   const service = useMemo(() => createRegistrationFormService(host), [host])

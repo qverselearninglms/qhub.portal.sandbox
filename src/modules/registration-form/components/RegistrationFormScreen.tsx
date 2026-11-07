@@ -539,7 +539,7 @@ export function RegistrationFormScreen({
       ) : tab === "settings" ? (
         <SettingsTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : tab === "subs" ? (
-        <SubmissionsTab draft={draft.data?.draft} />
+        <SubmissionsTab draft={draft.data?.draft} mayWrite={mayWrite} />
       ) : (
         /*
           Each tab is its own slice. Named rather than blank, because a pressed

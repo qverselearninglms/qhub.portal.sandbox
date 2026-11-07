@@ -1,4 +1,6 @@
 import { naira } from "../public/money"
+
+import type { EnrolmentPicks } from "./complete-enrolment"
 import { publishedAtLine } from "./publish-tab"
 
 /**
@@ -132,6 +134,16 @@ export type SubmissionDetail = {
   invoices: SubmissionInvoice[]
   groups: SubmissionGroup[]
   enrolment: SubmissionEnrolment
+  /**
+   * What the Complete-enrolment panel's four selects are drawn from — A2.
+   *
+   * ON THE DETAIL AND NOT ON THE LIST. The list draws a pill from
+   * `enrolment.state` and offers no repair, so a hundred-row intake would
+   * carry a hundred copies of the same programme ladder for a panel that is
+   * never open. `complete-enrolment.ts` has the whole of why it is served
+   * here rather than from a lookup route of its own.
+   */
+  picks: EnrolmentPicks
 }
 
 /** The filter keys the API validates — `in:all,wait,done`. */

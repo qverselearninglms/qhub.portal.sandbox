@@ -815,3 +815,114 @@ describe("the add-field verb", () => {
     }
   })
 })
+
+/**
+ * A2's wire contract, which nothing else in this tree can check.
+ *
+ * ===================================================================
+ * THE CONTROLLER AND THE SERVICE IT DELEGATES TO SPELL TWO PICKS
+ * DIFFERENTLY, AND ONLY THE CONTROLLER'S SPELLING IS THE WIRE
+ * ===================================================================
+ * `RegistrationSubmissionsController::completeEnrolment()` reads `entryMode`
+ * and `modeOfStudy` off the request and hands
+ * `RegistrationEnrolmentRepair::complete()` an array keyed `entry` and
+ * `mode`. Reading the service's signature — which is where the required-ness
+ * and the label folding live, so it is the natural place to look — gives the
+ * wrong two, and that is exactly how the first draft of this call was
+ * written.
+ *
+ * IT FAILS QUIETLY. `$request->input()` reads an absent key as null,
+ * `memberFrom()` reads null as unchosen, and the POST comes back 422 naming
+ * the pick as missing — which the panel draws in the same slot, with the same
+ * sentence, as a registrar who left the select empty. No log, no type error,
+ * no failing test anywhere in the portal: the screen test asserts what
+ * reaches the HOOK, and a coordinated rename across panel, hook and service
+ * keeps every one of those assertions green.
+ *
+ * So the bytes are pinned here, at the only layer that sees them.
+ */
+describe("completing an enrolment", () => {
+  it("posts the controller's own key spellings, not the service's", async () => {
+    post.mockResolvedValue({ data: { id: 7 } })
+
+    await registrationFormService.completeEnrolment(7, {
+      programId: 11,
+      levelId: 2,
+      entryMode: "Direct entry",
+      modeOfStudy: "Part-time",
+    })
+
+    expect(post).toHaveBeenCalledWith(
+      "/registration-forms/submissions/7/enrolment",
+      {
+        programId: 11,
+        levelId: 2,
+        entryMode: "Direct entry",
+        modeOfStudy: "Part-time",
+      },
+      AUTH
+    )
+
+    const body = post.mock.calls[0]?.[1] as Record<string, unknown>
+
+    // Named individually too: `toHaveBeenCalledWith` on an object the test
+    // also constructed would pass if BOTH sides were renamed together, which
+    // is the one way this mistake actually happens.
+    expect(Object.keys(body).sort()).toEqual([
+      "entryMode",
+      "levelId",
+      "modeOfStudy",
+      "programId",
+    ])
+    expect(body).not.toHaveProperty("entry")
+    expect(body).not.toHaveProperty("mode")
+    expect(body).not.toHaveProperty("programmeId")
+  })
+
+  it("sends a null level rather than dropping the key", async () => {
+    post.mockResolvedValue({ data: { id: 7 } })
+
+    await registrationFormService.completeEnrolment(7, {
+      programId: 12,
+      levelId: null,
+      entryMode: "UTME",
+      modeOfStudy: "Full-time",
+    })
+
+    const body = post.mock.calls[0]?.[1] as Record<string, unknown>
+
+    expect(body.levelId).toBeNull()
+    expect(Object.keys(body)).toContain("levelId")
+  })
+
+  it("sends no gender, which the server resolves from the submission", async () => {
+    post.mockResolvedValue({ data: { id: 7 } })
+
+    await registrationFormService.completeEnrolment(7, {
+      programId: 11,
+      levelId: 1,
+      entryMode: "UTME",
+      modeOfStudy: "Full-time",
+    })
+
+    // The canvas's panel has four selects; `SubmissionEnrolment::PICKS`
+    // records the fifth as undrawn. Sending an empty one would be a pick the
+    // registrar never made.
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("gender")
+  })
+
+  it("answers the whole detail, which is what lets the hook replace its cache", async () => {
+    const detail = { id: 7, enrolment: { state: "ENROLLED" } }
+
+    post.mockResolvedValue({ data: detail })
+
+    expect(
+      await registrationFormService.completeEnrolment(7, {
+        programId: 11,
+        levelId: 1,
+        entryMode: "UTME",
+        modeOfStudy: "Full-time",
+      })
+    ).toBe(detail)
+  })
+})

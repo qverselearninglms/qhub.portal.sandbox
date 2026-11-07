@@ -616,6 +616,55 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         ...AUTH,
         responseType: "blob",
       }),
+
+    /**
+     * B155 §2's "Complete enrolment" — A2.
+     *
+     * ===================================================================
+     * THE WIRE'S KEYS ARE THE CONTROLLER'S, AND THEY ARE NOT THE SERVICE'S
+     * ===================================================================
+     * `RegistrationSubmissionsController::completeEnrolment()` reads
+     * `programId`, `levelId`, `entryMode`, `modeOfStudy` and `gender` off the
+     * request, then hands the repair service an array keyed `entry` and
+     * `mode`. So there are two spellings for two of the four picks, the wire
+     * takes the longer pair, and reading the service's signature — which is
+     * where the required-ness and the folding live — gives the wrong two.
+     *
+     * A NEAR-MISS HERE DOES NOT FAIL LOUDLY. `$request->input()` reads an
+     * absent key as null, `memberFrom()` reads null as unchosen, and the
+     * request comes back 422 naming the pick as missing — a refusal that is
+     * indistinguishable, in the panel, from a registrar having left that
+     * select empty. Sending `entry` instead of `entryMode` would have drawn
+     * "Choose the entry mode, mode of study." over two filled-in selects.
+     *
+     * `levelId` IS SENT AS NULL FOR A COHORT PROGRAMME rather than omitted.
+     * The server writes null there whatever arrives, so the two are equivalent
+     * to it; sending the key keeps the body one shape and makes the intent
+     * legible in a network log.
+     *
+     * NO `gender` KEY. The server resolves it from the submission's own locked
+     * answer and only names it missing when that fails, and the canvas's panel
+     * has four selects. `SubmissionEnrolment::PICKS` records the fifth as
+     * undrawn and says the gap is filed rather than improvised.
+     *
+     * THE WHOLE DETAIL COMES BACK, which is why the hook replaces its cached
+     * read rather than invalidating it: the answer IS the new state, so the
+     * panel disappears and the pill flips in one render with no second trip.
+     */
+    completeEnrolment: (
+      id: number,
+      body: {
+        programId: number
+        levelId: number | null
+        entryMode: string
+        modeOfStudy: string
+      }
+    ): Promise<SubmissionDetail> =>
+      apiClient
+        .post<{
+          data: SubmissionDetail
+        }>(`${BASE}/submissions/${id}/enrolment`, body, AUTH)
+        .then((answer) => answer.data),
   }
 }
 
