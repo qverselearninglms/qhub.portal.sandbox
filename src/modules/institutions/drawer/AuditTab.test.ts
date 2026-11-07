@@ -21,7 +21,13 @@ const { sessions, events, asked, requests, queries } = vi.hoisted(() => ({
   sessions: { current: [] as unknown[] },
   events: { current: [] as unknown[] },
   /** What the tab asked the activity hook for, last render. */
-  asked: { current: null as { id: number; limit: number | undefined } | null },
+  asked: {
+    current: null as {
+      id: number
+      limit: number | undefined
+      filters?: Record<string, string | undefined>
+    } | null,
+  },
   /** Every request the observability service put on the wire. */
   requests: { current: [] as { url: string; options: unknown }[] },
   /** Every query the react-query stub was handed. */
@@ -63,10 +69,20 @@ vi.mock("@tanstack/react-query", () => ({
 }))
 
 vi.mock("@/modules/platform-observability/hooks/use-observability", () => ({
-  useInstitutionActivity: (id: number, limit?: number) => {
-    asked.current = { id, limit }
+  useInstitutionActivity: (
+    id: number,
+    limit?: number,
+    filters?: Record<string, string | undefined>
+  ) => {
+    asked.current = { id, limit, filters }
 
-    return { data: events.current, isPending: false }
+    /*
+     * THE READ ANSWERS ROWS AND A TOTAL since B169 §3. `total: null` is the
+     * honest default for a mock: it is the case where the server sent no
+     * `meta.total`, and it keeps these render tests off the count's
+     * filtered forms, which have their own unit tests above.
+     */
+    return { data: { rows: events.current, total: null }, isPending: false }
   },
 }))
 
@@ -75,6 +91,7 @@ import {
   AUDIT_CATEGORIES,
   AUDIT_DATE_PRESETS,
   AUDIT_FILTERS_CLEARED,
+  auditIsFiltered,
   auditQueryParams,
   AUDIT_WINDOW,
   AuditTab,
@@ -580,12 +597,76 @@ describe("the filters the endpoint is given (B168 §10)", () => {
 })
 
 describe("the count beside the filters", () => {
-  it("says the answer out of the log, not just the answer (aCount)", () => {
-    expect(auditCount(3, 10)).toBe("3 of 10 events")
+  const at = new Date("2026-11-07T09:00:00Z")
+
+  it("says what it counts, unfiltered — B169 §3's first form", () => {
+    // NO "match", because nothing was matched against. The old wording said
+    // "{m} of {n} events" under every condition, which read as a filtered
+    // answer even when nothing was filtered.
+    expect(auditCount(10, 10, false)).toBe("10 events")
   })
 
-  it("keeps the drawn wording for a log of one", () => {
-    expect(auditCount(1, 1)).toBe("1 of 1 events")
+  it("prefers the log's own total to the row count when unfiltered", () => {
+    // They are the same number unless the window clipped the read, and then
+    // the log's size is the honest one.
+    expect(auditCount(200, 4312, false)).toBe("4312 events")
+  })
+
+  it("counts matches out of the whole log when filtered — second form", () => {
+    expect(auditCount(3, 4312, true)).toBe("3 of 4312 events match")
+  })
+
+  it("drops the whole-log figure when the server sent none — third form", () => {
+    // §3's third case. `{m} of {m}` would read as "everything matched",
+    // which is the degeneration this rewording exists to end.
+    expect(auditCount(3, null, true)).toBe("3 events match")
+    expect(auditCount(3, null, true)).not.toContain(" of ")
+  })
+
+  it("gives the three cases three different sentences", () => {
+    const said = [
+      auditCount(3, 10, false),
+      auditCount(3, 10, true),
+      auditCount(3, null, true),
+    ]
+
+    expect(new Set(said).size).toBe(3)
+  })
+
+  it("knows a filter is set from any of the four controls", () => {
+    expect(auditIsFiltered(AUDIT_FILTERS_CLEARED)).toBe(false)
+
+    expect(auditIsFiltered({ ...AUDIT_FILTERS_CLEARED, query: "sync" })).toBe(
+      true
+    )
+    expect(auditIsFiltered({ ...AUDIT_FILTERS_CLEARED, actor: "QHub" })).toBe(
+      true
+    )
+    expect(
+      auditIsFiltered({ ...AUDIT_FILTERS_CLEARED, category: "Data" })
+    ).toBe(true)
+    expect(
+      auditIsFiltered({
+        ...AUDIT_FILTERS_CLEARED,
+        dates: { preset: "Today", range: null },
+      })
+    ).toBe(true)
+    expect(
+      auditIsFiltered({
+        ...AUDIT_FILTERS_CLEARED,
+        dates: { preset: "All time", range: { from: "a", to: "b" } },
+      })
+    ).toBe(true)
+  })
+
+  it("sends the search to the server as `q`", () => {
+    // §3's last of the four. Whitespace is not a search.
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, query: "  sync  " }, at).q
+    ).toBe("sync")
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, query: "   " }, at).q
+    ).toBeUndefined()
   })
 
   it("is what the row prints", () => {
@@ -594,7 +675,9 @@ describe("the count beside the filters", () => {
       event({ id: 2, action: "SYNC", actor: null }),
     ]
 
-    expect(render()).toContain("2 of 2 events")
+    // Unfiltered, and the mock sends no `meta.total`, so §3's first form
+    // falls back to the row count: "{n} events", with no "match".
+    expect(render()).toContain("2 events")
   })
 })
 
@@ -669,7 +752,22 @@ describe("the window the filters run over", () => {
 
     render()
 
-    expect(asked.current).toEqual({ id: 7, limit: AUDIT_WINDOW })
+    /*
+     * ONE DEEP ASSERTION rather than three reads. `asked.current = null`
+     * above narrows the ref to `null` for the rest of the block, so every
+     * `asked.current?.x` is `never` to TypeScript however it is aliased —
+     * passing the whole object to `toEqual` sidesteps that, and says more.
+     *
+     * `filters: {}` is the claim that NOTHING is filtered: `toEqual` treats
+     * an explicitly-undefined property as absent, so this passes only while
+     * every parameter is undefined. Sent empty instead, the endpoint would
+     * read them as filters matching nothing.
+     */
+    expect(asked.current).toEqual({
+      id: 7,
+      limit: AUDIT_WINDOW,
+      filters: {},
+    })
   })
 
   it("hands the window through the hook to the key and the fetch", async () => {
@@ -739,13 +837,12 @@ describe("the window the filters run over", () => {
     }
   })
 
-  it("counts the window it read, and says so in the drawn words", () => {
+  it("draws the count the composer gives it", () => {
     events.current = Array.from({ length: 30 }, (_, i) =>
       event({ id: i + 1, action: i < 4 ? "SYNC" : "CREATE" })
     )
 
-    expect(render()).toContain(auditCount(30, 30))
-    expect(auditCount(4, AUDIT_WINDOW)).toBe("4 of 200 events")
+    expect(render()).toContain(auditCount(30, null, false))
   })
 })
 

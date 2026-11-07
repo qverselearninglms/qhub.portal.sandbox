@@ -47,7 +47,7 @@ export function InstitutionObservabilityPanel({
     institutionId,
     days
   )
-  const activity = useInstitutionActivity(institutionId)
+  const activityQuery = useInstitutionActivity(institutionId)
 
   if (isPending) {
     return (
@@ -187,16 +187,16 @@ export function InstitutionObservabilityPanel({
           <CardTitle className="text-base">Recent activity</CardTitle>
         </CardHeader>
         <CardContent>
-          {activity.isPending && <Skeleton className="h-24 w-full" />}
+          {activityQuery.isPending && <Skeleton className="h-24 w-full" />}
 
-          {activity.data?.length === 0 && (
+          {activityQuery.data?.rows.length === 0 && (
             <p className="text-sm text-muted-foreground">
               No recorded activity.
             </p>
           )}
 
           <ul className="divide-y divide-border">
-            {activity.data?.map((entry) => (
+            {activityQuery.data?.rows.map((entry) => (
               <li
                 key={entry.id}
                 className="flex flex-wrap items-baseline gap-x-2 py-2 text-sm"

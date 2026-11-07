@@ -63,7 +63,9 @@ export function OverviewTab({
   onAudit: () => void
 }) {
   const { data: detail } = useInstitutionObservability(institution.id)
-  const { data: activity } = useInstitutionActivity(institution.id)
+  /* `.rows`: the read answers the log AND its size since B169 §3. */
+  const { data: activityRead } = useInstitutionActivity(institution.id)
+  const activity = activityRead?.rows
 
   // The Storage tile reads the school's FILE storage, which is where the
   // header's quota chip reads from too — same query key, so the strip and the

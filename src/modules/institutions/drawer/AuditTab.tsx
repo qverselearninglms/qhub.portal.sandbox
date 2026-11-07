@@ -322,7 +322,13 @@ export function withinAuditDates(
 export function auditQueryParams(
   filters: AuditFilters,
   now: Date = new Date()
-): { from?: string; to?: string; category?: string; actorClass?: string } {
+): {
+  from?: string
+  to?: string
+  category?: string
+  actorClass?: string
+  q?: string
+} {
   const days = PRESET_DAYS[filters.dates.preset]
 
   /*
@@ -357,6 +363,13 @@ export function auditQueryParams(
     category: filters.category === "All" ? undefined : filters.category,
     actorClass:
       filters.actor === "All" ? undefined : filters.actor.toLowerCase(),
+    /*
+     * B169 §3's `q`. The last of the four to move: the endpoint had no
+     * parameter for it, and its haystack includes the DERIVED category, which
+     * the server now composes with `AuditCategory::for()` — "one function to
+     * port", and it is read there rather than copied.
+     */
+    q: filters.query.trim() === "" ? undefined : filters.query.trim(),
   }
 }
 
@@ -414,8 +427,41 @@ export function matchesAuditFilters(
  * Both figures, because "12 events" under a filter reads as the size of the
  * log rather than the size of the answer.
  */
-export function auditCount(shown: number, total: number): string {
-  return `${shown} of ${total} events`
+export function auditCount(
+  shown: number,
+  total: number | null,
+  filtered: boolean
+): string {
+  /*
+   * NOTHING FILTERED: the log's own size, and no "match" — there is nothing
+   * to have matched.
+   */
+  if (!filtered) {
+    return `${total ?? shown} events`
+  }
+
+  /*
+   * FILTERED WITH NO TOTAL: the server did not send `meta.total`. §3's third
+   * form says the sentence drops the whole-log figure rather than
+   * substituting one — `shown of shown` would read as "everything matched",
+   * which is the degeneration §3 reworded this to avoid.
+   */
+  if (total === null) {
+    return `${shown} events match`
+  }
+
+  return `${shown} of ${total} events match`
+}
+
+/** Whether any filter is set at all — which of §3's three forms to draw. */
+export function auditIsFiltered(filters: AuditFilters): boolean {
+  return (
+    filters.query.trim() !== "" ||
+    filters.actor !== "All" ||
+    filters.category !== "All" ||
+    filters.dates.preset !== "All time" ||
+    filters.dates.range !== null
+  )
 }
 
 /** The category chip's tone, as the fleet log already draws it. */
@@ -496,7 +542,13 @@ export function AuditTab({
     auditQueryParams(filters)
   )
 
-  const all = useMemo(() => activity ?? [], [activity])
+  const all = useMemo(() => activity?.rows ?? [], [activity])
+
+  /*
+   * THE WHOLE LOG'S SIZE — §3's `meta.total`, null when the server did not
+   * send one, which is a case §3 words separately.
+   */
+  const total = activity?.total ?? null
 
   // THE SEARCH BOX IS THE ONLY ONE LEFT IN THE BROWSER — B168 §10 moved the
   // actor, the category and the dates into the query, so `all` is already
@@ -505,10 +557,11 @@ export function AuditTab({
   //
   // The one-clock note that stood here went with the date filter: nothing in
   // this pass reads the time any more, so there is no midnight to straddle.
-  const rows = useMemo(
-    () => all.filter((a) => matchesAuditFilters(a, filters)),
-    [all, filters]
-  )
+  /*
+   * NOTHING IS FILTERED IN THE BROWSER ANY MORE — B169 §3 moved the last of
+   * the four, the search box, into the query. `all` IS the answer.
+   */
+  const rows = all
 
   return (
     <>
@@ -792,7 +845,7 @@ export function AuditTab({
               whiteSpace: "nowrap",
             }}
           >
-            {auditCount(rows.length, all.length)}
+            {auditCount(rows.length, total, auditIsFiltered(filters))}
           </div>
         </div>
 

@@ -55,21 +55,38 @@ export const observabilityService = {
       to?: string
       category?: string
       actorClass?: string
+      q?: string
     } = {}
-  ): Promise<ActivityEntry[]> =>
-    (
-      await apiClient.get<{ data: ActivityEntry[] }>(
-        `/platform/tenants/${id}/activity`,
-        {
-          ...AUTH,
-          params: Object.fromEntries(
-            Object.entries({ limit, ...filters }).filter(
-              ([, value]) => value !== undefined && value !== ""
-            )
-          ),
-        }
-      )
-    ).data,
+  ): Promise<ActivityRead> => {
+    const answer = await apiClient.get<{
+      data: ActivityEntry[]
+      meta?: { total?: number }
+    }>(`/platform/tenants/${id}/activity`, {
+      ...AUTH,
+      params: Object.fromEntries(
+        Object.entries({ limit, ...filters }).filter(
+          ([, value]) => value !== undefined && value !== ""
+        )
+      ),
+    })
+
+    return {
+      rows: answer.data,
+      /*
+       * NULL WHEN THE SERVER DID NOT SEND ONE — B169 §3 gives that case its
+       * own sentence ("{m} events match"), so it must stay distinguishable
+       * from a total that happens to be zero. Coercing a missing meta to 0
+       * would draw "{m} of 0 events match", which is both wrong and absurd.
+       */
+      total: typeof answer.meta?.total === "number" ? answer.meta.total : null,
+    }
+  },
+}
+
+/** One activity read: the rows, and the whole log's size when it is served. */
+export type ActivityRead = {
+  rows: ActivityEntry[]
+  total: number | null
 }
 
 export const observabilityKeys = {
