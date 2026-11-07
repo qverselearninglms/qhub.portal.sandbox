@@ -1,19 +1,28 @@
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 /**
- * THE DRAWER'S WEBSITE PANE — B132 §3's signpost.
+ * THE DRAWER'S WEBSITE PANE — B132 §3, in full.
  *
- * §3 asks for four things and forbids a fifth: title, one-line purpose,
- * "Open full screen ↗", the screen itself — and "not drawn empty". Production
- * cannot frame the builder (it is a console route, B137 §3:64), so the fourth
- * element is the three facts the purpose line promises, drawn through the
- * builder's own `SiteIdentity`.
+ * §3's pattern is four things: "title, one-line purpose, 'Open full screen
+ * ↗', then the embedded screen." This pane shipped the first three and a
+ * one-line status card standing in for the fourth; the screen is now embedded
+ * and the stand-in is retired.
  *
- * What is worth pinning is therefore: the link goes to THIS school, and the
- * pane says something in all three of its states — reading, refused, and read.
- * The last is the one §3's "not drawn empty" is about.
+ * ===================================================================
+ * WHAT THIS SUITE STOPPED TESTING, AND WHERE IT WENT
+ * ===================================================================
+ * It used to drive `SiteIdentity` through the pane in four states — live,
+ * unpublished, no address, and §6a's three read states — by feeding
+ * `useQuery` fixtures. Every one of those is a fact about the BUILDER, and
+ * `WebsiteBuilder.test.tsx` owns them with the builder's own mocks. Asserting
+ * them again through a pane that now just mounts the builder would be testing
+ * the builder twice and the pane not at all: the pane would still pass with
+ * the header deleted.
+ *
+ * So what is pinned here is the wiring §3 actually rules — the header, the
+ * link's destination, and that the screen is mounted FOR THIS SCHOOL.
  *
  * Rendered to a string on the server — no DOM, no JSX in this file.
  */
@@ -23,177 +32,91 @@ vi.mock("@/lib/clients/apiClient", () => ({
 }))
 
 /*
- * `@/lib/api-error` IS NOT MOCKED, and that is the point since B139 §6a: the
- * refusal below is chosen by reading the server's envelope, so a stub that
- * returned the fallback would make every fixture look like a read that merely
- * failed. The module is pure.
+ * THE BUILDER IS A SENTINEL, NOT THE REAL COMPONENT. Rendering it here would
+ * pull in `useSession`, `useIsMutating` and eight hooks' worth of fixtures to
+ * prove one thing: that it was mounted with this school's id. The sentinel
+ * prints the id, so the assertion is about the wiring and nothing else.
  */
-
-vi.mock("next/link", () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) =>
-    createElement("a", { href }, children),
+vi.mock("@/modules/platform-websites/components/WebsiteBuilder", () => ({
+  WebsiteBuilder: ({ tenantId }: { tenantId: number }) =>
+    createElement("div", { "data-builder": String(tenantId) }, "BUILDER"),
 }))
 
-let answer: { data: unknown; isError: boolean; error: unknown } = {
-  data: undefined,
-  isError: false,
-  error: null,
-}
+import { WebsiteTab } from "@/modules/institutions/drawer/WebsiteTab"
+import {
+  WEBSITE_PANE_OPEN_FULL_SCREEN,
+  WEBSITE_PANE_PURPOSE,
+  websitesRouteFor,
+} from "@/modules/platform-websites/signpost"
+import { SITE_BLOCK_LABEL } from "@/modules/institutions/wizardAdmin"
 
-vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => answer,
-}))
+/*
+ * ENTITIES DECODED, so the assertions can be on the drawn strings themselves.
+ * `renderToStaticMarkup` escapes the apostrophe in "This school's public
+ * site" to `&#x27;`, and an assertion written against the escaped form is one
+ * nobody can grep for from the copy deck.
+ */
+const draw = (tenantId = 42) =>
+  renderToStaticMarkup(createElement(WebsiteTab, { tenantId }))
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
 
-const site = (over: Record<string, unknown> = {}) => ({
-  template: "campus",
-  templates: ["campus"],
-  theme: "savanna",
-  themes: ["savanna"],
-  logoPath: null,
-  logoUrl: null,
-  contact: { phone: null, email: null, address: null },
-  socials: {},
-  liveVersion: 3,
-  status: "LIVE",
-  draftSavedAt: null,
-  sections: [],
-  domain: {
-    instant: { host: "kasu.qhub.qverselearning.org", enabled: true },
-    custom: null,
-    status: "none",
-  },
-  checklist: [],
-  versions: [],
-  ...over,
-})
+describe("the Website pane", () => {
+  it("draws §3's first three elements", () => {
+    const html = draw()
 
-async function render(tenantId = 42): Promise<string> {
-  const { WebsiteTab } = await import("./WebsiteTab")
-
-  return renderToStaticMarkup(createElement(WebsiteTab, { tenantId }))
-}
-
-beforeEach(() => {
-  answer = { data: undefined, isError: false, error: null }
-})
-
-describe("the signpost", () => {
-  it("draws the title, the purpose and the link to this school", async () => {
-    answer = { data: site(), isError: false, error: null }
-
-    const html = await render(42)
-
-    expect(html).toContain("Website")
-    expect(html).toContain(
-      "This school&#x27;s public site on Qverse — pages, branding, domain and publish state."
-    )
-
-    /*
-     * THE SCHOOL'S OWN ID, not a bare route. A link to `/platform/websites`
-     * with no parameter opens an empty typeahead and asks the operator to name
-     * the institution whose drawer they are standing in.
-     */
-    expect(html).toContain('href="/platform/websites?tenant=42"')
-    expect(html).toContain("Open full screen ↗")
+    expect(html).toContain(SITE_BLOCK_LABEL)
+    expect(html).toContain(WEBSITE_PANE_PURPOSE)
+    expect(html).toContain(WEBSITE_PANE_OPEN_FULL_SCREEN)
   })
 
-  /**
-   * AND IT IS NOT DRAWN EMPTY, which §3 forbids in as many words.
-   *
-   * The three facts the purpose line promises: what the site is, its address,
-   * and whether it is live. Each asserted as its own string rather than
-   * through a "has some content" check, because an empty card is exactly what
-   * passes that.
-   */
-  it("says what the site is, where it is and whether it is live", async () => {
-    answer = { data: site(), isError: false, error: null }
-
-    const html = await render()
-
-    // The theme's drawn NAME, not its id: "savanna" would be a key on a
-    // surface whose every other value is written the way a person says it.
-    expect(html).toContain("Campus · Savanna theme")
-    expect(html).toContain("kasu.qhub.qverselearning.org")
-    expect(html).toContain("V3 LIVE")
+  it("links to THIS school, not to the picker", () => {
+    // B94 §12: the link carries the school, so an operator who arrived by
+    // opening one institution is not then asked to find it in a typeahead.
+    expect(draw(42)).toContain(websitesRouteFor(42))
+    expect(draw(7)).toContain(websitesRouteFor(7))
   })
 
-  it("draws the unpublished state as the builder does", async () => {
-    answer = {
-      data: site({ status: "DRAFT_NOT_LIVE", liveVersion: null }),
-      isError: false,
-      error: null,
-    }
+  it("embeds the screen, which is §3's fourth element", () => {
+    const html = draw()
 
-    expect(await render()).toContain("DRAFT · NOT LIVE")
+    expect(html).toContain("BUILDER")
+    expect(html).toContain('data-builder="42"')
   })
 
-  it("names a school with no address rather than leaving the line blank", async () => {
-    answer = {
-      data: site({
-        domain: {
-          instant: { host: null, enabled: false },
-          custom: null,
-          status: "none",
-        },
-      }),
-      isError: false,
-      error: null,
-    }
+  it("keeps the opener as well as the embed", () => {
+    // The user's own ruling on 2026-11-07, reversing B143 §1 for the
+    // registration-form pane and settling the shape for all of them: "we can
+    // embed in the drawer pane and still leave the full screen opener." The
+    // drawer is 95vw with a 236px menu out of it, so the whole width is still
+    // worth having.
+    const html = draw()
 
-    expect(await render()).toContain("No address yet")
+    expect(html).toContain("BUILDER")
+    expect(html).toContain(WEBSITE_PANE_OPEN_FULL_SCREEN)
   })
 
-  /**
-   * A REFUSAL IS A REFUSAL, NOT A BLANK CARD.
-   *
-   * `sites.view` is a grant an operator may not hold, and the whole pane is
-   * one read — so the state where that read is refused is a state this surface
-   * will meet, and an empty card would send somebody looking for a broken page
-   * instead of for a permission.
-   */
-  /*
-   * B139 §6a's THREE READ STATES, which replaced the two this pane authored.
-   * §6a names `sites.view` as one of its two grant labels, and this is the
-   * pane that grant guards.
-   */
-  it("names the grant when the read is refused for want of one", async () => {
-    answer = {
-      data: undefined,
-      isError: true,
-      error: {
-        status: 403,
-        data: {
-          error: { code: "MISSING_PERMISSION", permission: "sites.view" },
-        },
-      },
-    }
+  it("gives the embed a scrollable, named region", () => {
+    // `calc(100vh - 230px)` is the canvas's own box
+    // (`Marketing Intelligence.dc.html:3432`). Without it a tall builder grows
+    // the drawer's scroll until the signpost row and the tab menu scroll away
+    // above it; without `tabIndex` a keyboard user cannot scroll it at all.
+    const html = draw()
 
-    const html = await render()
-
-    expect(html).toContain(
-      "Your role can&#x27;t see this. Ask a platform owner for Websites · view."
-    )
-    // No retry on a refusal: asking again cannot grant a permission.
-    expect(html).not.toContain("Try again")
-    // The link stays: an operator who cannot read it here may still be sent
-    // to the view that names the grant.
-    expect(html).toContain('href="/platform/websites?tenant=42"')
+    expect(html).toContain("calc(100vh - 230px)")
+    expect(html).toContain('role="region"')
+    expect(html).toContain('tabindex="0"')
   })
 
-  it("offers a retry for a read that merely failed", async () => {
-    answer = {
-      data: undefined,
-      isError: true,
-      error: { status: 500, data: { message: "Server Error" } },
-    }
+  it("does not draw a second status pill above the builder's own", () => {
+    // `WebsiteBuilder` renders `SiteIdentity` itself, and its comment says
+    // why this matters: "two copies of a status pill is two answers to 'is
+    // this school's site live' and the one an operator glances at would be
+    // the one to go stale." The retired card was the second copy.
+    const html = draw()
 
-    const html = await render()
-
-    expect(html).toContain("This didn&#x27;t load. Try again.")
-    expect(html).toContain("Try again")
-  })
-
-  it("says §6a's loading line before the answer arrives", async () => {
-    expect(await render()).toContain("Loading…")
+    expect(html).not.toContain("theme")
+    expect(html).not.toContain("LIVE")
   })
 })

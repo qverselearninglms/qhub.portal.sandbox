@@ -1,13 +1,8 @@
 "use client"
 
-import Link from "next/link"
-
-import { CollectionIdentity } from "@/modules/platform-fee-collection/components/CollectionIdentity"
-import {
-  READ_FAILED_BUTTON,
-  readState,
-} from "@/modules/platform-fee-collection/drawn"
-import { useFeeCollection } from "@/modules/platform-fee-collection/hooks/use-fee-collection"
+import { DrawerPaneHeader } from "@/modules/institutions/drawer/DrawerPaneHeader"
+import { EmbeddedScreen } from "@/modules/institutions/drawer/EmbeddedScreen"
+import { FeeCollectionPanel } from "@/modules/platform-fee-collection/components/FeeCollectionPanel"
 import {
   feeCollectionRouteFor,
   COLLECTION_PANE_OPEN_FULL_SCREEN,
@@ -16,38 +11,44 @@ import {
 } from "@/modules/platform-fee-collection/signpost"
 
 /**
- * THE DRAWER'S FEE COLLECTION PANE — B132 §3's signpost, as the Website pane
- * before it.
+ * THE DRAWER'S FEE COLLECTION PANE — B132 §3, in full.
  *
  * ===================================================================
- * WHERE THE CANVAS'S IFRAME GOES, AND WHY THAT IS NOT A GAP
+ * §3's PATTERN IS FOUR THINGS AND THIS PANE SHIPPED THREE
  * ===================================================================
- * MI:3350 is an `<iframe src="{{ dCollectSrc }}">`, because on a canvas the
- * only way to show another drawn screen is to frame its file. Production has
- * translated that element on every signposted tab before this one, and the
- * screen it frames is a console ROUTE here — a form that writes a school's
- * collection mode, with the mode chips, the bursary account and the access fee
- * in it. Mounting it in the drawer as well would be two surfaces writing one
- * row, where a save in either silently stales the other.
+ * "Pattern: both now follow the Settlements / Academic calendar signpost:
+ * title, one-line purpose, 'Open full screen ↗', THEN THE EMBEDDED SCREEN."
+ * The screen was missing, and §3 names this tab and the Website tab as the
+ * two it was ruling on.
  *
- * So the embed becomes the link, which is what "Open full screen ↗" was for —
- * and B94 §12 puts that link on drawer tabs and nowhere else, which is exactly
- * here. It carries the school, so an operator who arrived by opening one
- * institution is not then asked to find it in a typeahead.
+ * What stood here instead was a one-line identity card, and its docblock
+ * argued the embed away: "Mounting it in the drawer as well would be two
+ * surfaces writing one row, where a save in either silently stales the
+ * other." That is answered the same way the Website pane's was — the drawer
+ * and the console route are different pages and are never mounted together,
+ * and both read through `useFeeCollection(tenantId)`, so there is one cache
+ * entry and a save replaces it for whichever is open.
  *
  * ===================================================================
- * AND THE PANE IS NOT DRAWN EMPTY, WHICH §3 ALSO FORBIDS
+ * THE IDENTITY CARD IS RETIRED, NOT MOVED
  * ===================================================================
- * It draws the first thing its purpose line promises — who collects this
- * school's fees — through `CollectionIdentity`, which is the full screen's own
- * pill and mode line rather than a second statement of them.
+ * It drew `CollectionIdentity`, which the retired docblock itself described
+ * as "the full screen's own pill and mode line rather than a second statement
+ * of them". With the full screen embedded, that is literally what it would
+ * be: the same pill twice, one above the other.
  *
- * THE OTHER TWO CLAUSES OF THAT LINE ARE NOT DRAWN HERE, and they are not
- * invented either: "the gateway and split behind them" is the Fees & contract
- * tab's subject and has its own endpoints, and "today's collection status" is a
- * payments figure that `…/fee-collection` does not answer. A signpost that
- * made up a number would be worse than one that points at the screen that has
- * it.
+ * It also carried a note that the purpose line's other two clauses — "the
+ * gateway and split behind them" and "today's collection status" — were not
+ * drawn, because a signpost could not answer them. The embedded screen does:
+ * that is what the purpose line was describing all along.
+ *
+ * ===================================================================
+ * THE LINK STAYS
+ * ===================================================================
+ * B94 §12 puts "Open full screen ↗" on drawer tabs and nowhere else. The
+ * drawer is 95vw with a 236px menu taken out of it, so an operator doing real
+ * work still wants the whole width; the link carries the school so they are
+ * not asked to find it in a typeahead.
  */
 export function FeeCollectionTab({
   tenantId,
@@ -56,100 +57,18 @@ export function FeeCollectionTab({
   tenantId: number
   schoolShortName: string
 }) {
-  /*
-   * The same query the full screen reads, through the same hook, so opening
-   * "Open full screen ↗" after this pane does not re-fetch what is already in
-   * hand — and a write there invalidates this.
-   */
-  const collection = useFeeCollection(tenantId)
-
-  // §6a's three states, resolved once rather than at the slot, so the branch
-  // is the same expression the full screen uses.
-  const paneState = readState(collection.error, collection.isError)
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ fontSize: 15, fontWeight: 600 }}>
-          {COLLECTION_PANE_TITLE}
-        </div>
+      <DrawerPaneHeader
+        title={COLLECTION_PANE_TITLE}
+        purpose={COLLECTION_PANE_PURPOSE}
+        href={feeCollectionRouteFor(tenantId)}
+        openLabel={COLLECTION_PANE_OPEN_FULL_SCREEN}
+      />
 
-        <div style={{ fontSize: 12, color: "var(--txt3)" }}>
-          {COLLECTION_PANE_PURPOSE}
-        </div>
-
-        <Link
-          href={feeCollectionRouteFor(tenantId)}
-          style={{
-            marginLeft: "auto",
-            fontSize: 12,
-            whiteSpace: "nowrap",
-            color: "var(--accent)",
-          }}
-        >
-          {COLLECTION_PANE_OPEN_FULL_SCREEN}
-        </Link>
-      </div>
-
-      <div
-        style={{
-          background: "var(--card)",
-          border: "1px solid var(--line)",
-          borderRadius: 10,
-          boxShadow: "var(--shadow-card)",
-          padding: "12px 14px",
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          flexWrap: "wrap",
-          minHeight: 58,
-        }}
-      >
-        {collection.data ? (
-          <CollectionIdentity
-            mode={collection.data.mode}
-            short={schoolShortName}
-          />
-        ) : (
-          /*
-           * §6a's THREE READ STATES, and they are Design's now.
-           *
-           * The two sentences that stood here recorded themselves as "the only
-           * copy on this surface that Design did not write — so they are the
-           * first thing to replace if it ever treats these states". B139 §6a
-           * treats them, and `readState` is the single place the choice between
-           * them is made, so this pane and the full screen cannot drift.
-           */
-          <span style={{ fontSize: 12.5, color: "var(--txt3)" }}>
-            {paneState.text}
-            {paneState.retry && (
-              <button
-                type="button"
-                onClick={() => void collection.refetch()}
-                style={{
-                  marginLeft: 8,
-                  fontSize: 12.5,
-                  fontFamily: "inherit",
-                  color: "var(--accent)",
-                  background: "transparent",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                }}
-              >
-                {READ_FAILED_BUTTON}
-              </button>
-            )}
-          </span>
-        )}
-      </div>
+      <EmbeddedScreen label={COLLECTION_PANE_TITLE}>
+        <FeeCollectionPanel tenantId={tenantId} short={schoolShortName} />
+      </EmbeddedScreen>
     </div>
   )
 }
