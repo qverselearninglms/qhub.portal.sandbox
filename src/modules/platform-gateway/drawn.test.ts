@@ -22,6 +22,7 @@ import {
   hasSplit,
   splitNote,
   legacyNote,
+  notAvailableYetNote,
 } from "@/modules/platform-gateway/drawn"
 import {
   CLAUSE_STATES,
@@ -510,5 +511,109 @@ describe("the verify-only legacy block (MI:3491)", () => {
     expect(legacyNote({ credo: null }, day)).toBeNull()
     expect(legacyNote({}, day)).toBeNull()
     expect(legacyNote({ credo: { payments: 0, last: null } }, day)).toBeNull()
+  })
+})
+
+describe("the 'Not available yet' line — B170 §11", () => {
+  /*
+   * THE SERVER'S OWN CATALOGUE, in `PaymentGatewayRegistry::PROVIDERS` order:
+   * credo, paystack, flutterwave, remita, interswitch, transactpay, globalpay.
+   * Written out in full rather than trimmed to the interesting rows, because
+   * both the ORDER and Credo's presence are what the assertions below turn on.
+   */
+  const catalogue = [
+    { provider: "credo", hasAdapter: true, opensCheckouts: false },
+    { provider: "paystack", hasAdapter: true, opensCheckouts: true },
+    { provider: "flutterwave", hasAdapter: false, opensCheckouts: false },
+    { provider: "remita", hasAdapter: false, opensCheckouts: false },
+    { provider: "interswitch", hasAdapter: false, opensCheckouts: false },
+    { provider: "transactpay", hasAdapter: false, opensCheckouts: false },
+    { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
+  ]
+
+  it("is §11's sentence, to the byte", () => {
+    expect(notAvailableYetNote(catalogue)).toBe(
+      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+    )
+  })
+
+  it("leaves Credo off the line although it opens no checkout", () => {
+    /*
+     * THE ONE ASSERTION THAT CATCHES THE WRONG PREDICATE. Credo answers
+     * `opensCheckouts: false`, so a line composed from `!opensCheckouts` —
+     * the predicate the chips immediately above this line use, and therefore
+     * the one a reader reaches for — would read "Credo · Flutterwave · …".
+     * §11: "Credo is unchanged: its own VERIFY-ONLY legacy block, never on
+     * this line."
+     *
+     * Asserted as the EXACT value, not just `not.toContain("Credo")`: a
+     * one-sided assertion also passes when the composer collapses to null or
+     * to the empty string, which is a different bug that would hide this one.
+     */
+    const said = notAvailableYetNote(catalogue)
+
+    expect(said).toBe(
+      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+    )
+    expect(said).not.toContain("Credo")
+  })
+
+  it("keeps the catalogue's order rather than sorting", () => {
+    /*
+     * DISCRIMINATING BECAUSE THE TWO ORDERS DIFFER. Alphabetically the four
+     * are Flutterwave · Interswitch · Remita · TransactPay; in the
+     * catalogue they are Flutterwave · Remita · Interswitch · TransactPay.
+     * Interswitch and Remita swap, so a `.sort()` creeping in fails here
+     * instead of passing by coincidence.
+     */
+    expect(notAvailableYetNote(catalogue)).toContain(
+      "Flutterwave · Remita · Interswitch · TransactPay"
+    )
+    expect(notAvailableYetNote(catalogue)).not.toContain(
+      "Flutterwave · Interswitch · Remita · TransactPay"
+    )
+  })
+
+  it("reads the input's order, not a hardcoded one", () => {
+    // Reversed input, so the output must reverse too. Without this, a
+    // composer that happened to emit the four in a fixed order would pass
+    // every assertion above.
+    const reversed = [...catalogue].reverse()
+
+    expect(notAvailableYetNote(reversed)).toBe(
+      "Not available yet: TransactPay · Interswitch · Remita · Flutterwave. Each one appears here once Qverse connects it."
+    )
+  })
+
+  it("hides when every provider has an adapter", () => {
+    // §11: "The line hides when the list is empty." The state the estate
+    // reaches once the four adapters ship — at which point this line must
+    // disappear rather than read "Not available yet: ." with nothing in it.
+    const allWired = catalogue.map((entry) => ({ ...entry, hasAdapter: true }))
+
+    expect(notAvailableYetNote(allWired)).toBeNull()
+  })
+
+  it("hides for an absent or empty provider list", () => {
+    // The read is in flight, or the server served none: the card must draw
+    // nothing rather than a sentence with an empty list in it.
+    expect(notAvailableYetNote(null)).toBeNull()
+    expect(notAvailableYetNote(undefined)).toBeNull()
+    expect(notAvailableYetNote([])).toBeNull()
+  })
+
+  it("names a slug Design has not named yet by its slug", () => {
+    // `providerName`'s own fall-through, exercised here because this line is
+    // the first surface that lists providers the drawn name map may not
+    // carry. A readable slug beats a guessed capitalisation.
+    // No `opensCheckouts` key: the parameter type does not admit one, which
+    // is the type-level half of the predicate argument — this composer
+    // CANNOT read the boolean the chips use, so the two can never converge
+    // by a careless edit.
+    expect(
+      notAvailableYetNote([{ provider: "newgateway", hasAdapter: false }])
+    ).toBe(
+      "Not available yet: newgateway. Each one appears here once Qverse connects it."
+    )
   })
 })

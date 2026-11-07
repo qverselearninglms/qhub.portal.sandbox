@@ -265,3 +265,122 @@ describe("the drawn prose", () => {
     expect(host.innerHTML).toBe("")
   })
 })
+
+describe("the 'Not available yet' line — B170 §11", () => {
+  /* The server's whole catalogue, in `PaymentGatewayRegistry::PROVIDERS` order. */
+  const catalogue = [
+    { provider: "credo", hasAdapter: true, opensCheckouts: false },
+    { provider: "paystack", hasAdapter: true, opensCheckouts: true },
+    { provider: "flutterwave", hasAdapter: false, opensCheckouts: false },
+    { provider: "remita", hasAdapter: false, opensCheckouts: false },
+    { provider: "interswitch", hasAdapter: false, opensCheckouts: false },
+    { provider: "transactpay", hasAdapter: false, opensCheckouts: false },
+    { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
+  ]
+
+  const soonLine = () =>
+    Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Not available yet:")
+    )
+
+  it("names every provider waiting on an adapter", async () => {
+    /*
+     * THE QUESTION THAT PRODUCED B170. Before this line the card dropped
+     * every adapter-less provider silently, so TransactPay — and Flutterwave,
+     * Remita and Interswitch before it — was not merely unselectable but
+     * absent, and read as if the estate had never heard of it.
+     */
+    mocks.config.mockReturnValue(config({ providers: catalogue }))
+
+    await render()
+
+    expect(text()).toContain(
+      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+    )
+  })
+
+  it("still offers only the two chips beside it", async () => {
+    // The line is ADDITIVE: §11 keeps the `opensCheckouts` filter, so naming
+    // the four must not put any of them back in the picker.
+    mocks.config.mockReturnValue(config({ providers: catalogue }))
+
+    await render()
+
+    expect(chips()).toEqual(["Paystack", "Global Pay"])
+  })
+
+  it("is not a control", async () => {
+    /*
+     * §11: "not clickable". A chip here would offer a write the server
+     * refuses — which is the 422 the whole `opensCheckouts` filter exists to
+     * prevent — so the assertion is on the element's own kind, not on a
+     * handler, because React's delegation leaves nothing on the node to read.
+     */
+    mocks.config.mockReturnValue(config({ providers: catalogue }))
+
+    await render()
+
+    const line = soonLine()
+
+    expect(line).toBeDefined()
+    expect(line!.tagName).toBe("DIV")
+    expect(line!.getAttribute("tabindex")).toBeNull()
+    expect(line!.querySelector("button")).toBeNull()
+
+    // And no control anywhere on the card names one of the four.
+    const pressable = Array.from(host.querySelectorAll("button")).map(
+      (b) => b.textContent ?? ""
+    )
+
+    for (const name of [
+      "Flutterwave",
+      "Remita",
+      "Interswitch",
+      "TransactPay",
+    ]) {
+      expect(pressable.some((label) => label.includes(name))).toBe(false)
+    }
+  })
+
+  it("is drawn in the muted tone, at the drawn size", async () => {
+    // MI:3491 — `font-size:11.5px; color:var(--txt4)`. The size is a
+    // non-integer the canvas chose; a lift that rounded it to 12 would read
+    // as the caption above it rather than as a footnote under the chips.
+    mocks.config.mockReturnValue(config({ providers: catalogue }))
+
+    await render()
+
+    const style = soonLine()!.getAttribute("style") ?? ""
+
+    expect(style).toContain("11.5px")
+    expect(style).toContain("var(--txt4)")
+  })
+
+  it("hides once every provider has an adapter", async () => {
+    // §11: "The line hides when the list is empty."
+    mocks.config.mockReturnValue(
+      config({
+        providers: catalogue.map((entry) => ({ ...entry, hasAdapter: true })),
+      })
+    )
+
+    await render()
+
+    expect(text()).not.toContain("Not available yet")
+  })
+
+  it("leaves Credo off the line", async () => {
+    /*
+     * Credo has an adapter and opens no checkout, so it belongs to neither
+     * the chips nor this line — it has its own VERIFY-ONLY block. Two sibling
+     * tests above already assert `text()` carries no "Credo" at all, which
+     * is what makes a wrong predicate here fail twice over; this one states
+     * the rule where a reader of the line will look for it.
+     */
+    mocks.config.mockReturnValue(config({ providers: catalogue }))
+
+    await render()
+
+    expect(soonLine()!.textContent).not.toContain("Credo")
+  })
+})

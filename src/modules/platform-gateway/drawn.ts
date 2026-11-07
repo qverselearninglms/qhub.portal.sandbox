@@ -497,6 +497,71 @@ export const PROVIDER_FOOTER =
 export const PROVIDER_SUBTITLE =
   "The school's own merchant account — money settles to the school, never to Qverse"
 
+/**
+ * The muted line under the chip row — B170 §11, drawn at MI:3491 through
+ * `gateway.js:146-147`'s `pgSoonOn` / `pgSoon`.
+ *
+ * It exists because the chips are deliberately NOT the whole catalogue. The
+ * chip row is the validator's own list, so a provider with no adapter was
+ * dropped silently and read as if the estate had never heard of it — which is
+ * the question that produced this ruling.
+ *
+ * ===================================================================
+ * THE PREDICATE IS `hasAdapter`, NOT `!opensCheckouts`
+ * ===================================================================
+ * Reusing the chips' predicate is the obvious move and the wrong one. Credo's
+ * adapter EXISTS and answers `opensCheckouts: false`, so `!opensCheckouts`
+ * would put Credo on this line — and §11 forbids exactly that in as many
+ * words: "Credo is unchanged: its own VERIFY-ONLY legacy block, never on this
+ * line." §11 names the narrower set instead: "every `hasAdapter: false`
+ * provider, in catalogue order."
+ *
+ * So the card draws THREE DISJOINT GROUPS off two booleans, and no provider
+ * can fall in two or in none:
+ *
+ *   hasAdapter && opensCheckouts   → a chip            Global Pay, Paystack
+ *   hasAdapter && !opensCheckouts  → the legacy block  Credo
+ *   !hasAdapter                    → this line         the other four
+ *
+ * CATALOGUE ORDER IS THE SERVER'S ORDER, NOT A SORT. `providers()` answers
+ * `[credo, paystack, flutterwave, remita, interswitch, transactpay,
+ * globalpay]`; filtering that in place yields §11's own sentence,
+ * "Flutterwave · Remita · Interswitch · TransactPay", because the four sit
+ * contiguously and in the same relative order in both the server's catalogue
+ * and the canvas's. A `.sort()` here would agree with the ruling today and
+ * diverge the first time a seventh slug is registered anywhere but the end —
+ * agreeing by coincidence is the failure mode, because nothing would fail
+ * when it stopped.
+ *
+ * NULL WHEN THE LIST IS EMPTY, which is §11's "The line hides when the list
+ * is empty". That is the state the estate reaches once every adapter has
+ * shipped, and answering null rather than a sentence with nothing after its
+ * colon is what makes the line disappear instead of reading "Not available
+ * yet: . Each one appears here once Qverse connects it."
+ *
+ * THE PARAMETER TYPE IS THE OTHER HALF OF THE PREDICATE ARGUMENT. It admits
+ * `provider` and `hasAdapter` and nothing else, so this function cannot read
+ * `opensCheckouts` even by accident — the compiler refuses the fresh literal
+ * that would hand it one. The prose above says which boolean is right; the
+ * signature makes the wrong one unreachable.
+ */
+export function notAvailableYetNote(
+  providers:
+    | readonly { provider: string; hasAdapter: boolean }[]
+    | null
+    | undefined
+): string | null {
+  const waiting = (providers ?? []).filter((entry) => !entry.hasAdapter)
+
+  if (waiting.length === 0) return null
+
+  const named = waiting.map(
+    (entry) => providerName(entry.provider) ?? entry.provider
+  )
+
+  return `Not available yet: ${named.join(" · ")}. Each one appears here once Qverse connects it.`
+}
+
 /* ── The two drawn controls the pane reuses ─────────────────────────────── */
 
 /**

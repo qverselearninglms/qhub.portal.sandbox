@@ -10,6 +10,7 @@ import {
   fieldsHead,
   fieldTier,
   legacyNote,
+  notAvailableYetNote,
   providerName,
   PROVIDER_FOOTER,
   PROVIDER_SUBTITLE,
@@ -62,6 +63,14 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
   if (data === undefined) return null
 
   const selectable = (data.providers ?? []).filter((p) => p.opensCheckouts)
+
+  /*
+   * B170 §11's line, and it reads a DIFFERENT boolean from the chips above on
+   * purpose — `hasAdapter`, not `opensCheckouts`, so Credo stays in its own
+   * VERIFY-ONLY block and off this line. `notAvailableYetNote` argues the
+   * three-way split in full.
+   */
+  const notAvailable = notAvailableYetNote(data.providers ?? null)
 
   // `dayYearWat` so the date reads as every other date in the console does.
   const legacy = legacyNote(data.legacy ?? null, dayYearWat)
@@ -158,9 +167,43 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
       </div>
 
       {/*
-        MI:3491's VERIFY-ONLY block, between the chips and the field list. It
+        B170 §11's muted line — MI:3491, `<sc-if value="{{ pgSoonOn }}">`.
+
+        IT SITS IN `pgProvCap`'S SLOT. The canvas draws this line 4px under
+        that caption, and the caption is one of the three pieces this card has
+        filed as absent (it needs estate-wide per-provider counts, which a
+        one-school read cannot answer). The 4px is lifted verbatim rather than
+        re-chosen to fill the gap: picking 8px here would be a spacing
+        decision of mine, where keeping the drawn value means the card becomes
+        exactly the drawing the day `pgProvCap` lands above it.
+
+        NOT A BUTTON AND NOT CLICKABLE — §11 is explicit, and the whole point
+        of the line is that these providers cannot be selected yet. A div with
+        no handler is the drawing; anything focusable would offer the write the
+        server refuses.
+      */}
+      {notAvailable !== null && (
+        <div
+          style={{
+            fontSize: 11.5,
+            color: "var(--txt4)",
+            marginTop: 4,
+            lineHeight: 1.5,
+          }}
+        >
+          {notAvailable}
+        </div>
+      )}
+
+      {/*
+        MI:3492's VERIFY-ONLY block, between the chips and the field list. It
         appears only for a school with Credo history, which is what
         `legacyNote` answers null for.
+
+        ONE LINE LATER THAN IT USED TO BE: B170 inserted `pgSoon` above it, so
+        the block the b168 canvas drew at :3491 is at :3492 in b170. The
+        citation is moved rather than left to rot, because a stale line number
+        is how the next lift reads the wrong element.
       */}
       {legacy !== null && (
         <div
