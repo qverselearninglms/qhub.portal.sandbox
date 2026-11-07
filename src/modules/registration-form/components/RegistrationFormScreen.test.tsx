@@ -6815,7 +6815,7 @@ describe("the Complete enrolment panel", () => {
     entryModes: ["UTME", "Direct entry", "Transfer"],
     modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
     genderNeeded: false,
-    closedProgramme: null,
+    unavailableProgramme: null,
   }
 
   const ROW = {
@@ -7212,7 +7212,10 @@ describe("the Complete enrolment panel", () => {
     mocks.submissions.mockReturnValue(listOf("PROGRAMME_NEEDED"))
     mocks.submission.mockReturnValue(
       detailWith("PROGRAMME_NEEDED", {
-        closedProgramme: "B.Sc. Computer Science",
+        unavailableProgramme: {
+          name: "B.Sc. Computer Science",
+          state: "CLOSED",
+        },
       })
     )
 

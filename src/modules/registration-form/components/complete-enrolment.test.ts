@@ -12,7 +12,7 @@ import {
   PICK_ORDER,
   afterProgrammeChange,
   chosenProgramme,
-  closedProgrammeNote,
+  unavailableProgrammeNote,
   enrolmentRefusalSentence,
   goLiveTestLineShown,
   levelNeeded,
@@ -57,7 +57,7 @@ const picks = (over: Partial<EnrolmentPicks> = {}): EnrolmentPicks => ({
    * them by name, which is what makes those cases legible.
    */
   genderNeeded: false,
-  closedProgramme: null,
+  unavailableProgramme: null,
   ...over,
 })
 
@@ -116,11 +116,65 @@ describe("the panel's drawn copy", () => {
     expect([...GENDER_OPTIONS]).toEqual(["Female", "Male"])
   })
 
-  it("composes §6's sentence around the programme's own name", () => {
-    expect(closedProgrammeNote("B.Sc. Computer Science")).toBe(
+  it("composes B168 §6's sentence for a closed programme", () => {
+    expect(
+      unavailableProgrammeNote({
+        name: "B.Sc. Computer Science",
+        state: "CLOSED",
+      })
+    ).toBe(
       "B.Sc. Computer Science is closed. Reopen it in Programmes to " +
         "complete this enrolment, or choose another open programme."
     )
+  })
+
+  it("tells an archived programme to be restored FIRST — B169 §2", () => {
+    // `Program::transitions()` gives ARCHIVED only [CLOSED], and the drawn
+    // label for that press is "Restore to closed". B168's "Reopen it" would
+    // send a registrar looking for a button that is not offered.
+    expect(
+      unavailableProgrammeNote({ name: "LL.B Law", state: "ARCHIVED" })
+    ).toBe(
+      "LL.B Law is archived. Restore it to closed, then reopen it in " +
+        "Programmes to complete this enrolment, or choose another open " +
+        "programme."
+    )
+  })
+
+  it("says a draft or approved programme is not open YET — B169 §2", () => {
+    // Neither has ever admitted anyone, so "is closed" would be untrue of
+    // them. §2 groups the two under one sentence.
+    const said =
+      "Economics isn't open for enrolment yet. Open it in Programmes to " +
+      "complete this enrolment, or choose another open programme."
+
+    expect(
+      unavailableProgrammeNote({ name: "Economics", state: "DRAFT" })
+    ).toBe(said)
+    expect(
+      unavailableProgrammeNote({ name: "Economics", state: "APPROVED" })
+    ).toBe(said)
+  })
+
+  it("gives the three cases three different instructions", () => {
+    // THE DEFECT IN ONE ASSERTION. What shipped before B169 drew B168's
+    // "Reopen it" for CLOSED only and nothing at all for the rest; a lazy
+    // widening would draw one sentence for all four states.
+    const said = (["CLOSED", "ARCHIVED", "DRAFT"] as const).map((state) =>
+      unavailableProgrammeNote({ name: "X", state })
+    )
+
+    expect(new Set(said).size).toBe(3)
+  })
+
+  it("always offers the second road, whatever the state", () => {
+    // The picker offers open programmes only, so "choose another open
+    // programme" is the one instruction a registrar can always act on.
+    for (const state of ["CLOSED", "ARCHIVED", "DRAFT", "APPROVED"] as const) {
+      expect(unavailableProgrammeNote({ name: "X", state })).toContain(
+        "or choose another open programme."
+      )
+    }
   })
 
   it("quotes the tag inside the success line, with the curly quotes", () => {

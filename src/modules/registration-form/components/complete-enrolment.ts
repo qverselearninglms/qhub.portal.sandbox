@@ -254,7 +254,24 @@ export type EnrolmentPicks = {
    * version published before the picker — has no name to put there, and a
    * sentence reading " is closed." would be worse than none.
    */
-  closedProgramme: string | null
+  /**
+   * This registration's own programme when it is NOT OPEN, with which kind of
+   * not-open it is — B169 §2. Null when it is open, or when no programme row
+   * matches the answer at all.
+   *
+   * THE STATE TRAVELS BECAUSE THE INSTRUCTION DIFFERS. B168 §6 wrote one
+   * sentence, for CLOSED; §2 adds two more, and which to draw is a fact about
+   * the programme that only the server holds.
+   */
+  unavailableProgramme: UnavailableProgramme | null
+}
+
+/** The four states a programme can be in that are not OPEN. */
+export type ProgrammeState = "CLOSED" | "ARCHIVED" | "DRAFT" | "APPROVED"
+
+export type UnavailableProgramme = {
+  name: string
+  state: ProgrammeState
 }
 
 /** What the registrar has chosen so far. */
@@ -285,16 +302,53 @@ export const NO_CHOICES: PickChoices = {
 export const GENDER_OPTIONS: ReadonlyArray<string> = ["Female", "Male"]
 
 /**
- * §6's sentence, composed around the programme's own name.
+ * The note above the selects, composed around the programme's own name —
+ * B168 §6 for CLOSED, B169 §2 for the other three.
+ *
+ * ===================================================================
+ * THREE SENTENCES, AND THE DIFFERENCE IS THE INSTRUCTION
+ * ===================================================================
+ * `Program::transitions()` is what makes them three rather than one:
+ *
+ *   CLOSED   => [OPEN, ARCHIVED]   "Reopen it" is one press.
+ *   ARCHIVED => [CLOSED]           two presses, and the drawn label for the
+ *                                  first is "Restore to closed" — hence
+ *                                  §2's "Restore it to closed, then reopen".
+ *   DRAFT    => [APPROVED]         never admitted anyone, so "is closed"
+ *   APPROVED => [DRAFT, OPEN]      would be untrue; §2 says "isn't open for
+ *                                  enrolment yet".
+ *
+ * ALL THREE END THE SAME WAY — "…to complete this enrolment, or choose
+ * another open programme." The registrar always has the second road, because
+ * the picker offers open programmes only.
  *
  * Drawn at `:407`, ABOVE the grid rather than beside the Programme select —
  * it is about the registration, not about the field.
  */
-export function closedProgrammeNote(programme: string): string {
-  return (
-    `${programme} is closed. Reopen it in Programmes to complete this ` +
-    "enrolment, or choose another open programme."
-  )
+export function unavailableProgrammeNote(
+  programme: UnavailableProgramme
+): string {
+  const tail = "to complete this enrolment, or choose another open programme."
+
+  switch (programme.state) {
+    case "CLOSED":
+      return `${programme.name} is closed. Reopen it in Programmes ${tail}`
+
+    case "ARCHIVED":
+      return (
+        `${programme.name} is archived. Restore it to closed, then reopen ` +
+        `it in Programmes ${tail}`
+      )
+
+    /*
+     * DRAFT AND APPROVED SHARE A SENTENCE, which is §2's own grouping
+     * ("Draft or approved"). Both are a programme that has never admitted
+     * anyone, and the instruction for both is Open it.
+     */
+    case "DRAFT":
+    case "APPROVED":
+      return `${programme.name} isn't open for enrolment yet. Open it in Programmes ${tail}`
+  }
 }
 
 /** The chosen programme, or null before one is chosen. */

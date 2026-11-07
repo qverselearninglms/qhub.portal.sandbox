@@ -11,7 +11,7 @@ import {
   NO_CHOICES,
   PICK_LABELS,
   afterProgrammeChange,
-  closedProgrammeNote,
+  unavailableProgrammeNote,
   levelNeeded,
   levelOptions,
   missingPicks,
@@ -215,9 +215,9 @@ export function CompleteEnrolmentPanel({
       <div style={HEADING}>{COMPLETE_ENROLMENT_HEADING}</div>
       <div style={NOTE}>{COMPLETE_ENROLMENT_NOTE}</div>
 
-      {picks.closedProgramme === null ? null : (
+      {picks.unavailableProgramme === null ? null : (
         <div style={CLOSED_NOTE}>
-          {closedProgrammeNote(picks.closedProgramme)}
+          {unavailableProgrammeNote(picks.unavailableProgramme)}
         </div>
       )}
 

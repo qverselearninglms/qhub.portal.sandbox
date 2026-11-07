@@ -77,7 +77,7 @@ const picks = (over: Partial<EnrolmentPicks> = {}): EnrolmentPicks => ({
    * them by name, which is what makes those cases legible.
    */
   genderNeeded: false,
-  closedProgramme: null,
+  unavailableProgramme: null,
   ...over,
 })
 
