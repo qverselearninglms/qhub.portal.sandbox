@@ -75,6 +75,7 @@ import {
   AUDIT_CATEGORIES,
   AUDIT_DATE_PRESETS,
   AUDIT_FILTERS_CLEARED,
+  auditQueryParams,
   AUDIT_WINDOW,
   AuditTab,
   actorClass,
@@ -383,37 +384,21 @@ describe("which events the filters keep", () => {
   const all: AuditFilters = AUDIT_FILTERS_CLEARED
 
   it("keeps everything with nothing filtered", () => {
-    expect(matchesAuditFilters(event(), all, now)).toBe(true)
+    expect(matchesAuditFilters(event(), all)).toBe(true)
   })
 
-  it("keeps only the picked actor class", () => {
-    const filters: AuditFilters = { ...all, actor: "QHub" }
+  it("no longer filters the actor or the category in the browser", () => {
+    // B168 §10 moved both into the query. Re-applying them here would change
+    // no row — same predicates, same values — but the count beside the
+    // filters is `shown of served`, so a second pass that removes nothing
+    // makes it read "20 of 20 events" under every filter.
+    const qhub: AuditFilters = { ...all, actor: "QHub" }
+    const sync: AuditFilters = { ...all, category: "Sync" }
 
     expect(
-      matchesAuditFilters(
-        event({ action: "SUPPORT_SESSION_OPENED" }),
-        filters,
-        now
-      )
+      matchesAuditFilters(event({ action: "LOGIN", actor: "f.bello" }), qhub)
     ).toBe(true)
-    expect(
-      matchesAuditFilters(
-        event({ action: "LOGIN", actor: "f.bello" }),
-        filters,
-        now
-      )
-    ).toBe(false)
-  })
-
-  it("keeps only the picked category", () => {
-    const filters: AuditFilters = { ...all, category: "Sync" }
-
-    expect(matchesAuditFilters(event({ action: "SYNC" }), filters, now)).toBe(
-      true
-    )
-    expect(matchesAuditFilters(event({ action: "CREATE" }), filters, now)).toBe(
-      false
-    )
+    expect(matchesAuditFilters(event({ action: "CREATE" }), sync)).toBe(true)
   })
 
   it("searches the action, the actor, the category and the IP", () => {
@@ -424,11 +409,9 @@ describe("which events the filters keep", () => {
     })
 
     for (const q of ["sync", "SYSTEM", "10.0.4", "Sync"]) {
-      expect(matchesAuditFilters(row, { ...all, query: q }, now)).toBe(true)
+      expect(matchesAuditFilters(row, { ...all, query: q })).toBe(true)
     }
-    expect(matchesAuditFilters(row, { ...all, query: "gradebook" }, now)).toBe(
-      false
-    )
+    expect(matchesAuditFilters(row, { ...all, query: "gradebook" })).toBe(false)
   })
 
   it("reads Today as the Lagos day, not the browser's", () => {
@@ -477,6 +460,87 @@ describe("which events the filters keep", () => {
     expect(
       withinAuditDates({ createdAt: null }, chooseAuditPreset("Today"), now)
     ).toBe(false)
+  })
+})
+
+describe("the filters the endpoint is given (B168 §10)", () => {
+  const at = new Date("2026-11-07T09:00:00Z")
+
+  it("sends nothing at all when nothing is filtered", () => {
+    // "All" IS ABSENCE. The endpoint reads an unrecognised `category` or
+    // `actorClass` as a filter matching NOTHING — deliberately, so a typo
+    // cannot read as "no filter" — so sending "All" would empty the log.
+    expect(auditQueryParams(AUDIT_FILTERS_CLEARED, at)).toEqual({
+      from: undefined,
+      to: undefined,
+      category: undefined,
+      actorClass: undefined,
+    })
+  })
+
+  it("lower-cases the actor chip into the class the endpoint takes", () => {
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, actor: "QHub" }, at)
+        .actorClass
+    ).toBe("qhub")
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, actor: "System" }, at)
+        .actorClass
+    ).toBe("system")
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, actor: "Tenant" }, at)
+        .actorClass
+    ).toBe("tenant")
+  })
+
+  it("passes the category through, because both sides spell it the same", () => {
+    // `AuditCategory::DATA` is 'Data' — the server's constants and the drawn
+    // chips are the same six strings, so this one needs no translation.
+    expect(
+      auditQueryParams({ ...AUDIT_FILTERS_CLEARED, category: "Data" }, at)
+        .category
+    ).toBe("Data")
+  })
+
+  it("turns a preset into the span it means", () => {
+    const today = auditQueryParams(
+      { ...AUDIT_FILTERS_CLEARED, dates: { preset: "Today", range: null } },
+      at
+    )
+
+    expect(today.from).toBe(today.to)
+
+    const week = auditQueryParams(
+      {
+        ...AUDIT_FILTERS_CLEARED,
+        dates: { preset: "Last 7 days", range: null },
+      },
+      at
+    )
+
+    expect(week.to).toBe(today.to)
+    expect(week.from).not.toBe(week.to)
+    // Seven days back, not seven rows back.
+    expect(week.from! < week.to!).toBe(true)
+  })
+
+  it("lets an explicit range win over a preset", () => {
+    // They cannot both be set from the UI — `chooseAuditPreset()` clears the
+    // range — but if they ever were, the explicit one is what the reader
+    // actually chose.
+    const params = auditQueryParams(
+      {
+        ...AUDIT_FILTERS_CLEARED,
+        dates: {
+          preset: "Today",
+          range: { from: "2026-01-01", to: "2026-01-31" },
+        },
+      },
+      at
+    )
+
+    expect(params.from).toBe("2026-01-01")
+    expect(params.to).toBe("2026-01-31")
   })
 })
 

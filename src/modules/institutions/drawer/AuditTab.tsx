@@ -3,7 +3,13 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { dayTimeWat, daysFromToday, watDay } from "@/lib/datetime"
+import {
+  addDays,
+  dayTimeWat,
+  daysFromToday,
+  todayWat,
+  watDay,
+} from "@/lib/datetime"
 import {
   litRow,
   litRowHandlers,
@@ -101,6 +107,16 @@ const SUPPORT_PRINCIPAL = "qhub_support"
  * row with no actor at all is the institution's own scheduler or collector,
  * which is what the platform log already calls System (PlatformTeamController
  * :339 — "a null actor is a collector, the scheduler, an alarm").
+ */
+/*
+ * NO LONGER CALLED BY THIS TAB — B168 §10 moved the actor filter into the
+ * query. It is kept, and deliberately, because the server's SQL MIRRORS it:
+ * `PlatformObservabilityController::activity()` reproduces these four rules
+ * in three WHERE clauses and names this function as what it is matching. The
+ * test below is the pin that lets the two be compared.
+ *
+ * A function kept for that reason can still drift from the thing it
+ * documents. If the server's derivation changes, this changes with it.
  */
 export function actorClass(
   entry: Pick<ActivityEntry, "action" | "actor">
@@ -256,6 +272,17 @@ export const AUDIT_FILTERS_CLEARED: AuditFilters = {
  * shows. An event whose time cannot be read passes only when nothing is being
  * filtered for: it cannot be claimed for a range it might not be in.
  */
+/*
+ * ALSO NO LONGER CALLED BY THIS TAB — §10 moved the date filter into the
+ * query, and `auditQueryParams()` turns a preset into the span it means.
+ *
+ * UNLIKE `actorClass` ABOVE, the server does NOT mirror this: the query
+ * filters on `created_at` between two whole Lagos days, where this had a rule
+ * of its own for a row whose time cannot be read ("it cannot be claimed for a
+ * range it might not be in"). Nothing reads that rule now. Left in place
+ * rather than deleted in the same change that altered behaviour, and flagged
+ * so the next pass either finds it a caller or removes it.
+ */
 export function withinAuditDates(
   entry: Pick<ActivityEntry, "createdAt">,
   dates: AuditDateFilter,
@@ -272,11 +299,96 @@ export function withinAuditDates(
   return inDateRange(day, dates.range)
 }
 
-/** Whether a row survives all four filters (auditShown, MI:5104-5109). */
-export function matchesAuditFilters(
-  entry: ActivityEntry,
+/**
+ * The four filters as the endpoint takes them — B168 §10.
+ *
+ * ===================================================================
+ * WHY THIS IS A FUNCTION AND NOT FOUR EXPRESSIONS AT THE CALL SITE
+ * ===================================================================
+ * Three of the four need translating and each has a wrong answer that fails
+ * quietly:
+ *
+ *   - "All" is ABSENCE, not a value. The endpoint reads an unrecognised
+ *     `category` or `actorClass` as a filter matching NOTHING — deliberately,
+ *     so a typo cannot read as "no filter" — so sending "All" would empty the
+ *     log rather than fill it.
+ *   - The chips are capitalised and the classes are lower case.
+ *   - A preset is a span, not a date. "Today" and "Last 7 days" have to
+ *     become the `from`/`to` the query filters on, in the same Lagos day the
+ *     rows are read in.
+ *
+ * `undefined` is what the service strips, so every "no filter" answer here is
+ * the same one value.
+ */
+export function auditQueryParams(
   filters: AuditFilters,
   now: Date = new Date()
+): { from?: string; to?: string; category?: string; actorClass?: string } {
+  const days = PRESET_DAYS[filters.dates.preset]
+
+  /*
+   * THE CUSTOM RANGE WINS over the preset, which is the same precedence the
+   * drawn chips have: picking a range lights the range chip and leaves the
+   * presets unlit, and `chooseAuditPreset()` clears the range whenever a
+   * preset is picked. They cannot both be set from the UI; if they ever were,
+   * the explicit one is the one the reader chose.
+   */
+  /*
+   * THROUGH `todayWat()` AND `addDays()`, which do the arithmetic on a Lagos
+   * DAY STRING rather than on a Date.
+   *
+   * The first version shifted a `Date` with `setDate(getDate() + n)`, which
+   * reads the BROWSER's zone — so an operator in London asking for "Last 7
+   * days" just after midnight WAT would have sent a window a day out, and
+   * silently. `console-dates.test.ts` is a repo-wide guard against exactly
+   * that getter and it caught this on the first run.
+   */
+  const today = todayWat(now)
+
+  const range =
+    filters.dates.range !== null
+      ? filters.dates.range
+      : days === null
+        ? null
+        : { from: addDays(today, -days), to: today }
+
+  return {
+    from: range?.from,
+    to: range?.to,
+    category: filters.category === "All" ? undefined : filters.category,
+    actorClass:
+      filters.actor === "All" ? undefined : filters.actor.toLowerCase(),
+  }
+}
+
+/**
+ * Whether a row survives the SEARCH BOX — B168 §10 left this one here.
+ *
+ * ===================================================================
+ * THE OTHER THREE ARE THE SERVER'S NOW, AND KEEPING THEM HERE TOO WOULD
+ * BREAK THE COUNT
+ * ===================================================================
+ * §10 moves actor, category and date into the query. Re-applying them here
+ * would change no row — they are the same predicates over the same values —
+ * but the count beside the filters is `shown of served`, so a second pass
+ * that removes nothing makes it read "20 of 20 events" under every filter.
+ *
+ * WHAT THE SECOND FIGURE NOW MEANS HAS CHANGED, and it is worth saying
+ * plainly: it used to be the size of the whole log, because the whole log (up
+ * to the window) was in the browser. It is now the number of rows that
+ * matched the chips. "3 of 20 events" reads as three of twenty matches rather
+ * than three of twenty events ever recorded. §10 did not rule on the count,
+ * and this is raised rather than re-worded here.
+ *
+ * THE SEARCH STAYS IN THE BROWSER because the endpoint has no parameter for
+ * it, and because its haystack includes the DERIVED category — the server
+ * would have to compose the same string to match it. §10 says "all four
+ * filters move server-side"; three of them have somewhere to go. The fourth
+ * is raised with Design.
+ */
+export function matchesAuditFilters(
+  entry: ActivityEntry,
+  filters: AuditFilters
 ): boolean {
   const category = auditCategory(entry.action)
   const q = filters.query.trim().toLowerCase()
@@ -294,13 +406,7 @@ export function matchesAuditFilters(
     if (!haystack.includes(q)) return false
   }
 
-  if (filters.actor !== "All" && actorClass(entry) !== filters.actor) {
-    return false
-  }
-
-  if (filters.category !== "All" && category !== filters.category) return false
-
-  return withinAuditDates(entry, filters.dates, now)
+  return true
 }
 
 /**
@@ -380,23 +486,31 @@ export function AuditTab({
       ).data,
   })
 
+  /*
+   * THE SERVER NARROWS THE QUERY NOW — B168 §10. The window applies to the
+   * ANSWER rather than to the haystack, so a match older than AUDIT_WINDOW
+   * rows is findable, which it was not.
+   */
   const { data: activity, isPending } = useInstitutionActivity(
     tenantId,
-    AUDIT_WINDOW
+    AUDIT_WINDOW,
+    auditQueryParams(filters)
   )
 
   const all = useMemo(() => activity ?? [], [activity])
 
   // The activity endpoint takes no filters at all, so all four are applied to
-  // the window it served (AUDIT_WINDOW rows) rather than to the whole log.
+  // THE SEARCH BOX IS THE ONLY ONE LEFT IN THE BROWSER — B168 §10 moved the
+  // actor, the category and the dates into the query, so `all` is already
+  // the rows that matched the chips rather than the newest AUDIT_WINDOW of
+  // the whole log.
   //
-  // One clock for the whole pass: a render that straddled midnight in Lagos
-  // would otherwise read "Today" as two different days down the same list.
-  const rows = useMemo(() => {
-    const now = new Date()
-
-    return all.filter((a) => matchesAuditFilters(a, filters, now))
-  }, [all, filters])
+  // The one-clock note that stood here went with the date filter: nothing in
+  // this pass reads the time any more, so there is no midnight to straddle.
+  const rows = useMemo(
+    () => all.filter((a) => matchesAuditFilters(a, filters)),
+    [all, filters]
+  )
 
   return (
     <>

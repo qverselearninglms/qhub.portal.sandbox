@@ -33,10 +33,24 @@ export function useInstitutionObservability(id: number, days = 30) {
  * Audit tab) has to say how much of the log it wants to filter over, while the
  * callers that only show the most recent few keep the short default.
  */
-export function useInstitutionActivity(id: number, limit = 25) {
+export function useInstitutionActivity(
+  id: number,
+  limit = 25,
+  /*
+   * B168 §10 — the audit log's four filters are the server's now, so they
+   * are part of the question and part of the key. Omitted entirely by every
+   * other caller, which keeps reading the unfiltered window.
+   */
+  filters: {
+    from?: string
+    to?: string
+    category?: string
+    actorClass?: string
+  } = {}
+) {
   return useQuery({
-    queryKey: observabilityKeys.activity(id, limit),
-    queryFn: () => observabilityService.activity(id, limit),
+    queryKey: observabilityKeys.activity(id, limit, filters),
+    queryFn: () => observabilityService.activity(id, limit, filters),
     enabled: Number.isFinite(id) && id > 0,
   })
 }

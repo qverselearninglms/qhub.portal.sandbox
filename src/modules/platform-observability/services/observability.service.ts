@@ -33,11 +33,41 @@ export const observabilityService = {
       )
     ).data,
 
-  activity: async (id: number, limit = 25): Promise<ActivityEntry[]> =>
+  /**
+   * One institution's audit log — B168 §10.
+   *
+   * THE FILTERS ARE THE SERVER'S NOW. They used to be applied in the browser
+   * to whatever `limit` had already served, so a match sitting below that
+   * window could not be found and the drawn "No audit events match these
+   * filters." was false whenever one did. The endpoint narrows the query and
+   * the limit then applies to the ANSWER rather than to the haystack.
+   *
+   * EMPTY MEANS ABSENT, not "match nothing". An unset chip must not reach the
+   * server as `category=`, because the endpoint reads an unknown value as a
+   * filter that matches nothing — which is the right answer for a typo and
+   * the wrong one for "All".
+   */
+  activity: async (
+    id: number,
+    limit = 25,
+    filters: {
+      from?: string
+      to?: string
+      category?: string
+      actorClass?: string
+    } = {}
+  ): Promise<ActivityEntry[]> =>
     (
       await apiClient.get<{ data: ActivityEntry[] }>(
         `/platform/tenants/${id}/activity`,
-        { ...AUTH, params: { limit } }
+        {
+          ...AUTH,
+          params: Object.fromEntries(
+            Object.entries({ limit, ...filters }).filter(
+              ([, value]) => value !== undefined && value !== ""
+            )
+          ),
+        }
       )
     ).data,
 }
@@ -51,6 +81,25 @@ export const observabilityKeys = {
   // The window is part of the key: two surfaces reading the same institution
   // over different windows are two different answers, and sharing one cache
   // entry between them would let the shorter one overwrite the longer.
-  activity: (id: number, limit = 25) =>
-    [...observabilityKeys.all, "activity", id, limit] as const,
+  /*
+   * THE FILTERS JOIN THE KEY, because they are now part of the question. Two
+   * filter sets are two different answers, and sharing one cache entry would
+   * let a narrow one overwrite a wide one — the same argument the window
+   * already made for `limit`.
+   */
+  activity: (
+    id: number,
+    limit = 25,
+    filters: Record<string, string | undefined> = {}
+  ) =>
+    [
+      ...observabilityKeys.all,
+      "activity",
+      id,
+      limit,
+      filters.from ?? "",
+      filters.to ?? "",
+      filters.category ?? "",
+      filters.actorClass ?? "",
+    ] as const,
 }
