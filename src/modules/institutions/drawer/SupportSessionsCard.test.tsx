@@ -54,18 +54,42 @@ describe("the card's own words", () => {
   it("carries the drawn heading and the promise under it", async () => {
     await render([])
 
-    expect(host.textContent).toContain("Support sessions")
+    expect(host.textContent).toContain("Support access")
     expect(host.textContent).toContain(
-      "QHub staff inside this institution's portal — always visible to the tenant"
+      "every session QHub staff opened into this tenant — theirs to see too"
     )
   })
 
-  it("labels all four columns even with nothing to list", async () => {
+  it("is not the withheld card", async () => {
+    // THE CANVAS DRAWS TWO SUPPORT CARDS. "Support sessions" (MI:3769-3790)
+    // is behind `ssBlockOn: false` (MI:8978) and is never drawn; "Support
+    // access" (MI:3791-3808) is what ships. This card was lifted from the
+    // withheld one, so the heading and the promise BOTH have a wrong value
+    // that looks plausible — asserting the right ones is not enough on its
+    // own, because a card drawing both would pass that.
     await render([])
 
+    expect(host.textContent).not.toContain("Support sessions")
+    expect(host.textContent).not.toContain("always visible to the tenant")
+  })
+
+  it("draws no column heads, because the live card has none", async () => {
+    // The withheld card's four. Their ABSENCE is the claim: a head row here
+    // is the tell that the wrong card came back.
+    await render([session()])
+
     for (const head of ["WHO", "REASON GIVEN", "WHEN", "DURATION"]) {
-      expect(host.textContent).toContain(head)
+      expect(host.textContent).not.toContain(head)
     }
+  })
+
+  it("quotes the reason, as the canvas does", async () => {
+    // `"{{ s.why }}"` at MI:3800 — the quotes are part of the drawing, and
+    // they are what makes an operator's own words read as a quotation
+    // rather than as a field this console wrote.
+    await render([session({ reason: "Checking the SIS mapping" })])
+
+    expect(host.textContent).toContain('"Checking the SIS mapping"')
   })
 })
 
@@ -94,7 +118,7 @@ describe("a session on the card", () => {
   it("gives a finished session no dot", async () => {
     await render([session({ live: false, endedAt: "2026-09-19T08:34:00Z" })])
 
-    expect(host.textContent).toContain("22m")
+    expect(host.textContent).toContain("22 min")
     expect(host.querySelectorAll('[title="Live now"]')).toHaveLength(0)
   })
 

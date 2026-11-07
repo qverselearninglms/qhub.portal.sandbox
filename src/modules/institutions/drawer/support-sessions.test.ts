@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
-  SUPPORT_SESSION_HEADS,
   SUPPORT_SESSION_SUFFIX,
   supportDuration,
   supportDurationColor,
@@ -33,16 +32,16 @@ const session = (over: Partial<SupportSessionRow> = {}): SupportSessionRow => ({
   ...over,
 })
 
-describe("the drawn column labels", () => {
-  it("are the four the card draws, in the drawn order", () => {
-    expect([...SUPPORT_SESSION_HEADS]).toEqual([
-      "WHO",
-      "REASON GIVEN",
-      "WHEN",
-      "DURATION",
-    ])
-  })
-})
+/*
+ * THE COLUMN-LABEL TEST IS GONE WITH THE LABELS.
+ *
+ * It pinned WHO / REASON GIVEN / WHEN / DURATION against `MI:3769-3790` —
+ * the "Support sessions" card, which `ssBlockOn: false` (MI:8978) means the
+ * canvas never draws. The card that ships is "Support access"
+ * (`MI:3791-3808`) and it has no head row, so there is nothing to pin.
+ * `SupportSessionsCard.test.tsx` asserts their ABSENCE instead, which is the
+ * claim that can now be wrong.
+ */
 
 describe("supportWho", () => {
   it("suffixes the staff name, so the row cannot read as one of theirs", () => {
@@ -106,7 +105,7 @@ describe("supportDuration", () => {
           endedAt: "2026-09-19T08:34:00Z",
         })
       )
-    ).toBe("22m")
+    ).toBe("22 min")
   })
 
   it("measures a session nobody ended up to now", () => {
@@ -114,7 +113,7 @@ describe("supportDuration", () => {
     vi.setSystemTime(new Date("2026-09-19T08:21:00Z"))
 
     try {
-      expect(supportDuration(session({ live: false }))).toBe("9m")
+      expect(supportDuration(session({ live: false }))).toBe("9 min")
     } finally {
       vi.useRealTimers()
     }
@@ -123,7 +122,40 @@ describe("supportDuration", () => {
   it("never prints a negative duration", () => {
     expect(
       supportDuration(session({ live: false, endedAt: "2026-09-19T07:00:00Z" }))
-    ).toBe("0m")
+    ).toBe("0 min")
+  })
+
+  it("says expired for a session that lapsed rather than being closed", () => {
+    // THE SUFFIX IS AN INFERENCE and this is the rule it rests on: no
+    // `endedAt` and an `expiresAt` already past means nobody closed the
+    // session, it ran out. The canvas bakes "30 min · expired" into its demo
+    // row (MI:7163) without saying how to derive it.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-09-19T09:30:00Z"))
+
+    try {
+      expect(supportDuration(session({ live: false }))).toBe("78 min · expired")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not say expired for a session somebody closed", () => {
+    // The discriminating half. `endedAt` is set, so however long ago the
+    // expiry passed, this session was closed and not abandoned — without
+    // this, a rule that ignored `endedAt` would pass the test above.
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-09-19T09:30:00Z"))
+
+    try {
+      expect(
+        supportDuration(
+          session({ live: false, endedAt: "2026-09-19T08:34:00Z" })
+        )
+      ).toBe("22 min")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("has a dash for a session with no start at all", () => {

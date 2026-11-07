@@ -22,16 +22,15 @@ export type SupportSessionRow = {
  * The four columns the card draws, in the drawn order and widths
  * (ssHist's header row, MI:3772-3774).
  */
-export const SUPPORT_SESSION_COLUMNS =
-  "minmax(0,1fr) minmax(0,1.8fr) 150px 110px"
-
-/** Their labels, drawn uppercase and letter-spaced (MI:3773). */
-export const SUPPORT_SESSION_HEADS = [
-  "WHO",
-  "REASON GIVEN",
-  "WHEN",
-  "DURATION",
-] as const
+/*
+ * `SUPPORT_SESSION_COLUMNS` and `SUPPORT_SESSION_HEADS` ARE GONE.
+ *
+ * They were the four-column grid and the WHO / REASON GIVEN / WHEN /
+ * DURATION head row of `MI:3769-3790` — the "Support sessions" card, which
+ * `ssBlockOn: false` (MI:8978) means the canvas never draws. The card an
+ * operator sees is "Support access" at `MI:3791-3808`, and it has no grid
+ * and no heads at all.
+ */
 
 /**
  * What every name in this card is suffixed with (ssHist, MI:7723-7725).
@@ -97,7 +96,25 @@ export function supportDuration(s: SupportSessionRow): string {
   const end = s.endedAt ? new Date(s.endedAt).getTime() : Date.now()
   const mins = Math.max(0, Math.round((end - start) / 60000))
 
-  return `${mins}m`
+  /*
+   * "{n} min", NOT "{n}m". The drawing says so twice — the rows read
+   * "18 min" and "30 min · expired" (MI:7162-7163) and the same strings are
+   * in the shipped console's own screenshot of this card.
+   *
+   * THE "· expired" SUFFIX IS AN INFERENCE, and it is marked as one. The
+   * canvas bakes that whole string into its demo data, so it states the
+   * state exists without saying how to derive it. The rule below is the only
+   * one the row supports: a session with no `endedAt` whose `expiresAt` has
+   * passed was not closed, it lapsed. If Design means something narrower —
+   * say, only a session the tenant never acknowledged — this is the one
+   * clause to change, and nothing else reads it.
+   */
+  const lapsed =
+    s.endedAt === null &&
+    s.expiresAt !== null &&
+    new Date(s.expiresAt).getTime() < Date.now()
+
+  return lapsed ? `${mins} min · expired` : `${mins} min`
 }
 
 /**

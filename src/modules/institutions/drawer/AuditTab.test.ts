@@ -159,7 +159,7 @@ describe("a live support session says when it ends (B13)", () => {
   it("keeps the minutes on a session that has ended", () => {
     expect(
       supportDuration(session({ live: false, endedAt: "2026-09-19T08:34:00Z" }))
-    ).toBe("22m")
+    ).toBe("22 min")
   })
 
   it("has stopped counting minutes at a live session", () => {
