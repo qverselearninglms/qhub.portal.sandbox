@@ -25,7 +25,6 @@ import { useInstitutionActivity } from "@/modules/platform-observability/hooks/u
 import type { ActivityEntry } from "@/modules/platform-observability/types"
 
 import { ConfigurationHistoryCard } from "./ConfigurationHistoryCard"
-import { SupportSessionsCard } from "./SupportSessionsCard"
 import {
   supportDuration,
   supportWhen,
@@ -499,7 +498,6 @@ export function AuditTab({
 
   const all = useMemo(() => activity ?? [], [activity])
 
-  // The activity endpoint takes no filters at all, so all four are applied to
   // THE SEARCH BOX IS THE ONLY ONE LEFT IN THE BROWSER — B168 §10 moved the
   // actor, the category and the dates into the query, so `all` is already
   // the rows that matched the chips rather than the newest AUDIT_WINDOW of
@@ -519,8 +517,6 @@ export function AuditTab({
         institution={institution}
         owner={owner}
       />
-
-      <SupportSessionsCard sessions={sessions ?? []} />
 
       <div
         style={{

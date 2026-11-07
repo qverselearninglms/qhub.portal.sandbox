@@ -144,6 +144,41 @@ function render() {
   )
 }
 
+describe("the three cards the canvas draws, and only three", () => {
+  /** How many times a heading appears in the rendered tab. */
+  const times = (html: string, heading: string) =>
+    html.split(`>${heading}<`).length - 1
+
+  it("draws each of the three headings exactly once", () => {
+    // THE DEFECT THIS CATCHES SHIPPED. The tab rendered the withheld
+    // "Support sessions" grid card (`ssBlockOn: false`, MI:8978) ABOVE its
+    // own inline "Support access" card. Correcting the withheld card's copy
+    // — rather than deleting the card — turned one wrong card into two
+    // identical right ones, and the tab read as scattered.
+    //
+    // Counting is the whole assertion: `toContain("Support access")` passes
+    // just as happily on one card as on two.
+    const html = render()
+
+    expect(times(html, "Configuration history")).toBe(1)
+    expect(times(html, "Support access")).toBe(1)
+    expect(times(html, "System audit log")).toBe(1)
+  })
+
+  it("draws nothing from the withheld grid card", () => {
+    // B168 §8: "The grid card is dead. 'Support sessions', `ssHist`, is
+    // removed from the canvas." Its heading and its four column heads are
+    // the tell that it came back.
+    const html = render()
+
+    expect(html).not.toContain("Support sessions")
+
+    for (const head of ["REASON GIVEN", "DURATION"]) {
+      expect(html).not.toContain(`>${head}<`)
+    }
+  })
+})
+
 describe("a live support session says when it ends (B13)", () => {
   it("reads LIVE · ends HH:MM on the Lagos clock", () => {
     expect(supportDuration(session())).toBe("LIVE · ends 09:42")
