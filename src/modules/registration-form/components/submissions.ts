@@ -280,13 +280,15 @@ export type SubmissionStatusChip = {
  * a state name, and the canvas picked those words. `PROGRAMME_NEEDED` is the
  * one state whose tag happens to be its own name with the underscore spaced.
  *
- * `GO_LIVE_TEST` IS B160 §0'S, NOT THE CANVAS'S, and it is the one tag not
- * typed in capitals. §0 gives the bytes as "Go-live test" — for this cell, for
- * the waiver list row and for the composer's chip — and the pill applies no
- * `text-transform`, so that is what a registrar reads. Capitalising it to
- * match its four neighbours would be a visual decision, which this module
- * does not get to make; the inconsistency is the ruling's and is raised with
- * Design rather than papered over here.
+ * `GO_LIVE_TEST` IS CAPITALISED LIKE ITS NEIGHBOURS — B168 §3, which answers
+ * the question this table used to carry. B160 §0 gave the bytes as "Go-live
+ * test" and the pill applies no `text-transform`, so the cell read
+ * "COMPLETE · Go-live test" beside "COMPLETE · PROGRAMME NEEDED". §3 rules
+ * the tag matches: "Capitals, like the other Submissions tags."
+ *
+ * THE OTHER TWO PLACES KEEP THE LOWER CASE. §3 is explicit that the waiver
+ * list row and the composer chip "aren't tags" and are unchanged, so §0's
+ * original bytes still stand everywhere except this cell.
  *
  * `PENDING` MAPS TO NO TAG, which is the server's own ruling on it — "Not a
  * problem, and not tagged: there is nothing wrong with a registration that is
@@ -302,7 +304,7 @@ const ENROLMENT_TAG: Readonly<Record<SubmissionEnrolmentState, string>> = {
   LINKED: "LINKED",
   PROGRAMME_NEEDED: "PROGRAMME NEEDED",
   MATRIC_TAKEN: "MATRIC ALREADY A STUDENT",
-  GO_LIVE_TEST: "Go-live test",
+  GO_LIVE_TEST: "GO-LIVE TEST",
   PENDING: "",
 }
 
@@ -316,12 +318,15 @@ const ENROLMENT_TAG: Readonly<Record<SubmissionEnrolmentState, string>> = {
  * registration that could not be enrolled is drawn as needing attention, not
  * as finished, which is the whole reason the states are worth drawing.
  *
- * `GO_LIVE_TEST` TAKES THE ACCENT, and that is an inference rather than a
- * drawn colour: B160 §0 states only that the state "isn't in `REPAIRABLE`".
- * What `REPAIRABLE` drives here is precisely the warn and the repair offer, so
- * a state the ruling puts outside it is outside both. Written down as an
- * inference because it is one — if Design wants the test row to read as
- * neither finished nor broken, that is a third tone and a question for them.
+ * `GO_LIVE_TEST` TAKES NEITHER, AND THAT IS WHY THE COLOUR IS NOT A BOOLEAN.
+ * The inference shipped here first — outside `REPAIRABLE`, therefore accent —
+ * was wrong, and B168 §4 says why in one line: "the row is neither finished
+ * nor broken, so it doesn't use the accent colour." It takes a third tone,
+ * `var(--txt3)` on `var(--panel)`, drawn at `Registration Form Builder
+ * .dc.html:660`.
+ *
+ * So there are three tones over six states, and the go-live row is checked
+ * FIRST in the canvas's own chain — before `done` is consulted at all.
  */
 const REPAIRABLE: ReadonlyArray<SubmissionEnrolmentState> = [
   "PROGRAMME_NEEDED",
@@ -367,6 +372,21 @@ export function submissionStatusChip(
   }
 
   const tag: string = ENROLMENT_TAG[enrolment] ?? ""
+
+  /*
+   * THE GO-LIVE ROW IS ANSWERED FIRST, which is the canvas's own order
+   * (`:660` tests it before `done`). It is not a degree of "repairable": it
+   * is a third thing, and asking `REPAIRABLE` about it first would force the
+   * answer into the two tones that exist for the other five.
+   */
+  if (enrolment === "GO_LIVE_TEST") {
+    return {
+      text: `COMPLETE · ${tag}`,
+      color: "var(--txt3)",
+      background: "var(--panel)",
+    }
+  }
+
   const flagged = REPAIRABLE.includes(enrolment)
 
   return {

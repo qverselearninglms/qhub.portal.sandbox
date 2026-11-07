@@ -526,8 +526,15 @@ export function SubmissionsTab({
               <div
                 style={{
                   fontSize: 12.5,
-                  color: "var(--warn)",
-                  background: "var(--warn-bg)",
+                  /*
+                   * NEUTRAL, NOT WARN — B168 §4, drawn at `:422`. The first
+                   * lift took `var(--warn)` from the b167 canvas, which drew
+                   * this sentence as a warning; §4 rules the go-live row
+                   * "neither finished nor broken" and the b168 canvas moves
+                   * both the tag and this sentence to the third tone.
+                   */
+                  color: "var(--txt2)",
+                  background: "var(--panel)",
                   borderRadius: 8,
                   padding: "8px 11px",
                   marginTop: 12,

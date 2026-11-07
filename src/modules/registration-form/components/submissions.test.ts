@@ -285,30 +285,54 @@ describe("the status pill", () => {
       "COMPLETE · MATRIC ALREADY A STUDENT"
     )
     expect(submissionStatusChip("COMPLETE", "GO_LIVE_TEST").text).toBe(
-      "COMPLETE · Go-live test"
+      "COMPLETE · GO-LIVE TEST"
     )
   })
 
-  it("keeps B160 §0's own casing for the go-live test tag", () => {
-    // THE ONE TAG NOT IN CAPITALS, and the pill applies no text-transform, so
-    // this is what a registrar reads. Capitalising it to match its four
-    // neighbours would be a visual decision this module does not get to make
-    // — so the assertion is on the ruling's bytes, not on what looks tidy.
+  it("capitalises the go-live tag like its neighbours", () => {
+    // B168 §3, reversing what shipped first. B160 §0 gave the bytes as
+    // "Go-live test" and the pill applies no text-transform, so the cell
+    // read "COMPLETE · Go-live test" beside "COMPLETE · PROGRAMME NEEDED".
     const chip = submissionStatusChip("COMPLETE", "GO_LIVE_TEST")
 
-    expect(chip.text).toContain("Go-live test")
-    expect(chip.text).not.toContain("GO-LIVE TEST")
+    expect(chip.text).toContain("GO-LIVE TEST")
+    expect(chip.text).not.toContain("Go-live test")
   })
 
-  it("does not flag the go-live test as needing a repair", () => {
-    // B160 §0: the state "isn't in `REPAIRABLE`". What REPAIRABLE drives here
-    // is the warn colour, and before the sixth state existed this row read
-    // PROGRAMME_NEEDED — a warn pill beside a button that always refused.
+  it("gives the go-live row a third tone, not one of the other two", () => {
+    // B168 §4: "the row is neither finished nor broken, so it doesn't use
+    // the accent colour." The first lift inferred accent from §0's "isn't in
+    // REPAIRABLE" and that inference was wrong — so the claim worth pinning
+    // is that this tone is neither of the two the other five states use.
     const test = submissionStatusChip("COMPLETE", "GO_LIVE_TEST")
+    const enrolled = submissionStatusChip("COMPLETE", "ENROLLED")
     const needed = submissionStatusChip("COMPLETE", "PROGRAMME_NEEDED")
 
-    expect(test.color).toBe("var(--accent)")
+    expect(test.color).toBe("var(--txt3)")
+    expect(test.background).toBe("var(--panel)")
+
+    expect(test.color).not.toBe(enrolled.color)
     expect(test.color).not.toBe(needed.color)
+    expect(test.background).not.toBe(enrolled.background)
+    expect(test.background).not.toBe(needed.background)
+  })
+
+  it("draws three tones over the six states, not two", () => {
+    // THE DEFECT IN ONE ASSERTION. Both wrong answers — the shipped accent
+    // and a plausible warn — collapse this to two.
+    const states: SubmissionEnrolmentState[] = [
+      "ENROLLED",
+      "LINKED",
+      "PROGRAMME_NEEDED",
+      "MATRIC_TAKEN",
+      "GO_LIVE_TEST",
+      "PENDING",
+    ]
+    const tones = states.map(
+      (state) => submissionStatusChip("COMPLETE", state).color
+    )
+
+    expect(new Set(tones).size).toBe(3)
   })
 
   it("does not name MATRIC_TAKEN after its own constant", () => {
