@@ -21,6 +21,7 @@ import {
   inDateRange,
   type DateRange,
 } from "@/modules/platform-shared/DateRangeModal"
+import { auditCategoryTone } from "@/modules/platform-team/audit-sentence"
 import { useInstitutionActivity } from "@/modules/platform-observability/hooks/use-observability"
 import type { ActivityEntry } from "@/modules/platform-observability/types"
 
@@ -464,22 +465,18 @@ export function auditIsFiltered(filters: AuditFilters): boolean {
   )
 }
 
-/** The category chip's tone, as the fleet log already draws it. */
-function categoryTone(category: AuditCategory): {
-  color: string
-  background: string
-} {
-  switch (category) {
-    case "Security":
-      return { color: "var(--neg)", background: "var(--neg-bg)" }
-    case "Data":
-      return { color: "var(--warn)", background: "var(--warn-bg)" }
-    case "Access":
-      return { color: "var(--accent)", background: "var(--accent-soft)" }
-    default:
-      return { color: "var(--txt3)", background: "var(--panel)" }
-  }
-}
+/*
+ * THE CATEGORY CHIP'S TONE MOVED to `auditCategoryTone` in
+ * `platform-team/audit-sentence`, and the local copy it replaced is why.
+ *
+ * It lived here as a second, byte-identical copy of the fleet log's table,
+ * under a comment reading "as the fleet log already draws it" — which was
+ * true, and was the bug: the fleet log had never matched the canvas, so
+ * copying it propagated three wrong tones rather than lifting them. Data,
+ * Access and Sync are now the drawn values, counted across every instance
+ * in the canvas; the composer carries the counts and says why Platform is
+ * left on the default.
+ */
 
 /** The five drawn columns (MI:3326). */
 const COLUMNS = "150px 150px minmax(0,1.6fr) 110px 120px"
@@ -947,7 +944,7 @@ export function AuditTab({
 
         {rows.map((a) => {
           const category = auditCategory(a.action)
-          const tone = categoryTone(category)
+          const tone = auditCategoryTone(category)
 
           return (
             <div

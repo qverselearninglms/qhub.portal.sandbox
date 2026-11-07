@@ -695,12 +695,33 @@ describe("the drawn columns", () => {
     )
   })
 
-  it("chips each row's category in the tone the fleet log uses", () => {
+  it("chips each row's category in the tone the CANVAS draws", () => {
+    /*
+     * THIS TEST USED TO PIN THE FLEET LOG, AND THE FLEET LOG WAS WRONG.
+     * Its name said "the tone the fleet log uses", which was true and was
+     * the whole defect: the drawer copied `categoryTone` from
+     * `PlatformAuditPanel`, and that table had never matched the drawing. A
+     * test asserting agreement between two copies passes forever while both
+     * are wrong, so the oracle is now the canvas itself.
+     *
+     * Counted across every `cat:`/`tone:`/`bg:` triple in
+     * `b170/Marketing Intelligence.dc.html` rather than read off one
+     * fixture — Security ×6, Data ×5, Access ×4, Sync ×4, Billing ×3 — so
+     * each expectation below is the drawing's settled answer. Three of them
+     * had shipped wrong, and those three cover every row actually present on
+     * the sandbox estate, which is why the table read as unchanged after a
+     * deploy that did land.
+     *
+     * Sync is included deliberately: it had NO case and fell to the neutral
+     * default, so it is the one whose breakage was invisible rather than
+     * merely wrong.
+     */
     events.current = [
       event({ id: 1, action: "SUPPORT_SESSION_OPENED", actor: null }),
       event({ id: 2, action: "CREATE" }),
       event({ id: 3, action: "LOGIN" }),
-      event({ id: 4, action: "TENANT_SUSPENDED" }),
+      event({ id: 4, action: "SYNC" }),
+      event({ id: 5, action: "TENANT_SUSPENDED" }),
     ]
 
     const chips = [
@@ -710,13 +731,27 @@ describe("the drawn columns", () => {
     ].map(([, color, background, label]) => ({ label, color, background }))
 
     expect(chips).toEqual([
+      // ×6 in the canvas, and the one tone that already shipped correctly.
       { label: "Security", color: "var(--neg)", background: "var(--neg-bg)" },
-      { label: "Data", color: "var(--warn)", background: "var(--warn-bg)" },
+      // ×5. Shipped --warn/--warn-bg, i.e. amber where the canvas draws green.
+      { label: "Data", color: "var(--accent)", background: "var(--good-bg)" },
+      // ×4. Shipped --accent/--accent-soft, i.e. blue where the canvas draws
+      // series2 on amber.
       {
         label: "Access",
-        color: "var(--accent)",
-        background: "var(--accent-soft)",
+        color: "var(--series2)",
+        background: "var(--warn-bg)",
       },
+      // ×4, and it had no case at all — it fell to the neutral default.
+      { label: "Sync", color: "var(--warn)", background: "var(--warn-bg)" },
+      /*
+       * PLATFORM IS THE DEFAULT ON PURPOSE. It is the one category the canvas
+       * does not answer once: seven instances carry three different pairs
+       * (--txt3/--panel ×3, --neg/--neg-bg ×2, --warn/--warn-bg ×2). Whether
+       * that is a severity rule or drift is Design's to say, so this asserts
+       * the default — which is also its most-drawn pair — rather than letting
+       * a guess harden into a pinned expectation.
+       */
       { label: "Platform", color: "var(--txt3)", background: "var(--panel)" },
     ])
   })
@@ -824,6 +859,63 @@ describe("the window the filters run over", () => {
     expect(observabilityKeys.activity(7)).toEqual(
       observabilityKeys.activity(7, 25)
     )
+  })
+
+  it("keys EVERY filter the params composer can send", () => {
+    /*
+     * THE GUARD FOR A WHOLE CLASS OF DEAD FEATURE, written after `q` shipped
+     * inert. B169 §3's search reached the server and was never seen: the
+     * service declared `q`, forwarded it and the endpoint answered it, but
+     * the key builder omitted it, so every search term produced the SAME key
+     * and react-query served the cached page. The only thing that moved on
+     * screen was the count re-wording itself to "62 of 62 events match" with
+     * the same 62 rows under it — a deployed feature that looked like a
+     * working search finding nothing.
+     *
+     * DRIVEN OFF `auditQueryParams`'s OWN RETURN rather than a hand-written
+     * list, so a filter added to the composer and forgotten in the key fails
+     * HERE instead of shipping silently. A hardcoded list of five would have
+     * passed `q` the day it was added, which is exactly what happened.
+     *
+     * Each field is varied ALONE against the same baseline, so the assertion
+     * is that this field reaches the key — not merely that some field does.
+     */
+    const everyFilter = auditQueryParams(
+      {
+        ...AUDIT_FILTERS_CLEARED,
+        actor: "QHub",
+        category: "Security",
+        /*
+         * `query` is the BOX; `q` is the PARAM. The composer renames it,
+         * which is part of why the omission survived review — the field the
+         * key was missing is not spelled the way the filter state spells it.
+         */
+        query: "bello",
+        dates: { preset: "Last 7 days", range: null },
+      },
+      new Date("2026-11-07T09:00:00Z")
+    )
+
+    const fields = Object.keys(everyFilter).filter(
+      (field) => everyFilter[field as keyof typeof everyFilter] !== undefined
+    )
+
+    // The composer must actually be producing them, or the loop below is vacuous.
+    expect(fields).toContain("q")
+    expect(fields.length).toBeGreaterThanOrEqual(4)
+
+    const base = observabilityKeys.activity(7, AUDIT_WINDOW, {})
+
+    for (const field of fields) {
+      const moved = observabilityKeys.activity(7, AUDIT_WINDOW, {
+        [field]: "something-else",
+      })
+
+      expect(
+        moved,
+        `the activity query key ignores '${field}', so changing it cannot refetch`
+      ).not.toEqual(base)
+    }
   })
 
   it("keeps both windows under the prefix the console invalidates", () => {

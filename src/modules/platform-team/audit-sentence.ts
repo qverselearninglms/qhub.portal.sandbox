@@ -142,3 +142,72 @@ export function auditSentence(
       return { kind: "recorded", event: action }
   }
 }
+
+/** A category chip's two colours, as a row has to draw them. */
+export type AuditCategoryTone = { color: string; background: string }
+
+/**
+ * The tone a category chip is DRAWN in, for every surface that draws one.
+ *
+ * ===================================================================
+ * WHY THIS IS SHARED, AND WHY IT WAS WRONG IN TWO PLACES AT ONCE
+ * ===================================================================
+ * This table existed twice, byte-identical: `PlatformAuditPanel.tsx:1092`
+ * (the fleet log) and `AuditTab.tsx:468` (the institution drawer), whose
+ * comment read "as the fleet log already draws it". That comment was
+ * accurate and it was the bug — the drawer copied the fleet log, and the
+ * fleet log had never matched the canvas. Two surfaces agreed with each
+ * other and both disagreed with the drawing, which is the failure mode a
+ * second copy always produces eventually. One composer, so the next surface
+ * that draws a chip cannot inherit a third variant.
+ *
+ * ===================================================================
+ * COUNTED ACROSS THE CANVAS, NOT READ OFF ONE FIXTURE
+ * ===================================================================
+ * The tones below come from every `cat:`/`tone:`/`bg:` triple in
+ * `b170/Marketing Intelligence.dc.html`, tallied, so each is the drawing's
+ * settled answer rather than one row's. Instance counts are given because
+ * they are the evidence:
+ *
+ *   Security  --neg      / --neg-bg    ×6   (already shipped correctly)
+ *   Data      --accent   / --good-bg   ×5   (shipped --warn/--warn-bg)
+ *   Access    --series2  / --warn-bg   ×4   (shipped --accent/--accent-soft)
+ *   Sync      --warn     / --warn-bg   ×4   (shipped the neutral default)
+ *   Billing   --txt3     / --panel     ×3   (the default — correct already)
+ *
+ * Three were wrong, and those three cover every row actually present on the
+ * sandbox estate, which is why the table read as unchanged after a deploy.
+ *
+ * ===================================================================
+ * PLATFORM IS DELIBERATELY NOT HERE
+ * ===================================================================
+ * It is the one category the canvas does not answer once: its seven drawn
+ * instances carry THREE different pairs — `--txt3`/`--panel` ×3,
+ * `--neg`/`--neg-bg` ×2, `--warn`/`--warn-bg` ×2. That could be a severity
+ * rule the other categories do not have, or it could be drift; the canvas
+ * does not say, and the row text each pair sits beside could not be matched
+ * to its chip reliably enough to induce a rule.
+ *
+ * So Platform falls to the default, which is also its most-drawn pair, and
+ * the question goes to Design rather than being settled here by picking the
+ * majority and calling it a lift. Guessing a severity rule would invent a
+ * treatment; taking the majority silently would hide a real one.
+ *
+ * BILLING ALSO FALLS TO THE DEFAULT, and that is a match rather than an
+ * omission — `--txt3`/`--panel` is exactly what the canvas draws for it. It
+ * has no case of its own only because adding one would change nothing.
+ */
+export function auditCategoryTone(category: string): AuditCategoryTone {
+  switch (category) {
+    case "Security":
+      return { color: "var(--neg)", background: "var(--neg-bg)" }
+    case "Data":
+      return { color: "var(--accent)", background: "var(--good-bg)" }
+    case "Access":
+      return { color: "var(--series2)", background: "var(--warn-bg)" }
+    case "Sync":
+      return { color: "var(--warn)", background: "var(--warn-bg)" }
+    default:
+      return { color: "var(--txt3)", background: "var(--panel)" }
+  }
+}

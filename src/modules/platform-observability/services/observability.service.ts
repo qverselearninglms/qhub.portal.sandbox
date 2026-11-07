@@ -118,5 +118,23 @@ export const observabilityKeys = {
       filters.to ?? "",
       filters.category ?? "",
       filters.actorClass ?? "",
+      /*
+       * `q` IS PART OF THE QUESTION TOO, and leaving it out shipped B169 §3's
+       * search DEAD. The service declared `q` and forwarded it, and the server
+       * answered it — but the key was identical for every search term, so
+       * react-query returned the cached page and never refetched. Typing in
+       * the box changed exactly one thing on screen: `auditIsFiltered()`
+       * flipped true, so the count RE-WORDED itself from "62 events" to "62 of
+       * 62 events match" with the figure and every row unchanged.
+       *
+       * That is the worst shape this bug could take. It was not a blank screen
+       * or an error — it looked like a feature that had shipped and found
+       * nothing, which is indistinguishable from a search that works. With
+       * `staleTime` at two minutes and `refetchOnWindowFocus` off there was
+       * nothing to rescue it either; the only way to see a result was to touch
+       * a chip as well, which changed the key and let the closure's current
+       * `q` ride along.
+       */
+      filters.q ?? "",
     ] as const,
 }

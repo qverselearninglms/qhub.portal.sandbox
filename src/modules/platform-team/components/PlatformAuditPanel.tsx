@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import {
   AUDIT_RECORDED,
+  auditCategoryTone,
   auditSentence,
 } from "@/modules/platform-team/audit-sentence"
 
@@ -912,7 +913,7 @@ export function PlatformAuditPanel() {
  * has the chip four columns over (MI:7760-7761).
  */
 function Row({ entry, fresh }: { entry: PlatformAuditEntry; fresh: boolean }) {
-  const tone = categoryTone(entry.category)
+  const tone = auditCategoryTone(entry.category)
   /*
    * B144 §G3's sentence for this row. It names the school, which the TENANT
    * column above also prints — the ruling asks the sentence to name it, so
@@ -1089,21 +1090,14 @@ function pager(enabled: boolean): React.CSSProperties {
   }
 }
 
-function categoryTone(category: string): {
-  color: string
-  background: string
-} {
-  switch (category) {
-    case "Security":
-      return { color: "var(--neg)", background: "var(--neg-bg)" }
-    case "Data":
-      return { color: "var(--warn)", background: "var(--warn-bg)" }
-    case "Access":
-      return { color: "var(--accent)", background: "var(--accent-soft)" }
-    default:
-      return { color: "var(--txt3)", background: "var(--panel)" }
-  }
-}
+/*
+ * THIS TABLE IS NOW `auditCategoryTone` in `../audit-sentence`.
+ *
+ * It was the original of the pair, and it had never matched the canvas —
+ * Data, Access and Sync were all off, and the institution drawer copied it
+ * verbatim, so two surfaces agreed with each other and both disagreed with
+ * the drawing. Fixing it in one place is the point of moving it.
+ */
 
 function clock(iso: string | null): string {
   if (iso === null) return "—"

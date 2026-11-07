@@ -46,6 +46,15 @@ export function useInstitutionActivity(
     to?: string
     category?: string
     actorClass?: string
+    /*
+     * B169 §3's search. Declared here as well as on the service because the
+     * omission is what hid the key bug: `auditQueryParams()` returns `q`, and
+     * because its return value is a VARIABLE rather than a fresh object
+     * literal, TypeScript's excess-property check never fires — so `q` was
+     * dropped from this contract silently while still travelling at runtime.
+     * A type that admits it is what makes the key below obviously incomplete.
+     */
+    q?: string
   } = {}
 ) {
   return useQuery({
