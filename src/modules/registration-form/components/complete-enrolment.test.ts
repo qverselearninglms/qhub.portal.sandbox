@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   CHOOSE_PLACEHOLDER,
+  GENDER_OPTIONS,
   COMPLETE_ENROLMENT_HEADING,
   COMPLETE_ENROLMENT_NOTE,
   CREATE_STUDENT_RECORD,
@@ -11,6 +12,7 @@ import {
   PICK_ORDER,
   afterProgrammeChange,
   chosenProgramme,
+  closedProgrammeNote,
   enrolmentRefusalSentence,
   goLiveTestLineShown,
   levelNeeded,
@@ -48,6 +50,14 @@ const picks = (over: Partial<EnrolmentPicks> = {}): EnrolmentPicks => ({
   ],
   entryModes: ["UTME", "Direct entry", "Transfer"],
   modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
+  /*
+   * THE QUIET CASE IS THE DEFAULT. Almost every registration resolves its
+   * own gender and has an open programme, so the fixture defaults to the
+   * four-select panel with no note; the tests that want §5 or §6 ask for
+   * them by name, which is what makes those cases legible.
+   */
+  genderNeeded: false,
+  closedProgramme: null,
   ...over,
 })
 
@@ -88,13 +98,29 @@ describe("the panel's drawn copy", () => {
     expect(CHOOSE_PLACEHOLDER).not.toContain("...")
   })
 
-  it("labels the four selects in the canvas's drawn order", () => {
+  it("labels the five selects in the canvas's drawn order", () => {
+    // Gender is LAST — B168 §5 appends it to the same grid rather than
+    // inserting it among the four, and `:673`'s missing-list appends it too.
     expect(PICK_ORDER.map((key) => PICK_LABELS[key])).toEqual([
       "Programme",
       "Level",
       "Entry mode",
       "Mode of study",
+      "Gender",
     ])
+  })
+
+  it("offers the two values the column holds", () => {
+    // Drawn labels, not stored members: `students.gender` holds FEMALE and
+    // MALE, and `genderWord()` folds "female"/"f" and "male"/"m" onto them.
+    expect([...GENDER_OPTIONS]).toEqual(["Female", "Male"])
+  })
+
+  it("composes §6's sentence around the programme's own name", () => {
+    expect(closedProgrammeNote("B.Sc. Computer Science")).toBe(
+      "B.Sc. Computer Science is closed. Reopen it in Programmes to " +
+        "complete this enrolment, or choose another open programme."
+    )
   })
 
   it("quotes the tag inside the success line, with the curly quotes", () => {
@@ -286,6 +312,49 @@ describe("what is still missing", () => {
     ).toEqual(["entry mode"])
   })
 
+  it("does not name gender when the server resolved it", () => {
+    // THE QUIET CASE, and the one that must not regress: naming gender here
+    // would demand a select the panel does not draw — the dead end §5 closes.
+    expect(missingPicks(picks(), NO_CHOICES)).not.toContain("student's gender")
+  })
+
+  it("names gender last when the server could not resolve it", () => {
+    expect(missingPicks(picks({ genderNeeded: true }), NO_CHOICES)).toEqual([
+      "programme",
+      "level",
+      "entry mode",
+      "mode of study",
+      "student's gender",
+    ])
+  })
+
+  it("calls it the student's gender, not gender", () => {
+    // B168 §5 and `:673`. The possessive is what stops the sentence reading
+    // as a question about the registrar.
+    const said = picksMissingSentence(
+      missingPicks(
+        picks({ genderNeeded: true }),
+        chose({ programmeId: 12, entry: "UTME", mode: "Full-time" })
+      )
+    )
+
+    expect(said).toBe("Choose the student's gender.")
+  })
+
+  it("stops naming gender once it is chosen", () => {
+    expect(
+      missingPicks(
+        picks({ genderNeeded: true }),
+        chose({
+          programmeId: 12,
+          entry: "UTME",
+          mode: "Full-time",
+          gender: "Female",
+        })
+      )
+    ).toEqual([])
+  })
+
   it("composes `:669`'s sentence, joined on a comma and no 'and'", () => {
     expect(picksMissingSentence(["programme", "level"])).toBe(
       "Choose the programme, level."
@@ -302,14 +371,17 @@ describe("what is still missing", () => {
 
 describe("the refusal sentences", () => {
   it("composes the server's own field list, not a local one", () => {
-    // The 422 can name a pick the client thought was fine — `gender`, which
-    // is resolved from the submission and never drawn. A locally composed
-    // sentence could not say it.
+    // THE SERVER'S NAMES, NOT THE CLIENT'S. The two agree today — both say
+    // "student's gender" since B168 §5 — but the 422 is the authority, and
+    // composing from `fields` rather than from the local list is what keeps
+    // a server-side rename from silently drawing the old word.
     const said = enrolmentRefusalSentence(
-      refusal("ENROLMENT_PICKS_MISSING", { fields: ["programme", "gender"] })
+      refusal("ENROLMENT_PICKS_MISSING", {
+        fields: ["programme", "student's gender"],
+      })
     )
 
-    expect(said).toBe("Choose the programme, gender.")
+    expect(said).toBe("Choose the programme, student's gender.")
   })
 
   it("speaks B157 §7's three sentences exactly", () => {

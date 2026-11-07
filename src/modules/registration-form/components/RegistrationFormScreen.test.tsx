@@ -6814,6 +6814,8 @@ describe("the Complete enrolment panel", () => {
     ],
     entryModes: ["UTME", "Direct entry", "Transfer"],
     modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
+    genderNeeded: false,
+    closedProgramme: null,
   }
 
   const ROW = {
@@ -6834,6 +6836,11 @@ describe("the Complete enrolment panel", () => {
       studentMatric: null,
     },
   }
+
+  const detailWith = (state: string, picks: Record<string, unknown>) => ({
+    ...detailFor(state),
+    data: { ...detailFor(state).data, picks: { ...PICKS, ...picks } },
+  })
 
   const detailFor = (state: string) => ({
     data: {
@@ -7117,6 +7124,120 @@ describe("the Complete enrolment panel", () => {
         "“Registered · REG-2026-0007”."
     )
     expect(modal.querySelector("#ce-programme")).toBeNull()
+  })
+
+  it("draws no Gender select when the server resolved it", async () => {
+    await openDetail("PROGRAMME_NEEDED")
+
+    expect(host.querySelector("#ce-gender")).toBeNull()
+  })
+
+  it("draws a fifth Gender select when the server could not", async () => {
+    // B168 §5. The two values are the drawn labels, not the stored members
+    // — `genderWord()` folds "Female" onto FEMALE.
+    mocks.submissions.mockReturnValue(listOf("PROGRAMME_NEEDED"))
+    mocks.submission.mockReturnValue(
+      detailWith("PROGRAMME_NEEDED", { genderNeeded: true })
+    )
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    expect(
+      Array.from(selectById("ce-gender").options).map((o) => o.value)
+    ).toEqual(["", "Female", "Male"])
+  })
+
+  it("sends the gender only when it was asked for", async () => {
+    mocks.submissions.mockReturnValue(listOf("PROGRAMME_NEEDED"))
+    mocks.submission.mockReturnValue(
+      detailWith("PROGRAMME_NEEDED", { genderNeeded: true })
+    )
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    await choose(selectById("ce-programme"), "12")
+    await choose(selectById("ce-entry"), "UTME")
+    await choose(selectById("ce-mode"), "Full-time")
+    await choose(selectById("ce-gender"), "Female")
+
+    const modal = host.querySelector('[role="dialog"]') as HTMLElement
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    expect(enrolmentCompleted.mock.calls[0][0].body.gender).toBe("Female")
+  })
+
+  it("omits the gender key entirely when it was not asked for", async () => {
+    // `genderFrom()` reads a sent pick BEFORE the submission's own answer, so
+    // a stale non-empty value would override the answer the student gave.
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    await choose(selectById("ce-programme"), "12")
+    await choose(selectById("ce-entry"), "UTME")
+    await choose(selectById("ce-mode"), "Full-time")
+
+    const button = Array.from(modal.querySelectorAll("button")).find(
+      (each) => each.textContent === "Create student record"
+    ) as HTMLButtonElement
+
+    await act(async () => button.click())
+
+    expect(enrolmentCompleted.mock.calls[0][0].body).not.toHaveProperty(
+      "gender"
+    )
+  })
+
+  it("says so when the registration's programme has since closed", async () => {
+    // B168 §6, drawn ABOVE the selects — it is about the registration, not
+    // about the field.
+    mocks.submissions.mockReturnValue(listOf("PROGRAMME_NEEDED"))
+    mocks.submission.mockReturnValue(
+      detailWith("PROGRAMME_NEEDED", {
+        closedProgramme: "B.Sc. Computer Science",
+      })
+    )
+
+    withDraft()
+    await open()
+    await press("Submissions")
+
+    const row = Array.from(host.querySelectorAll("button")).find((each) =>
+      each.textContent?.includes("REG-2026-0007")
+    ) as HTMLButtonElement
+
+    await act(async () => row.click())
+
+    const modal = host.querySelector('[role="dialog"]') as HTMLElement
+
+    expect(modal.textContent).toContain(
+      "B.Sc. Computer Science is closed. Reopen it in Programmes to " +
+        "complete this enrolment, or choose another open programme."
+    )
+  })
+
+  it("says nothing about a programme that is still open", async () => {
+    const modal = await openDetail("PROGRAMME_NEEDED")
+
+    expect(modal.textContent).not.toContain("is closed.")
   })
 
   it("offers no repair to a role that cannot write", async () => {

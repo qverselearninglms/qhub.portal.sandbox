@@ -79,6 +79,8 @@ export const PICK_LABELS = {
   level: "Level",
   entry: "Entry mode",
   mode: "Mode of study",
+  /** B168 §5's fifth, drawn only when the server could not resolve it. */
+  gender: "Gender",
 } as const
 
 export type PickKey = keyof typeof PICK_LABELS
@@ -89,6 +91,13 @@ export const PICK_ORDER: ReadonlyArray<PickKey> = [
   "level",
   "entry",
   "mode",
+  /*
+   * LAST, which is where the canvas puts it — the fifth select is appended to
+   * the same two-column grid (`:408`) rather than inserted among the four,
+   * and `:673`'s missing-list appends it after "mode of study" too. The
+   * refusal and the grid read in one order because they share this list.
+   */
+  "gender",
 ]
 
 /* --- The three outcome lines --------------------------------------------- */
@@ -218,6 +227,34 @@ export type EnrolmentPicks = {
   programmes: ReadonlyArray<ProgrammePick>
   entryModes: ReadonlyArray<string>
   modesOfStudy: ReadonlyArray<string>
+
+  /**
+   * Whether the server could NOT resolve this registration's gender — B168 §5.
+   *
+   * SERVED, BECAUSE THE CLIENT CANNOT DERIVE IT. `genderFrom()` tries three
+   * things in order: the sent pick, the locked `gender` answer, then any
+   * field whose label is in `GENDER_LABELS` (`gender`, `sex`) carrying a
+   * value `genderWord()` recognises. The console has neither the version
+   * snapshot nor that vocabulary, so the only way it could learn the answer
+   * is to submit and take a 422 — which §5 forbids, because the select has
+   * to be on screen BEFORE the registrar presses.
+   *
+   * FALSE IS THE QUIET CASE. Almost every registration resolves, and the
+   * panel keeps its four selects.
+   */
+  genderNeeded: boolean
+
+  /**
+   * The registration's own programme, when it exists and is no longer open —
+   * B168 §6. Null when it is open, or when no programme row matches.
+   *
+   * NULL FOR "NO MATCH" AND NOT AN EMPTY STRING, because §6's sentence is
+   * composed around the name: "{programme} is closed." A registration whose
+   * answer matches no row at all — renamed, deleted, or free text from a
+   * version published before the picker — has no name to put there, and a
+   * sentence reading " is closed." would be worse than none.
+   */
+  closedProgramme: string | null
 }
 
 /** What the registrar has chosen so far. */
@@ -226,6 +263,7 @@ export type PickChoices = {
   levelId: number | null
   entry: string
   mode: string
+  gender: string
 }
 
 export const NO_CHOICES: PickChoices = {
@@ -233,6 +271,30 @@ export const NO_CHOICES: PickChoices = {
   levelId: null,
   entry: "",
   mode: "",
+  gender: "",
+}
+
+/**
+ * The Gender select's two options (`:408`).
+ *
+ * THE DRAWN LABELS, which are not the stored members: `students.gender`
+ * holds `FEMALE` and `MALE`, and `genderWord()` folds "female"/"f" and
+ * "male"/"m" onto them. So these go on the wire as drawn and the server
+ * folds, exactly as the entry-mode and mode-of-study labels do.
+ */
+export const GENDER_OPTIONS: ReadonlyArray<string> = ["Female", "Male"]
+
+/**
+ * §6's sentence, composed around the programme's own name.
+ *
+ * Drawn at `:407`, ABOVE the grid rather than beside the Programme select —
+ * it is about the registration, not about the field.
+ */
+export function closedProgrammeNote(programme: string): string {
+  return (
+    `${programme} is closed. Reopen it in Programmes to complete this ` +
+    "enrolment, or choose another open programme."
+  )
 }
 
 /** The chosen programme, or null before one is chosen. */
@@ -335,6 +397,16 @@ const PICK_NAMES: Readonly<Record<PickKey, string>> = {
   level: "level",
   entry: "entry mode",
   mode: "mode of study",
+  /*
+   * "student's gender", NOT "gender" — B168 §5, and the canvas composes it
+   * that way at `:673`. The possessive is what stops the sentence reading as
+   * a question about the registrar: "Choose the student's gender."
+   *
+   * The SERVER sends this name too (`SubmissionEnrolment::PICKS`), so the two
+   * must agree or a locally composed sentence and a server-composed one read
+   * differently for the same gap.
+   */
+  gender: "student's gender",
 }
 
 /**
@@ -353,6 +425,13 @@ export function missingPicks(
     level: choices.levelId !== null || !levelNeeded(picks, choices),
     entry: choices.entry.trim() !== "",
     mode: choices.mode.trim() !== "",
+    /*
+     * SATISFIED WHEN THE SERVER DID NOT ASK, which is the same shape the
+     * level uses: a pick that is not needed is not missing. `genderNeeded`
+     * false is the ordinary case, and naming gender then would demand a
+     * select the panel does not draw — the dead end §5 exists to close.
+     */
+    gender: !picks.genderNeeded || choices.gender.trim() !== "",
   }
 
   return PICK_ORDER.filter((key) => !chosen[key]).map((key) => PICK_NAMES[key])

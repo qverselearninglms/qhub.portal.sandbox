@@ -379,6 +379,7 @@ export function useCompleteEnrolment() {
         levelId: number | null
         entryMode: string
         modeOfStudy: string
+        gender?: string
       }
     }) => service.completeEnrolment(id, body),
     onSuccess: (detail, { id }) => {

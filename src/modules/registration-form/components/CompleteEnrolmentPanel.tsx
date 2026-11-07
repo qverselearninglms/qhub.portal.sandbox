@@ -7,9 +7,11 @@ import {
   COMPLETE_ENROLMENT_HEADING,
   COMPLETE_ENROLMENT_NOTE,
   CREATE_STUDENT_RECORD,
+  GENDER_OPTIONS,
   NO_CHOICES,
   PICK_LABELS,
   afterProgrammeChange,
+  closedProgrammeNote,
   levelNeeded,
   levelOptions,
   missingPicks,
@@ -110,6 +112,17 @@ const SELECT = {
   fontFamily: "inherit",
 } as const
 
+/** §6's sentence, drawn above the grid at `:407`. */
+const CLOSED_NOTE = {
+  fontSize: 12,
+  color: "var(--warn)",
+  background: "var(--warn-bg)",
+  borderRadius: 8,
+  padding: "7px 10px",
+  marginTop: 10,
+  lineHeight: 1.5,
+} as const
+
 const ERROR = {
   fontSize: 12,
   color: "var(--neg)",
@@ -182,6 +195,16 @@ export function CompleteEnrolmentPanel({
         levelId: needsLevel ? choices.levelId : null,
         entryMode: choices.entry,
         modeOfStudy: choices.mode,
+        /*
+         * OMITTED WHERE THE SERVER DID NOT ASK. `genderFrom()` reads a sent
+         * pick BEFORE it reads the submission's own answer, so sending an
+         * empty string on a registration that resolves fine would not be
+         * inert — `is_string('') && trim('') !== ''` is false, so it falls
+         * through, but a non-empty stale value would override the answer the
+         * student actually gave. Sending the key only when it was asked for
+         * keeps that impossible.
+         */
+        ...(picks.genderNeeded ? { gender: choices.gender } : {}),
       },
       setSaid
     )
@@ -191,6 +214,12 @@ export function CompleteEnrolmentPanel({
     <div style={WRAPPER}>
       <div style={HEADING}>{COMPLETE_ENROLMENT_HEADING}</div>
       <div style={NOTE}>{COMPLETE_ENROLMENT_NOTE}</div>
+
+      {picks.closedProgramme === null ? null : (
+        <div style={CLOSED_NOTE}>
+          {closedProgrammeNote(picks.closedProgramme)}
+        </div>
+      )}
 
       <div style={GRID}>
         <div>
@@ -296,6 +325,28 @@ export function CompleteEnrolmentPanel({
             ))}
           </select>
         </div>
+        {!picks.genderNeeded ? null : (
+          <div>
+            <label style={FIELD_LABEL} htmlFor="ce-gender">
+              {PICK_LABELS.gender}
+            </label>
+            <select
+              id="ce-gender"
+              style={SELECT}
+              value={choices.gender}
+              onChange={(event) =>
+                setChoices((was) => ({ ...was, gender: event.target.value }))
+              }
+            >
+              <option value="">{CHOOSE_PLACEHOLDER}</option>
+              {GENDER_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {said === null ? null : <div style={ERROR}>{said}</div>}

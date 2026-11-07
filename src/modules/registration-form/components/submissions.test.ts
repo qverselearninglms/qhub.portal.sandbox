@@ -70,6 +70,14 @@ const picks = (over: Partial<EnrolmentPicks> = {}): EnrolmentPicks => ({
   ],
   entryModes: ["UTME", "Direct entry", "Transfer"],
   modesOfStudy: ["Full-time", "Part-time", "Sandwich", "Distance"],
+  /*
+   * THE QUIET CASE IS THE DEFAULT. Almost every registration resolves its
+   * own gender and has an open programme, so the fixture defaults to the
+   * four-select panel with no note; the tests that want §5 or §6 ask for
+   * them by name, which is what makes those cases legible.
+   */
+  genderNeeded: false,
+  closedProgramme: null,
   ...over,
 })
 

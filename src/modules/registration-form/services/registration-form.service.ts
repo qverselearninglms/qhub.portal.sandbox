@@ -658,6 +658,13 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         levelId: number | null
         entryMode: string
         modeOfStudy: string
+        /*
+         * B168 §5, and the ONE key here the controller already read before
+         * the panel could send it: `completeEnrolment()` has always passed
+         * `$request->input('gender')` through to the repair. Optional,
+         * because it is sent only when the server reported gender missing.
+         */
+        gender?: string
       }
     ): Promise<SubmissionDetail> =>
       apiClient
