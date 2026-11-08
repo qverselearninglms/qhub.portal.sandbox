@@ -278,8 +278,20 @@ const OUTSTANDING_CONTROLS = [
    * RE-INDEXED AGAIN at B163, 777 -> 871: the drawer's three read states
    * added a loader above this row. Twice now for the same reason, which is
    * the case for the content key rather than against the guard.
+   *
+   * AND A THIRD TIME, 871 -> 882: MI:705's OWNER column. The control is
+   * unchanged — it is the same `<div onClick={onOpen}>` row wrapper, verified
+   * against HEAD before this line was moved — and an import plus a composed
+   * cell above it pushed it down eleven lines.
+   *
+   * Three re-indexes, none of them a real finding. The guard is right about
+   * the control and wrong about how it names it: a line number is an
+   * identifier that every unrelated edit invalidates, so this list reports a
+   * failure whenever the file grows ABOVE a known gap. The content key the
+   * note above asks for would end it, and after a third occurrence that is
+   * worth doing rather than noting again.
    */
-  "src/modules/institutions/components/InstitutionsView.tsx:871",
+  "src/modules/institutions/components/InstitutionsView.tsx:882",
   "src/modules/institutions/drawer/BulkImportTab.tsx:178",
 ]
 

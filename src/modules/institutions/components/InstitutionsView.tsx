@@ -1,6 +1,7 @@
 "use client"
 
 import { Suspense, useMemo, useState } from "react"
+import { ownerCell } from "@/modules/institutions/components/institution-owner"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Search } from "lucide-react"
 
@@ -48,7 +49,13 @@ import { envelopeMessage, errorMessage, errorStatus } from "@/lib/api-error"
  * reading "Contact registry". One fixed width resolves identically everywhere,
  * which is the whole reason the drawing gives the column a number at all.
  */
-const GRID = "1.5fr 120px 110px 130px 1.2fr 160px 164px"
+/*
+ * MI:705's eight columns. OWNER is the second and was missing until B172's
+ * pass — its 120px track is the canvas's own width for it; the rest of this
+ * grid is left as shipped rather than re-cut to the canvas's other tracks,
+ * which is a separate fidelity question.
+ */
+const GRID = "1.5fr 120px 120px 110px 130px 1.2fr 160px 164px"
 
 /**
  * Rows a page (bundle 74). Eight, like every other console table.
@@ -492,6 +499,7 @@ function Institutions({ initialOpenId }: { initialOpenId?: number }) {
           }}
         >
           <div>INSTITUTION</div>
+          <div>OWNER</div>
           <div>REGION</div>
           <div>LEARNERS</div>
           <div>LAST SYNC</div>
@@ -866,6 +874,9 @@ function InstitutionRow({
   })
   const refusal = contactRefusal(contact.error)
 
+  /* MI:705's OWNER cell — the four values MI:5574 composes. */
+  const owner = ownerCell(row.ownerName)
+
   return (
     <div style={{ borderTop: "1px solid var(--line2)" }}>
       <div
@@ -943,6 +954,57 @@ function InstitutionRow({
             </span>
           </span>
         </button>
+
+        {/*
+          OWNER — MI:705, the staff member who deployed this instance.
+
+          A 22px initials avatar then the name, exactly as the canvas draws
+          it (MI:713), with `ownerCell()` composing the four values off
+          MI:5574. The drawer has shown this fact all along, on its header
+          row and its DEPLOYMENT card; the list simply never drew the column.
+
+          `aria-hidden` on the avatar because it is the name beside it in
+          two letters — a screen reader announcing "A R, A. Rivera" reads the
+          owner twice.
+        */}
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+            minWidth: 0,
+          }}
+        >
+          <span
+            aria-hidden
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 99,
+              background: owner.background,
+              color: owner.initialsColor,
+              fontSize: 9.5,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flex: "0 0 22px",
+            }}
+          >
+            {owner.initials}
+          </span>
+          <span
+            style={{
+              fontSize: 12.5,
+              color: owner.nameColor,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {owner.name}
+          </span>
+        </span>
 
         {/*
           REGION. No region or country is recorded against a tenant anywhere in

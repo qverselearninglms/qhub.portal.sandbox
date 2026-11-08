@@ -15,6 +15,22 @@ export type EstateInstitution = {
   domain: string | null
 
   status: string
+
+  /**
+   * The staff member who deployed this instance — MI:705's OWNER column.
+   *
+   * THE NAME ALONE. The drawer's `deployedBy` object carries three more
+   * facts (the email, the instant and the "how" sentence) for its DEPLOYMENT
+   * card, and each costs more queries; the estate list draws none of them,
+   * so the rollup serves one string resolved for the whole estate in two
+   * queries by `TenantDeploymentOwnerService::namesFor()`.
+   *
+   * NULL MEANS NOBODY RECORDED, which the cell draws as "Not recorded". A
+   * school stood up by an unattended run answers 'System' — a recorded
+   * owner, and a different fact.
+   */
+  ownerName: string | null
+
   plan: string | null
   programCategories: string[]
   health: HealthStatus

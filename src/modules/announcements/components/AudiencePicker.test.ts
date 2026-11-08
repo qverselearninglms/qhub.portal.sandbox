@@ -35,6 +35,7 @@ function institution(
   return {
     slug: over.name.toLowerCase().replace(/\s+/g, "-"),
     domain: null,
+    ownerName: null,
     status: "ACTIVE",
     plan: null,
     programCategories: [],

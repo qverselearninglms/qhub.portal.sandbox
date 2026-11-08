@@ -435,6 +435,7 @@ function estate(over: Partial<EstateInstitution> = {}): EstateInstitution {
     name: "Kwame Nkrumah UST",
     slug: "knust",
     domain: null,
+    ownerName: null,
     status: "PROVISIONING",
     plan: null,
     programCategories: [],

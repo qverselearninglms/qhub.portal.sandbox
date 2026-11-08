@@ -44,6 +44,9 @@ function row(
     name,
     slug,
     domain,
+    // MI:705's OWNER column. Null is the "Not recorded" case; cases that
+    // need a name pass one explicitly.
+    ownerName: null,
     openIssue: null,
     contactEmail: null,
     status: "active",
@@ -517,8 +520,18 @@ describe("the view's wiring of ?q=", () => {
       (m) => m[1]
     )
 
+    /*
+     * EIGHT, AND IT WAS SEVEN — this guard had pinned the drop.
+     *
+     * MI:705 draws INSTITUTION · OWNER · REGION · LEARNERS · LAST SYNC ·
+     * OPEN ISSUE · HEALTH. The console shipped it without OWNER, and this
+     * case asserted the shipped six under a name that says "the columns the
+     * draft draws" — so the missing column was not merely absent, it was
+     * held in place by the test that exists to catch exactly that.
+     */
     expect(headers).toEqual([
       "INSTITUTION",
+      "OWNER",
       "REGION",
       "LEARNERS",
       "LAST SYNC",
@@ -544,7 +557,11 @@ describe("the view's wiring of ?q=", () => {
    * keeps the table a table.
    */
   it("keeps the drawn column widths, on a last track that is a fixed width", () => {
-    expect(code).toContain('"1.5fr 120px 110px 130px 1.2fr 160px 164px"')
+    // OWNER's 120px track is the canvas's own width for it, inserted in
+    // second place; every other track is unchanged, so the one column that
+    // moved is the one that was missing.
+    expect(code).toContain('"1.5fr 120px 120px 110px 130px 1.2fr 160px 164px"')
+    expect(code).not.toContain('"1.5fr 120px 110px 130px 1.2fr 160px 164px"')
     expect(code).not.toContain('"1.5fr 120px 110px 130px 1.2fr 160px 40px"')
     // Not content-sized: the header and the rows share this one constant.
     expect(code).not.toContain('"1.5fr 120px 110px 130px 1.2fr 160px auto"')
