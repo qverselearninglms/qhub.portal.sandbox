@@ -77,7 +77,14 @@ export function WebsiteTab({ tenantId }: { tenantId: number }) {
       />
 
       <EmbeddedScreen label="Website">
-        <WebsiteBuilder tenantId={tenantId} />
+        {/*
+          `embedded` is the canvas's `embed` flag (`Website Builder.dc.html:157`)
+          and it governs the preview frame's height: 720 here, and
+          `window.innerHeight - 200` on the full-screen route. The drawer's own
+          box is `calc(100vh - 230px)`, so the route's figure would size the
+          frame to a viewport this pane does not have.
+        */}
+        <WebsiteBuilder tenantId={tenantId} embedded />
       </EmbeddedScreen>
     </div>
   )

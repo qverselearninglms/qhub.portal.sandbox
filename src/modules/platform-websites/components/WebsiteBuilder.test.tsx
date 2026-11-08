@@ -3366,12 +3366,44 @@ describe("the note under the preview frame, :121 (B167 §3)", () => {
    * actually at. A note that named the other device, or a percentage that did
    * not match the scale beside it, would be worse than no note: the one fact
    * it carries is that what is on screen is the DRAFT.
+   *
+   * ===================================================================
+   * THE PERCENTAGE IS READ OFF THE FRAME, NOT COPIED INTO THE TEST
+   * ===================================================================
+   * This case used to assert the literal "Desktop preview at 42%", and 42%
+   * was the fixed `PREVIEW_SCALE.Desktop` the console shipped instead of the
+   * canvas's measured one. So the guard meant to catch a note disagreeing
+   * with its frame was instead HOLDING THE DEFECT IN PLACE: the console drew
+   * every site at 42% in a column wide enough for 90%, this case agreed, and
+   * nothing read as broken.
+   *
+   * What it pins now is the RELATION — the number in the sentence is the
+   * scale the page is really painted at, whatever that scale is. The rule
+   * that produces the scale is pinned separately, over varying widths, in
+   * `drawn.test.ts`; a literal here could only ever re-freeze it.
    */
-  it("names the desktop preview and its real scale", async () => {
+  it("names the desktop preview at the scale the frame is really at", async () => {
     await mount()
 
-    expect(noteEl()?.textContent).toBe(
-      "Desktop preview at 42% · this is the draft. " +
+    const note = noteEl()?.textContent ?? ""
+    const said = /Desktop preview at (\d+)%/.exec(note)
+
+    expect(said, `no percentage in the note: ${note}`).toBeTruthy()
+
+    /* The transform on the page inside the frame is the scale on screen. */
+    const painted = Array.from(host.querySelectorAll("div"))
+      .map((d) =>
+        /transform: scale\(([0-9.]+)\)/.exec(d.getAttribute("style") ?? "")
+      )
+      .find((m) => m !== null)
+
+    expect(painted, "the previewed page's own transform").toBeTruthy()
+
+    expect(Number(said?.[1])).toBe(Math.round(Number(painted?.[1]) * 100))
+
+    /* And the rest of the sentence, which is fixed copy. */
+    expect(note).toBe(
+      `Desktop preview at ${said?.[1]}% · this is the draft. ` +
         "The live site changes only when you publish."
     )
   })

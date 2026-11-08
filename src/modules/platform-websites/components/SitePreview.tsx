@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { todayWat } from "@/lib/datetime"
 
+import { type PreviewFrame, previewFrame } from "../drawn"
 import { type Site, type SiteSection, themeById } from "../types"
 
 /**
@@ -1538,14 +1539,21 @@ function Section({ site, section }: { site: Site; section: SiteSection }) {
 export function SitePreview({
   site,
   selected,
-  width = 1200,
-  scale = 0.42,
+  frame = previewFrame("Desktop", 0, 900, true),
 }: {
   site: Site
   selected: string | null
-  width?: number
-  scale?: number
+  /**
+   * The geometry, derived by `previewFrame()` off the MEASURED column width.
+   *
+   * It defaults to the canvas's own pre-measure state (`S.cw` starts at 900,
+   * `:143`) so a caller that has not measured yet draws a sensible frame
+   * rather than a collapsed one. It must NOT default to a fixed scale: that
+   * was the defect this replaced.
+   */
+  frame?: PreviewFrame
 }) {
+  const { width, scale } = frame
   const host = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
   const [pageHeight, setPageHeight] = useState(0)
@@ -1600,11 +1608,16 @@ export function SitePreview({
     <div
       ref={host}
       style={{
-        height: 560,
+        /*
+         * `H` from the canvas (`:231`) and no longer a 560 literal. The box is
+         * what the operator sees through; the page inside it scrolls.
+         */
+        height: frame.height,
         overflow: "auto",
         borderRadius: 8,
         border: "1px solid var(--line)",
-        background: "#fff",
+        /* `pvBg` — white behind a desktop page, the panel behind a phone. */
+        background: frame.background,
       }}
     >
       {/* The collapsed box: as tall as the PAINTED page, so the pane's scroll
@@ -1618,6 +1631,16 @@ export function SitePreview({
             transformOrigin: "top left",
             fontFamily: SITE_FONT,
             color: INK,
+            /*
+             * `fx` / `fy` / `fr` — zero for a desktop page, which fills the
+             * box, and the phone's centring and 22px corners. A margin rather
+             * than a `translate()`, because the transform slot already carries
+             * the scale and a translate written into it would be scaled too.
+             */
+            marginLeft: frame.offsetX,
+            marginTop: frame.offsetY,
+            borderRadius: frame.radius,
+            overflow: frame.radius === "0" ? undefined : "hidden",
           }}
         >
           {drawn.map((section) => (

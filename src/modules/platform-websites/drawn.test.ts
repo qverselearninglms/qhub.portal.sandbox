@@ -52,6 +52,7 @@ import {
   photoVerb,
   removeTone,
   seedListRow,
+  previewFrame,
   previewNote,
 } from "@/modules/platform-websites/drawn"
 
@@ -1053,5 +1054,131 @@ describe("the preview's own note, :121 (B167 §3)", () => {
    */
   it("asks for uploads rather than for photos", () => {
     expect(PUBLISH_WAITS_FOR_UPLOADS).toBe("Wait for uploads to finish.")
+  })
+})
+
+describe("the preview frame's geometry", () => {
+  /*
+   * ===================================================================
+   * THE CASE THAT KILLS THE DEFECT
+   * ===================================================================
+   * The console shipped `PREVIEW_SCALE = { Desktop: 0.42, Phone: 0.9 }` — two
+   * literals with no canvas behind them — so every school's site drew at 42%
+   * inside a column wide enough for 90%, with the rest of the column empty
+   * beside it. The note under the frame reported "42%" truthfully, and the
+   * component guard asserted that literal, so nothing read as broken.
+   *
+   * TWO WIDTHS, TWO SCALES, and that pair is the whole point: a fixed-scale
+   * implementation passes any single-width assertion. It can only fail a case
+   * that asks what happens when the column CHANGES.
+   */
+  it("scales a desktop page to the column it is measured in", () => {
+    const narrow = previewFrame("Desktop", 640, 900, true)
+    const wide = previewFrame("Desktop", 1216, 900, true)
+
+    expect(narrow.scale).toBeCloseTo(640 / 1280, 5)
+    expect(wide.scale).toBeCloseTo(1216 / 1280, 5)
+
+    /* The discriminating half: the two must not be the same number. */
+    expect(narrow.scale).not.toBe(wide.scale)
+  })
+
+  it("never blows a page up past its own size", () => {
+    /*
+     * `Math.min(1, cw / 1280)` is a CEILING and not a fit. A column wider
+     * than the page would otherwise paint the site at 150%, which shows an
+     * operator type and images no visitor sees.
+     */
+    expect(previewFrame("Desktop", 1920, 900, true).scale).toBe(1)
+    expect(previewFrame("Desktop", 1280, 900, true).scale).toBe(1)
+  })
+
+  it("lays a desktop page out to 1280, or to the column when that is wider", () => {
+    /*
+     * `Math.max(1280, cw)` — NOT the same number as the scale's divisor, and
+     * not the 1200 that shipped. A narrow column lays out at 1280 and is
+     * scaled down whole; a wide one lays out to the column so the site fills
+     * it instead of leaving a margin.
+     */
+    expect(previewFrame("Desktop", 640, 900, true).width).toBe(1280)
+    expect(previewFrame("Desktop", 1920, 900, true).width).toBe(1920)
+  })
+
+  it("falls back to the canvas's own 900 before the first measure", () => {
+    /*
+     * `cw = Math.max(320, S.cw || 900)`. A ResizeObserver has not fired on
+     * the first paint, so the width is 0 — and a frame derived from 0 would
+     * collapse to the 320 floor and draw the site at 25%.
+     */
+    const unmeasured = previewFrame("Desktop", 0, 900, true)
+
+    expect(unmeasured).toEqual(previewFrame("Desktop", 900, 900, true))
+    expect(unmeasured.scale).toBeCloseTo(900 / 1280, 5)
+  })
+
+  it("holds a floor of 320 for a genuinely tiny column", () => {
+    expect(previewFrame("Desktop", 100, 900, true).scale).toBeCloseTo(
+      320 / 1280,
+      5
+    )
+  })
+
+  it("leaves a phone preview unscaled and centres it", () => {
+    /*
+     * `fs: 1`. The 0.9 that shipped made every phone preview 351px wide — a
+     * width no device has, so the site's own media queries resolved for a
+     * screen nobody owns.
+     */
+    const phone = previewFrame("Phone", 900, 900, true)
+
+    expect(phone.scale).toBe(1)
+    expect(phone.width).toBe(390)
+    expect(phone.offsetX).toBe(Math.round((900 - 390) / 2))
+    expect(phone.offsetY).toBe(16)
+    expect(phone.radius).toBe("22px")
+    expect(phone.background).toBe("var(--panel)")
+  })
+
+  it("keeps the phone frame unscaled however wide the column is", () => {
+    /*
+     * The pair again, in the other direction: the desktop scale MUST move
+     * with the column and the phone scale MUST NOT. Asserting only one of
+     * those passes for an implementation that scales both or neither.
+     */
+    expect(previewFrame("Phone", 400, 900, true).scale).toBe(1)
+    expect(previewFrame("Phone", 1920, 900, true).scale).toBe(1)
+  })
+
+  it("takes the embedded height from the drawer and the route's from the viewport", () => {
+    /*
+     * `H = embed ? 720 : Math.max(560, window.innerHeight - 200)`.
+     */
+    expect(previewFrame("Desktop", 900, 1200, true).height).toBe(720)
+    expect(previewFrame("Desktop", 900, 1200, false).height).toBe(1000)
+
+    /* The 560 floor, for a short window. */
+    expect(previewFrame("Desktop", 900, 600, false).height).toBe(560)
+  })
+
+  it("gives the desktop frame white behind it and no corners", () => {
+    const desk = previewFrame("Desktop", 900, 900, true)
+
+    expect(desk.background).toBe("#fff")
+    expect(desk.radius).toBe("0")
+    expect(desk.offsetX).toBe(0)
+    expect(desk.offsetY).toBe(0)
+  })
+
+  it("reports a scale the note can print as the canvas prints it", () => {
+    /*
+     * The two halves have to agree or the sentence under the frame lies. The
+     * note's own wording is pinned elsewhere; what matters here is that it is
+     * fed the frame's scale and not a second literal.
+     */
+    const frame = previewFrame("Desktop", 1216, 900, true)
+
+    expect(previewNote("Desktop", frame.scale)).toContain(
+      `Desktop preview at ${Math.round(frame.scale * 100)}%`
+    )
   })
 })

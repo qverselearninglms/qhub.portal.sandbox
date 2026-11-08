@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { clockWat, dayTimeWat } from "@/lib/datetime"
@@ -18,6 +18,7 @@ import {
   LOGO_UPDATED,
   PHOTO_UPLOADING,
   PHOTO_UPLOAD_FAILED,
+  previewFrame,
   previewNote,
   PUBLISH_WAITS_FOR_UPLOADS,
   REMOVE_ITEM_BODY,
@@ -2575,18 +2576,34 @@ function VersionsTab({
  * ===================================================================== */
 
 /**
- * What the two preview frames scale to.
+ * The viewport height assumed until measured — the canvas's own fallback
+ * (`Website Builder.dc.html:231` reads
+ * `typeof window !== "undefined" ? window.innerHeight : 900`).
  *
- * NAMED BECAUSE THE NOTE UNDER THE FRAME REPORTS IT — `:121` prints
- * "Desktop preview at {n}%", and a second literal would be a sentence that
- * eventually disagrees with the frame above it.
+ * There is no companion constant for the WIDTH here: the canvas's
+ * `cw = Math.max(320, S.cw || 900)` falls back inside the derivation, so
+ * `previewFrame()` owns that one and a second copy of 900 in this file would
+ * be a number with no reader.
  */
-const PREVIEW_SCALE: Record<"Desktop" | "Phone", number> = {
-  Desktop: 0.42,
-  Phone: 0.9,
-}
+const PREVIEW_ASSUMED_VIEWPORT = 900
 
-export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
+export function WebsiteBuilder({
+  tenantId,
+  embedded = false,
+}: {
+  tenantId: number
+  /**
+   * Whether this is the drawer's embedded screen rather than the full-screen
+   * route — the canvas's `embed` flag (`:157`).
+   *
+   * It is the frame's height and nothing else here: `H = embed ? 720 :
+   * Math.max(560, window.innerHeight - 200)`. The other half of `embed`,
+   * `full: !embed`, suppresses the standalone page's breadcrumb and H1, and
+   * this component never drew either — the route supplies that chrome and the
+   * drawer supplies `DrawerPaneHeader` — so there is nothing to suppress.
+   */
+  embedded?: boolean
+}) {
   const { data: site, isLoading, isError } = useSite(tenantId)
   const { can } = usePlatformPermissions()
   const publish = usePublishSite(tenantId)
@@ -2601,6 +2618,78 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [device, setDevice] = useState<"Desktop" | "Phone">("Desktop")
+
+  /*
+   * ===================================================================
+   * THE PREVIEW IS MEASURED, NOT ASSUMED
+   * ===================================================================
+   * `Website Builder.dc.html:149-150` keeps a ref on the preview box and
+   * observes it:
+   *
+   *   const m = () => { const el = this.wrapRef.current;
+   *                     if (el) this.setState({ cw: el.clientWidth }); };
+   *   this._ro = window.ResizeObserver ? new ResizeObserver(m) : null;
+   *   if (this._ro && this.wrapRef.current) this._ro.observe(this.wrapRef.current);
+   *   setTimeout(m, 60);
+   *
+   * A RESIZE OBSERVER AND A DEFERRED FIRST MEASURE, because both cases happen
+   * here. The drawer animates open, so a width read during the first paint is
+   * the width of a box mid-transition — that is the `setTimeout(m, 60)`. And
+   * the drawer is resizable and the rail collapses, so the width changes after
+   * that — that is the observer. Reading it once at mount is how a measured
+   * scale silently becomes a fixed one again.
+   *
+   * THE REF SITS ON A BARE WRAPPER around the preview rather than on the
+   * panel, so `clientWidth` is the box's own width with no padding to
+   * subtract. The arithmetic version of this drifts the moment the panel's
+   * padding changes.
+   */
+  const previewWrap = useRef<HTMLDivElement>(null)
+  const [columnWidth, setColumnWidth] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(PREVIEW_ASSUMED_VIEWPORT)
+
+  useEffect(() => {
+    const node = previewWrap.current
+
+    if (node === null) return
+
+    const measure = () => setColumnWidth(node.clientWidth)
+
+    /*
+     * Deferred, not immediate: see the `setTimeout(m, 60)` above. The
+     * observer's own first callback fires on observe, which covers the case
+     * where the box is already at its final width.
+     */
+    const timer = window.setTimeout(measure, 60)
+
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+
+    observer?.observe(node)
+
+    return () => {
+      window.clearTimeout(timer)
+      observer?.disconnect()
+    }
+  }, [])
+
+  /*
+   * `window.innerHeight - 200`, read in an effect rather than at render.
+   * Reading `window` while rendering gives the server a different answer from
+   * the client and React replaces the markup on hydration; the fallback is the
+   * canvas's own 900. Only the full-screen route uses it — embedded, `H` is a
+   * fixed 720.
+   */
+  useEffect(() => {
+    const measure = () => setViewportHeight(window.innerHeight)
+
+    measure()
+    window.addEventListener("resize", measure)
+
+    return () => window.removeEventListener("resize", measure)
+  }, [])
+
+  const frame = previewFrame(device, columnWidth, viewportHeight, embedded)
 
   /*
    * `sites.manage` is the write grant and `sites.publish` is its own, so a
@@ -2929,12 +3018,10 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
         </div>
 
         <div style={{ ...PANEL, flex: 1, minWidth: 0, padding: 10 }}>
-          <SitePreview
-            site={site}
-            selected={selected}
-            width={device === "Phone" ? 390 : 1200}
-            scale={PREVIEW_SCALE[device]}
-          />
+          {/* The measured box — `wrapRef`, `:118`. */}
+          <div ref={previewWrap}>
+            <SitePreview site={site} selected={selected} frame={frame} />
+          </div>
 
           {/*
             `:121` — WHAT THE PREVIEW IS, under the frame. 12px `var(--txt3)`,
@@ -2958,7 +3045,7 @@ export function WebsiteBuilder({ tenantId }: { tenantId: number }) {
               lineHeight: 1.5,
             }}
           >
-            {previewNote(device, PREVIEW_SCALE[device])}
+            {previewNote(device, frame.scale)}
           </div>
         </div>
       </div>

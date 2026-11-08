@@ -363,6 +363,119 @@ export function previewNote(
   )
 }
 
+/* ---------------- the preview frame's geometry - :231-234 ---------------- */
+
+/** The widest a desktop page lays out at before the frame has to shrink it. */
+export const PREVIEW_PAGE_WIDTH = 1280
+
+/** The phone frame's own width - `fw: 390`, and it is never scaled. */
+export const PREVIEW_PHONE_WIDTH = 390
+
+export type PreviewFrame = {
+  /** `fw` - the width the page LAYS OUT at, before the transform. */
+  width: number
+  /** The height the frame OCCUPIES on screen, after the transform. */
+  height: number
+  /** `fs` - the transform's scale. */
+  scale: number
+  /** `fx` - how far in from the left the frame sits. */
+  offsetX: number
+  /** `fy` - how far down from the top. */
+  offsetY: number
+  /** `fr` - the frame's corner radius. */
+  radius: string
+  /** `pvBg` - what shows around the frame. */
+  background: string
+}
+
+/**
+ * The preview frame, derived exactly as `Website Builder.dc.html:231-234`
+ * derives it.
+ *
+ * ```
+ * const H = embed ? 720 : Math.max(560, window.innerHeight - 200),
+ *       cw = Math.max(320, S.cw || 900);
+ * if (S.dev === "phone") { fw: 390, fh: H - 32, fs: 1,
+ *                          fx: Math.round((cw - 390) / 2), fy: 16,
+ *                          fr: "22px", pvBg: "var(--panel)" }
+ * else { const sc = Math.min(1, cw / 1280);
+ *        fw: Math.max(1280, cw), fh: Math.round(H / sc), fs: sc,
+ *        fx: 0, fy: 0, fr: "0", pvBg: "#fff" }
+ * ```
+ *
+ * ===================================================================
+ * THE SCALE IS MEASURED, AND SHIPPING IT FIXED WAS THE DEFECT
+ * ===================================================================
+ * What shipped was `PREVIEW_SCALE = { Desktop: 0.42, Phone: 0.9 }` - two
+ * literals with no canvas behind them. The canvas has never had a fixed
+ * scale: it observes its own container and divides. So the console drew every
+ * school's site at 42% inside a column wide enough for 90%, and the note
+ * under the frame reported "Desktop preview at 42%" - truthfully, which is
+ * why nothing read as broken. The frame was a third of the width it had, with
+ * the rest of the column empty beside it.
+ *
+ * `Math.min(1, ...)` is a CEILING and not a fit: a column wider than 1280
+ * shows the page at its own size rather than blown up past it.
+ *
+ * `Math.max(1280, cw)` is the other half and it is not the same number as the
+ * scale's divisor. A column WIDER than 1280 gets a page laid out to the
+ * column, so the site fills it instead of leaving a margin; a narrower one
+ * still lays out at 1280 and is scaled down whole. Shipping `width: 1200`
+ * meant the preview was never the page a visitor sees at any width.
+ *
+ * ===================================================================
+ * THE PHONE FRAME IS UNSCALED
+ * ===================================================================
+ * `fs: 1`. A phone preview at 390px needs no shrinking in a 340px-rail
+ * layout, and the 0.9 that shipped made every phone preview 351px - a width
+ * no device has, so the site's own media queries resolved for a screen nobody
+ * owns. It is CENTRED instead, which is what `fx` does, and `H - 32` with
+ * `fy: 16` is that centring in the other axis.
+ *
+ * `containerWidth` of 0 is the state before the first measure; the canvas's
+ * `S.cw || 900` falls back to the same 900 its initial state carries, so the
+ * first paint is a sensible width rather than a collapsed one.
+ *
+ * THE DESKTOP HEIGHT IS `H`, NOT THE CANVAS'S `fh`. `fh: Math.round(H / sc)`
+ * is the height an IFRAME is given so that, once scaled, it paints H tall -
+ * the canvas's only way to show another screen. Here the page is a component
+ * and the transform is applied to it directly, so the box that holds it is
+ * given H and the division would double-count.
+ */
+export function previewFrame(
+  device: "Desktop" | "Phone",
+  containerWidth: number,
+  viewportHeight: number,
+  embedded: boolean
+): PreviewFrame {
+  const H = embedded ? 720 : Math.max(560, viewportHeight - 200)
+  const cw = Math.max(320, containerWidth || 900)
+
+  if (device === "Phone") {
+    return {
+      width: PREVIEW_PHONE_WIDTH,
+      height: H - 32,
+      scale: 1,
+      offsetX: Math.round((cw - PREVIEW_PHONE_WIDTH) / 2),
+      offsetY: 16,
+      radius: "22px",
+      background: "var(--panel)",
+    }
+  }
+
+  const scale = Math.min(1, cw / PREVIEW_PAGE_WIDTH)
+
+  return {
+    width: Math.max(PREVIEW_PAGE_WIDTH, cw),
+    height: H,
+    scale,
+    offsetX: 0,
+    offsetY: 0,
+    radius: "0",
+    background: "#fff",
+  }
+}
+
 /* ─────────────────────────── the logo plate — :92-93 ─────────────────────── */
 
 /**
