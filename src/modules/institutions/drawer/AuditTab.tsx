@@ -22,8 +22,8 @@ import {
   type DateRange,
 } from "@/modules/platform-shared/DateRangeModal"
 import {
+  auditActionLine,
   auditCategoryTone,
-  recordedLine,
 } from "@/modules/platform-team/audit-sentence"
 import { useInstitutionActivity } from "@/modules/platform-observability/hooks/use-observability"
 import type { ActivityEntry } from "@/modules/platform-observability/types"
@@ -1027,6 +1027,18 @@ export function AuditTab({
                 'Recorded {event}', for example 'Recorded login' … Raw verbs
                 in capitals are never shown."
 
+                B172 §1 completes it with the suffix: " · {entity}", the
+                `entityType` in the same readable form — "Recorded create ·
+                fee type" — and NO `entityId`, because "Database ids aren't
+                shown to a registrar." The fleet log keeps its own §G3 suffix
+                for Qverse staff, so two readers get two suffixes off one
+                verb rule.
+
+                AND NO MONO HERE: "On this per-institution log the school
+                reads it too, so no mono and no capitals." This cell never
+                had it; the sibling history cards still carry §G3's mono
+                shape, which B172 scopes its removal away from.
+
                 EVERY ROW ON THIS WIRE IS THE NO-SENTENCE CASE. The read
                 serves `action`, `actor`, `entityType`, `entityId`,
                 `createdAt` and `ip`, and no sentence — so §12's first clause
@@ -1047,7 +1059,7 @@ export function AuditTab({
                   textOverflow: "ellipsis",
                 }}
               >
-                {recordedLine(a.action)}
+                {auditActionLine(a.action, a.entityType)}
               </div>
               <div>
                 <span

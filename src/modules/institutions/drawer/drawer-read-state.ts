@@ -63,12 +63,32 @@ export function drawerReadState({
  * the skeleton without the line rather than composing one. Reported to Design
  * rather than filled in; see DESIGN_NOTE_B163_loading_line_without_a_name.
  */
-export function drawerLoadingLine(
-  name: string | null | undefined
-): string | null {
+/**
+ * The name-less wording, ruled by B172 §4.
+ *
+ * It returned NULL without a name, and the line simply did not draw. That was
+ * the honest shipped answer while the question was open — the three candidate
+ * wordings were all authored copy nobody had drawn — and the case is reached
+ * on exactly the path B163 exists to fix: a session restore or a bookmark to
+ * `/platform/{id}`, where there is no clicked row and the estate list that
+ * would name the institution is still in flight.
+ *
+ * B172 §4: "'Loading this institution…' (the canvas's `|| \"this
+ * institution\"`) stands as the name-less wording for the drawer. It's
+ * reviewed copy as of this ruling. Never use the id."
+ *
+ * So the canvas's own fallback at `Marketing Intelligence.dc.html:8959` is
+ * now reviewed rather than an unreachable demo guard, and it is lifted
+ * verbatim. The id is still never used: "Loading institution 41…" names a
+ * database row at an operator, which §4 forbids and which no other console
+ * surface does.
+ */
+export const DRAWER_LOADING_UNNAMED = "Loading this institution…"
+
+export function drawerLoadingLine(name: string | null | undefined): string {
   const named = (name ?? "").trim()
 
-  return named === "" ? null : `Loading ${named}…`
+  return named === "" ? DRAWER_LOADING_UNNAMED : `Loading ${named}…`
 }
 
 /** The failure card's title (MI:2397). */

@@ -245,9 +245,59 @@ export function auditCategoryTone(category: string): AuditCategoryTone {
  * this console draws for a value it does not have.
  */
 export function recordedEvent(action: string | null | undefined): string {
-  const readable = (action ?? "").replace(/_/g, " ").trim().toLowerCase()
+  return readableName(action)
+}
+
+/**
+ * A machine name as a reader's words — the one humaniser, used for the verb
+ * and for the entity beside it.
+ *
+ * TWO SHAPES REACH THIS, which is why it is not a `replace(/_/g, " ")`.
+ * Actions arrive SCREAMING_SNAKE (`TENANT_DEPARTMENT_CREATED`, `LOGIN`) and
+ * entity types arrive PascalCase (`FeeType`, `Setting`, `Student`). B172 §1
+ * gives one rule for both — "in sentence case, with underscores turned to
+ * spaces" — and its worked example is "Recorded create · fee type", so
+ * `FeeType` has to become "fee type" and not "feetype".
+ *
+ * Splitting on the lower→upper boundary as well as on underscores handles
+ * both, and does nothing to a name that is already one word or already
+ * snake: `LOGIN` has no such boundary and stays "login".
+ */
+export function readableName(value: string | null | undefined): string {
+  const readable = (value ?? "")
+    .replace(/_/g, " ")
+    // `FeeType` → `Fee Type`, leaving `FEE_TYPE` and `LOGIN` untouched.
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
 
   return readable === "" ? "—" : readable
+}
+
+/**
+ * The institution audit table's ACTION cell — B172 §1, in full.
+ *
+ * "Recorded {event}", then " · {entity}" where the row names one. For
+ * example "Recorded create · fee type".
+ *
+ * NO `entityId`, and that is the half worth stating: §1 says "Database ids
+ * aren't shown to a registrar. The fleet log keeps its own §G3 suffix for
+ * Qverse staff." So this composer is the SCHOOL-FACING one and the fleet
+ * panel keeps its own — two readers, two suffixes, one verb rule.
+ *
+ * NO MONO EITHER, on this surface: "On this per-institution log the school
+ * reads it too, so no mono and no capitals." The cell draws in the body face,
+ * which is also what the canvas writes for it.
+ */
+export function auditActionLine(
+  action: string | null | undefined,
+  entityType?: string | null
+): string {
+  const line = recordedLine(action)
+  const entity = (entityType ?? "").trim()
+
+  return entity === "" ? line : `${line} · ${readableName(entity)}`
 }
 
 /** The whole fallback line, for a surface that draws it as one string. */

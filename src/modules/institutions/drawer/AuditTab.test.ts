@@ -1009,11 +1009,13 @@ describe("the audit log row's drawn treatment", () => {
 
     // B171 §12 put the cell through `recordedLine()`; the SUBJECT of this
     // case is unchanged — the cell is drawn in the body face, not mono.
-    expect(action).toContain("{recordedLine(a.action)}")
-    expect(action).not.toContain("{a.action}\n")
-    expect(
-      action.slice(0, action.indexOf("{recordedLine(a.action)}"))
-    ).not.toContain("qhub-mono")
+    // B172 §1 added the entity suffix; the SUBJECT is unchanged — the cell
+    // is drawn in the body face, and §1 says so out loud for this surface:
+    // "no mono and no capitals".
+    const cell = "{auditActionLine(a.action, a.entityType)}"
+
+    expect(action).toContain(cell)
+    expect(action.slice(0, action.indexOf(cell))).not.toContain("qhub-mono")
   })
 
   it("still draws mono on the two cells that are drawn mono", () => {

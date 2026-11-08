@@ -62,13 +62,26 @@ describe("the loading line", () => {
     expect(drawerLoadingLine("Unilag")).not.toContain("...")
   })
 
-  it("answers nothing when no name is in hand, rather than composing one", () => {
-    // The session-restore path: `/platform/{id}` opens the drawer with no
-    // clicked row and an estate list still in flight. The canvas has no
-    // name-less wording, so the surface draws the skeleton without the line.
+  it("says the ruled name-less wording when no name is in hand", () => {
+    /*
+     * The session-restore path: `/platform/{id}` opens the drawer with no
+     * clicked row and an estate list still in flight.
+     *
+     * THIS CASE USED TO ASSERT NULL, and that was the right shipped answer
+     * while the question was open — the three candidate wordings were all
+     * authored copy nobody had drawn. B172 §4 settles it: "'Loading this
+     * institution…' … stands as the name-less wording for the drawer. It's
+     * reviewed copy as of this ruling. Never use the id."
+     */
     for (const nothing of [null, undefined, "", "   "]) {
-      expect(drawerLoadingLine(nothing)).toBeNull()
+      expect(drawerLoadingLine(nothing)).toBe("Loading this institution…")
     }
+  })
+
+  it("never names the institution by its id", () => {
+    // §4's second clause, pinned separately because it is the thing a
+    // future reader will reach for when a name is missing.
+    expect(drawerLoadingLine(null)).not.toMatch(/\d/)
   })
 
   it("does not leave a space where a trimmed name was", () => {

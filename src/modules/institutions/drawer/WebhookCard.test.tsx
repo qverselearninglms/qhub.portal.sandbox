@@ -66,7 +66,32 @@ const config = (over: Record<string, unknown> = {}) => ({
   data: {
     provider: "globalpay",
     hasAdapter: true,
-    providers: [],
+    /*
+     * B172 §3 — the card reads the SELECTED provider's own row and hides
+     * when it serves no webhook, so this fixture has to carry one. It was
+     * `providers: []`, which is now the "hidden" case and made every URL
+     * assertion below render nothing.
+     */
+    providers: [
+      {
+        provider: "globalpay",
+        hasAdapter: true,
+        opensCheckouts: true,
+        servesWebhook: true,
+      },
+      {
+        provider: "paystack",
+        hasAdapter: true,
+        opensCheckouts: true,
+        servesWebhook: true,
+      },
+      {
+        provider: "transactpay",
+        hasAdapter: true,
+        opensCheckouts: true,
+        servesWebhook: false,
+      },
+    ],
     mode: "live",
     modeLabel: "Live",
     status: "ready_live",
@@ -194,5 +219,75 @@ describe("what the card does not draw", () => {
     await render()
 
     expect(text()).not.toContain("Send test event")
+  })
+})
+
+describe("the card hides for a provider that serves no webhook — B172 §3", () => {
+  it("hides for TransactPay, which has an adapter and no webhook", async () => {
+    /*
+     * THE CASE THAT MAKES THE RULING NECESSARY. TransactPay has an adapter
+     * and opens checkouts, so neither `hasAdapter` nor `opensCheckouts`
+     * distinguishes it — and B156 §6 ships it with no verifier, because
+     * TransactPay publishes no signature scheme. So
+     * `PaymentController::delivery()` answers 404 on its segment, and §3
+     * hides the card because "a copyable URL that 404s is a false
+     * instruction, and an operator would paste it into the gateway".
+     */
+    mocks.config.mockReturnValue(config({ provider: "transactpay" }))
+
+    await render()
+
+    expect(host.innerHTML).toBe("")
+  })
+
+  it("draws nothing in its place", async () => {
+    // §3: "No sentence." The Provider card's "Not available yet" line and
+    // verify polling are the explanation, and a second sentence here would
+    // be copy nobody drew.
+    mocks.config.mockReturnValue(config({ provider: "transactpay" }))
+
+    await render()
+
+    for (const invented of ["webhook", "Webhook", "not available", "polling"]) {
+      expect(text()).not.toContain(invented)
+    }
+  })
+
+  it("still draws for a provider that does serve one", async () => {
+    // The other half of the pair: without this the test would pass for a
+    // card that had simply stopped rendering.
+    mocks.config.mockReturnValue(config({ provider: "globalpay" }))
+
+    await render()
+
+    expect(host.innerHTML).not.toBe("")
+    expect(text()).toContain("Register this URL with")
+  })
+
+  it("still draws before the school has chosen a provider", async () => {
+    /*
+     * `gateway.js:146`'s second arm, `|| !g.provider`, and it is FALSY
+     * rather than a null check — a school that has chosen nothing carries
+     * the empty string here. Written as `!== null` this hid the card from
+     * exactly that school.
+     */
+    mocks.config.mockReturnValue(config({ provider: "" }))
+
+    await render()
+
+    expect(host.innerHTML).not.toBe("")
+  })
+
+  it("hides for a provider the wire does not describe at all", async () => {
+    // Fails CLOSED: a selected provider with no row in `providers` cannot be
+    // shown to serve a webhook, so the card withholds rather than offering a
+    // URL it cannot vouch for.
+    mocks.config.mockReturnValue(
+      config({ provider: "flutterwave", providers: [] })
+    )
+
+    await render()
+
+    expect(host.innerHTML).toBe("")
   })
 })

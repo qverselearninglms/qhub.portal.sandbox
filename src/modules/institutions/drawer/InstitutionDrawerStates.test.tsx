@@ -110,15 +110,19 @@ describe("§1 the loading state", () => {
     }
   })
 
-  it("still draws the skeleton when no name is in hand, minus the line", async () => {
-    // The session-restore path. A hole where the drawer used to be is the
-    // bug; a skeleton without one line is not.
+  it("draws the skeleton AND the ruled line when no name is in hand", async () => {
+    /*
+     * The session-restore path. A hole where the drawer used to be is the
+     * bug; this case used to accept a skeleton with the caption missing,
+     * which was the shipped answer while B163 §1's premise had a hole in it.
+     * B172 §4 gives the wording, so the line is drawn now.
+     */
     await render(
       createElement(InstitutionDrawerLoading, { name: null, onClose: () => {} })
     )
 
     expect(host.innerHTML).not.toBe("")
-    expect(text()).not.toContain("Loading")
+    expect(text()).toContain("Loading this institution…")
     expect(
       Array.from(host.querySelectorAll("div")).filter((d) =>
         (d.getAttribute("style") ?? "").includes("var(--panel)")

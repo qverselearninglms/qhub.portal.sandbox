@@ -47,6 +47,44 @@ export function WebhookCard({ tenantId }: { tenantId: number }) {
 
   if (data === undefined) return null
 
+  /*
+   * B172 §3 — THE CARD HIDES FOR A PROVIDER THAT SERVES NO WEBHOOK.
+   *
+   * "The card hides when the selected provider doesn't implement
+   * `GatewayWebhook`, not only when it has no adapter." TransactPay is why
+   * the distinction matters: it has an adapter and opens checkouts, and
+   * B156 §6 ships it with no verifier because TransactPay publishes no
+   * signature scheme. `PaymentController::delivery()` therefore answers 404
+   * on its segment — and §3's reason for hiding is exactly that: "a copyable
+   * URL that 404s is a false instruction, and an operator would paste it
+   * into the gateway."
+   *
+   * NO SENTENCE IN ITS PLACE, also §3: the Provider card already explains
+   * why, and payments settle by verify polling.
+   *
+   * THE SECOND ARM IS THE CANVAS'S OWN. `gateway.js:146` reads
+   * `(!!OPENS[g.provider] && !NOHOOK[g.provider]) || !g.provider`, so a
+   * school with NO provider chosen yet still sees the card — it is the
+   * webhook address for the school, not for a provider, and hiding it before
+   * a choice is made would read as a card that does not exist.
+   *
+   * Read off the SELECTED provider's own row rather than a name list, so a
+   * provider whose adapter later gains a webhook needs no edit here.
+   */
+  const chosen = (data.provider ?? "").trim()
+
+  const selected = (data.providers ?? []).find((p) => p.provider === chosen)
+
+  /*
+   * FALSY AND NOT `!== null`, which is the canvas's own test and a real
+   * difference. `gateway.js:146` reads `|| !g.provider`, and a school that
+   * has chosen nothing yet carries the EMPTY STRING here, not null. Written
+   * as a null check this hid the card from exactly that school — caught by
+   * the case that pins the "the school's gateway" generic, which is the
+   * sub-line drawn for a provider with no name.
+   */
+  if (chosen !== "" && selected?.servesWebhook !== true) return null
+
   const url = data.webhookUrl
 
   const copy = () => {

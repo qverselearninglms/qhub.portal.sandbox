@@ -85,6 +85,8 @@ type GatewayConfig = {
     provider: string
     hasAdapter: boolean
     opensCheckouts: boolean
+    /** B172 §3 — whether this provider can RECEIVE a delivery. */
+    servesWebhook: boolean
   }[]
 }
 

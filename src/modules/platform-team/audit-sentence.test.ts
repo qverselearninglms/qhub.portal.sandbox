@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   AUDIT_RECORDED,
+  auditActionLine,
   auditSentence,
 } from "@/modules/platform-team/audit-sentence"
 
@@ -205,5 +206,69 @@ describe("the trail stays readable as a sequence", () => {
     expect(said("TENANT_PROVISIONED", SCHOOL)).not.toBe(
       said("TENANT_PROVISIONED", "Kaduna State University")
     )
+  })
+})
+
+describe("the institution audit table's ACTION line — B172 §1", () => {
+  it("reads the verb in sentence case, never in capitals", () => {
+    // B171 §12's worked examples, kept as the examples they are.
+    expect(auditActionLine("LOGIN")).toBe("Recorded login")
+    expect(auditActionLine("CREATE")).toBe("Recorded create")
+    expect(auditActionLine("TENANT_DEPARTMENT_CREATED")).toBe(
+      "Recorded tenant department created"
+    )
+  })
+
+  it("adds the entity as a middot suffix", () => {
+    // §1's own example, to the byte.
+    expect(auditActionLine("CREATE", "FeeType")).toBe(
+      "Recorded create · fee type"
+    )
+  })
+
+  it("reads an entity type in either shape the wire sends", () => {
+    /*
+     * THE TWO SHAPES ARE WHY THE HUMANISER IS NOT A `replace(/_/g, " ")`.
+     * Actions arrive SCREAMING_SNAKE and entity types arrive PascalCase —
+     * the drawer's own fixtures carry `Setting`, `FeeContract`, `Student`.
+     * §1's example turns `FeeType` into "fee type", which an underscore-only
+     * rule renders "feetype".
+     */
+    expect(auditActionLine("CREATE", "Setting")).toBe(
+      "Recorded create · setting"
+    )
+    expect(auditActionLine("CREATE", "FeeContract")).toBe(
+      "Recorded create · fee contract"
+    )
+    expect(auditActionLine("CREATE", "FEE_TYPE")).toBe(
+      "Recorded create · fee type"
+    )
+  })
+
+  it("never shows a database id", () => {
+    /*
+     * §1: "No `entityId`. Database ids aren't shown to a registrar." The
+     * composer takes no id at all, which is the strongest form of that —
+     * there is no argument to pass one through. Asserted on the OUTPUT as
+     * well, so a future signature change has to fail here.
+     */
+    expect(auditActionLine("CREATE", "FeeType")).not.toMatch(/\d/)
+    expect(
+      auditActionLine("TENANT_DEPARTMENT_CREATED", "Department")
+    ).not.toMatch(/\d/)
+  })
+
+  it("drops the suffix entirely when the row names no entity", () => {
+    // Not " · —": a trailing middot with nothing after it reads as a lost
+    // value rather than as a row that acted on nothing in particular.
+    for (const none of [null, undefined, "", "   "]) {
+      expect(auditActionLine("LOGIN", none)).toBe("Recorded login")
+    }
+  })
+
+  it("answers the em dash for an action it was given nothing for", () => {
+    // The bare word "Recorded" reads as a truncated sentence.
+    expect(auditActionLine(null)).toBe("Recorded —")
+    expect(auditActionLine("")).toBe("Recorded —")
   })
 })
