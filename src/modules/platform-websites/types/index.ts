@@ -547,7 +547,7 @@ export interface Site {
   domain: SiteDomain
   /**
    * The server computes this, so the client MUST NOT recompute it.
-   * `SitePublishChecklist` owns the five blockers and three warnings B114
+   * `SitePublishChecklist` owns the blockers and warnings B114
    * specifies, including the per-list `min` the section registry above
    * deliberately does not enforce. A second implementation here would be a
    * second authority on whether a school's site may go live.

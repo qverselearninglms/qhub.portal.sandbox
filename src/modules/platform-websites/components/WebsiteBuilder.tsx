@@ -18,8 +18,13 @@ import {
   LOGO_UPDATED,
   PHOTO_UPLOADING,
   PHOTO_UPLOAD_FAILED,
+  isSample,
   previewFrame,
   previewNote,
+  SAMPLE_TAG,
+  SAMPLE_TAG_TITLE,
+  sampleNotice,
+  withoutSample,
   PUBLISH_WAITS_FOR_UPLOADS,
   REMOVE_ITEM_BODY,
   REMOVE_ITEM_VERB,
@@ -753,6 +758,40 @@ function SectionsTab({
                 style={{ fontSize: 13, fontWeight: 600, color: "var(--txt)" }}
               >
                 {spec?.label ?? section.type}
+                {isSample(section.data) && (
+                  <span
+                    /*
+                      B173, `Website Builder.dc.html:49`. Every style value is
+                      the canvas's: 9.5px, 600, .05em, `--warn` on `--warn-bg`,
+                      2px 6px, radius 6.
+
+                      THE GAP IS THE ONE TRANSLATED VALUE. The canvas makes the
+                      row a flex line with `gap:6px`; here the label and its
+                      sub-line are a stack, and the tag sits beside the label
+                      text exactly where ALWAYS ON already does. So the
+                      canvas's 6 is spent as a margin rather than a gap — its
+                      number, in the mechanism this row already uses, rather
+                      than a new one chosen here.
+
+                      `title` IS NOT DECORATION. "SAMPLE" alone says nothing;
+                      the attribute is the only place the tag explains itself,
+                      which is why the canvas gives it one.
+                    */
+                    title={SAMPLE_TAG_TITLE}
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: 600,
+                      letterSpacing: ".05em",
+                      color: "var(--warn)",
+                      background: "var(--warn-bg)",
+                      padding: "2px 6px",
+                      borderRadius: 6,
+                      marginLeft: 6,
+                    }}
+                  >
+                    {SAMPLE_TAG}
+                  </span>
+                )}
                 {section.alwaysOn && (
                   <span
                     /* :50 — a pill on `var(--panel)` at radius 999, with the
@@ -986,10 +1025,13 @@ function Inspector({
   tenantId,
   section,
   readOnly,
+  shortName,
 }: {
   tenantId: number
   section: SiteSection
   readOnly: boolean
+  /** The school's short name — B173's notice names it. */
+  shortName: string
 }) {
   const spec = SECTION_TYPES[section.type]
   const save = useSaveSection(tenantId)
@@ -1073,7 +1115,24 @@ function Inspector({
    */
   const commit = (after: Record<string, unknown>) =>
     save.mutate(
-      { type: section.type, data: after },
+      /*
+       * B173 — ANY WRITE CLEARS THE SAMPLE FLAG, and this is the one place to
+       * do it on this side.
+       *
+       * The canvas clears it in `setD()` and `setItems()`, which are its two
+       * writers. Here they are not: a text field does not go through `act()`
+       * at all — it writes locally on each keystroke and saves on blur through
+       * `leave()`. Both `act()` and `leave()` end here, so clearing here
+       * covers typing, pressing, list edits and photos alike; clearing where
+       * the canvas clears would have left a rewritten headline saved with the
+       * flag still on, and the publish block still firing on a section the
+       * operator had just finished replacing.
+       *
+       * THE DRAFT KEEPS THE FLAG until the server answers. `onError` restores
+       * `section.data`, which still has it, so a refused write leaves the tag
+       * and the notice exactly where a refused write should leave them.
+       */
+      { type: section.type, data: withoutSample(after) },
       { onError: () => setDraft({ ...section.data }) }
     )
 
@@ -1490,6 +1549,38 @@ function Inspector({
           }}
         >
           Hidden on the site. Switch it on in the section list to show it.
+        </div>
+      )}
+
+      {/*
+        B173's notice — `Website Builder.dc.html:60`, and it sits exactly where
+        the canvas puts it: after `:59`'s hidden note, before the fields.
+
+        Its styles are the canvas's: 12px, `--warn` on `--warn-bg`, 8px 10px,
+        radius 9, line-height 1.5. The hidden note above it is the same
+        treatment minus the line-height, which is why the two read as one
+        family rather than two inventions — and a section that is BOTH hidden
+        and still sample shows both, which is honest: they are different facts
+        and the second one stops blocking publish only because of the first.
+
+        READ OFF THE SECTION, NOT THE DRAFT. The draft is cleared optimistically
+        the moment a field is committed, and the server's answer is what decides
+        whether the flag is really gone — so this follows the saved section and
+        disappears when the write lands, not when the key is pressed.
+      */}
+      {isSample(section.data) && (
+        <div
+          style={{
+            fontSize: 12,
+            background: "var(--warn-bg)",
+            color: "var(--warn)",
+            padding: "8px 10px",
+            borderRadius: 9,
+            lineHeight: 1.5,
+            marginTop: 10,
+          }}
+        >
+          {sampleNotice(shortName)}
         </div>
       )}
 
@@ -3019,6 +3110,7 @@ export function WebsiteBuilder({
                     tenantId={tenantId}
                     section={current}
                     readOnly={readOnly}
+                    shortName={site.shortName}
                   />
                 </div>
               </div>

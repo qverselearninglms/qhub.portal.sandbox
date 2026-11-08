@@ -365,6 +365,74 @@ export function previewNote(
 
 /* ---------------- the preview frame's geometry - :231-234 ---------------- */
 
+/* --------------- the template's sample text - B173 ----------------------- */
+
+/**
+ * The key B173 puts on every section that ships the template's example prose.
+ *
+ * It lives INSIDE `data`, which is the ruling's own shape (`data.sample:
+ * true`) and matches the canvas's `s.data.sample`. One consequence worth
+ * knowing: `data` is frozen whole into a publish snapshot and served to the
+ * public page, so the flag rides along to a visitor. Nothing reads it there,
+ * and a section carrying it cannot be published while shown, so it can only
+ * reach a snapshot on a HIDDEN section.
+ */
+export const SAMPLE_KEY = "sample"
+
+/** The tag's words - `Website Builder.dc.html:49`. */
+export const SAMPLE_TAG = "SAMPLE"
+
+/** Its `title`, which is the only thing that says what the tag means. */
+export const SAMPLE_TAG_TITLE = "Example copy — not this school's text"
+
+/**
+ * The inspector's notice - `Website Builder.dc.html:60`, verbatim.
+ *
+ * THE SHORT NAME IS THE SCHOOL'S, not a generic "the school": the canvas
+ * interpolates `ins.short`, and the sentence's whole job is to tell the
+ * operator that the words on screen belong to a demo university and not to
+ * the school they are looking at.
+ */
+export function sampleNotice(shortName: string): string {
+  return (
+    `This is sample text, not ${shortName}'s. Replace it with the school's ` +
+    "own: headlines, figures, names and dates. The site can't be published " +
+    "while a shown section still has sample text."
+  )
+}
+
+/**
+ * Whether a section still carries the template's example prose.
+ *
+ * A HELPER RATHER THAN THE TEST INLINE, because it is asked in three places -
+ * the section list's tag, the inspector's notice, and the preview - and the
+ * canvas's own test is `!!(s.data && s.data.sample)`, which is falsy-safe in a
+ * way `data.sample === true` is not for a section whose data has not loaded.
+ */
+export function isSample(data: Record<string, unknown> | undefined): boolean {
+  return data?.[SAMPLE_KEY] === true
+}
+
+/**
+ * The same data with the flag gone - B173's "editing any field or list item in
+ * the section clears sample".
+ *
+ * The server unsets it on arrival too, and that is the half that cannot be
+ * raced. This one is what makes the tag and the notice disappear on the press
+ * rather than a round-trip later.
+ */
+export function withoutSample(
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  if (!(SAMPLE_KEY in data)) return data
+
+  const cleared = { ...data }
+
+  delete cleared[SAMPLE_KEY]
+
+  return cleared
+}
+
 /** The widest a desktop page lays out at before the frame has to shrink it. */
 export const PREVIEW_PAGE_WIDTH = 1280
 

@@ -3515,3 +3515,230 @@ describe("the preview is measured after the site loads", () => {
     ).toBeTruthy()
   })
 })
+describe("the template's sample text — B173", () => {
+  /*
+   * ===================================================================
+   * WHAT B173 IS AND WHY THE FLAG EXISTS
+   * ===================================================================
+   * A new school's site is seeded with the Campus template's example copy,
+   * and that copy makes CLAIMS: a national ranking, "18,400" students, nine
+   * faculties, a Coventry partnership, named graduates. Seeded unguarded, a
+   * school that published before editing would put those on its own public
+   * site as fact.
+   *
+   * So the eight sections carrying example prose carry `data.sample: true`,
+   * the builder says so in two places, any write clears it, and publish is
+   * refused while a SHOWN section still has it.
+   */
+  const openSection = async (
+    label: string,
+    over: Record<string, unknown> = {}
+  ) => {
+    await mount(over)
+
+    await act(async () => {
+      const row = Array.from(host?.querySelectorAll("div") ?? []).find(
+        (d) =>
+          d.textContent?.includes(label) && d.getAttribute("role") === "button"
+      )
+
+      ;(row as HTMLElement | undefined)?.click()
+    })
+  }
+
+  const sampleHero = (over: Record<string, unknown> = {}) => ({
+    sections: [
+      section("topbar", 1, { pinned: true }),
+      section("header", 2, { alwaysOn: true }),
+      section("hero", 3, { data: { sample: true, title: "KASU is great" } }),
+      section("about", 4, { data: { title: "The school's own words" } }),
+      section("footer", 5, { alwaysOn: true }),
+    ],
+    ...over,
+  })
+
+  describe("the SAMPLE tag in the section list", () => {
+    /*
+     * THE PAIR IS THE ASSERTION. A tag drawn on every row would pass a test
+     * that only asked whether the flagged one has it — and a tag drawn on no
+     * row would pass one that only asked whether the unflagged one does not.
+     * Both sections are in the same fixture, so one render answers both.
+     */
+    it("tags the sample section and leaves the school's own alone", async () => {
+      await mount(sampleHero())
+
+      const rowFor = (label: string) =>
+        Array.from(host.querySelectorAll("div")).find(
+          (d) =>
+            d.textContent?.includes(label) &&
+            d.getAttribute("role") === "button"
+        )
+
+      expect(rowFor("Hero & news")?.textContent).toContain("SAMPLE")
+      expect(rowFor("About")?.textContent).not.toContain("SAMPLE")
+    })
+
+    it("explains itself in the title, because the word alone does not", async () => {
+      await mount(sampleHero())
+
+      const tag = Array.from(host.querySelectorAll("span")).find(
+        (el) => el.textContent === "SAMPLE"
+      )
+
+      expect(tag, "the SAMPLE tag").toBeTruthy()
+
+      /*
+       * AN EM DASH, U+2014, and it is pinned by codepoint rather than typed
+       * into this file. A hyphen here would read as the canvas's string and
+       * would not be it; building the needle from the codepoint makes the
+       * case fail on exactly that substitution.
+       */
+      expect(tag?.getAttribute("title")).toBe(
+        `Example copy ${String.fromCharCode(0x2014)} not this school's text`
+      )
+    })
+
+    it("draws the canvas's own treatment", async () => {
+      await mount(sampleHero())
+
+      const style =
+        Array.from(host.querySelectorAll("span"))
+          .find((el) => el.textContent === "SAMPLE")
+          ?.getAttribute("style") ?? ""
+
+      expect(style).toContain("font-size: 9.5px")
+      expect(style).toContain("font-weight: 600")
+      expect(style).toContain("letter-spacing: 0.05em")
+      expect(style).toContain("color: var(--warn)")
+      expect(style).toContain("background: var(--warn-bg)")
+      expect(style).toContain("padding: 2px 6px")
+      expect(style).toContain("border-radius: 6px")
+    })
+  })
+
+  describe("the inspector's notice", () => {
+    it("names the school, so the words are not mistaken for its own", async () => {
+      await openSection("Hero & news", sampleHero())
+
+      /*
+       * `shortName` COMES FROM THE SERVER and the fixture's is "SCF". A
+       * notice that said "the school" would pass a `toContain` on the rest of
+       * the sentence while losing the one thing it is for.
+       */
+      expect(text()).toContain(
+        "This is sample text, not SCF's. Replace it with the school's own: " +
+          "headlines, figures, names and dates. The site can't be published " +
+          "while a shown section still has sample text."
+      )
+    })
+
+    it("says nothing on a section the school has written", async () => {
+      await openSection("About", sampleHero())
+
+      expect(text()).not.toContain("This is sample text")
+    })
+
+    it("draws the canvas's treatment, with its line-height", async () => {
+      await openSection("Hero & news", sampleHero())
+
+      const notice = Array.from(host.querySelectorAll("div")).find((d) =>
+        d.textContent?.startsWith("This is sample text")
+      )
+
+      const style = notice?.getAttribute("style") ?? ""
+
+      expect(style).toContain("font-size: 12px")
+      expect(style).toContain("background: var(--warn-bg)")
+      expect(style).toContain("color: var(--warn)")
+      expect(style).toContain("padding: 8px 10px")
+      expect(style).toContain("border-radius: 9px")
+      /*
+       * THE LINE-HEIGHT IS WHAT SEPARATES IT from the hidden-section note
+       * above it, which is otherwise the same treatment. The canvas gives
+       * this one 1.5 because it is three lines of prose and that one is a
+       * sentence.
+       */
+      expect(style).toContain("line-height: 1.5")
+    })
+  })
+
+  describe("a write clears the flag", () => {
+    const control = (label: string) => {
+      const field = Array.from(host.querySelectorAll("label")).find((l) =>
+        l.textContent?.includes(label)
+      )
+
+      return (field?.querySelector("input, textarea") ?? null) as
+        | HTMLInputElement
+        | HTMLTextAreaElement
+        | null
+    }
+
+    const typeInto = async (label: string, value: string) => {
+      const el = control(label)
+
+      expect(el, `no field labelled ${JSON.stringify(label)}`).toBeTruthy()
+
+      await act(async () => {
+        /*
+         * THE PROTOTYPE SETTER, not `el.value = …`: React installs its own
+         * value setter on the instance, so a plain assignment never fires
+         * `onChange` and the draft never moves.
+         */
+        const proto =
+          el instanceof HTMLTextAreaElement
+            ? HTMLTextAreaElement.prototype
+            : HTMLInputElement.prototype
+
+        Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value)
+        el?.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    }
+
+    const leave = async (label: string) => {
+      await act(async () => {
+        control(label)?.dispatchEvent(new Event("focusout", { bubbles: true }))
+      })
+    }
+
+    const saved = () => mocks.saveSection.mock.calls.at(-1)?.[0]
+
+    it("sends the section without the flag once a field is edited", async () => {
+      await openSection("Hero & news", sampleHero())
+
+      await typeInto("Headline", "Nekede opens its 2026 admissions")
+      await leave("Headline")
+
+      const payload = saved() as { type: string; data: Record<string, unknown> }
+
+      expect(payload?.type).toBe("hero")
+      expect(payload?.data.title).toBe("Nekede opens its 2026 admissions")
+
+      /*
+       * THE WHOLE POINT. `updateSection` has REPLACE semantics and the draft
+       * is a spread of what the server served, so a `sample: true` that is
+       * not stripped here round-trips straight back into storage and the
+       * section stays flagged through every edit the operator makes.
+       */
+      expect(payload?.data).not.toHaveProperty("sample")
+      expect("sample" in (payload?.data ?? {})).toBe(false)
+    })
+
+    it("leaves an unflagged section's payload otherwise untouched", async () => {
+      /*
+       * THE OTHER HALF OF THE PAIR: the clearing must not be a filter that
+       * drops keys generally. A section with no flag sends exactly what it
+       * held, plus the edit.
+       */
+      await openSection("About", sampleHero())
+
+      await typeInto("Title", "About Nekede")
+      await leave("Title")
+
+      expect(saved()).toEqual({
+        type: "about",
+        data: { title: "About Nekede" },
+      })
+    })
+  })
+})
