@@ -188,7 +188,11 @@ describe("the calendar's History card", () => {
     ])
 
     expect(html).toContain("Recorded")
-    expect(html).toContain("TENANT_CALENDAR_SEMESTER_DATES_SET")
+    // B171 §12 — readable, never the raw verb in capitals.
+    expect(html).toContain("tenant calendar semester dates set")
+    expect(html).not.toContain("TENANT_CALENDAR_SEMESTER_DATES_SET")
+    // The mono SHAPE is B144 §G3's and §12 did not withdraw it; only what
+    // goes inside it changed.
     expect(html).toContain('class="qhub-mono"')
   })
 

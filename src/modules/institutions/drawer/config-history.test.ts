@@ -140,20 +140,65 @@ describe("configSentence", () => {
     expect(said).toEqual({ kind: "recorded", event: "TENANT_FEATURE_SET" })
   })
 
+  /**
+   * THIS CASE PASSED WHILE THE PRODUCT WAS BROKEN, which is the only
+   * interesting thing about it.
+   *
+   * Its fixture was `key: "payments.gateway.provider"`, `value: "Global
+   * Pay"` — and BOTH are wrong. The server writes
+   * `gateway_provider` (`GatewayKeys::POINTER_KEY`), and it writes the
+   * provider SLUG, not its drawn name. So the test mirrored the
+   * implementation's guess rather than the wire, the two agreed, and every
+   * real gateway change fell through to `Set {key}`: thirteen identical
+   * "Set gateway_provider" lines on one sandbox school's history.
+   *
+   * The fixture is the WIRE's shape now. The second case pins the old guess
+   * as unworded, so restoring it fails here rather than shipping again.
+   */
   it("words the gateway pointer with the provider that was chosen", () => {
     expect(
       configSentence(
         row({
           action: "TENANT_GATEWAY_CONFIG_SET",
-          newValues: {
-            key: "payments.gateway.provider",
-            value: "Global Pay",
-          },
+          newValues: { key: "gateway_provider", value: "globalpay" },
         })
       )
     ).toEqual({
       kind: "said",
       text: "Chose Global Pay as the payment gateway",
+    })
+  })
+
+  it("does not word the key the server never writes", () => {
+    // `payments.gateway_provider` IS a real string in the API — a payments
+    // TABLE COLUMN read by RemittanceStatementLines — which is most likely
+    // where the dotted guess came from. Neither spelling is a settings key.
+    for (const key of [
+      "payments.gateway.provider",
+      "payments.gateway_provider",
+    ]) {
+      expect(
+        configSentence(
+          row({
+            action: "TENANT_GATEWAY_CONFIG_SET",
+            newValues: { key, value: "globalpay" },
+          })
+        )
+      ).toEqual({ kind: "said", text: `Set ${key}` })
+    }
+  })
+
+  it("names a provider Design has not named by its slug", () => {
+    expect(
+      configSentence(
+        row({
+          action: "TENANT_GATEWAY_CONFIG_SET",
+          newValues: { key: "gateway_provider", value: "newgateway" },
+        })
+      )
+    ).toEqual({
+      kind: "said",
+      text: "Chose newgateway as the payment gateway",
     })
   })
 
@@ -606,10 +651,13 @@ describe("the CSV export", () => {
   })
 
   it("gives an unworded row the ruled words rather than an empty cell", () => {
+    // B171 §12: "Raw verbs in capitals are never shown" — in the export as
+    // well as on the card, so the two read the same words.
     expect(configCsvText(row({ action: "TENANT_BACKUP_TAKEN" }))).toBe(
-      "Recorded TENANT_BACKUP_TAKEN"
+      "Recorded tenant backup taken"
     )
-    expect(configHistoryCsv(rows)).toContain('"Recorded TENANT_BACKUP_TAKEN"')
+    expect(configHistoryCsv(rows)).toContain('"Recorded tenant backup taken"')
+    expect(configHistoryCsv(rows)).not.toContain("TENANT_BACKUP_TAKEN")
   })
 
   it("has one line per row behind the header", () => {

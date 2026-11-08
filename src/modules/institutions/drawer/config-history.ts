@@ -1,8 +1,12 @@
 import { dayYearTimeWat } from "@/lib/datetime"
 import {
-  AUDIT_RECORDED,
   type AuditSentence,
+  recordedLine,
 } from "@/modules/platform-team/audit-sentence"
+import {
+  GATEWAY_POINTER_KEY,
+  providerName,
+} from "@/modules/platform-gateway/drawn"
 
 import { CALENDAR_OWNERS } from "./academic-calendar-drawn"
 
@@ -302,10 +306,43 @@ export function configSentence(row: ConfigHistoryRow): ConfigSentence {
 
       if (key === null) return recorded
 
-      if (key === "payments.gateway.provider") {
+      /*
+       * THE KEY WAS GUESSED AND THIS BRANCH NEVER FIRED.
+       *
+       * It tested `"payments.gateway.provider"` — a string that exists in
+       * neither repo. The server writes `gateway_provider`
+       * (`GatewayKeys::POINTER_KEY`), and the only near-match anywhere is
+       * `payments.gateway_provider`, a payments TABLE COLUMN read by
+       * `RemittanceStatementLines`, with nothing to do with a settings key.
+       *
+       * So every provider change fell through to the generic `Set {key}` arm
+       * below and a school's Configuration history read "Set gateway_provider"
+       * once per change — thirteen identical lines on one sandbox school. It
+       * failed OPEN, producing a sentence rather than an error, which is why
+       * nothing caught it.
+       *
+       * `GATEWAY_POINTER_KEY` is now the one exported spelling, shared with
+       * the Provider card that writes the row.
+       */
+      if (key === GATEWAY_POINTER_KEY) {
+        /*
+         * AND THE DRAWN NAME, NOT THE SLUG. The payload carries the pointer's
+         * value in full — it is not a credential, so
+         * `TenantGatewayConfigService` audits it rather than writing `[set]` —
+         * but it carries the SLUG, so the sentence would have read "Chose
+         * globalpay as the payment gateway". `changelog.js`'s seed draws it
+         * as "Chose Global Pay as the payment gateway".
+         *
+         * `providerName()` falls through to the slug for a provider Design has
+         * not named, which is the honest reading and the same fallback the
+         * Payments tab's Changes card uses.
+         */
         return value === null
           ? recorded
-          : { kind: "said", text: `Chose ${value} as the payment gateway` }
+          : {
+              kind: "said",
+              text: `Chose ${providerName(value) ?? value} as the payment gateway`,
+            }
       }
 
       if (value === "[cleared]") {
@@ -554,7 +591,9 @@ function cell(value: string): string {
 export function configCsvText(row: ConfigHistoryRow): string {
   const said = configSentence(row)
 
-  return said.kind === "said" ? said.text : `${AUDIT_RECORDED} ${said.event}`
+  // Through `recordedLine()` since B171 §12, so the export reads the same
+  // words as the card and neither shows a raw verb in capitals.
+  return said.kind === "said" ? said.text : recordedLine(said.event)
 }
 
 /**

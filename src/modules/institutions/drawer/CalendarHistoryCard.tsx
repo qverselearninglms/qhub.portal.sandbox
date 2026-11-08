@@ -3,7 +3,10 @@
 import { useQuery } from "@tanstack/react-query"
 
 import apiClient from "@/lib/clients/apiClient"
-import { AUDIT_RECORDED } from "@/modules/platform-team/audit-sentence"
+import {
+  AUDIT_RECORDED,
+  recordedEvent,
+} from "@/modules/platform-team/audit-sentence"
 import {
   configSentence,
   type ConfigHistoryRow,
@@ -109,7 +112,7 @@ export function CalendarHistoryCard({ tenantId }: { tenantId: number }) {
               ) : (
                 <>
                   {AUDIT_RECORDED}{" "}
-                  <span className="qhub-mono">{said.event}</span>
+                  <span className="qhub-mono">{recordedEvent(said.event)}</span>
                 </>
               )}
             </div>

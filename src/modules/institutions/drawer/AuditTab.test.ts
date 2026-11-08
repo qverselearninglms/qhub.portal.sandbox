@@ -1007,10 +1007,13 @@ describe("the audit log row's drawn treatment", () => {
      */
     const action = ROW.slice(ROW.indexOf("{a.actor"))
 
-    expect(action).toContain("{a.action}")
-    expect(action.slice(0, action.indexOf("{a.action}"))).not.toContain(
-      "qhub-mono"
-    )
+    // B171 §12 put the cell through `recordedLine()`; the SUBJECT of this
+    // case is unchanged — the cell is drawn in the body face, not mono.
+    expect(action).toContain("{recordedLine(a.action)}")
+    expect(action).not.toContain("{a.action}\n")
+    expect(
+      action.slice(0, action.indexOf("{recordedLine(a.action)}"))
+    ).not.toContain("qhub-mono")
   })
 
   it("still draws mono on the two cells that are drawn mono", () => {

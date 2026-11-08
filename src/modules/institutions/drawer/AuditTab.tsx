@@ -21,7 +21,10 @@ import {
   inDateRange,
   type DateRange,
 } from "@/modules/platform-shared/DateRangeModal"
-import { auditCategoryTone } from "@/modules/platform-team/audit-sentence"
+import {
+  auditCategoryTone,
+  recordedLine,
+} from "@/modules/platform-team/audit-sentence"
 import { useInstitutionActivity } from "@/modules/platform-observability/hooks/use-observability"
 import type { ActivityEntry } from "@/modules/platform-observability/types"
 
@@ -1014,6 +1017,28 @@ export function AuditTab({
               >
                 {a.actor ?? "—"}
               </div>
+              {/*
+                THE ACTION COLUMN — B171 §12.
+
+                It drew `{a.action}`, the raw machine verb, so this column
+                read LOGIN fifty-two times down one school's own log and
+                `TENANT_DEPARTMENT_CREATED` where it had anything longer to
+                say. §12: "a row the server doesn't send a sentence for reads
+                'Recorded {event}', for example 'Recorded login' … Raw verbs
+                in capitals are never shown."
+
+                EVERY ROW ON THIS WIRE IS THE NO-SENTENCE CASE. The read
+                serves `action`, `actor`, `entityType`, `entityId`,
+                `createdAt` and `ip`, and no sentence — so §12's first clause
+                is the whole of this column.
+
+                AND `auditSentence()` IS DELIBERATELY NOT CALLED HERE. That is
+                the fleet log's composer, written for B144 §G3 and for a
+                Qverse-staff reader; §12 answered the question "should this
+                surface borrow it" by giving this wording instead. B132 §3
+                makes this log the school's own to read, which is why the
+                ruling says the same words serve both.
+              */}
               <div
                 style={{
                   color: "var(--txt2)",
@@ -1022,7 +1047,7 @@ export function AuditTab({
                   textOverflow: "ellipsis",
                 }}
               >
-                {a.action}
+                {recordedLine(a.action)}
               </div>
               <div>
                 <span

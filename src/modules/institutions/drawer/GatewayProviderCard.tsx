@@ -9,6 +9,7 @@ import {
   fieldOwner,
   fieldsHead,
   fieldTier,
+  GATEWAY_POINTER_KEY,
   legacyNote,
   notAvailableYetNote,
   providerName,
@@ -20,8 +21,14 @@ import {
   useTenantGatewayConfig,
 } from "@/modules/platform-gateway/hooks/use-platform-gateway"
 
-/** The pointer row's key — declared platform-owned, so this card writes it. */
-const POINTER_KEY = "gateway_provider"
+/**
+ * The pointer row's key — declared platform-owned, so this card writes it.
+ *
+ * Imported rather than spelled again: a second copy of this string is how the
+ * Configuration history card came to test `"payments.gateway.provider"`, which
+ * nothing writes. `GATEWAY_POINTER_KEY` carries that history.
+ */
+const POINTER_KEY = GATEWAY_POINTER_KEY
 
 /**
  * The Payments pane's "Provider" card — MI:3487-3496.

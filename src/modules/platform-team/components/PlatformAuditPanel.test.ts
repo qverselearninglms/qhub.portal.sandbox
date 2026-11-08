@@ -81,9 +81,12 @@ describe("B144 §G3's fallback is drawn in mono", () => {
    * as source because this file has no DOM: it renders nothing.
    */
   it("sets the machine name in the mono face, not the body face", () => {
+    // B171 §12 wraps the event in `recordedEvent()`; the mono face is
+    // B144 §G3's shape and is unchanged.
     expect(panel).toContain(
-      '{AUDIT_RECORDED} <span className="qhub-mono">{said.event}</span>'
+      '<span className="qhub-mono">{recordedEvent(said.event)}</span>'
     )
+    expect(panel).not.toContain('className="qhub-mono">{said.event}<')
   })
 
   /* The word itself comes from the composer, so the two cannot drift apart. */

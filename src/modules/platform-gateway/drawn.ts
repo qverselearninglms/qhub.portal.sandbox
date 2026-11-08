@@ -493,6 +493,25 @@ export function fieldsHead(provider: string | null | undefined): string {
 export const PROVIDER_FOOTER =
   "A checkout opens only when both tiers are complete — Qverse never takes money it can't verify."
 
+/**
+ * The settings key the provider pointer is stored under —
+ * `GatewayKeys::POINTER_KEY` on the server.
+ *
+ * EXPORTED BECAUSE IT WAS GUESSED ONCE AND FAILED OPEN. The Configuration
+ * history card tested `key === "payments.gateway.provider"`, a string that
+ * exists nowhere in either repo: the server writes `gateway_provider`, and
+ * the only near-match anywhere is `payments.gateway_provider`, which is a
+ * TABLE COLUMN read by `RemittanceStatementLines` and has nothing to do with
+ * a settings key. So the provider branch never fired, every gateway change
+ * fell through to the generic `Set {key}` arm, and a school's history read
+ * "Set gateway_provider" over and over instead of naming the gateway.
+ *
+ * It failed OPEN — a sentence, just the wrong one — which is why nothing
+ * caught it. One exported spelling, imported by every surface that needs it,
+ * is what stops the next one being guessed.
+ */
+export const GATEWAY_POINTER_KEY = "gateway_provider"
+
 /** The card's subtitle, drawn verbatim (MI:3487). */
 export const PROVIDER_SUBTITLE =
   "The school's own merchant account — money settles to the school, never to Qverse"

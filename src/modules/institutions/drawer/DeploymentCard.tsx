@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import apiClient from "@/lib/clients/apiClient"
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
-import { AUDIT_RECORDED } from "@/modules/platform-team/audit-sentence"
+import { recordedLine } from "@/modules/platform-team/audit-sentence"
 
 import {
   configArea,
@@ -184,10 +184,7 @@ export function DeploymentCard({
           at: row.at,
           by: row.actor,
           area: configArea(row.action, row.entityType),
-          text:
-            said.kind === "said"
-              ? said.text
-              : `${AUDIT_RECORDED} ${said.event}`,
+          text: said.kind === "said" ? said.text : recordedLine(said.event),
         }
       }),
     [history]

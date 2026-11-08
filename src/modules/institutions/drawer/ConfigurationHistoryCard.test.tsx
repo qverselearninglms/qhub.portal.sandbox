@@ -177,7 +177,9 @@ describe("a row on the card", () => {
       (n) => n.textContent
     )
 
-    expect(mono).toContain("TENANT_BACKUP_TAKEN")
+    // B171 §12 — the mono shape stays, its content is readable.
+    expect(mono).toContain("tenant backup taken")
+    expect(mono).not.toContain("TENANT_BACKUP_TAKEN")
   })
 })
 
@@ -189,7 +191,11 @@ describe("the filters", () => {
       action: "TENANT_GATEWAY_CONFIG_SET",
       entityType: "Setting",
       actor: "a.rivera",
-      newValues: { key: "payments.gateway.provider", value: "Global Pay" },
+      // THE WIRE'S SHAPE, not the implementation's old guess: the server
+      // writes `gateway_provider` and the provider SLUG. This fixture carried
+      // `payments.gateway.provider` / "Global Pay", which is how a card that
+      // never worded a single real gateway change kept a green suite.
+      newValues: { key: "gateway_provider", value: "globalpay" },
     }),
   ]
 

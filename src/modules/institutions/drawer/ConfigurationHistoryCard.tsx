@@ -5,7 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
-import { AUDIT_RECORDED } from "@/modules/platform-team/audit-sentence"
+import {
+  AUDIT_RECORDED,
+  recordedEvent,
+} from "@/modules/platform-team/audit-sentence"
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 
 import {
@@ -269,7 +272,7 @@ export function ConfigurationHistoryCard({
               ) : (
                 <>
                   {AUDIT_RECORDED}{" "}
-                  <span className="qhub-mono">{said.event}</span>
+                  <span className="qhub-mono">{recordedEvent(said.event)}</span>
                 </>
               )}
             </div>

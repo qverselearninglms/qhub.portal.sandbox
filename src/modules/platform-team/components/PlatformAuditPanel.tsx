@@ -5,6 +5,7 @@ import {
   AUDIT_RECORDED,
   auditCategoryTone,
   auditSentence,
+  recordedEvent,
 } from "@/modules/platform-team/audit-sentence"
 
 import { addDays, clockSecondsWat, todayWat } from "@/lib/datetime"
@@ -994,7 +995,8 @@ function Row({ entry, fresh }: { entry: PlatformAuditEntry; fresh: boolean }) {
               event name in mono. The backticks in the ruling are the mono,
               not characters to print.
             */}
-            {AUDIT_RECORDED} <span className="qhub-mono">{said.event}</span>
+            {AUDIT_RECORDED}{" "}
+            <span className="qhub-mono">{recordedEvent(said.event)}</span>
           </>
         )}
         {entry.entityType !== null && (

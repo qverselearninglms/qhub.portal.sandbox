@@ -211,3 +211,46 @@ export function auditCategoryTone(category: string): AuditCategoryTone {
       return { color: "var(--txt3)", background: "var(--panel)" }
   }
 }
+
+/**
+ * The event name as B171 §12 says an audit row must show it.
+ *
+ * ===================================================================
+ * RAW VERBS IN CAPITALS ARE NEVER SHOWN
+ * ===================================================================
+ * B144 §G3 gave the no-sentence fallback as a SHAPE — "Recorded `{event}`,
+ * with the event name in mono" — and `{event}` was the machine verb itself,
+ * on the reasoning that §G3 "asks for the machine name, not a readable
+ * version of it". That shipped `Recorded TENANT_DEPARTMENT_CREATED` down a
+ * school's own audit log.
+ *
+ * B171 §12 settles it: "a row the server doesn't send a sentence for reads
+ * 'Recorded {event}', for example 'Recorded login'. The same wording serves
+ * the school, since it can see this log too. **Raw verbs in capitals are
+ * never shown.**"
+ *
+ * So the SHAPE is unchanged and its CONTENT is readable: underscores become
+ * spaces and the whole thing lowercases, which turns `LOGIN` into "login" —
+ * the ruling's own worked example — and `TENANT_DEPARTMENT_CREATED` into
+ * "tenant department created".
+ *
+ * LOWERCASE AND NOT SENTENCE CASE, because the event is the OBJECT of
+ * "Recorded" rather than the start of a sentence: "Recorded login", not
+ * "Recorded Login". §12's example is written that way and it is the only
+ * casing it gives.
+ *
+ * TOTAL, AND NEVER EMPTY. An action that arrives blank would otherwise render
+ * as the bare word "Recorded", which reads as a truncated sentence rather
+ * than as a row nobody worded. The em dash is what every other surface in
+ * this console draws for a value it does not have.
+ */
+export function recordedEvent(action: string | null | undefined): string {
+  const readable = (action ?? "").replace(/_/g, " ").trim().toLowerCase()
+
+  return readable === "" ? "—" : readable
+}
+
+/** The whole fallback line, for a surface that draws it as one string. */
+export function recordedLine(action: string | null | undefined): string {
+  return `${AUDIT_RECORDED} ${recordedEvent(action)}`
+}
