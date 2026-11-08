@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import { clockWat, dayTimeWat } from "@/lib/datetime"
@@ -2644,33 +2644,58 @@ export function WebsiteBuilder({
    * subtract. The arithmetic version of this drifts the moment the panel's
    * padding changes.
    */
-  const previewWrap = useRef<HTMLDivElement>(null)
   const [columnWidth, setColumnWidth] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(PREVIEW_ASSUMED_VIEWPORT)
 
-  useEffect(() => {
-    const node = previewWrap.current
+  const watching = useRef<{ observer: ResizeObserver | null; timer: number }>({
+    observer: null,
+    timer: 0,
+  })
+
+  /*
+   * A CALLBACK REF, NOT `useRef` + `useEffect([])`, AND THAT IS THE WHOLE BUG
+   * THIS SHAPE EXISTS TO PREVENT.
+   *
+   * Written as an effect with an empty dependency list, the measure runs once
+   * — at mount, while this component is still rendering its loading state and
+   * returning early at `isLoading` below. The preview box does not exist yet,
+   * so `ref.current` is null, the effect returns, and with `[]` it never runs
+   * again. The site then loads, the box mounts at its real width, and nothing
+   * ever measures it: every school draws at the 900 fallback forever.
+   *
+   * THAT IS NOT HYPOTHETICAL — it shipped in the first cut of this fix and was
+   * caught on the box, not in the suite: the wrapper measured 1580px while the
+   * painted scale was 900/1280, so the preview was still a third narrower than
+   * the column it sat in. jsdom has no layout and no `ResizeObserver`, so a
+   * width assertion cannot see this; what the suite CAN see is whether the
+   * observer is ever handed the node, and that is what it now asserts.
+   *
+   * A callback ref fires when the node ATTACHES, whenever that is, and again
+   * with null when it detaches — which is exactly the question being asked.
+   */
+  const previewWrap = useCallback((node: HTMLDivElement | null) => {
+    const held = watching.current
+
+    held.observer?.disconnect()
+    window.clearTimeout(held.timer)
+    held.observer = null
+    held.timer = 0
 
     if (node === null) return
 
     const measure = () => setColumnWidth(node.clientWidth)
 
     /*
-     * Deferred, not immediate: see the `setTimeout(m, 60)` above. The
-     * observer's own first callback fires on observe, which covers the case
-     * where the box is already at its final width.
+     * Deferred, as the canvas defers it (`setTimeout(m, 60)`, `:150`). The
+     * drawer animates open, so a width read in the same frame the box
+     * attaches is the width of a box mid-transition.
      */
-    const timer = window.setTimeout(measure, 60)
+    held.timer = window.setTimeout(measure, 60)
 
-    const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    if (typeof ResizeObserver === "undefined") return
 
-    observer?.observe(node)
-
-    return () => {
-      window.clearTimeout(timer)
-      observer?.disconnect()
-    }
+    held.observer = new ResizeObserver(measure)
+    held.observer.observe(node)
   }, [])
 
   /*

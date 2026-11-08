@@ -3435,3 +3435,83 @@ describe("the note under the preview frame, :121 (B167 §3)", () => {
     expect(host.textContent).not.toContain("Desktop preview at")
   })
 })
+
+describe("the preview is measured after the site loads", () => {
+  /*
+   * ===================================================================
+   * THE CASE THAT CATCHES A MEASURE THAT NEVER RUNS
+   * ===================================================================
+   * The scale is derived from the preview box's own width, and the box is
+   * only in the tree AFTER the site query resolves — this component returns
+   * a loading state before that. So a measurement wired as `useRef` plus
+   * `useEffect(..., [])` observes nothing: the one run happens at mount,
+   * when the ref is still null, and an empty dependency list means it never
+   * runs again. Every school then draws at the 900 fallback forever.
+   *
+   * That exact bug shipped in the first cut of this fix and was caught by
+   * hand on the box, where the wrapper measured 1580px and the page was
+   * still painted at 900/1280.
+   *
+   * jsdom HAS NO LAYOUT AND NO `ResizeObserver`, so `clientWidth` is always
+   * 0 and no width assertion can tell the two implementations apart. What
+   * IS decidable here is whether the node is ever handed to an observer at
+   * all — so the environment is given a `ResizeObserver` and asked.
+   */
+  const observed: Element[] = []
+  let restore: typeof globalThis.ResizeObserver | undefined
+
+  beforeEach(() => {
+    observed.length = 0
+    restore = globalThis.ResizeObserver
+
+    globalThis.ResizeObserver = class {
+      constructor(_cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        observed.push(target)
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof globalThis.ResizeObserver
+  })
+
+  afterEach(() => {
+    if (restore === undefined) {
+      delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+    } else {
+      globalThis.ResizeObserver = restore
+    }
+  })
+
+  it("hands the preview box to a ResizeObserver once it exists", async () => {
+    await mount()
+
+    const page = Array.from(host.querySelectorAll("div")).find((d) =>
+      /transform: scale\(/.test(d.getAttribute("style") ?? "")
+    )
+
+    expect(page, "the previewed page").toBeTruthy()
+
+    /*
+     * STRICTLY AN ANCESTOR, and the strictness is the whole assertion.
+     *
+     * `SitePreview` runs a ResizeObserver OF ITS OWN on the page element, to
+     * collapse the wrapper to the painted height. So `observed` is never
+     * empty and `node.contains(page)` is never false — `Node.contains()`
+     * answers true for the node itself. Both of those passed happily against
+     * a build where the measuring ref was wired to nothing at all.
+     *
+     * What distinguishes the two is an observer on a node that CONTAINS the
+     * page without being it: that one can only be the box whose width the
+     * scale is derived from.
+     */
+    const box = observed.find(
+      (node) => node !== page && node.contains(page as Node)
+    )
+
+    expect(
+      box,
+      `no observer on a node containing the page — ${observed.length} observed, ` +
+        "so the measure never reached the preview box"
+    ).toBeTruthy()
+  })
+})
