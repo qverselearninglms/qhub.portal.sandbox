@@ -2,6 +2,14 @@
 
 import { serverWords } from "@/lib/api-error"
 import {
+  EXTRA_YEAR_CHIPS,
+  SECTION_5B_HEADING,
+  SECTION_5B_SUB,
+  extraYearAmountLabel,
+  extraYearAmountShown,
+  extraYearNote,
+} from "./feeContractSection5b"
+import {
   ON_THE_BILL_LABEL,
   PART_MIN_LABEL,
   PART_MIN_NOTE,
@@ -357,6 +365,54 @@ export function FeeEditor({
             short={short}
           />
         )}
+
+        {/*
+          §5b · EXTRA-YEAR STUDENTS — `:251-258`.
+
+          BETWEEN 5 AND 6, which is B175 §2's ruling: "It stays where it's
+          drawn, right after 5 (price), because it's a price setting."
+
+          A HEADING INSIDE THIS CARD rather than a card of its own, and that
+          is not a layout choice: the canvas draws §5, §5b and §6 as three
+          separate cards, and this editor has always merged §5 and §6 into
+          one. Putting 5b in its own card after the merged one would read 5,
+          6, 5b — the ruling's order broken to match the canvas's boxes. A
+          heading keeps the order the ruling names, exactly as §6's heading
+          already sits inside this card.
+        */}
+        <div style={{ ...SECTION, marginTop: 20 }}>{SECTION_5B_HEADING}</div>
+        <div
+          style={{
+            fontSize: 12.5,
+            color: "var(--txt3)",
+            marginTop: 6,
+            lineHeight: 1.5,
+          }}
+        >
+          {SECTION_5B_SUB}
+        </div>
+        <Chips
+          chips={EXTRA_YEAR_CHIPS}
+          selected={fee.extraYear}
+          onPick={(value) => write({ extraYear: value })}
+        />
+        {extraYearAmountShown(fee.extraYear) && (
+          <Money
+            label={extraYearAmountLabel(fee.extraYear)}
+            minor={fee.extraYearAmountMinor}
+            /*
+             * KOBO ON THE WAY IN. `Money` commits MAJOR units — it is the
+             * same primitive §5 uses, where the API's `amount` rule is naira
+             * — and this field's rule is minor units. Sending the major
+             * figure would price an extra year at a hundredth of what was
+             * typed.
+             */
+            onCommit={(majorUnits) =>
+              write({ extraYearAmountMinor: Math.round(majorUnits * 100) })
+            }
+          />
+        )}
+        <div style={HINT}>{extraYearNote(fee.extraYear, fee.name)}</div>
 
         <div style={{ ...SECTION, marginTop: 20 }}>6 · DUE DATE</div>
         <Percent

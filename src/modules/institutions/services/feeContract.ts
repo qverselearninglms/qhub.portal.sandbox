@@ -119,6 +119,36 @@ export type WireContractFee = {
    */
   family: string | null
   familyLabel: string | null
+
+  /**
+   * §5b · EXTRA-YEAR STUDENTS — snapshot FORMAT 4, B174 as renumbered by
+   * B175 §2.
+   *
+   * One of full | unit | flat | none. The API refuses anything else on the way
+   * in (`FeeExtraYearPricing::normalise()` throws rather than coercing,
+   * because these freeze into an immutable version) and falls back to `full`
+   * on the way out for a row written before the column was guarded.
+   *
+   * `extraYearAmountMinor` is KOBO, like every other amount on this wire. It
+   * is kept when the option changes away from the two that read it — the same
+   * decision `late.capMinor` records — so a value here does not mean the
+   * option in force uses it.
+   *
+   * `extraYearPerUnitHonoured` is FALSE FOR `unit` ALONE. B175 §3 stores the
+   * per-unit option and holds the CHARGE until course approval exists, so a
+   * recorded term has to be distinguishable from an enforced one by a pane
+   * that cannot see which slices have shipped — the role `remitApplies`
+   * plays beside `remitCadence`.
+   *
+   * THE NOTE IS NOT ON THE WIRE. It is copy, composed from the term and the
+   * fee's name, and the frozen shape deliberately carries none: freezing a
+   * sentence would pin a wording the next bundle may correct, as B175 §3 has
+   * already corrected this one. `feeContractSection5b.extraYearNote()`
+   * composes it, as the canvas does.
+   */
+  extraYear: string
+  extraYearAmountMinor: number
+  extraYearPerUnitHonoured: boolean
 }
 
 export type WireFrozenVersion = {
@@ -243,6 +273,25 @@ export type FeeDraftWrite = {
   refundDays?: number
   invoiceGrouping?: string
   partMinBps?: number
+
+  /**
+   * §5b's two — `Fee Contract Setup.dc.html:251-258`.
+   *
+   * THE WRITE NAMES MATCH THE READ NAMES, and are listed anyway rather than
+   * left to a reader to assume — this type's own convention a few lines up.
+   *
+   * `extraYearAmountMinor` is KOBO on the way in, unlike `amount` above it,
+   * which is naira. The drawn input is naira, so the editor multiplies at the
+   * edge — exactly as it does for the late cap. Sending naira here would
+   * price an extra year at a hundredth of what the bursar typed.
+   *
+   * BOTH NORMALISE SERVER-SIDE. `FeeType::saving()` is the one authority:
+   * `FeeExtraYearPricing::normalise()` REFUSES an unknown option and
+   * `normaliseAmountMinor()` floors the figure, so this surface sends what
+   * was pressed and shows what comes back.
+   */
+  extraYear?: string
+  extraYearAmountMinor?: number
   cadence?: string | null
   gate?: string | null
   dueDays?: number | null

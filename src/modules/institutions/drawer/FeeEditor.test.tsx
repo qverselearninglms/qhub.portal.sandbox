@@ -112,6 +112,12 @@ const aFee = (over: Partial<WireContractFee> = {}): WireContractFee => ({
   allowsCodes: false,
   allowsInstalments: false,
   partMinBps: 5000,
+  // §5b — FORMAT 4. `full` is what the API defaults an unset fee to, so a
+  // fixture that left these out would be testing a shape the wire never
+  // sends.
+  extraYear: "full",
+  extraYearAmountMinor: 0,
+  extraYearPerUnitHonoured: true,
   family: "tui",
   familyLabel: "Tuition fee",
   ...over,
@@ -324,6 +330,36 @@ describe("money and percentages", () => {
     expect(mocks.edit).not.toHaveBeenCalled()
   })
 
+  /**
+   * §5b's AMOUNT IS KOBO ON THE WIRE WHILE §5's IS NAIRA, through the SAME
+   * `Money` primitive — which commits major units.
+   *
+   * That asymmetry is the API's: `amount` is validated as naira and
+   * `extraYearAmountMinor` as minor units. Sending the major figure here
+   * would price an extra year at a hundredth of what the bursar typed, and
+   * nothing on the screen would say so — the figure would read back correctly
+   * from the kobo the server stored, one hundredth of the way down.
+   */
+  it("§5b writes the extra-year amount in kobo, not naira", () => {
+    mount(editor({ extraYear: "unit", extraYearAmountMinor: 0 }))
+
+    const rate = Array.from(host?.querySelectorAll("input") ?? []).find(
+      (i) => i.defaultValue === "0"
+    )
+    expect(rate, "the per-unit rate field is not drawn").toBeTruthy()
+
+    act(() => {
+      rate!.value = "1500"
+      rate!.dispatchEvent(new Event("input", { bubbles: true }))
+      rate!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    })
+
+    expect(sent()).toEqual({ extraYearAmountMinor: 150000 })
+
+    // Not the naira figure, which is what the primitive hands the caller.
+    expect(sent()).not.toEqual({ extraYearAmountMinor: 1500 })
+  })
+
   it("does not write a value the operator did not change", () => {
     mount(editor({ dueDays: 14 }))
 
@@ -333,6 +369,58 @@ describe("money and percentages", () => {
     act(() => due!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })))
 
     expect(mocks.edit).not.toHaveBeenCalled()
+  })
+})
+
+describe("§5b · extra-year students", () => {
+  it("writes `extraYear` and not the read name", () => {
+    mount(editor())
+    press("Per credit unit")
+
+    expect(sent()).toEqual({ extraYear: "unit" })
+
+    /*
+     * `sometimes` RULES SKIP SILENTLY. A payload keyed on the column name, or
+     * on anything the request class does not carry, answers 200 and changes
+     * nothing — the trap this whole file exists for.
+     */
+    expect(sent()).not.toHaveProperty("extraYearPricing")
+    expect(sent()).not.toHaveProperty("extra_year_pricing")
+  })
+
+  it("draws the amount field only for the two options that take one", () => {
+    mount(editor({ extraYear: "full", extraYearAmountMinor: 150000 }))
+
+    /*
+     * THE STORED FIGURE SURVIVES A CHANGE OF OPTION — the API keeps it — so
+     * the field must be hidden rather than the value cleared. A card that
+     * always drew it would show a bursar a per-unit rate on a fee that is not
+     * charged per unit.
+     */
+    expect(
+      Array.from(host?.querySelectorAll("input") ?? []).some(
+        (i) => i.defaultValue === "1500"
+      )
+    ).toBe(false)
+
+    act(() => root?.unmount())
+    mount(editor({ extraYear: "unit", extraYearAmountMinor: 150000 }))
+
+    expect(
+      Array.from(host?.querySelectorAll("input") ?? []).some(
+        (i) => i.defaultValue === "1500"
+      ),
+      "the per-unit rate is not drawn for the option that uses it"
+    ).toBe(true)
+  })
+
+  it("draws the note for the option in force", () => {
+    mount(editor({ extraYear: "unit" }))
+
+    expect(text()).toContain(
+      "Per-unit pricing is charged once course approval exists"
+    )
+    expect(text()).not.toContain("Raised once registration is approved")
   })
 })
 

@@ -140,6 +140,12 @@ const aFee = (over: Record<string, unknown> = {}) => ({
   allowsCodes: false,
   allowsInstalments: false,
   partMinBps: 5000,
+  // §5b — FORMAT 4. `full` is what the API defaults an unset fee to, so a
+  // fixture that left these out would be testing a shape the wire never
+  // sends.
+  extraYear: "full",
+  extraYearAmountMinor: 0,
+  extraYearPerUnitHonoured: true,
   family: "reg",
   familyLabel: "Registration fee",
   ...over,
