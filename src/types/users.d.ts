@@ -63,6 +63,35 @@ export interface Student {
   admission_date: string
   graduation_date: string | null
   status: StudentStatus
+  /**
+   * THE EXTRA YEAR, BESIDE THE STATUS AND NOT INSIDE IT — B175 §1.
+   *
+   * `status` stays ACTIVE for a student in an extra year: ten shipped API call
+   * sites gate on that literal, three of them the ones this feature needs
+   * working (fees, registration, the announcement audience). So
+   * `StudentStatus` gains NO member, and nothing that switches on it changes.
+   *
+   * `extra_year_n` is the fact the tone branches on, `extra_year_label` is the
+   * sentence the server composes ("EXTRA YEAR 1"). Both, because the client
+   * must never parse the ordinal back out of a string — B174 drew exactly
+   * that and B175 §1 rejected it.
+   */
+  extra_year_n: number | null
+  extra_year_label: string | null
+  extra_year_reason: string | null
+  extra_year_set_by: string | null
+  extra_year_set_at: string | null
+  /**
+   * WHAT THEY STILL OWE — B175, non-blocking section. Drawn on the level line
+   * under the name, in warn tone (`Institution Portal.dc.html:439`).
+   *
+   * The codes and the sentence, the same pair and for the same reason as the
+   * two fields above. Empty and null for a student who is not in an extra
+   * year: the API gates the computation on the extra year, because the owed
+   * line is part of that treatment and the roll pages a hundred rows.
+   */
+  owed_course_codes: string[]
+  owed_courses_label: string | null
   current_cgpa: number | null
   date_of_birth: string
   gender: Gender

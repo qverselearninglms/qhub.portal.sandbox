@@ -11,24 +11,13 @@ import Modal from "@/components/custom/Modal"
 import { usePermissions } from "@/lib/permissions/usePermissions"
 import { useLevels } from "@/hooks/useCourseStructure"
 import { useStudents, useUpdateStudent } from "../hooks/useUsersData"
+import { owedLine, studentStatusChip } from "../drawn"
 import type {
   Student,
   StudentStatus,
   UpdateStudentPayload,
   ModeOfStudy,
 } from "@/types/users"
-
-const statusVariant: Record<
-  StudentStatus,
-  "success" | "warning" | "destructive" | "info" | "default" | "orange"
-> = {
-  ACTIVE: "success",
-  GRADUATED: "info",
-  WITHDRAWN: "destructive",
-  SUSPENDED: "warning",
-  RUSTICATED: "destructive",
-  DEFERRED: "orange",
-}
 
 // ── Permission constants ──────────────────────────────────────────────────────
 // Defined once here so they're not scattered as inline objects across the file
@@ -74,9 +63,30 @@ const columns: Column<Student & Record<string, unknown>>[] = [
     header: "Level",
     align: "center",
     sortable: true,
-    render: (row) => (
-      <span className="text-sm font-medium">{row.current_level}L</span>
-    ),
+    /*
+     * THE OWED COURSES SIT UNDER THE LEVEL — B174's drawn treatment is "an
+     * 'EXTRA YEAR 1' status in warn tone, WITH THE OWED COURSES on the level
+     * line" (`Institution Portal.dc.html:439`: a second line under
+     * `s.level`, warn-coloured, 11px, drawn only when `owesOn`).
+     *
+     * The sentence is the server's — "Owes CSC 402, GST 302" — and the API
+     * computes it only for a student in an extra year, so this cell needs no
+     * condition of its own beyond "is there a line".
+     */
+    render: (row) => {
+      const owes = owedLine(row.owed_courses_label)
+
+      return (
+        <div>
+          <span className="text-sm font-medium">{row.current_level}L</span>
+          {owes && (
+            <p className="mt-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-400">
+              {owes}
+            </p>
+          )}
+        </div>
+      )
+    },
   },
   {
     key: "current_cgpa",
@@ -91,9 +101,22 @@ const columns: Column<Student & Record<string, unknown>>[] = [
     key: "status",
     header: "Status",
     align: "center",
-    render: (row) => (
-      <StatusBadge label={row.status} variant={statusVariant[row.status]} dot />
-    ),
+    /*
+     * `extraYearLabel || status`, in warn tone when there is an ordinal —
+     * B175 §1, and the canvas's own expression
+     * (`Institution Portal.dc.html:3947-3950`).
+     *
+     * The derivation lives in `../drawn` so the rule that the client NEVER
+     * parses a status string has a test of its own. B174 drew
+     * `/^EXTRA YEAR/.test(s2.status)` here, and `students.status` is a MySQL
+     * enum that cannot hold those words — so that tone would never have
+     * fired, on a surface where nothing would have looked broken.
+     */
+    render: (row) => {
+      const chip = studentStatusChip(row)
+
+      return <StatusBadge label={chip.label} variant={chip.variant} dot />
+    },
   },
   {
     key: "entry_mode",

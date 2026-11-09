@@ -86,6 +86,18 @@ interface WireStudent {
   admissionDate: string
   graduationDate: string | null
   status: Student["status"]
+  /**
+   * B175 §1. `status` is still ACTIVE for these students — the extra year is
+   * carried beside it, never inside it.
+   */
+  extraYearN?: number | null
+  extraYearLabel?: string | null
+  extraYearReason?: string | null
+  extraYearSetBy?: string | null
+  extraYearSetAt?: string | null
+  /** B175, non-blocking. Served for every student; `[]`/null for most. */
+  owedCourseCodes?: string[] | null
+  owedCoursesLabel?: string | null
   currentCGPA: number | string | null
   dateOfBirth: string
   gender: Student["gender"]
@@ -361,6 +373,19 @@ const mapStudent = (s: WireStudent): Student => ({
   admission_date: s.admissionDate,
   graduation_date: s.graduationDate,
   status: s.status,
+  /*
+   * B175 §1. `?? null` and not `?? 0`: the API's audience predicate is
+   * `extra_year_n IS NOT NULL`, and a 0 here would put every student this
+   * console draws into the extra-year treatment — warn pill, owed line and
+   * all — the moment a response arrived without the field.
+   */
+  extra_year_n: s.extraYearN ?? null,
+  extra_year_label: s.extraYearLabel ?? null,
+  extra_year_reason: s.extraYearReason ?? null,
+  extra_year_set_by: s.extraYearSetBy ?? null,
+  extra_year_set_at: s.extraYearSetAt ?? null,
+  owed_course_codes: s.owedCourseCodes ?? [],
+  owed_courses_label: s.owedCoursesLabel ?? null,
   current_cgpa: s.currentCGPA != null ? Number(s.currentCGPA) : null,
   date_of_birth: s.dateOfBirth,
   gender: s.gender,
