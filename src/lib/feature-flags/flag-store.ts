@@ -33,6 +33,16 @@ function ensureRegistrySeed(): void {
       category: feature.category,
       dependencies: [...(feature.dependencies ?? [])],
       defaultEnabled: feature.defaultEnabled,
+      // The five marks, at the values FeatureCatalogue::byKey() fills for an
+      // entry that declares none of them — follows nothing, has both its
+      // screens, is not being withdrawn, replaces nothing, is included in
+      // every subscription. This is a local mock of the API, so matching the
+      // server's own default-fill is the only honest value to seed.
+      follows: null,
+      surfaces: { portal: "shipped", student: "shipped" },
+      retired: false,
+      supersedes: null,
+      addOn: false,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -140,6 +150,17 @@ export async function upsertFeatureRegistry(
     category: payload.category ?? null,
     dependencies: payload.dependencies,
     defaultEnabled: payload.defaultEnabled,
+    // Carried from the existing row rather than reset, and defaulted the way
+    // the server defaults them for a new one. The upsert payload cannot carry
+    // them — FeatureRegistryController::store() refuses to write any of the
+    // five, so a school's own console must not be able to clear its own
+    // subscription lock — and resetting them here would be this mock
+    // inventing a write the API does not have.
+    follows: existing?.follows ?? null,
+    surfaces: existing?.surfaces ?? { portal: "shipped", student: "shipped" },
+    retired: existing?.retired ?? false,
+    supersedes: existing?.supersedes ?? null,
+    addOn: existing?.addOn ?? false,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
     deletedAt: null,
