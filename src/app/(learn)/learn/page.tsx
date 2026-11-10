@@ -190,7 +190,11 @@ import {
   toRecipient,
   toThread,
 } from "@/modules/learn/data/messages"
-import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
+import {
+  MESSAGES_POLL_MS,
+  messagesApi,
+  messagesQueryOptions,
+} from "@/services/messagesApi"
 import {
   discussionsApi,
   discussionsQueryOptions,
@@ -531,6 +535,14 @@ export default function LearnPage() {
   const notificationsQuery = useQuery({
     ...notificationsQueryOptions.mine(20),
     enabled: signedIn,
+    // THE CROSS-SCREEN SIGNAL. A message now raises a notice, and without a
+    // poll here that notice was invisible until the page remounted — so a
+    // student reading a lesson would never learn their lecturer had replied.
+    // Same cadence as the inbox and as the platform bell; this read is the
+    // cheap one (20 rows, capped server-side), which is why it is the one
+    // that runs from every screen.
+    refetchInterval: MESSAGES_POLL_MS,
+    refetchIntervalInBackground: false,
   })
 
   /**
@@ -1452,15 +1464,35 @@ export default function LearnPage() {
       ]),
   })
 
-  /** This student's conversations, and how many messages are waiting. */
+  /**
+   * This student's conversations, and how many messages are waiting.
+   *
+   * GATED ON THE MODULE, not on the view. `learnViewOpens("msgs", flags)` —
+   * the literal view key, not the one being shown — answers "does this school
+   * have Messaging", so the badge still reads from any screen while a school
+   * without the add-on fires no request the API would 403.
+   *
+   * POLLED ONLY WHILE THE INBOX IS ON SCREEN, which is the same condition the
+   * render branch below uses (`overlay === null && view === "msgs"`): a lesson
+   * overlay hides the card while `view` is still "msgs", and polling behind it
+   * would be a read nobody can see. See MESSAGES_POLL_MS for why this is not
+   * polled from everywhere — the notice and the bell cover that now.
+   */
+  const inboxPolls = view === "msgs" && overlay === null
   const messagesQuery = useQuery({
     ...messagesQueryOptions.inbox(),
-    enabled: signedIn,
+    enabled: signedIn && learnViewOpens("msgs", flags),
+    refetchInterval: inboxPolls ? MESSAGES_POLL_MS : false,
+    // The bell's own setting. A student's phone in a pocket should not be
+    // re-reading their whole correspondence.
+    refetchIntervalInBackground: false,
   })
 
+  // Not polled: who you MAY write to changes when a registration does, not
+  // while you are typing.
   const recipientsQuery = useQuery({
     ...messagesQueryOptions.recipients(),
-    enabled: signedIn,
+    enabled: signedIn && learnViewOpens("msgs", flags),
   })
 
   const sendMessage = useMutation({
@@ -2320,7 +2352,7 @@ export default function LearnPage() {
         />
       )}
 
-      {overlay === null && view === "msgs" && (
+      {overlay === null && view === "msgs" && learnViewOpens(view, flags) && (
         <Messages
           threads={(messagesQuery.data?.threads ?? []).map((t) => toThread(t))}
           recipients={(recipientsQuery.data ?? []).map(toRecipient)}

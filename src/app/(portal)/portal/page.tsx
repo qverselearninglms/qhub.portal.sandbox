@@ -112,7 +112,11 @@ import {
   toNewDiscussion,
 } from "@/modules/portal/data/discussions"
 import { toStaffThread } from "@/modules/portal/data/messages"
-import { messagesApi, messagesQueryOptions } from "@/services/messagesApi"
+import {
+  MESSAGES_POLL_MS,
+  messagesApi,
+  messagesQueryOptions,
+} from "@/services/messagesApi"
 import { institutionBillingQueryOptions } from "@/services/institutionBillingApi"
 import {
   heldPaymentsApi,
@@ -1048,6 +1052,13 @@ export default function PortalPage() {
   const notificationsQuery = useQuery({
     ...notificationsQueryOptions.mine(20),
     enabled: role !== null,
+    // THE CROSS-SCREEN SIGNAL. A student's message now raises a notice, and
+    // without a poll here it was invisible until the page remounted — so a
+    // lecturer marking a script would never learn a student had written.
+    // This is the cheap read (20 rows, capped server-side), which is why it
+    // is the one that runs from every screen rather than the inbox.
+    refetchInterval: MESSAGES_POLL_MS,
+    refetchIntervalInBackground: false,
   })
 
   // Media the institution can see. Any signed-in member may read it — a
@@ -1281,10 +1292,25 @@ export default function PortalPage() {
     },
   })
 
-  /** This lecturer's conversations with their own students. */
+  /**
+   * This lecturer's conversations with their own students.
+   *
+   * GATED ON THE MODULE, not on the view: `portalViewOpens("msgs", flags)`
+   * passes the literal view key rather than the one being shown, so the rail
+   * badge still reads from any screen while a school without the Messaging
+   * add-on fires no request the API would 403. `!admin` stays — an admin has
+   * no inbox here whatever the school has bought.
+   *
+   * POLLED ONLY WHILE THE INBOX IS ON SCREEN, the same condition the render
+   * branch uses. See MESSAGES_POLL_MS: GET /messages is unpaginated, and the
+   * cross-screen signal is the bell, which polls below.
+   */
+  const inboxPolls = view === "msgs" && !admin
   const messagesQuery = useQuery({
     ...messagesQueryOptions.inbox(),
-    enabled: role !== null && !admin,
+    enabled: role !== null && !admin && portalViewOpens("msgs", flags),
+    refetchInterval: inboxPolls ? MESSAGES_POLL_MS : false,
+    refetchIntervalInBackground: false,
   })
 
   const [messageBusy, setMessageBusy] = useState<string | null>(null)
@@ -2605,7 +2631,7 @@ export default function PortalPage() {
         />
       )}
 
-      {view === "msgs" && !admin && (
+      {view === "msgs" && !admin && portalViewOpens(view, flags) && (
         <Messages
           threads={(messagesQuery.data?.threads ?? []).map(toStaffThread)}
           sending={messageBusy}

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  MESSAGING,
   PAYMENTS,
   visibleNav,
   type ModuleFlagKey,
@@ -47,22 +48,39 @@ const RAIL: LearnView[] = [
   "msgs",
 ]
 
+/**
+ * The views a module flag governs, as data.
+ *
+ * Named rather than repeated as a literal in each case: the set grew from two
+ * to three when Messaging landed, and the two cases below both had to agree
+ * about it. One list is the only way they cannot drift — and the counts in
+ * the describe titles are derived from its length rather than written out, so
+ * a fourth module cannot leave a title saying "three".
+ */
+const GATED: LearnView[] = ["payments", "acc", "msgs"]
+
 describe("which flag governs a student view", () => {
-  it("names payments and accommodation, and nothing else", () => {
+  it("names payments, accommodation and messaging, and nothing else", () => {
     expect(learnViewFlag("payments")).toBe(PAYMENTS)
     expect(learnViewFlag("acc")).toBe(ACCOMMODATION)
+    // Messaging is gated because the school BUYS it, not because it asked for
+    // it to be switched on — drawn as "Messaging · paid add-on" in the
+    // console's flag catalogue (Marketing Intelligence.dc.html:6080).
+    expect(learnViewFlag("msgs")).toBe(MESSAGING)
+
+    expect(GATED).toHaveLength(3)
   })
 
   it("leaves every other view of the app ungated", () => {
     for (const view of RAIL) {
-      if (view === "payments" || view === "acc") continue
+      if (GATED.includes(view)) continue
       expect(learnViewFlag(view)).toBeNull()
     }
     expect(learnViewFlag("course")).toBeNull()
   })
 })
 
-describe("the two entries in the student rail", () => {
+describe("the flag-gated entries in the student rail", () => {
   it("carries the drawn labels (SA:1908-1909)", () => {
     expect(learnScreenLabel("payments")).toBe("Payments")
     expect(learnScreenLabel("acc")).toBe("Accommodation")
@@ -90,14 +108,68 @@ describe("the two entries in the student rail", () => {
     const off = visibleNav(
       entries,
       (e) => learnViewFlag(e.key),
-      { payments: false, accommodation: false },
-      withBuilt(PAYMENTS, ACCOMMODATION)
+      { payments: false, accommodation: false, messaging: false },
+      withBuilt(PAYMENTS, ACCOMMODATION, MESSAGING)
     ).map((e) => e.key)
 
-    expect(off).not.toContain("payments")
-    expect(off).not.toContain("acc")
+    for (const view of GATED) expect(off).not.toContain(view)
     expect(off).toContain("grades")
-    expect(off).toHaveLength(RAIL.length - 2)
+    // Derived from GATED, not written as a number: a stale literal equal to
+    // the new total would invert the claim rather than fail it.
+    expect(off).toHaveLength(RAIL.length - GATED.length)
+  })
+})
+
+describe("the card the Messages route answers with", () => {
+  /*
+   * NOTHING, AND ON PURPOSE. This case exists so the gap is a decision
+   * somebody has to argue with rather than one they close by writing a
+   * sentence.
+   *
+   * The card IS drawn, at `Messages Student.dc.html:21`, and its heading is
+   * fine — "Messages aren't turned on at {{ subSchool }}". Its body is not:
+   * "Notices from your school still reach you by email." No notice reaches
+   * anybody by email in this API. Measured three ways rather than assumed:
+   * AnnouncementController fans out `'channel' => 'IN_APP'` and nothing else;
+   * resources/views/emails holds ten templates and not one is an
+   * announcement; and a grep of app/ for `'channel' => 'EMAIL'` returns
+   * nothing at all.
+   *
+   * So shipping the drawn body would promise a student delivery by a route
+   * that does not exist, and rewriting it would be improvising copy. The card
+   * waits on §5 of
+   * qhub_handoff/DESIGN_REQUEST_2026-11-09_messaging_paid_add_on.md.
+   *
+   * The student is not left with a blank where a card should be: the rail
+   * pill is spliced out, which is the OFF behaviour Design drew
+   * (`Staff Mobile.dc.html:293` — "the Messages tab is gone"), and the page
+   * already renders nothing for a null notice.
+   */
+  it("draws nothing yet, because the drawn body says something untrue", () => {
+    expect(learnModuleNotice("msgs", SCHOOL)).toBeNull()
+  })
+
+  it("still hides the rail pill, which is what the student actually sees", () => {
+    const entries = RAIL.map((view) => ({ key: view }))
+
+    const off = visibleNav(
+      entries,
+      (e) => learnViewFlag(e.key),
+      { messaging: false },
+      withBuilt(MESSAGING)
+    ).map((e) => e.key)
+
+    expect(off).not.toContain("msgs")
+    // And the pill is there when the school has bought it, so this case
+    // cannot pass because the gate removed everything.
+    const on = visibleNav(
+      entries,
+      (e) => learnViewFlag(e.key),
+      { messaging: true },
+      withBuilt(MESSAGING)
+    ).map((e) => e.key)
+
+    expect(on).toContain("msgs")
   })
 })
 
@@ -155,6 +227,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     payments: keys.includes(PAYMENTS),
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
+    messaging: keys.includes(MESSAGING),
   }
 }
 

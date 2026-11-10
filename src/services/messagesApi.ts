@@ -100,6 +100,25 @@ export const messagesApi = {
       .then((r) => r.data),
 }
 
+/**
+ * How often an OPEN inbox re-reads itself, in milliseconds.
+ *
+ * 15 seconds is this estate's number for attention counts — `use-nav-counts`
+ * and the platform bell both poll at it — and a conversation somebody is
+ * looking at is the same class of thing.
+ *
+ * THE INTERVAL IS NOT SET HERE, only the number. Whether to poll depends on
+ * which view is open, which this factory cannot see: both pages pass
+ * `refetchInterval: <inbox on screen> ? MESSAGES_POLL_MS : false`. That
+ * narrowing is deliberate rather than tidy — GET /messages returns every
+ * thread with every message body, unpaginated and unlimited, so a poll that
+ * ran from every screen would put the whole of a student's correspondence on
+ * a 15-second loop for the sake of a badge. The badge does not need it: a
+ * message that arrives while the reader is elsewhere now raises a
+ * notification, and the bell is what polls for those.
+ */
+export const MESSAGES_POLL_MS = 15_000
+
 export const messagesQueryOptions = {
   inbox: () => ({
     queryKey: ["messages", "inbox"] as const,

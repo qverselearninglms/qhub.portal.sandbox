@@ -1,5 +1,6 @@
 import {
   ACCOMMODATION,
+  MESSAGING,
   moduleViewOpens,
   moduleViewRestores,
   PAYMENTS,
@@ -30,6 +31,7 @@ import type { LearnView } from "@/modules/learn/components/LearnShell"
 export function learnViewFlag(view: LearnView): ModuleFlagKey | null {
   if (view === "payments") return PAYMENTS
   if (view === "acc") return ACCOMMODATION
+  if (view === "msgs") return MESSAGING
 
   return null
 }
@@ -106,6 +108,37 @@ export function learnModuleNotice(
       body: `${school} hasn't switched on hostel applications in Qverse. For a bed this session, go to the Student Affairs hall office.`,
     }
   }
+
+  /*
+   * THE `msgs` CARD IS HELD, DELIBERATELY, and this is the one place to read
+   * why rather than a gap somebody closes by writing a sentence.
+   *
+   * It is drawn, at `Messages Student.dc.html:21`, and the heading is fine:
+   * "Messages aren't turned on at {{ subSchool }}". The BODY is the problem —
+   * "Notices from your school still reach you by email." — because that is
+   * not true of this API. Measured rather than assumed, three ways:
+   * AnnouncementController fans out with `'channel' => 'IN_APP'` and nothing
+   * else (:278); there is no announcement email template in
+   * resources/views/emails (ten files, all transactional — invitations,
+   * password resets, fee plans, statements); and a grep of app/ for
+   * `'channel' => 'EMAIL'` returns nothing at all, so no notification of any
+   * kind is sent by email today.
+   *
+   * So the drawn body promises a student that notices will reach them by a
+   * route that does not exist. Shipping it verbatim ships a false promise;
+   * rewriting it is improvising copy. Neither is ours to choose, so the card
+   * waits on §5 of
+   * qhub_handoff/DESIGN_REQUEST_2026-11-09_messaging_paid_add_on.md.
+   *
+   * WHAT THE STUDENT GETS MEANWHILE is the OFF behaviour Design actually
+   * drew, not a blank where a card should be: `Staff Mobile.dc.html:293` says
+   * "Off: the Messages tab is gone", and that is what the gate does — the
+   * rail pill is spliced out and both inbox queries stop. Returning null here
+   * is an established path, not a new one: the page already renders nothing
+   * for a null notice (`learn/page.tsx:1980`), which is how a host with no
+   * resolved school behaves. A direct view set is the only way to reach this
+   * at all, and it draws nothing rather than a sentence that is untrue.
+   */
 
   return null
 }

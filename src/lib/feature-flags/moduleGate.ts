@@ -36,12 +36,28 @@ import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
  *               is not zero).
  */
 
-/** The registry keys of the three modules the canvases draw a gate for. */
-export type ModuleFlagKey = "payments" | "installments" | "accommodation"
+/** The registry keys of the four modules the canvases draw a gate for. */
+export type ModuleFlagKey =
+  | "payments"
+  | "installments"
+  | "accommodation"
+  | "messaging"
 
 export const PAYMENTS: ModuleFlagKey = "payments"
 export const INSTALLMENTS: ModuleFlagKey = "installments"
 export const ACCOMMODATION: ModuleFlagKey = "accommodation"
+/**
+ * Messaging is the fourth, and the only one that is gated because the school
+ * BUYS it rather than because it asked for it to be switched on.
+ *
+ * Drawn as `["messaging", "Messaging \u00b7 paid add-on", false]` in the
+ * console's own flag catalogue (`Marketing Intelligence.dc.html:6080`), and
+ * `Staff Mobile.dc.html:275` states that it is one switch for every app:
+ * "Switching it off here is the same switch as the console's Feature flags."
+ * The API's own catalogue carries the matching key, marked as an add-on so
+ * that only a QHub operator may raise it.
+ */
+export const MESSAGING: ModuleFlagKey = "messaging"
 
 /**
  * What is known about one module.
@@ -180,6 +196,11 @@ export const PORTAL_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   payments: false,
   installments: false,
   accommodation: false,
+  // The lecturer's Messages card ships and is wired to the live endpoints.
+  // It is the NARROW one-to-one inbox, not the B158 module — which is why
+  // this says "built" while most of what `Messaging Staff.dc.html` draws is
+  // still unlifted.
+  messaging: true,
 })
 
 /** The student app's built surfaces. */
@@ -187,6 +208,8 @@ export const STUDENT_SURFACE_BUILT: ModuleSurfaceMap = Object.freeze({
   payments: false,
   installments: false,
   accommodation: true,
+  // Same as the portal's: the student Messages card ships and is wired.
+  messaging: true,
 })
 
 /**

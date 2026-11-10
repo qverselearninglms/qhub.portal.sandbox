@@ -38,7 +38,19 @@ const ROUTE_FEATURE_RULES: RouteFeatureRule[] = [
   { prefix: "/student/notifications", feature: "notifications" },
   { prefix: "/tutor/notifications", feature: "notifications" },
   { prefix: "/manager/announcements", feature: "notifications" },
-  { prefix: "/manager/messages", feature: "notifications" },
+  // Messaging is its own module and its own registry key, not a corner of
+  // the notification system: a school buys it separately, and the API gates
+  // /messages on `feature:messaging`. Pointing this rule at `notifications`
+  // made a split-brain gate — the legacy screen would open for any school
+  // with the bell on, while the live gate refused the endpoints behind it.
+  //
+  // The route does not exist today (`nav.config.test.ts` lists
+  // "/manager/messages" among the known-absent hrefs), so this is correct
+  // rather than load-bearing. It is changed anyway because a rule that names
+  // the wrong module is a wrong statement whether or not anything reads it,
+  // and `isFeatureEnabled` resolves an unknown key to ENABLED — so the day
+  // the screen is built, the stale rule would have failed open silently.
+  { prefix: "/manager/messages", feature: "messaging" },
 
   { prefix: "/admin/academics/academic-year", feature: "session_semester" },
   { prefix: "/manager/academics/academic-year", feature: "session_semester" },

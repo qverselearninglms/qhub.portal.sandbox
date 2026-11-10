@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  MESSAGING,
   MODULE_SURFACE_BUILT,
   PORTAL_SURFACE_BUILT,
   STUDENT_SURFACE_BUILT,
@@ -34,7 +35,7 @@ import { FEATURE_REGISTRY } from "@/config/featureRegistry"
  *     a nav pill onto an empty frame.
  */
 
-const ALL: ModuleFlagKey[] = [PAYMENTS, INSTALLMENTS, ACCOMMODATION]
+const ALL: ModuleFlagKey[] = [PAYMENTS, INSTALLMENTS, ACCOMMODATION, MESSAGING]
 
 /**
  * A surface map of this test's own, handed to the predicate that needs one.
@@ -49,6 +50,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     payments: keys.includes(PAYMENTS),
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
+    messaging: keys.includes(MESSAGING),
   }
 }
 

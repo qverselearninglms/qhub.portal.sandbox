@@ -1,6 +1,7 @@
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  MESSAGING,
   moduleViewOpens,
   moduleViewRestores,
   PORTAL_SURFACE_BUILT,
@@ -31,6 +32,7 @@ import type { PortalView } from "@/modules/portal/types"
 export function portalViewFlag(view: PortalView): ModuleFlagKey | null {
   if (view === "acc") return ACCOMMODATION
   if (view === "inst") return INSTALLMENTS
+  if (view === "msgs") return MESSAGING
 
   return null
 }
@@ -143,6 +145,38 @@ export function portalModuleNotice(
       body:
         "Qverse switches them on with Fee payments when your institution " +
         "asks. Raise a support ticket naming “Installment plans”.",
+      cta: null,
+    }
+  }
+
+  /*
+   * Messaging, drawn at `Messaging Staff.dc.html:22`. Heading and body are
+   * that card's, verbatim.
+   *
+   * NO CTA, and that is the canvas's choice rather than an omission: the
+   * drawn card is three plain divs with no button, and its body names the
+   * action in prose instead — "Ask Qverse to add Messaging to your
+   * subscription." Accommodation has a pre-filled ticket because Qverse
+   * switches that module on when asked; a paid add-on is a purchase, and a
+   * support ticket is not how one is made. Instalments is the precedent for
+   * a card whose action lives in the sentence.
+   *
+   * ONE THING IS NOT LIFTED, and is named rather than quietly dropped: the
+   * drawn card opens with a mono eyebrow, "MESSAGING · NOT ON THIS
+   * PLAN". `PortalModuleNotice` has no field for one and neither of the two
+   * shipped cards draws one, so adding it is a type change plus a change to
+   * ModuleNotEnabled — a component change, which is Design's. The
+   * heading below carries the same fact in a sentence, so nothing is lost but
+   * the treatment. Asked in §3 of
+   * qhub_handoff/DESIGN_REQUEST_2026-11-09_messaging_paid_add_on.md.
+   */
+  if (view === "msgs") {
+    return {
+      heading: `Messaging isn't part of ${school}'s plan`,
+      body:
+        "Official notices, channels and private questions are a paid " +
+        "add-on. Ask Qverse to add Messaging to your subscription. Nothing " +
+        "is sent or stored until it's on.",
       cta: null,
     }
   }

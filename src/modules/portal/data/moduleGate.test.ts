@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   ACCOMMODATION,
   INSTALLMENTS,
+  MESSAGING,
   PAYMENTS,
   visibleNav,
   type ModuleFlagKey,
@@ -34,24 +35,37 @@ import {
 
 const SCHOOL = "University of Lagos"
 
+/**
+ * The views a module flag governs, as data — one list both cases read, so
+ * they cannot disagree about the set the way they would with a literal each.
+ *
+ * `msgs` is the lecturer shell's, not the admin's: an admin has no inbox here
+ * whatever the school has bought.
+ */
+const GATED: PortalView[] = ["acc", "inst", "msgs"]
+
 describe("which flag governs an admin view", () => {
-  it("names accommodation and installments, and nothing else", () => {
+  it("names accommodation, installments and messaging, and nothing else", () => {
     expect(portalViewFlag("acc")).toBe(ACCOMMODATION)
     expect(portalViewFlag("inst")).toBe(INSTALLMENTS)
+    // Gated because the school BUYS it — drawn as "Messaging · paid add-on"
+    // at Marketing Intelligence.dc.html:6080.
+    expect(portalViewFlag("msgs")).toBe(MESSAGING)
+
+    expect(GATED).toHaveLength(3)
   })
 
   it("leaves every other view of either shell ungated", () => {
-    const gated: PortalView[] = ["acc", "inst"]
     const everything = [...NAV_ADMIN, ...NAV_LECTURER].map((e) => e.view)
 
     for (const view of everything) {
-      if (gated.includes(view)) continue
+      if (GATED.includes(view)) continue
       expect(portalViewFlag(view)).toBeNull()
     }
   })
 })
 
-describe("the two entries in the admin rail", () => {
+describe("the flag-gated entries in the admin rail", () => {
   it("carries the drawn labels and icons (IP:3053, IP:3055)", () => {
     const acc = NAV_ADMIN.find((e) => e.view === "acc")
     const inst = NAV_ADMIN.find((e) => e.view === "inst")
@@ -99,6 +113,44 @@ describe("the two entries in the admin rail", () => {
     // And the rest of the rail is untouched.
     expect(off).toContain("billing")
     expect(off).toHaveLength(NAV_ADMIN.length - 2)
+  })
+})
+
+describe("the card the Messaging route answers with", () => {
+  const notice = portalModuleNotice("msgs", SCHOOL)
+
+  it("heads with the institution's own name, not the canvas's seed", () => {
+    expect(notice?.heading).toBe(
+      "Messaging isn't part of University of Lagos's plan"
+    )
+    expect(portalModuleNotice("msgs", "Ahmadu Bello University")?.heading).toBe(
+      "Messaging isn't part of Ahmadu Bello University's plan"
+    )
+  })
+
+  it("says the drawn sentence, word for word (Messaging Staff.dc.html:22)", () => {
+    expect(notice?.body).toBe(
+      "Official notices, channels and private questions are a paid " +
+        "add-on. Ask Qverse to add Messaging to your subscription. Nothing " +
+        "is sent or stored until it's on."
+    )
+  })
+
+  it("offers NO button, because the drawn card has none", () => {
+    /*
+     * Accommodation has a pre-filled ticket; this does not, and the
+     * difference is the canvas's. Qverse switches Accommodation on when a
+     * school asks, so a ticket is the action — a paid add-on is a purchase,
+     * and the drawn card names the action in prose instead ("Ask Qverse to
+     * add Messaging to your subscription"). Asserted rather than left
+     * unmentioned, because a helpful-looking ticket button is exactly the
+     * thing somebody would add.
+     */
+    expect(notice?.cta).toBeNull()
+  })
+
+  it("draws nothing at all before the school is known", () => {
+    expect(portalModuleNotice("msgs", "")).toBeNull()
   })
 })
 
@@ -168,6 +220,7 @@ function withBuilt(...keys: ModuleFlagKey[]): ModuleSurfaceMap {
     payments: keys.includes(PAYMENTS),
     installments: keys.includes(INSTALLMENTS),
     accommodation: keys.includes(ACCOMMODATION),
+    messaging: keys.includes(MESSAGING),
   }
 }
 

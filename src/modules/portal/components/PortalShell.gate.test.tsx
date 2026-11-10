@@ -27,7 +27,12 @@ import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
  */
 
 const { built } = vi.hoisted(() => ({
-  built: { payments: false, installments: false, accommodation: false },
+  built: {
+    payments: false,
+    installments: false,
+    accommodation: false,
+    messaging: false,
+  },
 }))
 
 vi.mock("@/lib/feature-flags/moduleGate", async (importOriginal) => {
