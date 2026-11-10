@@ -33,6 +33,9 @@ import {
 
 const SCHOOL = "University of Lagos"
 
+/** What the canvas's {{ subSchool }} resolves to for the same institution. */
+const SHORT = "UNILAG"
+
 /** The views the rail draws, which is what `learnScreenLabel` answers over. */
 const RAIL: LearnView[] = [
   "home",
@@ -121,35 +124,55 @@ describe("the flag-gated entries in the student rail", () => {
 })
 
 describe("the card the Messages route answers with", () => {
+  const notice = learnModuleNotice("msgs", SCHOOL, SHORT)
+
   /*
-   * NOTHING, AND ON PURPOSE. This case exists so the gap is a decision
-   * somebody has to argue with rather than one they close by writing a
-   * sentence.
-   *
-   * The card IS drawn, at `Messages Student.dc.html:21`, and its heading is
-   * fine — "Messages aren't turned on at {{ subSchool }}". Its body is not:
-   * "Notices from your school still reach you by email." No notice reaches
-   * anybody by email in this API. Measured three ways rather than assumed:
-   * AnnouncementController fans out `'channel' => 'IN_APP'` and nothing else;
-   * resources/views/emails holds ten templates and not one is an
-   * announcement; and a grep of app/ for `'channel' => 'EMAIL'` returns
-   * nothing at all.
-   *
-   * So shipping the drawn body would promise a student delivery by a route
-   * that does not exist, and rewriting it would be improvising copy. The card
-   * waits on §5 of
-   * qhub_handoff/DESIGN_REQUEST_2026-11-09_messaging_paid_add_on.md.
-   *
-   * The student is not left with a blank where a card should be: the rail
-   * pill is spliced out, which is the OFF behaviour Design drew
-   * (`Staff Mobile.dc.html:293` — "the Messages tab is gone"), and the page
-   * already renders nothing for a null notice.
+   * THIS CASE ASSERTED THE OPPOSITE YESTERDAY, and the inversion is the
+   * record of a ruling rather than a fix. The card was HELD because its drawn
+   * body read "Notices from your school still reach you by email", which is
+   * not true of this API — announcements fan out IN_APP only, there is no
+   * announcement email template, and nothing anywhere sends an EMAIL-channel
+   * notification. B176 §5 withdrew that line and drew the replacement below.
    */
-  it("draws nothing yet, because the drawn body says something untrue", () => {
-    expect(learnModuleNotice("msgs", SCHOOL)).toBeNull()
+  it("says the drawn sentences, word for word (Messages Student.dc.html:21)", () => {
+    expect(notice?.heading).toBe("Messages aren't turned on at UNILAG")
+    expect(notice?.body).toBe(
+      "Your lecturers and school offices can't message you here. " +
+        "For anything urgent, contact UNILAG's registry."
+    )
   })
 
-  it("still hides the rail pill, which is what the student actually sees", () => {
+  it("promises nothing about email", () => {
+    // The specific regression, asserted on the VALUE rather than on the
+    // absence of a field: the old body is the thing that must not come back,
+    // whichever line it comes back on.
+    expect(`${notice?.heading} ${notice?.body}`).not.toContain("email")
+  })
+
+  it("uses the SHORT name, because the sentence reads mid-clause", () => {
+    // The canvas writes {{ subSchool }}, mapping "University of Lagos" to
+    // "UNILAG". Payments and Accommodation use the full name because their
+    // canvases do; passing both is what lets each card be faithful.
+    expect(notice?.heading).not.toContain("University of Lagos")
+    expect(learnModuleNotice("msgs", SCHOOL, "ABU")?.heading).toBe(
+      "Messages aren't turned on at ABU"
+    )
+  })
+
+  it("falls back to the full name when there is no short one", () => {
+    // chromeFor already applies this rule to shortName; the default on the
+    // parameter means a caller that passes only one name still reads
+    // correctly rather than drawing "at 's registry".
+    expect(learnModuleNotice("msgs", SCHOOL)?.heading).toBe(
+      "Messages aren't turned on at University of Lagos"
+    )
+  })
+
+  it("draws nothing at all before the school is known", () => {
+    expect(learnModuleNotice("msgs", "", "")).toBeNull()
+  })
+
+  it("still hides the rail pill, which is what the student mostly sees", () => {
     const entries = RAIL.map((view) => ({ key: view }))
 
     const off = visibleNav(
@@ -160,8 +183,9 @@ describe("the card the Messages route answers with", () => {
     ).map((e) => e.key)
 
     expect(off).not.toContain("msgs")
-    // And the pill is there when the school has bought it, so this case
-    // cannot pass because the gate removed everything.
+
+    // And the pill is there when the school has bought it, so this cannot
+    // pass because the gate removed everything.
     const on = visibleNav(
       entries,
       (e) => learnViewFlag(e.key),

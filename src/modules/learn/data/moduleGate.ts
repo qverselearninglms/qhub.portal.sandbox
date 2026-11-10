@@ -91,7 +91,8 @@ export type LearnModuleNotice = { heading: string; body: string }
  */
 export function learnModuleNotice(
   view: LearnView,
-  school: string
+  school: string,
+  short: string = school
 ): LearnModuleNotice | null {
   if (school === "") return null
 
@@ -110,35 +111,34 @@ export function learnModuleNotice(
   }
 
   /*
-   * THE `msgs` CARD IS HELD, DELIBERATELY, and this is the one place to read
-   * why rather than a gap somebody closes by writing a sentence.
+   * Messaging, drawn at `Messages Student.dc.html:21`. Heading and body are
+   * that card's, verbatim.
    *
-   * It is drawn, at `Messages Student.dc.html:21`, and the heading is fine:
-   * "Messages aren't turned on at {{ subSchool }}". The BODY is the problem —
-   * "Notices from your school still reach you by email." — because that is
-   * not true of this API. Measured rather than assumed, three ways:
-   * AnnouncementController fans out with `'channel' => 'IN_APP'` and nothing
-   * else (:278); there is no announcement email template in
-   * resources/views/emails (ten files, all transactional — invitations,
-   * password resets, fee plans, statements); and a grep of app/ for
-   * `'channel' => 'EMAIL'` returns nothing at all, so no notification of any
-   * kind is sent by email today.
+   * THIS CARD WAS HELD FOR ONE DAY AND THE REASON IS WORTH KEEPING. The body
+   * used to read "Notices from your school still reach you by email", which
+   * is not true of this API — announcements fan out IN_APP only, there is no
+   * announcement email template, and nothing anywhere sends an EMAIL-channel
+   * notification. Shipping it would have promised a student delivery by a
+   * route that does not exist, so it was escalated rather than shipped or
+   * rewritten. B176 §5 withdrew the line ("It promised a mail path that
+   * doesn't exist") and drew the replacement below.
    *
-   * So the drawn body promises a student that notices will reach them by a
-   * route that does not exist. Shipping it verbatim ships a false promise;
-   * rewriting it is improvising copy. Neither is ours to choose, so the card
-   * waits on §5 of
-   * qhub_handoff/DESIGN_REQUEST_2026-11-09_messaging_paid_add_on.md.
+   * `short` and not `school`: the canvas writes {{ subSchool }}, which it maps
+   * "University of Lagos" -> "UNILAG". The sentence reads mid-clause, and the
+   * Payments and Accommodation cards above use the full name because their
+   * canvases write the full name.
    *
-   * WHAT THE STUDENT GETS MEANWHILE is the OFF behaviour Design actually
-   * drew, not a blank where a card should be: `Staff Mobile.dc.html:293` says
-   * "Off: the Messages tab is gone", and that is what the gate does — the
-   * rail pill is spliced out and both inbox queries stop. Returning null here
-   * is an established path, not a new one: the page already renders nothing
-   * for a null notice (`learn/page.tsx:1980`), which is how a host with no
-   * resolved school behaves. A direct view set is the only way to reach this
-   * at all, and it draws nothing rather than a sentence that is untrue.
+   * No CTA, like the other two: a student does not raise the ticket that
+   * switches a module on, and here they could not buy it either. The card is
+   * the direct-view fallback (B176 §5); the hidden rail pill is the primary
+   * OFF state.
    */
+  if (view === "msgs") {
+    return {
+      heading: `Messages aren't turned on at ${short}`,
+      body: `Your lecturers and school offices can't message you here. For anything urgent, contact ${short}'s registry.`,
+    }
+  }
 
   return null
 }

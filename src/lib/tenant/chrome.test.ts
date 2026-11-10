@@ -89,9 +89,14 @@ describe("chromeFor", () => {
     expect(chromeFor(null)).toBeNull()
   })
 
-  it("carries the name, link host, lettermark, title and placeholder", () => {
+  it("carries the name, short name, link host, lettermark, title and placeholder", () => {
     expect(chromeFor(tenant())).toEqual({
       school: "University of Lagos",
+      // Both forms, because drawn copy asks for both: the Payments and
+      // Accommodation cards name the institution in full, while B176's
+      // Messaging copy reads mid-clause ("Not on UNILAG's plan") and the
+      // canvas writes it as {{ subSchool }}.
+      short: "UNILAG",
       host: "unilag.qhub.qverselearning.org",
       lettermark: "UL",
       learningTitle: "UNILAG Learning",
@@ -117,6 +122,9 @@ describe("chromeFor", () => {
     )
 
     expect(chrome?.learningTitle).toBe("University of Lagos Learning")
+    // The full name stands in, so a school that never set a short name reads
+    // "Not on University of Lagos's plan" rather than "Not on 's plan".
+    expect(chrome?.short).toBe("University of Lagos")
     expect(codePoints(chrome?.staffEmailPlaceholder ?? "")).toEqual(FALLBACK)
   })
 })

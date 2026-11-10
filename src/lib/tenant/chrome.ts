@@ -61,6 +61,22 @@ export type TenantChrome = {
   /** The institution's name, as the sign-in cards show it. */
   school: string
   /**
+   * The SHORT name — "UNILAG" where `school` is "University of Lagos".
+   *
+   * Some drawn copy is written with the short form and some with the full
+   * one, and the canvases are explicit about which: the Payments and
+   * Accommodation not-enabled cards write the full name, while the Messaging
+   * card uses `{{ subSchool }}`, which the canvas maps "University of Lagos"
+   * -> "UNILAG". A sentence that has to read naturally mid-clause ("Not on
+   * UNILAG's plan") wants the short one; a sentence identifying the
+   * institution wants the full one.
+   *
+   * Falls back to the full name when the tenant has no short name set, which
+   * is the rule `learningTitle` already applies to the same field — so a
+   * school that never set one reads correctly rather than reading "'s plan".
+   */
+  short: string
+  /**
    * The address links actually use (Q13): the served host until D5 is
    * switched on. "" when the institution has no primary domain, and then no
    * address line is drawn (drawsHost).
@@ -81,6 +97,7 @@ export function chromeFor(tenant: TenantBranding | null): TenantChrome | null {
 
   return {
     school: tenant.name,
+    short: tenant.shortName ?? tenant.name,
     host: tenant.linkHost ?? "",
     // Optional on the type: the branding fetch is cached, so a response from
     // before the field shipped may lack it.

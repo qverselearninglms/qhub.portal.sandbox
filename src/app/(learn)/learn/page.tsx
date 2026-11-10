@@ -2004,7 +2004,11 @@ export default function LearnPage() {
       {overlay === null &&
         learnShowsNotEnabled(view, flags) &&
         (() => {
-          const notice = learnModuleNotice(view, chrome?.school ?? "")
+          const notice = learnModuleNotice(
+            view,
+            chrome?.school ?? "",
+            chrome?.short ?? ""
+          )
 
           // Null on a host whose school did not resolve: both bodies are
           // sentences about THIS institution, and the app's rule is to draw no

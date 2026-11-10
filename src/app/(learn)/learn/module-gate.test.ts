@@ -36,7 +36,13 @@ describe("where the student page writes the gate", () => {
   it("answers a disabled module's view with the drawn card, not a 404", () => {
     expect(PAGE).toContain("learnShowsNotEnabled(view, flags)")
     expect(PAGE).toContain("ModuleNotEnabled")
-    expect(PAGE).toContain('learnModuleNotice(view, chrome?.school ?? "")')
+    // Both names, since B176 §5's Messaging body reads mid-clause and wants
+    // the short one while Payments and Accommodation want the full one.
+    // Matched on the arguments rather than on the whole call, which prettier
+    // wraps across lines as soon as a third argument lands.
+    expect(PAGE).toContain("learnModuleNotice(")
+    expect(PAGE).toContain('chrome?.school ?? ""')
+    expect(PAGE).toContain('chrome?.short ?? ""')
   })
 
   it("draws the card behind the same overlay gate as every other view", () => {
