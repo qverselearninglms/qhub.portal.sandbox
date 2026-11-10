@@ -1,8 +1,15 @@
 "use client"
 
-import { errorMessage } from "@/lib/api-error"
+import { errorMessage, fieldSentences, serverWords } from "@/lib/api-error"
 import { dayWat } from "@/lib/datetime"
 import type { TenantBranding } from "@/lib/tenant/types"
+import {
+  featureAccessRows,
+  featureAccessSubLine,
+  type FeatureAccessRow,
+} from "@/modules/portal/data/featureAccess"
+import type { FeatureFlagMap } from "@/schemas/featureFlags.schema"
+import type { FeatureRegistryRecord } from "@/schemas/featureRegistry.schema"
 import { useDelayed } from "@/modules/portal/useDelayed"
 import type {
   AcademicCalendarMeta,
@@ -230,6 +237,38 @@ export function healthRefusal(error: unknown, failed: boolean): string {
 }
 
 /**
+ * What the Feature access card says when a switch was refused.
+ *
+ * `FeatureFlagController::update` answers 400 with
+ * `{ success: false, error: "Dependency validation failed", fieldErrors: { <key>: sentence } }`,
+ * and the SENTENCES ARE IN `fieldErrors` — one per switch that was refused,
+ * composed from the registry's own labels. The top-level `error` is a
+ * developer's summary ("Dependency validation failed") and is not the thing
+ * to show a school; `serverWords` would pick exactly that, because a bare
+ * string `error` is one of the places it looks.
+ *
+ * So: the field sentences first, joined where a whole-map save was refused on
+ * more than one switch, then the envelope's own words, then "". Never a
+ * sentence of this file's own — B81 #5 is explicit that clients render the
+ * server's refusal verbatim and never compose their own, and `serverWords`
+ * exists precisely so a surface with no drawn failure state reports the hole
+ * instead of filling it.
+ */
+export function featureSwitchRefusal(error: unknown, failed: boolean): string {
+  if (!failed) return ""
+
+  // The field sentences first, joined where a whole-map save was refused on
+  // more than one switch, then the envelope's own words, then "". Never a
+  // sentence of this file's own: B81 #5 has clients render the server's
+  // refusal verbatim and compose nothing.
+  const sentences = fieldSentences(error)
+
+  if (sentences.length > 0) return sentences.join(" ")
+
+  return serverWords(error) ?? ""
+}
+
+/**
  * The institution's levels, from the registry the roll filters read.
  *
  * Their own names, in numeric order, because a level is drawn as the registry
@@ -262,6 +301,13 @@ export function Settings({
   checks,
   checksLoading = false,
   checksError = "",
+  registry,
+  registryError = "",
+  flags,
+  short = "",
+  onSwitchFeature,
+  switching = "",
+  switchError = "",
 }: {
   /** The institution this host resolved to; null on a host with none. */
   tenant: TenantBranding | null
@@ -270,137 +316,345 @@ export function Settings({
   checks: WireIntegrationCheck[] | undefined
   checksLoading?: boolean
   checksError?: string
+  /** The institution's own feature catalogue, with its five marks. */
+  registry: FeatureRegistryRecord[] | undefined
+  /** The server's words when the catalogue could not be read. */
+  registryError?: string
+  /**
+   * What is actually on, from `GET /tenant/features`.
+   *
+   * A SECOND READ, deliberately, and not a field on the registry: the
+   * catalogue is admin-gated on `features.manage` while the flag map is
+   * auth-only, so they fail independently. The state half of the card works
+   * for every role the Settings screen opens for.
+   */
+  flags: FeatureFlagMap | undefined
+  /** The institution's SHORT name, which B176 §3's notes read mid-clause. */
+  short?: string
+  /** Move one of the school's own switches. Absent: the card is read-only. */
+  onSwitchFeature?: (key: string, on: boolean) => void
+  /** The key currently being written, so its row can say so. */
+  switching?: string
+  /** The server's refusal for the last switch attempted. */
+  switchError?: string
 }) {
   // The portal's own threshold, so a fast read never flashes a loading line.
   const slowChecks = useDelayed(checksLoading)
 
+  const accessRows = featureAccessRows(registry, flags, short)
+
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gap: 16,
-        alignItems: "start",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <Card>
-          <Heading>Institution</Heading>
-          {institutionRows(tenant).map((r) => (
-            <Row key={r.k} label={r.k} value={r.v} />
-          ))}
-          <Note>
-            Name, domain and accreditation come from the regulator&apos;s record
-            — changes go through Qverse support with evidence.
-          </Note>
-        </Card>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <FeatureAccessCard
+        rows={accessRows}
+        short={short}
+        error={registryError}
+        onSwitch={onSwitchFeature}
+        switching={switching}
+        switchError={switchError}
+      />
 
-        <Card>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
-            Levels (groups)
-          </div>
-          <div style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 12 }}>
-            What media, announcements and cohort reports target
-          </div>
-          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-            {levels.map((c) => (
-              <div
-                key={c}
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  padding: "8px 13px",
-                  borderRadius: 9,
-                  color: "var(--accent)",
-                  background: "var(--accent-soft)",
-                  border: "1px solid var(--accent-brd)",
-                }}
-              >
-                {c}
-              </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 16,
+          alignItems: "start",
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <Card>
+            <Heading>Institution</Heading>
+            {institutionRows(tenant).map((r) => (
+              <Row key={r.k} label={r.k} value={r.v} />
             ))}
-          </div>
-        </Card>
-      </div>
+            <Note>
+              Name, domain and accreditation come from the regulator&apos;s
+              record — changes go through Qverse support with evidence.
+            </Note>
+          </Card>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <Card>
-          <Heading>Academic calendar</Heading>
-          {calendarRows(calendar).map((r) => (
-            <Row key={r.k} label={r.k} value={r.v} />
-          ))}
-        </Card>
+          <Card>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
+              Levels (groups)
+            </div>
+            <div
+              style={{ fontSize: 12, color: "var(--txt3)", marginBottom: 12 }}
+            >
+              What media, announcements and cohort reports target
+            </div>
+            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+              {levels.map((c) => (
+                <div
+                  key={c}
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    padding: "8px 13px",
+                    borderRadius: 9,
+                    color: "var(--accent)",
+                    background: "var(--accent-soft)",
+                    border: "1px solid var(--accent-brd)",
+                  }}
+                >
+                  {c}
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
 
-        <Card>
-          <Heading>Integrations</Heading>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <Card>
+            <Heading>Academic calendar</Heading>
+            {calendarRows(calendar).map((r) => (
+              <Row key={r.k} label={r.k} value={r.v} />
+            ))}
+          </Card>
 
-          {/* A read that failed says so in the server's words — which name the
+          <Card>
+            <Heading>Integrations</Heading>
+
+            {/* A read that failed says so in the server's words — which name the
               permission when that is what stopped it. The rows are not drawn
               underneath it: an unread check is not an unmeasured one, and
               "Not measured" here would be this page's own invention. */}
-          {checksError !== "" && (
-            <div
-              style={{ padding: "9px 0", fontSize: 12.5, color: "var(--txt4)" }}
-            >
-              {checksError}
-            </div>
-          )}
+            {checksError !== "" && (
+              <div
+                style={{
+                  padding: "9px 0",
+                  fontSize: 12.5,
+                  color: "var(--txt4)",
+                }}
+              >
+                {checksError}
+              </div>
+            )}
 
-          {/* Nothing is drawn under a read still in flight — a row saying
+            {/* Nothing is drawn under a read still in flight — a row saying
               "Not measured" before the answer arrives would be this page
               guessing. Past the portal's own threshold it says it is waiting. */}
-          {checksError === "" && checksLoading && slowChecks && (
-            <div
-              style={{
-                padding: "18px 4px",
-                fontSize: 13,
-                color: "var(--txt4)",
-                textAlign: "center",
-              }}
-            >
-              Loading…
-            </div>
-          )}
-
-          {checksError === "" &&
-            !checksLoading &&
-            integrationRows(checks).map((r) => (
+            {checksError === "" && checksLoading && slowChecks && (
               <div
-                key={r.key}
+                style={{
+                  padding: "18px 4px",
+                  fontSize: 13,
+                  color: "var(--txt4)",
+                  textAlign: "center",
+                }}
+              >
+                Loading…
+              </div>
+            )}
+
+            {checksError === "" &&
+              !checksLoading &&
+              integrationRows(checks).map((r) => (
+                <div
+                  key={r.key}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: "9px 0",
+                    borderBottom: "1px solid var(--line)",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ color: "var(--txt2)", flex: 1 }}>{r.k}</div>
+                  <span
+                    className="portal-mono"
+                    style={{
+                      fontSize: 9.5,
+                      letterSpacing: ".07em",
+                      padding: "3px 9px",
+                      borderRadius: 999,
+                      // The canvas's pill carries its word in capitals; the word
+                      // itself is the drawer's, so one status is spelled once.
+                      textTransform: "uppercase",
+                      color: r.tone,
+                      background: r.bg,
+                    }}
+                  >
+                    {r.v}
+                  </span>
+                </div>
+              ))}
+
+            <Note>
+              Connector changes are made with the Qverse team — raise a ticket
+              to begin.
+            </Note>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Feature access — B176 §3, drawn at `Institution Portal.dc.html:2258-2268`.
+ *
+ * The canvas's own metrics, not the sibling cards': `padding:18px 22px` where
+ * they use `20px 22px`, rows at `padding:11px 0` with a `border-top` where
+ * their rows use `9px 0` and a `border-bottom`, and a squared 6px-radius mono
+ * tag at `.06em` where every other portal chip is a 999px pill at `.07em`.
+ * Those differences are deliberate on the canvas's part — it drew this card
+ * beside those siblings — and normalising them to the column would be a
+ * visual decision this file is not allowed to take. The one divergence is the
+ * mono FAMILY, which goes through `.portal-mono` rather than an inline
+ * `font-family`, because that class is how the whole portal does mono.
+ *
+ * The border-top on every row means a rule is drawn between the sub-line and
+ * the first row, which no sibling card does. That is the canvas's, too.
+ */
+function FeatureAccessCard({
+  rows,
+  short,
+  error,
+  onSwitch,
+  switching,
+  switchError,
+}: {
+  rows: FeatureAccessRow[]
+  short: string
+  error: string
+  onSwitch?: (key: string, on: boolean) => void
+  switching: string
+  switchError: string
+}) {
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        borderRadius: 20,
+        boxShadow: "var(--shadow-card)",
+        padding: "18px 22px",
+      }}
+    >
+      <div style={{ fontSize: 15, fontWeight: 600 }}>Feature access</div>
+      <div style={{ fontSize: 12.5, color: "var(--txt3)", marginTop: 3 }}>
+        {featureAccessSubLine(short)}
+      </div>
+
+      {error === "" ? null : (
+        <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 10 }}>
+          {error}
+        </div>
+      )}
+
+      {switchError === "" ? null : (
+        <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 10 }}>
+          {switchError}
+        </div>
+      )}
+
+      <div style={{ marginTop: 12, display: "flex", flexDirection: "column" }}>
+        {rows.map((r) => (
+          <div
+            key={r.key}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "11px 0",
+              borderTop: "1px solid var(--line)",
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 12,
-                  padding: "9px 0",
-                  borderBottom: "1px solid var(--line)",
-                  fontSize: 12.5,
+                  gap: 8,
+                  flexWrap: "wrap",
                 }}
               >
-                <div style={{ color: "var(--txt2)", flex: 1 }}>{r.k}</div>
                 <span
-                  className="portal-mono"
                   style={{
-                    fontSize: 9.5,
-                    letterSpacing: ".07em",
-                    padding: "3px 9px",
-                    borderRadius: 999,
-                    // The canvas's pill carries its word in capitals; the word
-                    // itself is the drawer's, so one status is spelled once.
-                    textTransform: "uppercase",
-                    color: r.tone,
-                    background: r.bg,
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    color: r.colour,
                   }}
                 >
-                  {r.v}
+                  {r.label}
                 </span>
+                {r.tag === "" ? null : (
+                  <span
+                    className="portal-mono"
+                    style={{
+                      fontSize: 9.5,
+                      letterSpacing: ".06em",
+                      padding: "2px 7px",
+                      borderRadius: 6,
+                      color: "var(--txt3)",
+                      background: "var(--panel)",
+                    }}
+                  >
+                    {r.tag}
+                  </span>
+                )}
               </div>
-            ))}
+              {r.note === "" ? null : (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "var(--txt3)",
+                    marginTop: 2,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {r.note}
+                </div>
+              )}
+            </div>
 
-          <Note>
-            Connector changes are made with the Qverse team — raise a ticket to
-            begin.
-          </Note>
-        </Card>
+            {r.live && onSwitch ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={r.on}
+                aria-label={r.label}
+                disabled={switching !== ""}
+                onClick={() => onSwitch(r.key, !r.on)}
+                style={{
+                  position: "relative",
+                  width: 36,
+                  height: 20,
+                  flex: "0 0 36px",
+                  borderRadius: 999,
+                  border: 0,
+                  padding: 0,
+                  background: r.on ? "var(--accent)" : "var(--line-strong)",
+                  cursor: switching === "" ? "pointer" : "default",
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    left: r.on ? 18 : 2,
+                    width: 16,
+                    height: 16,
+                    borderRadius: 99,
+                    background: "#fff",
+                    boxShadow: "0 1px 3px rgba(8,12,18,.3)",
+                  }}
+                />
+              </button>
+            ) : (
+              <span
+                style={{
+                  fontSize: 12,
+                  color: "var(--txt3)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {r.state}
+              </span>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   )

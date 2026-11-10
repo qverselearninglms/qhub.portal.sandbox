@@ -63,6 +63,42 @@ function apiWords(error: unknown): string | null {
 }
 
 /**
+ * The per-field refusal sentences a validation failure carried, in order.
+ *
+ * `FeatureFlagController::update` answers 400 with
+ * `{ success: false, error: "Dependency validation failed", fieldErrors: { <key>: sentence } }`
+ * and THE SENTENCES ARE IN `fieldErrors` — one per switch refused, each
+ * composed from the registry's own labels (the paid-add-on, retired,
+ * not-released and dependency refusals). The top-level `error` is a
+ * developer's summary and is not what a school should read, so `serverWords`
+ * is the wrong reader for this envelope: a bare string `error` is one of the
+ * places it looks, and it would return "Dependency validation failed".
+ *
+ * IT LIVES HERE AND NOT AT THE CALL SITE because api-error.test.ts enforces
+ * that nothing outside this module reads `error.response?.data` — one place
+ * knows the transport's shape, so a client change moves one file. I wrote
+ * this inside a component first and that test caught it.
+ *
+ * Returns [] when the refusal carried no field sentences, so a caller with no
+ * drawn failure state of its own reports the hole rather than filling it.
+ */
+export function fieldSentences(error: unknown): string[] {
+  const e = error as
+    | { response?: { data?: unknown }; data?: unknown }
+    | null
+    | undefined
+
+  const body = e?.response?.data ?? e?.data
+
+  const fields = (body as { fieldErrors?: Record<string, unknown> } | null)
+    ?.fieldErrors
+
+  return Object.values(fields ?? {}).filter(
+    (v): v is string => typeof v === "string" && v !== ""
+  )
+}
+
+/**
  * The server's own words, or `fallback` when it did not give any.
  *
  * The envelope's message first (`{ error: { code, message } }`), then the

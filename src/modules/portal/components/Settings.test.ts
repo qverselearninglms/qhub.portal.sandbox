@@ -412,4 +412,79 @@ describe("the page behind the screen", () => {
       2
     )
   })
+
+  it("asks for the feature catalogue behind the permission as well", () => {
+    /*
+     * The THIRD Settings read, and the only one with a permission in its
+     * gate. The screen opens for six roles in the admin shell while
+     * `GET /portal-settings/registry` refuses without `features.manage`,
+     * which only super_admin and admin hold — so asking unconditionally
+     * would 403 for four of them on every open. Written as its own
+     * expression rather than the shared literal above, which is pinned at
+     * exactly two.
+     */
+    expect(PAGE).toContain("portalSettingsQueryOptions.registry()")
+    expect(PAGE).toContain(
+      "enabled: role !== null && settingsOpen && mayManageFeatures,"
+    )
+    expect(PAGE).toContain('perms.includes("features.manage")')
+  })
+
+  it("withholds the switch handler from a reader who may not write", () => {
+    // Product rule 1: a control the server would refuse is not drawn at all.
+    // `onSwitchFeature` undefined is what makes the card read-only, and the
+    // card falls back to the plain On/Off word for every row.
+    expect(PAGE).toContain("onSwitchFeature={")
+    expect(PAGE).toContain("mayManageFeatures")
+    expect(PAGE).toContain(": undefined")
+  })
+})
+
+describe("the Feature access card keeps the canvas's own metrics", () => {
+  /*
+   * B176 §3's card sits beside four shipped siblings whose numbers differ
+   * from it, and the canvas drew it that way knowing they were there. The
+   * tempting change is to "tidy" it into the column — card padding to 20px,
+   * rows to 9px with a bottom border, the mono tag to the 999px pill every
+   * other portal chip uses. That is a visual decision, and CLAUDE.md puts it
+   * out of this repo's hands.
+   *
+   * So the drawn numbers are pinned as text. Every one of these differs from
+   * the sibling value, which is why each is worth a line.
+   */
+  it("uses 18px 22px, where the sibling Card uses 20px 22px", () => {
+    expect(CODE).toContain('padding: "18px 22px"')
+    expect(CODE).toContain('padding: "20px 22px"')
+  })
+
+  it("rules its rows from the TOP at 11px, where sibling rows use 9px and a bottom rule", () => {
+    // border-top on every row also means a rule between the sub-line and the
+    // first row, which no sibling card draws. That is the canvas's too.
+    expect(CODE).toContain('padding: "11px 0"')
+    expect(CODE).toContain('borderTop: "1px solid var(--line)"')
+  })
+
+  it("keeps the squared mono tag, not the 999px pill", () => {
+    expect(CODE).toContain('letterSpacing: ".06em"')
+    expect(CODE).toContain("borderRadius: 6,")
+    // The pill is still in the file, on the Integrations status chip — so
+    // this card having both shapes in one component is deliberate.
+    expect(CODE).toContain("borderRadius: 999,")
+  })
+
+  it("draws the toggle at the canvas's 36x20 with a 16px knob", () => {
+    // The portal's only other toggle (accommodation/parts.tsx) is 34x18 with
+    // a 14px dot and uses aria-pressed; this one is the canvas's role=switch.
+    expect(CODE).toContain('role="switch"')
+    expect(CODE).toContain("width: 36,")
+    expect(CODE).toContain("height: 20,")
+    expect(CODE).toContain("left: r.on ? 18 : 2,")
+  })
+
+  it("puts mono through the portal's class, not an inline font-family", () => {
+    // The one deliberate divergence from the canvas's inline style: that
+    // class is how the whole portal does mono.
+    expect(CODE).toContain('className="portal-mono"')
+    expect(CODE).not.toContain("Geist Mono")
+  })
 })

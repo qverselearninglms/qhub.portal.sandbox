@@ -13,6 +13,7 @@ import {
 import { NewTicket } from "@/modules/portal/components/NewTicket"
 import { Support } from "@/modules/portal/components/Support"
 import {
+  featureSwitchRefusal,
   healthRefusal,
   Settings,
   settingsLevels,
@@ -264,7 +265,10 @@ import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
 import { useTenant } from "@/lib/tenant/tenant-context"
 import { academicCalendarQueryOptions } from "@/modules/timetable/services/timetable.service"
-import { portalSettingsQueryOptions } from "@/services/portalSettingsApi"
+import {
+  portalSettingsApi,
+  portalSettingsQueryOptions,
+} from "@/services/portalSettingsApi"
 
 /**
  * The institution portal, from the bundle 25 canvas.
@@ -451,6 +455,14 @@ export default function PortalPage() {
   const mayApprove = perms.includes("grades.approve")
   /** The registry's release — and the permission that writes a mark at all. */
   const mayRelease = perms.includes("grades.manage")
+  /**
+   * Reading the institution's feature catalogue, and moving its own switches.
+   *
+   * Both are `features.manage` server-side — FeatureRegistryController::index
+   * and FeatureFlagController::update — so one constant covers the Feature
+   * access card's read and its toggle.
+   */
+  const mayManageFeatures = perms.includes("features.manage")
   /**
    * Invite, Resend, Revoke and "Invite again" on Lecturers — all four are
    * LecturerInvitationController's, and it gates all of them on this one.
@@ -2050,6 +2062,52 @@ export default function PortalPage() {
     enabled: role !== null && settingsOpen,
   })
 
+  /**
+   * The institution's own feature catalogue, for B176 §3's Feature access
+   * card.
+   *
+   * GATED ON THE PERMISSION as well as the screen, which the other two
+   * Settings reads are not. The Settings view opens for six roles in the
+   * admin shell while `GET /portal-settings/registry` refuses without
+   * `features.manage` — held by super_admin and admin alone — so asking
+   * unconditionally would 403 for four of them on every open. The card draws
+   * the server's own refusal when it does happen; this just stops it being
+   * the normal case.
+   *
+   * The `enabled` expression is deliberately not the literal the other two
+   * share: Settings.test.ts pins that string at exactly two occurrences, and
+   * this read has a third condition anyway.
+   */
+  const registryQuery = useQuery({
+    ...portalSettingsQueryOptions.registry(),
+    // Session first, like every other read on this page — usersApi.test.ts
+    // asserts it of all of them, and `settingsOpen` only implies a session.
+    enabled: role !== null && settingsOpen && mayManageFeatures,
+  })
+
+  /**
+   * Move one of the school's own switches.
+   *
+   * THE WHOLE MAP, because that is what the endpoint is built for: every
+   * refusal in FeatureFlagController is decided on the switches a request
+   * MOVES rather than the ones it names, so a school whose state the platform
+   * left inconsistent can still save. The map is composed from the flags read
+   * this page already holds, with the one key overridden.
+   *
+   * A refusal arrives as 400 with `fieldErrors` keyed by registry key. The
+   * sentence is the server's and the card shows it verbatim — these are the
+   * paid-add-on, retired, not-released and dependency sentences.
+   */
+  const [switchingFeature, setSwitchingFeature] = useState("")
+  const switchFeature = useMutation({
+    mutationFn: (v: { key: string; on: boolean }) =>
+      portalSettingsApi.setFeatures({ ...(flags ?? {}), [v.key]: v.on }),
+    onSettled: () => {
+      setSwitchingFeature("")
+      void qc.invalidateQueries({ queryKey: ["tenant", "features"] })
+    },
+  })
+
   if (role === null && cards.view === "fpw") {
     return (
       <PortalForgotPassword
@@ -2627,6 +2685,26 @@ export default function PortalPage() {
           checksError={healthRefusal(
             integrationsQuery.error,
             integrationsQuery.isError
+          )}
+          registry={registryQuery.data}
+          registryError={healthRefusal(
+            registryQuery.error,
+            registryQuery.isError
+          )}
+          flags={flags}
+          short={chrome?.short ?? ""}
+          onSwitchFeature={
+            mayManageFeatures
+              ? (key, on) => {
+                  setSwitchingFeature(key)
+                  switchFeature.mutate({ key, on })
+                }
+              : undefined
+          }
+          switching={switchingFeature}
+          switchError={featureSwitchRefusal(
+            switchFeature.error,
+            switchFeature.isError
           )}
         />
       )}
