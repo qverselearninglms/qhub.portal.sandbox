@@ -62,9 +62,9 @@ describe("which kind a row is", () => {
     expect(kindOf(row({ retired: true }))).toBe("retired")
   })
 
-  it("is mirrors for a read-only alias, which the canvas draws no kind for", () => {
+  it("is follows for a read-only alias (B177 §1)", () => {
     expect(kindOf(row({ key: "fee_management", follows: "payments" }))).toBe(
-      "mirrors"
+      "follows"
     )
   })
 
@@ -95,11 +95,11 @@ describe("which kind a row is", () => {
     ).toBe("subscribed")
   })
 
-  it("prefers mirrors over everything, because an alias is not a switch", () => {
+  it("prefers follows over everything, because an alias is not a switch", () => {
     // `follows` means the row reports another key's state and both write
     // paths refuse to move it (B83 #3c, "never toggleable"). Whatever else it
     // carries, it is not something the school can act on.
-    expect(kindOf(row({ follows: "payments", retired: true }))).toBe("mirrors")
+    expect(kindOf(row({ follows: "payments", retired: true }))).toBe("follows")
   })
 })
 
@@ -257,19 +257,121 @@ describe("what each kind says", () => {
     expect(r.note).toBe("")
   })
 
-  it("gives a mirrors row no tag and no note, and locks it", () => {
+  it("says the drawn FOLLOWS sentences, composed from the followed label", () => {
     /*
-     * B176 §3's four kinds have no slot for `follows`, so this file invents
-     * no words for one: the row is locked (every write path refuses it) and
-     * draws the anatomy's own optional tag and note as absent. Asked of
-     * Design in §3 of DESIGN_REQUEST_2026-11-09_feature_access_rows.md.
+     * B177 §1. This row shipped locked with NO tag and no note while the
+     * question was open — which invented no words — and the ruling then gave
+     * it both. Composed from the followed module's label on the same read,
+     * never hardcoded (B81 #3, and §1 says so outright).
      */
+    const rows = featureAccessRows(
+      [
+        row({
+          key: "fee_management",
+          label: "Fee management (retired — follows Fee payments)",
+          category: "Financial",
+          follows: "payments",
+        }),
+        row({ key: "payments", label: "Fee payments", category: "Financial" }),
+      ],
+      { fee_management: true, payments: true },
+      SHORT
+    )
+
+    const alias = rows.find((r) => r.key === "fee_management")
+
+    expect(alias?.tag).toBe("FOLLOWS FEE PAYMENTS")
+    expect(alias?.note).toBe(
+      "Set by Fee payments — it's on or off whenever Fee payments is."
+    )
+    expect(alias?.live).toBe(false)
+    expect(alias?.state).toBe("On")
+  })
+
+  it("draws the follows row's SHORT label, not the registry's suffix", () => {
+    /*
+     * B177 §1: "the module's short label, 'Fee management'. The registry's
+     * '(retired — follows Fee payments)' suffix stays operator-side."
+     */
+    const rows = featureAccessRows(
+      [
+        row({
+          key: "fee_management",
+          label: "Fee management (retired — follows Fee payments)",
+          follows: "payments",
+        }),
+        row({ key: "payments", label: "Fee payments" }),
+      ],
+      {},
+      SHORT
+    )
+
+    expect(rows.find((r) => r.key === "fee_management")?.label).toBe(
+      "Fee management"
+    )
+  })
+
+  it("leaves every OTHER kind's label alone, suffix and all", () => {
+    /*
+     * THE DISCRIMINATING CASE for that trim. The canvas KEEPS "(legacy)" on
+     * its retired row, so reading §1 as a general rule would quietly rename
+     * the module that is being withdrawn — the row whose label matters most.
+     */
+    const r = one(
+      {
+        key: "hostel_management",
+        label: "Hostel management (legacy)",
+        retired: true,
+      },
+      false
+    )
+
+    expect(r.label).toBe("Hostel management (legacy)")
+  })
+
+  it("draws no FOLLOWS tag or note when the followed row is not on the read", () => {
+    // Half a sentence is worse than none. Reachable only if the registry
+    // response omitted the followed key, which it does not today.
     const r = one({ key: "fee_management", follows: "payments" }, true)
 
-    expect(r.live).toBe(false)
     expect(r.tag).toBe("")
     expect(r.note).toBe("")
-    expect(r.state).toBe("On")
+  })
+
+  it("gives pending-AND-on its own word and its own sentence (B177 §2)", () => {
+    /*
+     * The state B82 #1 calls drift, and which read "COMING SOON … On" until
+     * B177 §2 drew it. SENTENCE case here; the operator console keeps B82
+     * #1's "ON · NOT RELEASED".
+     */
+    const r = one(
+      {
+        key: "proctoring",
+        surfaces: { portal: "pending", student: "pending" },
+      },
+      true
+    )
+
+    expect(r.tag).toBe("COMING SOON")
+    expect(r.state).toBe("On · not released")
+    expect(r.note).toBe(
+      "Switched on, but not released yet. It starts working in a Qverse update."
+    )
+  })
+
+  it("leaves pending-and-OFF exactly as it was", () => {
+    // §2 replaces the COMING SOON note "for that case only", so this is the
+    // half that must NOT have moved.
+    const r = one(
+      {
+        key: "installments",
+        surfaces: { portal: "pending", student: "pending" },
+      },
+      false
+    )
+
+    expect(r.state).toBe("Off")
+    expect(r.note).toBe("Not available yet. It arrives in a Qverse update.")
   })
 })
 

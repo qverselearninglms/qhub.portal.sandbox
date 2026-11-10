@@ -219,8 +219,20 @@ describe("the legacy audit log", () => {
  * declare one will be drawn the same way.
  */
 describe("the surfaces that list a feature's dependencies", () => {
+  /*
+   * The legacy `(dashboard)` Feature access page was the first entry here and
+   * is gone: B177 §3 retired it to a redirect, so it lists no dependencies
+   * and resolves no labels. Removed rather than made to satisfy the rule,
+   * because the rule is about surfaces that DRAW a dependency list and a
+   * redirect is not one.
+   *
+   * Its replacement — the portal shell's Feature access card — does not draw
+   * dependencies either; the canvas's row is label, tag, note and state. If a
+   * dependency line is ever drawn there, `modules/portal/data/featureAccess.ts`
+   * belongs in this list (it already resolves labels through a `labelOf` map,
+   * for the followed and superseding modules).
+   */
   const DEPENDENCY_LISTS = [
-    "src/app/(dashboard)/admin/(routes)/configurations/feature-access/page.tsx",
     "src/modules/platform-controls/components/FeatureControlPanel.tsx",
   ]
 

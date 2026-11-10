@@ -50,7 +50,7 @@ export type FeatureAccessKind =
   | "subscribed"
   | "pending"
   | "retired"
-  | "mirrors"
+  | "follows"
 
 export type FeatureAccessRow = {
   key: string
@@ -81,18 +81,18 @@ export type FeatureAccessRow = {
  * screens cannot be on at any school, and only then is "you have not bought
  * it" the thing worth saying.
  *
- * `mirrors` is the fifth, and it is NOT drawn. `fee_management` carries
- * `follows => 'payments'` — a retired key kept for one release as a read-only
- * alias (B83 #3c, "never toggleable") — and B176 §3's four kinds have no slot
- * for it. It is locked, because every write path refuses it, and it draws NO
- * tag and NO note, because this file will not invent the words for one. The
- * anatomy's own optional fields carry that: the canvas's `tagOn` and `noteOn`
- * are booleans, so a row without either is composed from drawn parts rather
- * than improvised. Asked of Design in §3 of
- * DESIGN_REQUEST_2026-11-09_feature_access_rows.md.
+ * `follows` is the fifth, DRAWN BY B177 §1 after B176 §3's four had no slot
+ * for it. `fee_management` carries `follows => 'payments'` — a retired key
+ * kept for one release as a read-only alias (B83 #3c, "never toggleable") —
+ * and it is first here because an alias is not a switch whatever else it
+ * carries: its state is the followed key's, so a REPLACED or PAID ADD-ON tag
+ * on it would describe a decision nobody can act on through this row.
+ *
+ * It shipped locked with no tag and no note while the question was open,
+ * which invented no words. B177 gave it both.
  */
 export function kindOf(row: FeatureRegistryRecord): FeatureAccessKind {
-  if (row.follows !== null) return "mirrors"
+  if (row.follows !== null) return "follows"
   if (row.retired) return "retired"
   if (row.surfaces.portal === "pending" || row.surfaces.student === "pending") {
     return "pending"
@@ -102,13 +102,45 @@ export function kindOf(row: FeatureRegistryRecord): FeatureAccessKind {
   return "live"
 }
 
-/** The mono tag, or "" where the row draws none. */
-function tagFor(kind: FeatureAccessKind): string {
+/**
+ * The mono tag, or "" where the row draws none.
+ *
+ * FOLLOWS carries the followed module's label IN CAPITALS — the canvas's
+ * `"FOLLOWS " + String(r[4] || "").toUpperCase()` — so `payments`, labelled
+ * "Fee payments", gives `FOLLOWS FEE PAYMENTS`. Upper-cased here rather than
+ * by CSS because the other three tags are already capitals in their source
+ * strings and the canvas's tag span sets no `text-transform`; doing it in the
+ * style would make this tag the only one whose text and appearance disagree.
+ */
+function tagFor(kind: FeatureAccessKind, followedLabel: string): string {
   if (kind === "subscribed") return "PAID ADD-ON"
   if (kind === "pending") return "COMING SOON"
   if (kind === "retired") return "REPLACED"
+  if (kind === "follows") {
+    return followedLabel === "" ? "" : `FOLLOWS ${followedLabel.toUpperCase()}`
+  }
 
   return ""
+}
+
+/**
+ * The row's own label.
+ *
+ * B177 §1: "The row's own label is the module's short label, 'Fee
+ * management'. The registry's '(retired — follows Fee payments)' suffix stays
+ * operator-side." So a FOLLOWS row drops a trailing parenthetical, which is
+ * where that suffix lives.
+ *
+ * ONLY A FOLLOWS ROW. The canvas KEEPS "(legacy)" on its retired row
+ * (`hostel_management`, "Hostel management (legacy)"), so this is not a
+ * general trim of every label — and reading it as one would quietly rename a
+ * module on the row that is being withdrawn, which is the row whose label
+ * matters most.
+ */
+function labelFor(kind: FeatureAccessKind, label: string): string {
+  if (kind !== "follows") return label
+
+  return label.replace(/\s*\([^)]*\)\s*$/, "").trim()
 }
 
 /**
@@ -133,7 +165,8 @@ function noteFor(
   kind: FeatureAccessKind,
   on: boolean,
   short: string,
-  successorLabel: string
+  successorLabel: string,
+  followedLabel: string
 ): string {
   if (kind === "subscribed") {
     return on
@@ -142,7 +175,20 @@ function noteFor(
   }
 
   if (kind === "pending") {
-    return "Not available yet. It arrives in a Qverse update."
+    // B177 §2 gives pending-and-ON its own sentence, replacing COMING SOON's
+    // for that case only. The state is reachable: a missing flag row resolves
+    // to the catalogue's `default_enabled`, and B82 #1 calls it drift.
+    return on
+      ? "Switched on, but not released yet. It starts working in a Qverse update."
+      : "Not available yet. It arrives in a Qverse update."
+  }
+
+  if (kind === "follows") {
+    // Composed from the followed module's label, never hardcoded (B81 #3,
+    // and B177 §1 says so explicitly). The dash is an em dash, as drawn.
+    return followedLabel === ""
+      ? ""
+      : `Set by ${followedLabel} — it's on or off whenever ${followedLabel} is.`
   }
 
   if (kind === "retired") {
@@ -173,9 +219,15 @@ export function featureAccessRows(
 ): FeatureAccessRow[] {
   const rows = registry ?? []
 
-  // Reverse index: which key claims to supersede each key.
+  // Reverse index: which key claims to supersede each key. `supersedes` sits
+  // on the SUCCESSOR, so the retired row has to be found FROM the other side.
   const successorOf = new Map<string, string>()
+  // Forward index, for FOLLOWS: the row names the key it follows, so its
+  // label is a plain lookup. Both notes are composed rather than hardcoded
+  // (B81 #3), and these two maps are why.
+  const labelOf = new Map<string, string>()
   for (const row of rows) {
+    labelOf.set(row.key, row.label)
     if (row.supersedes !== null) successorOf.set(row.supersedes, row.label)
   }
 
@@ -190,10 +242,12 @@ export function featureAccessRows(
       const kind = kindOf(row)
       const live = kind === "live"
       const on = flags?.[row.key] === true
+      const followedLabel =
+        row.follows === null ? "" : (labelOf.get(row.follows) ?? "")
 
       return {
         key: row.key,
-        label: row.label,
+        label: labelFor(kind, row.label),
         // The canvas's `c: live || on ? "var(--txt)" : "var(--txt2)"`. JS `||`
         // binds tighter than `?:`, so a LIVE row never dims — only a locked
         // row that is off.
@@ -201,9 +255,18 @@ export function featureAccessRows(
         kind,
         live,
         on,
-        tag: tagFor(kind),
-        note: noteFor(kind, on, short, successorOf.get(row.key) ?? ""),
-        state: on ? "On" : "Off",
+        tag: tagFor(kind, followedLabel),
+        note: noteFor(
+          kind,
+          on,
+          short,
+          successorOf.get(row.key) ?? "",
+          followedLabel
+        ),
+        // B177 §2: pending AND on is its own word on a school's screen, in
+        // SENTENCE case. The operator console keeps B82 #1's capitals.
+        state:
+          kind === "pending" && on ? "On · not released" : on ? "On" : "Off",
       }
     })
 }

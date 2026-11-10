@@ -581,12 +581,6 @@ const superAdminNav: NavGroup[] = [
             icon: Globe,
           },
           {
-            title: "Features Access",
-            href: "/admin/configurations/feature-access",
-            matchExactOnly: true,
-            icon: Settings,
-          },
-          {
             title: "Clearance Types",
             href: "/admin/configurations/clearance-types",
             matchExactOnly: true,
