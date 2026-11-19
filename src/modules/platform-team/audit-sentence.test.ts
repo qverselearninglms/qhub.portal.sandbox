@@ -266,6 +266,76 @@ describe("the institution audit table's ACTION line — B172 §1", () => {
     }
   })
 
+  it("drops the suffix when the entity only repeats the verb (B183 §13)", () => {
+    /*
+     * The ruled string, to the byte: "SUPPORT_SESSION reads 'Recorded support
+     * session'." Both halves humanise to the same words — the action arrives
+     * SCREAMING_SNAKE and the entity PascalCase — so the suffix would render
+     * "Recorded support session · support session".
+     */
+    expect(auditActionLine("SUPPORT_SESSION", "SupportSession")).toBe(
+      "Recorded support session"
+    )
+  })
+
+  it("compares the readable forms, so the wire's casing cannot decide it", () => {
+    /*
+     * The guard is not a string match on the raw values: `SUPPORT_SESSION` and
+     * `SupportSession` share no characters in the same order. Every shape the
+     * wire sends for one entity has to collapse, or the rule would fire for
+     * some schools' rows and not others depending on how a call site spelled
+     * the entity — and the API has both conventions (`entityType` and
+     * `entity_type`) live at its audit call sites.
+     */
+    for (const entity of [
+      "SupportSession",
+      "support_session",
+      "SUPPORT_SESSION",
+      "  SupportSession  ",
+    ]) {
+      expect(auditActionLine("SUPPORT_SESSION", entity)).toBe(
+        "Recorded support session"
+      )
+    }
+  })
+
+  it("keeps the suffix when the entity is contained in the verb but not equal", () => {
+    /*
+     * THE STRICT READING, PINNED. B183 §13 was lifted as equality of the
+     * readable forms, not as containment, and these are the rows that
+     * separate the two: 64 pairs in the API are containment-only. If someone
+     * later widens the guard to `includes()`, every expectation here flips,
+     * which is the point — the widening is a copy decision for Design, so it
+     * must not arrive as a quiet refactor.
+     */
+    expect(auditActionLine("PAYMENT_VERIFY", "Payment")).toBe(
+      "Recorded payment verify · payment"
+    )
+    expect(auditActionLine("PLATFORM_ROLE_UPDATED", "PlatformRole")).toBe(
+      "Recorded platform role updated · platform role"
+    )
+    /*
+     * And the rows containment would damage rather than tidy: the entity is
+     * the only word saying WHAT was viewed or imported.
+     */
+    expect(auditActionLine("TENANT_ROLES_VIEWED", "Role")).toBe(
+      "Recorded tenant roles viewed · role"
+    )
+  })
+
+  it("keeps the suffix on a SUPPORT_SESSION variant, so a writer change reddens", () => {
+    /*
+     * `DEFERRED_BACKLOG.md` §1 defers the bare `SUPPORT_SESSION` writer and
+     * one of its options is to emit a variant instead. A variant is a PREFIX
+     * of the ruled pair, not an equality, so on the day that lands §13's rule
+     * has no row in the estate left to fire on. Pinned here so the rule going
+     * dead is a failing test rather than a silent no-op.
+     */
+    expect(
+      auditActionLine("SUPPORT_SESSION_WRITE_BLOCKED", "SupportSession")
+    ).toBe("Recorded support session write blocked · support session")
+  })
+
   it("answers the em dash for an action it was given nothing for", () => {
     // The bare word "Recorded" reads as a truncated sentence.
     expect(auditActionLine(null)).toBe("Recorded —")

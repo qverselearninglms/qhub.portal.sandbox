@@ -289,6 +289,44 @@ export function readableName(value: string | null | undefined): string {
  * NO MONO EITHER, on this surface: "On this per-institution log the school
  * reads it too, so no mono and no capitals." The cell draws in the body face,
  * which is also what the canvas writes for it.
+ *
+ * ===================================================================
+ * B183 ITEM 13 — THE SUFFIX DROPS WHEN IT ONLY REPEATS THE VERB
+ * ===================================================================
+ * "Ruled as copy, so it is ours, not an engineering rule: drop ` · {entity}`
+ * when the entity names the same thing as the verb. SUPPORT_SESSION reads
+ * **"Recorded support session"**."
+ *
+ * IMPLEMENTED AS STRICT EQUALITY OF THE READABLE FORMS, not as containment,
+ * and the choice is load-bearing rather than stylistic. The two readings of
+ * "names the same thing" are not close in blast radius, measured over the
+ * audit call sites in the API rather than guessed:
+ *
+ *   214 literal (action, entityType) pairs resolve in `app/`. Under EQUALITY
+ *   exactly ONE collides — `SUPPORT_SESSION` / `SupportSession`, the pair the
+ *   ruling names. Under CONTAINMENT a further 64 fire, among them
+ *   `PAYMENT_VERIFY` / `Payment` and `PLATFORM_ROLE_UPDATED` / `PlatformRole`.
+ *
+ * Containment is arguably the better copy and is NOT what shipped, because it
+ * also strips the entity from rows where it is not redundant at all — a
+ * `TENANT_ROLES_VIEWED` on `Role` and a `TENANT_COURSES_IMPORTED` on `Course`
+ * lose the only word saying what was viewed or imported. Widening this to
+ * containment is a copy decision and belongs to Design, so it is asked rather
+ * than assumed; the equality rule is the one whose blast radius can be bounded
+ * and pinned by a test.
+ *
+ * COMPARED AGAINST `recordedEvent(action)`, NOT against the raw action, so the
+ * guard tracks the words the line actually renders. If the verb's humanising
+ * ever stops being `readableName`, the comparison follows the rendered verb
+ * instead of silently going stale against the wire value.
+ *
+ * A COUPLING TO CARRY: `DEFERRED_BACKLOG.md` §1 holds the bare
+ * `SUPPORT_SESSION` writer as a deliberate two-repo deferral, and one of its
+ * options is to emit a variant instead. `SUPPORT_SESSION_WRITE_BLOCKED` is a
+ * PREFIX of this pair, not an equality, so the day that writer changes this
+ * rule has no row left to fire on. The test below pins the variant keeping its
+ * suffix, so that change reddens here visibly rather than quietly neutering
+ * the rule.
  */
 export function auditActionLine(
   action: string | null | undefined,
@@ -297,7 +335,11 @@ export function auditActionLine(
   const line = recordedLine(action)
   const entity = (entityType ?? "").trim()
 
-  return entity === "" ? line : `${line} · ${readableName(entity)}`
+  if (entity === "" || readableName(entity) === recordedEvent(action)) {
+    return line
+  }
+
+  return `${line} · ${readableName(entity)}`
 }
 
 /** The whole fallback line, for a surface that draws it as one string. */
