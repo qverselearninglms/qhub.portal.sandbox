@@ -573,19 +573,30 @@ export const PROVIDER_SUBTITLE =
  * So the card draws THREE DISJOINT GROUPS off two booleans, and no provider
  * can fall in two or in none:
  *
- *   hasAdapter && opensCheckouts   → a chip            Global Pay, Paystack
+ *   hasAdapter && opensCheckouts   → a chip            Paystack, TransactPay, Global Pay
  *   hasAdapter && !opensCheckouts  → the legacy block  Credo
- *   !hasAdapter                    → this line         the other four
+ *   !hasAdapter                    → this line         the other three
+ *
+ * THE MEMBERSHIPS ABOVE ARE TODAY'S ESTATE, NOT A FIXED LIST, and the row
+ * that proves it is TransactPay's. §11 was drawn when TransactPay had no
+ * adapter, so §11's own sentence names FOUR providers — "Flutterwave ·
+ * Remita · Interswitch · TransactPay". B164 then registered its adapter, and
+ * `PaymentGatewayRegistry::ADAPTERS` says so in its own comment: "THIS LINE
+ * IS WHAT MAKES TRANSACTPAY SELECTABLE, and it is also what takes it off
+ * B170 §11's 'Not available yet' line". So this composer now answers three
+ * names where the ruling printed four, and that is the composer being RIGHT:
+ * it reads `hasAdapter` off the server rather than reproducing the sentence
+ * the ruling was written against. A lift that pinned §11's four-name string
+ * as the expected output would have had to be unpinned the day an adapter
+ * shipped, which is the whole reason the line is composed and not drawn.
  *
  * CATALOGUE ORDER IS THE SERVER'S ORDER, NOT A SORT. `providers()` answers
  * `[credo, paystack, flutterwave, remita, interswitch, transactpay,
- * globalpay]`; filtering that in place yields §11's own sentence,
- * "Flutterwave · Remita · Interswitch · TransactPay", because the four sit
- * contiguously and in the same relative order in both the server's catalogue
- * and the canvas's. A `.sort()` here would agree with the ruling today and
- * diverge the first time a seventh slug is registered anywhere but the end —
- * agreeing by coincidence is the failure mode, because nothing would fail
- * when it stopped.
+ * globalpay]`, and filtering it in place keeps the waiting providers in the
+ * server's relative order, as the canvas has them. A `.sort()` here would
+ * agree with the ruling today and diverge the first time a seventh slug is
+ * registered anywhere but the end — agreeing by coincidence is the failure
+ * mode, because nothing would fail when it stopped.
  *
  * NULL WHEN THE LIST IS EMPTY, which is §11's "The line hides when the list
  * is empty". That is the state the estate reaches once every adapter has

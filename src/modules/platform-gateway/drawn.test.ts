@@ -560,6 +560,17 @@ describe("the 'Not available yet' line — B170 §11", () => {
    * credo, paystack, flutterwave, remita, interswitch, transactpay, globalpay.
    * Written out in full rather than trimmed to the interesting rows, because
    * both the ORDER and Credo's presence are what the assertions below turn on.
+   *
+   * TRANSACTPAY'S TWO BOOLEANS ARE THE ONES THAT MOVED. This fixture claimed
+   * to mirror the server and said `hasAdapter: false` for TransactPay until
+   * 2026-11-20, which was true when B170 §11 was drawn and stopped being true
+   * when B164 registered the adapter: `ADAPTERS` maps it to
+   * `TransactPayGatewayClient`, whose `opensCheckouts()` returns true
+   * (`TransactPayGatewayClient.php:209-212`). Nothing failed, because a pure
+   * composer accepts any booleans it is handed — a fixture that ASSERTS it is
+   * the server's catalogue is the only thing that can go stale here, and it
+   * did. So §11's four-name sentence is now history: the live card names
+   * three, and TransactPay is a chip.
    */
   const catalogue = [
     { provider: "credo", hasAdapter: true, opensCheckouts: false },
@@ -567,13 +578,20 @@ describe("the 'Not available yet' line — B170 §11", () => {
     { provider: "flutterwave", hasAdapter: false, opensCheckouts: false },
     { provider: "remita", hasAdapter: false, opensCheckouts: false },
     { provider: "interswitch", hasAdapter: false, opensCheckouts: false },
-    { provider: "transactpay", hasAdapter: false, opensCheckouts: false },
+    { provider: "transactpay", hasAdapter: true, opensCheckouts: true },
     { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
   ]
 
-  it("is §11's sentence, to the byte", () => {
+  it("names today's waiting providers in §11's sentence, to the byte", () => {
+    /*
+     * §11's SENTENCE, NOT §11'S PROVIDER LIST. The frame, the separator and
+     * the trailing clause are the ruling's to the byte; which names go in it
+     * is the server's answer, and the server's answer changed when
+     * TransactPay's adapter shipped. Asserting the ruling's four names here
+     * would be asserting the estate of the day it was written.
+     */
     expect(notAvailableYetNote(catalogue)).toBe(
-      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+      "Not available yet: Flutterwave · Remita · Interswitch. Each one appears here once Qverse connects it."
     )
   })
 
@@ -593,24 +611,25 @@ describe("the 'Not available yet' line — B170 §11", () => {
     const said = notAvailableYetNote(catalogue)
 
     expect(said).toBe(
-      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+      "Not available yet: Flutterwave · Remita · Interswitch. Each one appears here once Qverse connects it."
     )
     expect(said).not.toContain("Credo")
   })
 
   it("keeps the catalogue's order rather than sorting", () => {
     /*
-     * DISCRIMINATING BECAUSE THE TWO ORDERS DIFFER. Alphabetically the four
-     * are Flutterwave · Interswitch · Remita · TransactPay; in the
-     * catalogue they are Flutterwave · Remita · Interswitch · TransactPay.
-     * Interswitch and Remita swap, so a `.sort()` creeping in fails here
-     * instead of passing by coincidence.
+     * DISCRIMINATING BECAUSE THE TWO ORDERS DIFFER. Alphabetically the three
+     * are Flutterwave · Interswitch · Remita; in the catalogue they are
+     * Flutterwave · Remita · Interswitch. Interswitch and Remita swap, so a
+     * `.sort()` creeping in fails here instead of passing by coincidence —
+     * and the pair that discriminates is still present now that TransactPay
+     * has left the line, which is what this test needed re-checking for.
      */
     expect(notAvailableYetNote(catalogue)).toContain(
-      "Flutterwave · Remita · Interswitch · TransactPay"
+      "Flutterwave · Remita · Interswitch"
     )
     expect(notAvailableYetNote(catalogue)).not.toContain(
-      "Flutterwave · Interswitch · Remita · TransactPay"
+      "Flutterwave · Interswitch · Remita"
     )
   })
 
@@ -621,14 +640,15 @@ describe("the 'Not available yet' line — B170 §11", () => {
     const reversed = [...catalogue].reverse()
 
     expect(notAvailableYetNote(reversed)).toBe(
-      "Not available yet: TransactPay · Interswitch · Remita · Flutterwave. Each one appears here once Qverse connects it."
+      "Not available yet: Interswitch · Remita · Flutterwave. Each one appears here once Qverse connects it."
     )
   })
 
   it("hides when every provider has an adapter", () => {
     // §11: "The line hides when the list is empty." The state the estate
-    // reaches once the four adapters ship — at which point this line must
-    // disappear rather than read "Not available yet: ." with nothing in it.
+    // reaches once the last three adapters ship — at which point this line
+    // must disappear rather than read "Not available yet: ." with nothing in
+    // it. TransactPay's adapter was the fourth of those to land.
     const allWired = catalogue.map((entry) => ({ ...entry, hasAdapter: true }))
 
     expect(notAvailableYetNote(allWired)).toBeNull()

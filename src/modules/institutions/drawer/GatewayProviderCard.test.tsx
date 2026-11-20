@@ -267,14 +267,20 @@ describe("the drawn prose", () => {
 })
 
 describe("the 'Not available yet' line — B170 §11", () => {
-  /* The server's whole catalogue, in `PaymentGatewayRegistry::PROVIDERS` order. */
+  /*
+   * The server's whole catalogue, in `PaymentGatewayRegistry::PROVIDERS`
+   * order. TransactPay reads `hasAdapter: true, opensCheckouts: true` since
+   * B164 registered its adapter; this fixture said false/false until
+   * 2026-11-20 and so described an estate the server had stopped answering.
+   * The consequence is visible two tests down: TransactPay is a CHIP now.
+   */
   const catalogue = [
     { provider: "credo", hasAdapter: true, opensCheckouts: false },
     { provider: "paystack", hasAdapter: true, opensCheckouts: true },
     { provider: "flutterwave", hasAdapter: false, opensCheckouts: false },
     { provider: "remita", hasAdapter: false, opensCheckouts: false },
     { provider: "interswitch", hasAdapter: false, opensCheckouts: false },
-    { provider: "transactpay", hasAdapter: false, opensCheckouts: false },
+    { provider: "transactpay", hasAdapter: true, opensCheckouts: true },
     { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
   ]
 
@@ -286,27 +292,40 @@ describe("the 'Not available yet' line — B170 §11", () => {
   it("names every provider waiting on an adapter", async () => {
     /*
      * THE QUESTION THAT PRODUCED B170. Before this line the card dropped
-     * every adapter-less provider silently, so TransactPay — and Flutterwave,
-     * Remita and Interswitch before it — was not merely unselectable but
-     * absent, and read as if the estate had never heard of it.
+     * every adapter-less provider silently, so Flutterwave, Remita and
+     * Interswitch — and TransactPay, until its adapter shipped — were not
+     * merely unselectable but absent, and read as if the estate had never
+     * heard of them.
      */
     mocks.config.mockReturnValue(config({ providers: catalogue }))
 
     await render()
 
     expect(text()).toContain(
-      "Not available yet: Flutterwave · Remita · Interswitch · TransactPay. Each one appears here once Qverse connects it."
+      "Not available yet: Flutterwave · Remita · Interswitch. Each one appears here once Qverse connects it."
     )
   })
 
-  it("still offers only the two chips beside it", async () => {
-    // The line is ADDITIVE: §11 keeps the `opensCheckouts` filter, so naming
-    // the four must not put any of them back in the picker.
+  it("offers a chip for each connected provider beside it, and no other", async () => {
+    /*
+     * The line is ADDITIVE: §11 keeps the `opensCheckouts` filter, so naming
+     * the waiting providers must not put any of them back in the picker.
+     *
+     * THE THIRD CHIP IS THE GAP B186 RULES ON, and it is asserted here
+     * rather than hidden. TransactPay is connected and opens checkouts, so
+     * the card offers it — while the pointer write now refuses to store it,
+     * because no charge bearer can be recorded for it
+     * (`GatewayChargePayer::RECORDS_THE_BEARER` is Credo and Global Pay).
+     * Paystack is in the same position. So two of these three chips are a
+     * write the API 422s, which is exactly what B186's disabled-chip modifier
+     * closes. Asserted by exact value and in catalogue order: a
+     * `not.toContain` here would also pass if the row collapsed to nothing.
+     */
     mocks.config.mockReturnValue(config({ providers: catalogue }))
 
     await render()
 
-    expect(chips()).toEqual(["Paystack", "Global Pay"])
+    expect(chips()).toEqual(["Paystack", "TransactPay", "Global Pay"])
   })
 
   it("is not a control", async () => {
@@ -327,17 +346,20 @@ describe("the 'Not available yet' line — B170 §11", () => {
     expect(line!.getAttribute("tabindex")).toBeNull()
     expect(line!.querySelector("button")).toBeNull()
 
-    // And no control anywhere on the card names one of the four.
+    // And no control anywhere on the card names one of the waiting three.
     const pressable = Array.from(host.querySelectorAll("button")).map(
       (b) => b.textContent ?? ""
     )
 
-    for (const name of [
-      "Flutterwave",
-      "Remita",
-      "Interswitch",
-      "TransactPay",
-    ]) {
+    /*
+     * TRANSACTPAY IS DELIBERATELY NOT IN THIS LIST ANY MORE. It is connected,
+     * so it is a chip and SHOULD be pressable here; the sibling test above
+     * asserts that by value. What this loop protects is the line's own names
+     * never becoming controls, and TransactPay stopped being one of them when
+     * its adapter shipped. Leaving it in would have turned a true assertion
+     * about the line into a false one about the chip row.
+     */
+    for (const name of ["Flutterwave", "Remita", "Interswitch"]) {
       expect(pressable.some((label) => label.includes(name))).toBe(false)
     }
   })
