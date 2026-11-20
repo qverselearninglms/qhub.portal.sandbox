@@ -98,6 +98,53 @@ const advance = async (ms: number) => {
   })
 }
 
+/**
+ * A phone that was asleep, or a tab the browser backgrounded: the clock moved,
+ * the ticker did not get two and a half million turns.
+ *
+ * `advance` fires the hook's 1s ticker once per second of the span it is given,
+ * which is right for a span measured in minutes and ruinous for one measured in
+ * days. The student app's 30-day window is 2,592,000 ticks; the three cases
+ * that crossed it spent ~800ms each firing them, against 13ms for the slowest
+ * other case in this file, and that was enough to blow vitest's 5s default
+ * whenever the machine was busy with the rest of the suite.
+ *
+ * None of those ticks were buying coverage. policy.ts §1 states the engine's
+ * countdown is DERIVED from a deadline rather than decremented, expressly so
+ * that "a throttled or stalled ticker can only ever be late to notice — never
+ * wrong about the time" — so the NUMBER of ticks taken to cross a span is the
+ * one property this port is designed not to have. Firing all of them tests the
+ * canvas's decrementing counter, which is the thing §1 refused to port.
+ *
+ * So: move the clock the whole way, then let ONE tick observe it. The jump
+ * carries the pending tick with it, so that tick lands on `T0 + ms` exactly.
+ * Asserted rather than assumed — a case that advanced a non-multiple of a
+ * second beforehand would land early and quietly move every boundary
+ * assertion written against it.
+ *
+ * `advance` stays the right call for a span a real ticker would really tick
+ * through, and "expires once, not once per tick" still fires 2,700 of them.
+ */
+const sleepUntil = async (ms: number) => {
+  // A canary on the hook's own 1s cadence, installed immediately before the
+  // jump, because landing the clock correctly is only half of what this helper
+  // claims — the other half is that ONE tick ran and looked. Those two are not
+  // the same assertion, and a `setSystemTime(T0 + ms)` + `advance(0)` form
+  // lands the clock in exactly the right place while firing nothing at all,
+  // which would leave every "nothing had happened yet" assertion below passing
+  // vacuously, including the one second short of the 30-day boundary.
+  let canary = 0
+  const id = window.setInterval(() => {
+    canary += 1
+  }, 1000)
+
+  vi.setSystemTime(T0 + ms - 1000)
+  await advance(1000)
+  window.clearInterval(id)
+
+  expect({ at: Date.now() - T0, canary }).toEqual({ at: ms, canary: 1 })
+}
+
 /* --------------------------------------------------------------- harness -- */
 
 /**
@@ -578,18 +625,42 @@ describe("the student app", () => {
     window.dispatchEvent(new Event("keydown"))
     expect(sentTypes()).toEqual([])
 
-    await advance(29 * DAY)
+    // Sampled ACROSS the span, not only at its end. The single
+    // `advance(29 * DAY)` this replaces observed the 29th day and no day
+    // before it; four samples cost the same as one and say WHICH day a wrong
+    // deadline first bites on. Written out as four literal rows rather than
+    // computed from a loop, so that a build which breaks the invariant cannot
+    // also supply the expectation.
+    const sampled: unknown[] = []
 
-    expect(seen.ended).toEqual([])
-    expect(seen.vals?.sxWarnOn).toBe(false)
-    expect(seen.vals?.sxBody).toBe("")
-    expect(stored("qv-sx-student")).toBeNull()
+    for (const day of [1, 14, 28, 29]) {
+      await sleepUntil(day * DAY)
+
+      sampled.push({
+        day,
+        ended: [...seen.ended],
+        warnOn: seen.vals?.sxWarnOn,
+        body: seen.vals?.sxBody,
+        record: stored("qv-sx-student"),
+      })
+    }
+
+    expect(sampled).toEqual([
+      { day: 1, ended: [], warnOn: false, body: "", record: null },
+      { day: 14, ended: [], warnOn: false, body: "", record: null },
+      { day: 28, ended: [], warnOn: false, body: "", record: null },
+      { day: 29, ended: [], warnOn: false, body: "", record: null },
+    ])
   })
 
   it("does tick, and signs out at 30 days with the refresh reason", async () => {
     await mount(<Harness app="student" view="learn" where="Courses" />)
 
-    await advance(30 * DAY - 1000)
+    // The boundary as a pair of adjacent ticks one second apart: the clock
+    // jumps to a second short of the window and ONE tick looks, then a real
+    // second passes and the next tick looks again. What the jump drops is
+    // 2,591,999 ticks that could only have answered "none".
+    await sleepUntil(30 * DAY - 1000)
     expect(seen.ended).toEqual([])
 
     await advance(1000)
@@ -603,7 +674,9 @@ describe("the student app", () => {
 
   it("names the ending with the student's own drawn sentence", async () => {
     await mount(<Harness app="student" view="learn" where="Courses" />)
-    await advance(30 * DAY)
+    // Reaching the expiry is setup here, not the claim; the claim is the
+    // sentence the banner then carries.
+    await sleepUntil(30 * DAY)
 
     const first = host
     await act(async () => {
