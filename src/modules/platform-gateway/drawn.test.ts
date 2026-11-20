@@ -26,7 +26,7 @@ import {
   GATEWAY_FEE_BPS,
   GATEWAY_FEE_CAP_MINOR,
   gatewayFeeTerms,
-  studentsSeeNote,
+  studentsSee,
   bearerUnselectableNote,
   chipDisabledTone,
   chipTone,
@@ -963,22 +963,24 @@ describe("the disabled chip's tone — B186", () => {
   })
 })
 
-/* --------------------------------- B183 §10 · What students see --------- */
+/* ------------------------- B183 §10 · What students see (B187 final) ----- */
 
 /**
- * The card's five ruled sentences, asserted WHOLE.
+ * The card's six ruled branches, each asserted WHOLE and as a TRIPLE.
  *
- * Every expectation below is a complete sentence written out, never assembled
- * from the composer's own parts: a fixture built out of the thing under test
- * agrees with the bug. Each is transcribed from the ruling that worded it —
- * B183 §10, B184 asks 8/10/11, B185 asks 3/4/5/6 — and the citation sits on
- * the case so a reader can check the transcription without finding the bundle.
+ * Every expectation is a complete sentence written out, never assembled from
+ * the composer's own parts: a fixture built out of the thing under test agrees
+ * with the bug. Each is transcribed from the ruling that worded it — B183 §10,
+ * B184 asks 8/10/11, B185 asks 3/4/5/6, B187 asks 1/3 — and the citation sits
+ * on the case so a reader can check it without finding the bundle.
+ *
+ * The triple matters: B187 gave the link a per-branch table and the sixth
+ * state its own ink, so a case that checked only the body would pass a build
+ * that put the link on the wrong branch.
  */
 
 /** Every operand the composer reads, with the common case as the default. */
-const seeState = (
-  over: Partial<Parameters<typeof studentsSeeNote>[0]> = {}
-) => ({
+const seeState = (over: Partial<Parameters<typeof studentsSee>[0]> = {}) => ({
   provider: "credo",
   credoBearer: "1",
   settlementBearer: "school",
@@ -1038,29 +1040,23 @@ describe("the gateway fee's one constant pair", () => {
   })
 })
 
-describe("what students see · the provider branch", () => {
-  /**
-   * B185 ask 3: "Every provider that doesn't record it per school (Global Pay,
-   * Paystack, TransactPay)".
-   */
+describe("what students see · branch 5, a non-Credo provider", () => {
+  /** B185 ask 3's third bullet, with B187 ask 1's "no link" for this row. */
   it("words ask 3's sentence for each provider ask 3 names", () => {
-    expect(studentsSeeNote(seeState({ provider: "globalpay" }))).toBe(
-      "Students pay the invoice amount. Whether Global Pay's charge is added " +
-        "at checkout or deducted at settlement depends on the merchant " +
-        "account. Each line on the monthly statement says which."
-    )
-
-    expect(studentsSeeNote(seeState({ provider: "paystack" }))).toBe(
-      "Students pay the invoice amount. Whether Paystack's charge is added " +
-        "at checkout or deducted at settlement depends on the merchant " +
-        "account. Each line on the monthly statement says which."
-    )
-
-    expect(studentsSeeNote(seeState({ provider: "transactpay" }))).toBe(
-      "Students pay the invoice amount. Whether TransactPay's charge is " +
-        "added at checkout or deducted at settlement depends on the merchant " +
-        "account. Each line on the monthly statement says which."
-    )
+    for (const [slug, name] of [
+      ["globalpay", "Global Pay"],
+      ["paystack", "Paystack"],
+      ["transactpay", "TransactPay"],
+    ]) {
+      expect(studentsSee(seeState({ provider: slug }))).toEqual({
+        body:
+          `Students pay the invoice amount. Whether ${name}'s charge is ` +
+          "added at checkout or deducted at settlement depends on the " +
+          "merchant account. Each line on the monthly statement says which.",
+        link: null,
+        tone: "muted",
+      })
+    }
   })
 
   /**
@@ -1073,17 +1069,14 @@ describe("what students see · the provider branch", () => {
    * would send Global Pay looking for a `credo_bearer` row it has no
    * declaration for, and would word the fee-deducted sentence at a school
    * whose students may be paying the charge on top.
-   *
-   * Global Pay is therefore the discriminating fixture, and it is here rather
-   * than only in the case above so that the reason is recorded beside it.
    */
   it("keys on the provider and not on the served bearerRecordable flag", () => {
-    const note = studentsSeeNote(
+    const copy = studentsSee(
       seeState({ provider: "globalpay", credoBearer: "1" })
     )
 
-    expect(note).toContain("depends on the merchant account")
-    expect(note).not.toContain("deducted at settlement and borne by")
+    expect(copy?.body).toContain("depends on the merchant account")
+    expect(copy?.body).not.toContain("deducted at settlement and borne by")
   })
 
   it("says nothing for a provider Design has not named", () => {
@@ -1095,7 +1088,7 @@ describe("what students see · the provider branch", () => {
      * ask 3. `providerName`'s slug fallback is right for a label and wrong in
      * a sentence, which `webhookSub` records at drawn.ts:467-471.
      */
-    expect(studentsSeeNote(seeState({ provider: "monnify" }))).toBeNull()
+    expect(studentsSee(seeState({ provider: "monnify" }))).toBeNull()
   })
 
   it("still words every provider Design HAS named", () => {
@@ -1109,7 +1102,7 @@ describe("what students see · the provider branch", () => {
       "interswitch",
       "transactpay",
     ]) {
-      expect(studentsSeeNote(seeState({ provider: slug }))).toContain(
+      expect(studentsSee(seeState({ provider: slug }))?.body).toContain(
         "depends on the merchant account"
       )
     }
@@ -1120,58 +1113,61 @@ describe("what students see · the provider branch", () => {
     // "Whether 's charge is added" is not a sentence. The empty string is what
     // this field carries for an unchosen school, not null — the same fact
     // WebhookCard's own guard is written against.
-    expect(studentsSeeNote(seeState({ provider: "" }))).toBeNull()
-    expect(studentsSeeNote(seeState({ provider: "   " }))).toBeNull()
+    expect(studentsSee(seeState({ provider: "" }))).toBeNull()
+    expect(studentsSee(seeState({ provider: "   " }))).toBeNull()
   })
 })
 
-describe("what students see · the Credo branches", () => {
+describe("what students see · branch 3, the payer bears it", () => {
   /** B184 ask 8 as B185 ask 4 reworded it — "shown at checkout" dropped. */
-  it("words the payer-bears sentence without the checkout clause", () => {
-    expect(studentsSeeNote(seeState({ credoBearer: "0" }))).toBe(
-      "Students pay the invoice amount plus the gateway's charge on top. " +
-        "Nothing is deducted at settlement."
-    )
+  it("words the payer-bears sentence, with no link", () => {
+    expect(studentsSee(seeState({ credoBearer: "0" }))).toEqual({
+      body:
+        "Students pay the invoice amount plus the gateway's charge on top. " +
+        "Nothing is deducted at settlement.",
+      link: null,
+      tone: "muted",
+    })
   })
 
   it("does not claim the charge is shown at checkout", () => {
     // B185 ask 4: QHub does not compose that display, so it cannot assert it.
-    expect(studentsSeeNote(seeState({ credoBearer: "0" }))).not.toContain(
+    expect(studentsSee(seeState({ credoBearer: "0" }))?.body).not.toContain(
       "shown at checkout"
     )
   })
+})
 
-  /** B184 ask 8's body, with ask 11's naming rule. */
-  it("names the school by its SHORT name when the school bears it", () => {
-    expect(studentsSeeNote(seeState({ settlementBearer: "school" }))).toBe(
-      "Students pay the invoice amount. Nothing is added at checkout. The " +
+describe("what students see · branches 1 and 2, the institution bears it", () => {
+  /** B184 ask 8's body, ask 11's naming, B187 ask 1's link. */
+  it("names the school by its SHORT name and offers the Settlements link", () => {
+    expect(studentsSee(seeState({ settlementBearer: "school" }))).toEqual({
+      body:
+        "Students pay the invoice amount. Nothing is added at checkout. The " +
         "gateway fee (1.5%, capped at ₦2,000) is deducted at settlement and " +
-        "borne by EBSU."
-    )
-  })
-
-  it("never words ask 11's rejected generic", () => {
-    // drawn.ts:202-204's dead `fee_bearer` composer still reads "the school".
-    // B184 ask 11 replaced that wording; this card must not reintroduce it.
-    expect(
-      studentsSeeNote(seeState({ settlementBearer: "school" }))
-    ).not.toContain("borne by the school")
+        "borne by EBSU.",
+      link: "Change in Settlements",
+      tone: "muted",
+    })
   })
 
   it("names Qverse by name when Qverse bears it", () => {
-    expect(studentsSeeNote(seeState({ settlementBearer: "qverse" }))).toBe(
-      "Students pay the invoice amount. Nothing is added at checkout. The " +
+    expect(studentsSee(seeState({ settlementBearer: "qverse" }))).toEqual({
+      body:
+        "Students pay the invoice amount. Nothing is added at checkout. The " +
         "gateway fee (1.5%, capped at ₦2,000) is deducted at settlement and " +
-        "borne by Qverse."
-    )
+        "borne by Qverse.",
+      link: "Change in Settlements",
+      tone: "muted",
+    })
   })
 
-  /** B184 ask 10, scoped by B185 ask 6 to `null` only. */
-  it("words ask 10's sentence when there is no terms row", () => {
-    expect(studentsSeeNote(seeState({ settlementBearer: null }))).toBe(
-      "Students pay the invoice amount. Who bears the gateway fee isn't set " +
-        "for EBSU yet. Set it in Settlements."
-    )
+  it("never words ask 11's rejected generic", () => {
+    // drawn.ts's dead `fee_bearer` composer still reads "the school". B184
+    // ask 11 replaced that wording; this card must not reintroduce it.
+    expect(
+      studentsSee(seeState({ settlementBearer: "school" }))?.body
+    ).not.toContain("borne by the school")
   })
 
   it("treats a defaulted 'school' as the setting, not as a fallback", () => {
@@ -1179,42 +1175,129 @@ describe("what students see · the Credo branches", () => {
      * B185 ask 6: "Only to `null`. A row that defaulted to 'school' isn't a
      * fallback the card invents. It is the setting settlement actually runs
      * on." The column is NOT NULL DEFAULT 'school', so most rows ARE
-     * defaulted — reading them as unset would word ask 10's sentence at
-     * nearly every school and send operators to change a setting that is
-     * already doing what the sentence says.
+     * defaulted — reading them as unset would word branch 4 at nearly every
+     * school and send operators to change a setting that is already doing
+     * what the sentence says.
      */
-    const defaulted = studentsSeeNote(seeState({ settlementBearer: "school" }))
+    const defaulted = studentsSee(seeState({ settlementBearer: "school" }))
 
-    expect(defaulted).toContain("borne by EBSU")
-    expect(defaulted).not.toContain("isn't set")
+    expect(defaulted?.body).toContain("borne by EBSU")
+    expect(defaulted?.body).not.toContain("isn't set")
   })
 })
 
-describe("what students see · the states no ruling covers", () => {
+describe("what students see · branch 4, no terms row", () => {
   /**
-   * THE SIXTH STATE. `GatewayChargePayer::credoPayerPays` throws
-   * `chargePayerUnknown` rather than defaulting, and records why: "a school
-   * that somehow does not [have one] cannot have its fee allocation guessed,
-   * and the conservative direction is not obvious enough to pick silently."
-   * A card that worded a sentence here would put copy ahead of the ledger.
+   * B187 ask 1 SUPERSEDES B184 ask 10's sentence: the body drops its final
+   * "Set it in Settlements." and the link carries it, "so the action isn't
+   * said twice".
    */
-  it("says nothing when credo_bearer is neither 0 nor 1", () => {
+  it("words B187's shortened sentence and puts the action on the link", () => {
+    expect(studentsSee(seeState({ settlementBearer: null }))).toEqual({
+      body:
+        "Students pay the invoice amount. Who bears the gateway fee isn't " +
+        "set for EBSU yet.",
+      link: "Set it in Settlements",
+      tone: "muted",
+    })
+  })
+
+  it("does not say the action twice, which is why B187 shortened it", () => {
+    // The discriminating half of the supersession. B184 ask 10's body ENDED
+    // "Set it in Settlements." — if that clause came back while the link
+    // stayed, the card would say it in both places, which is the exact thing
+    // B187 reworded to avoid.
+    const copy = studentsSee(seeState({ settlementBearer: null }))
+
+    expect(copy?.body).not.toContain("Set it in Settlements")
+    expect(copy?.link).toBe("Set it in Settlements")
+  })
+})
+
+describe("what students see · branch 6, the flag is missing", () => {
+  /**
+   * B187 ask 3. This branch was SILENT until B187 ruled against silence —
+   * "It's the only state that blocks money, and the one an operator can
+   * actually act on." The ledger still refuses to guess (`credoPayerPays`
+   * throws `chargePayerUnknown`) and so does the sentence: it names the gap
+   * and makes no claim about who pays.
+   */
+  it("words ask 3's sentence in warn, with no link", () => {
     for (const flag of [null, "", "  ", "2", "school", "qverse", "true"]) {
-      expect(studentsSeeNote(seeState({ credoBearer: flag }))).toBeNull()
+      expect(studentsSee(seeState({ credoBearer: flag }))).toEqual({
+        body:
+          "EBSU's Credo charge setting is missing, so its monthly statement " +
+          "can't be produced until Qverse sets it.",
+        link: null,
+        tone: "warn",
+      })
     }
   })
 
+  it("is the only branch that is not muted", () => {
+    const tones = [
+      seeState({ provider: "globalpay" }),
+      seeState({ credoBearer: "0" }),
+      seeState({ settlementBearer: "school" }),
+      seeState({ settlementBearer: "qverse" }),
+      seeState({ settlementBearer: null }),
+      seeState({ credoBearer: null }),
+    ].map((st) => studentsSee(st)?.tone)
+
+    expect(tones).toEqual(["muted", "muted", "muted", "muted", "muted", "warn"])
+  })
+
+  it("makes no claim about who pays", () => {
+    const copy = studentsSee(seeState({ credoBearer: null }))
+
+    expect(copy?.body).not.toContain("borne by")
+    expect(copy?.body).not.toContain("deducted at settlement")
+    expect(copy?.body).not.toContain("on top")
+  })
+})
+
+describe("what students see · B187 ask 1's link table, as a table", () => {
+  it("draws a link on exactly the three branches ask 1 lists", () => {
+    const rows = [
+      {
+        branch: "1 · school bears",
+        st: seeState({ settlementBearer: "school" }),
+      },
+      {
+        branch: "2 · Qverse bears",
+        st: seeState({ settlementBearer: "qverse" }),
+      },
+      { branch: "3 · payer bears", st: seeState({ credoBearer: "0" }) },
+      { branch: "4 · no terms row", st: seeState({ settlementBearer: null }) },
+      { branch: "5 · non-Credo", st: seeState({ provider: "globalpay" }) },
+      { branch: "6 · flag missing", st: seeState({ credoBearer: null }) },
+    ].map((r) => ({ branch: r.branch, link: studentsSee(r.st)?.link ?? null }))
+
+    expect(rows).toEqual([
+      { branch: "1 · school bears", link: "Change in Settlements" },
+      { branch: "2 · Qverse bears", link: "Change in Settlements" },
+      { branch: "3 · payer bears", link: null },
+      { branch: "4 · no terms row", link: "Set it in Settlements" },
+      { branch: "5 · non-Credo", link: null },
+      { branch: "6 · flag missing", link: null },
+    ])
+  })
+})
+
+describe("what students see · the states that render nothing", () => {
   it("says nothing rather than dangling a name it does not have", () => {
-    // Both Credo branches that interpolate the short name need one. With no
-    // name, ask 10's sentence reads "isn't set for  yet".
+    // Branches 1, 4 and 6 all interpolate the short name. With none, they read
+    // "borne by .", "isn't set for  yet." and "'s Credo charge setting".
     expect(
-      studentsSeeNote(seeState({ settlementBearer: null, shortName: "" }))
+      studentsSee(seeState({ settlementBearer: null, shortName: "" }))
     ).toBeNull()
 
     expect(
-      studentsSeeNote(
-        seeState({ settlementBearer: "school", shortName: "   " })
-      )
+      studentsSee(seeState({ settlementBearer: "school", shortName: "   " }))
+    ).toBeNull()
+
+    expect(
+      studentsSee(seeState({ credoBearer: null, shortName: "" }))
     ).toBeNull()
   })
 
@@ -1222,49 +1305,51 @@ describe("what students see · the states no ruling covers", () => {
     // Qverse's branch does not interpolate the school, so a missing short
     // name does not silence it.
     expect(
-      studentsSeeNote(seeState({ settlementBearer: "qverse", shortName: "" }))
-    ).toBe(
-      "Students pay the invoice amount. Nothing is added at checkout. The " +
-        "gateway fee (1.5%, capped at ₦2,000) is deducted at settlement and " +
-        "borne by Qverse."
-    )
+      studentsSee(seeState({ settlementBearer: "qverse", shortName: "" }))?.body
+    ).toContain("borne by Qverse")
   })
 
   /**
-   * THE ONE ORDERING THE RULINGS DO NOT SETTLE, pinned so that a later change
-   * to it is a deliberate one. Payer-bears wins: if the payer carries the
-   * charge then nothing is deducted at settlement, so who would have borne a
-   * deduction is moot, and ask 10's sentence would send an operator to change
-   * a setting with no bearing on this school's money.
+   * B187 ask 4 CONFIRMED this order — "If the payer carries the charge,
+   * nothing is deducted, so the settlement bearer doesn't matter. Keep the
+   * pin." Pinned so a later change to it is deliberate.
    */
   it("lets payer-bears win over a missing terms row", () => {
     expect(
-      studentsSeeNote(seeState({ credoBearer: "0", settlementBearer: null }))
+      studentsSee(seeState({ credoBearer: "0", settlementBearer: null }))?.body
     ).toBe(
       "Students pay the invoice amount plus the gateway's charge on top. " +
         "Nothing is deducted at settlement."
     )
   })
 
-  it("asserts the invoice amount in every sentence it does word", () => {
+  it("opens the five money sentences with the invoice amount", () => {
     /*
      * The one clause B183 §10 made the card's point: "Students pay the invoice
-     * amount". Every branch opens with it, so a composer that dropped it from
-     * one branch would still pass that branch's own case if that case were
-     * ever loosened to a substring.
+     * amount". Branches 1-5 all open with it, so a composer that dropped it
+     * from one branch would still pass that branch's own case if that case
+     * were ever loosened to a substring.
+     *
+     * BRANCH 6 IS DELIBERATELY EXCLUDED. B187 ask 3's sentence opens on the
+     * school's name and says nothing about what students pay, because the
+     * whole point of that branch is that nobody can say yet.
      */
-    const worded = [
+    const five = [
       seeState({ provider: "globalpay" }),
       seeState({ credoBearer: "0" }),
       seeState({ settlementBearer: "school" }),
       seeState({ settlementBearer: "qverse" }),
       seeState({ settlementBearer: null }),
-    ].map((s) => studentsSeeNote(s))
+    ].map((st) => studentsSee(st)?.body)
 
-    expect(worded.filter((n) => n !== null)).toHaveLength(5)
+    expect(five.filter((b) => b !== undefined)).toHaveLength(5)
 
-    for (const note of worded) {
-      expect(note).toContain("Students pay the invoice amount")
+    for (const body of five) {
+      expect(body).toContain("Students pay the invoice amount")
     }
+
+    expect(studentsSee(seeState({ credoBearer: null }))?.body).not.toContain(
+      "Students pay the invoice amount"
+    )
   })
 })

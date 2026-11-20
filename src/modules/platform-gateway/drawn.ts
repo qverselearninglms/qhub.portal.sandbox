@@ -988,52 +988,81 @@ const CREDO_PAYER_PAYS = "0"
 const CREDO_INSTITUTION_PAYS = "1"
 
 /**
- * "What students see" — the one read-only sentence, across B183 §10's redraw
- * and the four branches B184 and B185 added to it.
+ * What the card renders: the sentence, the link beside it, and the ink.
  *
- * ===================================================================
- * THE FIVE RULED BRANCHES, AND THE ORDER THEY ARE TESTED IN
- * ===================================================================
- *  5. NOT CREDO (B185 ask 3) — "Every provider that doesn't record it per
- *     school (Global Pay, Paystack, TransactPay)". Keyed on the PROVIDER and
- *     deliberately not on the served `bearerRecordable` flag, which looks like
- *     the predicate and is not: `GatewayChargePayer::RECORDS_THE_BEARER` is
- *     `[credo, globalpay]`, so that flag is TRUE for Global Pay while ask 3
- *     puts Global Pay inside this branch. `credo_bearer` is the only bearer
- *     row among the declared gateway keys, so `provider !== "credo"` is the
- *     set ask 3 names.
- *  3. CREDO, PAYER BEARS (B184 ask 8, reworded by B185 ask 4, which dropped
- *     "shown at checkout" because QHub does not compose that display).
- *  1/2. CREDO, INSTITUTION BEARS, terms known (B184 ask 8's body, bearer named
- *     by B184 ask 11: the short name, or "Qverse").
- *  4. CREDO, INSTITUTION BEARS, NO TERMS ROW (B184 ask 10). B185 ask 6 narrows
- *     "never fall back to a default bearer" to `null` ONLY: a row that
- *     defaulted to 'school' is "the setting settlement actually runs on", so
- *     it takes branch 1, not this one.
+ * ONE COMPOSER RETURNING THREE THINGS, not three composers branching the same
+ * six ways. B187 gave the link a per-branch table and the sixth state its own
+ * colour, so each branch now decides a body, a link and a tone together — and
+ * a second entry point that re-derived the branch would be a second place for
+ * the table to drift from the ruling.
  *
- * ===================================================================
- * TWO STATES NO RULING COVERS, WHICH RETURN NULL RATHER THAN A GUESS
- * ===================================================================
- * `null` means "render nothing", the precedent `WebhookCard` sets for a
- * provider the sentence would be false of. Both are flagged to Design.
- *
- *  - A SIXTH STATE: Credo with `credo_bearer` neither "0" nor "1". The backend
- *    does not default here either — it throws `chargePayerUnknown`, and says
- *    why: "a school that somehow does not [have one] cannot have its fee
- *    allocation guessed, and the conservative direction is not obvious enough
- *    to pick silently." Inventing a sentence where the money path refuses to
- *    guess would put copy ahead of the ledger.
- *  - NO PROVIDER CHOSEN. Branch 5's sentence interpolates a gateway name, and
- *    there is none to interpolate; "Whether 's charge is added" is not a
- *    sentence.
- *
- * AND ONE ORDERING THE RULINGS DO NOT SETTLE: `credo_bearer = "0"` together
- * with no terms row. Branch 3 is tested first, because if the payer bears the
- * charge then nothing is deducted at settlement and who would have borne a
- * deduction is moot — whereas branch 4 would tell an operator that something
- * is unset which has no bearing on this school's money. Asked, not assumed.
+ * `null` means render no card at all.
  */
-export function studentsSeeNote(state: StudentsSeeState): string | null {
+export type StudentsSeeCopy = {
+  /** The ruled sentence, already interpolated. */
+  readonly body: string
+  /** B187 ask 1's table: the ruled link text, or null where it draws none. */
+  readonly link: string | null
+  /**
+   * Which ink the body takes. `muted` is the pane's subtitle colour,
+   * `var(--txt3)`; `warn` is B187 ask 3's `var(--warn)` for the sixth state.
+   * A token NAME rather than a CSS value, so the one place that knows this
+   * card's chrome stays the component.
+   */
+  readonly tone: "muted" | "warn"
+}
+
+/**
+ * "What students see" — B183 §10's redraw, as B184, B185 and B187 worded it.
+ *
+ * ===================================================================
+ * THE SIX RULED BRANCHES, IN THE ORDER THEY ARE TESTED
+ * ===================================================================
+ * Branch numbers are B187's, which adopted the ones our B186 reply used.
+ *
+ *  5. NOT CREDO (B185 ask 3). Keyed on the PROVIDER and deliberately not on
+ *     the served `bearerRecordable` flag, which looks like the predicate and
+ *     is not: `GatewayChargePayer::RECORDS_THE_BEARER` is `[credo, globalpay]`,
+ *     so that flag is TRUE for Global Pay while ask 3 puts Global Pay inside
+ *     this branch by name. `credo_bearer` is the only bearer row among the
+ *     declared gateway keys, so `provider !== "credo"` is the set ask 3 names.
+ *     No link: B187 — "the sentence points at the statement, and there's
+ *     nothing in Settlements to change".
+ *  3. CREDO, PAYER BEARS (B184 ask 8, reworded by B185 ask 4, which dropped
+ *     "shown at checkout" because QHub does not compose that display). No
+ *     link: that fact is `credo_bearer`, not a Settlements field.
+ *  6. CREDO, FLAG UNSET OR MALFORMED (B187 ask 3). This was silent until B187
+ *     ruled against silence — "It's the only state that blocks money, and the
+ *     one an operator can actually act on." It is the one branch in `warn`,
+ *     and it carries no link because the fix is on Credo's gateway
+ *     configuration, not in Settlements.
+ *  1/2. CREDO, INSTITUTION BEARS, terms known (B184 ask 8's body, bearer named
+ *     by B184 ask 11: the short name, or "Qverse"). Link: "Change in
+ *     Settlements", because the bearer is set there.
+ *  4. CREDO, INSTITUTION BEARS, NO TERMS ROW. **B187 SUPERSEDES B184 ask 10's
+ *     sentence**: the body drops its final "Set it in Settlements." and the
+ *     link carries it instead, so the action is not said twice. B185 ask 6
+ *     still scopes this branch to `null` only — a row that defaulted to
+ *     'school' is "the setting settlement actually runs on" and takes branch 1.
+ *
+ * ===================================================================
+ * THE STATES THAT RENDER NOTHING, AND WHY EACH IS NOT A GUESS
+ * ===================================================================
+ * B187 ask 3 removed the sixth state from this list by wording it. What is
+ * left is only the cases where a ruled sentence has a slot and nothing true to
+ * put in it:
+ *
+ *  - NO PROVIDER CHOSEN. Branch 5's sentence needs a gateway name and there is
+ *    none; "Whether 's charge is added" is not a sentence.
+ *  - A PROVIDER DESIGN HAS NOT NAMED. See the note in the branch below: the
+ *    slug belongs on a label, never inside ruled copy.
+ *  - NO SHORT NAME. Branches 1, 4 and 6 all interpolate it, and a blank reads
+ *    "borne by .", "isn't set for  yet." or "'s Credo charge setting". B187
+ *    answered the other two states and left this one, so it stays asked
+ *    rather than decided quietly; Qverse's own branch does not interpolate the
+ *    school, so a blank name does not silence it.
+ */
+export function studentsSee(state: StudentsSeeState): StudentsSeeCopy | null {
   const provider = state.provider.trim()
   const short = state.shortName.trim()
 
@@ -1057,54 +1086,80 @@ export function studentsSeeNote(state: StudentsSeeState): string | null {
      * would put a word Design never worded into ruled copy. `webhookSub`'s own
      * generic cannot be borrowed into THIS sentence either — "the school's
      * gateway's charge" is a double possessive — so the honest answer is to
-     * render nothing and ask, as the two unruled states below do.
+     * render nothing and ask.
      *
-     * Reachable only while the API has a provider this map has not been given
-     * a name for, which is the transient `providerName` was written for.
+     * An earlier version of this used `providerName` AND a test pinned the
+     * slug, so the test and the code agreed while both diverged from ask 3.
+     * That is why the guard is written against the map it must be written
+     * against, with the reason beside it.
      */
     const gateway = GATEWAY_PROVIDER_NAMES[provider]
 
     if (gateway === undefined) return null
 
-    return (
-      `Students pay the invoice amount. Whether ${gateway}'s charge is ` +
-      "added at checkout or deducted at settlement depends on the merchant " +
-      "account. Each line on the monthly statement says which."
-    )
+    return {
+      body:
+        `Students pay the invoice amount. Whether ${gateway}'s charge is ` +
+        "added at checkout or deducted at settlement depends on the merchant " +
+        "account. Each line on the monthly statement says which.",
+      link: null,
+      tone: "muted",
+    }
   }
 
   const flag = (state.credoBearer ?? "").trim()
 
   if (flag === CREDO_PAYER_PAYS) {
-    return (
-      "Students pay the invoice amount plus the gateway's charge on top. " +
-      "Nothing is deducted at settlement."
-    )
+    return {
+      body:
+        "Students pay the invoice amount plus the gateway's charge on top. " +
+        "Nothing is deducted at settlement.",
+      link: null,
+      tone: "muted",
+    }
   }
 
-  if (flag !== CREDO_INSTITUTION_PAYS) return null
+  if (flag !== CREDO_INSTITUTION_PAYS) {
+    // B187 ask 3. The ledger refuses to guess here — `credoPayerPays` throws
+    // `chargePayerUnknown` rather than defaulting — and so does this sentence:
+    // it names the gap and makes no claim about who pays.
+    if (short === "") return null
+
+    return {
+      body:
+        `${short}'s Credo charge setting is missing, so its monthly ` +
+        "statement can't be produced until Qverse sets it.",
+      link: null,
+      tone: "warn",
+    }
+  }
 
   const bearer = (state.settlementBearer ?? "").trim()
 
   if (bearer === BEARER_SCHOOL || bearer === BEARER_QVERSE) {
-    // B184 ask 11: the short name for the school, "Qverse" for Qverse. A
-    // school whose short name is missing would read "borne by ." — fall to
-    // ask 10's sentence, which is true of it and needs no name in that slot.
     const named = bearer === BEARER_QVERSE ? "Qverse" : short
 
     if (named !== "") {
-      return (
-        "Students pay the invoice amount. Nothing is added at checkout. The " +
-        `gateway fee (${gatewayFeeTerms()}) is deducted at settlement and ` +
-        `borne by ${named}.`
-      )
+      return {
+        body:
+          "Students pay the invoice amount. Nothing is added at checkout. " +
+          `The gateway fee (${gatewayFeeTerms()}) is deducted at settlement ` +
+          `and borne by ${named}.`,
+        link: "Change in Settlements",
+        tone: "muted",
+      }
     }
   }
 
   if (short === "") return null
 
-  return (
-    "Students pay the invoice amount. Who bears the gateway fee isn't set " +
-    `for ${short} yet. Set it in Settlements.`
-  )
+  // B187 shortened this sentence so the link could carry its action; B184
+  // ask 10's own final clause is now the link text below.
+  return {
+    body:
+      "Students pay the invoice amount. Who bears the gateway fee isn't set " +
+      `for ${short} yet.`,
+    link: "Set it in Settlements",
+    tone: "muted",
+  }
 }
