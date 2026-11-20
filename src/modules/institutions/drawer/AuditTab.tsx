@@ -406,7 +406,14 @@ export function matchesAuditFilters(
   entry: ActivityEntry,
   filters: AuditFilters
 ): boolean {
-  const category = auditCategory(entry.action)
+  /*
+    THE SAME WIRE-FIRST READ AS THE ROW, because this is the same projection.
+    The query searches the category, so a row the server calls Data has to be
+    findable by typing "data" — deriving it from the shorter client map here
+    while the row's chip reads the server's answer would make the search
+    disagree with the label beside it.
+  */
+  const category = entry.category ?? auditCategory(entry.action)
   const q = filters.query.trim().toLowerCase()
 
   if (q !== "") {
@@ -946,7 +953,32 @@ export function AuditTab({
         )}
 
         {rows.map((a) => {
-          const category = auditCategory(a.action)
+          /*
+            THE SERVER'S ANSWER WINS, and `auditCategory()` is now only the
+            fallback for a wire that did not carry one.
+
+            Because the CHIP FILTER is server-side and the CHIP LABEL was
+            not, the two could disagree on one screen: the endpoint selects
+            rows with `AuditCategory::for($action)` — 87 arms — while this
+            file re-derived the label from 42, whose keys are a strict subset.
+            So lighting "Data" returned a row the client then painted
+            "Platform", and lighting "Platform" hid a row whose own label read
+            Platform. The server already serves `category` for exactly this
+            reason ("Served rather than mapped again in the browser: one
+            action must not read Security in the fleet log and Platform
+            here") and the fleet log already consumes it; this surface was
+            dropping it on the floor because `ActivityEntry` did not declare
+            it.
+
+            READING IT RATHER THAN PORTING THE MISSING ARMS is the point. A
+            hand-synced mirror is the defect, not its absence — it would be
+            correct until the 88th verb. The `??` keeps the old map as the
+            wire-absent path, so a stale deploy degrades to today's behaviour
+            instead of a blank chip, and `auditCategoryTone()` takes a plain
+            string and defaults to grey, so an unrecognised server value
+            cannot throw.
+          */
+          const category = a.category ?? auditCategory(a.action)
           const tone = auditCategoryTone(category)
 
           return (
@@ -1040,9 +1072,13 @@ export function AuditTab({
                 shape, which B172 scopes its removal away from.
 
                 EVERY ROW ON THIS WIRE IS THE NO-SENTENCE CASE. The read
-                serves `action`, `actor`, `entityType`, `entityId`,
-                `createdAt` and `ip`, and no sentence — so §12's first clause
-                is the whole of this column.
+                serves `action`, `actor`, `actorDisplay`, `category`,
+                `entityType`, `entityId`, `createdAt` and `ip`, and no
+                sentence — so §12's first clause is the whole of this column.
+                (This list said six fields against a wire that serves eight.
+                `category` is now read at the row; `actorDisplay` still is
+                not — this cell draws the raw handle — and which name a
+                registrar should see is a drawn-copy question for Design.)
 
                 AND `auditSentence()` IS DELIBERATELY NOT CALLED HERE. That is
                 the fleet log's composer, written for B144 §G3 and for a

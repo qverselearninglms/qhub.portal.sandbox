@@ -171,6 +171,17 @@ export type ActivityEntry = {
   entityId: string | null
   ipAddress: string | null
   createdAt: string | null
+  /**
+   * Derived server-side from the action, so the filter and the row agree —
+   * the same contract the fleet feed already has (`platform-team/schemas`).
+   *
+   * OPTIONAL, AND THE OPTIONALITY IS LOAD-BEARING. This read is a cast and
+   * not a parse (`observability.service.ts`), so nothing supplies a default
+   * at runtime: a tenant whose database could not be read is served
+   * `{ data: [], error }`, and an older deploy serves rows without the field
+   * at all. The render site falls back to the client map when it is absent.
+   */
+  category?: string
 }
 
 /** One day of the estate's shape, for the Trends chart. */

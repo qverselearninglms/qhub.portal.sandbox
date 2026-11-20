@@ -378,6 +378,100 @@ describe("what category an action falls in", () => {
   })
 })
 
+describe("the server's category wins over this file's map", () => {
+  /*
+   * THE DEFECT THIS CATCHES SHIPPED, and it put the filter and the label on
+   * one screen disagreeing with each other.
+   *
+   * The endpoint selects rows with `AuditCategory::for($action)` — 87 arms —
+   * while `auditCategory()` above has 42, whose keys are a strict subset. So
+   * lighting the "Data" chip returned a `REGISTRATION_EXPORT` row that this
+   * tab then painted "Platform", and lighting "Platform" hid that same row
+   * although its own label read Platform. The server has served `category`
+   * all along, for exactly this reason — "one action must not read Security
+   * in the fleet log and Platform here" — and the fleet log consumes it;
+   * `ActivityEntry` simply never declared the field, so the value was
+   * unreachable here.
+   *
+   * THE FIX IS TO READ IT, NOT TO PORT THE 45 MISSING ARMS. A hand-synced
+   * mirror would be correct until the 88th verb. That is why these cases
+   * pin agreement with the WIRE rather than agreement between two tables:
+   * a test asserting two copies match passes forever while both are wrong,
+   * which is the lesson the chip-tone case below was rewritten for.
+   */
+
+  /** The verb these cases turn on, server-DATA and absent from the map here. */
+  const VERB = "REGISTRATION_EXPORT"
+
+  it("has no arm of its own for the verb these cases turn on", () => {
+    /*
+     * THE FIXTURE'S OWN GUARD. If this ever answers "Data", the cases below
+     * have stopped discriminating — the client map grew the arm, and the two
+     * sides then agree by accident instead of by construction. Replace the
+     * fixture with another server-only verb rather than deleting this.
+     *
+     * `REGISTRATION_EXPORT` is also LIVE, which the fixture needs to be:
+     * `RegistrationSubmissionsController` really writes it, on this feed. A
+     * verb nobody emits would exercise the branch while pinning a row that
+     * can never arrive.
+     */
+    expect(auditCategory(VERB)).toBe("Platform")
+  })
+
+  /** Label and tone together, by the same reading as the chip-tone case. */
+  const chipsOf = (html: string) =>
+    [
+      ...html.matchAll(
+        /<span style="font-size:10\.5px;[^"]*color:([^;"]+);background:([^;"]+)">([^<]*)<\/span>/g
+      ),
+    ].map(([, color, background, label]) => ({ label, color, background }))
+
+  it("chips the row with the category the wire sent, not the derived one", () => {
+    sessions.current = []
+    events.current = [event({ id: 1, action: VERB, category: "Data" })]
+
+    /*
+     * The TONE is asserted with the label on purpose. A row that reads Data
+     * in Platform's neutral grey is the half-fixed state this would
+     * otherwise pass on, and the tone is the part an operator scans first.
+     */
+    expect(chipsOf(render())).toEqual([
+      { label: "Data", color: "var(--accent)", background: "var(--good-bg)" },
+    ])
+  })
+
+  it("falls back to this file's map when the wire carries no category", () => {
+    /*
+     * A stale deploy, and the backend's own empty-with-error answer for a
+     * tenant whose database could not be read, both send rows without the
+     * field. Degrading to the old behaviour is the point of the `??`; a
+     * blank chip would be a worse failure than the one being fixed.
+     */
+    sessions.current = []
+    events.current = [event({ id: 1, action: VERB })]
+
+    expect(chipsOf(render())).toEqual([
+      { label: "Platform", color: "var(--txt3)", background: "var(--panel)" },
+    ])
+  })
+
+  it("searches the category the wire sent, so the row answers to it", () => {
+    /*
+     * THE SIBLING PROJECTION, and the reason this is four cases and not two.
+     * `matchesAuditFilters` builds the query haystack from the category too,
+     * so a row the server calls Data has to be findable by typing "data".
+     * Fixing only the chip would have left the search disagreeing with the
+     * label printed beside it — the same defect, one projection along.
+     */
+    const q = { ...AUDIT_FILTERS_CLEARED, query: "data" }
+
+    expect(
+      matchesAuditFilters(event({ action: VERB, category: "Data" }), q)
+    ).toBe(true)
+    expect(matchesAuditFilters(event({ action: VERB }), q)).toBe(false)
+  })
+})
+
 describe("a preset and a custom range clear each other", () => {
   const range = { from: "2026-09-03", to: "2026-09-09" }
 
