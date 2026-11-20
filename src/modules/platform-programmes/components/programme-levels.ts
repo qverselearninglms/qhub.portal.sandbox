@@ -257,61 +257,112 @@ export function rollImportCeiling(
 }
 
 /**
- * The rung the roll importer cannot place, or null when every rung is inside
- * its range — B161: "A named ladder whose top rung's `numeric_value` exceeds
- * the roll importer's ceiling shows on the programme card."
+ * The rungs the roll importer cannot place, lowest first by `numericValue`.
  *
- * A DERIVED LADDER CAN NEVER TRIP THIS, which is why the ruling says "named".
- * `derivedLevels()` returns every level at or below `min(600, max(100, years *
- * 100))`, and that is the ceiling or lower by construction — so the only way
- * past it is a ladder a human named, and `levels.numeric_value` being UNIQUE
- * tenant-wide is what forces a polytechnic's HND rungs above its ND ones.
- * Hence the worked case in item 11: a two-year HND named 210/220 has a ceiling
- * of 200, and every roll row for it rejects while the programme is otherwise
- * approvable, openable and correct on the card.
+ * Empty when every rung is inside the range. Because "exceeds" is a monotone
+ * threshold on `numericValue`, this set is always the ladder's top-k by value
+ * whatever order the array arrives in — `program_levels.position` has no
+ * tiebreaker on the read, so array order is not the ladder's order.
  *
- * THE TOP RUNG IS WHAT IS NAMED, because that is the rung B161's condition is
- * about. When a whole ladder sits above the ceiling, every one of its rungs is
- * equally unplaceable and the singular sentence understates it — recorded in
- * the design request rather than decided here.
+ * REPLACES `unplaceableRung`, which returned a single name. B184 ask 3 gives
+ * three sentences and one of them names the LOWEST exceeding rung, so "the
+ * rung" is no longer a well-formed question: a `string | null` carries two
+ * states and the composer now needs four outcomes.
+ *
+ * A DERIVED LADDER USUALLY CANNOT TRIP THIS, AND THE EXCEPTION IS THE POINT.
+ * `derivedLevels()` returns every level at or below `min(600, max(100, years
+ * * 100))`, which is the ceiling or lower by construction — EXCEPT for a
+ * postgraduate programme, where `Program::derivedLevels()`
+ * (`Program.php:629-655`) returns the single 700 rung and bypasses that clamp
+ * altogether. A postgraduate programme at a school that provisioned the
+ * `Postgraduate` level therefore derives a ladder above every ceiling a
+ * validated duration (1-6) can produce, with nobody having named anything.
+ *
+ * THIS FILE ASSERTED THE OPPOSITE UNTIL 2026-11-19 — "A DERIVED LADDER CAN
+ * NEVER TRIP THIS, which is why the ruling says 'named'". That claim is
+ * false, and it is false precisely in the case B184 ask 7 is about, which is
+ * also the case this surface cannot show: the Levels row is not drawn for
+ * postgraduate programmes, so the warning has nowhere to sit there. The
+ * reconciliation is `DEFERRED_BACKLOG.md` item 11.
+ *
+ * The other way past the ceiling is the one B161 names: a ladder a human
+ * named. `levels.numeric_value` is UNIQUE tenant-wide, which is what forces a
+ * polytechnic's HND rungs above its ND ones — hence item 11's worked case, a
+ * two-year HND named 210/220 against a ceiling of 200.
  */
-export function unplaceableRung(
+export function exceedingRungs(
   levels: readonly { name: string; numericValue: number }[] | null | undefined,
   durationYears: number | null | undefined
-): string | null {
+): { name: string; numericValue: number }[] {
   const ceiling = rollImportCeiling(durationYears)
 
-  const top = (levels ?? [])
-    .filter((level) => typeof level.numericValue === "number")
-    .reduce<{
-      name: string
-      numericValue: number
-    } | null>(
-      (highest, level) =>
-        highest === null || level.numericValue > highest.numericValue
-          ? level
-          : highest,
-      null
+  return (levels ?? [])
+    .filter(
+      (level) =>
+        typeof level.numericValue === "number" && level.numericValue > ceiling
     )
-
-  if (top === null || top.numericValue <= ceiling) {
-    return null
-  }
-
-  return top.name.trim() === "" ? null : top.name.trim()
+    .sort((a, b) => a.numericValue - b.numericValue)
 }
 
 /**
- * B161's sentence, verbatim, or "" when there is nothing to warn about.
+ * B184 ask 3's three sentences, or "" when there is nothing to warn about.
  *
- * ONLY THE WARNING IS DRAWN. Item 11 stays deferred — "which rule wins stays
- * filed" — so nothing here changes what the importer accepts.
+ * THREE SENTENCES, EVALUATED IN ORDER. B183 §9 offered three variants and the
+ * reply showed two of them collide on a one-rung ladder, where "one rung
+ * exceeds" and "every rung exceeds" are both true with no precedence given.
+ * B184 ask 3 settles it: every-rung wins whenever it is true, length 1
+ * included.
+ *
+ *   1. every rung exceeds        → names no rung
+ *   2. only the top rung exceeds → names that rung
+ *   3. otherwise                 → names the LOWEST exceeding rung, "or above"
+ *
+ * Case 2 needs no separate search: the exceeding set is the top-k by value,
+ * so k === 1 means that one rung IS the top rung.
+ *
+ * CASE 3's RUNG IS THE LOWEST BY VALUE, NOT THE EARLIEST BY POSITION. The two
+ * coincide on every ladder `nextFreeValue()` writes, but `Program.php:566-570`
+ * orders the read by `position` precisely because they can diverge, and
+ * "{rung} or above" only reads correctly as a claim about value order — under
+ * it the sentence names exactly the exceeding set and nothing else.
+ *
+ * THE BLANK-NAME GUARD SURVIVES, RE-SCOPED. Ask 3 says "a blank name is never
+ * interpolated, so its guard no longer matters there", and *there* is the
+ * one-rung case this file pins below, which case 1 now answers with a
+ * sentence carrying no name. Cases 2 and 3 still interpolate, and a blank
+ * `levels.name` still reaches them — the write path trims and refuses `''`
+ * (`ProgrammeLadderWriter.php:177-181`), so it takes a legacy row or a direct
+ * write, but this module already models a blank name as reachable. Deleting
+ * the guard outright would print a sentence with a hole in it.
+ *
+ * NOTHING RENDERS THIS YET. B183 §8 rules a warn block inside the Levels row
+ * and B184 asks 5-6 place it, but the block is a separate lift: this function
+ * has no non-test caller, so changing it is invisible until that lands.
  */
 export function rollImportWarning(
   levels: readonly { name: string; numericValue: number }[] | null | undefined,
   durationYears: number | null | undefined
 ): string {
-  const rung = unplaceableRung(levels, durationYears)
+  const rungs = (levels ?? []).filter(
+    (level) => typeof level.numericValue === "number"
+  )
+  const exceeding = exceedingRungs(levels, durationYears)
 
-  return rung === null ? "" : `Roll import can't place students on ${rung} yet.`
+  if (exceeding.length === 0) {
+    return ""
+  }
+
+  if (exceeding.length === rungs.length) {
+    return "Roll import can't place students on this programme yet."
+  }
+
+  const named = exceeding[0].name.trim()
+
+  if (named === "") {
+    return ""
+  }
+
+  return exceeding.length === 1
+    ? `Roll import can't place students on ${named} yet.`
+    : `Roll import can't place students on ${named} or above yet.`
 }

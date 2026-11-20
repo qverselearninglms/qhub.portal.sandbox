@@ -4,13 +4,13 @@ import {
   LEVELS_NOTE,
   RUNG_NAME_LIMIT,
   defaultRungNames,
+  exceedingRungs,
   levelsRow,
   rollImportCeiling,
   rollImportWarning,
   rungCount,
   rungNameFromInput,
   suggestedRungNames,
-  unplaceableRung,
   type LevelsRowInput,
 } from "@/modules/platform-programmes/components/programme-levels"
 
@@ -280,12 +280,13 @@ describe("the note", () => {
 })
 
 /**
- * B161'S "BACKLOG ITEM 11" — the roll importer's ceiling.
+ * B161'S "BACKLOG ITEM 11" — the roll importer's ceiling, and B184 ask 3's
+ * three sentences over it.
  *
- * Nothing draws this yet: the ruling gives the sentence and names the surface
- * ("the programme card") but no canvas carries the line, so the treatment is
- * a filed design request. The derivation is asserted here so that when the
- * line is drawn it is a few lines of markup over logic that already holds.
+ * STILL NOTHING DRAWS THIS. B183 §8 rules a warn block inside the Levels row
+ * and B184 asks 5-6 place it, but that is a separate lift; `rollImportWarning`
+ * has no non-test caller today. The derivation is asserted here so that when
+ * the block is drawn it is markup over logic that already holds.
  */
 describe("the roll importer's ceiling", () => {
   const rung = (name: string, numericValue: number) => ({ name, numericValue })
@@ -316,23 +317,16 @@ describe("the roll importer's ceiling", () => {
     expect(rollImportCeiling(undefined)).toBe(100)
   })
 
-  /** Item 11's worked case: a two-year HND named 210/220 against a ceiling of 200. */
-  it("warns about the HND case item 11 names", () => {
-    expect(rollImportWarning([rung("HND1", 210), rung("HND2", 220)], 2)).toBe(
-      "Roll import can't place students on HND2 yet."
-    )
-  })
-
-  /** The ND ladder on the same two years is inside the ceiling and says nothing. */
+  /** The ND ladder on two years is inside the ceiling and says nothing. */
   it("says nothing about an ND ladder on the same duration", () => {
     expect(rollImportWarning([rung("ND1", 110), rung("ND2", 120)], 2)).toBe("")
   })
 
   /**
-   * A DERIVED LADDER CAN NEVER TRIP IT, which is why the ruling says "named".
-   * A four-year degree's top rung is 400 and its ceiling is 400 — equal, and
-   * the comparison must be strict. A `>=` here would warn about every ordinary
-   * degree in the catalogue, which is the failure mode this case exists for.
+   * A FOUR-YEAR DEGREE'S TOP RUNG IS 400 AND ITS CEILING IS 400 — equal, and
+   * the comparison must be strict. A `>=` here would warn about every
+   * ordinary degree in the catalogue, which is the failure mode this case
+   * exists for.
    */
   it("does not warn when the top rung sits exactly on the ceiling", () => {
     const derived = [
@@ -343,26 +337,7 @@ describe("the roll importer's ceiling", () => {
     ]
 
     expect(rollImportWarning(derived, 4)).toBe("")
-    expect(unplaceableRung(derived, 4)).toBeNull()
-  })
-
-  /** One rung over is enough, and it is the one named. */
-  it("names the rung that is over, not the first in the list", () => {
-    expect(
-      unplaceableRung([rung("ND1", 110), rung("Industrial Year", 310)], 2)
-    ).toBe("Industrial Year")
-  })
-
-  /**
-   * THE TOP RUNG BY VALUE, NOT BY POSITION. `program_levels.position` has no
-   * tiebreaker on the read, so the array's order is not guaranteed to be the
-   * ladder's — reading the last element would name whichever row MySQL
-   * happened to return last.
-   */
-  it("reads the highest value rather than the last element", () => {
-    expect(unplaceableRung([rung("HND2", 220), rung("HND1", 210)], 2)).toBe(
-      "HND2"
-    )
+    expect(exceedingRungs(derived, 4)).toEqual([])
   })
 
   /** A cohort programme has no ladder at all, so there is nothing to warn about. */
@@ -372,8 +347,127 @@ describe("the roll importer's ceiling", () => {
     expect(rollImportWarning(undefined, 2)).toBe("")
   })
 
-  /** And nothing rather than a sentence with a hole in it. */
-  it("says nothing when the offending rung has no name to print", () => {
-    expect(rollImportWarning([rung("   ", 220)], 2)).toBe("")
+  /**
+   * B184 ASK 3 — THE PRECEDENCE, AND WHY IT IS NOT THE OBVIOUS ONE.
+   *
+   * B183 §9 gave three variants whose conditions overlap: on a one-rung
+   * ladder "one rung exceeds" and "every rung exceeds" are both true, and
+   * §9 set no precedence. Ask 3 rules every-rung first, length 1 included —
+   * so the variant that interpolates `{rung}` is the NARROWER one, the
+   * inverse of §9's worked example.
+   *
+   * These three cases are mutually exclusive by construction and together
+   * exhaust a non-empty exceeding set, which is what makes the order safe to
+   * rely on rather than merely stated.
+   */
+  describe("B184 ask 3's three sentences", () => {
+    /**
+     * CASE 1, AND THE ONE THE RULING TURNS ON. Item 11's worked HND case —
+     * a two-year ladder named 210/220 against a ceiling of 200 — has EVERY
+     * rung over, so it reads programme-wide. Before ask 3 this named HND2,
+     * and `DEFERRED_BACKLOG.md:739` had already written the honest version:
+     * "every roll row rejects".
+     */
+    it("names no rung when every rung exceeds", () => {
+      expect(rollImportWarning([rung("HND1", 210), rung("HND2", 220)], 2)).toBe(
+        "Roll import can't place students on this programme yet."
+      )
+    })
+
+    /**
+     * CASE 1 AT LENGTH 1 — the collision ask 3 exists to settle, and the
+     * reason this is not merely a tidier wording. `nextFreeValue()` places
+     * every new rung above the school's highest, so a one-year programme
+     * named at a school seeded 100L-400L gets a single rung at 410 against a
+     * ceiling of 100. That is the ordinary outcome, not an edge case.
+     */
+    it("reads programme-wide on a one-rung ladder, not rung-wise", () => {
+      expect(rollImportWarning([rung("Year 1", 410)], 1)).toBe(
+        "Roll import can't place students on this programme yet."
+      )
+    })
+
+    /** CASE 2 — one rung over out of two, and it is the one named. */
+    it("names the single exceeding rung when the rest are placeable", () => {
+      expect(
+        rollImportWarning([rung("ND1", 110), rung("Industrial Year", 310)], 2)
+      ).toBe("Roll import can't place students on Industrial Year yet.")
+    })
+
+    /**
+     * CASE 3 — more than one over but not all, so the sentence names the
+     * LOWEST of them and claims the rest with "or above". Naming the highest
+     * here would understate it by two rungs.
+     */
+    it("names the lowest exceeding rung and says 'or above'", () => {
+      expect(
+        rollImportWarning(
+          [rung("ND1", 110), rung("ND2", 210), rung("HND1", 220)],
+          2
+        )
+      ).toBe("Roll import can't place students on ND2 or above yet.")
+    })
+
+    /**
+     * LOWEST BY VALUE, NOT EARLIEST BY POSITION — and this is the test that
+     * REPLACES the retired highest-by-value argument. `program_levels` is
+     * read in `position` order with no tiebreaker on `numeric_value`
+     * (`Program.php:566-570`), so the array can arrive value-descending.
+     * Reading `exceeding[0]` off an unsorted array would name HND1 here and
+     * claim its placeable sibling.
+     */
+    it("picks by value even when the array arrives in another order", () => {
+      expect(
+        rollImportWarning(
+          [rung("HND1", 220), rung("ND2", 210), rung("ND1", 110)],
+          2
+        )
+      ).toBe("Roll import can't place students on ND2 or above yet.")
+    })
+
+    /** And the set itself, lowest first, whatever order it came in. */
+    it("returns the exceeding rungs lowest-first", () => {
+      expect(
+        exceedingRungs(
+          [rung("HND1", 220), rung("ND2", 210), rung("ND1", 110)],
+          2
+        )
+      ).toEqual([rung("ND2", 210), rung("HND1", 220)])
+    })
+  })
+
+  /**
+   * THE BLANK-NAME GUARD, RE-SCOPED RATHER THAN RETIRED.
+   *
+   * Ask 3's "a blank name is never interpolated, so its guard no longer
+   * matters there" is true of the one-rung case below — case 1 answers it
+   * with a sentence carrying no name. It is NOT true of cases 2 and 3, which
+   * still interpolate, so the guard stays and these two pin it. Deleting it
+   * on the ruling's word alone would print a sentence with a hole in it.
+   */
+  describe("a rung with no name to print", () => {
+    /** The case ask 3 names: one rung, so case 1, so nothing to interpolate. */
+    it("still warns programme-wide, because case 1 names no rung", () => {
+      expect(rollImportWarning([rung("   ", 220)], 2)).toBe(
+        "Roll import can't place students on this programme yet."
+      )
+    })
+
+    /** Case 2 interpolates, so a blank name says nothing at all. */
+    it("says nothing when the single exceeding rung is blank", () => {
+      expect(rollImportWarning([rung("ND1", 110), rung("   ", 310)], 2)).toBe(
+        ""
+      )
+    })
+
+    /** Case 3 interpolates the lowest, so a blank LOWEST says nothing. */
+    it("says nothing when the lowest exceeding rung is blank", () => {
+      expect(
+        rollImportWarning(
+          [rung("ND1", 110), rung("   ", 210), rung("HND1", 220)],
+          2
+        )
+      ).toBe("")
+    })
   })
 })
