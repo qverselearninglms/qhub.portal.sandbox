@@ -206,3 +206,58 @@ describe("setting a row", () => {
     expect(() => setGatewayRowSchema.parse({ value: "" })).toThrow()
   })
 })
+
+describe("a provider's bearer flag — B186", () => {
+  const provider = (over: Record<string, unknown> = {}) =>
+    gatewayConfigSchema.parse({
+      ...CARD,
+      providers: [
+        {
+          provider: "globalpay",
+          hasAdapter: true,
+          opensCheckouts: true,
+          ...over,
+        },
+      ],
+    }).providers[0]
+
+  it("keeps the server's answer when the server sends one", () => {
+    expect(provider({ bearerRecordable: false })?.bearerRecordable).toBe(false)
+    expect(provider({ bearerRecordable: true })?.bearerRecordable).toBe(true)
+  })
+
+  it("reads an older API's silence as `true`, which is the fail-safe direction", () => {
+    /*
+     * THE DIRECTION IS THE WHOLE DECISION, and this is the case that pins it.
+     * B186's predicate is `hasAdapter && opensCheckouts && !bearerRecordable`.
+     * Absent parsed as `undefined` or `false` makes that term TRUE, so a
+     * console deployed against an API older than the flag draws EVERY
+     * connected, selectable provider disabled — Global Pay included, at every
+     * school — under a reason line saying nothing can be chosen.
+     *
+     * `true` instead reproduces exactly today's behaviour on an older API:
+     * the chips stay selectable and the pointer write's own 422 remains the
+     * only refusal. The harm is asymmetric, so the default follows the
+     * smaller one.
+     */
+    const said = provider()
+
+    expect(said?.bearerRecordable).toBe(true)
+    expect(said?.bearerRecordable).not.toBe(false)
+    expect(said?.bearerRecordable).not.toBeUndefined()
+  })
+
+  it("does not make the flag required, so an older API still renders the card", () => {
+    // Required would turn a missing flag into a missing page: the whole parse
+    // throws and the operator gets no card at all rather than a card with one
+    // chip state out of date.
+    expect(() =>
+      gatewayConfigSchema.parse({
+        ...CARD,
+        providers: [
+          { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
+        ],
+      })
+    ).not.toThrow()
+  })
+})

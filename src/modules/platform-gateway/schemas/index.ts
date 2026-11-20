@@ -164,6 +164,36 @@ export const gatewayProviderSchema = z
      * not declare it, and `.passthrough()` kept it flowing.
      */
     opensCheckouts: z.boolean(),
+    /**
+     * Whether QHub can SAY WHO BORE THIS PROVIDER'S CHARGE once the money has
+     * moved — B186, and the third term of the disabled chip's predicate,
+     * `hasAdapter && opensCheckouts && !bearerRecordable`.
+     *
+     * It is a fourth and different question from the three flags beside it.
+     * `hasAdapter` says this build can talk to the provider; `opensCheckouts`
+     * says new money may be taken through it; `servesWebhook` says it can
+     * receive a delivery; this says a statement can be issued afterwards.
+     * Paystack and TransactPay are where it differs from `opensCheckouts` on
+     * a live provider: both have adapters, both open checkouts, and the
+     * pointer write refuses to store either because no bearer can be recorded
+     * for them.
+     *
+     * `.default(true)` AND NOT `.optional()`, AND THE DIRECTION IS THE WHOLE
+     * DECISION. The field is absent only against an API older than the commit
+     * that added it. Left `.optional()`, it parses to `undefined`, and
+     * `!undefined` is TRUE — so every connected, selectable provider would
+     * draw disabled, at every school, with a reason line under a row where
+     * nothing can be chosen. Global Pay works everywhere and would be the
+     * loudest casualty. Defaulting to `true` instead keeps exactly today's
+     * drawing on an older API: the chips stay selectable and the pointer
+     * write's own 422 remains the only refusal, which is the state the estate
+     * is in right now.
+     *
+     * Required (`z.boolean()`) was the other candidate and is worse than
+     * both: an older API fails the whole parse and blanks the card, turning a
+     * missing flag into a missing page.
+     */
+    bearerRecordable: z.boolean().default(true),
   })
   .passthrough()
 

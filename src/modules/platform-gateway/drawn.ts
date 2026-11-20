@@ -1,3 +1,4 @@
+import { joinWithAnd } from "@/modules/platform-programmes/components/programme-duration"
 import type { ReadinessClause } from "@/modules/platform-gateway/types"
 
 /**
@@ -627,6 +628,102 @@ export function notAvailableYetNote(
   return `Not available yet: ${named.join(" · ")}. Each one appears here once Qverse connects it.`
 }
 
+/**
+ * The providers a school may NOT be pointed at although the estate is
+ * connected to them — B186, in the card's own order.
+ *
+ * ===================================================================
+ * WHY THIS IS NOT THE "NOT AVAILABLE YET" LINE
+ * ===================================================================
+ * The two are adjacent and say opposite things. That line is about providers
+ * Qverse has not connected (`!hasAdapter`), and its ruled copy says so in as
+ * many words: "Each one appears here once Qverse connects it." These
+ * providers ARE connected. Putting them on that line would print a sentence
+ * that is false of every name on it, and B186 ruled against the fourth group
+ * for exactly that reason — so B170 §11's three groups keep their shape and
+ * each group's copy stays true, and this is drawn as a STATE of the
+ * selectable chip instead.
+ *
+ * THE PREDICATE IS A CONJUNCTION AND EVERY TERM EARNS ITS PLACE.
+ * `!bearerRecordable` alone names Flutterwave, Remita and Interswitch too,
+ * which belong on the other line, and it would also name a verify-only
+ * provider whose chip is never offered. Nothing is "refused" that was never
+ * on offer: this answers only providers the card draws as a choice and the
+ * pointer write then rejects, which is the gap B186 exists to close.
+ *
+ * THE BEARER FACT IS THE SERVER'S AND IS NEVER DERIVED HERE. It arrives as
+ * `bearerRecordable` per provider. Recomputing it from a slug list would make
+ * the console a second authority on a money fact — this card's own rule is
+ * that "the chips and the validator are ONE list" — and it would agree by
+ * coincidence until the day a third provider's bearer became recordable, with
+ * nothing failing when it stopped being true.
+ */
+export function chipsRefusedForBearer(
+  providers:
+    | readonly {
+        provider: string
+        hasAdapter: boolean
+        opensCheckouts: boolean
+        bearerRecordable: boolean
+      }[]
+    | null
+    | undefined
+): string[] {
+  return (providers ?? [])
+    .filter(
+      (entry) =>
+        entry.hasAdapter && entry.opensCheckouts && !entry.bearerRecordable
+    )
+    .map((entry) => entry.provider)
+}
+
+/**
+ * The reason line under the chip row — B186, both of its ruled sentences.
+ *
+ * one:     "{Provider} is connected, but can't be selected until Qverse
+ *          records who bears its charge."
+ * several: "{Provider list} are connected, but can't be selected until Qverse
+ *          records who bears their charge."
+ *
+ * THREE WORDS MOVE BETWEEN THEM, not one: the verb (`is`/`are`) and the
+ * possessive (`its`/`their`). A single template with a pluralised noun cannot
+ * say both, which is why the ruling writes the sentences out and why they are
+ * kept as two literals here rather than assembled from fragments.
+ *
+ * THE JOINER IS THE ONE ALREADY IN THE REPO. B186 specifies ", " with a final
+ * " and ", which is `joinWithAnd`'s exact rule, written for B107's own two
+ * example sentences ("no Oxford comma, 'and' before the last"). One
+ * punctuation rule with one implementation cannot drift; a second copy of it
+ * here would.
+ *
+ * NULL AND NOT AN EMPTY STRING when nothing is refused, matching
+ * `notAvailableYetNote` beside it, so the card's `!== null` guard reads the
+ * same way for both lines and neither can render as an empty muted div.
+ */
+export function bearerUnselectableNote(
+  providers:
+    | readonly {
+        provider: string
+        hasAdapter: boolean
+        opensCheckouts: boolean
+        bearerRecordable: boolean
+      }[]
+    | null
+    | undefined
+): string | null {
+  const refused = chipsRefusedForBearer(providers)
+
+  if (refused.length === 0) return null
+
+  const named = refused.map((slug) => providerName(slug) ?? slug)
+
+  if (named.length === 1) {
+    return `${named[0] as string} is connected, but can't be selected until Qverse records who bears its charge.`
+  }
+
+  return `${joinWithAnd(named)} are connected, but can't be selected until Qverse records who bears their charge.`
+}
+
 /* ── The two drawn controls the pane reuses ─────────────────────────────── */
 
 /**
@@ -650,6 +747,29 @@ export function chipTone(on: boolean): {
     color: on ? "var(--txt)" : "var(--txt2)",
     fontWeight: on ? 600 : 500,
   }
+}
+
+/**
+ * A chip that cannot be chosen — B186: "the chip uses the selectable
+ * geometry with `--txt4` text and `--panel` fill, no pointer, no hover, and
+ * isn't focusable as a choice."
+ *
+ * SPREAD FROM `chipTone(false)` RATHER THAN RESTATED, because that is what the
+ * ruling describes rather than a second drawing. The unselected chip already
+ * fills with `--panel`, so the only value B186 moves is the text, `--txt2` to
+ * `--txt4`. Restating the border and the weight here would let the disabled
+ * chip and the unselected chip drift apart the first time the canvas changes
+ * one of them, and they are the same geometry by ruling.
+ *
+ * TONE ONLY. "No pointer" is the cursor and "isn't focusable as a choice" is
+ * the element kind; both belong to whoever draws the chip, not to a function
+ * that answers four style values. The repo's own disabled control is a span
+ * with `aria-disabled` rather than a disabled button
+ * (SettlementAccountsCard.tsx:432-441), and that precedent is the one to
+ * follow when this is mounted.
+ */
+export function chipDisabledTone(): ReturnType<typeof chipTone> {
+  return { ...chipTone(false), color: "var(--txt4)" }
 }
 
 /**

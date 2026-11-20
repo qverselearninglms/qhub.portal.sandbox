@@ -23,6 +23,10 @@ import {
   splitNote,
   legacyNote,
   notAvailableYetNote,
+  bearerUnselectableNote,
+  chipDisabledTone,
+  chipTone,
+  chipsRefusedForBearer,
 } from "@/modules/platform-gateway/drawn"
 import {
   CLAUSE_STATES,
@@ -675,5 +679,282 @@ describe("the 'Not available yet' line — B170 §11", () => {
     ).toBe(
       "Not available yet: newgateway. Each one appears here once Qverse connects it."
     )
+  })
+})
+
+describe("the reason line for a connected provider that cannot be chosen — B186", () => {
+  /*
+   * TODAY'S ESTATE, read off the server's own facts rather than invented:
+   * `PaymentGatewayRegistry::PROVIDERS` order, `ADAPTERS` for `hasAdapter`,
+   * each client's `opensCheckouts()`, and `GatewayChargePayer::
+   * RECORDS_THE_BEARER` (Credo and Global Pay) for `bearerRecordable`.
+   *
+   * Credo is the row worth reading twice: its bearer IS recordable — it is
+   * the provider `credo_bearer` exists for — and it is still not a chip,
+   * because it opens no checkout. So it must appear on neither this line nor
+   * the chip row, and it is what makes the conjunction's second term
+   * observable.
+   */
+  const catalogue = [
+    {
+      provider: "credo",
+      hasAdapter: true,
+      opensCheckouts: false,
+      bearerRecordable: true,
+    },
+    {
+      provider: "paystack",
+      hasAdapter: true,
+      opensCheckouts: true,
+      bearerRecordable: false,
+    },
+    {
+      provider: "flutterwave",
+      hasAdapter: false,
+      opensCheckouts: false,
+      bearerRecordable: false,
+    },
+    {
+      provider: "remita",
+      hasAdapter: false,
+      opensCheckouts: false,
+      bearerRecordable: false,
+    },
+    {
+      provider: "interswitch",
+      hasAdapter: false,
+      opensCheckouts: false,
+      bearerRecordable: false,
+    },
+    {
+      provider: "transactpay",
+      hasAdapter: true,
+      opensCheckouts: true,
+      bearerRecordable: false,
+    },
+    {
+      provider: "globalpay",
+      hasAdapter: true,
+      opensCheckouts: true,
+      bearerRecordable: true,
+    },
+  ]
+
+  it("is B186's plural sentence, to the byte, for today's estate", () => {
+    expect(bearerUnselectableNote(catalogue)).toBe(
+      "Paystack and TransactPay are connected, but can't be selected until Qverse records who bears their charge."
+    )
+  })
+
+  it("names only the two, and names them in the card's order", () => {
+    // By exact value and not `toContain`: the list IS the claim, and a
+    // containment assertion also passes for a composer that names all five
+    // providers with no recordable bearer.
+    expect(chipsRefusedForBearer(catalogue)).toEqual([
+      "paystack",
+      "transactpay",
+    ])
+  })
+
+  it("leaves the adapter-less providers to the other line", () => {
+    /*
+     * THE ASSERTION THAT CATCHES `!bearerRecordable` ON ITS OWN. Flutterwave,
+     * Remita and Interswitch all answer `bearerRecordable: false`, so a
+     * predicate that dropped `hasAdapter` would name five providers here and
+     * print "Flutterwave, Interswitch, ... are connected" about three
+     * gateways Qverse has not connected — while B170 §11's line goes on
+     * naming them as waiting. Both lines would then be true of nothing.
+     */
+    const said = bearerUnselectableNote(catalogue)
+
+    expect(said).toBe(
+      "Paystack and TransactPay are connected, but can't be selected until Qverse records who bears their charge."
+    )
+    expect(said).not.toContain("Flutterwave")
+    expect(said).not.toContain("Remita")
+    expect(said).not.toContain("Interswitch")
+  })
+
+  it("ignores `opensCheckouts` on a provider with no adapter", () => {
+    /*
+     * THE CASE THAT MAKES `hasAdapter` OBSERVABLE, and it exists because the
+     * first attempt did not: dropping that term from the conjunction passed
+     * all sixty-one cases in this file.
+     *
+     * The reason is a SERVER INVARIANT, not an oversight in the ruling.
+     * `checkoutProviders()` iterates the adapter map and asks each class
+     * `opensCheckouts()`, so a provider with no adapter can never answer
+     * `opensCheckouts: true` — which makes B186's first term redundant
+     * against every payload the estate can currently produce, and makes a
+     * fixture built from the real catalogue unable to tell the two predicates
+     * apart.
+     *
+     * So the payload below is INCOHERENT ON PURPOSE. It is not a state the
+     * server can reach; it is the state the ruled term guards against, and
+     * the only input under which the term changes the answer. Keeping the
+     * term is the right call even so: the alternative is editing Design's
+     * predicate down to what today's server happens to make necessary, and
+     * then the line starts naming unconnected gateways the first time
+     * anything serves the two flags independently — with nothing failing when
+     * it stopped being true.
+     */
+    expect(
+      bearerUnselectableNote([
+        {
+          provider: "flutterwave",
+          hasAdapter: false,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+      ])
+    ).toBeNull()
+
+    expect(
+      chipsRefusedForBearer([
+        {
+          provider: "flutterwave",
+          hasAdapter: false,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+      ])
+    ).toEqual([])
+  })
+
+  it("leaves a verify-only provider off the line even with no recordable bearer", () => {
+    /*
+     * THE ASSERTION THAT CATCHES A DROPPED `opensCheckouts`. Nothing is
+     * "refused" that was never offered: a verify-only provider has no chip,
+     * so saying it "can't be selected until Qverse records who bears its
+     * charge" names a restriction that is not the reason it is absent. Credo
+     * itself cannot show this — its bearer IS recordable — so the case uses
+     * a verify-only provider that answers false, which is the shape a second
+     * legacy gateway would arrive in.
+     */
+    expect(
+      bearerUnselectableNote([
+        {
+          provider: "credo",
+          hasAdapter: true,
+          opensCheckouts: false,
+          bearerRecordable: false,
+        },
+      ])
+    ).toBeNull()
+  })
+
+  it("uses the singular sentence, with `is` and `its`, for one provider", () => {
+    // Three words move between the two sentences, not one: the verb and the
+    // possessive. A plural template with a pluralised noun says neither.
+    expect(
+      bearerUnselectableNote([
+        {
+          provider: "paystack",
+          hasAdapter: true,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+      ])
+    ).toBe(
+      "Paystack is connected, but can't be selected until Qverse records who bears its charge."
+    )
+  })
+
+  it("joins three with commas and a final `and`, without an Oxford comma", () => {
+    // B186: "{Provider list} joins with \", \" and a final \" and \"."
+    expect(
+      bearerUnselectableNote([
+        {
+          provider: "paystack",
+          hasAdapter: true,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+        {
+          provider: "transactpay",
+          hasAdapter: true,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+        {
+          provider: "globalpay",
+          hasAdapter: true,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+      ])
+    ).toBe(
+      "Paystack, TransactPay and Global Pay are connected, but can't be selected until Qverse records who bears their charge."
+    )
+  })
+
+  it("reads the input's order rather than a fixed one", () => {
+    // Reversed input must reverse the names, or a composer that happened to
+    // emit them in registry order would pass every case above.
+    const reversed = [...catalogue].reverse()
+
+    expect(bearerUnselectableNote(reversed)).toBe(
+      "TransactPay and Paystack are connected, but can't be selected until Qverse records who bears their charge."
+    )
+  })
+
+  it("hides once every connected provider's bearer can be recorded", () => {
+    // The state the estate reaches when B185 ask 12 §1 is answered: the line
+    // disappears and the chips turn interactive with no redraw.
+    const answered = catalogue.map((entry) => ({
+      ...entry,
+      bearerRecordable: true,
+    }))
+
+    expect(bearerUnselectableNote(answered)).toBeNull()
+    expect(chipsRefusedForBearer(answered)).toEqual([])
+  })
+
+  it("hides for an absent or empty provider list", () => {
+    expect(bearerUnselectableNote(null)).toBeNull()
+    expect(bearerUnselectableNote(undefined)).toBeNull()
+    expect(bearerUnselectableNote([])).toBeNull()
+  })
+
+  it("names a slug Design has not named yet by its slug", () => {
+    expect(
+      bearerUnselectableNote([
+        {
+          provider: "newgateway",
+          hasAdapter: true,
+          opensCheckouts: true,
+          bearerRecordable: false,
+        },
+      ])
+    ).toBe(
+      "newgateway is connected, but can't be selected until Qverse records who bears its charge."
+    )
+  })
+})
+
+describe("the disabled chip's tone — B186", () => {
+  it("is the unselected chip with `--txt4` text", () => {
+    /*
+     * ASSERTED AGAINST `chipTone(false)` AND NOT AGAINST FOUR LITERALS. B186
+     * says the disabled chip "uses the selectable geometry with `--txt4` text
+     * and `--panel` fill", so the claim under test is a RELATION between the
+     * two tones: everything the unselected chip sets, except the text. Four
+     * literals here would pass just as happily if the disabled chip stopped
+     * tracking the unselected one.
+     */
+    const off = chipTone(false)
+
+    expect(chipDisabledTone()).toEqual({ ...off, color: "var(--txt4)" })
+    expect(chipDisabledTone().color).not.toBe(off.color)
+  })
+
+  it("fills with `--panel`, which is the ruled fill and the unselected one", () => {
+    expect(chipDisabledTone().background).toBe("var(--panel)")
+  })
+
+  it("is never the selected chip's tone", () => {
+    // A disabled chip that read as chosen would say the school IS pointed at
+    // a provider the pointer write refuses to store.
+    expect(chipDisabledTone()).not.toEqual(chipTone(true))
   })
 })
