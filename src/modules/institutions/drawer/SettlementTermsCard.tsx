@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { usePlatformPermissions } from "@/lib/auth/platform-permissions"
 import apiClient from "@/lib/clients/apiClient"
+import { gatewayFeeTerms } from "@/modules/platform-gateway/drawn"
 
 /**
  * SETTLEMENT TERMS — `Settlements.dc.html`, the left column of the settlements
@@ -258,7 +259,15 @@ export function SettlementTermsCard({
           lineHeight: 1.5,
         }}
       >
-        Gateway fee (1.5%, capped at ₦2,000) borne by
+        {/*
+          THE RATE AND CAP COME FROM THE ONE EXPORTED PAIR, per B184 ask 9
+          ("Export one pair from `platform-gateway/drawn.ts`, have
+          `SettlementTermsCard` adopt it, and don't add a third literal").
+          The rendered string is unchanged and its test still pins it
+          byte-exact; what changed is that a rate change now lands in one
+          place instead of two surfaces that each read as authoritative.
+        */}
+        Gateway fee ({gatewayFeeTerms()}) borne by
       </div>
 
       <div style={{ display: "flex", gap: 6 }}>

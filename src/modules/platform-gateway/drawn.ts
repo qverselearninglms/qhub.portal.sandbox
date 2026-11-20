@@ -893,3 +893,218 @@ export function legacyNote(
     "No new checkout opens through it; it can't be selected."
   )
 }
+
+/* --------------------------------- B183 §10 · What students see --------- */
+
+/**
+ * The gateway fee's rate and cap, as ONE pair.
+ *
+ * B184 ask 9: "Export one pair from `platform-gateway/drawn.ts`, have
+ * `SettlementTermsCard` adopt it, and don't add a third literal."
+ *
+ * THE NUMBERS, NOT THE WORDS. B185 ask 5 ruled the pair as "the numbers: `150`
+ * and `200000`, formatted at render. That way the pair survives a per-school
+ * rate." A `"1.5%"` string would not survive it: the moment a rate is
+ * per-school the string is false everywhere it was pasted, while a number
+ * still divides.
+ *
+ * They mirror `FeeGatewayFee::BPS` and `FeeGatewayFee::CAP_MINOR`
+ * (`app/Modules/Fee/Support/FeeGatewayFee.php:77,80`) and this module's test
+ * pins them against that file, because a frontend constant that has drifted
+ * from the one the money is actually priced with is the worst kind of
+ * correct-looking copy — it reads as authoritative and nothing fails.
+ *
+ * A CONSTANT IS THE ONLY OPTION HERE, not a convenience: the backend serves
+ * neither figure over any endpoint the console reads. Checked, not assumed.
+ */
+export const GATEWAY_FEE_BPS = 150
+export const GATEWAY_FEE_CAP_MINOR = 200000
+
+/**
+ * "1.5%, capped at ₦2,000" — the fragment BOTH live surfaces interpolate.
+ *
+ * Shared rather than duplicated because the two sites word one fact:
+ * `SettlementTermsCard`'s "Gateway fee (…) borne by" and B184 ask 8's "The
+ * gateway fee (…) is deducted at settlement". One function is one place for a
+ * rate change to land, which is the whole point of ask 9.
+ *
+ * TRAILING ZEROS GO. 150bps is "1.5%" and 200bps is "2%", never "2.0%" — a
+ * locale format with no minimum does that by itself. The cap is grouped
+ * `en-NG` exactly as `legacyNote` groups its payment count, so ₦2,000 keeps
+ * its comma.
+ */
+export function gatewayFeeTerms(
+  bps: number = GATEWAY_FEE_BPS,
+  capMinor: number = GATEWAY_FEE_CAP_MINOR
+): string {
+  const rate = (bps / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })
+  const cap = Math.round(capMinor / 100).toLocaleString("en-NG")
+
+  return `${rate}%, capped at ₦${cap}`
+}
+
+/**
+ * What the console knows about who bears this school's gateway charge.
+ *
+ * FOUR OPERANDS FROM TWO STORES — written out rather than inlined, because
+ * B185 ask 3's wording names an operand that cannot carry the fact it is asked
+ * to carry, and the next reader needs to know that before trusting the ruling's
+ * literal words.
+ *
+ * Ask 3 reads "Credo, `credo_bearer` set to school or Qverse". `credo_bearer`
+ * cannot be set to either: it is the provider's own payer/institution flag,
+ * `'0'` or `'1'`, and `GatewayChargePayer::credoPayerPays` REFUSES anything
+ * else rather than defaulting. The school/Qverse fact is a different column, in
+ * a different table, on a different endpoint —
+ * `settlement_terms.gateway_fee_bearer`, served as `terms.gatewayFeeBearer` by
+ * `SettlementTermsStore::describe` — and `FeeGatewayFee.php:50` says so in as
+ * many words: "deliberately NOT `credo_bearer` … a different question". So the
+ * composer below reads ask 3's INTENT (school-or-Qverse) off the operand that
+ * holds it, and ask 3's named operand for the payer branch only.
+ *
+ * BOTH READS ARE ALREADY MOUNTED on the Payments tab, so the card costs no
+ * extra request: `useTenantGatewayConfig` serves the provider and the
+ * `credo_bearer` row, and the shared `["institutions", tenantId, "settlement"]`
+ * key — held by `SettlementRoutesCard`, `SettlementAccountsCard` and
+ * `PaymentChangesCard` — serves the terms.
+ */
+export type StudentsSeeState = {
+  /** `gateway_provider`; the EMPTY STRING for a school that has chosen none. */
+  readonly provider: string
+  /** `credo_bearer`: `"0"` the payer bears it, `"1"` the institution does. */
+  readonly credoBearer: string | null
+  /** `terms.gatewayFeeBearer` — `"school"` or `"qverse"`; null with no row. */
+  readonly settlementBearer: string | null
+  /** B184 ask 11: the school's SHORT name, never the generic "the school". */
+  readonly shortName: string
+}
+
+/** `settlement_terms.gateway_fee_bearer`'s two members — `FeeGatewayFee::BEARERS`. */
+const BEARER_SCHOOL = "school"
+const BEARER_QVERSE = "qverse"
+
+/** `credo_bearer`'s two members — `GatewayChargePayer::CREDO_PAYER_PAYS` is "0". */
+const CREDO_PAYER_PAYS = "0"
+const CREDO_INSTITUTION_PAYS = "1"
+
+/**
+ * "What students see" — the one read-only sentence, across B183 §10's redraw
+ * and the four branches B184 and B185 added to it.
+ *
+ * ===================================================================
+ * THE FIVE RULED BRANCHES, AND THE ORDER THEY ARE TESTED IN
+ * ===================================================================
+ *  5. NOT CREDO (B185 ask 3) — "Every provider that doesn't record it per
+ *     school (Global Pay, Paystack, TransactPay)". Keyed on the PROVIDER and
+ *     deliberately not on the served `bearerRecordable` flag, which looks like
+ *     the predicate and is not: `GatewayChargePayer::RECORDS_THE_BEARER` is
+ *     `[credo, globalpay]`, so that flag is TRUE for Global Pay while ask 3
+ *     puts Global Pay inside this branch. `credo_bearer` is the only bearer
+ *     row among the declared gateway keys, so `provider !== "credo"` is the
+ *     set ask 3 names.
+ *  3. CREDO, PAYER BEARS (B184 ask 8, reworded by B185 ask 4, which dropped
+ *     "shown at checkout" because QHub does not compose that display).
+ *  1/2. CREDO, INSTITUTION BEARS, terms known (B184 ask 8's body, bearer named
+ *     by B184 ask 11: the short name, or "Qverse").
+ *  4. CREDO, INSTITUTION BEARS, NO TERMS ROW (B184 ask 10). B185 ask 6 narrows
+ *     "never fall back to a default bearer" to `null` ONLY: a row that
+ *     defaulted to 'school' is "the setting settlement actually runs on", so
+ *     it takes branch 1, not this one.
+ *
+ * ===================================================================
+ * TWO STATES NO RULING COVERS, WHICH RETURN NULL RATHER THAN A GUESS
+ * ===================================================================
+ * `null` means "render nothing", the precedent `WebhookCard` sets for a
+ * provider the sentence would be false of. Both are flagged to Design.
+ *
+ *  - A SIXTH STATE: Credo with `credo_bearer` neither "0" nor "1". The backend
+ *    does not default here either — it throws `chargePayerUnknown`, and says
+ *    why: "a school that somehow does not [have one] cannot have its fee
+ *    allocation guessed, and the conservative direction is not obvious enough
+ *    to pick silently." Inventing a sentence where the money path refuses to
+ *    guess would put copy ahead of the ledger.
+ *  - NO PROVIDER CHOSEN. Branch 5's sentence interpolates a gateway name, and
+ *    there is none to interpolate; "Whether 's charge is added" is not a
+ *    sentence.
+ *
+ * AND ONE ORDERING THE RULINGS DO NOT SETTLE: `credo_bearer = "0"` together
+ * with no terms row. Branch 3 is tested first, because if the payer bears the
+ * charge then nothing is deducted at settlement and who would have borne a
+ * deduction is moot — whereas branch 4 would tell an operator that something
+ * is unset which has no bearing on this school's money. Asked, not assumed.
+ */
+export function studentsSeeNote(state: StudentsSeeState): string | null {
+  const provider = state.provider.trim()
+  const short = state.shortName.trim()
+
+  if (provider === "") return null
+
+  if (provider !== "credo") {
+    /*
+     * `GATEWAY_PROVIDER_NAMES` DIRECTLY, and deliberately not `providerName`.
+     *
+     * `providerName` falls through to the raw slug, which is the right answer
+     * for a LABEL — a chip or a heading, where "the slug is a truthful label
+     * where a guessed capitalisation is not". It is the wrong answer inside a
+     * sentence, and this module already says so twenty lines up: `webhookSub`
+     * reaches for the name map rather than the helper because the canvas does,
+     * so "an unknown slug falls through to 'the school's gateway' rather than
+     * to the slug itself — which is right in a sentence an operator is meant
+     * to act on."
+     *
+     * Ask 3's slot is `{Gateway}`, capitalised, and every gateway it names is
+     * a proper name. Rendering "Whether monnify's charge is added at checkout"
+     * would put a word Design never worded into ruled copy. `webhookSub`'s own
+     * generic cannot be borrowed into THIS sentence either — "the school's
+     * gateway's charge" is a double possessive — so the honest answer is to
+     * render nothing and ask, as the two unruled states below do.
+     *
+     * Reachable only while the API has a provider this map has not been given
+     * a name for, which is the transient `providerName` was written for.
+     */
+    const gateway = GATEWAY_PROVIDER_NAMES[provider]
+
+    if (gateway === undefined) return null
+
+    return (
+      `Students pay the invoice amount. Whether ${gateway}'s charge is ` +
+      "added at checkout or deducted at settlement depends on the merchant " +
+      "account. Each line on the monthly statement says which."
+    )
+  }
+
+  const flag = (state.credoBearer ?? "").trim()
+
+  if (flag === CREDO_PAYER_PAYS) {
+    return (
+      "Students pay the invoice amount plus the gateway's charge on top. " +
+      "Nothing is deducted at settlement."
+    )
+  }
+
+  if (flag !== CREDO_INSTITUTION_PAYS) return null
+
+  const bearer = (state.settlementBearer ?? "").trim()
+
+  if (bearer === BEARER_SCHOOL || bearer === BEARER_QVERSE) {
+    // B184 ask 11: the short name for the school, "Qverse" for Qverse. A
+    // school whose short name is missing would read "borne by ." — fall to
+    // ask 10's sentence, which is true of it and needs no name in that slot.
+    const named = bearer === BEARER_QVERSE ? "Qverse" : short
+
+    if (named !== "") {
+      return (
+        "Students pay the invoice amount. Nothing is added at checkout. The " +
+        `gateway fee (${gatewayFeeTerms()}) is deducted at settlement and ` +
+        `borne by ${named}.`
+      )
+    }
+  }
+
+  if (short === "") return null
+
+  return (
+    "Students pay the invoice amount. Who bears the gateway fee isn't set " +
+    `for ${short} yet. Set it in Settlements.`
+  )
+}

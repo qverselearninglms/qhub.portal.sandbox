@@ -60,6 +60,31 @@ const ALLOWED: Array<{ file: string; line: string; why: string }> = [
       "university is: a student on a phone abroad must not be told the " +
       "lecture starts at their own ten o'clock.",
   },
+  {
+    file: "src/modules/platform-gateway/drawn.ts",
+    line: 'const rate = (bps / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })',
+    why:
+      "gatewayFeeTerms: a RATE, not a date — 150 basis points rendered as " +
+      '"1.5". The locale is passed for the same reason datetime.ts passes ' +
+      "one: to stop the reader's own locale deciding. Omitting it is the " +
+      "actual bug this rule is shaped against, because a console read in " +
+      'de-DE would then render the ruled copy as "1,5%". B185 ask 5 ' +
+      "requires the pair be formatted at render rather than stored as a " +
+      "string, so there is no date-free form of this to reach for.",
+  },
+  {
+    file: "src/modules/platform-gateway/drawn.ts",
+    line: 'const cap = Math.round(capMinor / 100).toLocaleString("en-NG")',
+    why:
+      'gatewayFeeTerms: the CAP in naira, 200000 kobo rendered as "2,000" ' +
+      "with its thousands separator. Same reasoning as the rate above, and " +
+      "the separator is the visible half: without an explicit locale a " +
+      'de-DE reader is shown "₦2.000", which is two naira. The sibling ' +
+      "legacyNote:890 formats a payment count the same way and is NOT " +
+      "listed here only because prettier split that call across lines, " +
+      "where this line-based scan cannot see it — an accident of layout, " +
+      "not a second rule.",
+  },
 ]
 
 function walk(dir: string, out: string[] = []): string[] {
