@@ -8,6 +8,7 @@ import { HeldPaymentsCard } from "@/modules/institutions/drawer/HeldPaymentsCard
 import { PaymentChangesCard } from "@/modules/institutions/drawer/PaymentChangesCard"
 import { SettlementAccountsCard } from "@/modules/institutions/drawer/SettlementAccountsCard"
 import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRoutesCard"
+import { StudentsSeeCard } from "@/modules/institutions/drawer/StudentsSeeCard"
 
 /**
  * The drawer's Payments tab — MI canvas `dTabPay`, the second-largest pane it
@@ -68,9 +69,16 @@ import { SettlementRoutesCard } from "@/modules/institutions/drawer/SettlementRo
 export function PaymentsTab({
   tenantId,
   schoolShortName,
+  onSettlements,
 }: {
   tenantId: number
   schoolShortName: string
+  /**
+   * B187 ask 1's link action: switch the drawer to Settlements and scroll to
+   * the terms card. Threaded from the drawer rather than held here, because
+   * the tab state lives there — the same shape as `onAudit` on Overview.
+   */
+  onSettlements: () => void
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -129,9 +137,9 @@ export function PaymentsTab({
 
         {/*
           RIGHT — Settlement accounts → Where each fee settles → What students
-          see → Held payments → Changes (MI:3518, 3533, 3549, 3558, 3565). Two
-          of those five are not built, so this column is the other three in
-          their drawn order.
+          see → Held payments → Changes (MI:3518, 3533, 3549, 3558, 3565). All
+          five are built now; "What students see" was the last of them and
+          landed as a read-only card, which is what B183 §10 redrew it as.
         */}
         <div
           style={{
@@ -146,6 +154,19 @@ export function PaymentsTab({
             schoolShortName={schoolShortName}
           />
           <SettlementRoutesCard tenantId={tenantId} />
+
+          {/*
+            THIRD IN THIS COLUMN (MI:3550), between "Where each fee settles"
+            and "Held payments". Read-only: B183 §10 withdrew the drawn chips
+            and §11 ruled that this pane "is not a second writer" — the
+            Settlements tab remains the only writer of the bearer row, which is
+            where this card's own link sends an operator.
+          */}
+          <StudentsSeeCard
+            tenantId={tenantId}
+            schoolShortName={schoolShortName}
+            onSettlements={onSettlements}
+          />
 
           {/*
             HELD PAYMENTS IS DRAWN HERE AND NOWHERE ELSE — a sweep of every
@@ -189,9 +210,8 @@ export function PaymentsTab({
           lineHeight: 1.6,
         }}
       >
-        What students see is drawn for this tab and not built yet. Provider is
-        missing its usage caption, and &ldquo;Where each fee settles&rdquo;
-        cannot yet choose which account bears the gateway charge.
+        Provider is missing its usage caption, and &ldquo;Where each fee
+        settles&rdquo; cannot yet choose which account bears the gateway charge.
       </div>
     </div>
   )

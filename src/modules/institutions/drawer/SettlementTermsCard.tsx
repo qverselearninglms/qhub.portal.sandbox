@@ -76,6 +76,20 @@ type Settlement = {
   } | null
 }
 
+/**
+ * Where "What students see" sends an operator.
+ *
+ * B187 ask 1 rules that the card's link "switches the drawer to the
+ * Settlements tab and scrolls to `SettlementTermsCard`". The scroll needs a
+ * handle, and an id on this card's own root is the smallest one — the
+ * alternative is a ref threaded up through `SettlementsTab`, which is 3,789
+ * lines and holds no such wiring today.
+ *
+ * Exported so the drawer scrolls to a constant rather than to a string typed
+ * twice; a silent typo would leave the tab switching and nothing moving.
+ */
+export const SETTLEMENT_TERMS_ANCHOR = "settlement-terms"
+
 /** `/^[^@\s]+@[^@\s]+\.[^@\s]+$/` — the canvas's own test, kept byte-exact. */
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -240,6 +254,7 @@ export function SettlementTermsCard({
 
   return (
     <section
+      id={SETTLEMENT_TERMS_ANCHOR}
       style={{
         border: "1px solid var(--line-strong)",
         background: "var(--card)",

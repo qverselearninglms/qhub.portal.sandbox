@@ -46,6 +46,7 @@ import { StreamingTab } from "@/modules/institutions/drawer/StreamingTab"
 import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
+import { SETTLEMENT_TERMS_ANCHOR } from "@/modules/institutions/drawer/SettlementTermsCard"
 import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
@@ -82,6 +83,34 @@ export function InstitutionDrawer({
   alreadyOpen?: boolean
 }) {
   const [tab, setTab] = useState<DrawerTab>("overview")
+
+  /**
+   * B187 ask 1's link action, for "What students see" on the Payments tab:
+   * switch to Settlements and scroll to the terms card.
+   *
+   * THE SCROLL IS A MACROTASK LATER, not in this tick. `setTab` only schedules
+   * a render; the Settlements pane — and the element being scrolled to — does
+   * not exist in the DOM until React commits, so a scroll issued here finds
+   * nothing and silently does nothing. A `setTimeout(…, 0)` is the module's
+   * own way of waiting for a commit, and the one the suite converges on.
+   *
+   * NO `behavior: "smooth"`. B187 ruled the action and not a motion, and this
+   * card's whole history is copy that was drawn once and wrong, so an undrawn
+   * animation is not the thing to add to it.
+   *
+   * The optional chain is load-bearing rather than defensive: a school with no
+   * settlement terms card rendered — a permission this operator lacks — is a
+   * tab switch and no scroll, which is the right outcome and not an error.
+   */
+  const openSettlementTerms = () => {
+    setTab("settlements")
+
+    window.setTimeout(() => {
+      document
+        .getElementById(SETTLEMENT_TERMS_ANCHOR)
+        ?.scrollIntoView({ block: "start" })
+    }, 0)
+  }
   const [openingSession, setOpeningSession] = useState(false)
   const [escalating, setEscalating] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -663,6 +692,7 @@ export function InstitutionDrawer({
             <PaymentsTab
               tenantId={institution.id}
               schoolShortName={institution.shortName ?? institution.name}
+              onSettlements={openSettlementTerms}
             />
           )}
           {tab === "media" && <MediaTab tenantId={institution.id} />}
