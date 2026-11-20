@@ -275,6 +275,82 @@ export function readableName(value: string | null | undefined): string {
   return readable === "" ? "—" : readable
 }
 
+/** The slot B186's table writes for the entity it interpolates. */
+const ENTITY_SLOT = "{entity}"
+
+/**
+ * THE TEN VERBS DESIGN WORDED FOR THIS CELL — B186 ask 10, lifted as written.
+ *
+ * Picked from the 248-verb enumeration against B184's criterion: what a
+ * registrar has to be able to trust from the log — money, results, admission
+ * and identity, and access.
+ *
+ * ===================================================================
+ * THE SUFFIX RULE IS THE TEMPLATE, WHICH IS WHY THERE IS NO FLAG
+ * ===================================================================
+ * B186: "strings with no '· {entity}' are complete, so no suffix is appended.
+ * Each of those verbs carries exactly one entity type, and the sentence
+ * already names it." So the presence of the slot in the ruled string IS the
+ * instruction, and a boolean beside each entry would be a second place for
+ * the same fact to be stated and a first place for it to be stated wrongly.
+ *
+ * AND IT IS NOT A WIDENING OF ITEM 13. B183 item 13's equality rule, argued
+ * at length below, "stays as shipped" in B186's own words — and it does,
+ * untouched, because this table is consulted BEFORE it and only for ten
+ * named verbs. Every other row still reaches the equality guard with the same
+ * blast radius it had: one colliding pair out of 214. The alternative a
+ * reader will reach for is widening that guard to containment so
+ * PAYMENT_VERIFY / Payment collapses on its own; that is a one-character
+ * change which also strips the entity from 64 pairs where it is the only word
+ * saying what happened, and the test below exists to redden on it.
+ *
+ * THE EMPTY-ENTITY CASE IS OURS AND IS NOT IN THE RULING. B186 words the
+ * three multi-entity verbs with the slot and says nothing about a row that
+ * arrives without an entity type. Rendering the template literally would
+ * print "Approved · " with a dangling separator, so the segment is dropped
+ * and the verb stands alone. That matches what the fallback below already
+ * does with a blank entity, which is the behaviour a reader of this file
+ * would predict.
+ *
+ * ===================================================================
+ * TWO OF THE TEN CANNOT ARRIVE ON THIS SURFACE, AND IT IS THE WIRE
+ * ===================================================================
+ * `WAIVER_GRANTED` and `TENANT_ROLL_IMPORTED` are written only by
+ * `PlatformAuditService::log()`, which creates a `PlatformAuditLog` row in the
+ * CENTRAL database (`TenantWaiverService.php:79`,
+ * `PlatformRollImportController.php:204-209`). This cell's read is
+ * `DB::connection('tenant')->table('audit_logs')`
+ * (`PlatformObservabilityController.php:441-442`), so no row carrying either
+ * verb can reach it. They DO exist in the fleet log, which has its own ACTION
+ * column and its own composer.
+ *
+ * Their wording is kept here rather than dropped, for two reasons. The ruling
+ * is a table of ten and a table of eight is a table someone has to re-derive.
+ * And the cost of keeping them is nil — copy for a row that never arrives
+ * renders nothing — while the cost of dropping them is that the two strings
+ * exist only in a handoff document. Whether they should also be lifted into
+ * the fleet panel's composer is a question for Design, not an answer to be
+ * assumed here. Verified rather than inherited: `AdjustmentLogSentences` also
+ * declares a `WAIVER_GRANTED`, and it is a DIFFERENT register — the
+ * Settlements card's adjustment log, not `audit_logs`.
+ *
+ * `WAIVER_REMOVED` ("Removed a fee waiver") is B186's named eleventh in line,
+ * offered as a swap for `PAYMENT_MATCH` so the waiver pair sit together. Not
+ * taken: the swap is Design's to call, and it was offered rather than ruled.
+ */
+const RULED_ACTION_LINE: Readonly<Record<string, string>> = {
+  APPROVE: `Approved · ${ENTITY_SLOT}`,
+  REJECT: `Rejected · ${ENTITY_SLOT}`,
+  PAYMENT_VERIFY: "Verified a payment",
+  PAYMENT_REFUND: "Refunded a payment",
+  PAYMENT_MATCH: "Matched a payment to an invoice",
+  WAIVE: "Waived an invoice",
+  CANCEL: "Cancelled an invoice",
+  WAIVER_GRANTED: "Granted a fee waiver",
+  TENANT_ROLL_IMPORTED: "Imported the student roll",
+  DEACTIVATE: `Deactivated · ${ENTITY_SLOT}`,
+}
+
 /**
  * The institution audit table's ACTION cell — B172 §1, in full.
  *
@@ -332,6 +408,29 @@ export function auditActionLine(
   action: string | null | undefined,
   entityType?: string | null
 ): string {
+  const ruled = RULED_ACTION_LINE[(action ?? "").trim()]
+
+  if (ruled !== undefined) {
+    const named = (entityType ?? "").trim()
+
+    /*
+     * BOTH REPLACEMENTS ARE NO-OPS ON A COMPLETE SENTENCE, which is the whole
+     * of B186's suffix rule and the reason there is no `includes` check here.
+     * "Verified a payment" contains neither the slot nor the separator, so
+     * whichever branch runs returns it unchanged — the template says what
+     * happens and nothing has to be asked about it.
+     *
+     * An explicit `if (!ruled.includes(ENTITY_SLOT)) return ruled` was
+     * written first and deleted: mutation-testing it showed every case still
+     * passed with it removed, because it could only ever return what the
+     * replacement already returns. A branch no input can distinguish is a
+     * second statement of the rule that nothing checks.
+     */
+    return named === ""
+      ? ruled.replace(` · ${ENTITY_SLOT}`, "")
+      : ruled.replace(ENTITY_SLOT, readableName(named))
+  }
+
   const line = recordedLine(action)
   const entity = (entityType ?? "").trim()
 

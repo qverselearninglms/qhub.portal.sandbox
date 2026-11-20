@@ -308,8 +308,17 @@ describe("the institution audit table's ACTION line — B172 §1", () => {
      * which is the point — the widening is a copy decision for Design, so it
      * must not arrive as a quiet refactor.
      */
-    expect(auditActionLine("PAYMENT_VERIFY", "Payment")).toBe(
-      "Recorded payment verify · payment"
+    /*
+     * THIS PAIR USED TO BE `PAYMENT_VERIFY` / `Payment`, which was the
+     * docblock's own worked example of a containment-only collision. B186
+     * then worded PAYMENT_VERIFY explicitly ("Verified a payment"), so the
+     * ruled table intercepts it and it can no longer demonstrate the fallback
+     * rule at all. Swapped for `PAYMENT_ACCEPT`, a real sibling verb in the
+     * same family that B186 did not word, so the case goes on testing what it
+     * was written to test instead of being deleted as "broken by the ruling".
+     */
+    expect(auditActionLine("PAYMENT_ACCEPT", "Payment")).toBe(
+      "Recorded payment accept · payment"
     )
     expect(auditActionLine("PLATFORM_ROLE_UPDATED", "PlatformRole")).toBe(
       "Recorded platform role updated · platform role"
@@ -340,5 +349,140 @@ describe("the institution audit table's ACTION line — B172 §1", () => {
     // The bare word "Recorded" reads as a truncated sentence.
     expect(auditActionLine(null)).toBe("Recorded —")
     expect(auditActionLine("")).toBe("Recorded —")
+  })
+})
+describe("the ten verbs Design worded for this cell — B186 ask 10", () => {
+  it("words the seven complete sentences, to the byte", () => {
+    expect(auditActionLine("PAYMENT_VERIFY", "Payment")).toBe(
+      "Verified a payment"
+    )
+    expect(auditActionLine("PAYMENT_REFUND", "Payment")).toBe(
+      "Refunded a payment"
+    )
+    expect(auditActionLine("PAYMENT_MATCH", "Payment")).toBe(
+      "Matched a payment to an invoice"
+    )
+    expect(auditActionLine("WAIVE", "Invoice")).toBe("Waived an invoice")
+    expect(auditActionLine("CANCEL", "Invoice")).toBe("Cancelled an invoice")
+    expect(auditActionLine("WAIVER_GRANTED", "FeeWaiver")).toBe(
+      "Granted a fee waiver"
+    )
+    expect(auditActionLine("TENANT_ROLL_IMPORTED", "RollImportRun")).toBe(
+      "Imported the student roll"
+    )
+  })
+
+  it("appends no suffix to a complete sentence, whatever entity the row carries", () => {
+    /*
+     * B186: "strings with no '· {entity}' are complete, so no suffix is
+     * appended. Each of those verbs carries exactly one entity type, and the
+     * sentence already names it."
+     *
+     * ASSERTED WITH AN ENTITY THE SENTENCE DOES NOT NAME, which is the only
+     * input that discriminates. Passing `Payment` to "Verified a payment"
+     * would be satisfied by item 13's equality guard on its own; passing
+     * something unrelated is satisfied only by the ruled wording actually
+     * suppressing the suffix.
+     */
+    expect(auditActionLine("WAIVE", "Student")).toBe("Waived an invoice")
+    expect(auditActionLine("PAYMENT_MATCH", "FeeType")).toBe(
+      "Matched a payment to an invoice"
+    )
+    expect(auditActionLine("TENANT_ROLL_IMPORTED", "Setting")).toBe(
+      "Imported the student roll"
+    )
+  })
+
+  it("keeps the suffix on the three verbs that carry several entity types", () => {
+    // B186's own examples: "Approved · grade", "Deactivated · user".
+    expect(auditActionLine("APPROVE", "Grade")).toBe("Approved · grade")
+    expect(auditActionLine("DEACTIVATE", "User")).toBe("Deactivated · user")
+    expect(auditActionLine("REJECT", "Admission")).toBe("Rejected · admission")
+    // PascalCase through the one humaniser, as every other cell does it.
+    expect(auditActionLine("APPROVE", "FeeWaiver")).toBe(
+      "Approved · fee waiver"
+    )
+  })
+
+  it("drops the separator rather than dangling it when the row names no entity", () => {
+    /*
+     * OURS, NOT THE RULING'S. B186 words the three with the slot and says
+     * nothing about a row with no entity type. Rendering the template
+     * literally prints "Approved · " — a separator with nothing after it,
+     * which reads as a truncated cell. The verb stands alone instead, which
+     * is what the fallback already does with a blank entity.
+     */
+    for (const blank of [undefined, null, "", "   "]) {
+      expect(auditActionLine("APPROVE", blank)).toBe("Approved")
+      expect(auditActionLine("DEACTIVATE", blank)).toBe("Deactivated")
+      expect(auditActionLine("REJECT", blank)).toBe("Rejected")
+    }
+  })
+
+  it("leaves every other verb on the fallback, so the table swallows nothing", () => {
+    /*
+     * THE ASSERTION THAT BOUNDS THE TABLE. Ten verbs are worded; the other
+     * 238 in the enumeration are not, and must still read "Recorded {event}".
+     * Without this, a table consulted too early — or a lookup that matched a
+     * prefix rather than the whole action — would silently reword rows Design
+     * never ruled.
+     */
+    expect(auditActionLine("PAYMENT_ACCEPT", "Payment")).toBe(
+      "Recorded payment accept · payment"
+    )
+    expect(auditActionLine("PAYMENT_INITIATE", "Payment")).toBe(
+      "Recorded payment initiate · payment"
+    )
+    // A prefix of a ruled verb, and a ruled verb as a prefix of it: neither
+    // may be caught by the lookup.
+    expect(auditActionLine("WAIVER_REMOVED", "FeeWaiver")).toBe(
+      "Recorded waiver removed · fee waiver"
+    )
+    expect(auditActionLine("CANCELLATION", "Invoice")).toBe(
+      "Recorded cancellation · invoice"
+    )
+  })
+
+  it("leaves item 13's equality rule exactly as it shipped", () => {
+    /*
+     * B186: this is "an explicit per-verb wording, not a widening of item
+     * 13's equality rule, which stays as shipped". The ruled table is
+     * consulted first and only for ten named verbs, so the guard below it
+     * keeps the blast radius it was measured at: one colliding pair in 214.
+     */
+    expect(auditActionLine("SUPPORT_SESSION", "SupportSession")).toBe(
+      "Recorded support session"
+    )
+    expect(auditActionLine("TENANT_ROLES_VIEWED", "Role")).toBe(
+      "Recorded tenant roles viewed · role"
+    )
+  })
+
+  it("words the two verbs no row on this surface can carry", () => {
+    /*
+     * `WAIVER_GRANTED` and `TENANT_ROLL_IMPORTED` are written only through
+     * `PlatformAuditService::log()`, which creates a central
+     * `PlatformAuditLog` row, while this cell reads
+     * `DB::connection('tenant')->table('audit_logs')`. So neither can arrive
+     * here today, and this case is the only thing that exercises their ruled
+     * wording.
+     *
+     * It is a deliberate test of unreachable copy, and it is cheap: if the
+     * read is ever widened to the union, the strings are already right; if
+     * Design moves them to the fleet panel instead, this case is what points
+     * at the two that moved. Asserted here rather than left to a reader of
+     * the handoff document.
+     */
+    expect(auditActionLine("WAIVER_GRANTED", null)).toBe("Granted a fee waiver")
+    expect(auditActionLine("TENANT_ROLL_IMPORTED", null)).toBe(
+      "Imported the student roll"
+    )
+  })
+
+  it("matches the whole action and is not case-insensitive about it", () => {
+    // The wire writes SCREAMING_SNAKE. A lowercase or mixed-case action is
+    // not one of the ruled ten and must fall through rather than be coerced.
+    expect(auditActionLine("approve", "Grade")).toBe("Recorded approve · grade")
+    expect(auditActionLine("Waive", "Invoice")).toBe("Recorded waive · invoice")
   })
 })
