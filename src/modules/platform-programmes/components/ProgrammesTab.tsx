@@ -5,6 +5,7 @@ import {
   LEVELS_NOTE,
   RESET_LEVELS_BODY,
   levelsRow,
+  rollImportWarning,
   rungNameFromInput,
 } from "@/modules/platform-programmes/components/programme-levels"
 import { useState } from "react"
@@ -1576,6 +1577,57 @@ export function ProgrammesTab({
                       />
                     ))}
                   </div>
+
+                  {/*
+                    B183 §8's WARN BLOCK, "inside the Levels row, directly
+                    under the ladder" — which is here, immediately after the
+                    chips and before the note.
+
+                    B183 §8 rules the tone and the size: `--warn` text on
+                    `--warn-bg`, 12px, no bullet, no icon. B185 ask 2 rules the
+                    one number that held this lift for two bundles —
+                    `marginTop: 8`, "the largest spacing among the Levels row's
+                    own children", which the row's other children bear out (6
+                    on the chips, 5 on the note, 6 on the error, 8 on the save
+                    pair). The radius and padding are `FeeEditor.tsx:155-167`'s
+                    shipped inline warn note, not chosen here.
+
+                    INFORMATIONAL AND NEVER AN APPROVAL ISSUE, per §8: the
+                    programme stays approvable and openable, and the block
+                    disappears on its own once the importer's ceiling covers
+                    the ladder — so it is drawn outside `row.errorShown`, which
+                    is the ladder's own validation and a different thing.
+
+                    THE SENTENCES ARE `rollImportWarning`'s, which shipped with
+                    all three cases tested and no caller. This is the caller.
+                  */}
+                  {(() => {
+                    const warning = rollImportWarning(
+                      /*
+                       * GUARDED LIKE `levelsRow` ABOVE, and for the same
+                       * reason: the list's rows carry a trimmed programme and
+                       * can arrive with no `levels` at all. `rollImportWarning`
+                       * reads absent as "no ladder" and says nothing.
+                       */
+                      programme.levels ?? null,
+                      programme.durationYears
+                    )
+
+                    return warning === "" ? null : (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "var(--warn)",
+                          background: "var(--warn-bg)",
+                          borderRadius: 10,
+                          padding: "9px 12px",
+                          marginTop: 8,
+                        }}
+                      >
+                        {warning}
+                      </div>
+                    )
+                  })()}
 
                   {/* B161 §2, and the reason reading (b) was chosen. */}
                   <div

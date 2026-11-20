@@ -244,19 +244,54 @@ export function readinessSaid(
  */
 export const READINESS_READY = "Ready to take payments"
 
+/**
+ * THE TWO-CLAUSE STRING — B185 ask 8, which supersedes B138 §1c's header for
+ * the UNMET STATE ONLY.
+ *
+ * Three answers, and the third is the one that is easy to miss:
+ *   something to fix  "{n} of {applicable} ready · {unmet} to fix before payments open"
+ *   nothing to fix    "Ready to take payments"  (B138 §1c, unchanged)
+ *   applicable === 0  no header at all, so the empty string
+ *
+ * `applicable` EXCLUDES `not_applicable` AND NOTHING ELSE, which is the only
+ * arithmetic that makes the sentence add up: `pending_slice` stays applicable
+ * and therefore counts toward `n`, so `n + unmet === applicable` always and
+ * the reader is never shown a total with a gap in it. B138 §1c's state table
+ * stands — only `unmet` counts against readiness, and `pending_slice` never
+ * turns the header red — and keeping pending on the ready side is what honours
+ * it. Counting pending as neither would print "1 of 3 ready · 1 to fix" with a
+ * silent third clause nobody can find on the card.
+ *
+ * "FROM THIS SET ONLY" still governs both counts: the register grows and
+ * `compose()` folds go-live blockers in, so a clause with no `READINESS_REMEDY`
+ * entry is not drawn and must not be counted. A header counting those would
+ * send an operator looking for a row the card does not draw.
+ *
+ * NO HEADER WHEN NOTHING IS APPLICABLE, rather than "Ready to take payments".
+ * A school with no applicable clause has not been found ready; there is simply
+ * nothing to be ready about, and claiming readiness there is the green-line-
+ * over-a-configuration-that-collects-nothing failure this estate keeps finding.
+ * The card drops the element entirely — an empty string in a 13px bold div
+ * still occupies its `marginTop`.
+ */
 export function readinessHead(
   clauses: ReadonlyArray<Pick<ReadinessClause, "code" | "state">>
 ): string {
-  const unmet = clauses.filter(
-    (clause) =>
-      READINESS_REMEDY[clause.code] !== undefined && clause.state === "unmet"
+  const drawn = clauses.filter(
+    (clause) => READINESS_REMEDY[clause.code] !== undefined
+  )
+
+  const applicable = drawn.filter(
+    (clause) => clause.state !== "not_applicable"
   ).length
+
+  if (applicable === 0) return ""
+
+  const unmet = drawn.filter((clause) => clause.state === "unmet").length
 
   if (unmet === 0) return READINESS_READY
 
-  return unmet === 1
-    ? "1 thing to fix before payments open"
-    : `${unmet} things to fix before payments open`
+  return `${applicable - unmet} of ${applicable} ready · ${unmet} to fix before payments open`
 }
 
 /* ── The status pill, and the marks beside each clause ──────────────────── */

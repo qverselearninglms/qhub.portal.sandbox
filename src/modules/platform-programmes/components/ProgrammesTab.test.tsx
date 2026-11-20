@@ -2988,6 +2988,44 @@ describe("the levels row", () => {
 
   const rows = () => Array.from(host.querySelectorAll("button[aria-current]"))
 
+  /**
+   * B183 §8's WARN BLOCK, MOUNTED — the half `programme-levels.test.ts` cannot
+   * show. `rollImportWarning` shipped with all three sentences tested and no
+   * caller for two bundles, so a green composer suite proved only that the
+   * words were right, never that anything drew them.
+   *
+   * THE PAIR IS THE POINT. A 2-year ladder has a ceiling of 200
+   * (`max(100, durationYears * 100)`), so ND2 at 220 exceeds it and ND1 at 110
+   * does not — which is the "some but not all" case, the only one that
+   * interpolates a rung NAME. The second case is the same mount with the
+   * default 4-year degree, whose ladder is inside its ceiling: without it this
+   * pair would pass against a block that renders unconditionally.
+   */
+  it("warns when a named rung sits above the roll importer's ceiling", async () => {
+    mocks.detail.mockReturnValue({
+      data: aProgramme({
+        programCategory: "DIPLOMA",
+        durationYears: 2,
+        levels: [
+          { id: 1, name: "ND1", numericValue: 110 },
+          { id: 2, name: "ND2", numericValue: 220 },
+        ],
+      }),
+    })
+    await open()
+
+    expect(host.textContent).toContain(
+      "Roll import can't place students on ND2 yet."
+    )
+  })
+
+  it("draws no warn block when the ladder is inside its ceiling", async () => {
+    await open()
+
+    expect(chipValues()).toEqual(["100L", "200L", "300L", "400L"])
+    expect(host.textContent).not.toContain("Roll import can't place students")
+  })
+
   it("draws a degree's school default with nothing to save", async () => {
     await open()
 

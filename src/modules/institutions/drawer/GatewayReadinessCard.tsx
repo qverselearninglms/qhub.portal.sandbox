@@ -112,9 +112,20 @@ export function GatewayReadinessCard({ tenantId }: { tenantId: number }) {
         )}
       </div>
 
-      <div style={{ fontSize: 13, fontWeight: 600, marginTop: 12 }}>
-        {readinessHead(clauses)}
-      </div>
+      {/*
+        DROPPED ENTIRELY WHEN THERE IS NO HEADER — B185 ask 8's third case.
+        An empty string here would still render the div and its marginTop, so
+        the card would carry a 12px gap where a sentence used to be.
+      */}
+      {(() => {
+        const head = readinessHead(clauses)
+
+        return head === "" ? null : (
+          <div style={{ fontSize: 13, fontWeight: 600, marginTop: 12 }}>
+            {head}
+          </div>
+        )
+      })()}
 
       <div
         style={{

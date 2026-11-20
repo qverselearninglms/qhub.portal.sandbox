@@ -285,11 +285,18 @@ describe("the three that interpolate what the wire does not carry", () => {
   })
 })
 
-describe("§C1's header", () => {
-  it("counts the unmet rows and pluralises them", () => {
+describe("§C1's header, as B185 ask 8 rules it", () => {
+  /*
+   * THE PLURALISING VERSION IS GONE, and the rename is the point: B185 ask 8
+   * supersedes B138 §1c's header for the unmet state, so "1 thing to fix
+   * before payments open" is no longer a string this module can produce. A
+   * method name left as "pluralises them" over the new assertion would read
+   * as though the old copy still shipped.
+   */
+  it("says how many are ready and how many are left", () => {
     expect(
       readinessHead([clause("live_keys", "unmet"), clause("verify_key", "met")])
-    ).toBe("1 thing to fix before payments open")
+    ).toBe("1 of 2 ready · 1 to fix before payments open")
 
     expect(
       readinessHead([
@@ -297,14 +304,47 @@ describe("§C1's header", () => {
         clause("verify_key", "unmet"),
         clause("return_url", "unmet"),
       ])
-    ).toBe("3 things to fix before payments open")
+    ).toBe("0 of 3 ready · 3 to fix before payments open")
   })
 
   it("says so when there is nothing to fix", () => {
     expect(readinessHead([clause("live_keys", "met")])).toBe(
       "Ready to take payments"
     )
-    expect(readinessHead([])).toBe(READINESS_READY)
+  })
+
+  /*
+   * AN EMPTY CARD IS NOT A READY ONE. This asserted READINESS_READY until
+   * B185 ask 8 ruled "applicable is 0: no header" — a school with no
+   * applicable clause has not been found ready, there is nothing to be ready
+   * about, and the card drops the element rather than claiming it.
+   */
+  it("draws no header at all when nothing is applicable", () => {
+    expect(readinessHead([])).toBe("")
+
+    expect(
+      readinessHead([
+        clause("live_keys", "not_applicable"),
+        clause("verified_accounts", "not_applicable"),
+      ])
+    ).toBe("")
+  })
+
+  /*
+   * `pending_slice` IS ON THE READY SIDE, so the two numbers add up to the
+   * total. Counting it as neither would print a total with a gap in it and
+   * send an operator hunting for a row the card cannot show them. B138 §1c
+   * stands: it never turns the header red.
+   */
+  it("keeps n + unmet equal to applicable when a clause is pending", () => {
+    expect(
+      readinessHead([
+        clause("live_keys", "unmet"),
+        clause("verify_key", "pending_slice"),
+        clause("return_url", "met"),
+        clause("verified_accounts", "not_applicable"),
+      ])
+    ).toBe("2 of 3 ready · 1 to fix before payments open")
   })
 
   /**

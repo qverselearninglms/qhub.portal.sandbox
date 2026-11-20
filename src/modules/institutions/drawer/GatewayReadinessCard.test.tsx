@@ -164,18 +164,29 @@ describe("the readiness grid", () => {
 
     await render()
 
-    expect(text()).toContain("2 things to fix before payments open")
+    // B185 ask 8's two-clause string, mounted. Both numbers matter: the
+    // "of 3" is what proves `applicable` counts the drawn rows and not the
+    // register, and the "1 of" is what proves ready and unmet add up to it.
+    expect(text()).toContain("1 of 3 ready · 2 to fix before payments open")
   })
 
-  it("pluralises one remaining thing correctly", async () => {
+  /*
+   * THE PLURALISING CASE IS GONE, replaced by the one-unmet shape of the new
+   * string. B185 ask 8 supersedes B138 §1c's unmet header, so "1 thing to fix
+   * before payments open" is no longer producible and a case named for
+   * pluralising would be asserting copy that does not ship. The ruled string
+   * has no singular form to get wrong.
+   */
+  it("reads naturally when one clause is applicable and unmet", async () => {
     mocks.config.mockReturnValue(
       config({ readiness: [clause("checkout_key", "unmet")] })
     )
 
     await render()
 
-    expect(text()).toContain("1 thing to fix before payments open")
+    expect(text()).toContain("0 of 1 ready · 1 to fix before payments open")
     expect(text()).not.toContain("1 things")
+    expect(text()).not.toContain("thing to fix")
   })
 
   it("says it is ready when nothing is unmet", async () => {
@@ -210,12 +221,23 @@ describe("what the card does not draw", () => {
     expect(text()).not.toContain("never received")
   })
 
+  /**
+   * AND DRAWS NO HEADER, which is the half that changed.
+   *
+   * This asserted "Ready to take payments" until B185 ask 8 ruled "applicable
+   * is 0: no header". A response with no readiness array has no applicable
+   * clause, so the card has nothing to be ready about — claiming readiness
+   * there was a green line over a configuration nothing had been checked
+   * against. The surviving half of the case is unchanged and is the point: the
+   * card still renders rather than throwing.
+   */
   it("survives a response with no readiness array at all", async () => {
     mocks.config.mockReturnValue(config({ readiness: undefined }))
 
     await render()
 
     expect(text()).toContain("Payment gateway")
-    expect(text()).toContain("Ready to take payments")
+    expect(text()).not.toContain("Ready to take payments")
+    expect(text()).not.toContain("to fix before payments open")
   })
 })
