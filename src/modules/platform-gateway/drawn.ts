@@ -423,9 +423,20 @@ export const GATEWAY_PROVIDER_NAMES: Record<string, string> = {
    * "no webhook verifier is written from a guess".
    *
    * So the slug gets its drawn name — which is all a list needs to read
-   * correctly — and nothing here implies an adapter exists. Until one ships it
-   * shows as unavailable, "like Flutterwave, Remita and Interswitch", which
-   * are the three already in this map for the same reason.
+   * correctly — and nothing here implied an adapter existed.
+   *
+   * THE ADAPTER SHIPPED, 2026-11-07, and the "shows as unavailable, like
+   * Flutterwave, Remita and Interswitch" half of this note is no longer true
+   * of TransactPay. It opens checkouts, its amount unit is settled (MAJOR —
+   * naira, unlike Paystack's and Credo's kobo), and since the 2026-11-21
+   * payer-bears ruling a school can be pointed at it and remitted. Paystack
+   * the same, from 2026-10-31.
+   *
+   * THE THREE ABOVE IT ARE STILL NAME-ONLY. Flutterwave, Remita and
+   * Interswitch have no adapter, so they do not open checkouts and cannot be
+   * selected — which is why this map is still a map of names and not of
+   * capabilities, and why a surface that offers providers reads the API's
+   * per-provider flags rather than iterating this.
    */
   transactpay: "TransactPay",
 }
