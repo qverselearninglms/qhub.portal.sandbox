@@ -59,8 +59,12 @@ const config = (over: Record<string, unknown> = {}) => ({
      * back refused. Both chips greyed, silently, and only the one case that
      * presses a chip noticed.
      *
-     * The values are the server's own: `GatewayChargePayer::RECORDS_THE_BEARER`
-     * is `[credo, globalpay]`.
+     * THE VALUES WERE THE SERVER'S OWN AND PAYSTACK'S NO LONGER IS. Since
+     * the payer-bears ruling `GatewayChargePayer::RECORDS_THE_BEARER` holds
+     * four providers (credo, paystack, transactpay, globalpay), so the server
+     * sends `bearerRecordable: true` for Paystack too. The `false` below
+     * CONSTRUCTS B186's dormant state rather than reporting the live wire.
+     * B190 rules that state stays tested — do not align it with production.
      */
     providers: [
       {
@@ -152,14 +156,16 @@ describe("the chips", () => {
 
   it("writes the pointer row when another provider is pressed", async () => {
     /*
-     * PAYSTACK IS MADE RECORDABLE FOR THIS CASE ONLY.
+     * PAYSTACK IS RECORDABLE HERE — AND SINCE 2026-11-21, IN PRODUCTION TOO.
      *
-     * With the server's real `RECORDS_THE_BEARER` — `[credo, globalpay]` —
-     * Global Pay is the ONLY checkout provider B186 leaves selectable, and it
-     * is already this school's. So there is no second choosable chip to press
-     * and this case could not exercise the write at all. A provider whose
-     * bearer Qverse does record is a state the estate reaches the day one is
-     * added to that list, which is what this presses.
+     * When this was written `RECORDS_THE_BEARER` was `[credo, globalpay]`, so
+     * Global Pay was the ONLY checkout provider B186 left selectable, it was
+     * already this school's, there was no second choosable chip to press, and
+     * the override existed so this case could exercise the write at all. "A
+     * provider whose bearer Qverse does record is a state the estate reaches
+     * the day one is added to that list" — the payer-bears ruling added two,
+     * so this row now MATCHES the live wire and the case presses a chip an
+     * operator really can press. The override has become the fact.
      */
     mocks.config.mockReturnValue(
       config({
@@ -483,15 +489,18 @@ describe("the 'Not available yet' line — B170 §11", () => {
      * The line is ADDITIVE: §11 keeps the `opensCheckouts` filter, so naming
      * the waiting providers must not put any of them back in the picker.
      *
-     * THE THIRD CHIP IS THE GAP B186 RULES ON, and it is asserted here
-     * rather than hidden. TransactPay is connected and opens checkouts, so
-     * the card offers it — while the pointer write now refuses to store it,
-     * because no charge bearer can be recorded for it
-     * (`GatewayChargePayer::RECORDS_THE_BEARER` is Credo and Global Pay).
-     * Paystack is in the same position. So two of these three chips are a
-     * write the API 422s, which is exactly what B186's disabled-chip modifier
-     * closes. Asserted by exact value and in catalogue order: a
-     * `not.toContain` here would also pass if the row collapsed to nothing.
+     * ALL THREE CHIPS ARE WRITABLE NOW, AND THE EXPECTED VALUE IS UNCHANGED.
+     * When this was written TransactPay and Paystack were both offered here
+     * while the pointer write refused to store either, because no charge
+     * bearer could be recorded for them — two of these three chips were a
+     * write the API 422s, which is the gap B186's disabled-chip modifier
+     * closes. The payer-bears ruling put both on
+     * `GatewayChargePayer::RECORDS_THE_BEARER` (four providers now), so the
+     * write accepts all three and the modifier has no live members. This row
+     * never read the bearer flag — it filters on `opensCheckouts` — which is
+     * why the expectation did not move. Asserted by exact value and in
+     * catalogue order: a `not.toContain` here would also pass if the row
+     * collapsed to nothing.
      */
     mocks.config.mockReturnValue(config({ providers: catalogue }))
 

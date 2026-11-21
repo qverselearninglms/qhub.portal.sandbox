@@ -644,6 +644,29 @@ export function notAvailableYetNote(
  * connected to them — B186, in the card's own order.
  *
  * ===================================================================
+ * DORMANT SINCE 2026-11-21, AND KEPT ON PURPOSE — B190
+ * ===================================================================
+ * "Dormant: no provider is in this state today. Guarded by
+ * test_nothing_a_school_can_pay_through_is_unremittable."
+ *
+ * The payer-bears ruling put Paystack and TransactPay on
+ * `GatewayChargePayer::RECORDS_THE_BEARER`, so it now holds FOUR providers
+ * and the live set this function answers over is EMPTY. B190 rules the state
+ * stays drawn and stays tested anyway: deleting the drawing would mean the
+ * next adapter without a bearer answer lands with no designed state, which
+ * is "the three-week gap this whole thread came from".
+ *
+ * SO EVERY CASE THAT RENDERS A SENTENCE FOR THIS LINE NOW CONSTRUCTS ITS
+ * PROVIDER. None of those fixtures is a wire shape the server sends today.
+ * Do not align them with production — that deletes the only coverage this
+ * state has, which is the thing B190 ruled against.
+ *
+ * The guard that keeps the live set empty is in the API, not here:
+ * `WhoBoreTheGatewayChargeTest::test_nothing_a_school_can_pay_through_is_unremittable`
+ * reddens on the day an adapter opens checkouts with no bearer answer, so
+ * this drawing is reached deliberately and not at some month end.
+ *
+ * ===================================================================
  * WHY THIS IS NOT THE "NOT AVAILABLE YET" LINE
  * ===================================================================
  * The two are adjacent and say opposite things. That line is about providers
@@ -1044,9 +1067,13 @@ export type StudentsSeeCopy = {
  *
  *  5. NOT CREDO (B185 ask 3). Keyed on the PROVIDER and deliberately not on
  *     the served `bearerRecordable` flag, which looks like the predicate and
- *     is not: `GatewayChargePayer::RECORDS_THE_BEARER` is `[credo, globalpay]`,
- *     so that flag is TRUE for Global Pay while ask 3 puts Global Pay inside
- *     this branch by name. `credo_bearer` is the only bearer row among the
+ *     is not: `GatewayChargePayer::RECORDS_THE_BEARER` held `[credo,
+ *     globalpay]` when this was written and holds FOUR providers since the
+ *     payer-bears ruling (credo, paystack, transactpay, globalpay), so that
+ *     flag is TRUE for Global Pay, Paystack and TransactPay while ask 3 puts
+ *     all three inside this branch by name. The gap keying on the flag would
+ *     open has WIDENED since; it has not closed. `credo_bearer` is still the
+ *     only bearer row among the
  *     declared gateway keys, so `provider !== "credo"` is the set ask 3 names.
  *     No link: B187 — "the sentence points at the statement, and there's
  *     nothing in Settlements to change".

@@ -688,10 +688,20 @@ describe("the 'Not available yet' line — B170 §11", () => {
 
 describe("the reason line for a connected provider that cannot be chosen — B186", () => {
   /*
-   * TODAY'S ESTATE, read off the server's own facts rather than invented:
+   * THE ESTATE AS IT WAS — AND, SINCE 2026-11-21, A CONSTRUCTED STATE.
    * `PaymentGatewayRegistry::PROVIDERS` order, `ADAPTERS` for `hasAdapter`,
    * each client's `opensCheckouts()`, and `GatewayChargePayer::
-   * RECORDS_THE_BEARER` (Credo and Global Pay) for `bearerRecordable`.
+   * RECORDS_THE_BEARER` for `bearerRecordable` — which held Credo and Global
+   * Pay when this was written and holds FOUR providers since the payer-bears
+   * ruling (credo, paystack, transactpay, globalpay).
+   *
+   * So the `false` on Paystack and TransactPay below is no longer read off
+   * the server. This line's live set is EMPTY and every case in this describe
+   * constructs a provider in B186's dormant state. B190 rules the state stays
+   * drawn and stays tested, so do NOT align these rows with production — that
+   * deletes the only coverage it has. The guard keeping the live set empty is
+   * the API's
+   * `WhoBoreTheGatewayChargeTest::test_nothing_a_school_can_pay_through_is_unremittable`.
    *
    * Credo is the row worth reading twice: its bearer IS recordable — it is
    * the provider `credo_bearer` exists for — and it is still not a chip,
@@ -1063,9 +1073,11 @@ describe("what students see · branch 5, a non-Credo provider", () => {
    * THE TRAP THIS CASE EXISTS FOR.
    *
    * `bearerRecordable` is served per provider and looks exactly like this
-   * branch's predicate. It is not: `GatewayChargePayer::RECORDS_THE_BEARER` is
-   * `[credo, globalpay]`, so the flag is TRUE for Global Pay — while ask 3
-   * puts Global Pay inside this branch by name. A composer keyed on the flag
+   * branch's predicate. It is not: `GatewayChargePayer::RECORDS_THE_BEARER`
+   * held `[credo, globalpay]` when this was written and holds four providers
+   * since the payer-bears ruling, so the flag is TRUE for Global Pay,
+   * Paystack and TransactPay — while ask 3 puts all three inside this branch
+   * by name. The trap has WIDENED, not closed. A composer keyed on the flag
    * would send Global Pay looking for a `credo_bearer` row it has no
    * declaration for, and would word the fee-deducted sentence at a school
    * whose students may be paying the charge on top.
