@@ -1079,16 +1079,26 @@ describe("what students see · branch 5, a non-Credo provider", () => {
     expect(copy?.body).not.toContain("deducted at settlement and borne by")
   })
 
-  it("says nothing for a provider Design has not named", () => {
+  it("calls a provider Design has not named 'the gateway'", () => {
     /*
-     * NOT the slug. An earlier version of this case pinned
-     * "Whether monnify's charge is added at checkout", which put a word
-     * Design never worded inside ruled copy — and because the case pinned it,
-     * the test and the code agreed with each other while both diverged from
-     * ask 3. `providerName`'s slug fallback is right for a label and wrong in
-     * a sentence, which `webhookSub` records at drawn.ts:467-471.
+     * NOT the slug, and no longer silence either.
+     *
+     * An earlier version pinned "Whether monnify's charge is added at
+     * checkout", which put a word Design never worded inside ruled copy — and
+     * because the case pinned it, the test and the code agreed while both
+     * diverged from ask 3. We then rendered nothing and asked. B188 ruled the
+     * fallback: "the gateway", "a single possessive and true for any
+     * provider".
      */
-    expect(studentsSee(seeState({ provider: "monnify" }))).toBeNull()
+    expect(studentsSee(seeState({ provider: "monnify" }))?.body).toBe(
+      "Students pay the invoice amount. Whether the gateway's charge is " +
+        "added at checkout or deducted at settlement depends on the merchant " +
+        "account. Each line on the monthly statement says which."
+    )
+
+    expect(studentsSee(seeState({ provider: "monnify" }))?.body).not.toContain(
+      "monnify"
+    )
   })
 
   it("still words every provider Design HAS named", () => {
@@ -1285,20 +1295,34 @@ describe("what students see · B187 ask 1's link table, as a table", () => {
 })
 
 describe("what students see · the states that render nothing", () => {
-  it("says nothing rather than dangling a name it does not have", () => {
-    // Branches 1, 4 and 6 all interpolate the short name. With none, they read
-    // "borne by .", "isn't set for  yet." and "'s Credo charge setting".
-    expect(
-      studentsSee(seeState({ settlementBearer: null, shortName: "" }))
-    ).toBeNull()
-
+  it("calls a school with no short name 'this school', in all three branches", () => {
+    /*
+     * B188: "use **this school** for {short} in every branch that
+     * interpolates it … The card is kept, as B184 ask 10 meant." All three of
+     * these rendered nothing before it.
+     */
     expect(
       studentsSee(seeState({ settlementBearer: "school", shortName: "   " }))
-    ).toBeNull()
+        ?.body
+    ).toContain("borne by this school.")
 
     expect(
-      studentsSee(seeState({ credoBearer: null, shortName: "" }))
-    ).toBeNull()
+      studentsSee(seeState({ settlementBearer: null, shortName: "" }))?.body
+    ).toBe(
+      "Students pay the invoice amount. Who bears the gateway fee isn't set " +
+        "for this school yet."
+    )
+  })
+
+  it("capitalises it at the head of the sixth state's sentence", () => {
+    // B188 gives that branch its own form, and only that branch: the other
+    // two interpolate mid-sentence and take the lower-case one.
+    expect(
+      studentsSee(seeState({ credoBearer: null, shortName: "" }))?.body
+    ).toBe(
+      "This school's Credo charge setting is missing, so its monthly " +
+        "statement can't be produced until Qverse sets it."
+    )
   })
 
   it("still names Qverse where the school's own name is missing", () => {

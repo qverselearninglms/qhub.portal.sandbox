@@ -983,6 +983,17 @@ export type StudentsSeeState = {
 const BEARER_SCHOOL = "school"
 const BEARER_QVERSE = "qverse"
 
+/**
+ * What fills a slot the estate has no proper noun for — B188.
+ *
+ * Neither is a placeholder we chose: the gateway one is ruled for a provider
+ * Design has not named, and the school one for a school with no short name,
+ * "in every branch that interpolates it".
+ */
+const UNNAMED_GATEWAY = "the gateway"
+
+const UNNAMED_SCHOOL = "this school"
+
 /** `credo_bearer`'s two members — `GatewayChargePayer::CREDO_PAYER_PAYS` is "0". */
 const CREDO_PAYER_PAYS = "0"
 const CREDO_INSTITUTION_PAYS = "1"
@@ -1046,25 +1057,35 @@ export type StudentsSeeCopy = {
  *     'school' is "the setting settlement actually runs on" and takes branch 1.
  *
  * ===================================================================
- * THE STATES THAT RENDER NOTHING, AND WHY EACH IS NOT A GUESS
+ * ONE STATE RENDERS NOTHING, DOWN FROM THREE
  * ===================================================================
- * B187 ask 3 removed the sixth state from this list by wording it. What is
- * left is only the cases where a ruled sentence has a slot and nothing true to
- * put in it:
+ * B187 ask 3 worded the sixth state and B188 worded the other two, so the
+ * silences this composer kept while the questions were open are gone:
  *
- *  - NO PROVIDER CHOSEN. Branch 5's sentence needs a gateway name and there is
- *    none; "Whether 's charge is added" is not a sentence.
- *  - A PROVIDER DESIGN HAS NOT NAMED. See the note in the branch below: the
- *    slug belongs on a label, never inside ruled copy.
- *  - NO SHORT NAME. Branches 1, 4 and 6 all interpolate it, and a blank reads
- *    "borne by .", "isn't set for  yet." or "'s Credo charge setting". B187
- *    answered the other two states and left this one, so it stays asked
- *    rather than decided quietly; Qverse's own branch does not interpolate the
- *    school, so a blank name does not silence it.
+ *  - A PROVIDER DESIGN HAS NOT NAMED now takes **"the gateway"** (B188) —
+ *    "a single possessive and true for any provider. Don't stay silent, and
+ *    don't print the slug."
+ *  - NO SHORT NAME now takes **"this school"** (B188), in every branch that
+ *    interpolates it, capitalised at the head of the sixth state's sentence.
+ *
+ * What is left is one case, and B188 did not reach it:
+ *
+ *  - NO PROVIDER CHOSEN AT ALL. Not the same as an unnamed one — a school
+ *    that has chosen no gateway takes no payments through any, so "Whether
+ *    the gateway's charge is added at checkout" would describe a checkout
+ *    that cannot happen. It renders nothing and is asked.
  */
 export function studentsSee(state: StudentsSeeState): StudentsSeeCopy | null {
   const provider = state.provider.trim()
-  const short = state.shortName.trim()
+
+  /*
+   * B188: a school with no short name takes **"this school"** rather than
+   * silence — "The card is kept, as B184 ask 10 meant." So every branch that
+   * interpolates the name has one to interpolate, and the only state this
+   * composer still declines to word is a school that has chosen no provider
+   * at all, which B188 did not reach and which takes no payments anyway.
+   */
+  const short = state.shortName.trim() || UNNAMED_SCHOOL
 
   if (provider === "") return null
 
@@ -1092,10 +1113,13 @@ export function studentsSee(state: StudentsSeeState): StudentsSeeCopy | null {
      * slug, so the test and the code agreed while both diverged from ask 3.
      * That is why the guard is written against the map it must be written
      * against, with the reason beside it.
+     *
+     * B188 RULED THE FALLBACK, so this branch is no longer silent: **"the
+     * gateway"**, which "reads 'Whether the gateway's charge is added at
+     * checkout or deducted at settlement…'. That's a single possessive and
+     * true for any provider. Don't stay silent, and don't print the slug."
      */
-    const gateway = GATEWAY_PROVIDER_NAMES[provider]
-
-    if (gateway === undefined) return null
+    const gateway = GATEWAY_PROVIDER_NAMES[provider] ?? UNNAMED_GATEWAY
 
     return {
       body:
@@ -1123,11 +1147,16 @@ export function studentsSee(state: StudentsSeeState): StudentsSeeCopy | null {
     // B187 ask 3. The ledger refuses to guess here — `credoPayerPays` throws
     // `chargePayerUnknown` rather than defaulting — and so does this sentence:
     // it names the gap and makes no claim about who pays.
-    if (short === "") return null
+    /*
+     * CAPITALISED HERE AND NOWHERE ELSE. B188 gives the sixth state's own
+     * form: "This school's Credo charge setting is missing, …". The other two
+     * branches interpolate mid-sentence and take the lower-case form.
+     */
+    const named = short === UNNAMED_SCHOOL ? "This school" : short
 
     return {
       body:
-        `${short}'s Credo charge setting is missing, so its monthly ` +
+        `${named}'s Credo charge setting is missing, so its monthly ` +
         "statement can't be produced until Qverse sets it.",
       link: null,
       tone: "warn",
@@ -1139,19 +1168,15 @@ export function studentsSee(state: StudentsSeeState): StudentsSeeCopy | null {
   if (bearer === BEARER_SCHOOL || bearer === BEARER_QVERSE) {
     const named = bearer === BEARER_QVERSE ? "Qverse" : short
 
-    if (named !== "") {
-      return {
-        body:
-          "Students pay the invoice amount. Nothing is added at checkout. " +
-          `The gateway fee (${gatewayFeeTerms()}) is deducted at settlement ` +
-          `and borne by ${named}.`,
-        link: "Change in Settlements",
-        tone: "muted",
-      }
+    return {
+      body:
+        "Students pay the invoice amount. Nothing is added at checkout. " +
+        `The gateway fee (${gatewayFeeTerms()}) is deducted at settlement ` +
+        `and borne by ${named}.`,
+      link: "Change in Settlements",
+      tone: "muted",
     }
   }
-
-  if (short === "") return null
 
   // B187 shortened this sentence so the link could carry its action; B184
   // ask 10's own final clause is now the link text below.

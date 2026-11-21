@@ -345,25 +345,33 @@ describe("what students see · B187 ask 3's sixth state", () => {
 })
 
 describe("what students see · when it renders nothing at all", () => {
-  it("draws no card where the composer words no sentence", async () => {
-    // A school that has chosen no provider, and one pointed at a provider
-    // Design has not named. The composer's docblock says why each is silent;
-    // what matters here is that silence is a MISSING CARD and not an empty
-    // one — "an empty card with a heading reads as a broken feature".
+  it("draws no card for a school that has chosen no provider", async () => {
+    /*
+     * THE ONE STATE LEFT, and it is not the same as an unnamed provider. A
+     * school with no gateway takes no payments through any, so branch 5's
+     * sentence would describe a checkout that cannot happen. Silence here is
+     * a MISSING CARD and not an empty one — "an empty card with a heading
+     * reads as a broken feature".
+     */
     await mount(gateway("", null), settlement("school"))
-    expect(text()).toBe("")
-
-    await act(async () => {
-      root.unmount()
-    })
-    host.remove()
-
-    await mount(gateway("monnify", null), settlement("school"))
     expect(text()).toBe("")
   })
 
-  it("draws no card for a school with no short name", async () => {
+  it("draws the card for a provider Design has not named", async () => {
+    // B188 ended this silence: "the gateway" in the slot, never the slug.
+    await mount(gateway("monnify", null), settlement("school"))
+
+    expect(text()).toContain(
+      "Whether the gateway's charge is added at checkout"
+    )
+    expect(text()).not.toContain("monnify")
+  })
+
+  it("draws the card for a school with no short name", async () => {
+    // B188: "this school" in every branch that interpolates it, and the card
+    // is kept — "as B184 ask 10 meant".
     await mount(gateway("credo", "1"), settlement(null), "")
-    expect(text()).toBe("")
+
+    expect(text()).toContain("isn't set for this school yet")
   })
 })
