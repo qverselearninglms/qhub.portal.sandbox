@@ -50,12 +50,44 @@ const config = (over: Record<string, unknown> = {}) => ({
   data: {
     provider: "globalpay",
     hasAdapter: true,
+    /*
+     * `bearerRecordable` IS SET ON EVERY ROW, and it has to be.
+     *
+     * The hook is mocked, so zod never runs and its `.default(true)` never
+     * applies — an omitted flag arrives as `undefined`, and B186's predicate
+     * reads `!bearerRecordable`, so `!undefined` is TRUE and EVERY chip came
+     * back refused. Both chips greyed, silently, and only the one case that
+     * presses a chip noticed.
+     *
+     * The values are the server's own: `GatewayChargePayer::RECORDS_THE_BEARER`
+     * is `[credo, globalpay]`.
+     */
     providers: [
-      { provider: "globalpay", hasAdapter: true, opensCheckouts: true },
-      { provider: "paystack", hasAdapter: true, opensCheckouts: true },
+      {
+        provider: "globalpay",
+        hasAdapter: true,
+        opensCheckouts: true,
+        bearerRecordable: true,
+      },
+      {
+        provider: "paystack",
+        hasAdapter: true,
+        opensCheckouts: true,
+        bearerRecordable: false,
+      },
       // Verify-only: registered, opens nothing, and B84 says not selectable.
-      { provider: "credo", hasAdapter: true, opensCheckouts: false },
-      { provider: "remita", hasAdapter: false, opensCheckouts: false },
+      {
+        provider: "credo",
+        hasAdapter: true,
+        opensCheckouts: false,
+        bearerRecordable: true,
+      },
+      {
+        provider: "remita",
+        hasAdapter: false,
+        opensCheckouts: false,
+        bearerRecordable: false,
+      },
     ],
     mode: "live",
     modeLabel: "Live",
@@ -119,7 +151,34 @@ describe("the chips", () => {
   })
 
   it("writes the pointer row when another provider is pressed", async () => {
-    mocks.config.mockReturnValue(config())
+    /*
+     * PAYSTACK IS MADE RECORDABLE FOR THIS CASE ONLY.
+     *
+     * With the server's real `RECORDS_THE_BEARER` — `[credo, globalpay]` —
+     * Global Pay is the ONLY checkout provider B186 leaves selectable, and it
+     * is already this school's. So there is no second choosable chip to press
+     * and this case could not exercise the write at all. A provider whose
+     * bearer Qverse does record is a state the estate reaches the day one is
+     * added to that list, which is what this presses.
+     */
+    mocks.config.mockReturnValue(
+      config({
+        providers: [
+          {
+            provider: "globalpay",
+            hasAdapter: true,
+            opensCheckouts: true,
+            bearerRecordable: true,
+          },
+          {
+            provider: "paystack",
+            hasAdapter: true,
+            opensCheckouts: true,
+            bearerRecordable: true,
+          },
+        ],
+      })
+    )
 
     await render()
 
@@ -137,6 +196,119 @@ describe("the chips", () => {
       key: "gateway_provider",
       payload: { value: "paystack" },
     })
+  })
+
+  it("greys a provider whose charge bearer Qverse cannot record", async () => {
+    mocks.config.mockReturnValue(config())
+
+    await render()
+
+    const chip = (name: string) =>
+      Array.from(host.querySelectorAll("button")).find(
+        (b) => (b.textContent ?? "").trim() === name
+      )
+
+    const paystack = chip("Paystack")
+    const globalpay = chip("Global Pay")
+
+    // B186: "the chip uses the selectable geometry with --txt4 text and
+    // --panel fill … and isn't focusable as a choice". `disabled` is what
+    // takes it out of the tab order while keeping the <button> the
+    // product-wide focus ruling asks for.
+    expect(paystack?.hasAttribute("disabled")).toBe(true)
+    expect(paystack?.getAttribute("style")).toContain("var(--txt4)")
+
+    // And the discriminating half: the one Qverse CAN record is untouched.
+    expect(globalpay?.hasAttribute("disabled")).toBe(false)
+    expect(globalpay?.getAttribute("style")).not.toContain("var(--txt4)")
+  })
+
+  it("writes nothing when a greyed provider is pressed", async () => {
+    mocks.config.mockReturnValue(config())
+
+    await render()
+
+    const paystack = Array.from(host.querySelectorAll("button")).find(
+      (b) => (b.textContent ?? "").trim() === "Paystack"
+    )
+
+    await act(async () => {
+      paystack?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+
+    expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
+  it("says why, in B186's words, under the chip row", async () => {
+    mocks.config.mockReturnValue(config())
+
+    await render()
+
+    const text = host.textContent ?? ""
+
+    expect(text).toContain(
+      "Paystack is connected, but can't be selected until Qverse records " +
+        "who bears its charge."
+    )
+
+    const line = Array.from(host.querySelectorAll("div")).find((d) =>
+      (d.textContent ?? "").startsWith("Paystack is connected, but")
+    )
+    const style = line?.getAttribute("style") ?? ""
+
+    // 12px / --txt3 are B186's; marginTop 6 and the 1.5 are B188 item 1's.
+    expect(style).toContain("font-size: 12px")
+    expect(style).toContain("var(--txt3)")
+    expect(style).toContain("margin-top: 6px")
+    expect(style).toContain("line-height: 1.5")
+  })
+
+  it("puts the reason line BEFORE B170 §11's muted line", async () => {
+    /*
+     * B188 item 1, the value this mount waited on: "The reason line comes
+     * first, directly under the chip row … B170 §11's muted line follows it
+     * with its own unchanged spacing. The reason line explains why the chips
+     * above it look the way they do, so it sits against them. The muted line
+     * is general and goes last."
+     *
+     * Both lines live in one slot, so nothing but their order distinguishes a
+     * correct mount from an inverted one — and a card that rendered them the
+     * other way round would pass every other case in this file.
+     */
+    mocks.config.mockReturnValue(config())
+
+    await render()
+
+    const text = host.textContent ?? ""
+    const reason = text.indexOf("Paystack is connected, but")
+    const muted = text.indexOf("Remita")
+
+    expect(reason).toBeGreaterThan(-1)
+    // Named rather than passed as a message: toBeGreaterThan takes no second
+    // argument, and the pair only discriminates if BOTH lines are on screen.
+    expect(muted, "§11's muted line did not render at all").toBeGreaterThan(-1)
+    expect(reason).toBeLessThan(muted)
+  })
+
+  it("draws no reason line when every connected provider is recordable", async () => {
+    mocks.config.mockReturnValue(
+      config({
+        providers: [
+          {
+            provider: "globalpay",
+            hasAdapter: true,
+            opensCheckouts: true,
+            bearerRecordable: true,
+          },
+        ],
+      })
+    )
+
+    await render()
+
+    expect(host.textContent ?? "").not.toContain(
+      "can't be selected until Qverse"
+    )
   })
 
   it("writes nothing when the school's current provider is pressed", async () => {

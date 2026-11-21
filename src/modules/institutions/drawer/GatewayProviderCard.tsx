@@ -5,7 +5,10 @@ import { toast } from "sonner"
 import { writeFailure } from "@/modules/platform-fee-collection/drawn"
 import { dayYearWat } from "@/lib/datetime"
 import {
+  bearerUnselectableNote,
+  chipDisabledTone,
   chipTone,
+  chipsRefusedForBearer,
   fieldOwner,
   fieldsHead,
   fieldTier,
@@ -79,6 +82,19 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
    */
   const notAvailable = notAvailableYetNote(data.providers ?? null)
 
+  /*
+   * B186's refused chips, and the line that says why — mounted together,
+   * which is the whole reason this waited.
+   *
+   * Regrading two chips WITHOUT the line greys them and explains nothing,
+   * which is the opposite of what this card's disabled state exists for: the
+   * question an operator has is "why can't I remove this one". So the mount
+   * waited on B188 item 1 for the one value B186 did not give — where the
+   * line sits relative to §11's muted line in the same slot.
+   */
+  const refused = chipsRefusedForBearer(data.providers ?? null)
+  const bearerNote = bearerUnselectableNote(data.providers ?? null)
+
   // `dayYearWat` so the date reads as every other date in the console does.
   const legacy = legacyNote(data.legacy ?? null, dayYearWat)
 
@@ -151,18 +167,28 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
         {selectable.map((entry) => {
           const on = entry.provider === data.provider
 
+          /*
+           * B186: a provider whose charge bearer Qverse cannot record is
+           * connected but not choosable. STILL A `<button>` and still
+           * `disabled` — the ruling says it "isn't focusable as a choice",
+           * and `disabled` is what takes it out of the tab order while
+           * keeping the element the product-wide focus ruling asks for.
+           */
+          const cannot = refused.includes(entry.provider)
+          const frozen = setRow.isPending || cannot
+
           return (
             <button
               key={entry.provider}
               type="button"
               onClick={() => choose(entry.provider)}
-              disabled={setRow.isPending}
+              disabled={frozen}
               style={{
                 fontSize: 12,
-                ...chipTone(on),
+                ...(cannot ? chipDisabledTone() : chipTone(on)),
                 padding: "6px 11px",
                 borderRadius: 9,
-                cursor: setRow.isPending ? "default" : "pointer",
+                cursor: frozen ? "default" : "pointer",
                 whiteSpace: "nowrap",
                 fontFamily: "inherit",
               }}
@@ -172,6 +198,30 @@ export function GatewayProviderCard({ tenantId }: { tenantId: number }) {
           )
         })}
       </div>
+
+      {/*
+        B186's reason line, and it comes FIRST.
+
+        B188 item 1 settles the order these two have waited on: "The reason
+        line comes first, directly under the chip row at `marginTop: 6`. B170
+        §11's muted line follows it with its own unchanged spacing. The reason
+        line explains why the chips above it look the way they do, so it sits
+        against them. The muted line is general and goes last."
+
+        12px `--txt3` is B186's own; the 1.5 line height is B188's, for both.
+      */}
+      {bearerNote !== null && (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt3)",
+            marginTop: 6,
+            lineHeight: 1.5,
+          }}
+        >
+          {bearerNote}
+        </div>
+      )}
 
       {/*
         B170 §11's muted line — MI:3491, `<sc-if value="{{ pgSoonOn }}">`.
