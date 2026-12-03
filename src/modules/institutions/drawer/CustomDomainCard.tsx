@@ -9,6 +9,7 @@ import apiClient from "@/lib/clients/apiClient"
 import { dayYearWat } from "@/lib/datetime"
 import { instantHost } from "@/lib/tenant/instantHost"
 import { institutionKeys } from "@/modules/institutions/hooks/query-keys"
+import { DOMAIN_INVALID } from "@/modules/institutions/wizardAdmin"
 import type { Infrastructure } from "@/modules/platform-infrastructure/types"
 import {
   MissingPermissionBanner,
@@ -471,7 +472,7 @@ export function staffEmailDomainKey(tenantId: number) {
  * its own tests and its other callers, so the two are joined here — at the
  * card, which is the only place the ruled sentence is owed.
  */
-const API_NOT_A_DOMAIN = "must contain a dot"
+const API_NOT_A_DOMAIN = DOMAIN_INVALID
 
 /**
  * How a refused save is shown.

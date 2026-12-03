@@ -78,13 +78,13 @@ import {
   ADMIN_NAME_LABEL,
   ADMIN_NAME_PLACEHOLDER,
   adminEmailPlaceholder,
-  adminEmailRefusal,
   announcedRunCompletions,
   claimRunCompletion,
   COURSES_NOTE,
   customHostDefault,
   DEFAULT_LEVELS,
   DEFAULT_ROLL_METHOD,
+  DOMAIN_INVALID,
   HOST_HINT_SEED_SLUG,
   HOST_LABEL,
   HOST_PLACEHOLDER,
@@ -391,24 +391,37 @@ describe("the request schema", () => {
     expect(wire).not.toContain("adminUsername")
   })
 
-  it("refuses an address off the official domain inline, on the email field", () => {
-    expect(
-      issuesAt(filled({ adminEmail: "r.osei@gmail.com" }), "adminEmail").map(
-        codePoints
+  /**
+   * INVERTED ON 2026-12-03 — D12 IS WITHDRAWN.
+   *
+   * This test asserted the opposite: that `r.osei@gmail.com` drew B140 §2's
+   * "Use an address on unilag.edu.ng — admin accounts must use the school's
+   * domain." under the email field, and nowhere else. The product owner
+   * withdrew the ruling, in their own words — a staff address "must not be
+   * custom mail" — so the sentence, `adminEmailRefusal` and the superRefine
+   * that added the issue are all deleted.
+   *
+   * ASSERTED THROUGH THE SCHEMA AND NOT AS AN ABSENT EXPORT, because the
+   * schema is what the wizard actually runs: if the comparison came back by
+   * any route, the form would refuse a personal address again and this would
+   * fail. The parse must SUCCEED — not merely leave `adminEmail` clean — so
+   * that a sentence relocated to another field cannot pass either.
+   */
+  it("accepts an address off the official domain now that D12 is withdrawn", () => {
+    for (const adminEmail of [
+      "r.osei@gmail.com",
+      "r.osei@mail.unilag.edu.ng",
+      "R.Osei@UNILAG.EDU.NG",
+    ]) {
+      const parsed = provisionInstitutionSchema.safeParse(
+        filled({ adminEmail })
       )
-    ).toEqual([
-      codePoints(
-        "Use an address on unilag.edu.ng — admin accounts must use the school's domain."
-      ),
-    ])
-    // Nowhere else: the sentence belongs under the email field.
-    const parsed = provisionInstitutionSchema.safeParse(
-      filled({ adminEmail: "r.osei@gmail.com" })
-    )
-    expect(parsed.success).toBe(false)
-    expect(
-      parsed.success ? [] : parsed.error.issues.map((i) => i.path.join("."))
-    ).toEqual(["adminEmail"])
+
+      expect(
+        parsed.success ? [] : parsed.error.issues.map((i) => i.path.join("."))
+      ).toEqual([])
+      expect(parsed.success).toBe(true)
+    }
   })
 
   it("trims what it hands the API", () => {
@@ -426,66 +439,97 @@ describe("the request schema", () => {
   })
 })
 
-describe("adminEmailRefusal", () => {
+/**
+ * THE GUARD D12'S REVERSAL MOVED, rather than deleted.
+ *
+ * `adminEmailRefusal` stood here with six cases: on-domain whatever the case,
+ * B140 §2's sentence for another domain, exact-not-suffix, the LAST "@" as
+ * `StaffEmailRule::domainOf` reads it, and silence until there was an address
+ * and a rule. All six are gone with the ruling.
+ *
+ * BUT THAT COMPARISON WAS ALSO THE ONLY GUARD ON THE SHAPE OF THE STORED
+ * RULE, which is the part that would have gone unnoticed. A value was
+ * reachable only if it exactly equalled the domain part of an address that
+ * had already passed an `email` check, so `unilag`, `unilag.` and
+ * `dean@unilag.edu.ng` were unreachable by construction. With the comparison
+ * deleted the operator can type any of them, and a rule that matches no
+ * address silently stops `StaffEmailRule::isOnDomain()` — the alumni claim's
+ * email step — recognising a school address at all. A refusal that goes quiet
+ * is worse than one that fires.
+ *
+ * SO THE SHAPE RULE MOVES TO THE FIELD IT BELONGS TO, in the words the PATCH
+ * verb has always used for the same column: `TenantController::DOMAIN_INVALID`
+ * (canonical in `StaffEmailRule` since the reversal), which the Custom domain
+ * card in the drawer already draws. Nothing new is composed here —
+ * `ProvisionTenantRequest` gained the same regex, the same sentence and the
+ * same `max:190`, so the wizard and the API refuse the same set.
+ */
+describe("the official-domain shape rule", () => {
+  it("refuses a domain that is not one, in the console's own words", () => {
+    for (const typed of [
+      "unilag",
+      "unilag.",
+      ".unilag.edu.ng",
+      "dean@unilag.edu.ng",
+      "unilag edu ng",
+      "-unilag.edu.ng",
+      "unilag..edu.ng",
+    ]) {
+      expect(
+        issuesAt(filled({ staffEmailDomain: typed }), "staffEmailDomain")
+      ).toEqual([DOMAIN_INVALID])
+    }
+  })
+
   /*
-   * B140 §2, composed here rather than imported, so a change to the drawn
-   * sentence has to be made twice — once in the module and once against the
-   * ruling's own words — instead of a test that reads the value it checks.
-   *
-   * IT IS NOT `offDomainRefusal`. That one is the lecturer invite modal's
-   * line (IP39:1444) and stays the lecturer's; §2 draws a different sentence
-   * for a different reader, and the pair is asserted apart below.
+   * THE SENTENCE IS THE API'S, NOT A SECOND COPY. Four words, drawn as four
+   * words: the decision of record does not pad this state into a sentence,
+   * and the controller's own docblock gives the reason it must not be
+   * reworded per boundary — "A message reworded here is a message that
+   * reaches the operator reworded."
    */
-  const refusal = (domain: string) =>
-    `Use an address on ${domain} — admin accounts must use the school's domain.`
-
-  it("accepts an address on the domain, whatever its case", () => {
-    expect(
-      adminEmailRefusal("registrar@unilag.edu.ng", "unilag.edu.ng")
-    ).toBeNull()
-    expect(
-      adminEmailRefusal("R.Osei@UNILAG.EDU.NG", " Unilag.Edu.Ng ")
-    ).toBeNull()
+  it("says it in the API's four words", () => {
+    expect(codePoints(DOMAIN_INVALID)).toEqual(codePoints("must contain a dot"))
   })
 
-  it("refuses another domain in B140 §2's words, naming the rule", () => {
-    expect(adminEmailRefusal("r.osei@gmail.com", " Unilag.Edu.Ng ")).toBe(
-      refusal("unilag.edu.ng")
-    )
+  it("accepts the domains the estate already stores, whatever their case", () => {
+    for (const typed of [
+      "unilag.edu.ng",
+      " UNILAG.EDU.NG ",
+      "lasu.edu.ng",
+      "students.unilag.edu.ng",
+      "my-school.edu.ng",
+      "qhub.africa",
+    ]) {
+      expect(
+        issuesAt(filled({ staffEmailDomain: typed }), "staffEmailDomain")
+      ).toEqual([])
+    }
   })
 
-  it("is exact on the domain part, as the API is: a subdomain is refused", () => {
-    expect(adminEmailRefusal("a@mail.unilag.edu.ng", "unilag.edu.ng")).toBe(
-      refusal("unilag.edu.ng")
-    )
-    expect(adminEmailRefusal("a@xunilag.edu.ng", "unilag.edu.ng")).toBe(
-      refusal("unilag.edu.ng")
-    )
-  })
+  /*
+   * `max:190` IS THE API'S, AND IT IS REACHED BEFORE THE COLUMN IS. The
+   * column is `string(255)`; 190 is what `ProvisionTenantRequest` and the
+   * PATCH verb both hold, so a value this form accepts cannot be refused for
+   * length by the API or truncated by MySQL.
+   */
+  it("holds the API's length limit, in the API's sentence", () => {
+    const long = `${"a".repeat(190)}.edu.ng`
 
-  it("compares the part after the LAST @, as StaffEmailRule::domainOf does", () => {
+    expect(long.length).toBeGreaterThan(190)
     expect(
-      adminEmailRefusal("a@unilag.edu.ng@gmail.com", "unilag.edu.ng")
-    ).toBe(refusal("unilag.edu.ng"))
-    // The other way round is the case a first-@ reading gets wrong: the API
-    // reads "unilag.edu.ng" here and does not refuse it (the ordinary email
-    // check is what turns such an address away).
+      issuesAt(filled({ staffEmailDomain: long }), "staffEmailDomain")
+    ).toEqual(["A staff email domain is at most 190 characters."])
     expect(
-      adminEmailRefusal("a@gmail.com@unilag.edu.ng", "unilag.edu.ng")
-    ).toBeNull()
-  })
-
-  it("says nothing until there is an address and a rule to compare", () => {
-    expect(adminEmailRefusal("", "unilag.edu.ng")).toBeNull()
-    expect(adminEmailRefusal("r.osei", "unilag.edu.ng")).toBeNull()
-    expect(adminEmailRefusal("r.osei@", "unilag.edu.ng")).toBeNull()
-    expect(adminEmailRefusal("@unilag.edu.ng", "unilag.edu.ng")).toBeNull()
-    expect(adminEmailRefusal("r.osei@gmail.com", "")).toBeNull()
-    expect(adminEmailRefusal("r.osei@gmail.com", null)).toBeNull()
+      issuesAt(
+        filled({ staffEmailDomain: `${"a".repeat(186)}.ng` }),
+        "staffEmailDomain"
+      )
+    ).toEqual([])
   })
 })
 
-describe("adminEmailPlaceholder (D12 FALLBACK)", () => {
+describe("adminEmailPlaceholder (the domain is a hint now, and only that)", () => {
   it("puts the drawn local part on the official domain the operator typed", () => {
     expect(adminEmailPlaceholder("unizik.edu.ng")).toBe(
       "registrar@unizik.edu.ng"

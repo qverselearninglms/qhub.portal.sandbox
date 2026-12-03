@@ -8,6 +8,7 @@ import {
   departmentPicker,
   doneBody,
   emailPlaceholder,
+  EMAIL_LABEL,
   EMPTY_INVITE_FORM,
   EMAIL_TAKEN,
   FIRST_NAME_LABEL,
@@ -24,15 +25,10 @@ import {
   MAIL_FAILED_TITLE,
   mailFailedBody,
   nameHalves,
-  NO_DOMAIN_RULE,
-  offDomainRefusal,
-  offDomainWhileTyping,
   resendNowOutcome,
   resentNotice,
   splitTypedName,
   STAFF_NUMBER_TAKEN,
-  workEmailLabel,
-  workEmailNote,
   type InviteForm,
 } from "@/modules/portal/data/inviteLecturer"
 
@@ -54,14 +50,19 @@ describe("the drawn copy", () => {
     )
   })
 
-  it("lifts the three refusals (IP39:1439, 1444, 1447)", () => {
+  /**
+   * TWO, NOT THREE — IP39:1444 WENT WITH D12 (2026-12-03).
+   *
+   * The third was "That address is not on %s — personal addresses cannot hold
+   * a staff account.", pinned here code point for code point against the
+   * API's own `StaffEmailRule::OFF_DOMAIN`. The product owner withdrew the
+   * ruling: a staff address "must not be custom mail". Both the sentence and
+   * the comparison are deleted on both sides, and the absence is asserted
+   * below rather than left to a reader to notice.
+   */
+  it("lifts the two refusals (IP39:1439, 1447)", () => {
     expect(codePoints(STAFF_NUMBER_TAKEN)).toEqual(
       codePoints("The staff number is already assigned to a staff profile.")
-    )
-    expect(codePoints(offDomainRefusal("unilag.edu.ng"))).toEqual(
-      codePoints(
-        "That address is not on unilag.edu.ng — personal addresses cannot hold a staff account."
-      )
     )
     expect(codePoints(EMAIL_TAKEN)).toEqual(
       codePoints(
@@ -102,72 +103,54 @@ describe("the drawn copy", () => {
     )
   })
 
-  it("lifts the D12 fallback sentence (README39:1186-1189)", () => {
-    expect(codePoints(NO_DOMAIN_RULE)).toEqual(
-      codePoints(
-        "any address is accepted until a domain rule is set — set one in the console."
-      )
-    )
-  })
+  /*
+   * AND NO FALLBACK SENTENCE ANY MORE. `NO_DOMAIN_RULE` carried
+   * README39:1186-1189, "any address is accepted until a domain rule is set —
+   * set one in the console." It was the note under the label for a school that
+   * had set no rule; with the rule no longer constraining anything, EVERY
+   * school is that case and the note would be on every invite, telling the
+   * registrar to go and set a rule that does nothing.
+   */
 })
 
-describe("the work-email field reads the institution's rule (D12)", () => {
-  it("names the rule in the label and the refusal", () => {
-    expect(workEmailLabel("unilag.edu.ng")).toBe(
-      "Work email — must be on unilag.edu.ng"
-    )
-    expect(workEmailLabel("UNIZIK.EDU.NG")).toBe(
-      "Work email — must be on unizik.edu.ng"
-    )
-    expect(workEmailNote("unilag.edu.ng")).toBeNull()
+describe("the work-email field after D12's reversal", () => {
+  /**
+   * The label is the one the canvas drew for a school with no rule, and it is
+   * now the only label. `workEmailLabel(domain)` composed "Work email — must
+   * be on unilag.edu.ng" from it; a promise that an off-domain address will be
+   * turned away is a promise the API no longer keeps, and a label that makes
+   * it is worse than no hint at all.
+   *
+   * A CONSTANT AND NOT A FUNCTION, deliberately: there is nothing left to
+   * compose, so a caller cannot reintroduce the clause by passing a domain.
+   */
+  it("names no rule in the label", () => {
+    expect(codePoints(EMAIL_LABEL)).toEqual(codePoints("Work email"))
+    expect(EMAIL_LABEL).not.toContain("must be on")
   })
 
-  it("states the fallback when the institution has set no rule", () => {
-    // Never the canvas's hard-coded school: that string is seed data.
-    expect(workEmailLabel(null)).toBe("Work email")
-    expect(workEmailLabel("   ")).toBe("Work email")
-    expect(workEmailNote(null)).toBe(NO_DOMAIN_RULE)
-    expect(workEmailNote(undefined)).toBe(NO_DOMAIN_RULE)
-  })
-
+  /**
+   * AND THE DOMAIN SURVIVES AS THE PLACEHOLDER — which is exactly what the
+   * product owner left it as: the setting "stays but is only a hint in the
+   * invite box". IP39:1442 draws `a.bello@unilag.edu.ng`; the local part is
+   * drawn and the domain is the institution's own.
+   */
   it("puts the placeholder on the rule, and falls back to the ruled one", () => {
     expect(emailPlaceholder("unilag.edu.ng")).toBe("a.bello@unilag.edu.ng")
+    expect(emailPlaceholder("UNIZIK.EDU.NG")).toBe("a.bello@unizik.edu.ng")
     expect(emailPlaceholder(null)).toBe(STAFF_EMAIL_PLACEHOLDER_FALLBACK)
+    expect(emailPlaceholder("   ")).toBe(STAFF_EMAIL_PLACEHOLDER_FALLBACK)
   })
 })
 
-describe("offDomainWhileTyping", () => {
-  it("complains only once there is a domain to complain about", () => {
-    expect(offDomainWhileTyping("a.bello", "unilag.edu.ng")).toBeNull()
-    expect(offDomainWhileTyping("a.bello@", "unilag.edu.ng")).toBeNull()
-    expect(offDomainWhileTyping("@unilag.edu.ng", "unilag.edu.ng")).toBeNull()
-    // An "@" with nothing before it is not yet an address to refuse, whatever
-    // follows it — the canvas's check is `indexOf("@") > 0`.
-    expect(offDomainWhileTyping("@gmail.com", "unilag.edu.ng")).toBeNull()
-  })
-
-  it("refuses a personal address with the drawn sentence", () => {
-    expect(offDomainWhileTyping("a.bello@gmail.com", "unilag.edu.ng")).toBe(
-      offDomainRefusal("unilag.edu.ng")
-    )
-  })
-
-  it("accepts the rule case-insensitively, and refuses a subdomain", () => {
-    // Exactly the API's comparison (StaffEmailRule): case-insensitive, exact
-    // on the domain part, no subdomains — so the modal and the boundary agree.
-    expect(
-      offDomainWhileTyping("A.Bello@UNILAG.EDU.NG", "unilag.edu.ng")
-    ).toBeNull()
-    expect(
-      offDomainWhileTyping("a.bello@staff.unilag.edu.ng", "unilag.edu.ng")
-    ).toBe(offDomainRefusal("unilag.edu.ng"))
-  })
-
-  it("runs no check at all when no rule is set (D12 FALLBACK)", () => {
-    expect(offDomainWhileTyping("a.bello@gmail.com", null)).toBeNull()
-    expect(offDomainWhileTyping("a.bello@gmail.com", "")).toBeNull()
-  })
-})
+/*
+ * AND NO `offDomainWhileTyping` DESCRIBE. It covered the modal's inline
+ * while-typing refusal — "complains only once there is a domain to complain
+ * about", the case-insensitive match, the refused subdomain, the no-rule
+ * fallback. All four are moot: there is no inline domain check to run, and
+ * `offDomainWhileTyping` is deleted rather than left returning null, so a
+ * surface that still called it would not typecheck.
+ */
 
 const filled: InviteForm = {
   fullName: "Dr. Amina Bello",
@@ -181,8 +164,8 @@ const filled: InviteForm = {
 
 describe("inviteReady", () => {
   it("needs every drawn field", () => {
-    expect(inviteReady(filled, "unilag.edu.ng")).toBe(true)
-    expect(inviteReady(EMPTY_INVITE_FORM, "unilag.edu.ng")).toBe(false)
+    expect(inviteReady(filled)).toBe(true)
+    expect(inviteReady(EMPTY_INVITE_FORM)).toBe(false)
 
     for (const patch of [
       { fullName: "  " },
@@ -190,20 +173,28 @@ describe("inviteReady", () => {
       { designation: " " },
       { departmentId: null },
     ] as Partial<InviteForm>[]) {
-      expect(inviteReady({ ...filled, ...patch }, "unilag.edu.ng")).toBe(false)
+      expect(inviteReady({ ...filled, ...patch })).toBe(false)
     }
   })
 
-  it("holds the button until the address is on the rule", () => {
+  /**
+   * THE REGRESSION THIS TEST EXISTS TO CATCH, now inverted.
+   *
+   * It used to assert the opposite — that a gmail address left "Send
+   * invitation" DEAD. That was the third and least visible of D12's three
+   * enforcement points: not a refusal a registrar could read, just a button
+   * that would not light. With the ruling withdrawn, a personal address must
+   * reach the API.
+   */
+  it("lights the button for a personal address now that D12 is withdrawn", () => {
+    expect(inviteReady({ ...filled, email: "a.bello@gmail.com" })).toBe(true)
+    expect(inviteReady({ ...filled, email: "a.bello@yahoo.co.uk" })).toBe(true)
     expect(
-      inviteReady({ ...filled, email: "a.bello@gmail.com" }, "unilag.edu.ng")
-    ).toBe(false)
-    expect(
-      inviteReady(
-        { ...filled, email: "A.BELLO@UNILAG.EDU.NG" },
-        "unilag.edu.ng"
-      )
+      inviteReady({ ...filled, email: "a.bello@staff.unilag.edu.ng" })
     ).toBe(true)
+    expect(inviteReady({ ...filled, email: "A.BELLO@UNILAG.EDU.NG" })).toBe(
+      true
+    )
   })
 
   /**
@@ -224,38 +215,30 @@ describe("inviteReady", () => {
 
     const at = (n: number) => "x".repeat(n)
 
-    expect(inviteReady({ ...filled, staffNumber: at(30) }, null)).toBe(true)
-    expect(inviteReady({ ...filled, staffNumber: at(31) }, null)).toBe(false)
+    expect(inviteReady({ ...filled, staffNumber: at(30) })).toBe(true)
+    expect(inviteReady({ ...filled, staffNumber: at(31) })).toBe(false)
     // Measured over the halves too, now that they are sent (ruling 42): the
     // longest name that fits is one whose two halves each fit max:100.
-    expect(
-      inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` }, null)
-    ).toBe(true)
-    expect(
-      inviteReady({ ...filled, fullName: `${at(100)} ${at(100)}` }, null)
-    ).toBe(false)
-    expect(inviteReady({ ...filled, designation: at(100) }, null)).toBe(true)
-    expect(inviteReady({ ...filled, designation: at(101) }, null)).toBe(false)
+    expect(inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` })).toBe(
+      true
+    )
+    expect(inviteReady({ ...filled, fullName: `${at(100)} ${at(100)}` })).toBe(
+      false
+    )
+    expect(inviteReady({ ...filled, designation: at(100) })).toBe(true)
+    expect(inviteReady({ ...filled, designation: at(101) })).toBe(false)
 
     const address = (n: number) =>
       `${"a".repeat(n - "@unilag.edu.ng".length)}@unilag.edu.ng`
-    expect(
-      inviteReady({ ...filled, email: address(200) }, "unilag.edu.ng")
-    ).toBe(true)
-    expect(
-      inviteReady({ ...filled, email: address(201) }, "unilag.edu.ng")
-    ).toBe(false)
+    expect(inviteReady({ ...filled, email: address(200) })).toBe(true)
+    expect(inviteReady({ ...filled, email: address(201) })).toBe(false)
     // Measured as sent: the payload is trimmed, and so is the check.
-    expect(inviteReady({ ...filled, staffNumber: `  ${at(30)}  ` }, null)).toBe(
-      true
-    )
+    expect(inviteReady({ ...filled, staffNumber: `  ${at(30)}  ` })).toBe(true)
   })
 
-  it("accepts any address when no rule is set, but still wants an address", () => {
-    expect(inviteReady({ ...filled, email: "a.bello@gmail.com" }, null)).toBe(
-      true
-    )
-    expect(inviteReady({ ...filled, email: "a.bello" }, null)).toBe(false)
+  it("accepts any address, but still wants an address", () => {
+    expect(inviteReady({ ...filled, email: "a.bello@gmail.com" })).toBe(true)
+    expect(inviteReady({ ...filled, email: "a.bello" })).toBe(false)
   })
 
   it("trims what it sends", () => {
@@ -412,17 +395,17 @@ describe("the editable First/Last split (ruling 42)", () => {
   it("holds the API's limit on each half, prefill included", () => {
     const at = (n: number) => "x".repeat(n)
 
-    expect(inviteReady({ ...filled, firstName: at(100) }, null)).toBe(true)
-    expect(inviteReady({ ...filled, firstName: at(101) }, null)).toBe(false)
-    expect(inviteReady({ ...filled, lastName: at(100) }, null)).toBe(true)
-    expect(inviteReady({ ...filled, lastName: at(101) }, null)).toBe(false)
+    expect(inviteReady({ ...filled, firstName: at(100) })).toBe(true)
+    expect(inviteReady({ ...filled, firstName: at(101) })).toBe(false)
+    expect(inviteReady({ ...filled, lastName: at(100) })).toBe(true)
+    expect(inviteReady({ ...filled, lastName: at(101) })).toBe(false)
     // A single token the API would take as a 200-character LAST name: under
     // max:100 it cannot be sent, and `maxLength` on the half-input cannot stop
     // one the split put there.
-    expect(inviteReady({ ...filled, fullName: at(200) }, null)).toBe(false)
-    expect(
-      inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` }, null)
-    ).toBe(true)
+    expect(inviteReady({ ...filled, fullName: at(200) })).toBe(false)
+    expect(inviteReady({ ...filled, fullName: `${at(99)} ${at(100)}` })).toBe(
+      true
+    )
   })
 
   /**
@@ -495,14 +478,31 @@ describe("inviteRefusals", () => {
     })
   })
 
-  it("repaints the off-domain refusal from the canvas's own halves", () => {
-    // The API interpolates the institution's rule into the same sentence
-    // (StaffEmailRule::OFF_DOMAIN); the modal shows its lifted copy of it with
-    // the rule the API named.
-    expect(
-      inviteRefusals(refused({ email: [offDomainRefusal("unizik.edu.ng")] }))
-        .email
-    ).toBe(offDomainRefusal("unizik.edu.ng"))
+  /**
+   * A STALE OFF-DOMAIN SENTENCE NOW PAINTS NOTHING, and that is the safe
+   * failure.
+   *
+   * This test used to assert the opposite: the modal repainted the API's
+   * interpolated `StaffEmailRule::OFF_DOMAIN` from its own lifted halves. Both
+   * sides deleted the sentence on 2026-12-03, but a console running against an
+   * API that has not been deployed yet would still receive it. It falls to
+   * `drawnEmailRefusal`'s default — no line in the drawn slot — because the
+   * only email sentence the modal lifts is now EMAIL_TAKEN.
+   *
+   * The field-level line is silent and the modal's generic 422 handling is
+   * what the registrar sees. That is the same treatment every undrawn refusal
+   * gets (the test below), and it is the right way round: a sentence the
+   * product owner withdrew must not be repainted from a client-side copy of
+   * it.
+   */
+  it("paints nothing for the withdrawn off-domain sentence", () => {
+    const withdrawn =
+      "That address is not on unizik.edu.ng — personal addresses cannot hold a staff account."
+
+    expect(inviteRefusals(refused({ email: [withdrawn] }))).toEqual({
+      staffNumber: null,
+      email: null,
+    })
   })
 
   /**

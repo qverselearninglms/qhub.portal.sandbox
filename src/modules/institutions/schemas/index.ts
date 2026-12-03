@@ -4,7 +4,8 @@ import { INSTANT_HOST_LABEL_MAX } from "@/lib/tenant/instantHost"
 import { CONTRACT_FAMILIES } from "@/modules/institutions/components/wizardContract"
 import { HIDEABLE_SECTIONS, THEMES } from "@/modules/platform-websites/types"
 import {
-  adminEmailRefusal,
+  DOMAIN_INVALID,
+  DOMAIN_SHAPE,
   SHORT_NAME_MAX,
   SHORT_NAME_MIN,
   SHORT_NAME_SHAPE,
@@ -469,12 +470,42 @@ const provisionInstitutionFields = z.object({
   branding: brandingSchema,
 
   /*
-   * The drawn "Official domain" (MI39:3584): the D12 staff email-domain rule
+   * The drawn "Official domain" (MI39:3584): the staff email-domain setting
    * the wizard writes, NOT the host — `domain` above is the host. Required, as
-   * the API requires it, so the rule is live from the institution's first
+   * the API requires it, so the setting is live from the institution's first
    * request.
+   *
+   * SHAPE-CHECKED SINCE D12'S REVERSAL. The API used to hold this value's
+   * shape only by accident: the off-domain comparison meant a rule was
+   * storable only if it exactly equalled the domain part of an address that
+   * had passed an `email` rule. With that refusal withdrawn the API added an
+   * explicit regex, and this is its mirror — raised here as well as there so
+   * the operator is told on step 1 rather than at submit with a 422, which is
+   * the rule the fee refusals below already follow.
+   *
+   * THE SENTENCE IS THE CONSOLE'S OWN FOUR WORDS, the same ones the drawer's
+   * Custom domain card shows (`RULE_COPY.invalid` renders them as "that
+   * doesn't look like a domain"; the wire sentence is "must contain a dot").
+   * Lowercased before the test, because the API normalises before validating
+   * and an operator typing UNILAG.EDU.NG is not making a mistake.
    */
-  staffEmailDomain: z.string().trim().min(1).max(190),
+  /*
+   * AND NO `.min(1, …)`, WHICH WAS MEASURED RATHER THAN REASONED ABOUT. A
+   * blank field failed BOTH the length check and the refinement — zod runs the
+   * refinement even when the string checks have already failed — so the
+   * operator saw "must contain a dot" twice under one field. The shape check
+   * refuses a blank on its own (the pattern needs at least `x.y`), and the API
+   * answers a blank with this same sentence from its own `required` rule, so
+   * one issue is both correct and what the boundary will say.
+   */
+  staffEmailDomain: z
+    .string()
+    .trim()
+    .max(190, "A staff email domain is at most 190 characters.")
+    .refine(
+      (typed) => DOMAIN_SHAPE.test(typed.trim().toLowerCase()),
+      DOMAIN_INVALID
+    ),
 
   /*
    * The website, as the Branding step collects it (B137 §1, the user's ruling
@@ -542,14 +573,15 @@ const provisionInstitutionFields = z.object({
  */
 export const provisionInstitutionSchema =
   provisionInstitutionFields.superRefine((values, ctx) => {
-    const refusal = adminEmailRefusal(
-      values.adminEmail,
-      values.staffEmailDomain
-    )
-
-    if (refusal !== null) {
-      ctx.addIssue({ code: "custom", path: ["adminEmail"], message: refusal })
-    }
+    /*
+     * THE ADMIN-EMAIL REFUSAL THAT SPANNED TWO FIELDS IS GONE.
+     *
+     * Bundle 60 WIZARD refused an address off the official domain inline under
+     * the email field, which is why this was a `superRefine` and not a field
+     * rule at all. The product owner withdrew D12 on 2026-12-03, so the only
+     * cross-field rules left here are the fee ones below — and `adminEmail`
+     * needs nothing but the `email` rule it already has.
+     */
 
     /*
      * AN ACTIVE FEE NEEDS A PRICE — the same refusal the API makes, in the

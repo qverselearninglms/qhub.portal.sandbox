@@ -7,10 +7,10 @@ import type {
   ProvisionInstitutionPayload,
   ProvisioningProgress,
 } from "@/modules/institutions/types"
-// `offDomainRefusal` is deliberately NOT imported: since B140 §2 the wizard
-// has its own sentence (`adminOffDomain`) and that one stays the lecturer
-// invite modal's. The comparison is still shared, which is what `domainRule`
-// is.
+// Neither modal has an off-domain sentence any more: the product owner
+// withdrew D12 on 2026-12-03, so `offDomainRefusal` (the lecturer modal's) and
+// `adminOffDomain` (B140 §2's, this file's) are both deleted. `domainRule` is
+// still shared — the placeholder needs it.
 import { categoriesForType } from "@/modules/institutions/components/onboarding-options"
 import { domainRule } from "@/modules/portal/data/inviteLecturer"
 
@@ -943,49 +943,54 @@ export function adminEmailPlaceholder(
 }
 
 /**
- * The inline refusal under the work-email field (bundle 60 WIZARD: "off-domain
- * refusal inline under the email field").
+ * The API's wire sentence for a mis-shaped official domain.
  *
- * DRAWN, SINCE B140 §2. It used to be a stand-in: MI39 drew no sentence, so
- * IP39:1444's invite-modal refusal — written for the PORTAL's lecturer invite,
- * not for the console's primary admin — was reused. §2 draws a line for this
- * reader, and the API answers with the same one
- * (`ProvisionTenantRequest::ADMIN_OFF_DOMAIN`), so the inline check and the
- * 422 cannot read differently. While it shows it still replaces MI39:3596's
- * drawn caption, because the field draws one line under the input (design
- * gap).
- *
- * The comparison is the API's: exact on the domain part, case-insensitive, a
- * subdomain refused. Null while there is no domain to compare — no rule typed
- * yet, or an address with nothing after its "@" — because the ordinary email
- * check is the one that helps then, and the API skips this rule in exactly
- * those cases too.
+ * CANONICAL HERE, matched by `CustomDomainCard`'s `domainRefusal()` (which
+ * swaps it for the ruling's own words, README:1539-1540) and raised inline by
+ * the wizard's schema. The API's constant is
+ * `StaffEmailRule::DOMAIN_INVALID`, aliased there by both the provisioning
+ * request and the edit endpoint — so there is one string on each side of the
+ * wire instead of four.
  */
-export function adminEmailRefusal(
-  email: string,
-  officialDomain: string | null | undefined
-): string | null {
-  const rule = domainRule(officialDomain)
-  if (rule === null) return null
-
-  const address = email.trim().toLowerCase()
-  const at = address.lastIndexOf("@")
-  if (at <= 0 || at === address.length - 1) return null
-
-  return address.slice(at + 1) === rule ? null : adminOffDomain(rule)
-}
+export const DOMAIN_INVALID = "must contain a dot"
 
 /**
- * B140 §2, verbatim, with the official domain interpolated.
+ * The API's shape rule for that domain, transcribed from
+ * `ProvisionTenantRequest` / `TenantController::updateStaffEmailDomain`:
+ * labels joined by dots, so there is at least one dot and it is neither the
+ * first nor the last character.
  *
- * NOT `offDomainRefusal`, which is the lecturer modal's sentence and stays the
- * lecturer modal's. Keeping the two apart is the point of §2's wording: one
- * tells a registrar about somebody else's address, the other tells an operator
- * what to type next.
+ * Tested against a LOWERCASED value, because the API normalises before it
+ * validates. Duplicated from the backend for the reason the slug pattern above
+ * gives: it is validated on both sides rather than the client trusting the
+ * server to be the only gate.
  */
-export function adminOffDomain(rule: string): string {
-  return `Use an address on ${rule} — admin accounts must use the school's domain.`
-}
+export const DOMAIN_SHAPE =
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
+
+/*
+ * `adminEmailRefusal` AND `adminOffDomain` STOOD HERE, AND BOTH ARE DELETED.
+ *
+ * Bundle 60 WIZARD asked for an "off-domain refusal inline under the email
+ * field" and B140 §2 drew the sentence for it: "Use an address on {rule} —
+ * admin accounts must use the school's domain." The product owner withdrew D12
+ * on 2026-12-03 — a staff address "must not be custom mail" — so the API no
+ * longer refuses the primary admin's address and this inline mirror has
+ * nothing to mirror.
+ *
+ * WHAT THE FIELD DRAWS INSTEAD IS WHAT IT ALWAYS SHOULD HAVE: MI39:3596's own
+ * caption, which this refusal displaced whenever it showed ("design gap", as
+ * the deleted docblock put it). Removing the refusal restores the drawn
+ * caption rather than leaving a slot empty.
+ *
+ * `adminEmailPlaceholder` SURVIVES and is the hint the ruling asks for — the
+ * official domain still fills the placeholder.
+ *
+ * AND THE SHAPE CHECK MOVED TO THE DOMAIN FIELD. This comparison was the only
+ * thing stopping a mis-shaped rule being stored, so `schemas/index.ts` now
+ * checks `staffEmailDomain` against the API's own regex in the console's own
+ * four words. See `ProvisionTenantRequest::DOMAIN_INVALID`.
+ */
 
 /**
  * The body of POST /platform/tenants from the wizard's values.

@@ -35,14 +35,12 @@ import {
   MAIL_FAILED_TITLE,
   mailFailedBody,
   nameHalves,
-  offDomainWhileTyping,
   RESEND_NOW,
   resendNowOutcome,
   SEND_INVITATION,
   STAFF_NUMBER_LABEL,
   STAFF_NUMBER_PLACEHOLDER,
-  workEmailLabel,
-  workEmailNote,
+  EMAIL_LABEL,
   type InviteForm,
   type InviteRefusals,
 } from "@/modules/portal/data/inviteLecturer"
@@ -153,11 +151,12 @@ export function InviteLecturer({
     setRefusals({ staffNumber: null, email: null })
   }
 
-  const ready = inviteReady(form, domain) && !invite.isPending
+  const ready = inviteReady(form) && !invite.isPending
 
-  const emailRefusal =
-    refusals.email ?? offDomainWhileTyping(form.email, domain)
-  const note = workEmailNote(domain)
+  // ONLY the API's refusal now. The typed-as-you-go domain check stood beside
+  // it until D12 was withdrawn (2026-12-03); the domain survives on this field
+  // as the placeholder, which is what the ruling asks for.
+  const emailRefusal = refusals.email
 
   // Ruling 42: the name splits into First/Last, both editable. Each half shows
   // the split of the typed name until it is edited, and its own value after.
@@ -396,13 +395,7 @@ export function InviteLecturer({
         </div>
       )}
 
-      <Label>{workEmailLabel(domain)}</Label>
-      {/*
-        Bundle 60 D12 FALLBACK: with no domain rule set, the modal says so
-        rather than naming a school it has no setting for. Drawn in the label's
-        own slot — the canvas has no node for this sentence (design gap).
-      */}
-      {note !== null && <Label>{note}</Label>}
+      <Label>{EMAIL_LABEL}</Label>
       <input
         value={form.email}
         onChange={(e) => edit({ email: e.target.value })}

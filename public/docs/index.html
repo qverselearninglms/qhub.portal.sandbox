@@ -126,7 +126,7 @@ li{margin:4px 0;}
   <h3 style="font-size:16px; font-weight:600; margin:24px 0 8px;">Onboarding a school (console wizard)</h3>
   <p style="font-size:14.5px; line-height:1.65; color:var(--txt2); max-width:72ch; margin:0 0 10px;">Steps: <b style="font-weight:600;">Identity &amp; admin → Academics → Platform → Review</b> (production splits admin into its own step: five total).</p>
   <ul style="font-size:14.5px; line-height:1.65; color:var(--txt2); padding-left:20px; margin:0; max-width:72ch;">
-    <li><b style="font-weight:600;">Identity &amp; admin</b> — name, official domain (becomes the staff email-domain rule), primary admin name + work email (off-domain refused). No operator-typed passwords.</li>
+    <li><b style="font-weight:600;">Identity &amp; admin</b> — name, official domain, primary admin name + work email. No operator-typed passwords.</li>
     <li><b style="font-weight:600;">Academics</b> — programmes and programme types, levels (Year 1–6 / Postgraduate), calendar. Courses are never created here — the catalogue fills from bulk import.</li>
     <li><b style="font-weight:600;">Platform</b> — plan, custom host (default <span style="font-family:'Geist Mono', monospace; font-size:13px;">lms.{domain}</span>), student onboarding method (Excel/CSV, QHub API, or the school's SIS), database: shared cluster or dedicated server.</li>
     <li><b style="font-weight:600;">Provisioning</b> — a queued server job (polled every 3s, safe to close) streaming 12 staged operations, including registering the instant address and inviting the primary admin. Dedicated databases pause at step 1 for a one-time credential (paused runs expire after 7 days and clean up). Failure names the step and rolls back.</li>

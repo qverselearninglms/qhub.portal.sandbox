@@ -75,20 +75,31 @@ export const STAFF_NUMBER_TAKEN =
 export const EMAIL_TAKEN =
   "That address already has an account — invite a different address, or manage the existing account from this list."
 
-/** IP39:1441, before its `{{ lcInvDomain }}` is filled. */
-const EMAIL_LABEL_PREFIX = "Work email"
-
-/** IP39:1444, before its `{{ lcInvDomain }}` is filled, split at the binding. */
-const OFF_DOMAIN_PREFIX = "That address is not on "
-const OFF_DOMAIN_SUFFIX = " — personal addresses cannot hold a staff account."
-
 /**
- * Bundle 60 D12 FALLBACK (README39:1186-1189), wrapped lines collapsed to one
- * space by script: what the modal states when the institution has set no
- * domain rule.
+ * IP39:1441 — the work-email label, and the WHOLE of it now.
+ *
+ * ===================================================================
+ * D12'S CLAUSE IS GONE, AND THE PLACEHOLDER CARRIES THE DOMAIN
+ * ===================================================================
+ * The drawn label was "Work email — must be on {{ lcInvDomain }}", and the
+ * no-rule case already drew this half on its own. The product owner withdrew
+ * D12 on 2026-12-03 — a staff address "must not be custom mail", and the
+ * domain setting "stays but is only a hint in the invite box" — so the clause
+ * is a promise the API no longer keeps and the label collapses to the half
+ * that was already drawn.
+ *
+ * NO NEW COPY WAS WRITTEN FOR THIS. The hint the ruling asks for is
+ * `emailPlaceholder()`, which has always rendered `a.bello@{domain}`
+ * (IP39:1442). Inventing a soft "that address is off your official domain"
+ * line instead would be a refusal state the canvas does not draw.
+ *
+ * A CONSTANT RATHER THAN A FUNCTION OF THE DOMAIN, deliberately: a
+ * `workEmailLabel(domain)` that ignored its argument would read as though the
+ * label still varied. `NO_DOMAIN_RULE` went with it — "any address is
+ * accepted until a domain rule is set" now describes every school, and told
+ * an operator that setting a rule would restrict something.
  */
-export const NO_DOMAIN_RULE =
-  "any address is accepted until a domain rule is set — set one in the console."
+export const EMAIL_LABEL = "Work email"
 
 /** IP39:2968 — the done card's title. */
 export const DONE_TITLE = "Invitation sent"
@@ -120,32 +131,6 @@ export function domainRule(domain: string | null | undefined): string | null {
 }
 
 /**
- * The work-email label (IP39:1441).
- *
- * With no rule there is no domain to name, so the clause the binding fills
- * cannot be drawn and the label is its own first half. What the modal says
- * instead is the ruled sentence below.
- */
-export function workEmailLabel(domain: string | null | undefined): string {
-  const rule = domainRule(domain)
-
-  return rule === null
-    ? EMAIL_LABEL_PREFIX
-    : `${EMAIL_LABEL_PREFIX} — must be on ${rule}`
-}
-
-/**
- * The D12 fallback sentence, or null when a rule is set and the label already
- * names it. Drawn in the label's own slot: the ruling says the modal states
- * it, and the canvas draws no node for it (design gap — placement and tone).
- */
-export function workEmailNote(
-  domain: string | null | undefined
-): string | null {
-  return domainRule(domain) === null ? NO_DOMAIN_RULE : null
-}
-
-/**
  * The email placeholder (IP39:1442). The canvas's `a.bello@unilag.edu.ng` is
  * an address on the seed school; the local part is drawn, the domain is the
  * institution's rule. With no rule the ruled placeholder fallback stands in —
@@ -155,36 +140,6 @@ export function emailPlaceholder(domain: string | null | undefined): string {
   const rule = domainRule(domain)
 
   return rule === null ? STAFF_EMAIL_PLACEHOLDER_FALLBACK : `a.bello@${rule}`
-}
-
-/** IP39:1444 with the rule filled in. */
-export function offDomainRefusal(rule: string): string {
-  return `${OFF_DOMAIN_PREFIX}${rule}${OFF_DOMAIN_SUFFIX}`
-}
-
-/**
- * The typed-as-you-go domain check the canvas runs (IP39:2947): complain only
- * once there is a domain to complain about, so "a.bello@" is not flagged while
- * somebody is still typing it.
- *
- * Returns null when the institution has set no rule — the API accepts any
- * address then (D12 FALLBACK), and a check that ran anyway would refuse every
- * address at a school that has not configured one.
- */
-export function offDomainWhileTyping(
-  email: string,
-  domain: string | null | undefined
-): string | null {
-  const rule = domainRule(domain)
-  if (rule === null) return null
-
-  const at = email.lastIndexOf("@")
-  if (at <= 0) return null
-
-  const typed = email.slice(at + 1).toLowerCase()
-  if (typed === "" || typed === rule) return null
-
-  return offDomainRefusal(rule)
 }
 
 /**
@@ -279,14 +234,20 @@ export const INVITE_MAX_LENGTH = {
 
 /**
  * Whether "Send invitation" is live (IP39:2958): every field filled, and the
- * address on the institution's rule. With no rule the address only has to look
- * like one — the canvas's own check, an "@" with something before it. No field
- * may be longer than the API accepts (INVITE_MAX_LENGTH).
+ * address looking like one — the canvas's own check, an "@" with something
+ * before it. No field may be longer than the API accepts (INVITE_MAX_LENGTH).
+ *
+ * ===================================================================
+ * NO `domain` PARAMETER ANY MORE, AND THAT IS THE POINT OF THE EDIT
+ * ===================================================================
+ * This function used to end `return rule === null ||
+ * email.toLowerCase().endsWith("@" + rule)`, so an off-domain address did not
+ * merely draw a refusal — it left "Send invitation" DEAD, which is the kind of
+ * enforcement nobody finds by reading the refusals. The product owner withdrew
+ * D12 on 2026-12-03 and the parameter is removed rather than ignored, so a
+ * caller still passing a domain here is a type error instead of a no-op.
  */
-export function inviteReady(
-  form: InviteForm,
-  domain: string | null | undefined
-): boolean {
+export function inviteReady(form: InviteForm): boolean {
   if (form.fullName.trim() === "") return false
   if (form.staffNumber.trim() === "") return false
   if (form.designation.trim() === "") return false
@@ -309,9 +270,7 @@ export function inviteReady(
   const email = form.email.trim()
   if (email.indexOf("@") <= 0) return false
 
-  const rule = domainRule(domain)
-
-  return rule === null || email.toLowerCase().endsWith(`@${rule}`)
+  return true
 }
 
 /**
@@ -393,13 +352,18 @@ function fieldError(error: unknown, field: string): string | null {
 /**
  * The API's refusals, as the drawn sentences — and ONLY the drawn sentences.
  *
- * The three drawn refusals arrive as ordinary Laravel validation errors —
+ * The two drawn refusals arrive as ordinary Laravel validation errors —
  * `{ message, errors: { <field>: [<sentence>] } }`, 422 — because each one is
  * drawn under its own field and that is the envelope a field-level line reads.
  * There is no typed code to map by, so each is recognised by the sentence the
  * API is contracted to send (InviteLecturerRequest::STAFF_NUMBER_TAKEN,
- * ::EMAIL_TAKEN, StaffEmailRule::OFF_DOMAIN) and the modal then paints its own
- * lifted copy of it.
+ * ::EMAIL_TAKEN) and the modal then paints its own lifted copy of it.
+ *
+ * THERE WERE THREE until 2026-12-03, when the product owner withdrew D12's
+ * off-domain refusal. The API no longer sends it, so the branch that matched
+ * it is deleted — and because an unrecognised sentence already returns null,
+ * a stale server that still sent one would paint nothing rather than a line
+ * the canvas no longer has a rule for.
  *
  * Anything else a field failed — an address the API's `email` rule refuses, a
  * department that has since been deleted, a name or designation refusal — has
@@ -423,20 +387,7 @@ export function inviteRefusals(error: unknown): InviteRefusals {
 
 /** The drawn copy for an email refusal the API is contracted to send, or null. */
 function drawnEmailRefusal(sent: string): string | null {
-  if (sent === EMAIL_TAKEN) return EMAIL_TAKEN
-
-  if (sent.startsWith(OFF_DOMAIN_PREFIX) && sent.endsWith(OFF_DOMAIN_SUFFIX)) {
-    // Re-composed from the lifted halves around the rule the API named, so
-    // the line the modal paints is the canvas's, not the wire's.
-    return offDomainRefusal(
-      sent.slice(
-        OFF_DOMAIN_PREFIX.length,
-        sent.length - OFF_DOMAIN_SUFFIX.length
-      )
-    )
-  }
-
-  return null
+  return sent === EMAIL_TAKEN ? EMAIL_TAKEN : null
 }
 
 /** IP39:1479 with IP39:2969's "Sent to {email}." in front of it. */
