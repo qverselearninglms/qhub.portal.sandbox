@@ -224,6 +224,90 @@ describe("the payment gates on the hard-wired steps", () => {
     ).toBe(AdmissionStep.COMPLETED)
   })
 
+  /*
+   * A FEE THE SCHOOL DOES NOT CHARGE IS NOT A FEE YOU OWE.
+   *
+   * Reported from outside the team: an applicant at polynek could not get
+   * past step 0 and the application form never opened. polynek charges no
+   * application fee and no acceptance fee — the fees are not compulsory and
+   * nothing in the product can create those rows — so the payer holds no
+   * invoice, so `application_payment_status` is 'unpaid', the same string a
+   * real debt produces. The gate held them behind a Pay button with no
+   * amount, for ever.
+   */
+  it("walks past a fee the school does not charge", () => {
+    expect(stepFor(applicant({ application_fee_charged: false }))).toBe(
+      AdmissionStep.APPLICATION_FORM
+    )
+  })
+
+  it("keeps the gate when the API does not say — an absent key is not a free pass", () => {
+    /*
+     * The key is optional, so a build pointed at an API that predates it sees
+     * `undefined`. Reading that as "not charged" would skip a real payment
+     * gate and walk an applicant who genuinely owes money straight to the
+     * form. `charges()` only opens on an explicit false.
+     */
+    const student = applicant()
+    expect(student.application_fee_charged).toBeUndefined()
+    expect(stepFor(student)).toBe(AdmissionStep.APPLICATION_PAYMENT)
+  })
+
+  it("still holds them when the fee IS charged and unpaid", () => {
+    /*
+     * The other half of the pair. Without this the suite passes on a
+     * `charges()` that returns false for everything, which would open every
+     * payment gate in the app.
+     */
+    expect(stepFor(applicant({ application_fee_charged: true }))).toBe(
+      AdmissionStep.APPLICATION_PAYMENT
+    )
+  })
+
+  it("walks an offered applicant past an acceptance fee nobody charges", () => {
+    const offered = {
+      application_payment_status: "paid",
+      has_applied: true,
+      application_status: "submitted",
+      admission_status: "accepted",
+      is_admitted: true,
+    } as const
+
+    /* Charged and unpaid: held at the acceptance fee. */
+    expect(stepFor(applicant(offered))).toBe(AdmissionStep.ACCEPTANCE_FEE)
+
+    /* Not charged: on to tuition, which this school does charge. */
+    expect(
+      stepFor(applicant({ ...offered, acceptance_fee_charged: false }))
+    ).toBe(AdmissionStep.TUITION_PAYMENT)
+
+    /* Neither charged: complete. */
+    expect(
+      stepFor(
+        applicant({
+          ...offered,
+          acceptance_fee_charged: false,
+          tuition_fee_charged: false,
+        })
+      )
+    ).toBe(AdmissionStep.COMPLETED)
+  })
+
+  it("does not drop the step from the indicator — it is satisfied, not absent", () => {
+    /*
+     * `enabledStepKeys` is what the step indicator draws from, and it has
+     * exactly one writer. A skipped fee must not narrow it: the chip stays
+     * and renders in its existing done state, because deleting an affordance
+     * for one school is a visual change that needs a design treatment and
+     * marking it done invents nothing.
+     */
+    stepFor(applicant({ application_fee_charged: false }))
+
+    expect(
+      useAdmissionStore.getState().enabledStepKeys.has("APPLICATION_PAYMENT")
+    ).toBe(true)
+  })
+
   it("offers no way to narrow that gate set at runtime", () => {
     // deriveStep treats a key that is absent from enabledStepKeys as already
     // satisfied, so a writer that could hand it a narrower Set could wave an

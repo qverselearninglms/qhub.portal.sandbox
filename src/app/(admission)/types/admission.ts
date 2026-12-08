@@ -127,6 +127,23 @@ export interface AdmissionStudent {
   tuition_amount_paid: number
   /** The payer's own tuition invoice terms; null where they hold no invoice. */
   tuition_terms: TuitionInvoiceTerms | null
+  /**
+   * Whether the school charges each fee AT ALL — a different fact from
+   * whether it has been paid, and the two used to be one string.
+   *
+   * `*_payment_status` is 'unpaid' both for a fee that is owed and for a fee
+   * nobody charges, because the status is derived from the payer's invoices
+   * and a fee with no row raises none. An application fee and an acceptance
+   * fee are not compulsory; a school that charges neither used to park its
+   * applicants on step 0 behind a Pay button with no amount.
+   *
+   * OPTIONAL, AND `undefined` MEANS "ASSUME IT IS CHARGED". An API that has
+   * not shipped these keys yet must not have its payment gates skipped — see
+   * `charges()` in the store.
+   */
+  application_fee_charged?: boolean
+  acceptance_fee_charged?: boolean
+  tuition_fee_charged?: boolean
   has_applied: boolean
   is_admitted: boolean
   session: string
