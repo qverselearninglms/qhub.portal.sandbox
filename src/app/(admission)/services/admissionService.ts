@@ -310,7 +310,7 @@ export type AdmissionFeeSlug =
   | "acceptance-fee"
   | "tuition-fee"
 
-// GET /fees/types?scope=admission names each fee by Laravel's Str::slug of
+// GET /fees/admission-schedule names each fee by Laravel's Str::slug of
 // its name, "tuition-fee"; the admission spec wrote "tuition_fee". Both forms
 // are read as the same fee.
 const hyphenated = (slug: string) =>
@@ -526,12 +526,30 @@ let mockStudent: AdmissionStudent = {
 export const admissionService = {
   /* ---------- Fees ---------- */
   async fetchFees(): Promise<FeeSchedule> {
-    // Real API: GET /fees/types?scope=admission — Bruno: fee/Fee Types - List (Admission Scope).bru
-    // Student Admission Progress spec §2. Returns {session, fees[]} directly (no data envelope).
-    return apiClient.get<FeeSchedule>("/fees/types", {
-      ...AUTH,
-      params: { scope: "admission" },
-    })
+    /*
+     * GET /fees/admission-schedule, NOT /fees/types?scope=admission.
+     *
+     * The old call could never succeed from this surface.
+     * `FeeTypeController::index()` opens with `requireStaff()`, whose first
+     * check is the self-scope `abort_if` — and `SelfScope::SELF_SCOPED_ROLES`
+     * is `student`, `applicant`, `alumni`. So an applicant was refused 403
+     * for BEING an applicant, the fee amounts were never read, and every
+     * figure on the admission hub rendered "—". That staff gate is correct
+     * (B191 §25: `/fees/types` serializes `amount` on EVERY fee, Qverse Plus
+     * included), and `index()`'s docblock named the fix: "If an
+     * applicant-facing caller turns up, it needs its own route rather than a
+     * hole in this one."
+     *
+     * The new route is that. Authenticated-only, the same three fees active
+     * only, and a NARROW projection — no commission, split, owner or
+     * destination — so what it withholds is the shape of the reply rather
+     * than a filter someone has to remember.
+     *
+     * Still {session, fees[]} directly, with no data envelope, so this read
+     * is unchanged on the way back. `fees[].slug` is Laravel's `Str::slug` of
+     * the fee name, which is what `feeBySlug()` keys on.
+     */
+    return apiClient.get<FeeSchedule>("/fees/admission-schedule", AUTH)
   },
 
   /* ---------- Student Data ---------- */
