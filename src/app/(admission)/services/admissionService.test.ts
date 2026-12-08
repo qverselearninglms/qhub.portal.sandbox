@@ -815,6 +815,57 @@ describe("feeBySlug", () => {
       feeBySlug(schedule(admissionFee({ amount: "TBC" })), "application-fee")
     ).toBeNull()
   })
+
+  /*
+   * THE THREE EMPTY AMOUNTS, AND WHY "TBC" ABOVE WAS NOT ENOUGH.
+   *
+   * "TBC" casts to NaN, so the old `Number()`-then-`isFinite` guard caught it
+   * and this suite went green on the one case that was never going to arrive.
+   * What arrives is NULL: `fee_types.amount` is nullable for a fee whose price
+   * a rule decides, and the API sends null for it deliberately rather than
+   * "0.00" because "'0.00' reads perfectly well and is a lie".
+   *
+   * `Number(null)` is 0 and `Number("")` is 0, and 0 is finite — so both slid
+   * past the guard as a PRICE. The acceptance section renders the result with
+   * `naira(fee?.amount ?? null)`, which answers "—" only on a strict null, so
+   * ₦0 reached the screen and the button read "Pay ₦0 Now". An applicant was
+   * told an unpriced fee was free, which is the exact lie both this file's
+   * docblock and the API's claimed to prevent.
+   *
+   * Reachable from production, not just from a fixture: the backend's own
+   * `test_a_fee_whose_price_a_rule_decides_is_served_as_null_and_not_as_free`
+   * asserts the API sends null for it.
+   */
+  it.each([
+    ["null — a fee priced by a rule", null],
+    ["undefined — the key absent from the row", undefined],
+    ["a blank string", "   "],
+  ])("has no fee where the amount is %s", (_label, amount) => {
+    expect(
+      feeBySlug(
+        schedule(admissionFee({ amount } as Partial<FeeItem>)),
+        "application-fee"
+      )
+    ).toBeNull()
+  })
+
+  it("still prices a fee a school really has set to zero", () => {
+    /*
+     * THE OTHER HALF, and the reason the guard tests the VALUE rather than
+     * just rejecting falsy ones. A fee a school has deliberately set to 0.00
+     * IS free, arrives as the string "0.00" rather than as null, and must
+     * render ₦0. Dropping it would replace one wrong answer with another: the
+     * section would show "—" for a fee that costs nothing, and the applicant
+     * would be left looking for a figure.
+     */
+    const fee = feeBySlug(
+      schedule(admissionFee({ amount: "0.00" })),
+      "application-fee"
+    )
+
+    expect(fee).not.toBeNull()
+    expect(fee?.amount).toBe(0)
+  })
 })
 
 describe("tuitionTerms", () => {

@@ -25,21 +25,54 @@ export type AdmissionOfferStatus =
 export type ApplicationStatus = "not_started" | "submitted" | "under_review"
 
 /** Represents a single fee item from the API */
-export interface FeeItem {
+/**
+ * A fee AS THE WIRE SENDS IT, which is not the same shape a section renders.
+ *
+ * ⚠ `amount` IS A DECIMAL STRING OR NULL, never a number. The API formats it
+ * with `number_format($f->amount, 2, '.', '')` and leaves NULL as null for a
+ * fee whose price a pricing rule decides (`fee_types.amount` is nullable —
+ * tenant migration `2026_09_22_000002`, whose own note is "a NOT NULL column
+ * cannot hold 'not set'").
+ *
+ * THIS TYPE EXISTS BECAUSE THE OLD ONE DECLARED `amount: number` AND THE WIRE
+ * DID NOT SEND ONE. Nothing validates the body — `apiClient.request` ends at
+ * `return response.data` — so the declaration was simply untrue, and it was
+ * what stopped the compiler from noticing that `feeBySlug()` cast a null
+ * through `Number()`. `Number(null)` is `0`, and `0` is finite, so an unpriced
+ * fee passed the "cannot be read" guard and rendered as ₦0 with a "Pay ₦0 Now"
+ * button. Keeping the wire shape honest is what makes that a type error rather
+ * than a sentence in a docblock.
+ */
+export interface ListedFee {
   id: string
   name: string
   slug: string
-  amount: number
+  /** Decimal string, or null for a fee no amount is set on. NOT a number. */
+  amount: string | number | null
   currency: string
   description?: string
-  /** Whether the fee may be paid in parts (GET /fees/types sends it). */
+  /** Whether the fee may be paid in parts. */
   allowInstallments?: boolean
+}
+
+/**
+ * A fee a section can render: `feeBySlug()`'s return, and the ONLY place an
+ * amount is a number.
+ *
+ * Reaching one means the amount was read successfully, so `FeeInfoCard` may
+ * call `.toLocaleString()` on it without a guard. A fee whose amount could
+ * not be read never becomes one of these — `feeBySlug()` answers null and the
+ * section renders "—".
+ */
+export interface FeeItem extends Omit<ListedFee, "amount"> {
+  amount: number
 }
 
 /** Complete fee schedule returned by the backend */
 export interface FeeSchedule {
   session: string
-  fees: FeeItem[]
+  /** As the wire sends them — amounts are strings or null. See `ListedFee`. */
+  fees: ListedFee[]
 }
 
 /**

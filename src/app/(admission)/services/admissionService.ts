@@ -28,6 +28,7 @@ import {
 import type {
   AdmissionStudent,
   FeeItem,
+  ListedFee,
   FeeSchedule,
   PaymentInitiationResponse,
   PaymentVerificationResponse,
@@ -342,11 +343,51 @@ export function feeBySlug(
 ): FeeItem | null {
   // First match wins.
   const listed = schedule.fees.find((f) => hyphenated(f.slug) === slug)
-  const amount = listed === undefined ? NaN : Number(listed.amount)
 
-  return listed === undefined || !Number.isFinite(amount)
-    ? null
-    : { ...listed, amount }
+  return listed === undefined ? null : priced(listed)
+}
+
+/**
+ * A listed fee as a renderable one, or null when its amount cannot be read.
+ *
+ * ===================================================================
+ * `Number()` IS NOT THE GUARD. IT WAS, AND IT LET TWO VALUES THROUGH.
+ * ===================================================================
+ * This was `Number(listed.amount)` behind `!Number.isFinite(amount)`, and the
+ * docblock above — and the API's own, which cited it — claimed that dropped a
+ * fee "whose amount is not a finite number". It dropped `"TBC"`, which is the
+ * only case the suite pinned. It did NOT drop the two values that actually
+ * reach this code:
+ *
+ *   Number(null) === 0   and   Number("") === 0,
+ *
+ * and `0` is perfectly finite. So an unpriced fee arrived as `{amount: 0}`,
+ * `naira(0)` is "₦0" (it answers "—" only on a strict `=== null`), and the
+ * acceptance section rendered "Pay ₦0 Now". The API deliberately sends null
+ * rather than "0.00" for a rule-priced fee — its comment is "'0.00' reads
+ * perfectly well and is a lie" — and this function then told the applicant
+ * the fee was free anyway. Both halves were trying to prevent the same lie
+ * and between them produced it.
+ *
+ * So the emptiness test comes FIRST and is about the value, not its cast: a
+ * missing price is null, undefined or blank, and none of those is a number to
+ * be checked for finiteness. `Number.isFinite` still runs afterwards, for
+ * "TBC" and for an out-of-range literal.
+ *
+ * Zero itself stays legal. A fee a school really has set to 0.00 is free, is
+ * sent as "0.00" rather than null, and should render ₦0 — the defect was
+ * never that ₦0 is unprintable, it was that ABSENT became ₦0.
+ */
+function priced(listed: ListedFee): FeeItem | null {
+  const raw = listed.amount
+
+  if (raw === null || raw === undefined || String(raw).trim() === "") {
+    return null
+  }
+
+  const amount = Number(raw)
+
+  return Number.isFinite(amount) ? { ...listed, amount } : null
 }
 
 /**
