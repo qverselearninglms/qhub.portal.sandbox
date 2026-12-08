@@ -45,10 +45,17 @@ const ACKNOWLEDGED_MISSING: readonly string[] = [
   "/admin/settings",
   "/admin/system/analytics",
   "/admin/system/config",
-  // Admissions: the real route is `/admission-application-form`, with no
-  // slash. Repointing it is a one-character fix and still a navigation
-  // decision about where that entry should lead, so it waits with the rest.
-  "/admission/application-form",
+  // (Admissions' `/admission/application-form` was here. It is fixed, not
+  // deferred any longer: an applicant reported a blank admission process, and
+  // the path turned out to be load-bearing in a way this list did not see —
+  // `RoleGuard` redirects a denied user to `roleDashboardPath[role]`, which
+  // held the same dead string, so the applicant's 404 was the FALLBACK from a
+  // guard that had already refused them. The navigation decision this line was
+  // waiting on was settled by what the app already does: sign-in lands on
+  // `/process-admission` (`safeCallback.ts`'s DEFAULT_CALLBACK_PATH),
+  // `SuccessModal` returns there, and the form is a step reached from it. See
+  // `role-landing.test.ts`, which sweeps `roleDashboardPath` the way this file
+  // sweeps the nav.)
   // Guest: the whole shell is navigated to and absent.
   "/guest/dashboard",
   "/guest/settings",

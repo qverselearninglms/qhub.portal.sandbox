@@ -856,7 +856,25 @@ const applicantNav: NavGroup[] = [
     items: [
       {
         title: "Dashboard",
-        href: "/admission/application-form",
+        /*
+         * `/process-admission`, NOT `/admission/application-form`.
+         *
+         * That path has never been a route. The admission area's segments are
+         * `(admission)/(routes)/process-admission` and
+         * `(admission)/(routes)/admission-application-form`, and both groups
+         * are parenthesised, so the URLs are `/process-admission` and
+         * `/admission-application-form` with no `/admission` prefix between
+         * them. The old value 404'd from this nav item and from
+         * `roleDashboardPath` below.
+         *
+         * THE HUB AND NOT THE FORM. `/process-admission` is where sign-in
+         * already lands (`safeCallback.ts`'s DEFAULT_CALLBACK_PATH), where
+         * `SuccessModal` returns after a submission, and the only surface that
+         * draws the whole stepper; the form is one step reached from it
+         * (`ApplicationFormSection:70`). Pointing an applicant's Dashboard at
+         * the form would skip the application fee that gates it.
+         */
+        href: "/process-admission",
         matchExactOnly: true,
         icon: LayoutDashboard,
       },
@@ -975,13 +993,50 @@ export const navConfig: Record<UserRole, NavGroup[]> = {
 }
 
 /** Maps each role to its dashboard base path */
+/**
+ * Who the admission area admits — `(admission)/layout.tsx`'s RoleGuard.
+ *
+ * APPLICANT FIRST, AND IT IS THE ROLE THE AREA EXISTS FOR. That guard read
+ * `UserRole.STUDENT` alone, which denied the whole admission process to the
+ * only role that has an admission to process. `RegistrationController:56`
+ * gives a self-registered account the `applicant` role, and `RoleGuard`
+ * renders `null` when the role does not match and no fallback is passed — so
+ * an applicant signing in landed on `/process-admission` (`safeCallback.ts`'s
+ * DEFAULT_CALLBACK_PATH) and got a blank page: no nav, no step indicator, no
+ * form, and nothing saying why. The redirect it fired went to
+ * `roleDashboardPath[APPLICANT]`, which was a path that had never been a
+ * route, so there was no second screen to explain it either.
+ *
+ * STUDENT STAYS. An admitted applicant becomes a student while the
+ * acceptance-fee and tuition steps of this same stepper are still ahead of
+ * them, so dropping STUDENT would move the blank page from the front of the
+ * process into the middle of it.
+ *
+ * IT LIVES HERE AND NOT IN THE LAYOUT so a test can read it without loading
+ * the layout's client components — this module is plain TS.
+ */
+export const ADMISSION_AREA_ROLES: UserRole[] = [
+  UserRole.APPLICANT,
+  UserRole.STUDENT,
+]
+
 export const roleDashboardPath: Record<UserRole, string> = {
-  [UserRole.APPLICANT]: "/admission/application-form",
+  /* `/admission/application-form` was never a route — see applicantNav. */
+  [UserRole.APPLICANT]: "/process-admission",
   [UserRole.STUDENT]: "/student/dashboard",
   [UserRole.GUEST]: "/guest/dashboard",
-  [UserRole.TUTOR]: "/tutor/dashboard",
+  /*
+   * `/tutor`, NOT `/tutor/dashboard`. The tutor's dashboard is the segment's
+   * index page (`(dashboard)/tutor/page.tsx`) and there is no `dashboard`
+   * child under it, so the old value 404'd. `tutorNav:219` has always said
+   * `/tutor` — the nav worked and only this table was wrong, which is why it
+   * went unnoticed: nothing reads this table until a role guard DENIES
+   * someone, and then it is the page they are sent to.
+   */
+  [UserRole.TUTOR]: "/tutor",
   [UserRole.STAFF]: "/manager/dashboard",
-  [UserRole.HOD]: "/tutor/dashboard",
+  /* `hodNav` IS `tutorNav` (`:306`), so an HOD lands where a tutor does. */
+  [UserRole.HOD]: "/tutor",
   [UserRole.DEAN]: "/manager/dashboard",
   [UserRole.BURSARY]: "/admin/finance/fees",
   [UserRole.DIRECTOR]: "/director/dashboard",
