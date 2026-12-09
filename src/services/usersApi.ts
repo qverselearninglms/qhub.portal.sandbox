@@ -708,16 +708,6 @@ export const usersApi = {
     return { data: mapTutor(raw) }
   },
 
-  // Proposed — see MISSING_BACKEND_APIS.md §"GET /users/lecturers/me". Mirrors
-  // getMyStudent()'s gap: no endpoint today lets a logged-in tutor resolve
-  // their own Lecturer.id (needed to look up "my assigned courses" via
-  // getTutorCourses). Built against this designed self-scoped contract;
-  // 404s until the backend adds it.
-  async getMyLecturer(): Promise<ApiSingleResponse<Tutor>> {
-    const raw = await apiClient.get<WireLecturer>("/users/lecturers/me", AUTH)
-    return { data: mapTutor(raw) }
-  },
-
   /**
    * Inviting somebody who has no account yet (POST
    * /users/lecturers/invitations).
