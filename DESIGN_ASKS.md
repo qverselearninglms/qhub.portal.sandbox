@@ -166,3 +166,66 @@ answer changes how much work it is.
 4. **Is there a drawn target for the admission flow already?** If a canvas for
    it exists in `qhub_handoff/`, this is a lift rather than a new treatment —
    worth saying so, since nothing in the repo points at one.
+
+---
+
+## 4 · B203 §3 assumes the admission form is public; it is behind sign-in
+
+**For:** Claude Design · follows the B203 ruling on ask 3
+
+B203 is being lifted and passes 1 and 2 turn out to be reuse rather than a
+canvas port — `Registration Form.dc.html` was already lifted (B87) and lives
+at `src/modules/registration-form/public/`, with `StudentFormShell`,
+`StudentForm`'s field treatments and `registration-form-tokens.css` (scoped
+`.qhub-register`, with a guard test). That is better than the ruling assumed.
+Two of its statements do not hold against the code, though, and both are about
+the SHELL rather than the controls.
+
+### What the ruling says
+
+- §3: "There's no portal navigation, because an applicant isn't a student yet."
+- §1: "Before sign-in, a public form takes the school's brand colour... After
+  sign-in, the portal accent takes over."
+
+### What is actually there
+
+`app/(admission)/layout.tsx` wraps the whole route group in
+`RoleGuard role={ADMISSION_AREA_ROLES}`, plus `InfoBar` and `NavBar`. An
+applicant filling in the admission form **is signed in** and **does have
+portal navigation** today.
+
+The drawn registration form is a different surface. `/register` is public by
+explicit argument — its own route group with no layout, because "it draws the
+SCHOOL's header, it is read by people with no account, and a portal nav
+offering them a dashboard would be an invitation to a door they cannot open".
+That argument is what gives its shell no nav. It does not transfer to a
+surface whose occupant has an account and is already inside.
+
+So "before sign-in" never describes the admission form, and removing its nav
+would take away the only sign-out and notifications an applicant has.
+
+### What is shipping in the meantime
+
+**Pass 1 only, and no shell change.** The field treatments and the token
+family can be adopted inside the existing page without touching the layout,
+the nav or the guard, so the controls stop looking foreign while these two
+questions are open. Nothing about the chrome is being invented.
+
+### The questions
+
+1. **Does the admission form keep the portal chrome?** It is a signed-in
+   surface. If it keeps `InfoBar`/`NavBar`, §3's shell is lifted only from the
+   card down — brand band, stepper, one-card-per-step, saved line, footer —
+   and the footer in particular may be wrong under a portal nav.
+
+2. **Which accent, then?** By §1's own rule ("after sign-in, the portal accent
+   takes over") a signed-in applicant gets the portal accent, and the brand
+   band of §3 would be the one brand-coloured element on an otherwise
+   portal-accented page. Is that the intent, or should this surface be brand-
+   accented throughout because it is still a funnel?
+
+3. **Or should the admission form become public?** That is the other way to
+   make §1 and §3 true as written, and it is a product decision rather than a
+   visual one — it would mean an applicant filling it in before they have an
+   account. Worth saying explicitly if that is what was pictured, because it
+   is a much larger change than a reskin.
