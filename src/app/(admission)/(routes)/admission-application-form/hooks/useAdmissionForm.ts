@@ -27,6 +27,8 @@ import {
   STEP_STORAGE_KEY,
   DEFAULT_FORM_VALUES,
   STEP_FIELDS,
+  FORM_STEPS,
+  firstStepWithError,
   ACTIVE_FORM_STEPS,
   type FormDefaultValues,
 } from "../types/form-types"
@@ -323,15 +325,74 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
       const result = await odlProgramSchema.safeParseAsync(values)
 
       if (!result.success) {
-        console.warn(
-          "Submission validation errors:",
-          result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`)
-        )
         result.error.issues.forEach((issue) => {
           const fieldPath = issue.path.join(".") as keyof FormDefaultValues
           form.setError(fieldPath, { message: issue.message })
         })
-        toast.error("Please review and fix all errors before submitting.")
+
+        /*
+         * ===================================================================
+         * SAY WHAT IS WRONG, AND GO TO IT
+         * ===================================================================
+         * `setError` above marks the failing fields, and submit is pressed
+         * from the REVIEW step, where none of those fields is on screen. So
+         * every message it writes lands on an unmounted step: the person saw
+         * "fix all errors before submitting" and then could not find a single
+         * error anywhere, because the only full list went to `console.warn`.
+         *
+         * Validation here is whole-form (`odlProgramSchema`), unlike
+         * `nextStep`, which checks one step at a time and leaves its errors on
+         * the step you are looking at. That difference is the whole bug.
+         *
+         * So: find the first ACTIVE step that owns a failing field and move
+         * there, which makes the messages `setError` just wrote visible where
+         * they belong.
+         */
+        const failed = new Set(
+          result.error.issues
+            .map((issue) => String(issue.path[0] ?? ""))
+            .filter((name) => name !== "")
+        )
+
+        /*
+         * Issues with no path at all are form-level — a cross-field rule
+         * rather than one answer. No step owns them and no field can show
+         * them, so their own sentences are the only thing a person can act
+         * on, and they are quoted rather than counted.
+         */
+        const formLevel = result.error.issues
+          .filter((issue) => issue.path.length === 0)
+          .map((issue) => issue.message)
+
+        const firstBadStep = firstStepWithError(failed, activeSteps)
+
+        if (firstBadStep !== undefined) {
+          const title =
+            FORM_STEPS.find((step) => step.id === firstBadStep)?.title ??
+            "an earlier step"
+
+          if (firstBadStep !== currentStep) {
+            setDirection(-1)
+            setCurrentStep(firstBadStep)
+          }
+
+          toast.error(
+            failed.size === 1
+              ? `One answer still needs attention, on ${title}.`
+              : `${failed.size} answers still need attention. Starting with ${title}.`
+          )
+        } else if (formLevel.length > 0) {
+          toast.error(formLevel.join(" "))
+        } else {
+          /*
+           * A failing field that belongs to no step is both invisible and
+           * unreachable, so naming it is the only thing left that helps.
+           */
+          toast.error(
+            `This cannot be submitted yet: ${[...failed].join(", ")}.`
+          )
+        }
+
         return
       }
 
@@ -357,7 +418,7 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
     } finally {
       setIsSubmitting(false)
     }
-  }, [form, activeSessionId])
+  }, [form, activeSessionId, activeSteps, currentStep])
 
   // ─── Reset form ──────────────────────────────────────────────────────────
   const resetForm = useCallback(async () => {

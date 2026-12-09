@@ -191,6 +191,33 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
 }
 
 // ─── Step Field Mappings ─────────────────────────────────────────────────────
+/**
+ * The first step a person should be taken to, given the answers that failed.
+ *
+ * WHY THIS IS A FUNCTION AND NOT THREE LINES IN THE HOOK. Submit validates
+ * the WHOLE form from the Review step, so every error it raises belongs to a
+ * step that is not on screen. Deciding where to send somebody is the part
+ * that can be wrong — an inactive step, a field on no step at all — and the
+ * hook it lives in cannot be rendered by this suite (node environment, no
+ * React plugin), so a scan of its source is all a test could otherwise hold.
+ *
+ * Returns undefined when no ACTIVE step owns any of the failing fields, which
+ * is the case navigation cannot help with and the caller has to name instead.
+ *
+ * `activeSteps` is passed in rather than read from `ACTIVE_FORM_STEPS`
+ * because which steps are active depends on the applicant: a candidate with
+ * no sponsor never sees the sponsor step, and sending them to one they
+ * skipped would be worse than saying nothing.
+ */
+export function firstStepWithError(
+  failedFields: ReadonlySet<string>,
+  activeSteps: readonly FormStep[]
+): FormStep | undefined {
+  return activeSteps.find((step) =>
+    (STEP_FIELDS[step] ?? []).some((field) => failedFields.has(field))
+  )
+}
+
 export const STEP_FIELDS: Record<FormStep, string[]> = {
   [FormStep.PERSONAL_INFO]: [
     "nationality",
