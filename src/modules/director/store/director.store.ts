@@ -64,17 +64,17 @@ export const useDirectorStore = create<DirectorStore>()(
         const { setLoading, setError } = get()
         setLoading("overview", true)
         setError("overview", null)
-        const [overviewResult, facultyResult] = await Promise.allSettled([
+        const [overviewResult] = await Promise.allSettled([
           directorService.fetchOverview(),
-          directorService.fetchFacultyDistribution(),
         ])
 
         if (overviewResult.status === "fulfilled")
           set({ overview: overviewResult.value })
         set({
           enrollmentData: [],
-          facultyDistribution:
-            facultyResult.status === "fulfilled" ? facultyResult.value : [],
+          // Same story as enrollmentData: fetchFacultyDistribution read
+          // GET /users/stats, which does not exist, so this was always [].
+          facultyDistribution: [],
         })
         if (overviewResult.status === "rejected") {
           setError(

@@ -289,3 +289,70 @@ describe("RevenueBarChart — what it promises", () => {
     expect(cardTitle(monthlyTrend)).toBe("Monthly Revenue")
   })
 })
+
+/**
+ * THE FIGURES NOBODY COUNTED — GET /users/stats.
+ *
+ * The route has never been registered: it is absent from all 1008 the API
+ * prints, and `git log -S'users/stats' -- routes/` is empty. It was proposed
+ * and never built. Inside `Promise.allSettled` the rejection was invisible, so
+ * the institution-wide breakdowns fell to their defaults on every load of
+ * /director/scholars — which, unlike this file's other retired calls, is a
+ * page a director can actually open.
+ *
+ * The gender default is the one that lied. `{ male: 0, female: 0 }` is a
+ * measurement, and the page drew it as one. It already carried the right
+ * fallback (`?? "—"`) and could never reach it: a non-null object makes
+ * `.male.toLocaleString()` return the string "0", and "0" is not nullish.
+ * Same rule as the revenue chart's "keeps an unmeasured expected figure null,
+ * never 0" above — an uncounted figure is null, and the page says so.
+ */
+describe("directorService.fetchStatisticalReport — the uncounted figures", () => {
+  /** Every URL the report asks for, in order. */
+  let asked: string[] = []
+
+  beforeEach(() => {
+    get.mockReset()
+    asked = []
+    get.mockImplementation((url: string) => {
+      asked.push(url)
+      if (url === "/users/students" || url === "/users/lecturers") {
+        return Promise.resolve({
+          data: [],
+          meta: { total: 0, page: 1, limit: 50 },
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+  })
+
+  it("keeps an uncounted gender split null, never { male: 0, female: 0 }", async () => {
+    const report = await directorService.fetchStatisticalReport()
+
+    // Not toBeFalsy: `{ male: 0, female: 0 }` is truthy, and an assertion
+    // that passed for it would pass for the defect.
+    expect(report.studentsByGender).toBeNull()
+  })
+
+  it("stops asking for the route that was never built", async () => {
+    await directorService.fetchStatisticalReport()
+
+    expect(asked).not.toContain("/users/stats")
+    // Exact, so a reinstated third call fails here rather than being absorbed
+    // by allSettled the way the original was.
+    expect(asked).toEqual(["/users/students", "/users/lecturers"])
+  })
+
+  it("still answers the halves that ARE real", async () => {
+    // The point of allSettled here: retiring the unbuilt call must not blank
+    // the roll beside it.
+    const report = await directorService.fetchStatisticalReport()
+
+    expect(report.students).toEqual([])
+    expect(report.tutors).toEqual([])
+    expect(report.totalStudents).toBe(0)
+    expect(report.totalTutors).toBe(0)
+    expect(report.studentsByLevel).toEqual([])
+    expect(report.tutorsByDesignation).toEqual([])
+  })
+})

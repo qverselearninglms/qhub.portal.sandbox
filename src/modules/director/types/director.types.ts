@@ -151,7 +151,9 @@ export interface StatisticalReport {
   // Proposed GET /users/stats extension — see §2.8. Arrays rather than a
   // fixed Record since the real Level table isn't limited to 100-500.
   studentsByLevel: { level: number; count: number }[]
-  studentsByGender: { male: number; female: number }
+  // null when nobody counted — see fetchStatisticalReport. NOT `{male:0,
+  // female:0}`, which the page cannot tell apart from a real zero.
+  studentsByGender: { male: number; female: number } | null
   tutorsByDesignation: { designation: string; count: number }[]
 }
 

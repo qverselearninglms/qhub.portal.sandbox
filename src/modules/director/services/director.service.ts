@@ -28,7 +28,6 @@ import type {
 import {
   DashboardOverview,
   DashboardMetric,
-  FacultyDistribution,
   FinancialSummary,
   PaymentRecord,
   PaymentStatus,
@@ -270,21 +269,16 @@ export const directorService = {
   // src/lib/legacy/routeMap.ts; the store now leaves `enrollmentData` empty,
   // which is the value it already held every time this call failed.
 
-  // Proposed extension of GET /users/stats's `byFaculty` — see §2.8.
-  async fetchFacultyDistribution(): Promise<FacultyDistribution[]> {
-    const stats = await usersApi.getStats()
-    const byFaculty = stats.data.by_faculty ?? []
-    const totalStudents = byFaculty.reduce((a, f) => a + f.students, 0)
-    return byFaculty.map((f) => ({
-      faculty: f.faculty_name,
-      students: f.students,
-      tutors: f.tutors,
-      percentage:
-        totalStudents > 0
-          ? parseFloat(((f.students / totalStudents) * 100).toFixed(1))
-          : 0,
-    }))
-  },
+  // fetchFacultyDistribution — retired, for the same reason as
+  // fetchEnrollmentData above. It read `byFaculty` off GET /users/stats, a
+  // "proposed extension" of a route that was itself never built: /users/stats
+  // is absent from all 1008 routes the API prints, and
+  // `git log -S'users/stats' -- routes/` is empty. Unlike its neighbours this
+  // one had no allSettled of its own, so it threw on every call; the store's
+  // allSettled absorbed it and `facultyDistribution` was always []. The only
+  // page that read it, /director/dashboard, is redirected to the portal's
+  // Overview by src/lib/legacy/routeMap.ts. The store now leaves the value [],
+  // which is what it already held every time this call failed.
 
   // ── Financial ─────────────────────────────────────────────────────────────
 
@@ -433,10 +427,9 @@ export const directorService = {
       limit: 50,
     }
 
-    const [studentsRes, tutorsRes, statsRes] = await Promise.allSettled([
+    const [studentsRes, tutorsRes] = await Promise.allSettled([
       usersApi.listStudents(studentFilters),
       usersApi.listTutors(tutorFilters),
-      usersApi.getStats(),
     ])
 
     const students =
@@ -451,19 +444,34 @@ export const directorService = {
         : []
     const totalTutors =
       tutorsRes.status === "fulfilled" ? tutorsRes.value.total : 0
-    const stats = statsRes.status === "fulfilled" ? statsRes.value.data : null
 
     return {
       students,
       tutors,
       totalStudents,
       totalTutors,
-      // Institution-wide breakdowns (proposed /users/stats extension) — not
-      // re-scoped to the active filter, since no filtered-aggregate endpoint
-      // exists; see §2.8.
-      studentsByLevel: stats?.students_by_level ?? [],
-      studentsByGender: stats?.students_by_gender ?? { male: 0, female: 0 },
-      tutorsByDesignation: stats?.tutors_by_designation ?? [],
+      // INSTITUTION-WIDE BREAKDOWNS: NOT MEASURED, AND NOW SAYING SO.
+      //
+      // These three read GET /users/stats, which the API has never
+      // registered. allSettled meant the rejection was invisible: `stats` was
+      // null on every single load of /director/scholars — a page that IS
+      // reachable, unlike this file's other retired calls — and all three
+      // fell to their defaults.
+      //
+      // The gender default was the harmful one. `{ male: 0, female: 0 }` is a
+      // measurement, and the page drew it as one: two stat tiles reporting
+      // ZERO male and ZERO female students institution-wide, for a figure
+      // nobody had counted. The page already carried the right fallback
+      // (`?? "—"`) and it could never fire — a non-null object makes
+      // `.male.toLocaleString()` return the string "0", and "0" is not
+      // nullish. Returning null is what puts the drawn "—" back within reach.
+      //
+      // The call is gone rather than repointed, following fetchEnrollmentData
+      // and fetchGradeReport. There is no equivalent to point at:
+      // api/v1/institution/overview exists but serves none of these fields.
+      studentsByLevel: [],
+      studentsByGender: null,
+      tutorsByDesignation: [],
     }
   },
 

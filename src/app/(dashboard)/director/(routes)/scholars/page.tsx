@@ -137,13 +137,13 @@ export default function StatisticalReportsPage() {
           },
           {
             label: "Male Students",
-            value: report?.studentsByGender.male.toLocaleString() ?? "—",
+            value: report?.studentsByGender?.male.toLocaleString() ?? "—",
             icon: <Users size={18} />,
             color: "success",
           },
           {
             label: "Female Students",
-            value: report?.studentsByGender.female.toLocaleString() ?? "—",
+            value: report?.studentsByGender?.female.toLocaleString() ?? "—",
             icon: <Users size={18} />,
             color: "warning",
           },
@@ -199,8 +199,8 @@ export default function StatisticalReportsPage() {
       </div>
       <div className="charts-grid-2">
         <GenderPieChart
-          male={report?.studentsByGender.male ?? 0}
-          female={report?.studentsByGender.female ?? 0}
+          male={report?.studentsByGender?.male ?? 0}
+          female={report?.studentsByGender?.female ?? 0}
           title="Student Gender Distribution"
           isLoading={isLoading}
         />
