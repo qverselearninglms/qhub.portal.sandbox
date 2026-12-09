@@ -1335,9 +1335,21 @@ export default function PortalPage() {
 
       if (thread === undefined) throw new Error("That conversation is gone.")
 
-      // The student is the other person in the thread, and the server works
-      // out which side is which from who is asking.
-      return messagesApi.send(thread.offeringId, thread.counterpartId, v.body)
+      /*
+       * `reply`, NOT `send`, AND AN OFFICE THREAD IS WHY.
+       *
+       * This used to call `send(thread.offeringId, thread.counterpartId)`,
+       * which asks the server to OPEN a conversation and therefore has to
+       * name a course. Office threads reach this inbox today — the server
+       * serves them to anybody holding the office — and they have no
+       * offering, so a registrar answering a student got a refusal about
+       * courses from a screen with no course on it.
+       *
+       * `POST /messages/{thread}` carries only the body and reads both sides
+       * off the thread row, so it answers either kind without the caller
+       * knowing which it has.
+       */
+      return messagesApi.reply(v.threadId, v.body)
     },
     onSettled: () => {
       setMessageBusy(null)

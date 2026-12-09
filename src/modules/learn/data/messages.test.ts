@@ -215,6 +215,40 @@ describe("recipientId", () => {
   })
 })
 
+describe("an office thread, which has no offering", () => {
+  /*
+   * THE KEY USED TO SAY "null", AND THE REFUSAL WAS AN ACCIDENT.
+   *
+   * `offeringId` was typed `number` while the wire serves null for a
+   * conversation with an office, so `toThread` produced `replyTo: "11:null"`
+   * and `recipientParts` rejected it on `Number("null")` being NaN. The
+   * reply box disappeared and nothing said why.
+   *
+   * The refusal is still the right answer — `send()` opens a conversation
+   * and must name a course, so it cannot express an office thread — but it
+   * is now reached on the rule that is actually about missing offerings,
+   * not on a string that failed to parse.
+   */
+  it("builds a key that names no offering", () => {
+    expect(toThread(wireThread({ offeringId: null })).replyTo).toBe("11:")
+  })
+
+  it("is refused by recipientParts, deliberately", () => {
+    // `replyTo` is optional on the component's thread type though `toThread`
+    // always sets it; the assertion above pins the actual value, so the
+    // fallback here only satisfies the compiler and is never reached.
+    const key = toThread(wireThread({ offeringId: null })).replyTo ?? ""
+
+    expect(recipientParts(key)).toBeNull()
+  })
+
+  it("still round-trips a thread that does have one", () => {
+    const key = toThread(wireThread()).replyTo ?? ""
+
+    expect(recipientParts(key)).toEqual({ to: 11, offeringId: 3 })
+  })
+})
+
 describe("recipientParts", () => {
   it("refuses an id naming nobody", () => {
     expect(recipientParts("0:3")).toBeNull()

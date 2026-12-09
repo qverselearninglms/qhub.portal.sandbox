@@ -138,9 +138,27 @@ export function threadRecipientId(t: WireMessageThread): string {
   return sendKey(t.counterpartId, t.offeringId)
 }
 
-/** One place that decides what the key looks like, so both readers agree. */
-function sendKey(who: number, offeringId: number): string {
-  return `${who}:${offeringId}`
+/**
+ * One place that decides what the key looks like, so both readers agree.
+ *
+ * AN OFFICE THREAD HAS NO OFFERING, AND THE KEY SAYS SO RATHER THAN LYING.
+ * `offeringId` was typed `number` here while the wire serves null for a
+ * conversation with an office, so the key came out `"5:null"`, and
+ * `recipientParts` rejected it on `Number("null")` being NaN. The reply box
+ * then vanished with no explanation.
+ *
+ * The refusal is still correct — `send()` OPENS a conversation and has to
+ * name a course, so it cannot express an office thread at all — but it is
+ * now deliberate: the key ends in an empty segment and `recipientParts`
+ * refuses it on its own `offeringId === 0` rule.
+ *
+ * Answering an office thread needs `messagesApi.reply()`, which carries only
+ * a body and reads both sides off the thread. The staff surface uses it; the
+ * student surface in this portal still composes a send from this key, which
+ * is the remaining half of ask 118.
+ */
+function sendKey(who: number, offeringId: number | null): string {
+  return `${who}:${offeringId ?? ""}`
 }
 
 /** Reads that key back into what the send call needs. */

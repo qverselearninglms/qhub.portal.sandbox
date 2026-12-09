@@ -173,3 +173,32 @@ describe("what must NOT have happened", () => {
     }
   })
 })
+
+describe("answering an office thread", () => {
+  /*
+   * OFFICE THREADS REACH THIS INBOX AND THE REPLY WAS BROKEN FOR THEM.
+   *
+   * The server serves an office thread to anybody holding the office, so a
+   * registrar already sees a student's question here. The reply called
+   * `send(thread.offeringId, thread.counterpartId, body)` — the verb that
+   * OPENS a conversation, which has to name a course — and an office
+   * conversation has no course, so the answer was refused with a sentence
+   * about courses on a screen with no course on it.
+   *
+   * A SCAN, for the reason the file already gives: the mutation is written
+   * inline in the page component, so there is no function to call. What a
+   * scan can hold is that the seam reaches for the thread-scoped verb, which
+   * is exactly what a revert would undo.
+   */
+  it("replies by thread, not by offering and counterpart", () => {
+    expect(PORTAL).toContain("messagesApi.reply(v.threadId, v.body)")
+  })
+
+  it("no longer composes the reply from an offering", () => {
+    // The discriminating half: the old call named BOTH, and either one left
+    // behind would mean the office case still cannot be answered.
+    expect(PORTAL).not.toContain(
+      "messagesApi.send(thread.offeringId, thread.counterpartId"
+    )
+  })
+})

@@ -28,7 +28,15 @@ export type WireMessage = {
 
 export type WireMessageThread = {
   id: number
-  offeringId: number
+  /**
+   * NULL ON AN OFFICE THREAD, and this used to be typed `number`.
+   *
+   * A conversation with the Bursary is not about a course, so the server
+   * serves null here — and the portal declared it non-nullable, which is how
+   * `offeringId` reached `send()` as `null` and the reply failed with a
+   * sentence about courses. Replying no longer reads it at all; see `reply`.
+   */
+  offeringId: number | null
   courseCode: string | null
   /** The OTHER person — an inbox row names who you are talking to. */
   name: string
@@ -90,6 +98,26 @@ export const messagesApi = {
       .post<{
         data: { id: number; threadId: number }
       }>(BASE, { offeringId, to, body }, AUTH)
+      .then((r) => r.data),
+
+  /**
+   * ANSWER INTO A THREAD THAT ALREADY EXISTS — `POST /messages/{thread}`.
+   *
+   * This verb has shipped since B201 §4 and the portal has never called it.
+   * The difference from `send` is the whole point: `send` opens a
+   * conversation and needs to be told WHO and ABOUT WHAT, so it takes an
+   * offering and a counterpart. A reply needs neither — the thread already
+   * records both sides, and the server works out which one is asking.
+   *
+   * That is what makes it the only verb an OFFICE thread can be answered
+   * with: an office conversation has no offering, so `send` cannot express
+   * it. It is also the shape B202's "Reply as {Office}" composer needs.
+   */
+  reply: (threadId: number, body: string) =>
+    apiClient
+      .post<{
+        data: { id: number; threadId: number }
+      }>(`${BASE}/${threadId}`, { body }, AUTH)
       .then((r) => r.data),
 
   markRead: (threadId: number) =>
