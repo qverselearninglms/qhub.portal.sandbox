@@ -1,6 +1,5 @@
 import {
-  NAV_ADMIN,
-  NAV_LECTURER,
+  portalNavFor,
   type PortalRole,
   type PortalView,
 } from "@/modules/portal/types"
@@ -96,10 +95,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * The map is read off the wire, and a shell has no screen for a view its nav
  * does not carry — an admin home of "lessons" would land on a blank frame.
  * Anything this build does not recognise falls back to the ruled home.
+ *
+ * ASKS portalNavFor, NOT a ternary over the two rails. The old form read
+ * `shell === "admin" ? NAV_ADMIN : NAV_LECTURER`, so it checked a BURSARY home
+ * against the LECTURER's rail — the same fall-through that once told a bursary
+ * officer their fees lookup was "My students". It was wrong in both
+ * directions: "billing" is not in NAV_LECTURER, so the one home B123 actually
+ * rules was rejected and survived only because the fallback names it anyway;
+ * and "msgs" IS in NAV_LECTURER, so a served bursary home of "msgs" would have
+ * been ACCEPTED onto a rail that has no such entry. portalNavFor answers for
+ * whichever shell it is handed, the bursary's narrowed rail included, so the
+ * check now means what this docblock has always said it meant.
  */
 const isHome = (v: unknown, shell: PortalRole): v is PortalView =>
-  typeof v === "string" &&
-  (shell === "admin" ? NAV_ADMIN : NAV_LECTURER).some((n) => n.view === v)
+  typeof v === "string" && portalNavFor(shell).some((n) => n.view === v)
 
 /**
  * /auth/me's `portal` key, narrowed.
@@ -177,7 +186,8 @@ export function shellHome(shells: PortalShells, role: PortalRole): PortalView {
  * still the portal-access gate: null means no portal at all, whatever else
  * the response says. A dual-role account opens the ADMIN shell on its home
  * (D14 (c), README39:883-887). Every other account keeps its one shell on
- * "overview", the view the canvas's sign-in sets (IP39:2001).
+ * "overview", the view the canvas's sign-in sets (IP39:2001) — EXCEPT the
+ * bursary, which is the one shell whose rail has no "overview" at all.
  */
 export function signInLanding(
   shells: PortalShells,
@@ -186,6 +196,21 @@ export function signInLanding(
   if (singleShell === null) return null
 
   if (shells.dual) return { role: "admin", view: shellHome(shells, "admin") }
+
+  // THE BURSARY HAS NO "overview" IN ITS RAIL — BURSARY_RAIL is billing, inst,
+  // acc, students, support, settings — so the line below would have landed it
+  // on a view it cannot draw: the blank frame isHome's docblock describes,
+  // reached by the one path that never consults isHome. B123 rules where it
+  // goes instead, and SHELL_HOME.bursary was already set to it: "the bursary
+  // lands on BILLING, not Overview. A finance officer put on Overview would
+  // open the portal looking at somebody else's work."
+  //
+  // Read through shellHome, not SHELL_HOME directly, so an institution whose
+  // /auth/me names some other finance home is honoured — toPortalShells has
+  // already checked that value against this shell's own rail.
+  if (singleShell === "bursary") {
+    return { role: "bursary", view: shellHome(shells, "bursary") }
+  }
 
   return { role: singleShell, view: "overview" }
 }

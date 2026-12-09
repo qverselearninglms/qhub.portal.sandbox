@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   otherShell,
   SHELL_HOME,
+  signInLanding,
   toPortalShells,
 } from "@/modules/portal/data/shells"
 import {
@@ -216,5 +217,105 @@ describe("what the bursary sees of the roll", () => {
     expect(page).toContain(
       "admin && mayImportRoll ? () => setImporting(true) : undefined"
     )
+  })
+})
+
+/**
+ * WHERE A BURSARY ACTUALLY LANDS — the half B123 ruled and the code missed.
+ *
+ * SHELL_HOME.bursary was set to "billing" and asserted above, but nothing read
+ * it on the sign-in path: `signInLanding` sent every non-dual account to
+ * "overview", and the bursary is the one shell whose rail has no such entry.
+ * So the ruling was recorded, pinned, and then not obeyed — the account landed
+ * on a view it could not draw.
+ *
+ * The lecturer and admin cases were already covered (shells.test.ts, "keeps a
+ * single-shell account in its one shell, on overview"), and both of those rails
+ * DO carry overview, which is why the gap was invisible: the missing case was
+ * the only one where the shared answer was wrong.
+ *
+ * NOTE THE ASYMMETRY the payload below encodes. The API has no bursary shell:
+ * PortalShells::for() folds `bursary` into ADMIN_ROLES (B123, so the account
+ * reaches the portal at all), so /auth/me reports shells ["admin"]. The
+ * portal's own portalRoleFor is what names the bursary shell. Both are right;
+ * this is the combination a real bursary officer arrives with.
+ */
+describe("where sign-in lands a bursary", () => {
+  /** What /auth/me really sends for a bursary-only account. */
+  const bursaryPayload = { shells: ["admin"], defaultShell: "admin" }
+
+  it("opens on Billing, not on the Overview it cannot draw", () => {
+    expect(signInLanding(toPortalShells(bursaryPayload), "bursary")).toEqual({
+      role: "bursary",
+      view: "billing",
+    })
+  })
+
+  it("would have landed on a view absent from its own rail", () => {
+    // Why the case above matters rather than being a preference: this is the
+    // blank frame, not a cosmetic difference of opinion about a home.
+    expect(portalNavFor("bursary").map((e) => e.view)).not.toContain("overview")
+  })
+
+  it("leaves the lecturer and the admin on overview, as IP39:2001 has it", () => {
+    // The fix is the bursary branch alone. Both of these rails carry overview,
+    // and a mutant that routed every shell through its home would move the
+    // lecturer to "courses" and fail here.
+    expect(signInLanding(toPortalShells({ shells: ["lect"] }), "lect")).toEqual(
+      {
+        role: "lect",
+        view: "overview",
+      }
+    )
+    expect(
+      signInLanding(toPortalShells({ shells: ["admin"] }), "admin")
+    ).toEqual({ role: "admin", view: "overview" })
+  })
+
+  it("still refuses an account the roles give no portal", () => {
+    expect(signInLanding(toPortalShells(bursaryPayload), null)).toBeNull()
+  })
+})
+
+/**
+ * A SERVED HOME IS CHECKED AGAINST THE SHELL'S OWN RAIL.
+ *
+ * `isHome` used to read `shell === "admin" ? NAV_ADMIN : NAV_LECTURER`, so a
+ * bursary home off the wire was measured against the LECTURER's rail — the
+ * same fall-through that once gave a bursary officer "My students". The
+ * mismatch cut both ways, and the second way is the dangerous one.
+ */
+describe("the bursary's home off the wire", () => {
+  it("refuses a lecturer view the bursary has no entry for", () => {
+    // "msgs" IS in NAV_LECTURER and is NOT in the bursary's rail, so the old
+    // ternary ACCEPTED it and would have sent a bursary to a screen it cannot
+    // reach. This is the assertion that fails on the old form.
+    const served = toPortalShells({
+      shells: ["admin"],
+      home: { bursary: "msgs" },
+    })
+
+    expect(served.home.bursary).toBe("billing")
+  })
+
+  it("honours a home that IS one of its own entries", () => {
+    // The other half, so a mutant that simply ignored the wire also fails.
+    const served = toPortalShells({
+      shells: ["admin"],
+      home: { bursary: "inst" },
+    })
+
+    expect(served.home.bursary).toBe("inst")
+    expect(portalNavFor("bursary").map((e) => e.view)).toContain("inst")
+  })
+
+  it("keeps checking the other two rails against themselves", () => {
+    const served = toPortalShells({
+      shells: ["lect", "admin"],
+      home: { lect: "courses", admin: "billing" },
+    })
+
+    expect(served.home.lect).toBe("courses")
+    expect(served.home.admin).toBe("billing")
   })
 })
