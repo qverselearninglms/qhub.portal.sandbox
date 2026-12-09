@@ -456,3 +456,128 @@ describe("a single student read against the envelope the server sends", () => {
     expect(result.message).toBe("Student updated")
   })
 })
+
+/**
+ * THE FIVE INSTITUTION-WIDE COUNTS, AFTER THE ROUTE THAT NEVER SHIPPED.
+ *
+ * usersApi.getStats asked GET /users/stats, which is absent from every route
+ * the API prints. It 404d on every call, and the surfaces behind it drew the
+ * consequences instead of an error — most visibly /users, which rendered a
+ * pie chart and a bar chart of `?? 0` series captioned "0 total users".
+ *
+ * It now composes the four real list reads and takes each figure from the
+ * server's own `meta.total`. These cases pin the three things that would make
+ * that composition quietly wrong rather than loudly broken.
+ */
+describe("the institution-wide counts", () => {
+  /** Every URL asked, with the params it was asked with. */
+  let asked: { url: string; params: Record<string, unknown> }[] = []
+
+  const page = (total: number) => ({
+    data: [],
+    meta: { total, page: 1, limit: 1 },
+  })
+
+  beforeEach(() => {
+    get.mockReset()
+    asked = []
+    get.mockImplementation(
+      (url: string, config?: { params?: Record<string, unknown> }) => {
+        asked.push({ url, params: config?.params ?? {} })
+        if (url === "/users") {
+          // The filtered read must be distinguishable from the unfiltered one,
+          // or a test would pass for a getStats that asked twice unfiltered.
+          return Promise.resolve(
+            page(config?.params?.isActive === true ? 7 : 10)
+          )
+        }
+        if (url === "/users/students") return Promise.resolve(page(6))
+        if (url === "/users/lecturers") return Promise.resolve(page(3))
+        if (url === "/users/staff") return Promise.resolve(page(2))
+        return Promise.reject(new Error(`unexpected GET ${url}`))
+      }
+    )
+  })
+
+  it("reads every figure from the endpoint that owns it, and never the unbuilt route", async () => {
+    const { data } = await usersApi.getStats()
+
+    expect(data).toEqual({
+      total_users: 10,
+      active_users: 7,
+      total_students: 6,
+      total_tutors: 3,
+      total_staff: 2,
+    })
+
+    expect(asked.map((a) => a.url)).not.toContain("/users/stats")
+    // Exact, so a reinstated sixth call fails here rather than being absorbed
+    // by allSettled the way the original 404 was.
+    expect(asked.map((a) => a.url)).toEqual([
+      "/users",
+      "/users",
+      "/users/students",
+      "/users/lecturers",
+      "/users/staff",
+    ])
+  })
+
+  it("asks for the active count with the filter that narrows it", async () => {
+    await usersApi.getStats()
+
+    const users = asked.filter((a) => a.url === "/users")
+
+    // Without this the two /users reads are identical requests, active_users
+    // silently equals total_users, and "active vs inactive" draws a full bar
+    // for every row. The API validates `isActive` and applies it
+    // (ListUsersRequest + UserModuleService::listUsers), so the narrowing is
+    // real — it just has to be asked for.
+    expect(users).toHaveLength(2)
+    expect(users[0].params.isActive).toBeUndefined()
+    expect(users[1].params.isActive).toBe(true)
+  })
+
+  it("leaves a refused figure null and the rest standing", async () => {
+    // A real configuration: /users/students needs `students.read` while
+    // /users and /users/staff need `users.read`, so a role can hold some and
+    // be refused others. One 403 must not blank the other four.
+    get.mockImplementation(
+      (url: string, config?: { params?: Record<string, unknown> }) => {
+        asked.push({ url, params: config?.params ?? {} })
+        if (url === "/users/students") return Promise.reject(new Error("403"))
+        if (url === "/users") {
+          return Promise.resolve(
+            page(config?.params?.isActive === true ? 7 : 10)
+          )
+        }
+        if (url === "/users/lecturers") return Promise.resolve(page(3))
+        if (url === "/users/staff") return Promise.resolve(page(2))
+        return Promise.reject(new Error(`unexpected GET ${url}`))
+      }
+    )
+
+    const { data } = await usersApi.getStats()
+
+    // Not toBeFalsy: 0 is falsy, and an assertion that passed for 0 would
+    // pass for the defect this replaced.
+    expect(data.total_students).toBeNull()
+    expect(data.total_users).toBe(10)
+    expect(data.total_tutors).toBe(3)
+    expect(data.total_staff).toBe(2)
+  })
+
+  it("treats a response with no meta as uncounted, not as undefined", async () => {
+    // `undefined` is not null: it slips past a `?? 0` guard only to arrive in
+    // arithmetic as NaN, which renders worse than "—".
+    get.mockImplementation((url: string) => {
+      asked.push({ url, params: {} })
+      if (url === "/users/staff") return Promise.resolve({ data: [] })
+      return Promise.resolve(page(4))
+    })
+
+    const { data } = await usersApi.getStats()
+
+    expect(data.total_staff).toBeNull()
+    expect(Object.keys(data)).toContain("total_staff")
+  })
+})

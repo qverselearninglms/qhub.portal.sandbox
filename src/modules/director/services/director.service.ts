@@ -11,8 +11,16 @@
  * anywhere yet. The ones with no route at all have been removed rather than
  * left calling a designed contract nothing serves — the enrollment trend and
  * the director grade summary; see the per-function notes below. The
- * breakdowns that ride on /users/stats stay, because that route exists and
- * simply does not carry those fields yet.
+ * faculty/level/gender/designation breakdowns went the same way.
+ *
+ * This paragraph used to end "the breakdowns that ride on /users/stats stay,
+ * because that route exists and simply does not carry those fields yet". That
+ * was wrong, and it contradicted the note at fetchStatisticalReport below,
+ * which is the one that is right: GET /users/stats was never registered on
+ * the API at all. Two sentences in one file disagreeing about whether a route
+ * exists is how a retired call gets reinstated, so the false one is gone.
+ * Those breakdowns now return null and empty arrays, and a figure nobody
+ * counted reads "—" rather than 0.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 

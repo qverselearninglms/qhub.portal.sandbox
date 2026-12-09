@@ -990,45 +990,75 @@ export const usersApi = {
   },
 
   /* ── Stats ──
-   * Proposed new endpoint — see MISSING_BACKEND_APIS.md §"GET /users/stats". Built
-   * against that spec now; until it ships this 404s and `useUserStats` surfaces the
-   * request error like any other failed query (no client-side fallback computation, per
-   * the "don't fake it" convention used across this module). */
+   *
+   * COMPOSED FROM THE FOUR REAL LIST READS, because GET /users/stats does not
+   * exist. It is absent from all 1009 routes the API prints, and
+   * `git log -S'users/stats' -- routes/` is empty: it was proposed in
+   * MISSING_BACKEND_APIS.md and never built. (That file is cited by 17 other
+   * places under src/ and is in no commit of this repo, so it cannot be
+   * opened to check a claim — which is the other half of why this one went
+   * unexamined for so long.) This method asked for it anyway,
+   * so it 404d on every call, and the three surfaces behind it drew the
+   * consequences rather than an error —
+   *
+   *   - /users (the user-management summary) drew a pie chart and a bar chart
+   *     whose every series was `?? 0`, captioned "0 total users". Charts of
+   *     figures nobody had counted.
+   *   - the admin and manager landing dashboards degraded three tiles to
+   *     "—" (they guard with `?? null`, correctly).
+   *   - the director's overview took totalStudents and totalTutors as 0,
+   *     which also silently zeroed the graduation rate computed from them.
+   *
+   * THIS IS NOT THE "DON'T FAKE IT" CONVENTION BEING BROKEN. The comment this
+   * replaced invoked that convention to justify letting the call 404 rather
+   * than computing a fallback, and the convention is right: the module does
+   * not estimate, interpolate or sum a page of records and present the result
+   * as an institution-wide figure. Nothing here does that. Each number below
+   * is the server's own `meta.total` for that collection — the same
+   * authoritative count /users/stats would have returned, asked for in four
+   * requests instead of one. `limit: 1` because only the total is wanted.
+   *
+   * SETTLED ONE FIGURE AT A TIME, which is a permission requirement and not
+   * tidiness. The reads sit behind three different permissions: `users.read`
+   * for /users and /users/staff, `students.read` for /users/students,
+   * `lecturers.read` for /users/lecturers. A role holding some and not others
+   * is a real configuration, so a refusal on one figure must leave the other
+   * four standing. Promise.all would turn one 403 into five nulls.
+   *
+   * `meta.total` is checked for being a number rather than trusted. A response
+   * that arrives without `meta` would otherwise make the count `undefined`,
+   * which is not null and would slip past a `?? 0` guard into arithmetic.
+   */
   async getStats(): Promise<ApiSingleResponse<UserStats>> {
-    const res = await apiClient.get<{
-      data: {
-        totalUsers: number
-        totalStudents: number
-        totalTutors: number
-        totalStaff: number
-        activeUsers: number
-        byFaculty?: {
-          facultyId: number
-          facultyName: string
-          students: number
-          tutors: number
-        }[]
-        studentsByLevel?: { level: number; count: number }[]
-        studentsByGender?: { male: number; female: number }
-        tutorsByDesignation?: { designation: string; count: number }[]
-      }
-    }>("/users/stats", AUTH)
+    const count = (url: string, params: Record<string, unknown> = {}) =>
+      apiClient.get<ApiPaginatedResponse<unknown>>(url, {
+        ...AUTH,
+        params: { limit: 1, ...params },
+      })
+
+    const [allRes, activeRes, studentsRes, tutorsRes, staffRes] =
+      await Promise.allSettled([
+        count("/users"),
+        count("/users", { isActive: true }),
+        count("/users/students"),
+        count("/users/lecturers"),
+        count("/users/staff"),
+      ])
+
+    const total = (
+      res: PromiseSettledResult<ApiPaginatedResponse<unknown>>
+    ): number | null =>
+      res.status === "fulfilled" && typeof res.value.meta?.total === "number"
+        ? res.value.meta.total
+        : null
+
     return {
       data: {
-        total_users: res.data.totalUsers,
-        total_students: res.data.totalStudents,
-        total_tutors: res.data.totalTutors,
-        total_staff: res.data.totalStaff,
-        active_users: res.data.activeUsers,
-        by_faculty: res.data.byFaculty?.map((f) => ({
-          faculty_id: f.facultyId,
-          faculty_name: f.facultyName,
-          students: f.students,
-          tutors: f.tutors,
-        })),
-        students_by_level: res.data.studentsByLevel,
-        students_by_gender: res.data.studentsByGender,
-        tutors_by_designation: res.data.tutorsByDesignation,
+        total_users: total(allRes),
+        active_users: total(activeRes),
+        total_students: total(studentsRes),
+        total_tutors: total(tutorsRes),
+        total_staff: total(staffRes),
       },
     }
   },

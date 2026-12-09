@@ -345,23 +345,28 @@ export interface StudentQueryFilters extends UserQueryFilters {
   current_level_id?: number
 }
 
+/**
+ * The five institution-wide counts, each from the endpoint that owns it.
+ *
+ * NULLABLE, one figure at a time. The counts come from four different reads
+ * behind three different permissions — `users.read` for /users and
+ * /users/staff, `students.read` for /users/students, `lecturers.read` for
+ * /users/lecturers — so a role can legitimately be allowed three of these and
+ * refused the rest. `null` is "this reader could not be told", and it is NOT
+ * 0: a tile or a chart series must be able to say so. See usersApi.getStats.
+ *
+ * The four breakdowns that used to sit here — by_faculty, students_by_level,
+ * students_by_gender, tutors_by_designation — are gone. They were the
+ * proposed shape of a /users/stats extension (MISSING_BACKEND_APIS.md §2.8,
+ * a file that is in no commit of this repo) that was never built, nothing outside this file and the dead mapping ever
+ * read them, and the one surface that wanted them (the director's statistical
+ * tab) now returns its own nulls and empty arrays for exactly that reason.
+ * Re-adding one means adding the endpoint that counts it, not the field.
+ */
 export interface UserStats {
-  total_users: number
-  total_students: number
-  total_tutors: number
-  total_staff: number
-  active_users: number
-  // Proposed extension — see MISSING_BACKEND_APIS.md §2.8. Not part of the
-  // originally-proposed /users/stats shape; needed for Director's Overview
-  // and Statistical tabs so they don't have to page through and aggregate
-  // every student/tutor client-side.
-  by_faculty?: {
-    faculty_id: number
-    faculty_name: string
-    students: number
-    tutors: number
-  }[]
-  students_by_level?: { level: number; count: number }[]
-  students_by_gender?: { male: number; female: number }
-  tutors_by_designation?: { designation: string; count: number }[]
+  total_users: number | null
+  total_students: number | null
+  total_tutors: number | null
+  total_staff: number | null
+  active_users: number | null
 }
