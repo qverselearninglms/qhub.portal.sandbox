@@ -76,6 +76,25 @@ export const GenerationStatusResponseSchema = z.object({
   failures: z.number(),
 })
 
+/**
+ * GET /fees/types/eligible-count, as the API answers it.
+ *
+ * WRAPPED, because every one of FeeTypeController's endpoints wraps —
+ * `['data' => ...]` on index, show, store, update, deactivate and
+ * generationStatus alike — and apiClient hands back the whole body rather
+ * than unwrapping it. The field is `eligibleCount` rather than `count`
+ * because generationStatus already calls this same quantity that, and one
+ * figure should not have two names on one wire.
+ *
+ * The shape this replaced was `{ count }`, declared before the route existed
+ * and never reached: the endpoint was absent from the API, so the preview read
+ * its "available once the scope is configured" fallback for every scope. A
+ * schema in this folder is a type source only — the service does not parse
+ * through it — so a wrong shape here fails silently rather than throwing,
+ * which is why it could sit unnoticed.
+ */
 export const EligibleCountResponseSchema = z.object({
-  count: z.number(),
+  data: z.object({
+    eligibleCount: z.number(),
+  }),
 })

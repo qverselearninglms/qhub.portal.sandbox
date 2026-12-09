@@ -324,10 +324,10 @@ export function FeeTypeScopeSelector() {
               <span className="text-xs">
                 ≈{" "}
                 <strong className="text-foreground">
-                  {countData.count.toLocaleString("en-NG")}
+                  {countData.data.eligibleCount.toLocaleString("en-NG")}
                 </strong>{" "}
-                eligible student{countData.count !== 1 ? "s" : ""} match this
-                scope
+                eligible student{countData.data.eligibleCount !== 1 ? "s" : ""}{" "}
+                match this scope
               </span>
             ) : (
               <span className="text-xs italic">

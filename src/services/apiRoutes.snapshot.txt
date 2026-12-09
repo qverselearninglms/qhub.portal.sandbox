@@ -22,6 +22,12 @@
 # failed state, and offered a Retry that fired another 404 — and this fixture
 # said the path was fine.
 #
+#
+# 2026-12-09, later the same day: 1009. `GET api/v1/fees/types/eligible-count`
+# was added — the cohort-size preview the fee-type create and edit forms draw.
+# The portal had been calling it since that screen shipped, against a route
+# nobody had registered, so the preview showed its "available once the scope
+# is configured" fallback for every scope, configured or not.
 # Regenerate it whenever routes change, from the API checkout:
 #   php artisan route:list --json | <take uri + methods, api/ only, sort>
 DELETE api/v1/academic/departments/{department}
@@ -274,6 +280,7 @@ GET|HEAD api/v1/fees/reports/outstanding
 GET|HEAD api/v1/fees/reports/summary
 GET|HEAD api/v1/fees/schedule
 GET|HEAD api/v1/fees/types
+GET|HEAD api/v1/fees/types/eligible-count
 GET|HEAD api/v1/fees/types/{feeType}
 GET|HEAD api/v1/fees/types/{feeType}/generation-status
 GET|HEAD api/v1/fees/types/{feeType}/rules
