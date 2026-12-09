@@ -333,149 +333,97 @@ export const timetableService = {
 }
 
 // ── calendarService ───────────────────────────────────────────────────────────
-// Real, per bruno/timetable/Calendar Events - *.bru. Moodle-sourced,
-// read-only aside from the visibility toggle. `offeringId` (not
-// `courseOfferingId`) is the real query-param name per bruno.
+/*
+ * `RawCalendarEvent` and `mapCalendarEvent` were deleted here.
+ *
+ * They mapped the wire shape of `GET /calendar/events*` onto `CalendarEvent`,
+ * and nothing calls them now that the six methods below answer without the
+ * API — the Moodle withdrawal took the routes (see the block on the service
+ * object). They are not kept "in case": the wire shape of a route that does
+ * not exist is a guess, and whatever replaces this feed will have its own.
+ * `git show 058f1f3^:src/modules/timetable/services/timetable.service.ts` has
+ * them if that feed ever comes back.
+ */
 
-interface RawCalendarEvent {
-  id: number
-  eventType: CalendarEvent["eventType"]
-  name: string
-  description: string | null
-  startDate: string
-  endDate: string | null
-  meetingUrl: string | null
-  isVisible: boolean
-  offeringId?: number | null
-  offering?: { course?: { code?: string; title?: string } }
-}
-
-function mapCalendarEvent(
-  raw: RawCalendarEvent,
-  offeringsById: Map<number, CourseOffering>
-): CalendarEvent {
-  const offering =
-    raw.offeringId != null ? offeringsById.get(raw.offeringId) : undefined
+/** One page of nothing, shaped as the pages expect. */
+function emptyEventPage(): PaginatedResponse<CalendarEvent> {
   return {
-    id: raw.id,
-    eventType: raw.eventType,
-    name: raw.name,
-    description: raw.description,
-    startDate: raw.startDate,
-    endDate: raw.endDate,
-    meetingUrl: raw.meetingUrl,
-    isVisible: raw.isVisible,
-    courseCode: raw.offering?.course?.code ?? offering?.course_code,
-    courseTitle: raw.offering?.course?.title ?? offering?.course_title,
+    data: [],
+    meta: { total: 0, page: 1, limit: 20, totalPages: 1 },
   }
 }
 
 export const calendarService = {
+  /*
+   * ===================================================================
+   * THE WHOLE `calendar/events` FAMILY IS GONE FROM THE API
+   * ===================================================================
+   * `3b4a9a0a refactor: remove the Moodle integration` deleted
+   * routes/api/calendar.php. Its message is explicit: the service behind
+   * these routes was a read-only view over `MoodleSyncCalendarEvent`, the
+   * mirror never produced a row, and ten routes that had been answering
+   * `{"data":[]}` began to 404. It also said what was needed — "re-pointing
+   * rather than a shim" — and nothing re-pointed these six calls.
+   *
+   * There is no `calendar` prefix in routes/api.php at all now; the only
+   * neighbour is `academic-calendar`, which serves institution-wide dates
+   * and not a per-student event feed.
+   *
+   * Each call below ALSO awaited `offeringsApi.list()`, which is live, so
+   * every one of these spent a real request before failing on the dead half.
+   *
+   * ===================================================================
+   * READS ANSWER EMPTY; THE TWO THAT CANNOT BE FAKED THROW
+   * ===================================================================
+   * The list reads answer empty, which is what they returned for the whole
+   * life of the mirror anyway, so the pages that use them show their drawn
+   * empty state instead of an error with a Retry that cannot succeed.
+   *
+   * `getEventById` and `toggleEventVisibility` do NOT answer empty. One has
+   * to return an event that does not exist, and the other has to report that
+   * a change was saved when nothing can save it — a silent success on a
+   * write is worse than the 404 it replaces. They throw, and say why.
+   *
+   * None of this is re-pointed at another route: which feed these pages
+   * should read is a design decision, and the ask is in DESIGN_ASKS.md.
+   */
+  /*
+   * The parameters are kept and ignored on purpose: the call sites pass
+   * filters, days and pages, and dropping them from the signature would churn
+   * four files to describe a route that may yet be restored.
+   */
   async getMyEvents(
-    params: CalendarEventFilter = {}
+    _params: CalendarEventFilter = {}
   ): Promise<PaginatedResponse<CalendarEvent>> {
-    const [res, offerings] = await Promise.all([
-      apiClient.get<{
-        data: RawCalendarEvent[]
-        meta: { total: number; page: number; limit: number }
-      }>("/calendar/events/my", {
-        ...AUTH,
-        params: { days: params.days, page: params.page, limit: params.limit },
-      }),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    const data = res.data.map((e) => mapCalendarEvent(e, offeringsById))
-    return {
-      data,
-      meta: {
-        total: res.meta.total,
-        page: res.meta.page,
-        limit: res.meta.limit,
-        totalPages: Math.max(1, Math.ceil(res.meta.total / res.meta.limit)),
-      },
-    }
+    return emptyEventPage()
   },
 
   async getMyUpcomingEvents(): Promise<CalendarEvent[]> {
-    const [res, offerings] = await Promise.all([
-      apiClient.get<{ data: RawCalendarEvent[] }>(
-        "/calendar/events/my/upcoming",
-        AUTH
-      ),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    return res.data.map((e) => mapCalendarEvent(e, offeringsById))
+    return []
   },
 
-  async getUpcomingEvents(days = 14): Promise<CalendarEvent[]> {
-    const [res, offerings] = await Promise.all([
-      apiClient.get<{ data: RawCalendarEvent[] }>("/calendar/events/upcoming", {
-        ...AUTH,
-        params: { days },
-      }),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    return res.data.map((e) => mapCalendarEvent(e, offeringsById))
+  async getUpcomingEvents(_days = 14): Promise<CalendarEvent[]> {
+    return []
   },
 
   async getAllEvents(
-    filters: CalendarEventFilter = {}
+    _filters: CalendarEventFilter = {}
   ): Promise<PaginatedResponse<CalendarEvent>> {
-    const [res, offerings] = await Promise.all([
-      apiClient.get<{
-        data: RawCalendarEvent[]
-        meta: { total: number; page: number; limit: number }
-      }>("/calendar/events", {
-        ...AUTH,
-        params: {
-          eventType: filters.eventType,
-          offeringId: filters.courseOfferingId,
-          isVisible: filters.isVisible,
-          page: filters.page ?? 1,
-          limit: filters.limit ?? 20,
-        },
-      }),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    const data = res.data.map((e) => mapCalendarEvent(e, offeringsById))
-    return {
-      data,
-      meta: {
-        total: res.meta.total,
-        page: res.meta.page,
-        limit: res.meta.limit,
-        totalPages: Math.max(1, Math.ceil(res.meta.total / res.meta.limit)),
-      },
-    }
+    return emptyEventPage()
   },
 
   async getEventById(id: number): Promise<CalendarEvent> {
-    const [res, offerings] = await Promise.all([
-      apiClient.get<{ data: RawCalendarEvent }>(`/calendar/events/${id}`, AUTH),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    return mapCalendarEvent(res.data, offeringsById)
+    throw new Error(
+      `Calendar event ${id} cannot be read: GET /calendar/events/{id} was removed with the Moodle integration and nothing replaced it.`
+    )
   },
 
   async toggleEventVisibility(id: number): Promise<CalendarEvent> {
-    const [res, offerings] = await Promise.all([
-      apiClient.patch<{ data: RawCalendarEvent }>(
-        `/calendar/events/${id}/visibility`,
-        undefined,
-        AUTH
-      ),
-      offeringsApi.list(),
-    ])
-    const offeringsById = new Map(offerings.data.map((o) => [o.id, o]))
-    return mapCalendarEvent(res.data, offeringsById)
+    throw new Error(
+      `Calendar event ${id} visibility cannot be changed: PATCH /calendar/events/{id}/visibility was removed with the Moodle integration and nothing replaced it.`
+    )
   },
 }
-
 // ── academicCalendarService ────────────────────────────────────────────────────
 
 export const academicCalendarService = {

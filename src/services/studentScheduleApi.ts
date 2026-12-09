@@ -1,5 +1,3 @@
-import apiClient from "@/lib/clients/apiClient"
-
 /**
  * What is scheduled for this student, and what is due.
  *
@@ -26,14 +24,43 @@ export type WireCalendarEvent = {
   courseTitle: string | null
 }
 
-const AUTH = { access_token: true } as const
-
 export const studentScheduleApi = {
-  /** The next fortnight. Empty for a student with no synced calendar. */
-  upcomingEvents: () =>
-    apiClient
-      .get<{ data: WireCalendarEvent[] }>("/calendar/events/my/upcoming", AUTH)
-      .then((r) => r.data ?? []),
+  /**
+   * The next fortnight. Always empty: there is no longer a route behind it.
+   *
+   * ===================================================================
+   * EVERY STUDENT SAW A FAILED CARD WITH A RETRY THAT COULD NOT WORK
+   * ===================================================================
+   * `GET /calendar/events/my/upcoming` was removed by `3b4a9a0a refactor:
+   * remove the Moodle integration`, which deleted routes/api/calendar.php.
+   * That commit says it plainly: the service behind it was a read-only view
+   * over `MoodleSyncCalendarEvent`, the mirror never produced a row, and ten
+   * routes that had been answering `{"data":[]}` began to 404.
+   *
+   * Nothing re-pointed this call. So on the learn page the "This week" card
+   * ran this on every load, took a 404, rendered `failed`, and offered a
+   * Retry — which fired another 404. That is the repeating
+   * `/api/v1/calendar/events/my/upcoming 404` in the console from the field.
+   *
+   * ===================================================================
+   * WHY EMPTY AND NOT A DIFFERENT ROUTE
+   * ===================================================================
+   * Returning empty is not a workaround here, it is the contract this
+   * function already documented — "Empty for a student with no synced
+   * calendar" — and the sync is exactly what was withdrawn. The card has a
+   * drawn empty state, so a student now sees that instead of a permanent
+   * error with a button that cannot succeed.
+   *
+   * It is NOT re-pointed at `academic-calendar/events` or `timetable/my`.
+   * Those serve different things (institution-wide dates; a weekly
+   * timetable), and choosing one would be deciding what the card means —
+   * a design decision, not a repair. That ask is in DESIGN_ASKS.md: withdraw
+   * the card, or re-point it at the student's timetable.
+   *
+   * The call itself is gone rather than caught, because a caught 404 is still
+   * a request, still a console error, and still retried on focus.
+   */
+  upcomingEvents: (): Promise<WireCalendarEvent[]> => Promise.resolve([]),
 }
 
 export const studentScheduleQueryOptions = {

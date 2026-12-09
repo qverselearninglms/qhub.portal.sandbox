@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 
 import { describe, expect, it } from "vitest"
@@ -21,6 +21,21 @@ const SERVICES = [
   "academicStructureApi.ts",
   "admissionSetupApi.ts",
   "rolesApi.ts",
+  /*
+   * ADDED AFTER THIS GUARD MISSED A LIVE 404 ON EVERY STUDENT'S HOME PAGE.
+   *
+   * `studentScheduleApi` called `GET /calendar/events/my/upcoming` on every
+   * load of the learn page. The route had been deleted with the Moodle
+   * integration, so the "This week" card took a 404, rendered its failed
+   * state and offered a Retry that fired another 404 — and this file could
+   * not see it, because it read three services and that was not one of them.
+   *
+   * The fixture was wrong in the same direction: it still listed the dead
+   * `calendar/events` family, so even a widened list would have passed. Both
+   * halves are fixed together — see the header of apiRoutes.snapshot.txt.
+   */
+  "studentScheduleApi.ts",
+  "../modules/timetable/services/timetable.service.ts",
 ] as const
 
 /**
@@ -46,6 +61,31 @@ const KNOWN_MISSING = [
   "POST /admissions/cycles/{}/requirements",
   "DELETE /admissions/cycles/requirements/{}",
 ]
+
+/**
+ * Services that make NO apiClient call, on purpose.
+ *
+ * Asserted at exactly zero rather than skipped: this file's own
+ * anti-false-green rule is that every listed service must account for itself,
+ * so a service that is meant to be silent has to prove it is still silent. If
+ * a call comes back here, that is either the route returning or a mistake, and
+ * either way it should be looked at.
+ *
+ * `studentScheduleApi` answers its one method from memory because
+ * `GET /calendar/events/my/upcoming` no longer exists; the reason is written
+ * out at the method.
+ */
+/**
+ * BEFORE ADDING A SERVICE HERE: check it does not pass its own `baseURL`.
+ *
+ * `examApi.ts` calls `/attempts`, `/attempts/{id}/steps` and friends, none of
+ * which the Laravel route list contains — because it hands apiClient
+ * `baseURL: resolveEngineBaseUrl()` and those routes belong to the Go exam
+ * engine. Adding it to SERVICES would report four healthy calls as missing.
+ * The snapshot fixture only describes qhub_backend_api; a call aimed anywhere
+ * else is outside what this guard can judge.
+ */
+const CALLLESS: readonly string[] = ["studentScheduleApi.ts"]
 
 const here = path.dirname(new URL(import.meta.url).pathname)
 
@@ -79,22 +119,57 @@ const ROUTES: ReadonlySet<string> = new Set(
  * own paren, so a nested one (`ApiListResponse<Role>>`) does not cut it short.
  */
 const CALL =
-  /apiClient\.(get|post|patch|delete)\s*(?:<[^(]*>)?\s*\(\s*(`[^`]*`|"[^"]*")/g
+  /apiClient\s*\.\s*(get|post|patch|delete)\s*(?:<[^(]*>)?\s*\(\s*(`[^`]*`|"[^"]*")/g
 
 type Call = { service: string; verb: string; path: string }
 
+/**
+ * Every `const NAME = "literal"` in the file, so a shared prefix resolves
+ * whatever it is called.
+ *
+ * This read only `BASE` before, which is why the list above could not simply
+ * be widened: a service whose prefix is called anything else came out as
+ * `{}/residents` and read as a miss. Resolving all of them is what makes
+ * adding a service to SERVICES cheap.
+ */
+const prefixesIn = (source: string): Map<string, string> =>
+  new Map(
+    [...source.matchAll(/^const ([A-Z][A-Z0-9_]*) = "([^"]*)"$/gm)].map(
+      (match) => [match[1], match[2]]
+    )
+  )
+
+/**
+ * Drop a query string, without cutting at a `?` inside `${...}`.
+ *
+ * `` `/results/gradebook${query === "" ? "" : `?${query}`}` `` cut at the
+ * ternary's own `?` and reported a path that was never called.
+ */
+const withoutQuery = (routePath: string): string => {
+  let depth = 0
+  for (let i = 0; i < routePath.length; i += 1) {
+    const char = routePath[i]
+    if (char === "{") depth += 1
+    else if (char === "}") depth -= 1
+    else if (char === "?" && depth === 0) return routePath.slice(0, i)
+  }
+  return routePath
+}
+
 const callsIn = (service: string): Call[] => {
   const source = read(service)
-  // Services that build their paths on a shared prefix declare it as BASE.
-  const base = /^const BASE = "([^"]*)"$/m.exec(source)?.[1] ?? ""
+  const prefixes = prefixesIn(source)
 
   return [...source.matchAll(CALL)].map((match) => {
     const literal = match[2].slice(1, -1)
-    const resolved = literal.replace(/\$\{BASE\}/g, base).replace(/\?.*$/, "") // a query string is not part of the route
+    let resolved = literal
+    for (const [name, value] of prefixes) {
+      resolved = resolved.split(`\${${name}}`).join(value)
+    }
     return {
       service,
       verb: match[1].toUpperCase(),
-      path: normalise(resolved),
+      path: normalise(withoutQuery(resolved)),
     }
   })
 }
@@ -112,10 +187,16 @@ describe("legacy service calls", () => {
   it("found the calls rather than an empty match", () => {
     // The guard against a regex that quietly stops matching and passes.
     expect(ALL_CALLS.length).toBeGreaterThan(15)
+
     for (const service of SERVICES) {
-      expect(
-        ALL_CALLS.filter((call) => call.service === service).length
-      ).toBeGreaterThan(0)
+      const found = ALL_CALLS.filter((call) => call.service === service).length
+
+      if (CALLLESS.includes(service)) {
+        expect(found).toBe(0)
+        continue
+      }
+
+      expect(found).toBeGreaterThan(0)
     }
   })
 
@@ -158,5 +239,62 @@ describe("legacy service calls", () => {
     ).map((call) => `${call.verb} ${call.path}`)
 
     expect([...new Set(stillMissing)].sort()).toEqual([...KNOWN_MISSING].sort())
+  })
+})
+
+describe("the routes the Moodle withdrawal took with it", () => {
+  /*
+   * SERVICES above is a list somebody has to remember to extend, and the
+   * 404 that prompted all this lived in a file nobody had added. So this
+   * asserts over the WHOLE of src, independent of that list: the dead
+   * `calendar/events` family must not be named anywhere, by anybody.
+   *
+   * `3b4a9a0a refactor: remove the Moodle integration` deleted
+   * routes/api/calendar.php. Seven routes went, and six calls across
+   * timetable.service.ts plus one in studentScheduleApi.ts kept calling them
+   * for months: a student's "This week" card, two /student/timetable pages,
+   * /admin/calendar and the visibility toggle.
+   */
+  const src = path.join(here, "..")
+
+  const sourceFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return sourceFiles(full)
+      return /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name)
+        ? [full]
+        : []
+    })
+
+  const FILES = sourceFiles(src)
+
+  it("walked the tree rather than finding nothing", () => {
+    // Without this, a broken walk makes every assertion below vacuous.
+    expect(FILES.length).toBeGreaterThan(300)
+  })
+
+  it("is named by no file in src", () => {
+    /*
+     * Matches the path as a call would write it, in either quote style, so
+     * the prose in this file and in the two services that explain the
+     * withdrawal does not trip it.
+     */
+    const CALLS_IT = /["`]\/calendar\/events/
+
+    const offenders = FILES.filter((file) =>
+      CALLS_IT.test(readFileSync(file, "utf8"))
+    ).map((file) => path.relative(src, file))
+
+    expect(offenders).toEqual([])
+  })
+
+  it("is absent from the route fixture too", () => {
+    // The other half of the defect: the fixture blessed these as real.
+    const blessed = read("apiRoutes.snapshot.txt")
+      .split("\n")
+      .filter((line) => !line.startsWith("#"))
+      .filter((line) => / api\/v1\/calendar\//.test(line))
+
+    expect(blessed).toEqual([])
   })
 })
