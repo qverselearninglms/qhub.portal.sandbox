@@ -229,3 +229,75 @@ questions are open. Nothing about the chrome is being invented.
    visual one — it would mean an applicant filling it in before they have an
    account. Worth saying explicitly if that is what was pictured, because it
    is a much larger change than a reskin.
+
+---
+
+## 5 · Two admission controls have no drawn treatment to lift
+
+**For:** Claude Design · follows B203, raised during the pass-1 lift
+
+Pass 1 shipped for three of the five field primitives — FormInput, FormSelect
+and FormTextarea now carry `FieldRender.tsx`'s treatment value for value, with
+a test comparing the two so the copy cannot drift. Two primitives could not be
+lifted because the registration form does not draw them, and one state has no
+drawn form at all.
+
+### 1 · There is no drawn switch
+
+`FormSwitch` is used on four steps (PersonalInfo, NextOfKin, Sponsor,
+Qualification) and always with a `description`. Nothing in the registration
+form draws a switch: there is no `role="switch"`, no toggle, and
+`controlKind()` has no switch branch — its comment says a yes/no question is
+drawn as **a radio pair**. The only `role="switch"` in the module is in the
+admin builder, outside the designed token family.
+
+Its row is also structurally unlike the other four: `rounded-lg border p-4`, a
+bordered card rather than a bare stack, and it is the one primitive that
+renders no error line. No control in the registration form is wrapped in a
+bordered row.
+
+**The question:** should these four become radio pairs, per the drawn
+convention for a yes/no? If so the `description` needs a home — no drawn
+boolean control has a description slot. Or should a switch be drawn?
+
+### 2 · The drawn file field is not an upload
+
+`FormFileUpload` is used on six steps. The drawn `file` control is a static
+`<span>` reading "Choose file" — no `<input type="file">`, no change handler,
+no click target. Absent specifically: the drop area, the upload icon, both
+prompt sentences, the chosen-file preview, the file-size line, the remove
+button and the multi-file list. `REMOVE_FILE = "Remove"` exists as a constant
+that no drawn control consumes.
+
+So the registration form's file field is a placeholder for a form builder's
+preview, not a working upload. The admission form's upload actually works and
+people have filed documents through it.
+
+**The question:** this one needs drawing rather than lifting. The chip's
+geometry can be ported for the trigger, but the drop area, the preview and the
+remove affordance have no source. Is a full treatment coming, or should the
+existing upload stay as-is until then?
+
+### 3 · There is no drawn invalid state
+
+No control in the registration form carries `aria-invalid`, an error border, an
+error background or an error ring — verified across `FieldRender.tsx` and the
+token sheet. Pass 1 therefore dropped the red border and now marks a bad
+answer with the drawn error line alone. `aria-invalid` stays on the element,
+because it is what a screen reader reads rather than a colour.
+
+**The question:** is the line alone intended? It reads as deliberate in the
+registration form, but that form also turns its lines on only after Continue
+is pressed, whereas this one validates per field as you type.
+
+### Also worth knowing: three siblings a FormFields restyle cannot reach
+
+Not questions, but they will look wrong next to the lifted fields and are
+listed so the next pass is not surprised:
+
+- `ProgramSelectionStep.tsx:95-127` hand-rolls a picker duplicating
+  FormSelect's envelope and bypassing it, directly above a real FormSelect.
+- `ProgramSelectionStep.tsx:97, :138, :148, :149` write their own asterisks and
+  their own `<label>` rather than using the primitives.
+- `ReviewStep.tsx:388-406` hand-rolls a second Switch-and-Label pair inside a
+  card, which a FormSwitch change could never reach.

@@ -1,0 +1,58 @@
+/*
+ * THE SIX TOKENS THE DRAWN FIELD TREATMENTS ACTUALLY CONSUME — B203 pass 1.
+ *
+ * Lifted from `src/modules/registration-form/public/registration-form-tokens.css`,
+ * which is the B87 lift of `Registration Form.dc.html`. B203 §4 names that
+ * form's field treatments as the source for the admission form, so the values
+ * are its values, unchanged.
+ *
+ * ===================================================================
+ * WHY THIS IS A NEW FILE AND NOT AN IMPORT OF THAT ONE
+ * ===================================================================
+ * That sheet declares 18 tokens, and two of their names collide with shadcn
+ * tokens that Tailwind v4 compiles into utilities. Applying `.qhub-register`
+ * anywhere in this tree would shadow them for everything nested inside:
+ *
+ *  - `--card`. globals.css declares it per theme and maps it to
+ *    `--color-card`, so `bg-card` inside the scope would resolve to a literal
+ *    #ffffff while `--card-foreground` kept its themed value and
+ *    desynchronised. Live consumers sit in this subtree: `ui/card.tsx`, which
+ *    the form's own page.tsx renders, and SuccessModal, which is a plain
+ *    `fixed inset-0` div rather than a portal and so is inside it.
+ *  - `--accent`. shadcn's is the near-white hover token paired with a
+ *    near-black `--accent-foreground`; the register sheet sets it to #1d5fbf,
+ *    so every `bg-accent` / `hover:bg-accent` beneath it would paint
+ *    near-black on saturated blue. learn-tokens.css already documents this
+ *    exact collision from the other side, with measured contrast ratios, and
+ *    concludes the estate must not read `--accent` across scopes.
+ *
+ * Neither token is needed here. The drawn control writes its background as
+ * the literal `#fff` rather than `var(--card)`, and `--accent` is consumed
+ * only by that sheet's focus ring — see below.
+ *
+ * ===================================================================
+ * NO FOCUS RING IN THIS FILE, DELIBERATELY
+ * ===================================================================
+ * The register sheet's one control rule is a 2px `var(--accent)` outline at
+ * 2px offset. Adopting it would repaint every ring in this subtree #1d5fbf,
+ * replacing rings that currently track `--ring`, which branding-style.tsx
+ * ties to the school's brand primary. Whether a signed-in applicant's surface
+ * takes the brand accent or the portal's is DESIGN_ASKS.md ask 4 question 2,
+ * so the existing ring is left alone until that is answered.
+ *
+ * ===================================================================
+ * SCOPED PER FIELD, NOT PER PAGE
+ * ===================================================================
+ * The class goes on each field's own root, which is the narrowest scope that
+ * works: the tokens inherit down to the control and reach nothing else. A
+ * page-level scope would have put the page's Card and SuccessModal inside it
+ * for no benefit.
+ */
+.qhub-admission-field {
+  --txt: #151c26;
+  --txt2: #48525e;
+  --txt3: #6e7884;
+  --txt4: #9aa3ad;
+  --line-strong: #dce2e9;
+  --neg: #b4553c;
+}
