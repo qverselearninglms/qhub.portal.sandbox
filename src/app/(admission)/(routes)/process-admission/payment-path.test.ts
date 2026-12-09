@@ -38,6 +38,7 @@ import { AdmissionStep } from "../../types/admission"
 import type { AdmissionStudent } from "../../types/admission"
 import {
   ACTIVE_FORM_STEPS,
+  stepsInForce,
   FormStep,
 } from "../admission-application-form/types/form-types"
 
@@ -424,9 +425,83 @@ describe("the application form's steps in force", () => {
     expect(ACTIVE_FORM_STEPS).toHaveLength(6)
   })
 
-  it("is what the form hook walks, asking no one for it", () => {
-    expect(formHook).toContain("const activeSteps = ACTIVE_FORM_STEPS")
+  it("is the base the hook walks from, and it still asks no one for it", () => {
+    /*
+     * THIS USED TO PIN `const activeSteps = ACTIVE_FORM_STEPS`, AND THE
+     * LITERAL WAS WRONG WHILE THE LESSON WAS RIGHT.
+     *
+     * The lesson is that the hook must not FETCH its steps: /admissions/
+     * config/steps was never a route, so the registry service failed every
+     * call and handed the indicator an empty list. The two `not.toContain`
+     * lines below are that lesson, and they still hold.
+     *
+     * What the literal also froze, accidentally, was that the three optional
+     * steps could never be walked by anybody. The server requires the
+     * exam-sitting fields unless a result is awaited, so an applicant who had
+     * their result was asked for four answers with no screen to enter them
+     * and could not submit at all, by any sequence of actions. See
+     * `stepsInForce`, which derives the walk from two answers already in the
+     * form — no config, no fetch, no registry.
+     */
+    expect(formHook).toContain("stepsInForce({ hasSponsor, awaitingResult })")
     expect(formHook).not.toContain("admissionConfig")
     expect(formHook).not.toContain("getActiveFormSteps")
+  })
+
+  it("adds the sitting steps for an applicant who has their result", () => {
+    /*
+     * The discriminating pair, and the reason this file changed at all: the
+     * same two screens are IN the walk for somebody with a result and OUT for
+     * somebody awaiting one. A walk that always included them would pass the
+     * first assertion; the hard-wired six passed the second.
+     */
+    expect(stepsInForce({ awaitingResult: false })).toContain(
+      FormStep.EXAM_SITTING
+    )
+    expect(stepsInForce({ awaitingResult: false })).toContain(
+      FormStep.QUALIFICATION_DOCUMENTS
+    )
+
+    expect(stepsInForce({ awaitingResult: true })).not.toContain(
+      FormStep.EXAM_SITTING
+    )
+    expect(stepsInForce({ awaitingResult: true })).not.toContain(
+      FormStep.QUALIFICATION_DOCUMENTS
+    )
+  })
+
+  it("adds the sponsor step only for an applicant who has one", () => {
+    expect(stepsInForce({ hasSponsor: true })).toContain(FormStep.SPONSOR_INFO)
+    expect(stepsInForce({ hasSponsor: false })).not.toContain(
+      FormStep.SPONSOR_INFO
+    )
+  })
+
+  it("keeps REVIEW last whichever steps are in force", () => {
+    for (const answers of [
+      { hasSponsor: true, awaitingResult: false },
+      { hasSponsor: false, awaitingResult: true },
+      {},
+    ]) {
+      const walk = stepsInForce(answers)
+      expect(walk[walk.length - 1]).toBe(FormStep.REVIEW)
+    }
+  })
+
+  it("hands back a frozen walk, for the reason the base list is frozen", () => {
+    // The hook gives this same array to the page, the step indicator and the
+    // review step; a stray push in any of them would rewrite the walk.
+    const walk = stepsInForce({ awaitingResult: false })
+
+    expect(Object.isFrozen(walk)).toBe(true)
+    expect(() => walk.push(FormStep.PERSONAL_INFO)).toThrow(TypeError)
+  })
+
+  it("matches the six-step base when nothing optional applies", () => {
+    // Ties the new function to the list this suite already pins, so the two
+    // cannot drift apart silently.
+    expect(stepsInForce({ hasSponsor: false, awaitingResult: true })).toEqual([
+      ...ACTIVE_FORM_STEPS,
+    ])
   })
 })

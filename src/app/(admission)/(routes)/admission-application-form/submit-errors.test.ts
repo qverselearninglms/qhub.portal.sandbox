@@ -3,7 +3,14 @@ import path from "node:path"
 
 import { describe, expect, it } from "vitest"
 
-import { FormStep, STEP_FIELDS, firstStepWithError } from "./types/form-types"
+import {
+  FIELD_LABELS,
+  FormStep,
+  STEP_FIELDS,
+  firstStepWithError,
+  labelFor,
+  sentenceList,
+} from "./types/form-types"
 
 /**
  * Submitting an application that fails validation has to SAY what is wrong.
@@ -104,5 +111,66 @@ describe("the submit handler", () => {
 
   it("quotes a form-level rule, which no field can display", () => {
     expect(HOOK).toContain('toast.error(formLevel.join(" "))')
+  })
+})
+
+describe("the words an applicant actually reads", () => {
+  /*
+   * REPORTED FROM THE FIELD, VERBATIM: "This cannot be submitted yet:
+   * first_sitting_type, first_sitting_year, first_sitting_exam_number,
+   * first_sitting_result."
+   *
+   * Four database column names, shown to somebody filling in a form about
+   * their WAEC results.
+   */
+  it("names the four fields from the report in English", () => {
+    expect(labelFor("first_sitting_type")).toBe("Exam type")
+    expect(labelFor("first_sitting_year")).toBe("Exam year")
+    expect(labelFor("first_sitting_exam_number")).toBe("Exam number")
+    expect(labelFor("first_sitting_result")).toBe("Exam result upload")
+  })
+
+  it("has a label for every field any step collects", () => {
+    /*
+     * Completeness, so `labelFor`'s fallback stays unreached: any field a
+     * step can fail on can appear in a message, and a de-underscored column
+     * name is better than a crash but still not English.
+     */
+    const missing = Object.values(STEP_FIELDS)
+      .flat()
+      .filter((field) => !(field in FIELD_LABELS))
+
+    expect(missing).toEqual([])
+  })
+
+  it("never leaves an underscore in a label", () => {
+    // The whole defect was raw identifiers reaching a person's screen.
+    const underscored = Object.values(FIELD_LABELS).filter((label) =>
+      label.includes("_")
+    )
+
+    expect(underscored).toEqual([])
+  })
+
+  it("joins a list the way somebody would say it", () => {
+    expect(sentenceList(["Exam type"])).toBe("Exam type")
+    expect(sentenceList(["Exam type", "Exam year"])).toBe(
+      "Exam type and Exam year"
+    )
+    expect(sentenceList(["Exam type", "Exam year", "Exam number"])).toBe(
+      "Exam type, Exam year and Exam number"
+    )
+    expect(sentenceList([])).toBe("")
+  })
+})
+
+describe("the submit handler's copy", () => {
+  it("builds its message from labels, not field names", () => {
+    expect(HOOK).toContain(".map(labelFor)")
+    expect(HOOK).toContain("sentenceList(")
+  })
+
+  it("stopped telling people to fix errors without saying which", () => {
+    expect(HOOK).not.toContain("Please fix the errors before proceeding.")
   })
 })

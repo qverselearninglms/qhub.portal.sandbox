@@ -29,7 +29,9 @@ import {
   STEP_FIELDS,
   FORM_STEPS,
   firstStepWithError,
-  ACTIVE_FORM_STEPS,
+  stepsInForce,
+  labelFor,
+  sentenceList,
   type FormDefaultValues,
 } from "../types/form-types"
 
@@ -82,11 +84,43 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
     () => sessions?.find((s) => s.isActive)?.id ?? null,
     [sessions]
   )
-  // ─── Steps in force — hard-wired, see ACTIVE_FORM_STEPS ───
-  const activeSteps = ACTIVE_FORM_STEPS
+  const form = useForm<FormDefaultValues>({
+    defaultValues: DEFAULT_FORM_VALUES,
+    mode: "onTouched",
+  })
+
+  /*
+   * ─── Steps in force, for THIS applicant — see stepsInForce ───
+   *
+   * Watched rather than read once: the two answers that decide the walk are
+   * collected on a step the applicant is standing on, so ticking "I have my
+   * result" has to add the sitting steps to the walk immediately, not on the
+   * next mount.
+   *
+   * Still asks no one for anything — `stepsInForce` takes two form values and
+   * no config, which is the lesson payment-path.test.ts pins.
+   *
+   * DECLARED AFTER `useForm`, which is not a style choice: `form.watch` reads
+   * the instance, so the walk cannot be computed above the thing it watches.
+   */
+  const hasSponsor = form.watch("has_sponsor")
+  const awaitingResult = form.watch("awaiting_result")
+
+  const activeSteps = useMemo(
+    () => stepsInForce({ hasSponsor, awaitingResult }),
+    [hasSponsor, awaitingResult]
+  )
   const totalSteps = activeSteps.length
 
-  // If a step outside that list was reached/saved before, snap to the nearest one in force.
+  /*
+   * If a step outside the walk was reached or saved before, snap to the
+   * nearest one in force.
+   *
+   * This now also carries an applicant whose ANSWER changed the walk: ticking
+   * "I am awaiting my result" while standing on Exam Sitting removes the step
+   * underneath them, and this moves them forward rather than leaving them on a
+   * screen the walk no longer contains.
+   */
   useEffect(() => {
     if (isLoading || activeSteps.includes(currentStep)) return
     const fallback =
@@ -95,11 +129,6 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
       FormStep.PERSONAL_INFO
     setCurrentStep(fallback)
   }, [activeSteps, currentStep, isLoading])
-
-  const form = useForm<FormDefaultValues>({
-    defaultValues: DEFAULT_FORM_VALUES,
-    mode: "onTouched",
-  })
 
   // ─── Load persisted data on mount ────────────────────────────────────────
   useEffect(() => {
@@ -234,7 +263,27 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
   const nextStep = useCallback(async (): Promise<boolean> => {
     const isValid = await validateCurrentStep()
     if (!isValid) {
-      toast.error("Please fix the errors before proceeding.")
+      /*
+       * The same complaint as submit's, one screen smaller. "Please fix the
+       * errors before proceeding" tells somebody nothing they did not already
+       * know — the errors are on screen, and what they want is to be told
+       * WHICH answer. The fields are already marked inline by
+       * `validateCurrentStep`; this names them so the message is useful even
+       * when one has scrolled out of view.
+       */
+      const here = (STEP_FIELDS[currentStep] ?? [])
+        .filter(
+          (field) =>
+            form.getFieldState(field as keyof FormDefaultValues).invalid
+        )
+        .map(labelFor)
+
+      toast.error(
+        here.length === 0
+          ? "Please check your answers on this page before moving on."
+          : `Please check ${sentenceList(here)} before moving on.`
+      )
+
       return false
     }
 
@@ -248,7 +297,7 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
 
     await saveProgress()
     return true
-  }, [currentStep, activeSteps, validateCurrentStep, saveProgress])
+  }, [form, currentStep, activeSteps, validateCurrentStep, saveProgress])
 
   const prevStep = useCallback(() => {
     const idx = activeSteps.indexOf(currentStep)
@@ -366,6 +415,23 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
 
         const firstBadStep = firstStepWithError(failed, activeSteps)
 
+        /*
+         * ===================================================================
+         * THE MESSAGE NAMES THINGS AN APPLICANT RECOGNISES
+         * ===================================================================
+         * This read "This cannot be submitted yet: first_sitting_type,
+         * first_sitting_year, first_sitting_exam_number, first_sitting_result"
+         * — four column names, to somebody filling in a form about their
+         * WAEC results. `labelFor` gives the words the step itself draws
+         * ("Exam type", "Exam year"), and `sentenceList` joins them the way a
+         * person would say them.
+         *
+         * Only the fields on the step being OPENED are named, not all of
+         * them: the applicant is about to look at that screen, and listing
+         * answers belonging to two screens they cannot see yet is the same
+         * mistake in a politer voice. If more remains afterwards the sentence
+         * says so, so nobody thinks one fix is the end of it.
+         */
         if (firstBadStep !== undefined) {
           const title =
             FORM_STEPS.find((step) => step.id === firstBadStep)?.title ??
@@ -376,20 +442,31 @@ export function useAdmissionForm(): UseAdmissionFormReturn {
             setCurrentStep(firstBadStep)
           }
 
+          const here = (STEP_FIELDS[firstBadStep] ?? [])
+            .filter((field) => failed.has(field))
+            .map(labelFor)
+
+          const what = sentenceList(here)
+          const more = failed.size - here.length
+
           toast.error(
-            failed.size === 1
-              ? `One answer still needs attention, on ${title}.`
-              : `${failed.size} answers still need attention. Starting with ${title}.`
+            more > 0
+              ? `Let's sort out ${title} first: ${what}. There's a little more after that.`
+              : `Almost there — please check ${what}, on ${title}.`
           )
         } else if (formLevel.length > 0) {
+          // A cross-field rule writes its own sentence, already in English.
           toast.error(formLevel.join(" "))
         } else {
           /*
-           * A failing field that belongs to no step is both invisible and
-           * unreachable, so naming it is the only thing left that helps.
+           * A failing field that belongs to no step is invisible AND
+           * unreachable, so the message has to name it in plain words and say
+           * where to turn — there is no screen to send anybody to. The exam
+           * sitting case that produced this is fixed at its root by
+           * `stepsInForce`; this stays for whatever reaches it next.
            */
           toast.error(
-            `This cannot be submitted yet: ${[...failed].join(", ")}.`
+            `We still need ${sentenceList([...failed].map(labelFor))} before this can be submitted. If you can't find where to enter that, please contact the admissions office.`
           )
         }
 

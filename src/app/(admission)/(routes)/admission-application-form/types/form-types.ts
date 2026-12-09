@@ -209,6 +209,181 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
  * no sponsor never sees the sponsor step, and sending them to one they
  * skipped would be worse than saying nothing.
  */
+/**
+ * What each field is CALLED, in the words the form itself uses.
+ *
+ * An applicant was shown "first_sitting_type, first_sitting_year,
+ * first_sitting_exam_number, first_sitting_result" and asked to fix it. Those
+ * are column names. Nobody outside this repository has ever seen them, and
+ * the one place they are already written in English is the step that collects
+ * them — ExamSittingStep draws "Exam Type", "Year", "Exam Number" — so these
+ * are those labels, not new copy invented for an error message.
+ *
+ * Every field in STEP_FIELDS has an entry. `labelFor` falls back to a
+ * de-underscored version rather than throwing, because a message that reads
+ * slightly wrong beats a submit button that explodes; the test below holds the
+ * map complete so the fallback stays unreached.
+ */
+/**
+ * The steps THIS applicant walks, given what they have answered so far.
+ *
+ * ===================================================================
+ * AN APPLICANT WHO HAD THEIR RESULT COULD NOT SUBMIT AT ALL
+ * ===================================================================
+ * `ACTIVE_FORM_STEPS` drops every step marked `isOptional`, which is three of
+ * them — Sponsor, Exam Sitting and Qualification Documents — permanently and
+ * for everybody. But the server requires the exam-sitting fields whenever the
+ * applicant is NOT awaiting a result (`CreateApplicationRequest`'s after-hook:
+ * "This field is required unless a result is still awaited", plus the result
+ * FILE), and the form's own schema says the same thing at the same condition.
+ *
+ * So anybody who ticked "I have my result" was asked for four answers the
+ * walk gave them no screen to enter, and the submit button could not be made
+ * to work by any sequence of actions. That is the defect reported from the
+ * field as "submission keeps saying to review all errors".
+ *
+ * The three screens were never missing: ExamSittingStep,
+ * QualificationDocumentsStep and SponsorInfoStep are all built and drawn. Only
+ * the walk refused to visit them.
+ *
+ * ===================================================================
+ * WHY THIS IS NOT THE STEP REGISTRY COMING BACK
+ * ===================================================================
+ * The six-step walk was hard-wired deliberately: /admissions/config/steps was
+ * never a route on the API, so the registry service that fetched it failed
+ * every time and handed the indicator an empty list. `payment-path.test.ts`
+ * pins that lesson as `not.toContain("admissionConfig")` and
+ * `not.toContain("getActiveFormSteps")`, and BOTH still hold — this asks no
+ * one for anything. Its inputs are two answers already in the form, which the
+ * applicant typed and which are collected on a step that is always in force.
+ *
+ * The conditions are the SERVER'S, copied from the validator rather than
+ * chosen here: a sponsor's details when there is a sponsor, and the sitting
+ * fields unless a result is awaited.
+ *
+ * Returned FROZEN, for the reason the pinned test gives: the hook hands this
+ * to the page, the step indicator and the review step, and a stray push or
+ * sort in any of them would otherwise rewrite the applicant's walk.
+ */
+export function stepsInForce(answers: {
+  hasSponsor?: boolean | null
+  awaitingResult?: boolean | null
+}): FormStep[] {
+  const inForce = (step: FormStep): boolean => {
+    switch (step) {
+      case FormStep.SPONSOR_INFO:
+        return answers.hasSponsor === true
+
+      /*
+       * `!== true` and not `=== false`: the checkbox defaults to false but
+       * reads `undefined` before the form has loaded its saved values, and an
+       * applicant mid-restore must not briefly lose the two steps they are
+       * about to need.
+       */
+      case FormStep.EXAM_SITTING:
+      case FormStep.QUALIFICATION_DOCUMENTS:
+        return answers.awaitingResult !== true
+
+      default:
+        return true
+    }
+  }
+
+  return Object.freeze([
+    ...FORM_STEPS.filter(
+      (step) => step.id !== FormStep.REVIEW && inForce(step.id)
+    ).map((step) => step.id),
+    FormStep.REVIEW,
+  ]) as FormStep[]
+}
+
+export const FIELD_LABELS: Record<string, string> = {
+  // Personal information
+  nationality: "Nationality",
+  state_of_origin: "State of origin",
+  lga: "Local government area",
+  religion: "Religion",
+  dob: "Date of birth",
+  gender: "Gender",
+  hometown: "Hometown",
+  hometown_address: "Hometown address",
+  contact_address: "Contact address",
+  has_disability: "Whether you have a disability",
+  disability: "Disability details",
+
+  // Sponsor
+  has_sponsor: "Whether you have a sponsor",
+  sponsor_name: "Sponsor's name",
+  sponsor_relationship: "Sponsor's relationship to you",
+  sponsor_email: "Sponsor's email address",
+  sponsor_contact_address: "Sponsor's address",
+  sponsor_phone_number: "Sponsor's phone number",
+
+  // Next of kin
+  next_of_kin_name: "Next of kin's name",
+  next_of_kin_relationship: "Next of kin's relationship to you",
+  next_of_kin_phone_number: "Next of kin's phone number",
+  next_of_kin_address: "Next of kin's address",
+  next_of_kin_email: "Next of kin's email address",
+  is_next_of_kin_primary_contact:
+    "Whether your next of kin is your main contact",
+  next_of_kin_alternate_phone_number: "Next of kin's other phone number",
+  next_of_kin_occupation: "Next of kin's occupation",
+  next_of_kin_workplace: "Next of kin's place of work",
+
+  // Documents
+  passport: "Passport photograph",
+  first_school_leaving: "First school leaving certificate",
+  o_level: "O'level certificate",
+  other_documents: "Other documents",
+
+  // Qualification
+  combined_result: "Whether your result is combined",
+  awaiting_result: "Whether you are still awaiting your result",
+
+  // Exam sittings — labels as ExamSittingStep draws them
+  first_sitting_type: "Exam type",
+  first_sitting_year: "Exam year",
+  first_sitting_exam_number: "Exam number",
+  second_sitting_type: "Second sitting exam type",
+  second_sitting_year: "Second sitting exam year",
+  second_sitting_exam_number: "Second sitting exam number",
+
+  // Qualification documents
+  first_sitting_result: "Exam result upload",
+  second_sitting_result: "Second sitting result upload",
+
+  // Programme
+  programId: "Programme",
+  entryMode: "Entry mode",
+  startTerm: "Start term",
+  studyMode: "Study mode",
+
+  // Review
+  agreeToTerms: "Agreement to the terms",
+}
+
+/** The field's English name, or a readable fallback if it somehow has none. */
+export function labelFor(field: string): string {
+  return (
+    FIELD_LABELS[field] ??
+    field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
+  )
+}
+
+/**
+ * "Exam type, Exam year and Exam number" — a list a person can read aloud.
+ *
+ * Joining with commas alone gives "a, b, c", which reads like a database row.
+ * The last separator is "and", and two items take no comma at all.
+ */
+export function sentenceList(items: readonly string[]): string {
+  if (items.length === 0) return ""
+  if (items.length === 1) return items[0]!
+
+  return items.slice(0, -1).join(", ") + " and " + items[items.length - 1]!
+}
+
 export function firstStepWithError(
   failedFields: ReadonlySet<string>,
   activeSteps: readonly FormStep[]
