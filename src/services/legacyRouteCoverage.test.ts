@@ -36,6 +36,18 @@ const SERVICES = [
    */
   "studentScheduleApi.ts",
   "../modules/timetable/services/timetable.service.ts",
+  /*
+   * ADDED AFTER THIS GUARD MISSED TWO MORE, for the same reason as the last
+   * two: the file was not on the list. `audit.api.ts` lives under
+   * app/(dashboard)/admin/(routes)/audit/services/, not here, so neither
+   * `POST /audit/log` nor `GET /audit/export` was ever measured — and the API
+   * registers neither. routes/api/audit.php is read-only by design: the
+   * server writes its own trail through AuditService::log(), referenced from
+   * 139 files, so a client-supplied audit row was never a thing it would
+   * accept. Both calls had zero callers and were deleted rather than
+   * repointed; this entry is what stops a third arriving.
+   */
+  "../app/(dashboard)/admin/(routes)/audit/services/audit.api.ts",
 ] as const
 
 /**
@@ -156,8 +168,31 @@ const withoutQuery = (routePath: string): string => {
   return routePath
 }
 
+/**
+ * The source with its comments removed, because A CALL WRITTEN IN PROSE IS
+ * NOT A CALL.
+ *
+ * A sweep of this shape reported `/api/v1/configuration/feature-flags/{}` as
+ * a live 404 in flag-store.ts. It is not one: the string sits inside a block
+ * comment — a wiring sketch nobody uncommented — and the live feature-flag
+ * read goes to `/portal-settings/features`, which exists. The cost of the
+ * false positive is not the wasted look; it is that a guard which cries about
+ * comments gets read as noise, and the real 404 on the next line of output
+ * gets skipped along with it.
+ *
+ * Block comments go first, which takes every docblock `*` line with them.
+ * What is left of `//` comments is dropped by line, and only where the `//`
+ * opens the line, so a `https://` inside a string survives.
+ */
+const stripComments = (source: string): string =>
+  source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n")
+
 const callsIn = (service: string): Call[] => {
-  const source = read(service)
+  const source = stripComments(read(service))
   const prefixes = prefixesIn(source)
 
   return [...source.matchAll(CALL)].map((match) => {
@@ -197,6 +232,30 @@ describe("legacy service calls", () => {
       }
 
       expect(found).toBeGreaterThan(0)
+    }
+  })
+
+  it("reach the wire only through apiClient's own verbs", () => {
+    /*
+     * `GET /audit/export` escaped this guard TWICE OVER: its file was not on
+     * the list, and it was written
+     * `apiClient.getAxiosInstance().get("/audit/export", …)` — which CALL
+     * cannot see, because the path is handed to a local variable rather than
+     * to apiClient. The raw instance still carries the default baseURL, so it
+     * was every bit a live call.
+     *
+     * Rather than teach the regex to chase a variable across a function, this
+     * fails closed: a service on this list may not take the instance out. The
+     * blob downloads that legitimately need it (media.service.ts,
+     * assessmentAuthoringApi.ts) are not on the list, and a service that
+     * grows such a need has to come off it, with a reason, the way
+     * KNOWN_MISSING carries one.
+     */
+    for (const service of SERVICES) {
+      expect(
+        stripComments(read(service)),
+        `${service} reaches the wire through the raw axios instance, which this guard cannot measure`
+      ).not.toContain("getAxiosInstance")
     }
   })
 
