@@ -7,17 +7,9 @@ import { useFormContext } from "react-hook-form"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { useAllPrograms } from "@/hooks/useCourseStructure"
 import { useAcademicSessions } from "@/hooks/useAcademicSessions"
-import { FormSelect } from "../FormFields"
+import { FieldLabelRow, FormSelect } from "../FormFields"
 import { ENTRY_MODES } from "../../schema/admission-schema"
 import type { FormDefaultValues } from "../../types/form-types"
 
@@ -51,13 +43,8 @@ const studyModeCards = [
 ]
 
 export default function ProgramSelectionStep() {
-  const {
-    watch,
-    setValue,
-    formState: { errors },
-  } = useFormContext<FormDefaultValues>()
+  const { watch, setValue } = useFormContext<FormDefaultValues>()
   const studyMode = watch("studyMode")
-  const programId = watch("programId")
 
   const { data: programsData, isLoading: isLoadingPrograms } = useAllPrograms()
   const { data: sessions } = useAcademicSessions()
@@ -92,39 +79,24 @@ export default function ProgramSelectionStep() {
         </p>
       </div>
 
-      <div className="space-y-2">
-        <Label>
-          Program <span className="text-destructive">*</span>
-        </Label>
-        <Select
-          value={programId ? String(programId) : ""}
-          onValueChange={(val) =>
-            setValue("programId", Number(val), {
-              shouldValidate: true,
-              shouldDirty: true,
-            })
-          }
-          disabled={isLoadingPrograms}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue
-              placeholder={
-                isLoadingPrograms ? "Loading programs…" : "Select a program"
-              }
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {programOptions.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {errors.programId?.message && (
-          <p className="text-sm text-destructive">{errors.programId.message}</p>
-        )}
-      </div>
+      {/*
+       * B204 ask 5, folded in: this duplicated FormSelect's whole envelope —
+       * label, asterisk, control, error line — and sat directly above a real
+       * FormSelect, so the two drifted the moment either changed. It bypassed
+       * the component because `programId` is a number and an option's value is
+       * a string; `numeric` now does that conversion inside FormSelect, once.
+       */}
+      <FormSelect
+        name="programId"
+        label="Program"
+        required
+        numeric
+        options={programOptions}
+        placeholder={
+          isLoadingPrograms ? "Loading programs…" : "Select a program"
+        }
+        disabled={isLoadingPrograms}
+      />
 
       <FormSelect
         name="entryMode"
@@ -133,10 +105,14 @@ export default function ProgramSelectionStep() {
         options={entryModeOptions}
       />
 
+      {/*
+       * Not a form field — it displays the resolved session name rather than a
+       * value the applicant sets — so it cannot use FieldShell. It takes the
+       * drawn label row, which is what B204 asked for: one label treatment,
+       * not a hand-written asterisk per call site.
+       */}
       <div className="space-y-2">
-        <Label>
-          Start Term <span className="text-destructive">*</span>
-        </Label>
+        <FieldLabelRow label="Start Term" required />
         <Input
           value={activeSession?.name ?? "Resolving current session…"}
           disabled
@@ -145,9 +121,7 @@ export default function ProgramSelectionStep() {
       </div>
 
       <div className="space-y-3">
-        <label className="text-sm font-medium">
-          Study Mode <span className="text-destructive">*</span>
-        </label>
+        <FieldLabelRow label="Study Mode" required />
         <div className="grid gap-4 sm:grid-cols-2">
           {studyModeCards.map((mode) => {
             const Icon = mode.icon

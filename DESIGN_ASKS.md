@@ -301,3 +301,43 @@ listed so the next pass is not surprised:
   their own `<label>` rather than using the primitives.
 - `ReviewStep.tsx:388-406` hand-rolls a second Switch-and-Label pair inside a
   card, which a FormSwitch change could never reach.
+
+---
+
+## 6 · The review step's consent is now a Yes/No pair, and its words were written for a checkbox
+
+**For:** Claude Design · follows B204 ask 5, raised while building it
+
+Ask 5 is built. The four questions are the drawn pair with your labels and help
+lines, the next of kin defaults to Yes, nothing else preselects, an unanswered
+one says "Choose Yes or No.", and the three hand-rolled siblings are folded in.
+`FormSwitch` is deleted — it had no call sites left.
+
+One thing needs words rather than code. B204 said "The review step's
+hand-rolled switch becomes the same pair", which is done, but the ruling's copy
+table covers only the four questions, and this control's existing copy was
+written for a checkbox:
+
+- **Its label is a statement.** "I agree to the Terms and Conditions" above a
+  Yes / No pair reads as though Yes and No are answers to something unasked.
+  The four you reworded are all questions; this one never was.
+- **Its help line opened "By checking this box,"** — and there is no box now.
+  That is the same staleness you fixed in `awaiting_result`'s "Toggle this
+  if...". Rather than write a replacement, I deleted that clause and left every
+  other word untouched, so it now begins "I confirm that all information
+  provided is accurate and complete." It reads correctly, but it is an edit by
+  deletion, not a treatment.
+- **Nothing names the stakes of No.** On the other four, No is just an answer.
+  Here it is the one selection that blocks submission, and the interface does
+  not say so until the applicant presses Continue.
+
+**The question:** a label and help line for this one, in the shape of the other
+four. If it should stay a statement rather than become a question, say so and I
+will leave it; it is the only control on the form where the pair is answering
+something that is not phrased as a question.
+
+Worth knowing for whatever you draw: the drawn family does have a dedicated
+consent treatment — a checkbox with the tick glyph, `FieldRender.tsx:300-345` —
+which is what the registration form uses for exactly this. I did not switch to
+it, because B204 named the pair. If the pair was chosen deliberately over that,
+no change is needed beyond the copy.

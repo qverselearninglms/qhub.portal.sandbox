@@ -56,6 +56,31 @@ export const documentFileSchema = z
     }
   )
 
+/**
+ * A YES/NO QUESTION THE APPLICANT HAS TO ANSWER.
+ *
+ * `null` is unanswered and it is the default. B204 ruled no preselection on
+ * these: a boolean defaulting to `false` draws "No" already chosen and records
+ * an answer nobody gave — which then rides through to the API as a real `false`.
+ *
+ * NULLABLE RATHER THAN A "yes" | "no" STRING, deliberately. `null` is falsy, so
+ * every reveal conditional and submit guard already written as
+ * `if (values.has_sponsor)` keeps its meaning, and any consumer overlooked in
+ * the conversion treats unanswered as No rather than inverting No into Yes —
+ * `"no"` would have been truthy, and there are around forty of these reads.
+ *
+ * The unanswered state is CLIENT-ONLY. The API has these as
+ * `['required', 'boolean']`, and Laravel's boolean rule takes neither `null`
+ * nor `""`, so the form must not submit one: this refusal is what stops it,
+ * and `appendIf` drops a null anyway, so the API would refuse it in turn.
+ */
+const answeredYesNo = (message = "Choose Yes or No.") =>
+  z
+    .boolean()
+    .nullable()
+    .default(null)
+    .refine((answer) => answer !== null, message)
+
 // ─── Step 1: Personal Information ────────────────────────────────────────────
 export const personalInfoSchema = z
   .object({
@@ -68,7 +93,7 @@ export const personalInfoSchema = z
     hometown: shortStringSchema("Hometown"),
     hometown_address: longStringSchema("Hometown address"),
     contact_address: longStringSchema("Contact address"),
-    has_disability: z.boolean().default(false),
+    has_disability: answeredYesNo(),
     disability: z.string().optional().default("None"),
   })
   .superRefine((data, ctx) => {
@@ -89,7 +114,7 @@ export const personalInfoSchema = z
 // ─── Step 2: Sponsor Information ─────────────────────────────────────────────
 export const sponsorInfoSchema = z
   .object({
-    has_sponsor: z.boolean().default(false),
+    has_sponsor: answeredYesNo(),
     sponsor_name: z.string().optional().default(""),
     sponsor_relationship: z.string().optional().default(""),
     sponsor_email: z.string().optional().default(""),
@@ -154,7 +179,13 @@ export const nextOfKinSchema = z.object({
   next_of_kin_phone_number: phoneSchema(),
   next_of_kin_address: longStringSchema("Address"),
   next_of_kin_email: emailSchema("Email", true),
-  is_next_of_kin_primary_contact: z.boolean().default(false).optional(),
+  /*
+   * B204: this one DEFAULTS TO YES, unlike the other three. The ruling says
+   * "for the first next of kin only" — this form collects exactly one, a flat
+   * set of `next_of_kin_*` fields with no repeating group, so there is no
+   * second one to distinguish it from and the qualifier simply means Yes.
+   */
+  is_next_of_kin_primary_contact: z.boolean().nullable().default(true),
   next_of_kin_alternate_phone_number: phoneSchema(true),
   next_of_kin_occupation: shortStringSchema("Occupation", true),
   next_of_kin_workplace: shortStringSchema("Workplace", true),
@@ -174,7 +205,7 @@ export const qualificationFieldsSchema = z.object({
     .enum(["single_result", "combined_result", ""])
     .optional()
     .default(""),
-  awaiting_result: z.boolean().default(false),
+  awaiting_result: answeredYesNo(),
 })
 
 // ─── Step 6: Exam Sitting ────────────────────────────────────────────────────
@@ -224,11 +255,11 @@ export const odlProgramSchema = z
     hometown: shortStringSchema("Hometown"),
     hometown_address: longStringSchema("Hometown address"),
     contact_address: longStringSchema("Contact address"),
-    has_disability: z.boolean().default(false),
+    has_disability: answeredYesNo(),
     disability: z.string().optional().default("None"),
 
     // Step 2: Sponsor Information
-    has_sponsor: z.boolean().default(false),
+    has_sponsor: answeredYesNo(),
     sponsor_name: z.string().optional().default(""),
     sponsor_relationship: z.string().optional().default(""),
     sponsor_email: z.string().optional().default(""),
@@ -241,7 +272,13 @@ export const odlProgramSchema = z
     next_of_kin_phone_number: phoneSchema(),
     next_of_kin_address: longStringSchema("Address"),
     next_of_kin_email: emailSchema("Email", true),
-    is_next_of_kin_primary_contact: z.boolean().default(false).optional(),
+    /*
+     * B204: this one DEFAULTS TO YES, unlike the other three. The ruling says
+     * "for the first next of kin only" — this form collects exactly one, a flat
+     * set of `next_of_kin_*` fields with no repeating group, so there is no
+     * second one to distinguish it from and the qualifier simply means Yes.
+     */
+    is_next_of_kin_primary_contact: z.boolean().nullable().default(true),
     next_of_kin_alternate_phone_number: phoneSchema(true),
     next_of_kin_occupation: shortStringSchema("Occupation", true),
     next_of_kin_workplace: shortStringSchema("Workplace", true),
@@ -257,7 +294,7 @@ export const odlProgramSchema = z
       .enum(["single_result", "combined_result", ""])
       .optional()
       .default(""),
-    awaiting_result: z.boolean().default(false),
+    awaiting_result: answeredYesNo(),
 
     // Step 6: Exam Sitting
     first_sitting_type: z.string().optional().default(""),
@@ -278,8 +315,12 @@ export const odlProgramSchema = z
     studyMode: z.enum(["online", "offline"]).default("online"),
 
     // Terms
+    // B204 put the review step's switch on the same pair, so this is now
+    // three-state: unanswered, No, or Yes. Only Yes submits.
     agreeToTerms: z
       .boolean()
+      .nullable()
+      .default(null)
       .refine((val) => val === true, "You must agree to terms and conditions"),
   })
   .superRefine((data, ctx) => {
@@ -348,7 +389,15 @@ export const odlProgramSchema = z
     }
 
     // Qualification sitting validation
-    if (!data.awaiting_result) {
+    /*
+     * `=== false`, not `!`. `awaiting_result` can now be null while the
+     * applicant has not answered, and `!null` is true — which would have
+     * demanded every exam-sitting field before they had said whether their
+     * results are even out. The question carries its own "Choose Yes or No."
+     * refusal, so an unanswered form still cannot be submitted; it just says
+     * the one true thing instead of six misleading ones.
+     */
+    if (data.awaiting_result === false) {
       if (!data.combined_result || data.combined_result.trim() === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
