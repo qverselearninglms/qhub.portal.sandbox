@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com"></link>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""></link>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet"></link>
+<script src="regform.js"></script>
+<script src="website.js"></script>
+<script src="calendar.js"></script>
+<style>
+  :root {
+    --bg:#E8EBEF; --card:#FFFFFF; --panel:#F5F7FA; --row-hover:#FAFBFD;
+    --txt:#151C26; --txt2:#48525E; --txt3:#7A8490; --txt4:#A4ACB6;
+    --line:#EDF0F4; --line-strong:#DFE4EA; --surface-solid:#FFFFFF;
+    --accent:#1D5FBF; --accent-link-hover:#144689; --accent-soft:#E8EFFA; --accent-brd:#C9D9F0;
+    --series2:#E8853D; --neg:#B4553C; --neg-bg:#F9EBE6; --warn:#8A6A22; --warn-bg:#F6EFDD;
+    --shadow-nav:0 1px 2px rgba(22,34,28,.06), 0 6px 18px rgba(22,34,28,.05);
+    --shadow-card:0 1px 2px rgba(22,34,28,.06), 0 10px 26px rgba(22,34,28,.04);
+    --shadow-pop:0 2px 6px rgba(22,34,28,.08), 0 12px 30px rgba(22,34,28,.10);
+  }
+  [data-theme="dark"] {
+    --bg:#0A0C10; --card:rgba(255,255,255,.045); --panel:rgba(255,255,255,.045); --row-hover:rgba(255,255,255,.03);
+    --txt:#ECEFF3; --txt2:#B2BAC4; --txt3:#89929D; --txt4:#6C7480;
+    --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14); --surface-solid:#14181E;
+    --accent:#5897F2; --accent-link-hover:#82B0F6; --accent-soft:rgba(88,151,242,.16); --accent-brd:rgba(88,151,242,.4);
+    --series2:#F09A55; --neg:#E08464; --neg-bg:rgba(224,132,100,.14); --warn:#D3A84E; --warn-bg:rgba(211,168,78,.14);
+    --shadow-nav:0 0 0 1px rgba(255,255,255,.08), 0 8px 20px rgba(0,0,0,.5);
+    --shadow-card:0 0 0 1px rgba(255,255,255,.06), 0 12px 30px rgba(0,0,0,.35);
+    --shadow-pop:0 0 0 1px rgba(255,255,255,.09), 0 22px 44px rgba(0,0,0,.65);
+  }
+  html, body { margin:0; padding:0; background:#E8EBEF; }
+  * { box-sizing:border-box; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { color:var(--accent-link-hover); text-decoration:underline; }
+  input, select, textarea { font-family:Geist, sans-serif; }
+</style>
+</helmet>
+
+<div data-theme="{{ theme }}" data-screen-label="Registration form builder" style="min-height:100vh; background:var(--bg); font-family:Geist, sans-serif; color:var(--txt); padding:{{ pad }};">
+  <sc-if value="{{ loading }}" hint-placeholder-val="{{ false }}"><div style="padding:60px; text-align:center; font-size:13px; color:var(--txt3);">Loading…</div></sc-if>
+  <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
+
+  <div style="display:flex; align-items:flex-start; gap:14px; flex-wrap:wrap;">
+    <div style="min-width:0;">
+      <sc-if value="{{ full }}" hint-placeholder-val="{{ true }}"><div style="font-size:12px; color:var(--txt3);">Institutions › {{ school }}</div><div style="font-size:24px; font-weight:600; letter-spacing:-0.02em; margin-top:4px;">Registration form</div></sc-if>
+      <div style="font-size:12.5px; color:var(--txt3); margin-top:4px;">{{ headLine }}</div>
+    </div>
+    <div style="margin-left:auto; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <span style="font-family:'Geist Mono', monospace; font-size:9.5px; letter-spacing:.07em; padding:4px 10px; border-radius:999px; color:{{ status.tone }}; background:{{ status.bg }}; white-space:nowrap;">{{ status.text }}</span>
+      <div onClick="{{ goPreview }}" style="font-size:13px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:9px 14px; cursor:pointer;">Preview</div>
+      <div onClick="{{ goPublish }}" style="background:var(--accent); color:#fff; font-size:13px; font-weight:500; padding:10px 16px; border-radius:10px; cursor:pointer; white-space:nowrap;">{{ pubLabel }}</div>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:2px; background:var(--panel); border-radius:12px; padding:3px; margin-top:16px; overflow-x:auto;">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="6"><div onClick="{{ t.onClick }}" style="display:flex; align-items:center; gap:6px; padding:8px 14px; border-radius:9px; background:{{ t.bg }}; box-shadow:{{ t.shadow }}; color:{{ t.color }}; font-size:13px; font-weight:{{ t.weight }}; cursor:pointer; white-space:nowrap;">{{ t.label }}<sc-if value="{{ t.nOn }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Geist Mono', monospace; font-size:10.5px; color:var(--txt4);">{{ t.n }}</span></sc-if></div></sc-for>
+  </div>
+
+  <!-- ================= BUILD ================= -->
+  <sc-if value="{{ tBuild }}" hint-placeholder-val="{{ true }}">
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; align-items:flex-start;">
+    <div style="flex:1 1 230px; min-width:220px; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:14px;">
+      <div style="font-size:14px; font-weight:600; padding:2px 4px;">Steps</div>
+      <div style="font-size:11.5px; color:var(--txt3); padding:2px 4px 10px;">Students go through them in order.</div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <sc-for list="{{ stepRows }}" as="s" hint-placeholder-count="5">
+          <div onClick="{{ s.pick }}" style="display:flex; align-items:center; gap:8px; background:{{ s.bg }}; border:1px solid {{ s.brd }}; border-radius:11px; padding:9px 10px; cursor:pointer;">
+            <span style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4); width:16px;">{{ s.n }}</span>
+            <div style="flex:1; min-width:0;"><div style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ s.title }}</div><div style="font-size:11px; color:var(--txt4);">{{ s.count }}</div></div>
+            <sc-if value="{{ s.upOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ s.up }}" title="Move up" style="font-size:12px; color:var(--txt3); padding:2px 5px; cursor:pointer;">↑</span></sc-if>
+            <sc-if value="{{ s.downOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ s.down }}" title="Move down" style="font-size:12px; color:var(--txt3); padding:2px 5px; cursor:pointer;">↓</span></sc-if>
+          </div>
+        </sc-for>
+        <div onClick="{{ pickReview }}" style="display:flex; align-items:center; gap:8px; background:{{ revRow.bg }}; border:1px solid {{ revRow.brd }}; border-radius:11px; padding:9px 10px; cursor:pointer;">
+          <span style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4); width:16px;">{{ revRow.n }}</span>
+          <div style="flex:1; min-width:0;"><div style="font-size:13px; font-weight:600;">Review &amp; submit</div><div style="font-size:11px; color:var(--txt4);">Always last · answers, fees, consent</div></div>
+          <span role="img" aria-label="Fixed — always the last step" title="Fixed — always the last step" style="font-size:10px; color:var(--txt4);">🔒</span>
+        </div>
+      </div>
+      <div onClick="{{ addStep }}" style="margin-top:10px; font-size:12.5px; font-weight:500; color:var(--accent); border:1px dashed var(--accent-brd); border-radius:11px; padding:9px; text-align:center; cursor:pointer;">+ Add step</div>
+    </div>
+
+    <div style="flex:999 1 420px; min-width:0; display:flex; flex-direction:column; gap:14px;">
+      <sc-if value="{{ stepOn }}" hint-placeholder-val="{{ true }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:16px 18px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input value="{{ stepEd.titleV }}" onChange="{{ stepEd.titleCh }}" style="flex:1; min-width:0; font-size:18px; font-weight:600; color:var(--txt); background:transparent; border:1px solid transparent; border-radius:9px; padding:4px 6px; margin-left:-7px; outline:none;"></input>
+          <sc-if value="{{ stepEd.rmOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ stepEd.rm }}" style="font-size:12px; color:var(--neg); cursor:pointer;">Remove step</span></sc-if>
+        </div>
+        <input value="{{ stepEd.descV }}" onChange="{{ stepEd.descCh }}" placeholder="One line under the step title (optional)" style="width:100%; font-size:13px; color:var(--txt2); background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; margin-top:6px; outline:none;"></input>
+        <sc-if value="{{ stepEd.rmNoteOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--txt4); margin-top:6px;">{{ stepEd.rmNote }}</div></sc-if>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-top:14px;">
+          <sc-if value="{{ fieldsEmpty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); border:1px dashed var(--line-strong); border-radius:12px; padding:16px; text-align:center;">No fields yet — add one below.</div></sc-if>
+          <sc-for list="{{ fieldRows }}" as="f" hint-placeholder-count="5">
+            <div onClick="{{ f.pick }}" style="display:flex; align-items:center; gap:10px; background:{{ f.bg }}; border:1px solid {{ f.brd }}; border-radius:12px; padding:10px 12px; cursor:pointer;">
+              <span style="font-family:'Geist Mono', monospace; font-size:10px; color:var(--txt3); background:var(--card); border:1px solid var(--line-strong); border-radius:6px; padding:3px 6px; white-space:nowrap;">{{ f.type }}</span>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ f.label }}</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:3px;">
+                  <sc-for list="{{ f.tags }}" as="g" hint-placeholder-count="1"><span style="font-family:'Geist Mono', monospace; font-size:9px; letter-spacing:.06em; padding:2px 6px; border-radius:999px; color:{{ g.tone }}; background:{{ g.bg }}; white-space:nowrap;">{{ g.t }}</span></sc-for>
+                </div>
+              </div>
+              <sc-if value="{{ f.upOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ f.up }}" title="Move up" style="font-size:12px; color:var(--txt3); padding:2px 5px; cursor:pointer;">↑</span></sc-if>
+              <sc-if value="{{ f.downOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ f.down }}" title="Move down" style="font-size:12px; color:var(--txt3); padding:2px 5px; cursor:pointer;">↓</span></sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <div style="font-size:12px; color:var(--txt3); margin:16px 0 7px;">Add a field to this step</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <sc-for list="{{ palette }}" as="p" hint-placeholder-count="10"><div onClick="{{ p.onClick }}" style="font-size:12px; color:var(--txt2); background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:6px 10px; cursor:pointer; white-space:nowrap;">+ {{ p.label }}</div></sc-for>
+        </div>
+      </div>
+      </sc-if>
+      <sc-if value="{{ revOn }}" hint-placeholder-val="{{ false }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:16px 18px;">
+        <div style="font-size:18px; font-weight:600;">Review &amp; submit</div>
+        <div style="font-size:12.5px; color:var(--txt2); margin-top:6px; line-height:1.6;">Built for you, always the last step: every answer grouped by step with Edit links, the fees this student is billed on submit (worked out from {{ short }}'s published contract and their state of origin, faculty, level and programme type), the later fees for information, and the consent below.</div>
+        <div onClick="{{ pickConsent }}" style="display:flex; align-items:center; gap:10px; background:{{ consentRow.bg }}; border:1px solid {{ consentRow.brd }}; border-radius:12px; padding:10px 12px; cursor:pointer; margin-top:12px;">
+          <span style="font-family:'Geist Mono', monospace; font-size:10px; color:var(--txt3); background:var(--card); border:1px solid var(--line-strong); border-radius:6px; padding:3px 6px;">Consent</span>
+          <div style="flex:1; min-width:0; font-size:12.5px; line-height:1.45;">{{ consentRow.label }}</div>
+        </div>
+      </div>
+      </sc-if>
+    </div>
+
+    <div style="flex:1 1 300px; min-width:280px; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:16px 18px;">
+      <sc-if value="{{ insOff }}" hint-placeholder-val="{{ true }}"><div style="font-size:13px; color:var(--txt3); padding:20px 0; text-align:center; line-height:1.6;">Click a field to edit it.</div></sc-if>
+      <sc-if value="{{ insOn }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex; align-items:center; gap:8px;"><div style="font-size:14px; font-weight:600;">{{ ins.type }}</div><sc-if value="{{ ins.lockOn }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Geist Mono', monospace; font-size:9px; letter-spacing:.06em; padding:2px 7px; border-radius:999px; color:var(--warn); background:var(--warn-bg);">LOCKED</span></sc-if></div>
+        <sc-if value="{{ ins.lockOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--txt3); margin-top:4px; line-height:1.5;">{{ ins.lockWhy }} It can be renamed and moved, not removed or made optional.</div></sc-if>
+        <div style="font-size:12px; color:var(--txt3); margin:14px 0 6px;">{{ ins.labelLabel }}</div>
+        <textarea value="{{ ins.labelV }}" onChange="{{ ins.labelCh }}" rows="2" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none; resize:vertical;"></textarea>
+        <sc-if value="{{ ins.helpOn }}" hint-placeholder-val="{{ true }}"><div style="font-size:12px; color:var(--txt3); margin:12px 0 6px;">{{ ins.helpLabel }}</div><textarea value="{{ ins.helpV }}" onChange="{{ ins.helpCh }}" rows="2" placeholder="Shown under the field" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:12.5px; color:var(--txt); outline:none; resize:vertical;"></textarea></sc-if>
+        <sc-if value="{{ ins.phOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--txt3); margin:12px 0 6px;">Placeholder</div><input value="{{ ins.phV }}" onChange="{{ ins.phCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 11px; font-size:12.5px; color:var(--txt); outline:none;"></input></sc-if>
+        <sc-if value="{{ ins.reqOn }}" hint-placeholder-val="{{ true }}"><div style="display:flex; align-items:center; gap:10px; margin-top:14px;"><div onClick="{{ ins.req.toggle }}" style="position:relative; width:34px; height:18px; flex:0 0 34px; border-radius:999px; background:{{ ins.req.bg }}; cursor:pointer; opacity:{{ ins.req.dim }};"><div style="position:absolute; top:2px; left:{{ ins.req.x }}; width:14px; height:14px; border-radius:999px; background:#fff; box-shadow:0 1px 3px rgba(8,12,18,.3);"></div></div><span style="font-size:13px;">Required</span></div></sc-if>
+
+        <!-- B138 §3b: the programme picker — locked, options come from Programmes -->
+        <sc-if value="{{ ins.progOn }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12px; color:var(--txt3); margin:16px 0 6px;">Options</div>
+          <div style="background:var(--panel); border-radius:10px; padding:10px 12px; font-size:12px; color:var(--txt2); line-height:1.55;">Options come from Programmes · only Open programmes are listed · change them in Programmes.</div>
+          <div style="display:flex; flex-direction:column; gap:4px; margin-top:8px;"><sc-for list="{{ ins.progList }}" as="p" hint-placeholder-count="3"><div style="font-size:12px; color:var(--txt2);">{{ p }}</div></sc-for></div>
+          <div style="font-size:11px; color:var(--txt4); margin-top:8px; line-height:1.5;">Students pick from a list filtered to the faculty and programme type they chose.</div>
+        </sc-if>
+        <sc-if value="{{ ins.optsOn }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12px; color:var(--txt3); margin:16px 0 6px;">Options</div>
+          <sc-if value="{{ ins.optsLocked }}" hint-placeholder-val="{{ false }}"><div style="display:flex; gap:5px; flex-wrap:wrap;"><sc-for list="{{ ins.lockedOpts }}" as="o" hint-placeholder-count="3"><span style="font-size:12px; background:var(--panel); border:1px solid var(--line-strong); border-radius:8px; padding:4px 9px;">{{ o }}</span></sc-for></div><div style="font-size:11.5px; color:var(--txt4); margin-top:6px; line-height:1.5;">These match the fee contract's rules so every student can be priced — change them in Fees &amp; contract.</div></sc-if>
+          <sc-if value="{{ ins.optsFree }}" hint-placeholder-val="{{ true }}">
+            <sc-for list="{{ ins.opts }}" as="o" hint-placeholder-count="2"><div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;"><input value="{{ o.v }}" onChange="{{ o.ch }}" style="flex:1; min-width:0; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 10px; font-size:12.5px; color:var(--txt); outline:none;"></input><span onClick="{{ o.rm }}" title="Remove option" style="color:var(--txt4); cursor:pointer; padding:2px 6px;">✕</span></div></sc-for>
+            <span onClick="{{ ins.addOpt }}" style="font-size:12px; font-weight:500; color:var(--accent); cursor:pointer;">+ Add option</span>
+          </sc-if>
+        </sc-if>
+
+        <sc-if value="{{ ins.lenOn }}" hint-placeholder-val="{{ false }}"><div style="display:flex; align-items:center; gap:8px; margin-top:14px; font-size:12.5px; flex-wrap:wrap;"><span style="color:var(--txt3);">Length</span><input value="{{ ins.minV }}" onChange="{{ ins.minCh }}" placeholder="min" style="width:58px; background:var(--panel); border:1px solid var(--line-strong); border-radius:8px; padding:6px 8px; font-family:'Geist Mono', monospace; font-size:12px; color:var(--txt); outline:none;"></input><span style="color:var(--txt4);">to</span><input value="{{ ins.maxV }}" onChange="{{ ins.maxCh }}" placeholder="max" style="width:58px; background:var(--panel); border:1px solid var(--line-strong); border-radius:8px; padding:6px 8px; font-family:'Geist Mono', monospace; font-size:12px; color:var(--txt); outline:none;"></input><span style="color:var(--txt4);">{{ ins.lenUnit }}</span></div><sc-if value="{{ ins.rangeErr }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--neg); margin-top:6px;">{{ ins.rangeErr }}</div></sc-if></sc-if>
+        <sc-if value="{{ ins.fileOn }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size:12px; color:var(--txt3); margin:14px 0 6px;">Accepted files</div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;"><sc-for list="{{ ins.acceptChips }}" as="x" hint-placeholder-count="4"><div onClick="{{ x.onClick }}" style="font-size:12px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:5px 10px; border-radius:8px; cursor:pointer;">{{ x.label }}</div></sc-for></div>
+          <div style="font-size:12px; color:var(--txt3); margin:12px 0 6px;">Largest file</div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;"><sc-for list="{{ ins.mbChips }}" as="x" hint-placeholder-count="4"><div onClick="{{ x.onClick }}" style="font-size:12px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:5px 10px; border-radius:8px; cursor:pointer;">{{ x.label }}</div></sc-for></div>
+        </sc-if>
+
+        <sc-if value="{{ ins.condAvail }}" hint-placeholder-val="{{ true }}">
+        <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px;">
+          <div style="display:flex; align-items:center; gap:10px;"><div onClick="{{ ins.cond.toggle }}" style="position:relative; width:34px; height:18px; flex:0 0 34px; border-radius:999px; background:{{ ins.cond.bg }}; cursor:pointer;"><div style="position:absolute; top:2px; left:{{ ins.cond.x }}; width:14px; height:14px; border-radius:999px; background:#fff; box-shadow:0 1px 3px rgba(8,12,18,.3);"></div></div><span style="font-size:13px;">Only show this field when…</span></div>
+          <sc-if value="{{ ins.condOn }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
+              <select value="{{ ins.cField }}" onChange="{{ ins.cFieldCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-size:12.5px; color:var(--txt); outline:none;"><sc-for list="{{ ins.cFields }}" as="o" hint-placeholder-count="3"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></select>
+              <select value="{{ ins.cOp }}" onChange="{{ ins.cOpCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-size:12.5px; color:var(--txt); outline:none;"><option value="is">is</option><option value="not">is not</option><option value="filled">is answered</option></select>
+              <sc-if value="{{ ins.cValSel }}" hint-placeholder-val="{{ true }}"><select value="{{ ins.cVal }}" onChange="{{ ins.cValCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-size:12.5px; color:var(--txt); outline:none;"><sc-for list="{{ ins.cVals }}" as="o" hint-placeholder-count="3"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></select></sc-if>
+              <sc-if value="{{ ins.cValText }}" hint-placeholder-val="{{ false }}"><input value="{{ ins.cVal }}" onChange="{{ ins.cValCh }}" placeholder="value" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-size:12.5px; color:var(--txt); outline:none;"></input></sc-if>
+            </div>
+            <div style="font-size:11.5px; color:var(--txt4); margin-top:6px; line-height:1.5;">Only earlier fields can be used. A hidden field is never required and its answer isn't kept.</div>
+          </sc-if>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ ins.moveOn }}" hint-placeholder-val="{{ true }}">
+        <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:12.5px; color:var(--txt3);">Step</span>
+          <select value="{{ ins.stepV }}" onChange="{{ ins.stepCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:6px 9px; font-size:12.5px; color:var(--txt); outline:none;"><sc-for list="{{ ins.stepOpts }}" as="o" hint-placeholder-count="5"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></select>
+          <span role="button" tabindex="0" aria-label="Duplicate this field" onClick="{{ ins.dup }}" style="margin-left:auto; font-size:12px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:9px; padding:6px 11px; cursor:pointer;">Duplicate</span>
+          <sc-if value="{{ ins.delOn }}" hint-placeholder-val="{{ true }}"><span role="button" tabindex="0" aria-label="Delete this field" onClick="{{ ins.del }}" style="font-size:12px; color:var(--neg); padding:6px 4px; cursor:pointer;">Delete</span></sc-if>
+        </div>
+        </sc-if>
+      </sc-if>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= BRANDING ================= -->
+  <sc-if value="{{ tBrand }}" hint-placeholder-val="{{ false }}">
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; align-items:flex-start;">
+    <div style="flex:1 1 380px; min-width:0; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+      <div style="font-size:14px; font-weight:600;">Logo</div>
+      <div style="display:flex; align-items:center; gap:12px; margin-top:10px; flex-wrap:wrap;">
+        <sc-if value="{{ br.logoOn }}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="width:56px; height:56px; border-radius:12px; background:#fff url({{ br.logoCss }}) center / contain no-repeat; border:1px solid var(--line-strong);"></div></sc-if>
+        <sc-if value="{{ br.logoOff }}" hint-placeholder-val="{{ true }}"><div style="width:56px; height:56px; border-radius:12px; background:{{ br.color }}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700;">{{ short }}</div></sc-if>
+        <label style="font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:8px 13px; cursor:pointer;">{{ br.logoBtn }}<input type="file" accept="image/png,image/jpeg" onChange="{{ br.logoCh }}" style="display:none;"></input></label>
+        <sc-if value="{{ br.logoOn }}" hint-placeholder-val="{{ false }}"><span onClick="{{ br.logoRm }}" style="font-size:12.5px; color:var(--neg); cursor:pointer;">Remove</span></sc-if>
+      </div>
+      <div style="font-size:11.5px; color:var(--txt4); margin-top:6px;">PNG or JPG, square works best, up to 300 KB. Without one, the short name is shown.</div>
+      <div style="font-size:14px; font-weight:600; margin-top:20px;">Brand colour</div>
+      <sc-if value="{{ br.siteOn }}" hint-placeholder-val="{{ false }}"><div style="display:flex; align-items:center; gap:10px; margin-top:10px; background:var(--panel); border-radius:12px; padding:10px 12px;"><span style="width:22px; height:22px; border-radius:7px; background:{{ br.siteDark }}; flex:0 0 22px;"></span><span style="width:22px; height:22px; border-radius:7px; background:{{ br.siteAccent }}; flex:0 0 22px;"></span><div style="flex:1; min-width:0; font-size:12.5px; line-height:1.45;"><b style="font-weight:600;">Following {{ short }}'s website · {{ br.siteName }}</b><br></br><span style="color:var(--txt3);">Change it in Website builder → Theme. The colour below is used only if the website is unpublished.</span></div></div></sc-if>
+      <sc-if value="{{ br.siteOff }}" hint-placeholder-val="{{ true }}"><div style="font-size:11.5px; color:var(--txt4); margin-top:4px;">Used only until {{ short }}'s website is published — after that the form follows the website's theme.</div></sc-if>
+      <div style="display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; opacity:{{ br.ctlOp }};">
+        <sc-for list="{{ br.swatches }}" as="w" hint-placeholder-count="6"><div onClick="{{ w.onClick }}" title="{{ w.c }}" style="width:30px; height:30px; border-radius:9px; background:{{ w.c }}; cursor:pointer; box-shadow:{{ w.ring }};"></div></sc-for>
+        <input value="{{ br.colorV }}" onChange="{{ br.colorCh }}" style="width:96px; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-family:'Geist Mono', monospace; font-size:12.5px; color:var(--txt); outline:none;"></input>
+      </div>
+      <sc-if value="{{ br.colorErrOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--neg); margin-top:6px;">{{ br.colorErr }}</div></sc-if>
+      <div style="font-size:14px; font-weight:600; margin-top:20px;">Words</div>
+      <div style="font-size:12px; color:var(--txt3); margin:10px 0 6px;">Form title</div><input value="{{ br.titleV }}" onChange="{{ br.titleCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none;"></input>
+      <div style="font-size:12px; color:var(--txt3); margin:12px 0 6px;">Welcome text (first step only)</div><textarea value="{{ br.introV }}" onChange="{{ br.introCh }}" rows="3" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none; resize:vertical;"></textarea>
+      <div style="font-size:12px; color:var(--txt3); margin:12px 0 6px;">Help email</div><input value="{{ br.contactV }}" onChange="{{ br.contactCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none;"></input>
+    </div>
+    <div style="flex:1 1 360px; min-width:0; display:flex; flex-direction:column; gap:12px;">
+      <div style="font-size:12px; color:var(--txt3);">How it looks to students</div>
+      <div style="background:#EEF1F5; border-radius:16px; overflow:hidden; box-shadow:var(--shadow-card);">
+        <div style="background:{{ br.color }}; color:#fff; padding:18px 18px 22px; display:flex; align-items:center; gap:12px;">
+          <sc-if value="{{ br.logoOn }}" hint-placeholder-val="{{ false }}"><div style="width:44px; height:44px; border-radius:10px; background:#fff url({{ br.logoCss }}) center / 86% no-repeat;"></div></sc-if>
+          <sc-if value="{{ br.logoOff }}" hint-placeholder-val="{{ true }}"><div style="width:44px; height:44px; border-radius:10px; background:#fff; color:{{ br.color }}; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">{{ short }}</div></sc-if>
+          <div style="min-width:0;"><div style="font-size:11.5px; opacity:.85;">{{ school }}</div><div style="font-size:17px; font-weight:600; line-height:1.25;">{{ br.titleV }}</div></div>
+        </div>
+        <div style="padding:14px 18px; font-size:12.5px; color:#48525E; line-height:1.55;">{{ br.introV }}</div>
+        <div style="background:#fff; border-top:1px solid #DCE2E9; padding:11px 18px; display:flex; align-items:center; gap:7px; font-size:11.5px; color:#6E7884;"><span>© {{ school }}</span><span style="margin-left:auto; display:flex; align-items:center; gap:6px;"><span style="width:16px; height:16px; border-radius:4px; background:#151C26; color:#9CC2F7; font-size:9px; font-weight:700; display:flex; align-items:center; justify-content:center;">Q</span>Powered by <b style="font-weight:600; color:#48525E;">Qverse Technologies</b></span></div>
+      </div>
+      <div style="font-size:11.5px; color:var(--txt4); line-height:1.5;">The "Powered by Qverse Technologies" footer is on every form and can't be removed or restyled.</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= SETTINGS ================= -->
+  <sc-if value="{{ tSet }}" hint-placeholder-val="{{ false }}">
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; align-items:flex-start;">
+    <div style="flex:1 1 380px; min-width:0; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+      <div style="font-size:14px; font-weight:600;">When it's open</div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-top:10px;">
+        <div><div style="font-size:12px; color:var(--txt3); margin-bottom:6px;">Session</div><input value="{{ se.sessionV }}" onChange="{{ se.sessionCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none;"></input></div>
+        <div><div style="font-size:12px; color:var(--txt3); margin-bottom:6px;">Opens</div><input type="date" value="{{ se.opensV }}" onChange="{{ se.opensCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 10px; font-size:13px; color:var(--txt); outline:none;"></input></div>
+        <div><div style="font-size:12px; color:var(--txt3); margin-bottom:6px;">Closes</div><input type="date" value="{{ se.closesV }}" onChange="{{ se.closesCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 10px; font-size:13px; color:var(--txt); outline:none;"></input></div>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;"><span style="font-size:12px; color:var(--txt3);">Accept late registrations until</span><input type="date" value="{{ se.lateV }}" onChange="{{ se.lateCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:7px 9px; font-size:12.5px; color:var(--txt); outline:none;"></input><span onClick="{{ se.lateClear }}" style="font-size:12px; color:var(--txt3); cursor:pointer;">Clear</span><span style="font-size:11.5px; color:{{ se.lateTone }};">{{ se.lateNote }}</span></div>
+      <sc-if value="{{ se.dateErrOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--neg); margin-top:8px;">{{ se.dateErr }}</div></sc-if>
+      <div style="font-size:11.5px; color:var(--txt4); margin-top:8px;">Before it opens and after it closes, the link shows the dates and the help email instead of the form.</div>
+      <div style="font-size:14px; font-weight:600; margin-top:20px;">Admission check</div>
+      <div style="font-size:12px; color:var(--txt3); margin:10px 0 6px;">Matric number format</div>
+      <input value="{{ se.patV }}" onChange="{{ se.patCh }}" style="width:240px; max-width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-family:'Geist Mono', monospace; font-size:13px; color:var(--txt); outline:none;"></input>
+      <div style="font-size:11.5px; color:var(--txt4); margin-top:6px;">YYYY = admission year, NNNNN = serial number. Example a student would type: <span style="font-family:'Geist Mono', monospace; color:var(--txt2);">{{ se.patEx }}</span></div>
+      <sc-for list="{{ se.toggles }}" as="t" hint-placeholder-count="2"><div style="display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--line);"><div onClick="{{ t.toggle }}" style="position:relative; width:34px; height:18px; flex:0 0 34px; border-radius:999px; background:{{ t.bg }}; cursor:pointer;"><div style="position:absolute; top:2px; left:{{ t.x }}; width:14px; height:14px; border-radius:999px; background:#fff; box-shadow:0 1px 3px rgba(8,12,18,.3);"></div></div><div style="flex:1; min-width:0;"><div style="font-size:13px;">{{ t.label }}</div><div style="font-size:11.5px; color:var(--txt4); margin-top:1px;">{{ t.sub }}</div></div></div></sc-for>
+    </div>
+    <div style="flex:1 1 340px; min-width:0; display:flex; flex-direction:column; gap:16px;">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">Fees on submit</div>
+        <div style="font-size:12px; color:var(--txt3); margin-top:3px; line-height:1.5;">Set in Fees &amp; contract, not here. On submit the form raises every fee whose trigger is "After the registration form", priced for that student.</div>
+        <div style="font-size:12px; color:var(--txt2); margin-top:10px;">{{ se.contractLine }}</div>
+        <sc-for list="{{ se.feesNow }}" as="l" hint-placeholder-count="1"><div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><span style="flex:1;">{{ l.name }}</span><span style="font-family:'Geist Mono', monospace;">{{ l.amt }}</span></div></sc-for>
+        <sc-if value="{{ se.feesNone }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); padding:8px 0;">No fee is raised on submit — students register without paying.</div></sc-if>
+        <div style="font-size:12px; color:var(--txt3); margin:14px 0 6px;">Indigene state (for indigene fee rates)</div>
+        <select value="{{ se.homeV }}" onChange="{{ se.homeCh }}" style="background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 10px; font-size:13px; color:var(--txt); outline:none;"><sc-for list="{{ se.homeOpts }}" as="o" hint-placeholder-count="5"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></select>
+      </div>
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">After submitting</div>
+        <div style="font-size:12px; color:var(--txt3); margin:8px 0 6px;">Message shown above the payments</div>
+        <textarea value="{{ se.msgV }}" onChange="{{ se.msgCh }}" rows="3" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:9px 11px; font-size:13px; color:var(--txt); outline:none; resize:vertical;"></textarea>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= PREVIEW ================= -->
+  <sc-if value="{{ tPrev }}" hint-placeholder-val="{{ false }}">
+  <div style="margin-top:16px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <sc-for list="{{ devChips }}" as="x" hint-placeholder-count="2"><div onClick="{{ x.onClick }}" style="font-size:12.5px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:7px 12px; border-radius:9px; cursor:pointer;">{{ x.label }}</div></sc-for>
+      <span style="font-size:12px; color:var(--txt3); margin-left:6px;">The draft, exactly as students will see it once published. Nothing typed here is saved or billed.</span>
+      
+    </div>
+    <div style="display:flex; justify-content:center; margin-top:14px;">
+      <iframe src="{{ prevSrc }}" title="Form preview" style="width:{{ devW }}; max-width:100%; height:calc(100vh - 220px); min-height:620px; border:0; border-radius:{{ devR }}; background:#EEF1F5; box-shadow:var(--shadow-pop);"></iframe>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= PUBLISH ================= -->
+  <sc-if value="{{ tPub }}" hint-placeholder-val="{{ false }}">
+  <!-- B144 §E1: console-only go-live strip -->
+  <sc-if value="{{ glStripOn }}" hint-placeholder-val="{{ false }}">
+  <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:14px 20px; margin-top:16px;">
+    <div style="font-size:10.5px; letter-spacing:.09em; color:var(--txt4); font-weight:600;">GO-LIVE</div>
+    <sc-for list="{{ glStrip }}" as="r" hint-placeholder-count="2"><div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px;"><span style="font-weight:500; min-width:140px;">{{ r.label }}</span><span style="width:14px; font-weight:700; color:{{ r.tone }};">{{ r.mk }}</span><span style="color:{{ r.dtone }};">{{ r.detail }}</span></div></sc-for>
+  </div>
+  </sc-if>
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; align-items:flex-start;">
+    <div style="flex:1 1 420px; min-width:0; display:flex; flex-direction:column; gap:16px;">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">Link for {{ short }}'s website</div>
+        <div style="display:flex; align-items:center; gap:8px; margin-top:10px;"><div style="flex:1; min-width:0; font-family:'Geist Mono', monospace; font-size:13px; background:var(--panel); border-radius:10px; padding:10px 12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ pub.url }}</div><div onClick="{{ pub.copyUrl }}" style="font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:9px 13px; cursor:pointer; white-space:nowrap; flex:0 0 auto;">Copy</div></div>
+        <div style="display:flex; gap:14px; margin-top:10px; flex-wrap:wrap;"><sc-if value="{{ pub.liveOn }}" hint-placeholder-val="{{ false }}"><a href="{{ pub.liveSrc }}" target="_blank" style="font-size:12.5px;">Open the live form ↗</a></sc-if><sc-if value="{{ pub.liveOff }}" hint-placeholder-val="{{ true }}"><span style="font-size:12.5px; color:var(--txt3);">The live link works once the form is published.</span></sc-if><span style="font-size:12px; color:var(--txt4);">{{ pub.liveNote }}</span></div>
+        <div style="font-size:12px; color:var(--txt3); margin:16px 0 6px;">Button code for the school's web team</div>
+        <div style="font-family:'Geist Mono', monospace; font-size:11.5px; color:var(--txt2); background:var(--panel); border-radius:10px; padding:10px 12px; line-height:1.6; overflow-wrap:anywhere;">{{ pub.snippet }}</div>
+        <div onClick="{{ pub.copySnip }}" style="display:inline-block; margin-top:8px; font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:7px 12px; cursor:pointer; white-space:nowrap;">Copy code</div>
+      </div>
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">Versions</div>
+        <div style="font-size:12px; color:var(--txt3); margin-top:3px; line-height:1.5;">Publishing never changes a version already live. Students part-way through finish on the version they started; every submission records its version.</div>
+        <sc-if value="{{ pub.noVers }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); padding:12px 0 2px;">Not published yet.</div></sc-if>
+        <sc-for list="{{ pub.vers }}" as="v" hint-placeholder-count="2"><div style="display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><span style="font-family:'Geist Mono', monospace; font-weight:600; width:30px;">{{ v.v }}</span><div style="flex:1; min-width:0;"><div>{{ v.line }}</div><div style="font-size:11px; color:var(--txt4); margin-top:1px;">{{ v.when }}</div></div><sc-if value="{{ v.liveOn }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Geist Mono', monospace; font-size:9px; letter-spacing:.06em; padding:2px 7px; border-radius:999px; color:var(--accent); background:var(--accent-soft);">LIVE</span></sc-if><span onClick="{{ v.restore }}" style="font-size:12px; color:var(--txt3); cursor:pointer;">Copy to draft</span></div></sc-for>
+      </div>
+    </div>
+    <div style="flex:1 1 320px; min-width:0; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+      <div style="font-size:14px; font-weight:600;">Before publishing</div>
+      <sc-if value="{{ pub.clean }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--accent); padding:10px 0 2px;">✓ Nothing to fix.</div></sc-if>
+      <sc-for list="{{ pub.issues }}" as="i" hint-placeholder-count="3"><div style="display:flex; gap:9px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12px; line-height:1.5;"><span style="color:{{ i.tone }}; font-weight:700; width:12px; flex:0 0 12px;">{{ i.mark }}</span><span style="color:var(--txt2);">{{ i.text }}<sc-if value="{{ i.fixOn }}" hint-placeholder-val="{{ false }}"> <span role="button" tabindex="0" onClick="{{ i.fix }}" style="color:var(--accent); font-weight:500; cursor:pointer; white-space:nowrap;">{{ i.fixL }}</span></sc-if></span></div></sc-for>
+      <div onClick="{{ pub.go }}" style="margin-top:16px; background:{{ pub.goBg }}; color:{{ pub.goColor }}; font-size:13.5px; font-weight:500; padding:11px; border-radius:11px; text-align:center; cursor:pointer;">{{ pub.goLabel }}</div>
+      <div onClick="{{ pub.reset }}" style="margin-top:12px; font-size:11.5px; color:var(--txt4); text-align:center; cursor:pointer;">Reset this form's demo data · canvas-only</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= ADMISSION LIST ================= -->
+  <sc-if value="{{ tAdm }}" hint-placeholder-val="{{ false }}">
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; align-items:flex-start;">
+    <div style="flex:1 1 340px; min-width:0; display:flex; flex-direction:column; gap:16px;">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">Upload the registry's admission list</div>
+        <div style="font-size:12px; color:var(--txt3); margin-top:3px; line-height:1.55;">A CSV with one row per admitted student. Only these matric numbers can register; their names and programme are filled in for them and checked on submit.</div>
+        <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
+          <label style="background:var(--accent); color:#fff; font-size:13px; font-weight:500; padding:10px 15px; border-radius:10px; cursor:pointer;">Choose file<input type="file" accept=".csv,.txt,.xlsx,.xls" onChange="{{ ad.fileCh }}" style="display:none;"></input></label>
+          <div onClick="{{ ad.template }}" style="font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:9px 13px; cursor:pointer; white-space:nowrap;">Download template</div>
+        </div>
+        <div style="font-size:11.5px; color:var(--txt4); margin-top:8px; line-height:1.5;">Columns: Matric number (required), JAMB number, Surname, First name, Faculty, Level, Programme type, Department. Headings can be in any order.</div>
+        <sc-if value="{{ ad.errOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--neg-bg); color:var(--neg); border-radius:10px; padding:9px 12px; font-size:12.5px; margin-top:12px;">{{ ad.err }}</div></sc-if>
+      </div>
+      <sc-if value="{{ ad.pvOn }}" hint-placeholder-val="{{ false }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;"><div style="font-size:14px; font-weight:600;">Check before importing</div><span style="font-family:'Geist Mono', monospace; font-size:11.5px; color:var(--txt3);">{{ ad.file }}</span></div>
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px;"><sc-for list="{{ ad.pvK }}" as="k" hint-placeholder-count="3"><div style="background:var(--panel); border-radius:10px; padding:10px 12px;"><div style="font-size:18px; font-weight:600; color:{{ k.tone }};">{{ k.v }}</div><div style="font-size:11px; color:var(--txt3);">{{ k.l }}</div></div></sc-for></div>
+        <sc-for list="{{ ad.pvRows }}" as="x" hint-placeholder-count="3"><div style="display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); font-size:12px;"><span style="font-family:'Geist Mono', monospace; color:var(--txt4); width:46px; flex:0 0 46px;">row {{ x.line }}</span><span style="font-family:'Geist Mono', monospace; width:130px; flex:0 0 130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ x.m }}</span><span style="color:{{ x.tone }}; min-width:0;">{{ x.msg }}</span></div></sc-for>
+        <div style="display:flex; align-items:center; gap:10px; padding-top:6px; flex-wrap:wrap;"><sc-if value="{{ ad.moreOn }}" hint-placeholder-val="{{ false }}"><span style="font-size:11.5px; color:var(--txt4);">{{ ad.more }}</span></sc-if><sc-if value="{{ ad.chkOn }}" hint-placeholder-val="{{ false }}"><span role="button" tabindex="0" onClick="{{ ad.chkDl }}" style="margin-left:auto; font-size:12px; color:var(--accent); font-weight:500; cursor:pointer; white-space:nowrap;">Download the check</span></sc-if></div>
+        <div style="font-size:12px; color:var(--txt3); margin:14px 0 6px;">How to import</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;"><sc-for list="{{ ad.modes }}" as="x" hint-placeholder-count="2"><div onClick="{{ x.onClick }}" style="font-size:12px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:6px 11px; border-radius:9px; cursor:pointer;">{{ x.label }}</div></sc-for></div>
+        <div style="font-size:11.5px; color:var(--txt4); margin-top:6px; line-height:1.5;">{{ ad.modeNote }}</div>
+        <div style="display:flex; gap:8px; margin-top:14px;"><div onClick="{{ ad.cancel }}" style="font-size:13px; color:var(--txt2); padding:10px 6px; cursor:pointer;">Cancel</div><div onClick="{{ ad.go }}" style="margin-left:auto; background:{{ ad.goBg }}; color:{{ ad.goColor }}; font-size:13px; font-weight:500; padding:10px 16px; border-radius:10px; cursor:pointer;">{{ ad.goLabel }}</div></div>
+      </div>
+      </sc-if>
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:18px 20px;">
+        <div style="font-size:14px; font-weight:600;">Upload history</div>
+        <sc-if value="{{ ad.histEmpty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); padding:10px 0 2px; line-height:1.5;">No lists uploaded yet. Each import is listed here with who uploaded it and what changed.</div></sc-if>
+        <sc-for list="{{ ad.hist }}" as="h" hint-placeholder-count="1"><div style="padding:9px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><div>{{ h.line }}</div><div style="font-size:11px; color:var(--txt4); margin-top:2px;">{{ h.sub }}</div></div></sc-for>
+      </div>
+    </div>
+    <div style="flex:2 1 520px; min-width:0; background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:16px 18px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <sc-for list="{{ ad.chips }}" as="x" hint-placeholder-count="3"><div onClick="{{ x.onClick }}" style="font-size:12px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:6px 11px; border-radius:9px; cursor:pointer; white-space:nowrap;">{{ x.label }}</div></sc-for>
+        <input value="{{ ad.qV }}" onChange="{{ ad.qCh }}" placeholder="Search matric or name" style="margin-left:auto; width:220px; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 11px; font-size:12.5px; color:var(--txt); outline:none;"></input>
+      </div>
+      <sc-if value="{{ ad.offOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--warn-bg); color:var(--warn); border-radius:10px; padding:9px 12px; font-size:12px; margin-top:12px;">The admission check is off in Settings — anyone with a valid-format matric number can register.</div></sc-if>
+      <div style="display:grid; grid-template-columns:140px minmax(0,1.2fr) minmax(0,1.2fr) 150px; column-gap:12px; padding:14px 4px 8px; border-bottom:1px solid var(--line-strong); font-size:10.5px; letter-spacing:.09em; color:var(--txt4); font-weight:600;"><div>MATRIC</div><div>NAME</div><div>PROGRAMME</div><div style="text-align:right;">STATUS</div></div>
+      <sc-if value="{{ ad.empty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); padding:18px 4px;">No students match.</div></sc-if>
+      <sc-for list="{{ ad.rows }}" as="r" hint-placeholder-count="8"><div style="display:grid; grid-template-columns:140px minmax(0,1.2fr) minmax(0,1.2fr) 150px; column-gap:12px; align-items:center; padding:9px 4px; border-bottom:1px solid var(--line); font-size:12.5px;"><div style="font-family:'Geist Mono', monospace; font-size:11.5px;">{{ r.m }}</div><div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ r.name }}</div><div style="color:var(--txt2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ r.prog }}</div><div style="text-align:right;"><span style="font-family:'Geist Mono', monospace; font-size:9.5px; letter-spacing:.07em; padding:3px 9px; border-radius:999px; color:{{ r.tone }}; background:{{ r.bg }}; white-space:nowrap;">{{ r.status }}</span></div></div></sc-for>
+      <sc-if value="{{ ad.capOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--txt4); padding-top:8px;">{{ ad.cap }}</div></sc-if>
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- ================= SUBMISSIONS ================= -->
+  <sc-if value="{{ tSubs }}" hint-placeholder-val="{{ false }}">
+  <div style="margin-top:16px; display:flex; flex-direction:column; gap:16px;">
+    <div style="background:var(--card); border-radius:18px; padding:4px; box-shadow:var(--shadow-card); display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));">
+      <sc-for list="{{ sb.kpis }}" as="k" hint-placeholder-count="4"><div style="padding:14px 16px; border-right:1px solid var(--line);"><div style="font-size:12px; color:var(--txt3);">{{ k.label }}</div><div style="font-size:21px; font-weight:600; letter-spacing:-0.02em; margin-top:5px;">{{ k.value }}</div><div style="font-size:11px; color:var(--txt4); margin-top:2px;">{{ k.sub }}</div></div></sc-for>
+    </div>
+    <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:16px 18px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <sc-for list="{{ sb.chips }}" as="x" hint-placeholder-count="3"><div onClick="{{ x.onClick }}" style="font-size:12px; font-weight:{{ x.weight }}; color:{{ x.color }}; background:{{ x.bg }}; border:1px solid {{ x.brd }}; padding:6px 11px; border-radius:9px; cursor:pointer; white-space:nowrap;">{{ x.label }}</div></sc-for>
+        <input value="{{ sb.qV }}" onChange="{{ sb.qCh }}" placeholder="Search name, matric or reference" style="margin-left:auto; width:240px; background:var(--panel); border:1px solid var(--line-strong); border-radius:10px; padding:8px 11px; font-size:12.5px; color:var(--txt); outline:none;"></input>
+        <div onClick="{{ sb.csv }}" style="font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:8px 12px; cursor:pointer; white-space:nowrap; flex:0 0 auto;">Export CSV</div>
+      </div>
+      <div style="display:grid; grid-template-columns:130px minmax(0,1.3fr) minmax(0,1.1fr) minmax(170px,1fr) 120px 160px; column-gap:12px; padding:14px 4px 8px; border-bottom:1px solid var(--line-strong); font-size:10.5px; letter-spacing:.09em; color:var(--txt4); font-weight:600;"><div>REFERENCE</div><div>STUDENT</div><div>PROGRAMME</div><div>FEES</div><div>SUBMITTED</div><div style="text-align:right;">STATUS</div></div>
+      <sc-if value="{{ sb.empty }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt4); padding:18px 4px;">No submissions match.</div></sc-if>
+      <sc-for list="{{ sb.rows }}" as="r" hint-placeholder-count="6">
+        <div onClick="{{ r.open }}" style="display:grid; grid-template-columns:130px minmax(0,1.3fr) minmax(0,1.1fr) minmax(170px,1fr) 120px 160px; column-gap:12px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--line); font-size:12.5px; cursor:pointer;" style-hover="background:var(--row-hover)">
+          <div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt3);">{{ r.ref }}</div>
+          <div style="min-width:0;"><div style="font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ r.name }}</div><div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4);">{{ r.matric }}</div></div>
+          <div style="color:var(--txt2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ r.prog }}</div>
+          <div style="font-family:'Geist Mono', monospace; font-size:12px; white-space:nowrap;">{{ r.fees }}</div>
+          <div style="font-size:12px; color:var(--txt3);">{{ r.when }}</div>
+          <div style="text-align:right;"><span style="font-family:'Geist Mono', monospace; font-size:9.5px; letter-spacing:.07em; padding:3px 9px; border-radius:999px; color:{{ r.tone }}; background:{{ r.bg }}; white-space:nowrap;">{{ r.status }}</span></div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ subM.on }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed; inset:0; z-index:70; background:rgba(10,14,20,.45); display:flex; align-items:center; justify-content:center; padding:16px;">
+      <div data-theme="{{ theme }}" style="width:640px; max-width:100%; max-height:88vh; overflow:auto; background:var(--surface-solid); border-radius:20px; box-shadow:var(--shadow-pop); padding:22px 24px; color:var(--txt);">
+        <div style="display:flex; align-items:flex-start; gap:10px;"><div style="flex:1; min-width:0;"><div style="font-size:17px; font-weight:600;">{{ subM.name }}</div><div style="font-size:12.5px; color:var(--txt3); margin-top:3px;">{{ subM.sub }}</div></div><span style="font-family:'Geist Mono', monospace; font-size:9.5px; letter-spacing:.07em; padding:3px 9px; border-radius:999px; color:{{ subM.tone }}; background:{{ subM.bg }};">{{ subM.status }}</span><div onClick="{{ subM.close }}" title="Close" style="width:30px; height:30px; border-radius:9px; border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--txt3);">✕</div></div>
+        <!-- B155 §2: a completed registration from a pre-B155 form version — the registry completes enrolment; no defaults written -->
+        <sc-if value="{{ subM.ceOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--warn-bg); border-radius:14px; padding:14px 16px; margin-top:14px;">
+          <div style="font-size:13.5px; font-weight:600;">Complete enrolment</div>
+          <div style="font-size:12px; color:var(--txt2); margin-top:3px; line-height:1.5;">Fees are paid, but this registration came through a form version that didn't ask for programme, level, entry mode or mode of study, so no student record exists yet. Choose them to create it.</div>
+          <sc-if value="{{ subM.ce.closedOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--warn); background:var(--warn-bg); border-radius:8px; padding:7px 10px; margin-top:10px; line-height:1.5;">{{ subM.ce.closedNote }}</div></sc-if>
+          <div style="display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 12px; margin-top:12px;"><div><div style="font-size:12px; color:var(--txt3); margin-bottom:5px;">Programme</div><select value="{{ subM.ce.progV }}" onChange="{{ subM.ce.progCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:8px 9px; font-size:13px; color:var(--txt); outline:none;"><option value="">Choose…</option><option value="B.Sc. Computer Science">B.Sc. Computer Science</option><option value="B.A. English">B.A. English</option><option value="B.Sc. Economics">B.Sc. Economics</option><option value="LL.B Law">LL.B Law</option></select></div><div><div style="font-size:12px; color:var(--txt3); margin-bottom:5px;">Level</div><select value="{{ subM.ce.lvlV }}" onChange="{{ subM.ce.lvlCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:8px 9px; font-size:13px; color:var(--txt); outline:none;"><option value="">Choose…</option><option value="100 Level">100 Level</option><option value="200 Level">200 Level</option><option value="300 Level">300 Level</option><option value="400 Level">400 Level</option></select></div><div><div style="font-size:12px; color:var(--txt3); margin-bottom:5px;">Entry mode</div><select value="{{ subM.ce.entryV }}" onChange="{{ subM.ce.entryCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:8px 9px; font-size:13px; color:var(--txt); outline:none;"><option value="">Choose…</option><option value="UTME">UTME</option><option value="Direct entry">Direct entry</option><option value="Transfer">Transfer</option><option value="Admission test">Admission test</option><option value="Common entrance">Common entrance</option><option value="First degree">First degree</option><option value="HND">HND</option><option value="Internal promotion">Internal promotion</option><option value="NCE">NCE</option><option value="ND">ND</option><option value="NECO">NECO</option><option value="Teachers&#39; Grade II">Teachers' Grade II</option><option value="WASSCE">WASSCE</option></select></div><div><div style="font-size:12px; color:var(--txt3); margin-bottom:5px;">Mode of study</div><select value="{{ subM.ce.modeV }}" onChange="{{ subM.ce.modeCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:8px 9px; font-size:13px; color:var(--txt); outline:none;"><option value="">Choose…</option><option value="Full-time">Full-time</option><option value="Part-time">Part-time</option><option value="Sandwich">Sandwich</option><option value="Distance">Distance</option></select></div><sc-if value="{{ subM.ce.genderOn }}" hint-placeholder-val="{{ false }}"><div><div style="font-size:12px; color:var(--txt3); margin-bottom:5px;">Gender</div><select value="{{ subM.ce.genderV }}" onChange="{{ subM.ce.genderCh }}" style="width:100%; background:var(--panel); border:1px solid var(--line-strong); border-radius:9px; padding:8px 9px; font-size:13px; color:var(--txt); outline:none;"><option value="">Choose…</option><option value="Female">Female</option><option value="Male">Male</option></select></div></sc-if></div>
+          <sc-if value="{{ subM.ce.errOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--neg); margin-top:8px;">{{ subM.ce.err }}</div></sc-if>
+          <div onClick="{{ subM.ce.go }}" style="display:inline-block; margin-top:12px; background:var(--accent); color:#fff; font-size:13px; font-weight:500; padding:9px 15px; border-radius:10px; cursor:pointer;">Create student record</div>
+        </div></sc-if>
+        <!-- B157 §5: matric already belongs to a student — no second student; link after confirming it's the same person -->
+        <sc-if value="{{ subM.dupOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--warn-bg); border-radius:14px; padding:14px 16px; margin-top:14px;">
+          <div style="font-size:13.5px; font-weight:600;">This matric number is already a student</div>
+          <div style="font-size:12px; color:var(--txt2); margin-top:3px; line-height:1.5;">Fees are paid and stay paid. No second student record was made. If this is the same person, link the registration to them.</div>
+          <div style="display:flex; align-items:center; gap:10px; background:var(--card); border-radius:10px; padding:10px 12px; margin-top:10px;"><div style="width:30px; height:30px; border-radius:99px; background:var(--accent-soft); color:var(--accent); font-size:11px; font-weight:600; display:flex; align-items:center; justify-content:center;">{{ subM.dupIni }}</div><div style="flex:1; min-width:0;"><div style="font-size:13px; font-weight:500;">{{ subM.dupWho }}</div></div></div>
+          <sc-if value="{{ subM.dupErrOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--neg); margin-top:8px; line-height:1.5;">{{ subM.dupErr }}</div></sc-if>
+          <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;"><div onClick="{{ subM.dupLink }}" style="background:var(--accent); color:#fff; font-size:13px; font-weight:500; padding:9px 15px; border-radius:10px; cursor:pointer;">Same person · link to existing student</div><div onClick="{{ subM.dupNot }}" style="font-size:13px; color:var(--txt2); border:1px solid var(--line-strong); padding:9px 14px; border-radius:10px; cursor:pointer;">Not the same person</div></div>
+        </div></sc-if>
+        <sc-if value="{{ subM.dupDoneOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--accent); margin-top:12px;">{{ subM.dupDone }}</div></sc-if>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:12px;"><sc-for list="{{ subM.pvChips }}" as="c" hint-placeholder-count="3"><div onClick="{{ c.go }}" style="font-size:10.5px; padding:3px 9px; border-radius:999px; background:{{ c.bg }}; color:{{ c.c }}; cursor:pointer;">{{ c.l }}</div></sc-for></div>
+        <sc-if value="{{ subM.gltOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt2); background:var(--panel); border-radius:8px; padding:8px 11px; margin-top:12px; line-height:1.5;">Go-live test · no student record. This registration proves the form and payment path; it is never added to the roll, and Complete enrolment isn't offered.</div></sc-if>
+        <sc-if value="{{ subM.ceDoneOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--accent); margin-top:12px;">✓ Student record created. They now appear on Students, tagged “Registered · {{ subM.ref }}”.</div></sc-if>
+        <div style="font-size:13px; font-weight:600; margin-top:16px;">Invoices raised</div>
+        <sc-for list="{{ subM.inv }}" as="i" hint-placeholder-count="1"><div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><div style="flex:1; min-width:0;"><div>{{ i.name }}</div><div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4);">{{ i.ref }} · {{ i.dest }}</div></div><span style="font-family:'Geist Mono', monospace;">{{ i.amt }}</span><span style="font-family:'Geist Mono', monospace; font-size:10px; width:56px; text-align:right; color:{{ i.tone }};">{{ i.status }}</span></div></sc-for>
+        <sc-for list="{{ subM.groups }}" as="g" hint-placeholder-count="3">
+          <div style="font-size:13px; font-weight:600; margin-top:16px;">{{ g.title }}</div>
+          <sc-for list="{{ g.rows }}" as="x" hint-placeholder-count="3"><div style="display:flex; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><span style="width:42%; flex:0 0 42%; color:var(--txt3);">{{ x.k }}</span><span style="min-width:0; overflow-wrap:anywhere;">{{ x.v }}</span></div></sc-for>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ cfOn }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed; inset:0; z-index:90; background:rgba(10,14,20,.42); display:flex; align-items:center; justify-content:center; padding:24px;">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="cf-t" aria-describedby="cf-b" style="width:100%; max-width:400px; background:var(--surface-solid); color:var(--txt); border-radius:18px; box-shadow:var(--shadow-pop); padding:20px 22px 18px; font-family:Geist, sans-serif;">
+        <div id="cf-t" style="font-size:16px; font-weight:600; letter-spacing:-0.01em; line-height:1.35;">{{ cfT }}</div>
+        <div id="cf-b" style="font-size:13px; color:var(--txt2); margin-top:6px; line-height:1.55;">{{ cfB }}</div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;">
+          <div role="button" tabindex="0" onClick="{{ cfX }}" style="font-size:13px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:10px; padding:9px 14px; cursor:pointer;">Cancel</div>
+          <div role="button" tabindex="0" onClick="{{ cfGo }}" style="font-size:13px; font-weight:500; color:#fff; background:var(--neg); border-radius:10px; padding:9px 14px; cursor:pointer;">{{ cfOk }}</div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toastOn }}" hint-placeholder-val="{{ false }}"><div style="position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--surface-solid); color:var(--txt); box-shadow:var(--shadow-pop); border-radius:12px; padding:11px 16px; font-size:13px; z-index:80; display:flex; gap:14px; align-items:center;">{{ toast }}<sc-if value="{{ undoOn }}" hint-placeholder-val="{{ false }}"><span role="button" tabindex="0" aria-label="Undo the last change" onClick="{{ undo }}" style="font-weight:600; color:var(--accent); cursor:pointer;">Undo</span></sc-if></div></sc-if>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;school&quot;: {&quot;editor&quot;: &quot;text&quot;, &quot;default&quot;: &quot;Kaduna State University&quot;, &quot;tsType&quot;: &quot;string&quot;}, &quot;short&quot;: {&quot;editor&quot;: &quot;text&quot;, &quot;default&quot;: &quot;KASU&quot;, &quot;tsType&quot;: &quot;string&quot;}, &quot;theme&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;light&quot;, &quot;dark&quot;], &quot;default&quot;: &quot;light&quot;, &quot;tsType&quot;: &quot;string&quot;}}">
+class Component extends DCLogic {
+  // B157 §5: demo — the oldest completed submission's matric already belongs to a student
+  _dupId(st) { const c = ((st && st.subs) || []).filter(x => x.status === "COMPLETE"); return c.length > 1 ? c[c.length - 1].id : null; }
+  state = { ready: !!window.QVForm, tab: "build", sel: "s1", fsel: null, dev: "phone", subF: "all", subQ: "", subOpen: null, toast: "", undoSnap: null, rev: 0 };
+  q() { try { return Object.fromEntries(new URLSearchParams(location.search)); } catch (e) { return {}; } }
+  componentDidMount() {
+    const go = () => { if (!window.QVForm) { this._t = setTimeout(go, 100); return; } this.setState({ ready: true }); }; go();
+    this._h = () => this.setState(s => ({ rev: s.rev + 1 })); window.addEventListener("storage", this._h);
+  }
+  componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._tt); window.removeEventListener("storage", this._h); }
+  say(t, undo) { this.setState({ toast: t, undoSnap: undo || null }); clearTimeout(this._tt); this._tt = setTimeout(() => this.setState({ toast: "", undoSnap: null }), undo ? 6000 : 2600); }
+  renderVals() {
+    const q = this.q(), embed = q.embed === "1", theme = q.theme || this.props.theme || "light";
+    const school = q.school || this.props.school || "Kaduna State University", short = q.short || this.props.short || "KASU", slug = (q.slug || short).toLowerCase();
+    if (!this.state.ready || !window.QVForm) return { loading: true, ready: false, theme, pad: "24px" };
+    const Q = ((/[?&]ro=1/.test(location.search)) ? Object.assign({}, window.QVForm, Object.fromEntries(Object.keys(window.QVForm).filter(k => /^(act|save|publish|upload|submit|unpublish|reset|remove|del)/i.test(k)).map(k => [k, () => { if (this.say) this.say("View only — your role can't make changes here."); return null; }]))) : window.QVForm), S = this.state, st = Q.load(slug, school, short), D = st.draft, L = Q.live(st);
+    const edit = (fn, msg, undoable) => { const snap = undoable ? JSON.stringify(Q.load(slug).draft) : null; Q.act(slug, s => fn(s.draft, s)); this.setState(s => ({ rev: s.rev + 1 })); if (msg) this.say(msg, snap); };
+    const ch = (label, on, onClick) => ({ label, onClick, bg: on ? "var(--accent-soft)" : "var(--panel)", brd: on ? "var(--accent-brd)" : "var(--line-strong)", color: on ? "var(--txt)" : "var(--txt2)", weight: on ? 600 : 500 });
+    const knob = (on, toggle, dis) => ({ bg: on ? "var(--accent)" : "var(--line-strong)", x: on ? "18px" : "2px", toggle: dis ? () => {} : toggle, dim: dis ? ".5" : "1" });
+    const TL = {}; Q.TYPES.forEach(t => { TL[t[0]] = t[1]; });
+    const fmt = t => { const d = new Date(t); return d.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear() + " · " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+    const changed = !L || JSON.stringify(L.form) !== JSON.stringify(D);
+    const status = !L ? { text: "DRAFT · NOT PUBLISHED", tone: "var(--txt3)", bg: "var(--panel)" } : changed ? { text: "V" + L.v + " LIVE · CHANGES UNPUBLISHED", tone: "var(--warn)", bg: "var(--warn-bg)" } : { text: "V" + L.v + " LIVE", tone: "var(--accent)", bg: "var(--accent-soft)" };
+    const steps = D.steps, isRev = S.sel === "review";
+    const step = isRev ? null : (steps.find(x => x.id === S.sel) || steps[0]);
+    const all = Q.allFields(D);
+    const f = S.fsel ? all.find(x => x.id === S.fsel) : null;
+    const where = id => { for (const s of steps) { const i = s.fields.findIndex(x => x.id === id); if (i >= 0) return { s, i }; } return null; };
+    const out = { loading: false, ready: true, theme, school, short, full: !embed, pe: (typeof location !== "undefined" && /[?&]ro=1/.test(location.search)) ? "none" : "auto", pad: embed ? "14px 4px 40px" : "24px 28px 64px", status,
+      headLine: (L ? "Live at " + slug + ".qhub.qverselearning.org/register · v" + L.v + " · " : "Not published yet · ") + st.subs.length + (st.subs.length === 1 ? " submission" : " submissions") + " · draft saves as you edit",
+      pubLabel: !L ? "Publish form" : changed ? "Publish v" + (L.v + 1) : "Published", goPreview: () => this.setState({ tab: "preview" }), goPublish: () => this.setState({ tab: "publish" }) };
+    out.tabs = [["build", "Build"], ["brand", "Branding"], ["settings", "Settings"], ["preview", "Preview"], ["admits", "Admission list", (st.admits || []).length], ["publish", "Publish & share"], ["subs", "Submissions", st.subs.length]].map(t => { const on = S.tab === t[0];
+      return { label: t[1], nOn: t[2] !== undefined, n: String(t[2] || 0), bg: on ? "var(--card)" : "transparent", shadow: on ? "var(--shadow-nav)" : "none", color: on ? "var(--txt)" : "var(--txt3)", weight: on ? 600 : 500, onClick: () => this.setState({ tab: t[0] }) }; });
+    Object.assign(out, { tBuild: S.tab === "build", tBrand: S.tab === "brand", tSet: S.tab === "settings", tPrev: S.tab === "preview", tPub: S.tab === "publish", tSubs: S.tab === "subs", tAdm: S.tab === "admits" });
+    out.glStripOn = embed;
+    out.glStrip = (() => { const issues = (out.issues || out.checks || []).filter ? (out.issues || out.checks || []).filter(x => (x.kind || x[0]) === "block" || (x.kind || x[0]) === "err").length : 0, live = (st.pubs || []).length, nAd = (st.admits || []).length;
+      return [{ label: "Registration form", mk: live ? "✓" : "✕", tone: live ? "var(--accent)" : "var(--neg)", detail: live ? "published v" + live : issues ? issues + " thing" + (issues === 1 ? "" : "s") + " to fix before publishing" : "not published", dtone: "var(--txt2)" },
+        { label: "Admission list", mk: nAd ? "✓" : "✕", tone: nAd ? "var(--accent)" : "var(--neg)", detail: nAd ? nAd + " students" : "not uploaded", dtone: "var(--txt2)" }]; })();
+
+    // ---------- build: steps
+    out.stepRows = steps.map((s, i) => { const on = !isRev && step && s.id === step.id;
+      return { n: String(i + 1), title: s.title || "Untitled step", count: s.fields.length + " field" + (s.fields.length === 1 ? "" : "s"), bg: on ? "var(--accent-soft)" : "var(--panel)", brd: on ? "var(--accent-brd)" : "transparent",
+        pick: () => this.setState({ sel: s.id, fsel: null }), upOn: i > 0, downOn: i < steps.length - 1,
+        up: e => { e.stopPropagation(); edit(d => { const t = d.steps[i - 1]; d.steps[i - 1] = d.steps[i]; d.steps[i] = t; }); },
+        down: e => { e.stopPropagation(); edit(d => { const t = d.steps[i + 1]; d.steps[i + 1] = d.steps[i]; d.steps[i] = t; }); } }; });
+    out.revRow = { n: String(steps.length + 1), bg: isRev ? "var(--accent-soft)" : "var(--panel)", brd: isRev ? "var(--accent-brd)" : "transparent" };
+    out.pickReview = () => this.setState({ sel: "review", fsel: null });
+    out.addStep = () => { const id = Q.uid("s"); edit(d => { d.steps.push({ id, title: "New step", desc: "", fields: [] }); }); this.setState({ sel: id, fsel: null }); };
+    out.stepOn = !isRev; out.revOn = isRev;
+    if (step) {
+      const si = steps.indexOf(step), locked = step.fields.filter(x => x.locked);
+      out.stepEd = { titleV: step.title, titleCh: e => edit(d => { d.steps[si].title = e.target.value; }), descV: step.desc, descCh: e => edit(d => { d.steps[si].desc = e.target.value; }),
+        rmOn: !locked.length && steps.length > 1, rmNoteOn: !!locked.length, rmNote: "Holds " + locked.length + " locked field" + (locked.length > 1 ? "s" : "") + " — move them to another step before this step can be removed.",
+        rm: () => this.setState({ cf: { title: "Remove “" + step.title + "”?", body: step.fields.length ? "Its " + step.fields.length + " " + (step.fields.length === 1 ? "question goes" : "questions go") + " with it. Answers already submitted keep them." : "It has no questions.", ok: "Remove", run: () => { edit(d => { d.steps.splice(si, 1); }, "“" + step.title + "” removed", true); this.setState({ sel: steps[si === 0 ? 1 : si - 1].id, fsel: null }); } } }) };
+      out.fieldRows = step.fields.map((x, i) => { const on = f && f.id === x.id, tags = [];
+        if (x.type !== "note") tags.push(x.required ? { t: "REQUIRED", tone: "var(--txt3)", bg: "var(--card)" } : { t: "OPTIONAL", tone: "var(--txt4)", bg: "var(--card)" });
+        if (x.locked) tags.push(Q.FEEKEYS.indexOf(x.locked) >= 0 ? { t: "LOCKED · USED FOR FEES", tone: "var(--warn)", bg: "var(--warn-bg)" } : { t: "LOCKED", tone: "var(--warn)", bg: "var(--warn-bg)" });
+        if (x.cond && x.cond.field) { const src = all.find(y => y.id === x.cond.field); tags.push({ t: "IF " + (src ? src.label : "?").toUpperCase().slice(0, 22) + (x.cond.op === "filled" ? " ANSWERED" : (x.cond.op === "not" ? " ≠ " : " = ") + String(x.cond.val || "").toUpperCase()), tone: "var(--accent)", bg: "var(--accent-soft)" }); }
+        return { label: x.label || "Untitled", type: TL[x.type], tags, bg: on ? "var(--accent-soft)" : "var(--panel)", brd: on ? "var(--accent-brd)" : "transparent", pick: () => this.setState({ fsel: x.id }),
+          upOn: i > 0, downOn: i < step.fields.length - 1,
+          up: e => { e.stopPropagation(); edit(d => { const a = d.steps[si].fields, t = a[i - 1]; a[i - 1] = a[i]; a[i] = t; }); },
+          down: e => { e.stopPropagation(); edit(d => { const a = d.steps[si].fields, t = a[i + 1]; a[i + 1] = a[i]; a[i] = t; }); } }; });
+      out.fieldsEmpty = !step.fields.length;
+      out.palette = Q.TYPES.filter(t => t[0] !== "consent").map(t => ({ label: t[1], onClick: () => { const id = Q.uid("f");
+        const nf = Q.F(id, t[0], t[0] === "note" ? "Heading" : "New " + t[1].toLowerCase() + " question", { required: t[0] !== "note", options: ["select", "radio", "checks"].indexOf(t[0]) >= 0 ? ["Option 1", "Option 2"] : [], help: t[0] === "note" ? "Text shown to the student — no answer needed." : "" });
+        edit(d => { d.steps[si].fields.push(nf); }); this.setState({ fsel: id }); } }));
+    } else { out.stepEd = {}; out.fieldRows = []; out.palette = []; out.fieldsEmpty = false; }
+    out.consentRow = { label: D.consent.label, bg: f && f.id === D.consent.id ? "var(--accent-soft)" : "var(--panel)", brd: f && f.id === D.consent.id ? "var(--accent-brd)" : "transparent" };
+    out.pickConsent = () => this.setState({ fsel: D.consent.id });
+
+    // ---------- inspector
+    out.insOn = !!f; out.insOff = !f;
+    if (f) {
+      const isC = f.id === D.consent.id, w = where(f.id);
+      const upd = p => edit(d => { const tgt = isC ? d.consent : (() => { for (const s of d.steps) { const x = s.fields.find(y => y.id === f.id); if (x) return x; } })(); Object.assign(tgt, p); });
+      const feeLock = Q.FEEKEYS.indexOf(f.locked) >= 0 && f.type !== "state";
+      const choice = ["select", "radio", "checks"].indexOf(f.type) >= 0;
+      const before = []; if (w) { for (const s of steps) { for (const x of s.fields) { if (x.id === f.id) break; if (["select", "radio", "checks", "yesno", "state", "text", "number"].indexOf(x.type) >= 0) before.push(x); } if (s === w.s) break; } }
+      const src = f.cond && f.cond.field ? all.find(y => y.id === f.cond.field) : null;
+      const srcOpts = src ? (src.type === "state" ? Q.STATES : src.type === "yesno" ? ["Yes", "No"] : src.options) : [];
+      out.ins = { type: TL[f.type], lockOn: !!f.locked, lockWhy: Q.LOCKS[f.locked] || "",
+        labelLabel: f.type === "note" ? "Heading" : f.type === "consent" ? "What the student agrees to" : "Question", labelV: f.label, labelCh: e => upd({ label: e.target.value }),
+        helpOn: f.type !== "consent", helpLabel: f.type === "note" ? "Text" : "Help text", helpV: f.help, helpCh: e => upd({ help: e.target.value }),
+        phOn: ["text", "textarea", "email", "phone", "number"].indexOf(f.type) >= 0, phV: f.placeholder, phCh: e => upd({ placeholder: e.target.value }),
+        reqOn: f.type !== "note" && !isC, req: knob(f.required, () => upd({ required: !f.required }), !!f.locked),
+        progOn: f.type === "programme", progList: (() => { try { const ps = window.QVProg ? QVProg.openFor(slug) : []; return ps.length ? ps.slice(0, 6).map(p => (p.name || p) + (p.type ? " · " + p.type : "") + (p.years ? " · " + p.years + " years" : "")) : ["No programme is open for enrolment yet."]; } catch (e) { return []; } })(),
+        optsOn: choice, optsLocked: feeLock, optsFree: !feeLock, lockedOpts: f.options,
+        opts: f.options.map((o, i) => ({ v: o, ch: e => upd({ options: f.options.map((y, j) => j === i ? e.target.value : y) }), rm: () => upd({ options: f.options.filter((_, j) => j !== i) }) })),
+        addOpt: () => upd({ options: f.options.concat(["Option " + (f.options.length + 1)]) }),
+        rangeErr: (() => { const lo = f.type === "number" ? parseFloat(f.min) : +f.minLen, hi = f.type === "number" ? parseFloat(f.max) : +f.maxLen; return !isNaN(lo) && !isNaN(hi) && hi > 0 && lo > hi ? "The minimum is above the maximum, so no answer can pass." : ""; })(),
+        lenOn: ["text", "textarea", "number"].indexOf(f.type) >= 0 && !f.locked, lenUnit: f.type === "number" ? "value" : "characters",
+        minV: String(f.type === "number" ? f.min : (f.minLen || "")), maxV: String(f.type === "number" ? f.max : (f.maxLen || "")),
+        minCh: e => { const v = e.target.value.replace(/[^0-9.]/g, ""); upd(f.type === "number" ? { min: v } : { minLen: +v || 0 }); }, maxCh: e => { const v = e.target.value.replace(/[^0-9.]/g, ""); upd(f.type === "number" ? { max: v } : { maxLen: +v || 0 }); },
+        fileOn: f.type === "file",
+        acceptChips: ["PDF", "JPG", "PNG", "DOCX"].map(x => ch(x, f.accept.indexOf(x) >= 0, () => { const a = f.accept.indexOf(x) >= 0 ? f.accept.filter(y => y !== x) : f.accept.concat([x]); if (a.length) upd({ accept: a }); else this.say("Keep at least one file type"); })),
+        mbChips: [1, 2, 5, 10].map(n => ch(n + " MB", f.maxMB === n, () => upd({ maxMB: n }))),
+        condAvail: !isC && !!w, cond: knob(!!(f.cond && f.cond.field), () => { if (f.cond && f.cond.field) upd({ cond: null }); else if (before.length) upd({ cond: { field: before[before.length - 1].id, op: "is", val: "" } }); else this.say("No earlier field to depend on"); }),
+        condOn: !!(f.cond && f.cond.field), cField: f.cond ? f.cond.field : "", cOp: f.cond ? f.cond.op : "is", cVal: f.cond ? (f.cond.val || "") : "",
+        cFields: before.map(x => ({ v: x.id, label: x.label })), cFieldCh: e => upd({ cond: { field: e.target.value, op: f.cond.op, val: "" } }), cOpCh: e => upd({ cond: Object.assign({}, f.cond, { op: e.target.value }) }),
+        cValSel: srcOpts.length > 0 && f.cond && f.cond.op !== "filled", cValText: !srcOpts.length && f.cond && f.cond.op !== "filled",
+        cVals: [{ v: "", label: "Choose…" }].concat(srcOpts.map(o => ({ v: o, label: o }))), cValCh: e => upd({ cond: Object.assign({}, f.cond, { val: e.target.value }) }),
+        moveOn: !isC && !!w, stepV: w ? w.s.id : "", stepOpts: steps.map(s => ({ v: s.id, label: s.title })),
+        stepCh: e => { const to = e.target.value; edit(d => { const fs = d.steps.find(s => s.fields.some(y => y.id === f.id)), x = fs.fields.find(y => y.id === f.id); fs.fields = fs.fields.filter(y => y.id !== f.id); d.steps.find(s => s.id === to).fields.push(x); }, "Moved to “" + (steps.find(s => s.id === to) || {}).title + "”"); this.setState({ sel: to }); },
+        dup: () => { const id = Q.uid("f"); edit(d => { const fs = d.steps.find(s => s.fields.some(y => y.id === f.id)), i = fs.fields.findIndex(y => y.id === f.id); fs.fields.splice(i + 1, 0, Object.assign(JSON.parse(JSON.stringify(fs.fields[i])), { id, locked: null, label: f.label + " (copy)" })); }, "Field duplicated"); this.setState({ fsel: id }); },
+        delOn: !f.locked, del: () => this.setState({ cf: { title: "Delete “" + f.label + "”?", body: "Answers already submitted keep it.", ok: "Delete", run: () => this.delField(f) } }), delNow: () => { edit(d => { d.steps.forEach(s => { s.fields = s.fields.filter(y => y.id !== f.id); s.fields.forEach(y => { if (y.cond && y.cond.field === f.id) y.cond = null; }); }); }, "“" + f.label + "” deleted", true); this.setState({ fsel: null }); } };
+      this.delField = ff => { if (ff.id === f.id) out.ins.delNow(); };
+    } else out.ins = {};
+    out.cfOn = !!S.cf; out.cfT = S.cf ? S.cf.title : ""; out.cfB = S.cf ? S.cf.body : ""; out.cfOk = S.cf ? S.cf.ok : ""; out.cfX = () => this.setState({ cf: null }); out.cfGo = () => { const c = S.cf; this.setState({ cf: null }); if (c && c.run) c.run(); };
+    out.toastOn = !!S.toast; out.toast = S.toast; out.undoOn = !!S.undoSnap;
+    out.undo = () => { const snap = S.undoSnap; if (!snap) return; Q.act(slug, s => { s.draft = JSON.parse(snap); }); this.setState(s => ({ rev: s.rev + 1, toast: "", undoSnap: null })); };
+
+    // ---------- branding
+    const B = D.brand, hexOk = /^#[0-9a-f]{6}$/i.test(B.color);
+    const SITE = window.QVSite ? (() => { try { const L0 = QVSite.live(slug); return L0 ? QVSite.theme((L0.snap || L0).theme) : null; } catch (e) { return null; } })() : null;
+    out.br = { siteOn: !!SITE, siteOff: !SITE, siteName: SITE ? SITE.name : "", siteDark: SITE ? SITE.dark : "transparent", siteAccent: SITE ? SITE.accent : "transparent", ctlOp: SITE ? ".55" : "1", logoCss: B.logo ? '"' + B.logo + '"' : "none", logo: B.logo, logoOn: !!B.logo, logoOff: !B.logo, logoBtn: B.logo ? "Replace logo" : "Upload logo", color: hexOk ? B.color : "#1D5FBF",
+      logoCh: e => { const file = e.target.files && e.target.files[0]; if (!file) return; if (/svg/i.test(file.type) || /\.svg$/i.test(file.name)) { e.target.value = ""; this.say("SVG logos aren't accepted. Upload a PNG or JPG."); return; } if (file.size > 300 * 1024) { e.target.value = ""; this.say("That logo is " + Math.round(file.size / 1024) + " KB. Upload one under 300 KB."); return; } const r = new FileReader(); r.onload = () => edit(d => { d.brand.logo = r.result; }, "Logo updated"); r.readAsDataURL(file); },
+      logoRm: () => edit(d => { d.brand.logo = ""; }, "Logo removed"),
+      swatches: ["#1D5FBF", "#0E6B4F", "#7A1F2B", "#4B2E83", "#B05A12", "#1F2937"].map(c => ({ c, ring: B.color.toLowerCase() === c.toLowerCase() ? "0 0 0 2px var(--card), 0 0 0 4px " + c : "none", onClick: () => edit(d => { d.brand.color = c; }) })),
+      colorV: B.color, colorCh: e => edit(d => { d.brand.color = e.target.value.trim(); }), colorErrOn: !hexOk, colorErr: "Use a hex colour like #1D5FBF — the form keeps the last valid colour until then.",
+      titleV: B.title, titleCh: e => edit(d => { d.brand.title = e.target.value; }), introV: B.intro, introCh: e => edit(d => { d.brand.intro = e.target.value; }), contactV: B.contact, contactCh: e => edit(d => { d.brand.contact = e.target.value; }) };
+
+    // ---------- settings
+    const T = D.settings, dErr = T.closes <= T.opens ? "Closing date must be after the opening date" : "";
+    const quote = Q.quote(D, { f_state: T.homeState, f_faculty: "Science", f_level: "100 Level", f_ptype: "Degree" }), con = Q.contract(slug);
+    out.se = { semV: String(T.semesters || 2), semCh: e => edit(d => { d.settings.semesters = Math.min(4, Math.max(1, +e.target.value.replace(/[^0-9]/g, "") || 1)); }), semFromCal: !!(window.QVCal && window.QVForm), lateV: T.lateUntil || "", lateCh: e => edit(d => { d.settings.lateUntil = e.target.value; }), lateClear: () => edit(d => { d.settings.lateUntil = ""; }), lateTone: T.lateUntil && T.lateUntil <= T.closes ? "var(--neg)" : "var(--txt4)", lateNote: !T.lateUntil ? "Empty — the form closes on the closing date." : T.lateUntil <= T.closes ? "Must be after the closing date." : "Open until then. Each fee's own late fee applies after the closing date.", sessionV: T.session, sessionCh: e => edit(d => { d.settings.session = e.target.value; }), opensV: T.opens, opensCh: e => edit(d => { d.settings.opens = e.target.value; }), closesV: T.closes, closesCh: e => edit(d => { d.settings.closes = e.target.value; }),
+      dateErrOn: !!dErr, dateErr: dErr, patV: T.matricPattern, patCh: e => edit(d => { d.settings.matricPattern = e.target.value.toUpperCase(); }), patEx: T.matricPattern.replace("YYYY", "2026").replace(/N+/, "10234"),
+      toggles: [["admissionCheck", "Check against the admission list", "Matric numbers not on the registry's admission list are refused with a contact message."], ["oneSubmission", "One registration per matric number", "A second attempt is refused and pointed to the registry."]].map(t => Object.assign({ label: t[1], sub: t[2] }, knob(!!T[t[0]], () => edit(d => { d.settings[t[0]] = !d.settings[t[0]]; })))),
+      contractLine: con.assumed ? short + "'s contract isn't published yet — showing the standard contract." : "From " + short + "'s fee contract v" + con.ver + " · for a " + T.homeState + " indigene, Science, 100 Level:",
+      feesNow: quote.now.map(l => ({ name: l.name, amt: Q.naira(l.amount) })), feesNone: !quote.now.length,
+      homeV: T.homeState, homeCh: e => edit(d => { d.settings.homeState = e.target.value; }), homeOpts: Q.STATES.filter(s => s !== "Outside Nigeria").map(s => ({ v: s, label: s })),
+      msgV: T.confirmMsg, msgCh: e => edit(d => { d.settings.confirmMsg = e.target.value; }) };
+
+    // ---------- preview
+    out.devChips = [["phone", "Phone"], ["desktop", "Desktop"]].map(x => ch(x[1], S.dev === x[0], () => this.setState({ dev: x[0] })));
+    out.devW = S.dev === "phone" ? "390px" : "100%"; out.devR = S.dev === "phone" ? "28px" : "14px";
+    out.prevSrc = "Registration Form.dc.html?preview=1&school=" + encodeURIComponent(slug);
+
+    // ---------- publish
+    const issues = [];
+    { const seedF = Q.allFields(Q.defaultForm ? Q.defaultForm(D.school, D.short, D.slug) : D); Object.keys(Q.LOCKS).forEach(k => { if (all.some(x => x.locked === k)) return; const sf = seedF.find(x => x.locked === k); const lbl = k === "consent" ? "The consent tick-box" : sf ? sf.label : k;
+      if (!sf) { issues.push(["neg", lbl + " is missing — every " + (D.short || D.school) + " form must ask it.", null, ""]); return; }
+      issues.push(["neg", lbl + " is missing — every " + (D.short || D.school) + " form must ask it.", () => { edit(d => { const seedSt = (Q.defaultForm ? Q.defaultForm(D.school, D.short, D.slug) : D).steps.find(s => s.fields.some(x => x.locked === k)) || {}; const tgt = d.steps.find(s => s.id === seedSt.id || (seedSt.title && s.title === seedSt.title)) || d.steps.find(s => s.fields.some(x => x.locked)) || d.steps[0]; if (k === "consent") { d.consent = JSON.parse(JSON.stringify(sf)); return; } const nf = JSON.parse(JSON.stringify(sf)); let hit = null; d.steps.forEach(s => s.fields.forEach(x => { if (!hit && x.id === nf.id && !x.locked) hit = x; })); if (hit) { hit.locked = nf.locked; hit.type = nf.type; if (nf.options) hit.options = nf.options.slice(); hit.label = nf.label; hit.required = true; return; } const ids = {}; d.steps.forEach(s => s.fields.forEach(x => { ids[x.id] = 1; })); if (ids[nf.id]) nf.id = nf.id + "_" + Date.now().toString(36); tgt.fields.push(nf); }, lbl + " restored to “" + (((sid => D.steps.find(s => s.id === sid))(((Q.defaultForm ? Q.defaultForm(D.school, D.short, D.slug) : D).steps.find(s => s.fields.some(x => x.locked === k)) || {}).id)) || D.steps.find(s => s.fields.some(x => x.locked)) || D.steps[0]).title + "”", true); }, "Restore " + (k === "consent" ? "it" : lbl)]); }); }
+    steps.forEach(s => { if (!s.fields.some(x => x.type !== "note")) issues.push(["neg", "“" + s.title + "” has nothing to answer — add a field or remove the step."]); if (!s.title.trim()) issues.push(["neg", "A step has no title."]); });
+    all.forEach(x => { if (["select", "radio", "checks"].indexOf(x.type) >= 0 && x.options.filter(o => o.trim()).length < 2) issues.push(["neg", "“" + x.label + "” needs at least two options."]); if (!x.label.trim()) issues.push(["neg", "A field has no question text."]);
+      if (x.cond && x.cond.field) { const s2 = all.find(y => y.id === x.cond.field); if (!s2) issues.push(["neg", "“" + x.label + "” depends on a field that was deleted."]); else if (x.cond.op !== "filled" && !x.cond.val) issues.push(["warn", "“" + x.label + "”: pick the answer it depends on, or it never shows."]); } });
+    all.forEach(x => { const lo = x.type === "number" ? parseFloat(x.min) : +x.minLen, hi = x.type === "number" ? parseFloat(x.max) : +x.maxLen; if (!isNaN(lo) && !isNaN(hi) && hi > 0 && lo > hi) issues.push(["neg", "“" + x.label + "” has a minimum above its maximum — no answer can pass. Lower the minimum or raise the maximum."]); });
+    if (dErr) issues.push(["neg", dErr + "."]);
+    if (T.lateUntil && T.lateUntil <= T.closes) issues.push(["neg", "Late registrations end on " + T.lateUntil + ", before the form closes on " + T.closes + ". Move the late date after the closing date, or turn late registrations off."]);
+    if (!/YYYY/.test(T.matricPattern) || !/N{3,}/.test(T.matricPattern)) issues.push(["neg", "The matric format needs YYYY and NNN… placeholders."]);
+    if (!hexOk) issues.push(["neg", "Brand colour isn't a valid hex colour."]);
+    if (!B.logo) issues.push(["info", "No logo — the short name “" + short + "” is shown instead."]);
+    if (con.assumed) issues.push(["warn", short + "'s fee contract isn't published — students would see the standard fees. Publish it in Fees & contract."]);
+    if (window.QVProg && !QVProg.openFor(slug).length) issues.push(["warn", "No programme is open for enrolment — students can't choose one."]);
+    { const pk = all.filter(x => x.type === "programme"), legacy = all.find(x => x.id === "f_dept" && x.type !== "programme");
+      if (pk.length > 1) issues.push(["neg", "Only one programme picker is allowed — remove the extra one."]);
+      if (!pk.length && legacy) issues.push(["warn", "“" + legacy.label + "” is a " + (legacy.type === "text" ? "short answer" : legacy.type) + ", so it doesn't save a programme. Change its type to Programme picker."]);
+      else if (!pk.length) issues.push(["warn", "No programme picker — students won't choose a programme."]); }
+    const hard = issues.some(i => i[0] === "neg"), canPub = !hard && changed;
+    out.pub = { liveOn: st.pubs.length > 0, liveOff: !st.pubs.length, url: "https://" + slug + ".qhub.qverselearning.org/register", liveSrc: "Registration Form.dc.html?school=" + encodeURIComponent(slug), liveNote: L ? "Shows v" + L.v : "Shows “not open yet” until you publish",
+      copyUrl: () => { try { navigator.clipboard.writeText("https://" + slug + ".qhub.qverselearning.org/register"); } catch (e) {} this.say("Link copied"); },
+      snippet: '<a href="https://' + slug + '.qhub.qverselearning.org/register" style="background:' + (hexOk ? B.color : "#1D5FBF") + ';color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Register for ' + T.session + '</a>',
+      copySnip: () => { try { navigator.clipboard.writeText(out.pub.snippet); } catch (e) {} this.say("Button code copied"); },
+      noVers: !st.pubs.length, vers: st.pubs.slice().reverse().map((p, i) => ({ v: "v" + p.v, line: p.form.steps.length + " steps · " + Q.allFields(p.form).length + " fields · by " + p.by, when: fmt(p.at), liveOn: i === 0,
+        restore: () => edit(d => { const c = JSON.parse(JSON.stringify(p.form)); Object.keys(c).forEach(k => { d[k] = c[k]; }); }, "v" + p.v + " copied to the draft", true) })),
+      issues: issues.map(i => ({ fixOn: typeof i[2] === "function", fix: i[2] || (() => {}), fixL: i[3] || "", text: i[1], mark: i[0] === "neg" ? "✕" : i[0] === "warn" ? "!" : "i", tone: i[0] === "neg" ? "var(--neg)" : i[0] === "warn" ? "var(--warn)" : "var(--txt3)" })), clean: !issues.length,
+      goLabel: hard ? "Fix the items marked ✕ to publish" : !changed ? "No changes since v" + (L ? L.v : 0) : (L ? "Publish v" + (L.v + 1) : "Publish v1"), goBg: canPub ? "var(--accent)" : "var(--panel)", goColor: canPub ? "#fff" : "var(--txt4)",
+      go: () => { if (!canPub) return; const v = (L ? L.v : 0) + 1; Q.act(slug, s => { s.pubs.push({ v, at: Date.now(), by: "A. Rivera", form: JSON.parse(JSON.stringify(s.draft)) }); }); this.setState(s => ({ rev: s.rev + 1 })); this.say("v" + v + " is live at " + slug + ".qhub.qverselearning.org/register"); },
+      reset: () => { Q.reset(slug); this.setState(s => ({ rev: s.rev + 1, sel: "s1", fsel: null })); this.say("Form demo data reset"); } };
+
+    // ---------- admission list
+    const A = st.admits || [], P = S.adPv, aq = (S.adQ || "").trim().toLowerCase(), aF = S.adF || "all";
+    const AF = { all: () => true, reg: a => !!a.reg, not: a => !a.reg };
+    const aList = A.filter(AF[aF]).filter(a => !aq || (a.matric + " " + a.first + " " + a.surname).toLowerCase().indexOf(aq) >= 0);
+    const good = P ? P.rows.filter(r => !r.errs.length) : [], bad = P ? P.rows.filter(r => r.errs.length) : [];
+    const mode = S.adMode || "merge";
+    out.ad = { errOn: !!S.adErr, err: S.adErr || "",
+      fileCh: e => { const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return; if (file.size > 10 * 1024 * 1024) { this.setState({ adErr: "That file is over 10 MB. Split the list or remove empty columns, then upload it again." }); return; } if (!/\.(csv|txt|xlsx|xls)$/i.test(file.name)) { this.setState({ adErr: "That file couldn't be read. Upload a CSV or an Excel workbook (.csv, .txt, .xlsx or .xls)." }); return; } if (false) { this.setState({ adErr: "Upload a .csv file — in Excel, use Save As → CSV.", adPv: null }); return; }
+        const rd = new FileReader(); rd.onload = () => { const res = Q.readList(D, String(rd.result), A); if (res.error) this.setState({ adErr: res.error, adPv: null }); else this.setState({ adErr: "", adPv: { file: file.name, rows: res.rows } }); }; rd.readAsText(file); },
+      template: () => { const body = "Matric number,JAMB number,Surname,First name,Faculty,Level,Programme type,Department\n" + short + "/2026/10301,20265541999AB,Okeke,Ada,Science,100 Level,Degree,Microbiology\n"; const url = URL.createObjectURL(new Blob([body], { type: "text/csv" })); const a = document.createElement("a"); a.href = url; a.download = slug + "-admission-list-template.csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); },
+      pvOn: !!P, file: P ? P.file + " · " + P.rows.length + (P.rows.length === 1 ? " row" : " rows") : "",
+      pvK: P ? [{ v: String(good.filter(r => !r.update).length), l: "new students", tone: "var(--accent)" }, { v: String(good.filter(r => r.update).length), l: "updates", tone: "var(--txt)" }, { v: String(bad.length), l: "rows skipped", tone: bad.length ? "var(--neg)" : "var(--txt3)" }] : [],
+      pvAll: P ? bad.map(r => ({ line: r.line, m: r.matric || "—", msg: r.errs.join("; "), tone: "var(--neg)" })).concat(good.filter(r => r.warns.length).map(r => ({ line: r.line, m: r.matric, msg: r.warns.join("; "), tone: "var(--warn)" }))) : [],
+      get chkOn() { return this.pvAll.length > 0; },
+      chkDl: () => { const rows = out.ad.pvAll; const body = "Row,Matric number,Problem\n" + rows.map(r => [r.line, r.m, r.msg].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n"); const u = URL.createObjectURL(new Blob([body], { type: "text/csv" })), a = document.createElement("a"); a.href = u; a.download = short + "-admission-list-check.csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); },
+      get pvRows() { return this.pvAll.slice(0, 8); }, get moreOn() { return this.pvAll.length > 8; }, get more() { const n = this.pvAll.length - 8; return "…and " + n + " more " + (n === 1 ? "row" : "rows") + " with a problem. Download the check to see them all."; },
+      get histEmpty() { return !this.hist || !this.hist.length; },
+      modes: [["merge", "Add & update"], ["replace", "Replace the list"]].map(x => ch(x[1], mode === x[0], () => this.setState({ adMode: x[0] }))),
+      modeNote: mode === "merge" ? "Adds new matric numbers and updates existing ones. Nobody is removed." : "Students not in this file are removed — except anyone who has already registered, who is always kept.",
+      cancel: () => this.setState({ adPv: null }),
+      goLabel: good.length ? "Import " + good.length + " student" + (good.length === 1 ? "" : "s") : "Nothing to import", goBg: good.length ? "var(--accent)" : "var(--panel)", goColor: good.length ? "#fff" : "var(--txt4)",
+      go: () => { if (!good.length) return; const r = Q.importList(slug, P.rows, mode, "A. Rivera", P.file); this.setState(s => ({ adPv: null, rev: s.rev + 1 })); this.say(r.added + " added · " + r.updated + " updated" + (r.removed ? " · " + r.removed + " removed" : "") + (r.skipped ? " · " + r.skipped + " skipped" : "")); },
+      hist: (st.uploads || []).slice().reverse().map(h => ({ line: h.file + " · " + (h.mode === "replace" ? "replaced the list" : "added & updated"), sub: fmt(h.at) + " · " + h.by + " · " + h.added + " added, " + h.updated + " updated" + (h.removed ? ", " + h.removed + " removed" : "") + (h.skipped ? ", " + h.skipped + " skipped" : "") })),
+      chips: [["all", "All"], ["reg", "Registered"], ["not", "Not yet registered"]].map(c => ch(c[1] + " · " + A.filter(AF[c[0]]).length, aF === c[0], () => this.setState({ adF: c[0] }))),
+      qV: S.adQ || "", qCh: e => this.setState({ adQ: e.target.value }), offOn: !T.admissionCheck, empty: !aList.length,
+      rows: aList.slice(0, 60).map(a => ({ m: a.matric, name: [a.first, a.surname].filter(Boolean).join(" ") || "—", prog: [a.faculty, a.level, a.ptype].filter(Boolean).join(" · ") || "—", status: a.reg ? "REGISTERED" : "NOT YET", tone: a.reg ? "var(--accent)" : "var(--txt3)", bg: a.reg ? "var(--accent-soft)" : "var(--panel)" })),
+      capOn: aList.length > 60, cap: "Showing 60 of " + aList.length + " — search to find a student." };
+
+    // ---------- submissions
+    const lf = L ? L.form : D;
+    const ansOf = (sub, key) => { const fx = Q.byKey(lf, key); return fx ? sub.answers[fx.id] : ""; };
+    const SF = { all: () => true, wait: x => x.status !== "COMPLETE", done: x => x.status === "COMPLETE" };
+    const sq = S.subQ.trim().toLowerCase();
+    const subs = st.subs.filter(SF[S.subF]).filter(x => !sq || (x.name + " " + x.matric + " " + x.ref).toLowerCase().indexOf(sq) >= 0);
+    const paidSum = st.subs.reduce((a, x) => a + x.inv.filter(i => i.status === "PAID").reduce((b, i) => b + i.amount, 0), 0), dueSum = st.subs.reduce((a, x) => a + x.inv.filter(i => i.status !== "PAID").reduce((b, i) => b + i.amount, 0), 0);
+    out.sb = { kpis: [["Submitted", String(st.subs.length), T.session], ["Complete", String(st.subs.filter(SF.done).length), "all fees paid"], ["Awaiting payment", String(st.subs.filter(SF.wait).length), Q.naira(dueSum) + " outstanding"], ["Collected on submit", Q.naira(paidSum), "registration-step fees"]].map(k => ({ label: k[0], value: k[1], sub: k[2] })),
+      chips: [["all", "All"], ["wait", "Awaiting payment"], ["done", "Complete"]].map(c => ch(c[1] + " · " + st.subs.filter(SF[c[0]]).length, S.subF === c[0], () => this.setState({ subF: c[0] }))),
+      qV: S.subQ, qCh: e => this.setState({ subQ: e.target.value }), empty: !subs.length,
+      rows: subs.map(x => { const done = x.status === "COMPLETE", paid = x.inv.filter(i => i.status === "PAID").reduce((a, i) => a + i.amount, 0), tot = x.inv.reduce((a, i) => a + i.amount, 0);
+        return { ref: x.ref, name: x.name, matric: x.matric, prog: [ansOf(x, "faculty"), ansOf(x, "level"), ansOf(x, "ptype")].filter(Boolean).join(" · "), fees: tot ? Q.naira(paid) + " / " + Q.naira(tot) : "None", when: fmt(x.at), status: done && (x.goLiveTest || (this.state.gltIds || {})[x.id]) ? "COMPLETE · GO-LIVE TEST" : done ? ((this.state.dupLinked || {})[x.id] ? "COMPLETE · LINKED" : ((this.state.ceDone || {})[x.id]) ? "COMPLETE · ENROLLED" : x.id === this._dupId(st) ? "COMPLETE · MATRIC ALREADY A STUDENT" : "COMPLETE · PROGRAMME NEEDED") : "AWAITING PAYMENT", tone: done && (x.goLiveTest || (this.state.gltIds || {})[x.id]) ? "var(--txt3)" : done && ((this.state.ceDone || {})[x.id] || (this.state.dupLinked || {})[x.id]) ? "var(--accent)" : "var(--warn)", bg: done && (x.goLiveTest || (this.state.gltIds || {})[x.id]) ? "var(--panel)" : done && ((this.state.ceDone || {})[x.id] || (this.state.dupLinked || {})[x.id]) ? "var(--accent-soft)" : "var(--warn-bg)", open: () => this.setState({ subOpen: x.id }) }; }),
+      csv: () => { const flds = Q.allFields(lf).filter(x => x.type !== "note"); const rows = [["Reference", "Submitted", "Status", "Form version", "Contract version"].concat(flds.map(x => x.label)).concat(["Fees paid", "Fees total"])].concat(st.subs.map(x => [x.ref, fmt(x.at), x.status, "v" + x.ver, "v" + x.contractVer].concat(flds.map(y => Array.isArray(x.answers[y.id]) ? x.answers[y.id].join("; ") : x.answers[y.id] === true ? "Yes" : (x.answers[y.id] || ""))).concat([x.inv.filter(i => i.status === "PAID").reduce((a, i) => a + i.amount, 0), x.inv.reduce((a, i) => a + i.amount, 0)])));
+        const body = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n"); const url = URL.createObjectURL(new Blob([body], { type: "text/csv" })); const a = document.createElement("a"); a.href = url; a.download = slug + "-registrations.csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); this.say(st.subs.length + (st.subs.length === 1 ? " registration" : " registrations") + " exported · logged"); } };
+    const so = S.subOpen ? st.subs.find(x => x.id === S.subOpen) : null;
+    out.subM = so ? { gltOn: !!(so.goLiveTest || (this.state.gltIds || {})[so.id]),
+      pvChips: [["glt", "Preview: go-live test", !!(this.state.gltIds || {})[so.id]], ["gender", "Preview: gender not answered", !!(this.state.pvNoGender || {})[so.id]], ["closed", "Preview: programme since closed", !!(this.state.pvClosed || {})[so.id]]].map(c => ({ l: c[1], bg: c[2] ? "var(--warn)" : "var(--warn-bg)", c: c[2] ? "#fff" : "var(--warn)", go: () => { const key = { glt: "gltIds", gender: "pvNoGender", closed: "pvClosed" }[c[0]]; this.setState({ [key]: Object.assign({}, this.state[key] || {}, { [so.id]: !c[2] }), ce: {} }); } })), on: true, name: so.name, ref: so.ref, sub: so.ref + " · " + so.matric + " · submitted " + fmt(so.at) + " · form v" + so.ver + " · contract v" + so.contractVer, close: () => this.setState({ subOpen: null }),
+      status: so.status === "COMPLETE" ? ((this.state.dupLinked || {})[so.id] ? "COMPLETE · LINKED" : ((this.state.ceDone || {})[so.id]) ? "COMPLETE · ENROLLED" : so.id === this._dupId(st) ? "COMPLETE · MATRIC ALREADY A STUDENT" : "COMPLETE · PROGRAMME NEEDED") : so.status,
+      dupOn: so.status === "COMPLETE" && so.id === this._dupId(st) && !(this.state.dupLinked || {})[so.id], dupWho: so.name, dupIni: (so.name || "").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(),
+      dupDoneOn: !!(this.state.dupLinked || {})[so.id], dupDone: "✓ Linked to " + so.name + "'s student record. No new record was made.", dupProg: "B.Sc. Computer Science · 200 Level · registered 2025", dupErrOn: !!this.state.dupErr, dupErr: "That matric number belongs to " + so.name + ". Check the admission letter, then correct the matric on this registration.",
+      dupLink: () => this.setState({ dupLinked: Object.assign({}, this.state.dupLinked || {}, { [so.id]: true }), dupErr: false }), dupNot: () => this.setState({ dupErr: true }), tone: so.status === "COMPLETE" && ((this.state.ceDone || {})[so.id] || (this.state.dupLinked || {})[so.id]) ? "var(--accent)" : "var(--warn)", bg: so.status === "COMPLETE" && ((this.state.ceDone || {})[so.id] || (this.state.dupLinked || {})[so.id]) ? "var(--accent-soft)" : "var(--warn-bg)",
+      ceOn: so.status === "COMPLETE" && !(so.goLiveTest || (this.state.gltIds || {})[so.id]) && so.id !== this._dupId(st) && !(this.state.ceDone || {})[so.id], ceDoneOn: !!(this.state.ceDone || {})[so.id],
+      ce: (() => { const C = this.state.ce || {}, set = o => this.setState({ ce: Object.assign({}, C, o, { err: "" }) }); const f = k => ({ [k + "V"]: C[k] || "", [k + "Ch"]: e => set({ [k]: e.target.value }) });
+        const gOn = !!(this.state.pvNoGender || {})[so.id] || !(so.answers || {}).f_gender, closedOn = !!(this.state.pvClosed || {})[so.id], closedName = (so.answers || {}).f_programme || "B.Sc. Statistics";
+        return Object.assign({ genderOn: gOn, closedOn, closedNote: (({ ARCHIVED: closedName + " is archived. Restore it to closed, then reopen it in Programmes to complete this enrolment, or choose another open programme.", DRAFT: closedName + " isn't open for enrolment yet. Open it in Programmes to complete this enrolment, or choose another open programme.", APPROVED: closedName + " isn't open for enrolment yet. Open it in Programmes to complete this enrolment, or choose another open programme." })[(this.state.pvProgSt || {})[so.id]] || closedName + " is closed. Reopen it in Programmes to complete this enrolment, or choose another open programme."), errOn: !!C.err, err: C.err || "", go: () => { const miss = [!C.prog && "programme", !C.lvl && "level", !C.entry && "entry mode", !C.mode && "mode of study", gOn && !C.gender && "student's gender"].filter(Boolean); if (miss.length) { this.setState({ ce: Object.assign({}, C, { err: "Choose the " + miss.join(", ") + "." }) }); return; } this.setState({ ceDone: Object.assign({}, this.state.ceDone || {}, { [so.id]: true }), ce: {} }); } }, f("prog"), f("lvl"), f("entry"), f("mode"), f("gender")); })(),
+      inv: so.inv.map(i => ({ name: i.name, ref: i.ref, dest: i.dest === "school" ? "paid to " + short + " directly" : "paid to Qverse for " + short, amt: Q.naira(i.amount), status: i.status, tone: i.status === "PAID" ? "var(--accent)" : "var(--warn)" })),
+      groups: lf.steps.map(s => ({ title: s.title, rows: s.fields.filter(x => x.type !== "note" && Q.visible(lf, x, so.answers)).map(x => { const v = so.answers[x.id]; return { k: x.label, v: Array.isArray(v) ? v.join(", ") || "—" : v === undefined || v === "" ? "—" : String(v) }; }) })).filter(g => g.rows.length) } : { on: false };
+    return out;
+  }
+}
+</script>
+</body>
+</html>

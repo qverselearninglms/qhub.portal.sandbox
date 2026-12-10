@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com"></link>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""></link>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet"></link>
+<script src="regform.js"></script>
+<script src="calendar.js"></script>
+<script src="programmes.js"></script>
+<script src="website.js"></script>
+<style>
+  :root { --bg:#EEF1F5; --card:#FFFFFF; --panel:#F5F7FA; --txt:#151C26; --txt2:#48525E; --txt3:#6E7884; --txt4:#9AA3AD; --line:#EDF0F4; --line-strong:#DCE2E9; --neg:#B4553C; --neg-bg:#F9EBE6; --warn:#8A6A22; --warn-bg:#F6EFDD; --good:#1F7A4D; --good-bg:#E5F3EB;
+    --shadow-card:0 1px 2px rgba(22,34,28,.06), 0 10px 26px rgba(22,34,28,.05); --shadow-pop:0 2px 6px rgba(22,34,28,.08), 0 16px 40px rgba(22,34,28,.14); }
+  html, body { margin:0; padding:0; background:#EEF1F5; }
+  * { box-sizing:border-box; }
+  a { color:#1D5FBF; text-decoration:none; }
+  a:hover { color:#144689; text-decoration:underline; }
+  input, select, textarea { font-family:Geist, sans-serif; }
+</style>
+</helmet>
+
+<div data-screen-label="Public registration form" style="min-height:100vh; background:var(--bg); font-family:Geist, sans-serif; color:var(--txt); display:flex; flex-direction:column;">
+
+  <sc-if value="{{ loading }}" hint-placeholder-val="{{ false }}"><div style="padding:80px 20px; text-align:center; font-size:13px; color:var(--txt3);">Loading the form…</div></sc-if>
+
+  <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}">
+  <sc-if value="{{ previewOn }}" hint-placeholder-val="{{ false }}"><div style="background:#151C26; color:#fff; font-size:12px; padding:8px 16px; text-align:center;">Preview of the draft · nothing you enter is submitted or billed</div></sc-if>
+
+  <div style="background:{{ brand }}; color:#fff;">
+    <div style="max-width:880px; margin:0 auto; padding:22px 20px 26px; display:flex; align-items:center; gap:14px;">
+      <sc-if value="{{ logoOn }}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="{{ school }} logo" style="width:52px; height:52px; flex:0 0 52px; border-radius:12px; background:#fff url({{ logoCss }}) center / 86% no-repeat;"></div></sc-if>
+      <sc-if value="{{ logoOff }}" hint-placeholder-val="{{ true }}"><div style="width:52px; height:52px; flex:0 0 52px; border-radius:12px; background:rgba(255,255,255,.95); color:{{ brand }}; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:700; letter-spacing:.02em;">{{ short }}</div></sc-if>
+      <div style="min-width:0;">
+        <div style="font-size:12px; opacity:.85; letter-spacing:.02em;">{{ school }}</div>
+        <div style="font-size:21px; font-weight:600; letter-spacing:-0.015em; margin-top:2px; line-height:1.25; text-wrap:pretty;">{{ title }}</div>
+      </div>
+    </div>
+  </div>  <sc-if value="{{ siteOn }}" hint-placeholder-val="{{ false }}"><div style="height:4px; background:{{ accent }};"></div></sc-if>
+
+
+  <div style="flex:1; width:100%; max-width:880px; margin:0 auto; padding:0 16px 40px;">
+
+    <sc-if value="{{ closedOn }}" hint-placeholder-val="{{ false }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:28px 24px; margin-top:-12px; text-align:center;">
+        <div style="font-size:18px; font-weight:600;">{{ closedTitle }}</div>
+        <div style="font-size:13.5px; color:var(--txt2); margin-top:8px; line-height:1.6;">{{ closedBody }}</div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ formOn }}" hint-placeholder-val="{{ true }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:14px 16px; margin-top:-12px;">
+        <div style="display:flex; gap:6px;">
+          <sc-for list="{{ prog }}" as="p" hint-placeholder-count="6">
+            <div onClick="{{ p.go }}" title="{{ p.label }}" style="flex:1; min-width:0; cursor:{{ p.cursor }};">
+              <div style="height:4px; border-radius:999px; background:{{ p.bar }};"></div>
+              <div style="font-size:11px; font-weight:{{ p.weight }}; color:{{ p.color }}; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ p.label }}</div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <sc-if value="{{ lateOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--warn-bg); color:var(--warn); border-radius:12px; padding:10px 14px; font-size:12.5px; line-height:1.5; margin-top:14px;">{{ lateMsg }}</div></sc-if>
+      <sc-if value="{{ introOn }}" hint-placeholder-val="{{ true }}"><div style="font-size:13.5px; color:var(--txt2); line-height:1.6; margin:16px 4px 0; text-wrap:pretty;">{{ intro }}</div></sc-if>
+      <sc-if value="{{ resumeOn }}" hint-placeholder-val="{{ false }}"><div style="display:flex; align-items:center; gap:10px; background:var(--card); border-radius:12px; box-shadow:var(--shadow-card); padding:10px 14px; margin-top:12px; font-size:12.5px;"><span style="flex:1; color:var(--txt2);">Welcome back — we kept what you'd entered on this device.</span><span onClick="{{ startOver }}" style="color:var(--neg); cursor:pointer; white-space:nowrap;">Start over</span></div></sc-if>
+
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:22px 22px 18px; margin-top:14px;">
+        <div style="font-size:11px; font-family:'Geist Mono', monospace; letter-spacing:.08em; color:{{ brand }};">{{ stepNo }}</div>
+        <div style="font-size:19px; font-weight:600; letter-spacing:-0.01em; margin-top:4px;">{{ stepTitle }}</div>
+        <sc-if value="{{ stepDescOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; color:var(--txt3); margin-top:4px; line-height:1.5;">{{ stepDesc }}</div></sc-if>
+        <sc-if value="{{ errBannerOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--neg-bg); color:var(--neg); border-radius:10px; padding:9px 12px; font-size:12.5px; margin-top:14px;">{{ errBanner }}</div></sc-if>
+
+        <sc-if value="{{ fieldsOn }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex; flex-direction:column; gap:18px; margin-top:18px;">
+          <sc-for list="{{ fields }}" as="f" hint-placeholder-count="4">
+            <div>
+              <sc-if value="{{ f.isNote }}" hint-placeholder-val="{{ false }}"><div style="background:var(--panel); border-radius:12px; padding:12px 14px;"><div style="font-size:13px; font-weight:600;">{{ f.label }}</div><div style="font-size:12.5px; color:var(--txt2); margin-top:3px; line-height:1.55;">{{ f.help }}</div></div></sc-if>
+              <sc-if value="{{ f.labelOn }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex; align-items:baseline; gap:6px; margin-bottom:7px;"><label style="font-size:13.5px; font-weight:500;">{{ f.label }}</label><sc-if value="{{ f.req }}" hint-placeholder-val="{{ true }}"><span style="color:var(--neg); font-size:13px;">*</span></sc-if><sc-if value="{{ f.optOn }}" hint-placeholder-val="{{ false }}"><span style="font-size:11.5px; color:var(--txt4);">optional</span></sc-if></div>
+              </sc-if>
+              <sc-if value="{{ f.isText }}" hint-placeholder-val="{{ true }}"><input type="{{ f.inputType }}" value="{{ f.value }}" onChange="{{ f.ch }}" placeholder="{{ f.ph }}" style="width:100%; background:var(--card); border:1px solid {{ f.brd }}; border-radius:11px; padding:11px 13px; font-size:14px; color:var(--txt); outline:none;"></input></sc-if>
+              <sc-if value="{{ f.isArea }}" hint-placeholder-val="{{ false }}"><textarea value="{{ f.value }}" onChange="{{ f.ch }}" rows="3" placeholder="{{ f.ph }}" style="width:100%; background:var(--card); border:1px solid {{ f.brd }}; border-radius:11px; padding:11px 13px; font-size:14px; color:var(--txt); outline:none; resize:vertical;"></textarea></sc-if>
+              <sc-if value="{{ f.isDate }}" hint-placeholder-val="{{ false }}"><input type="date" value="{{ f.value }}" onChange="{{ f.ch }}" style="width:220px; max-width:100%; background:var(--card); border:1px solid {{ f.brd }}; border-radius:11px; padding:10px 12px; font-size:14px; color:var(--txt); outline:none;"></input></sc-if>
+              <sc-if value="{{ f.isSelect }}" hint-placeholder-val="{{ false }}"><select value="{{ f.value }}" onChange="{{ f.ch }}" style="width:100%; max-width:420px; background:var(--card); border:1px solid {{ f.brd }}; border-radius:11px; padding:11px 12px; font-size:14px; color:var(--txt); outline:none;"><option value="">Choose…</option><sc-for list="{{ f.opts }}" as="o" hint-placeholder-count="4"><option value="{{ o.v }}">{{ o.label }}</option></sc-for></select></sc-if>
+              <sc-if value="{{ f.isRadio }}" hint-placeholder-val="{{ false }}"><div style="display:flex; gap:8px; flex-wrap:wrap;"><sc-for list="{{ f.radios }}" as="o" hint-placeholder-count="2"><div onClick="{{ o.onClick }}" style="display:flex; align-items:center; gap:9px; border:1px solid {{ o.brd }}; background:{{ o.bg }}; border-radius:11px; padding:10px 14px; cursor:pointer; font-size:13.5px;"><span style="width:16px; height:16px; border-radius:99px; border:1.5px solid {{ o.ring }}; display:flex; align-items:center; justify-content:center;"><span style="width:8px; height:8px; border-radius:99px; background:{{ o.dot }};"></span></span>{{ o.label }}</div></sc-for></div></sc-if>
+              <sc-if value="{{ f.isChecks }}" hint-placeholder-val="{{ false }}"><div style="display:flex; flex-direction:column; gap:7px;"><sc-for list="{{ f.checks }}" as="o" hint-placeholder-count="3"><div onClick="{{ o.onClick }}" style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px;"><span style="width:18px; height:18px; border-radius:5px; border:1.5px solid {{ o.ring }}; background:{{ o.box }}; color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center;">{{ o.mark }}</span>{{ o.label }}</div></sc-for></div></sc-if>
+              <sc-if value="{{ f.isFile }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex; align-items:center; gap:10px; border:1px dashed {{ f.brd }}; border-radius:12px; padding:12px 14px; flex-wrap:wrap;">
+                  <sc-if value="{{ f.fileOn }}" hint-placeholder-val="{{ false }}"><div style="width:38px; height:44px; flex:0 0 38px; border-radius:7px; background:var(--panel); border:1px solid var(--line-strong); display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; font-family:'Geist Mono', monospace; font-size:9px; font-weight:600; color:var(--txt2);">{{ f.fileExt }}</div><div style="flex:1; min-width:0;"><div style="font-size:13.5px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ f.value }}</div><sc-if value="{{ f.scanOff }}" hint-placeholder-val="{{ true }}"><div style="font-size:12px; color:var(--txt3); margin-top:2px;">✓ {{ f.fileMeta }}</div></sc-if><sc-if value="{{ f.scanOn }}" hint-placeholder-val="{{ false }}"><div role="status" style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--txt2); margin-top:2px;"><span style="width:11px; height:11px; border-radius:99px; border:2px solid var(--line-strong); border-top-color:{{ brand }};"></span>Checking your file…</div></sc-if><div style="font-size:11.5px; color:var(--txt4); margin-top:2px;">Only {{ f.short }}'s registry can open it.</div></div><label style="font-size:12.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:9px; padding:7px 11px; cursor:pointer; white-space:nowrap;">Replace<input type="file" onChange="{{ f.fileCh }}" style="display:none;"></input></label><span onClick="{{ f.clearFile }}" role="button" style="font-size:12.5px; color:var(--txt3); cursor:pointer;">Remove</span></sc-if>
+                  <sc-if value="{{ f.fileOff }}" hint-placeholder-val="{{ true }}"><label style="font-size:13px; font-weight:500; color:#fff; background:{{ f.brand }}; border-radius:10px; padding:9px 14px; cursor:pointer;">Choose file<input type="file" onChange="{{ f.fileCh }}" style="display:none;"></input></label><span style="font-size:12px; color:var(--txt3);">{{ f.acceptLine }}</span></sc-if>
+                </div>
+              </sc-if>
+              <sc-if value="{{ f.isConsent }}" hint-placeholder-val="{{ false }}"><div onClick="{{ f.consentT }}" style="display:flex; gap:11px; align-items:flex-start; cursor:pointer; border:1px solid {{ f.brd }}; border-radius:12px; padding:13px 14px;"><span style="width:19px; height:19px; flex:0 0 19px; border-radius:5px; border:1.5px solid {{ f.ring }}; background:{{ f.box }}; color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; margin-top:1px;">{{ f.mark }}</span><span style="font-size:13px; line-height:1.55;">{{ f.label }}</span></div></sc-if>
+              <sc-if value="{{ f.helpOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--txt3); margin-top:6px; line-height:1.5;">{{ f.help }}</div></sc-if>
+              <sc-if value="{{ f.errOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--neg); margin-top:6px;">{{ f.err }}</div></sc-if>
+              <sc-if value="{{ f.okOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--good); margin-top:6px;">{{ f.ok }}</div></sc-if>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ reviewOn }}" hint-placeholder-val="{{ false }}">
+          <sc-for list="{{ review }}" as="r" hint-placeholder-count="3">
+            <div style="border:1px solid var(--line-strong); border-radius:14px; padding:12px 14px; margin-top:14px;">
+              <div style="display:flex; align-items:center;"><div style="font-size:13.5px; font-weight:600;">{{ r.title }}</div><span onClick="{{ r.edit }}" style="margin-left:auto; font-size:12.5px; color:#1D5FBF; cursor:pointer;">Edit</span></div>
+              <sc-for list="{{ r.rows }}" as="x" hint-placeholder-count="3"><div style="display:flex; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:12.5px;"><span style="width:42%; flex:0 0 42%; color:var(--txt3);">{{ x.k }}</span><span style="min-width:0; overflow-wrap:anywhere;">{{ x.v }}</span></div></sc-for>
+            </div>
+          </sc-for>
+          <div style="border:1px solid var(--line-strong); border-radius:14px; padding:14px; margin-top:14px; background:var(--panel);">
+            <div style="font-size:13.5px; font-weight:600;">Fees</div>
+            <sc-if value="{{ qsOn }}" hint-placeholder-val="{{ false }}"><div role="status" style="display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap;"><sc-if value="{{ qsSpin }}" hint-placeholder-val="{{ false }}"><span style="width:14px; height:14px; border-radius:99px; border:2px solid var(--line-strong); border-top-color:{{ brand }}; flex:0 0 14px;"></span></sc-if><span style="flex:1; min-width:200px; font-size:12.5px; color:{{ qsTone }}; line-height:1.5;">{{ qsMsg }}</span><sc-if value="{{ qsBtnOn }}" hint-placeholder-val="{{ false }}"><span role="button" tabindex="0" onClick="{{ qsGo }}" style="font-size:12.5px; color:{{ qsBtnC }}; border:1px solid var(--line-strong); border-radius:9px; padding:6px 11px; cursor:pointer; white-space:nowrap; background:#fff;">{{ qsBtn }}</span></sc-if></div></sc-if>
+            <sc-if value="{{ nowOn }}" hint-placeholder-val="{{ true }}">
+              <div style="font-size:12px; color:var(--txt3); margin-top:2px;">Raised as soon as you submit</div>
+              <sc-for list="{{ qNow }}" as="l" hint-placeholder-count="1"><div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px;"><div style="flex:1; min-width:0;"><div>{{ l.name }}</div><div style="font-size:11.5px; color:var(--txt3); margin-top:1px;">{{ l.sub }}</div></div><span style="font-family:'Geist Mono', monospace;">{{ l.amt }}</span></div></sc-for>
+              <div style="display:flex; padding-top:8px; font-size:13.5px; font-weight:600;"><span style="flex:1;">Due now</span><span style="font-family:'Geist Mono', monospace;">{{ qNowTotal }}</span></div>
+            </sc-if>
+            <sc-if value="{{ nowOff }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px; color:var(--txt2); margin-top:4px;">Nothing to pay when you submit.</div></sc-if>
+            <sc-if value="{{ laterOn }}" hint-placeholder-val="{{ true }}">
+              <div style="font-size:12px; color:var(--txt3); margin-top:14px;">Later — for your information</div>
+              <sc-for list="{{ qLater }}" as="l" hint-placeholder-count="2"><div style="display:flex; gap:10px; padding:7px 0; font-size:12.5px; color:var(--txt2);"><div style="flex:1; min-width:0;"><div>{{ l.name }}</div><div style="font-size:11.5px; color:var(--txt3); margin-top:1px;">{{ l.sub }}</div><sc-if value="{{ l.warnOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--warn); margin-top:3px; line-height:1.45;">{{ l.warn }}</div></sc-if></div><span style="font-family:'Geist Mono', monospace;">{{ l.amt }}</span></div></sc-for>
+            </sc-if>
+            <sc-if value="{{ quoteHintOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:11.5px; color:var(--warn); margin-top:8px;">{{ quoteHint }}</div></sc-if>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:14px; align-items:center; flex-wrap:wrap;"><input value="{{ codeV }}" onChange="{{ codeCh }}" placeholder="Discount code (optional)" style="flex:1; min-width:180px; background:#fff; border:1px solid var(--line-strong); border-radius:11px; padding:10px 12px; font-family:'Geist Mono', monospace; font-size:13px; text-transform:uppercase; color:var(--txt); outline:none;"></input><div onClick="{{ codeGo }}" style="font-size:13px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:11px; padding:10px 15px; cursor:pointer;">{{ codeBtn }}</div></div>
+          <sc-if value="{{ codeMsgOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:{{ codeTone }}; margin-top:6px;">{{ codeMsg }}</div></sc-if>
+          <div style="margin-top:14px;"><sc-for list="{{ consentF }}" as="f" hint-placeholder-count="1"><div><div onClick="{{ f.consentT }}" style="display:flex; gap:11px; align-items:flex-start; cursor:pointer; border:1px solid {{ f.brd }}; border-radius:12px; padding:13px 14px;"><span style="width:19px; height:19px; flex:0 0 19px; border-radius:5px; border:1.5px solid {{ f.ring }}; background:{{ f.box }}; color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; margin-top:1px;">{{ f.mark }}</span><span style="font-size:13px; line-height:1.55;">{{ f.label }}</span></div><sc-if value="{{ f.errOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--neg); margin-top:6px;">{{ f.err }}</div></sc-if></div></sc-for></div>
+          <sc-if value="{{ submitErrOn }}" hint-placeholder-val="{{ false }}"><div style="background:var(--neg-bg); color:var(--neg); border-radius:10px; padding:10px 12px; font-size:12.5px; margin-top:12px;">{{ submitErr }}</div></sc-if>
+        </sc-if>
+
+        <div style="display:flex; align-items:center; gap:10px; margin-top:22px; padding-top:16px; border-top:1px solid var(--line);">
+          <sc-if value="{{ backOn }}" hint-placeholder-val="{{ false }}"><div onClick="{{ back }}" style="font-size:13.5px; color:var(--txt2); border:1px solid var(--line-strong); border-radius:11px; padding:11px 16px; cursor:pointer;">Back</div></sc-if>
+          <div style="margin-left:auto; font-size:12px; color:var(--txt4);">{{ savedLine }}</div>
+          <div onClick="{{ next }}" style="background:{{ brand }}; color:#fff; font-size:14px; font-weight:500; padding:12px 22px; border-radius:11px; cursor:pointer; white-space:nowrap;">{{ nextLabel }}</div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ doneOn }}" hint-placeholder-val="{{ false }}">
+      <div style="background:var(--card); border-radius:18px; box-shadow:var(--shadow-card); padding:24px 22px; margin-top:-12px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;"><span style="font-family:'Geist Mono', monospace; font-size:10px; letter-spacing:.08em; padding:4px 10px; border-radius:999px; color:{{ dStatus.tone }}; background:{{ dStatus.bg }};">{{ dStatus.text }}</span><span style="font-family:'Geist Mono', monospace; font-size:12px; color:var(--txt3);">{{ dRef }}</span></div>
+        <div style="font-size:21px; font-weight:600; letter-spacing:-0.015em; margin-top:12px;">{{ dTitle }}</div>
+        <div style="font-size:13.5px; color:var(--txt2); margin-top:6px; line-height:1.6;">{{ dBody }}</div>
+        <sc-for list="{{ dPays }}" as="p" hint-placeholder-count="1">
+          <div style="border:1px solid var(--line-strong); border-radius:14px; padding:14px; margin-top:16px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;"><div style="font-size:13.5px; font-weight:600;">{{ p.title }}</div><span style="font-family:'Geist Mono', monospace; font-size:9.5px; letter-spacing:.07em; padding:3px 8px; border-radius:999px; color:{{ p.tone }}; background:{{ p.bg }};">{{ p.status }}</span></div>
+            <div style="font-size:12px; color:var(--txt3); margin-top:2px;">{{ p.sub }}</div>
+            <sc-for list="{{ p.lines }}" as="l" hint-placeholder-count="1"><div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px;"><div style="flex:1; min-width:0;"><div>{{ l.name }}</div><div style="font-family:'Geist Mono', monospace; font-size:11px; color:var(--txt4); margin-top:1px;">{{ l.ref }} · due {{ l.due }}</div></div><span style="font-family:'Geist Mono', monospace;">{{ l.amt }}</span></div></sc-for>
+            <div style="display:flex; align-items:center; gap:10px; margin-top:12px;"><span style="font-size:13.5px; font-weight:600; flex:1;">{{ p.total }}</span><sc-if value="{{ p.payOn }}" hint-placeholder-val="{{ true }}"><div onClick="{{ p.pay }}" style="background:{{ brand }}; color:#fff; font-size:13.5px; font-weight:500; padding:11px 18px; border-radius:11px; cursor:pointer;">{{ p.payLabel }}</div></sc-if><sc-if value="{{ p.rcptOn }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Geist Mono', monospace; font-size:12px; color:var(--good);">✓ {{ p.rcpt }}</span></sc-if></div>
+          </div>
+        </sc-for>
+        <div style="font-size:13.5px; font-weight:600; margin-top:22px;">What happens next</div>
+        <sc-for list="{{ dNext }}" as="x" hint-placeholder-count="3"><div style="display:flex; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); font-size:13px;"><span style="font-family:'Geist Mono', monospace; font-size:11px; color:{{ brand }}; width:16px; padding-top:2px;">{{ x.n }}</span><div style="flex:1;"><div>{{ x.t }}</div><div style="font-size:12px; color:var(--txt3); margin-top:2px; line-height:1.5;">{{ x.s }}</div><sc-if value="{{ x.warnOn }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px; color:var(--warn); margin-top:3px; line-height:1.45;">{{ x.warn }}</div></sc-if></div></div></sc-for>
+      </div>
+    </sc-if>
+
+    <div style="font-size:12.5px; color:var(--txt3); text-align:center; margin-top:18px;">Need help? <a href="mailto:{{ contact }}">{{ contact }}</a></div>
+  </div>
+
+  <div style="border-top:1px solid var(--line-strong); background:var(--card);">
+    <div style="max-width:880px; margin:0 auto; padding:16px 20px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--txt3);">
+      <span>© {{ school }}</span>
+      <span style="margin-left:auto; display:flex; align-items:center; gap:7px;"><span style="width:18px; height:18px; border-radius:5px; background:#151C26; color:#9CC2F7; font-size:10px; font-weight:700; display:flex; align-items:center; justify-content:center;">Q</span>Powered by <b style="font-weight:600; color:var(--txt2);">Qverse Technologies</b></span>
+      <a href="https://qverselearning.org/privacy">Privacy</a><a href="https://qverselearning.org/terms">Terms</a>
+    </div>
+  </div>
+
+  <sc-if value="{{ payM.on }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed; inset:0; z-index:60; background:rgba(10,14,20,.45); display:flex; align-items:center; justify-content:center; padding:16px;">
+      <div style="width:440px; max-width:100%; background:#fff; border-radius:20px; box-shadow:var(--shadow-pop); padding:22px;">
+        <div style="display:flex; align-items:flex-start; gap:10px;"><div style="flex:1;"><div style="font-size:17px; font-weight:600;">{{ payM.title }}</div><div style="font-size:12.5px; color:var(--txt3); margin-top:3px;">{{ payM.sub }}</div></div><div onClick="{{ payM.close }}" title="Close" style="width:30px; height:30px; border-radius:9px; border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--txt3);">✕</div></div>
+        <sc-if value="{{ payM.choose }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex; gap:6px; margin-top:16px; flex-wrap:wrap;"><sc-for list="{{ payM.methods }}" as="m" hint-placeholder-count="3"><div onClick="{{ m.onClick }}" style="font-size:13px; font-weight:{{ m.weight }}; border:1px solid {{ m.brd }}; background:{{ m.bg }}; border-radius:10px; padding:9px 14px; cursor:pointer;">{{ m.label }}</div></sc-for></div>
+          <div style="font-size:12px; color:var(--txt3); margin-top:8px;">Through the school's payment gateway. Your receipt is emailed to you.</div>
+          <div onClick="{{ payM.go }}" style="background:{{ brand }}; color:#fff; font-size:14px; font-weight:500; padding:12px; border-radius:11px; cursor:pointer; text-align:center; margin-top:18px;">{{ payM.goLabel }}</div>
+        </sc-if>
+        <sc-if value="{{ payM.busy }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; color:var(--txt2); padding:28px 0; text-align:center;">Waiting for your bank…</div></sc-if>
+      </div>
+    </div>
+  </sc-if>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;school&quot;: {&quot;editor&quot;: &quot;text&quot;, &quot;default&quot;: &quot;kasu&quot;, &quot;tsType&quot;: &quot;string&quot;}}">
+class Component extends DCLogic {
+  state = { ready: !!window.QVForm, step: 0, ans: {}, tried: {}, fileErr: {}, phase: "form", subId: null, pay: null, submitErr: "", resumed: false, rev: 0, saved: "" };
+  q() { try { return Object.fromEntries(new URLSearchParams(location.search)); } catch (e) { return {}; } }
+  slug() { return (this.q().school || this.props.school || "kasu").toLowerCase(); }
+  preview() { return this.q().preview === "1"; }
+  componentDidMount() {
+    const go = () => { if (!window.QVForm) { this._t = setTimeout(go, 100); return; }
+      const p = this.preview() ? null : QVForm.progress.get(this.slug());
+      this.setState(Object.assign({ ready: true }, p && p.ans ? { ans: p.ans, step: p.step || 0, resumed: Object.keys(p.ans).length > 0 } : {})); };
+    go();
+    this._h = () => this.setState(s => ({ rev: s.rev + 1 })); window.addEventListener("storage", this._h);
+  }
+  componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._p); window.removeEventListener("storage", this._h); }
+  persist(ans, step) { if (this.preview()) return; QVForm.progress.set(this.slug(), { ans, step, at: Date.now() }); const d = new Date(); this.setState({ saved: "Saved on this device · " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }); }
+  renderVals() {
+    if (!this.state.ready || !window.QVForm) return { loading: true, ready: false };
+    const Q = window.QVForm, S = this.state, slug = this.slug(), pv = this.preview();
+    const st = Q.load(slug), L = pv ? { v: "draft", form: st.draft } : Q.live(st);
+    const base = { loading: false, ready: true, previewOn: pv };
+    const form = L ? L.form : st.draft, B = form.brand;
+    const SITE = window.QVSite ? (() => { try { const L0 = QVSite.live(slug); return L0 ? QVSite.theme((L0.snap || L0).theme) : null; } catch (e) { return null; } })() : null;
+    const brandV = { school: form.school, short: form.short, brand: SITE ? SITE.dark : (B.color || "#1D5FBF"), accent: SITE ? SITE.accent : (B.color || "#1D5FBF"), siteOn: !!SITE, themeLine: SITE ? "Styled by " + (form.short || form.school) + "'s website · " + SITE.name : "", logo: B.logo || "", logoCss: B.logo ? '"' + B.logo + '"' : "none", logoOn: !!B.logo, logoOff: !B.logo, title: B.title, intro: B.intro, contact: B.contact };
+    const off = { formOn: false, doneOn: false, closedOn: true, payM: { on: false } };
+    if (!L) return Object.assign(base, brandV, off, { closedTitle: "This form isn't open yet", closedBody: "This form hasn't been published. Check back soon, or contact the registry." });
+    const now = Date.now(), opens = new Date(form.settings.opens + "T00:00").getTime(), closes = new Date(((form.settings.lateUntil && form.settings.lateUntil > form.settings.closes) ? form.settings.lateUntil : form.settings.closes) + "T23:59").getTime();
+    const fmt = t => { const d = new Date(t); return d.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getFullYear(); };
+    if (!pv && S.phase === "form" && now < opens) return Object.assign(base, brandV, off, { closedTitle: "Registration opens " + fmt(opens), closedBody: "Come back from " + fmt(opens) + ". It closes " + fmt(closes) + "." });
+    const adj = st.adj || Q.defaultAdj(), lateEnd = adj.late && adj.late.on && adj.late.until ? new Date(adj.late.until + "T23:59").getTime() : closes, isLate = now > closes && now <= lateEnd;
+    if (!pv && S.phase === "form" && now > lateEnd) return Object.assign(base, brandV, off, { closedTitle: "Registration closed on " + fmt(closes), closedBody: "Late registration goes through the registry — contact " + B.contact + "." });
+    const ans = S.ans, steps = form.steps, R = steps.length, step = Math.min(S.step, R);
+    const setAns = (id, v) => { const a = Object.assign({}, this.state.ans, { [id]: v });
+      if (mF && id === mF.id && form.settings.admissionCheck) { const row = Q.findAdmit(st.admits || [], v); if (row) [["surname", "surname"], ["first", "first"], ["faculty", "faculty"], ["level", "level"], ["ptype", "ptype"], ["dept", null]].forEach(p => { const fx = p[1] ? Q.byKey(form, p[1]) : Q.allFields(form).find(x => x.id === "f_dept"); if (fx && row[p[0]] && !a[fx.id]) a[fx.id] = row[p[0]]; }); } this.setState({ ans: a }); clearTimeout(this._p); this._p = setTimeout(() => this.persist(this.state.ans, this.state.step), 500); };
+    const brand = brandV.brand;
+    const ctx = { admits: st.admits || [], ans };
+    const noOpen = !!(window.QVProg && !QVProg.openFor(slug).length), noOpenT = (form.short || slug.toUpperCase()) + " hasn't opened any programmes for registration yet. Check back later, or contact the registry.";
+    const mF = Q.byKey(form, "matric"), adm = mF && form.settings.admissionCheck ? Q.findAdmit(ctx.admits, ans[mF.id]) : null;
+    const jambBad = f => f.locked === "jamb" && !!adm && !!adm.jamb && String(ans[f.id] || "").trim() !== "" && String(ans[f.id] || "").trim().toUpperCase() !== String(adm.jamb).toUpperCase() ? "This JAMB number doesn't match " + (form.short || form.school) + "'s admission record for that matric number. Check your admission letter." : "";
+    const errOf = f => (noOpen && (f.type === "programme" || f.id === "f_dept") ? noOpenT : "") || S.fileErr[f.id] || Q.check(form, f, ans[f.id], ctx) || jambBad(f) || (f.type === "file" && (S.fileScan || {})[f.id] ? "Wait for your files to finish checking." : "");
+    const fv = (f, tried) => {
+      let t = f.type; const v = ans[f.id], err = tried ? errOf(f) : (S.fileErr[f.id] || "");
+      const progList = (f.type === "programme" || f.id === "f_dept") && window.QVProg ? QVProg.openFor(slug, { faculty: ans[(Q.byKey(form, "faculty") || {}).id], ptype: ans[(Q.byKey(form, "ptype") || {}).id] }) : null;
+      if (progList && noOpen) t = "note"; else if (progList) { t = "select"; if (v && progList.indexOf(v) < 0) setTimeout(() => setAns(f.id, ""), 0); }
+      const opts = progList || (t === "state" ? Q.STATES : t === "yesno" ? ["Yes", "No"] : f.locked === "level" && Q.dimValues ? Q.dimValues(slug, "level") : f.options);
+      const arr = Array.isArray(v) ? v : [];
+      return { id: f.id, label: progList && noOpen ? noOpenT : f.label, help: f.help, helpOn: !!f.help && t !== "note", ph: f.placeholder || "", value: t === "consent" ? "" : (v || ""), brand,
+        req: f.required && t !== "note" && t !== "consent", optOn: !f.required && t !== "note" && t !== "consent", labelOn: t !== "note" && t !== "consent",
+        err, errOn: !!err, brd: err ? "var(--neg)" : "var(--line-strong)",
+        okOn: f.locked === "matric" && !!adm && !err && !!Q.byKey(form, "jamb") && String(ans[Q.byKey(form, "jamb").id] || "").trim().toUpperCase() === String(adm.jamb || "").toUpperCase(), ok: adm ? "✓ Found — welcome, " + (adm.first || "") : "",
+        isText: ["text", "email", "phone", "number"].indexOf(t) >= 0, inputType: t === "email" ? "email" : t === "number" ? "number" : t === "phone" ? "tel" : "text",
+        isArea: t === "textarea", isDate: t === "date", isSelect: t === "select" || t === "state", isRadio: t === "radio" || t === "yesno", isChecks: t === "checks", isFile: t === "file", isNote: t === "note", isConsent: t === "consent",
+        opts: opts.map(o => { let lb = o; if (progList && window.QVProg) { try { const pr = QVProg.load(slug).progs.find(p => p.name === o); const dt = pr && (pr.degreeType || ((pr.name.match(/^([A-Z][A-Za-z.]*\.)\s/) || [])[1])); if (dt) lb = pr.name.indexOf(dt) === 0 ? pr.name.slice(dt.length).trim() + " · " + dt : pr.name + " · " + dt; } catch (e) {} } return { v: o, label: lb }; }), ch: e => setAns(f.id, e.target.value),
+        radios: opts.map(o => ({ label: o, onClick: () => setAns(f.id, o), bg: v === o ? "var(--panel)" : "#fff", brd: v === o ? brand : "var(--line-strong)", ring: v === o ? brand : "var(--line-strong)", dot: v === o ? brand : "transparent" })),
+        checks: opts.map(o => { const on = arr.indexOf(o) >= 0; return { label: o, mark: on ? "✓" : "", ring: on ? brand : "var(--line-strong)", box: on ? brand : "#fff", onClick: () => setAns(f.id, on ? arr.filter(x => x !== o) : arr.concat([o])) }; }),
+        fileOn: !!v, fileOff: !v, short: form.short || "the school", fileExt: v ? String(v).split(".").pop().toUpperCase().slice(0, 4) : "", fileMeta: v ? (((this.state.fileMeta || {})[f.id]) ? (this.state.fileMeta[f.id].size + " · uploaded " + this.state.fileMeta[f.id].when) : "Uploaded earlier") : "", acceptLine: f.accept.join(", ") + " · up to " + f.maxMB + " MB",
+        fileCh: e => { const file = e.target.files && e.target.files[0]; if (!file) return; { const kb = file.size / 1024, d = new Date(); this.setState(s => ({ fileMeta: Object.assign({}, s.fileMeta, { [f.id]: { size: kb < 1024 ? Math.max(1, Math.round(kb)) + " KB" : (kb / 1024).toFixed(1) + " MB", when: d.getDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()] + ", " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") } }) })); } const ext = (file.name.split(".").pop() || "").toUpperCase().replace("JPEG", "JPG");
+          if (f.accept.indexOf(ext) < 0) { this.setState(s => ({ fileErr: Object.assign({}, s.fileErr, { [f.id]: "That file type isn't accepted — use " + f.accept.join(", ") }) })); return; }
+          if (file.size > f.maxMB * 1048576) { this.setState(s => ({ fileErr: Object.assign({}, s.fileErr, { [f.id]: "That file is " + (file.size / 1048576).toFixed(1) + " MB — the limit is " + f.maxMB + " MB" }) })); return; }
+          { const MAXT = 20, others = Object.keys(S.fileBytes || {}).filter(k => k !== f.id).reduce((a, k) => a + (S.fileBytes[k] || 0), 0), tot = (others + file.size) / 1048576;
+            if (tot > MAXT) { this.setState(s => ({ fileErr: Object.assign({}, s.fileErr, { [f.id]: "Your files come to " + tot.toFixed(1) + " MB — the limit for one form is " + MAXT + " MB. Replace a large file with a smaller copy or a photo." }) })); return; } }
+          const accept = () => { this.setState(s => ({ fileErr: Object.assign({}, s.fileErr, { [f.id]: "" }), fileBytes: Object.assign({}, s.fileBytes, { [f.id]: file.size }), fileScan: Object.assign({}, s.fileScan, { [f.id]: true }) })); setAns(f.id, file.name);
+            clearTimeout((this._scan = this._scan || {})[f.id]); this._scan[f.id] = setTimeout(() => this.setState(s => ({ fileScan: Object.assign({}, s.fileScan, { [f.id]: false }), submitErr: s.submitErr === "Wait for your files to finish checking." ? "" : s.submitErr })), 1800); };
+          if (/^image\//.test(file.type)) { try { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); if (im.naturalWidth * im.naturalHeight > 40e6) { this.setState(s => ({ fileErr: Object.assign({}, s.fileErr, { [f.id]: "This image is too large to store (" + im.naturalWidth + " × " + im.naturalHeight + " pixels). Take a smaller photo or a screenshot, and upload that." }) })); return; } accept(); }; im.onerror = () => { URL.revokeObjectURL(u); accept(); }; im.src = u; return; } catch (e) {} }
+          accept(); },
+        clearFile: () => { this.setState(s => ({ fileBytes: Object.assign({}, s.fileBytes, { [f.id]: 0 }), fileScan: Object.assign({}, s.fileScan, { [f.id]: false }) })); setAns(f.id, ""); }, scanOn: !!(S.fileScan || {})[f.id], scanOff: !(S.fileScan || {})[f.id],
+        consentT: () => setAns(f.id, v !== true), mark: v === true ? "✓" : "", box: v === true ? brand : "#fff", ring: v === true ? brand : "var(--line-strong)" };
+    };
+    const visibleIn = s => s.fields.filter(f => Q.visible(form, f, ans));
+    const stepErrs = i => i >= R ? (errOf(form.consent) ? 1 : 0) : visibleIn(steps[i]).filter(f => errOf(f)).length;
+    const reached = Math.max(step, S.maxStep || 0);
+    const labels = steps.map(s => s.title).concat(["Review & submit"]);
+    const prog = labels.map((l, i) => ({ label: l, bar: i < step ? brand : i === step ? brand : "var(--line-strong)", color: i === step ? "var(--txt)" : i < step ? "var(--txt2)" : "var(--txt4)", weight: i === step ? 600 : 500, cursor: i <= reached ? "pointer" : "default", go: () => { if (i <= reached) this.setState({ step: i }); } }));
+    const fmtV = (f, v) => f.type === "consent" ? (v ? "Agreed" : "Not agreed") : Array.isArray(v) ? (v.length ? v.join(", ") : "—") : (v === undefined || v === "" ? "—" : f.type === "date" ? fmt(new Date(v + "T12:00").getTime()) : String(v));
+    const q = Q.quote(form, ans, { adj, code: S.codeOk, matric: mF ? ans[mF.id] : "", at: now });
+    const QS0 = (() => { try { return new URLSearchParams(location.search).get("quote") || ""; } catch (e) { return ""; } })(), QS = S.qFixed ? "" : QS0;
+    const qBlock = QS === "pending" || QS === "down" || QS === "limit", qWait = QS === "limit" ? Math.max(0, 60 - Math.floor((now - (S.qAt || now)) / 1000)) : 0;
+    if (QS === "limit" && !S.qAt) setTimeout(() => this.setState({ qAt: Date.now() }), 0);
+    if (QS === "limit" && qWait > 0) { clearTimeout(this._qt); this._qt = setTimeout(() => this.forceUpdate(), 1000); }
+    if (QS === "unknown") q.now = q.now.map((l, i) => i === 0 ? l : Object.assign({}, l, { unknown: true }));
+    const adjTxt = l => l.adj.map(a => a.label + " " + (a.amount < 0 ? "−" : "+") + Q.naira(Math.abs(a.amount))).join(" · ");
+    const subOf = l => [l.dest === "school" ? "Paid to " + form.short + " directly" : "Paid to Qverse Technologies for " + form.short, l.unlocks ? l.unlocks : "", l.cadence === "session" ? "each session" : l.cadence === "semester" ? "each semester" : ""].filter(Boolean).join(" · ");
+    const out = Object.assign(base, brandV, { closedOn: false, formOn: S.phase === "form", doneOn: S.phase !== "form" });
+    if (S.phase === "form") {
+      const tried = !!S.tried[step];
+      const isRev = step === R;
+      Object.assign(out, {
+        prog, introOn: step === 0 && !S.resumed, resumeOn: S.resumed && step === 0,
+        startOver: () => { Q.progress.clear(slug); this.setState({ ans: {}, step: 0, tried: {}, resumed: false, saved: "" }); },
+        stepNo: isRev ? "STEP " + (R + 1) + " OF " + (R + 1) : "STEP " + (step + 1) + " OF " + (R + 1),
+        stepTitle: isRev ? "Review & submit" : steps[step].title, stepDesc: isRev ? "Check everything, then submit. You can't change your answers afterwards without contacting the registry." : (steps[step].desc || "").trim(), stepDescOn: isRev || !!(steps[step].desc || "").trim(),
+        fieldsOn: !isRev, fields: isRev ? [] : visibleIn(steps[step]).map(f => fv(f, tried)),
+        errBannerOn: tried && stepErrs(step) > 0 && !isRev, errBanner: stepErrs(step) === 1 ? "One answer needs fixing before you continue." : stepErrs(step) + " answers need fixing before you continue.",
+        reviewOn: isRev,
+        review: isRev ? steps.map((s, i) => ({ title: s.title, edit: () => this.setState({ step: i }), rows: visibleIn(s).filter(f => f.type !== "note").map(f => ({ k: f.label, v: fmtV(f, ans[f.id]) })) })) : [],
+        qsOn: !!QS, qsSpin: QS === "pending", qsMsg: QS === "pending" ? "Working out your fees…" : QS === "down" ? "We couldn't load your fees just now. Check your connection and try again." : QS === "limit" ? "Too many tries — wait a minute, then try again." : QS === "unknown" ? "Some amounts are still to be confirmed by " + (form.short || form.school) + ". You can submit — the invoice is raised when it's priced." : "", qsTone: QS === "unknown" ? "var(--warn)" : QS === "pending" ? "var(--txt2)" : "var(--neg)",
+        qsBtnOn: QS === "down" || QS === "limit", qsBtn: QS === "limit" && qWait > 0 ? "Try again in " + qWait + " s" : "Try again", qsBtnC: QS === "limit" && qWait > 0 ? "var(--txt4)" : "var(--txt)",
+        qsGo: () => { if (QS === "limit" && qWait > 0) return; this.setState({ qFixed: true }); },
+        qNow: q.now.map(l => ({ name: l.name, amt: l.unknown ? "—" : Q.naira(l.amount), sub: l.unknown ? l.name + ": amount to be confirmed by " + (form.short || form.school) :  (l.adj.length ? Q.naira(l.base) + " · " + adjTxt(l) + " · " : "") + subOf(l) + (l.dueDays ? " · due within " + l.dueDays + " days" : " · due now") })),
+        lateOn: isLate, lateMsg: "Late registration — the official window closed " + fmt(closes) + ". Any late fee shows on your invoice at Review & submit.",
+        codeV: S.codeIn || "", codeCh: e => this.setState({ codeIn: e.target.value }), codeMsg: S.codeOk && isRev && !Q.codeCheck(adj, S.codeOk, now).ok ? S.codeOk + " can't be used — it has expired, run out, or doesn't apply to these fees. Remove it to continue, or try another code." : S.codeOk ? (() => { const ap = q.now.filter(l => l.adj.some(a => a.kind === "code")).map(l => l.name); return ap.length ? S.codeOk + " applied to " + ap.join(" and ") + "." : S.codeOk + " doesn't apply to any fee on this registration."; })() : (S.codeMsg || ""), codeMsgOn: !!S.codeMsg || !!S.codeOk, codeTone: S.codeOk && !(isRev && !Q.codeCheck(adj, S.codeOk, now).ok) ? "var(--good)" : "var(--neg)", codeBtn: S.codeOk ? "Remove" : "Apply",
+        codeGo: () => { if (S.codeOk) { this.setState({ codeOk: "", codeIn: "", codeMsg: "" }); return; } const c = Q.codeCheck(adj, S.codeIn, now); this.setState({ codeOk: c.ok ? c.code.code : "", codeMsg: c.msg || "Enter a code" }); }, nowOn: q.now.length > 0 && !qBlock, nowOff: !q.now.length && !qBlock,
+        qNowTotal: q.now.some(l => l.unknown) ? Q.naira(q.now.filter(l => !l.unknown).reduce((a, l) => a + l.amount, 0)) + " + to be confirmed" : Q.naira(q.now.reduce((a, l) => a + l.amount, 0)),
+        qLater: q.later.map(l => ({ name: l.name, amt: Q.naira(l.amount), sub: l.when + (l.unlocks ? " · " + l.unlocks : ""), warnOn: !!Q.disclose(l), warn: Q.disclose(l) || "" })), laterOn: !qBlock && q.later.length > 0,
+        quoteHintOn: q.assumed, quoteHint: "Fees shown from the standard contract — " + form.short + "'s contract isn't published yet.",
+        consentF: isRev ? [fv(form.consent, tried)] : [],
+        submitErrOn: !!S.submitErr, submitErr: S.submitErr,
+        backOn: step > 0, back: () => this.setState({ step: step - 1, submitErr: "" }),
+        savedLine: pv ? "Preview" : S.saved,
+        nextLabel: isRev ? (q.now.length ? "Submit & continue to payment" : "Submit registration") : "Continue",
+        next: () => {
+          if (stepErrs(step) > 0) { this.setState(s => ({ tried: Object.assign({}, s.tried, { [step]: true }) })); return; }
+          if (!isRev) { const ns = step + 1; this.setState({ step: ns, maxStep: Math.max(ns, S.maxStep || 0) }); this.persist(ans, ns); try { window.scrollTo(0, 0); } catch (e) {} return; }
+          for (let i = 0; i < R; i++) if (stepErrs(i) > 0) { this.setState(s => ({ step: i, tried: Object.assign({}, s.tried, { [i]: true }) })); return; }
+          if (qBlock) { this.setState({ submitErr: QS === "pending" ? "Wait for your fees to finish loading." : "Your fees haven't loaded — use Try again in the Fees box, then submit." }); return; }
+          if (Object.values(S.fileScan || {}).some(Boolean)) { this.setState({ submitErr: "Wait for your files to finish checking." }); return; }
+          if (pv) { this.setState({ submitErr: "Preview — nothing is submitted. Publish the form to take real registrations." }); return; }
+          let useCode = S.codeOk, dropped = "";
+          let notHere = "";
+          if (S.codeOk) { const cc = Q.codeCheck(adj, S.codeOk, Date.now()); if (!cc.ok) { dropped = S.codeOk; useCode = ""; } else if (!q.now.some(l => l.adj.some(a => a.kind === "code"))) { notHere = S.codeOk; useCode = ""; } }
+          const r = Q.submit(slug, ans, useCode);
+          if (r.error) { this.setState({ submitErr: r.error }); return; }
+          Q.progress.clear(slug); this.setState({ phase: "done", subId: r.sub.id, submitErr: "", codeDropped: dropped, codeNotHere: notHere }); try { window.scrollTo(0, 0); } catch (e) {}
+        }
+      });
+    } else {
+      const sub = st.subs.find(x => x.id === S.subId);
+      if (!sub) return Object.assign(out, { doneOn: false, closedOn: true, closedTitle: "Registration submitted", closedBody: "" });
+      const groups = ["qverse", "school"].map(d => ({ d, inv: sub.inv.filter(i => i.dest === d) })).filter(g => g.inv.length);
+      const complete = sub.status === "COMPLETE";
+      Object.assign(out, {
+        dRef: sub.ref, dStatus: complete ? { text: "REGISTRATION COMPLETE", tone: "var(--good)", bg: "var(--good-bg)" } : { text: "SUBMITTED · AWAITING PAYMENT", tone: "var(--warn)", bg: "var(--warn-bg)" },
+        dTitle: complete ? (form.settings.session ? "You're registered for " + form.settings.session + " at " + (form.short || form.school) + "." : "You're registered at " + (form.short || form.school) + ".") : "Registration received", dBody: complete ? "Receipts are on their way to " + sub.email + "." : form.settings.confirmMsg + (S.codeDropped ? " " + S.codeDropped + " had stopped working, so it wasn't applied." : S.codeNotHere ? " " + S.codeNotHere + " doesn't apply to any fee on this registration, so it wasn't used." : ""),
+        dPays: groups.map((g, i) => { const paid = g.inv.every(x => x.status === "PAID"), tot = g.inv.reduce((a, x) => a + x.amount, 0);
+          return { title: (groups.length > 1 ? "Payment " + (i + 1) + " of " + groups.length + " · " : "") + (g.d === "school" ? "Paid to " + form.short + " directly" : "Paid to Qverse Technologies for " + form.short), sub: g.inv.map(x => x.unlocks).filter(Boolean).length ? "Paying this " + g.inv.map(x => x.unlocks).filter(Boolean).join(" and ") : "",
+            lines: g.inv.map(x => ({ name: x.name, ref: x.ref, due: fmt(x.due), amt: Q.naira(x.amount) })), total: "Total " + Q.naira(tot),
+            status: paid ? "PAID" : "UNPAID", tone: paid ? "var(--good)" : "var(--warn)", bg: paid ? "var(--good-bg)" : "var(--warn-bg)",
+            payOn: !paid, rcptOn: paid, rcpt: (g.inv.find(x => x.receipt) || {}).receipt || "Paid", payLabel: "Pay " + Q.naira(tot),
+            pay: () => this.setState({ pay: { dest: g.d, amount: tot, method: "Card", phase: "choose" } }) }; }),
+        dNext: [
+          ["Check your email", "A copy of this registration and your receipts go to " + sub.email + "."],
+          [q.account.length ? "Create your LMS account" : "Watch for your LMS invitation", complete ? (q.account.length ? "Your LMS invitation is on its way. The " + (q.account.length > 1 ? q.account.slice(0, -1).map(l => l.name.toLowerCase()).join(", ") + " and " + q.account[q.account.length - 1].name.toLowerCase() + " above unlock it." : q.account[0].name.toLowerCase() + " above unlocks it.") : "Your invitation to the " + (form.short || form.school) + " LMS is sent now.") : "Your LMS invitation is sent once the registration fees are paid."]
+        ].concat(q.later.filter(l => l.trigger !== "account" || !complete).map(l => [l.name + " · " + Q.naira(l.amount), l.when + (l.unlocks ? " — it " + l.unlocks : "") + ".", Q.disclose(l)])).map((x, i) => ({ n: String(i + 1), t: x[0], s: x[1], warnOn: !!x[2], warn: x[2] || "" }))
+      });
+    }
+    const P = S.pay;
+    out.payM = P ? { on: true, title: "Pay " + Q.naira(P.amount), sub: P.dest === "school" ? "To " + form.short + " directly" : "To Qverse Technologies for " + form.short, choose: P.phase === "choose", busy: P.phase === "busy",
+      methods: ["Card", "Bank transfer", "USSD"].map(m => ({ label: m, onClick: () => this.setState({ pay: Object.assign({}, P, { method: m }) }), weight: P.method === m ? 600 : 500, brd: P.method === m ? brand : "var(--line-strong)", bg: P.method === m ? "var(--panel)" : "#fff" })),
+      goLabel: "Pay " + Q.naira(P.amount) + " by " + P.method.toLowerCase(), close: () => this.setState({ pay: null }),
+      go: () => { this.setState({ pay: Object.assign({}, P, { phase: "busy" }) }); setTimeout(() => { Q.pay(slug, S.subId, P.dest); this.setState(s => ({ pay: null, rev: s.rev + 1 })); }, 1200); } } : { on: false };
+    return out;
+  }
+}
+</script>
+</body>
+</html>
