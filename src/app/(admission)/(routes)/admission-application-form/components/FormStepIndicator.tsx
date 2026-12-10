@@ -1,8 +1,5 @@
 "use client"
 
-import { motion } from "framer-motion"
-import { cn } from "@/lib/utils"
-import { Check } from "lucide-react"
 import { FORM_STEPS, type FormStep } from "../types/form-types"
 
 interface FormStepIndicatorProps {
@@ -12,6 +9,34 @@ interface FormStepIndicatorProps {
   onStepClick: (step: FormStep) => void
 }
 
+/**
+ * THE DRAWN PROGRESS RAIL — canvas `Registration Form.dc.html:58-68`.
+ *
+ * B204 ask 4: pass 2 is "the existing shell, with the applicant navigation and
+ * the form's stepper and card from the canvas inside it."
+ *
+ * WHAT THIS REPLACES, and why it is a replacement rather than a restyle: a row
+ * of 40px circles, each with its own icon, a spring-animated tick, a label, a
+ * connector line that filled on completion, and a ring that pulsed on the
+ * current step for ever (`repeat: Infinity`). None of it is in the canvas, and
+ * at seven steps the row scrolled sideways on a phone.
+ *
+ * THE RAIL IS ALSO THE PROGRESS BAR. The page drew a separate thin bar above
+ * this and a "Step 3 of 7" line below it; the canvas has neither, because the
+ * bars themselves are the progress and the step's own number is drawn inside
+ * the card (`stepNo`). Three indicators of one thing became one.
+ *
+ * EVERY VALUE BELOW IS THE CANVAS'S `prog` MAPPING, kept in its own order:
+ *
+ *   bar:    i <= step ? brand : var(--line-strong)
+ *   colour: i === step ? --txt : i < step ? --txt2 : --txt4
+ *   weight: i === step ? 600 : 500
+ *   cursor: i <= reached ? pointer : default
+ *
+ * The canvas writes the bar as `i < step ? brand : i === step ? brand : line`,
+ * whose two branches are the same colour; it is `<=` here, which is the same
+ * rail with one fewer branch.
+ */
 export default function FormStepIndicator({
   currentStep,
   activeSteps,
@@ -19,106 +44,75 @@ export default function FormStepIndicator({
   onStepClick,
 }: FormStepIndicatorProps) {
   const steps = FORM_STEPS.filter((step) => activeSteps.includes(step.id))
+  const at = steps.findIndex((step) => step.id === currentStep)
 
   return (
-    <div className="w-full overflow-x-auto py-4">
-      <div className="flex min-w-max items-center justify-center gap-1 px-4">
+    <div
+      style={{
+        background: "var(--card)",
+        borderRadius: 18,
+        boxShadow: "var(--shadow-card)",
+        padding: "14px 16px",
+      }}
+    >
+      <div style={{ display: "flex", gap: 6 }}>
         {steps.map((step, index) => {
-          const isCompleted = completedSteps.has(step.id)
-          const isCurrent = currentStep === step.id
-          const stepPos = activeSteps.indexOf(step.id)
-          const prevStepId = stepPos > 0 ? activeSteps[stepPos - 1] : undefined
-          const isAccessible =
-            isCompleted ||
-            isCurrent ||
-            (prevStepId !== undefined && completedSteps.has(prevStepId))
-          const Icon = step.icon
+          const done = completedSteps.has(step.id)
+          const current = index === at
+          /*
+           * REACHED, which is what the canvas gates the click on — not
+           * "completed". A step already visited is reachable even if it was
+           * left incomplete, and the step being filled in is reachable by
+           * definition; without the second arm the current step was itself
+           * unclickable.
+           */
+          const reached = done || index <= at
 
           return (
-            <div key={step.id} className="flex items-center">
-              {/* Step Circle */}
-              <motion.button
-                type="button"
-                onClick={() => isAccessible && onStepClick(step.id)}
-                disabled={!isAccessible}
-                className={cn(
-                  "group relative flex flex-col items-center gap-1.5",
-                  isAccessible ? "cursor-pointer" : "cursor-not-allowed"
-                )}
-                whileHover={isAccessible ? { scale: 1.05 } : undefined}
-                whileTap={isAccessible ? { scale: 0.95 } : undefined}
+            <button
+              key={step.id}
+              type="button"
+              title={step.title}
+              aria-current={current ? "step" : undefined}
+              onClick={() => reached && onStepClick(step.id)}
+              disabled={!reached}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                cursor: reached ? "pointer" : "default",
+                background: "none",
+                border: "none",
+                padding: 0,
+                textAlign: "left",
+                fontFamily: "inherit",
+              }}
+            >
+              <div
+                style={{
+                  height: 4,
+                  borderRadius: 999,
+                  background:
+                    index <= at ? "var(--primary)" : "var(--line-strong)",
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: current ? 600 : 500,
+                  color: current
+                    ? "var(--txt)"
+                    : index < at
+                      ? "var(--txt2)"
+                      : "var(--txt4)",
+                  marginTop: 6,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
               >
-                {/* Circle */}
-                <motion.div
-                  className={cn(
-                    "relative flex size-10 items-center justify-center rounded-full border-2 transition-colors",
-                    isCompleted &&
-                      "border-primary bg-primary text-primary-foreground",
-                    isCurrent &&
-                      !isCompleted &&
-                      "border-primary bg-primary/10 text-primary",
-                    !isCurrent &&
-                      !isCompleted &&
-                      "border-muted-foreground/30 text-muted-foreground/50"
-                  )}
-                  animate={isCurrent ? { scale: [1, 1.08, 1] } : { scale: 1 }}
-                  transition={
-                    isCurrent
-                      ? { duration: 2, repeat: Infinity, ease: "easeInOut" }
-                      : undefined
-                  }
-                >
-                  {isCompleted ? (
-                    <motion.div
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ type: "spring", stiffness: 300 }}
-                    >
-                      <Check className="size-5" />
-                    </motion.div>
-                  ) : (
-                    <Icon className="size-4" />
-                  )}
-
-                  {/* Active ring pulse */}
-                  {isCurrent && (
-                    <motion.div
-                      className="absolute inset-0 rounded-full border-2 border-primary"
-                      animate={{ scale: [1, 1.3, 1.3], opacity: [0.6, 0, 0] }}
-                      transition={{
-                        duration: 2,
-                        repeat: Infinity,
-                        ease: "easeOut",
-                      }}
-                    />
-                  )}
-                </motion.div>
-
-                {/* Label */}
-                <span
-                  className={cn(
-                    "max-w-20 text-center text-[10px] leading-tight",
-                    isCurrent && "font-semibold text-primary",
-                    isCompleted && "font-medium text-primary",
-                    !isCurrent && !isCompleted && "text-muted-foreground/60"
-                  )}
-                >
-                  {step.title}
-                </span>
-              </motion.button>
-
-              {/* Connector Line */}
-              {index < steps.length - 1 && (
-                <div className="relative mx-1 h-0.5 w-8 bg-muted-foreground/20 sm:w-12">
-                  <motion.div
-                    className="absolute inset-y-0 left-0 bg-primary"
-                    initial={{ width: "0%" }}
-                    animate={{ width: isCompleted ? "100%" : "0%" }}
-                    transition={{ duration: 0.4, ease: "easeOut" }}
-                  />
-                </div>
-              )}
-            </div>
+                {step.title}
+              </div>
+            </button>
           )
         })}
       </div>

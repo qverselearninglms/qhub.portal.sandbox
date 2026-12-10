@@ -2,10 +2,11 @@
 
 import { FormProvider } from "react-hook-form"
 import { AnimatePresence, motion } from "framer-motion"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAdmissionForm } from "./hooks/useAdmissionForm"
 import FormStepIndicator from "./components/FormStepIndicator"
+import "./components/admission-field-tokens.css"
 import FormNavigation from "./components/FormNavigation"
 import SuccessModal from "./components/SuccessModal"
 import {
@@ -130,7 +131,13 @@ export default function AdmissionApplicationFormPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8">
+    /*
+     * `qhub-admission-form` CARRIES THE DRAWN TOKENS to the stepper and the
+     * card, which are not fields and so are outside `qhub-admission-field`'s
+     * scope. Same values, one extra selector in the token file — not a second
+     * copy of them.
+     */
+    <div className="qhub-admission-form mx-auto max-w-7xl px-4 py-8">
       {/* Header */}
       <motion.div
         className="mb-8 text-center"
@@ -147,27 +154,12 @@ export default function AdmissionApplicationFormPage() {
         </p>
       </motion.div>
 
-      {/* Progress Bar */}
-      <motion.div
-        className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.3 }}
-      >
-        <motion.div
-          className="h-full rounded-full bg-primary"
-          initial={{ width: 0 }}
-          animate={{
-            width: `${((currentStepPosition + 1) / totalSteps) * 100}%`,
-          }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-        />
-      </motion.div>
-      <p className="mb-6 text-right text-xs text-muted-foreground">
-        Step {currentStepPosition + 1} of {totalSteps}
-      </p>
-
-      {/* Step Indicator */}
+      {/*
+       * THE RAIL IS THE PROGRESS. A thin bar stood here and a right-aligned
+       * "Step 3 of 7" below it, with the stepper under that — three drawings
+       * of one fact. The canvas has one rail, and puts the step's number
+       * inside the card (`stepNo`), which is where it is now.
+       */}
       <FormStepIndicator
         currentStep={currentStep}
         activeSteps={activeSteps}
@@ -178,8 +170,41 @@ export default function AdmissionApplicationFormPage() {
       {/* Form Content */}
       <FormProvider {...form}>
         <form onSubmit={(e) => e.preventDefault()}>
-          <Card className="mt-6">
-            <CardContent className="min-h-100 overflow-hidden p-6 sm:p-8">
+          {/*
+           * THE DRAWN CARD — canvas `:73`: an 18px radius, the stylesheet's
+           * own card shadow, and 22/22/18 padding.
+           *
+           * `var(--card)` AND NOT A TOKEN OF OUR OWN. This is the one place
+           * pass 1's collision helps: `--card` already means "card
+           * background" in this app, which is why the field tokens must not
+           * redefine it — so the canvas's own `background: var(--card)` is
+           * read correctly here without adding anything.
+           */}
+          <div
+            style={{
+              background: "var(--card)",
+              borderRadius: 18,
+              boxShadow: "var(--shadow-card)",
+              marginTop: 14,
+              padding: "22px 22px 18px",
+            }}
+          >
+            {/*
+             * `stepNo` — canvas `:74`. 11px, mono, wide letter-spacing, in the
+             * brand colour. This is the line that used to sit outside the card
+             * as muted right-aligned text.
+             */}
+            <div
+              style={{
+                fontSize: 11,
+                fontFamily: "'Geist Mono', monospace",
+                letterSpacing: "0.08em",
+                color: "var(--primary)",
+              }}
+            >
+              {`Step ${currentStepPosition + 1} of ${totalSteps}`}
+            </div>
+            <div className="min-h-100 overflow-hidden pt-1">
               <AnimatePresence mode="wait" custom={direction}>
                 <motion.div
                   key={currentStep}
@@ -201,10 +226,10 @@ export default function AdmissionApplicationFormPage() {
                   />
                 </motion.div>
               </AnimatePresence>
-            </CardContent>
+            </div>
 
             {/* Navigation */}
-            <div className="px-6 pb-6 sm:px-8">
+            <div>
               <FormNavigation
                 currentStep={currentStep}
                 currentStepPosition={currentStepPosition}
@@ -216,7 +241,7 @@ export default function AdmissionApplicationFormPage() {
                 onSave={saveProgress}
               />
             </div>
-          </Card>
+          </div>
         </form>
       </FormProvider>
 
