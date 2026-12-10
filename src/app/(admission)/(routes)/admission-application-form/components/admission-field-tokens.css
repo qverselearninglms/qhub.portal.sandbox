@@ -48,15 +48,7 @@
  * page-level scope would have put the page's Card and SuccessModal inside it
  * for no benefit.
  */
-/*
- * TWO SELECTORS, ONE SET. Pass 1 needed these on each field; pass 2 needs the
- * same values on the stepper and the card, which sit outside any field. A
- * second class on the form wrapper carries them there rather than a second
- * copy of the values — and a field keeps its own class, so it still draws
- * correctly if it is ever rendered outside the wrapper.
- */
-.qhub-admission-field,
-.qhub-admission-form {
+.qhub-admission-field {
   --txt: #151c26;
   --txt2: #48525e;
   --txt3: #6e7884;
@@ -67,12 +59,4 @@
    * `--panel`, so unlike `--card` and `--accent` it is safe to declare here. */
   --panel: #f5f7fa;
   --neg: #b4553c;
-
-  /*
-   * THE CARD'S SHADOW — canvas `:20`, where it lives in the stylesheet rather
-   * than on the element. Net-new here: nothing in shadcn's token set is named
-   * this, so unlike `--card` and `--accent` it collides with nothing.
-   */
-  --shadow-card:
-    0 1px 2px rgba(22, 34, 28, 0.06), 0 10px 26px rgba(22, 34, 28, 0.05);
 }

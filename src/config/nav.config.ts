@@ -855,17 +855,7 @@ const applicantNav: NavGroup[] = [
   {
     items: [
       {
-        /*
-         * "Application", which is what B204 ask 4 names: "NavBar shows only
-         * what an applicant has: Application and the account menu (sign out).
-         * There are no student items."
-         *
-         * It was "Dashboard" — the word every other role's first item uses.
-         * An applicant has one thing here, and it is their application; the
-         * generic word made the single item read like the stub of a menu that
-         * had not loaded.
-         */
-        title: "Application",
+        title: "Dashboard",
         /*
          * `/process-admission`, NOT `/admission/application-form`.
          *
