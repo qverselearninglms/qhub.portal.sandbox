@@ -35,6 +35,25 @@ export default function NavBar() {
   const role = session?.user?.role as UserRole | undefined
   const dashboardHref = (role && roleDashboardPath[role]) ?? "/auth/signin"
 
+  /*
+   * THE LOUD ACTION'S LABEL — B204 ask 4: the signed-in bar "shows only what
+   * an applicant has: Application and the account menu (sign out)."
+   *
+   * DERIVED ONCE because it is drawn TWICE, on the desktop bar and in the
+   * mobile sheet. Two literals is how the mobile sheet keeps the old word
+   * after the desktop one is changed.
+   *
+   * AND THIS IS THE LABEL AN APPLICANT ACTUALLY READS. `applicantNav` in
+   * nav.config is rendered by Sidebar; the admission area mounts InfoBar and
+   * NavBar and no Sidebar, so renaming the item there changed nothing anybody
+   * sees. A student still reads "Dashboard", which is right for them.
+   */
+  const ctaLabel = !isAuthenticated
+    ? "Apply Now"
+    : role === UserRole.APPLICANT
+      ? "Application"
+      : "Dashboard"
+
   useEffect(() => {
     const onScroll = () => {
       setScrolled(window.scrollY > 40)
@@ -106,13 +125,21 @@ export default function NavBar() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Quiet secondary action */}
-            <Link
-              className="hidden items-center rounded-md border border-border px-3 py-2 text-xs font-semibold tracking-[0.08em] text-foreground/80 uppercase transition-colors hover:border-primary/40 hover:bg-accent hover:text-foreground lg:inline-flex"
-              href="/auth/signin"
-            >
-              Visit Portal
-            </Link>
+            {/*
+             * "Visit Portal" IS FOR A VISITOR, and it was shown to everybody —
+             * including someone already signed in, pointing them at the
+             * sign-in page they had just come through. Hidden once signed in,
+             * per the same ruling. The mobile sheet's "Portal" twin goes with
+             * it.
+             */}
+            {isAuthenticated ? null : (
+              <Link
+                className="hidden items-center rounded-md border border-border px-3 py-2 text-xs font-semibold tracking-[0.08em] text-foreground/80 uppercase transition-colors hover:border-primary/40 hover:bg-accent hover:text-foreground lg:inline-flex"
+                href="/auth/signin"
+              >
+                Visit Portal
+              </Link>
+            )}
 
             {/* The one loud action */}
             <Link
@@ -126,7 +153,7 @@ export default function NavBar() {
                 isAuthenticated ? dashboardHref : "/admission-application-form"
               }
             >
-              {isAuthenticated ? "Dashboard" : "Apply Now"}
+              {ctaLabel}
               <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
             </Link>
 
@@ -212,16 +239,18 @@ export default function NavBar() {
                   onClick={closeMenu}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-xs font-bold tracking-[0.08em] text-primary-foreground uppercase"
                 >
-                  {isAuthenticated ? "Dashboard" : "Apply Now"}
+                  {ctaLabel}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
-                <Link
-                  href="/auth/signin"
-                  onClick={closeMenu}
-                  className="inline-flex items-center justify-center rounded-md border border-border px-4 py-2.5 text-xs font-semibold tracking-[0.08em] text-foreground/80 uppercase"
-                >
-                  Portal
-                </Link>
+                {isAuthenticated ? null : (
+                  <Link
+                    href="/auth/signin"
+                    onClick={closeMenu}
+                    className="inline-flex items-center justify-center rounded-md border border-border px-4 py-2.5 text-xs font-semibold tracking-[0.08em] text-foreground/80 uppercase"
+                  >
+                    Portal
+                  </Link>
+                )}
                 <ThemeToggle className="border border-border text-foreground/80" />
               </div>
 

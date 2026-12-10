@@ -41,6 +41,48 @@ describe("the shell stays, in its applicant variant", () => {
     expect(items[0].title).toBe("Application")
   })
 
+  it("labels the bar an applicant ACTUALLY reads", () => {
+    /*
+     * THE ASSERTION ABOVE IS NOT ENOUGH, and on its own it was misleading.
+     * `navConfig` is rendered by Sidebar, and the admission area mounts
+     * InfoBar and NavBar with NO Sidebar — so renaming the config item passed
+     * a test while changing nothing anybody sees. The label an applicant reads
+     * is NavBar's own CTA.
+     */
+    const nav = rendered("src/components/navigation/NavBar.tsx")
+
+    expect(nav).toContain("role === UserRole.APPLICANT")
+    expect(nav).toContain('"Application"')
+    // Derived once, because it is drawn twice — desktop bar and mobile sheet.
+    // Two literals is how the sheet keeps the old word after the bar changes.
+    expect(nav).not.toContain('isAuthenticated ? "Dashboard"')
+    expect((nav.match(/\{ctaLabel\}/g) ?? []).length).toBe(2)
+  })
+
+  it("stops sending a signed-in applicant back to sign-in", () => {
+    const nav = rendered("src/components/navigation/NavBar.tsx")
+
+    // "Visit Portal" -> /auth/signin was shown to everybody, including someone
+    // who had just signed in. Both it and its mobile twin are now gated.
+    expect(nav).toContain("{isAuthenticated ? null : (")
+    expect((nav.match(/isAuthenticated \? null : \(/g) ?? []).length).toBe(2)
+  })
+
+  it("has no account menu to show who is signed in — a design gap", () => {
+    /*
+     * B204 ask 4 asks for "the account menu (sign out)" because an applicant
+     * "needs to see who they're signed in as". There is a bare log-out icon
+     * and nothing else: no avatar, no name, no dropdown. Asserted so the gap
+     * is recorded rather than mistaken for done; raised with Design as ask 9.
+     */
+    const nav = rendered("src/components/navigation/NavBar.tsx")
+
+    expect(nav).toContain("Log out")
+    for (const absent of ["DropdownMenu", "Avatar", "UserCircle"]) {
+      expect(nav).not.toContain(absent)
+    }
+  })
+
   it("shows an applicant no student items", () => {
     const titles = navConfig[UserRole.APPLICANT]
       .flatMap((group) => group.items)
