@@ -49,7 +49,7 @@ export default function FormStepIndicator({
   return (
     <div
       style={{
-        background: "var(--surface-card)",
+        background: "var(--card)",
         borderRadius: 18,
         boxShadow: "var(--shadow-card)",
         padding: "14px 16px",
