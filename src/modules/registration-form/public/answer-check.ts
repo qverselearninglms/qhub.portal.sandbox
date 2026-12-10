@@ -181,14 +181,6 @@ function isEmpty(field: RenderableField, value: Answer): boolean {
     return value.length === 0
   }
 
-  // A CHOSEN FILE IS AN ANSWER, said here rather than left to the line below.
-  // `String(aFile)` is "[object File]", which is not blank, so a file already
-  // counted as given — by accident. Saying it outright means a change to that
-  // last line cannot quietly make every file field empty again.
-  if (value instanceof File) {
-    return false
-  }
-
   return String(value).trim() === ""
 }
 
@@ -210,23 +202,6 @@ export function checkAnswer(
 
   if (isEmpty(field, value)) {
     return field.required ? { code: "REQUIRED" } : null
-  }
-
-  /*
-   * A FILE IS CHECKED AS A FILE, and this is the call that was missing.
-   *
-   * `checkUpload` below has been written and tested since the upload slice,
-   * with the drawn sentences for both of its refusals — "That file type isn't
-   * accepted — use ..." and "That file is N MB — the limit is M MB" — and
-   * until now NOTHING CALLED IT. Every one of those sentences was unreachable,
-   * and an over-large or wrong-typed file was accepted by the form and refused
-   * by the server after the student pressed Submit.
-   *
-   * Before the text arms, because `String(aFile)` is "[object File]" and would
-   * be measured against a format rule as though it were typing.
-   */
-  if (value instanceof File) {
-    return checkUpload(field, value)
   }
 
   /*

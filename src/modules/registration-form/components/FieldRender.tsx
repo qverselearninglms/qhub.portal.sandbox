@@ -5,7 +5,6 @@ import type { ReactNode } from "react"
 import {
   type Answer,
   type RenderableField,
-  acceptAttribute,
   acceptLine,
   controlKind,
   inputType,
@@ -16,6 +15,7 @@ import {
   showsRequired,
 } from "@/modules/registration-form/components/field-renderer"
 import {
+  CHOOSE_FILE,
   CHOOSE_PROMPT,
   OPTIONAL_MARK,
   REQUIRED_MARK,
@@ -52,31 +52,18 @@ const CONTROL = {
  * value stays the raw name the server resolves. Absent, every option is
  * called what it is, which is the case for the other twelve types.
  */
-import { FileTile } from "./FileTile"
-
 export function FieldRender({
   field,
   answer,
   brand,
   onAnswer,
   optionLabels,
-  registryShort,
-  invalid,
 }: {
   field: RenderableField
   answer: Answer
   brand: string
   onAnswer: (value: Answer) => void
   optionLabels?: Record<string, string> | null
-  /**
-   * The school's short name, for the file tile's "Only X's registry can open
-   * it." Optional: the builder's preview has no school to name and the line is
-   * left out there rather than invented.
-   */
-  registryShort?: string | null
-  /** Whether this field is currently showing a refusal, which the tile's
-   * border follows. */
-  invalid?: boolean
 }) {
   const kind = controlKind(field.type)
   const value = typeof answer === "string" ? answer : ""
@@ -280,24 +267,33 @@ export function FieldRender({
     }
 
     if (kind === "file") {
-      /*
-       * THE REAL CONTROL, lifted from the canvas (B204). What stood here was
-       * a `<span>` reading "Choose file" with no input behind it, so a file
-       * field could not be answered — and every seeded form carries four
-       * REQUIRED ones, which made every public registration form
-       * unsubmittable for every school.
-       */
+      const rules = acceptLine(field)
+
       return (
-        <FileTile
-          chosen={answer instanceof File ? answer : null}
-          accept={acceptAttribute(field)}
-          acceptLine={acceptLine(field)}
-          brand={brand}
-          registryShort={registryShort ?? null}
-          invalid={invalid === true}
-          onPick={(file) => onAnswer(file)}
-          onClear={() => onAnswer(null)}
-        />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 13,
+              color: "var(--txt2)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 10,
+              padding: "9px 13px",
+              background: "#fff",
+            }}
+          >
+            {CHOOSE_FILE}
+          </span>
+          {rules === null ? null : (
+            <span style={{ fontSize: 12, color: "var(--txt3)" }}>{rules}</span>
+          )}
+        </div>
       )
     }
 

@@ -60,12 +60,7 @@ type Fetcher = (
   init: {
     method: string
     headers: Record<string, string>
-    /**
-     * `FormData` as well as a string, because a submission carrying a file
-     * goes out as multipart. A test's fake fetcher reads it with
-     * `body instanceof FormData` and `.get("files[12]")`.
-     */
-    body: string | FormData
+    body: string
   }
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
 
@@ -87,101 +82,12 @@ export type SubmitContext = {
  * A MAP GOES OUT AS AN OBJECT keyed by field id as a string, which is what
  * `values()` reads: it keeps any numeric key and drops the rest.
  *
- * FILES ARE SENT, as `files[<field id>]` in a multipart body, beside the name
- * in `answers[<field id>]`.
- *
- * THE COMMENT THAT USED TO BE HERE WAS OUT OF DATE, and it was load-bearing:
- * it said uploads were unruled under S9B.11 and so not sent. R11 was ruled by
- * B116 §1 and §3 and the server half shipped — `RegistrationUploadStore`,
- * `RegistrationSubmissionFile`, `ScanRegistrationUpload`, the registry's read
- * routes, and `files` in this very endpoint's own validation. Meanwhile every
- * seeded form carries four required file fields (`RegistrationFormDefaults`
- * seeds `f_photo`, `f_olevel`, `f_birth` and `f_passport`, and a seeded field
- * is required unless it says otherwise), and the server reads a bare name as
- * nothing given. So the form refused its own submission, for every school,
- * with a sentence the student could not act on.
- *
- * MULTIPART ONLY WHEN THERE IS A FILE. A multipart body cannot carry a JSON
- * boolean, and the server says so itself: `ticked()` reads "1", "true" or "on"
- * as the tick "the wire could not carry". That coercion is there for exactly
- * this request, but a form with no file has no reason to need it, so those
- * submissions keep the JSON body they already had.
+ * FILES ARE NOT SENT YET. The endpoint takes a `files` array beside `answers`,
+ * and where an unauthenticated student's uploads may live is unruled — both
+ * document stores are foreign-keyed to a principal they have not got (S9B.11).
+ * A file field's answer is its NAME at this point, which is what the drawn form
+ * holds too.
  */
-const hasFile = (answers: Map<number, Answer>): boolean => {
-  for (const value of answers.values()) {
-    if (value instanceof File) return true
-  }
-
-  return false
-}
-
-const jsonBody = (
-  body: { version: number; code: string | null },
-  answers: Record<string, Answer>
-): { headers: Record<string, string>; body: string } => ({
-  headers: { Accept: "application/json", "Content-Type": "application/json" },
-  body: JSON.stringify({
-    version: body.version,
-    answers,
-    ...(body.code === null ? {} : { code: body.code }),
-  }),
-})
-
-/**
- * The same submission as a multipart body, for a form that carries a file.
- *
- * NO `Content-Type` HEADER. The boundary is part of that header and only the
- * runtime knows it, so setting it by hand produces a body the server cannot
- * split. This is the one request in the client that must leave it off.
- *
- * A FILE SENDS ITS NAME TOO. `answers[id]` carries the name and `files[id]`
- * the bytes, which is what the server documents: "A FILE BEATS A DECLARED
- * ANSWER FOR THE SAME FIELD... the canvas's own submission carries a file's
- * NAME in the answer map, so a faithful client sends both."
- *
- * A boolean goes as "1" or "0" — `ticked()` reads the first as a tick and the
- * second as not one — and a multi-select repeats its key, which is how PHP
- * reads a list.
- */
-const multipartBody = (body: {
-  version: number
-  answers: Map<number, Answer>
-  code: string | null
-}): { headers: Record<string, string>; body: FormData } => {
-  const form = new FormData()
-
-  form.append("version", String(body.version))
-
-  if (body.code !== null) form.append("code", body.code)
-
-  for (const [id, value] of body.answers) {
-    if (value instanceof File) {
-      form.append(`files[${id}]`, value)
-      form.append(`answers[${id}]`, value.name)
-      continue
-    }
-
-    if (Array.isArray(value)) {
-      for (const each of value) form.append(`answers[${id}][]`, each)
-      continue
-    }
-
-    if (typeof value === "boolean") {
-      form.append(`answers[${id}]`, value ? "1" : "0")
-      continue
-    }
-
-    // null and undefined are left out rather than sent as "null": an absent
-    // key is what the server reads as nothing given, and the string would be
-    // an answer.
-    if (value === null || value === undefined) continue
-
-    form.append(`answers[${id}]`, value)
-  }
-
-  return { headers: { Accept: "application/json" }, body: form }
-}
-
 export async function submitRegistration(
   baseUrl: string,
   slug: string,
@@ -199,17 +105,24 @@ export async function submitRegistration(
     answers[String(id)] = value
   }
 
-  const request = hasFile(body.answers)
-    ? multipartBody(body)
-    : jsonBody(body, answers)
-
   let response: Awaited<ReturnType<Fetcher>>
   let payload: unknown
 
   try {
     response = await fetcher(
       `${baseUrl}/registration-form/${encodeURIComponent(slug)}/submissions`,
-      { method: "POST", ...request }
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          version: body.version,
+          answers,
+          ...(body.code === null ? {} : { code: body.code }),
+        }),
+      }
     )
 
     payload = await response.json()
