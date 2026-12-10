@@ -2,9 +2,10 @@
 
 import { motion } from "framer-motion"
 import { useFormContext } from "react-hook-form"
-import { FormYesNo } from "../FormFields"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
 import {
   User,
   Heart,
@@ -18,6 +19,7 @@ import {
   AlertCircle,
   Edit,
 } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { FormStep } from "../../types/form-types"
 import type { FormDefaultValues } from "../../types/form-types"
 
@@ -42,12 +44,9 @@ function ReviewField({
   value,
 }: {
   label: string
-  value: string | boolean | undefined | null
+  value: string | boolean | undefined
 }) {
-  // `null` is a yes/no question the applicant has not answered yet (B204 ruled
-  // no preselection). It is NOT "No", so the row is left out rather than
-  // reporting an answer nobody gave — the step's own error says to choose one.
-  if (value === undefined || value === null || value === "") return null
+  if (value === undefined || value === "") return null
 
   const displayValue =
     typeof value === "boolean" ? (value ? "Yes" : "No") : value
@@ -141,8 +140,13 @@ export default function ReviewStep({
   completedSteps,
   onEditStep,
 }: ReviewStepProps) {
-  const { watch } = useFormContext<FormDefaultValues>()
+  const {
+    watch,
+    setValue,
+    formState: { errors },
+  } = useFormContext<FormDefaultValues>()
   const values = watch()
+  const agreeToTerms = watch("agreeToTerms")
   const isActive = (step: FormStep) => activeSteps.includes(step)
 
   return (
@@ -265,7 +269,7 @@ export default function ReviewStep({
         onEdit={() => onEditStep(FormStep.QUALIFICATION_FIELDS)}
       >
         <ReviewField label="Awaiting Result" value={values.awaiting_result} />
-        {values.awaiting_result === false && (
+        {!values.awaiting_result && (
           <ReviewField
             label="Result Type"
             value={
@@ -372,30 +376,46 @@ export default function ReviewStep({
         />
       </ReviewSection>
 
-      {/*
-       * Terms & Conditions — B204 ask 5: "The review step's hand-rolled switch
-       * becomes the same pair."
-       *
-       * The card, the Switch, the hand-rolled Label and the `mt-2` error
-       * variant are all gone; FormYesNo brings the drawn treatment, the help
-       * line and the shared error line, so this step no longer carries a
-       * second copy of any of them.
-       *
-       * THE COPY IS THE EXISTING COPY, less four words. B204 reworded the four
-       * questions' help lines precisely because they named a control that was
-       * going away ("Toggle this if..."), and this one opened "By checking this
-       * box," — a box there now isn't. The ruling supplied no wording for this
-       * one, so rather than write some, that clause is deleted and every
-       * remaining word is untouched. Two things still want a copy decision and
-       * are raised as ask 6: the label is a statement where the control now
-       * asks a question, and nothing names what Yes and No commit you to.
-       */}
+      {/* Terms & Conditions */}
       <motion.div {...fadeInUp}>
-        <FormYesNo
-          name="agreeToTerms"
-          label="I agree to the Terms and Conditions"
-          help="I confirm that all information provided is accurate and complete. I understand that providing false information may result in the cancellation of my admission."
-        />
+        <Card
+          className={cn(
+            "border-2",
+            agreeToTerms ? "border-primary/30 bg-primary/5" : "border-border",
+            errors.agreeToTerms && "border-destructive"
+          )}
+        >
+          <CardContent className="flex items-start gap-4 pt-6">
+            <Switch
+              id="agreeToTerms"
+              checked={agreeToTerms ?? false}
+              onCheckedChange={(checked) =>
+                setValue("agreeToTerms", checked as boolean, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+            />
+            <div className="space-y-1">
+              <Label
+                htmlFor="agreeToTerms"
+                className="cursor-pointer text-sm font-medium"
+              >
+                I agree to the Terms and Conditions
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                By checking this box, I confirm that all information provided is
+                accurate and complete. I understand that providing false
+                information may result in the cancellation of my admission.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        {errors.agreeToTerms?.message && (
+          <p className="mt-2 text-sm text-destructive">
+            {errors.agreeToTerms.message as string}
+          </p>
+        )}
       </motion.div>
     </motion.div>
   )

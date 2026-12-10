@@ -106,7 +106,7 @@ export async function submitApplication(
 
   // Step 5 & 6: Qualification fields + exam sitting
   appendIf("awaiting_result", values.awaiting_result)
-  if (values.awaiting_result === false) {
+  if (!values.awaiting_result) {
     appendIf("combined_result", values.combined_result)
     appendIf("first_sitting_type", values.first_sitting_type)
     appendIf("first_sitting_year", values.first_sitting_year)

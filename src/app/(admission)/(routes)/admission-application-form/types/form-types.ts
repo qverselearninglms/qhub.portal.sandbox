@@ -144,10 +144,10 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
   hometown: "",
   hometown_address: "",
   contact_address: "",
-  has_disability: null, // unanswered
+  has_disability: false,
   disability: "None",
 
-  has_sponsor: null, // unanswered
+  has_sponsor: false,
   sponsor_name: "",
   sponsor_relationship: "",
   sponsor_email: "",
@@ -159,7 +159,7 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
   next_of_kin_phone_number: "",
   next_of_kin_address: "",
   next_of_kin_email: "",
-  is_next_of_kin_primary_contact: true, // Yes, per B204
+  is_next_of_kin_primary_contact: false,
   next_of_kin_alternate_phone_number: "",
   next_of_kin_occupation: "",
   next_of_kin_workplace: "",
@@ -170,7 +170,7 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
   other_documents: undefined,
 
   combined_result: "",
-  awaiting_result: null, // unanswered
+  awaiting_result: false,
 
   first_sitting_type: "",
   first_sitting_year: "",
@@ -187,7 +187,7 @@ export const DEFAULT_FORM_VALUES: FormDefaultValues = {
   startTerm: "2026/2027 - 100 level - 1st Semester",
   studyMode: "online",
 
-  agreeToTerms: null, // unanswered
+  agreeToTerms: false,
 }
 
 // ─── Step Field Mappings ─────────────────────────────────────────────────────
@@ -443,10 +443,6 @@ export const STEP_FIELDS: Record<FormStep, string[]> = {
    * Safe because the conditions are exact complements: the schema requires
    * `combined_result` only under `if (!data.awaiting_result)`, and this step
    * renders fields only when `awaiting_result` is false.
-   *
-   * Since B204 that field is `boolean | null` — null while unanswered — so the
-   * schema branch tests `=== false` rather than `!`, and this step's own
-   * early return still keys on the truthy Yes.
    */
   [FormStep.EXAM_SITTING]: [
     "combined_result",
@@ -480,7 +476,7 @@ export type StepSchemaMap = {
   [FormStep.EXAM_SITTING]: typeof examSittingSchema
   [FormStep.QUALIFICATION_DOCUMENTS]: typeof qualificationDocumentsSchema
   [FormStep.PROGRAM_SELECTION]: typeof programSelectionSchema
-  [FormStep.REVIEW]: z.ZodObject<{ agreeToTerms: z.ZodTypeAny }>
+  [FormStep.REVIEW]: z.ZodObject<{ agreeToTerms: z.ZodBoolean }>
 }
 
 // ─── Form Default Values Type ────────────────────────────────────────────────
@@ -494,10 +490,10 @@ export interface FormDefaultValues {
   hometown: string
   hometown_address: string
   contact_address: string
-  has_disability: boolean | null
+  has_disability: boolean
   disability: string
 
-  has_sponsor: boolean | null
+  has_sponsor: boolean
   sponsor_name: string
   sponsor_relationship: string
   sponsor_email: string
@@ -509,7 +505,7 @@ export interface FormDefaultValues {
   next_of_kin_phone_number: string
   next_of_kin_address: string
   next_of_kin_email: string
-  is_next_of_kin_primary_contact: boolean | null
+  is_next_of_kin_primary_contact: boolean
   next_of_kin_alternate_phone_number: string
   next_of_kin_occupation: string
   next_of_kin_workplace: string
@@ -520,7 +516,7 @@ export interface FormDefaultValues {
   other_documents: File[] | undefined
 
   combined_result: "" | "single_result" | "combined_result"
-  awaiting_result: boolean | null
+  awaiting_result: boolean
 
   first_sitting_type: string
   first_sitting_year: string
@@ -537,7 +533,7 @@ export interface FormDefaultValues {
   startTerm: string
   studyMode: "online" | "offline"
 
-  agreeToTerms: boolean | null
+  agreeToTerms: boolean
 }
 
 // ─── Step Component Props ────────────────────────────────────────────────────

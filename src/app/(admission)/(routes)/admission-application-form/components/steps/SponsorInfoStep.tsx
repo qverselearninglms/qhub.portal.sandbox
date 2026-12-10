@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion"
 import { useFormContext } from "react-hook-form"
-import { FormInput, FormSelect, FormYesNo } from "../FormFields"
+import { FormInput, FormSelect, FormSwitch } from "../FormFields"
 import { RELATIONSHIPS } from "../../schema/admission-schema"
 import type { FormDefaultValues } from "../../types/form-types"
 import { Info } from "lucide-react"
@@ -28,13 +28,13 @@ export default function SponsorInfoStep() {
         </p>
       </div>
 
-      <FormYesNo
+      <FormSwitch
         name="has_sponsor"
-        label="Does someone else pay your fees?"
-        help="For example a parent, an employer or a scholarship body."
+        label="Do you have a sponsor?"
+        description="A sponsor is someone who will be responsible for your fees"
       />
 
-      {hasSponsor === false && (
+      {!hasSponsor && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

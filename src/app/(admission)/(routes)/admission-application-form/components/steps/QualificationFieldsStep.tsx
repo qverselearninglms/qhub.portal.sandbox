@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion"
 import { useFormContext } from "react-hook-form"
-import { FormYesNo } from "../FormFields"
+import { FormSwitch } from "../FormFields"
 import { Info } from "lucide-react"
 import type { FormDefaultValues } from "../../types/form-types"
 
@@ -26,10 +26,10 @@ export default function QualificationFieldsStep() {
         </p>
       </div>
 
-      <FormYesNo
+      <FormSwitch
         name="awaiting_result"
-        label="Are you still waiting for your exam results?"
-        help="Choose Yes if they're not out yet. You can add them later."
+        label="Are you awaiting your result?"
+        description="Toggle this if you haven't received your exam results yet"
       />
 
       {awaitingResult && (

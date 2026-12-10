@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion"
 import { useFormContext } from "react-hook-form"
-import { FormInput, FormSelect, FormTextarea, FormYesNo } from "../FormFields"
+import { FormInput, FormSelect, FormSwitch, FormTextarea } from "../FormFields"
 import { RELIGIONS } from "../../schema/admission-schema"
 import type { FormDefaultValues } from "../../types/form-types"
 
@@ -94,10 +94,10 @@ export default function PersonalInfoStep() {
         />
       </div>
 
-      <FormYesNo
+      <FormSwitch
         name="has_disability"
         label="Do you have a disability?"
-        help="Tell us if you need any special arrangements. Only the people who arrange them will see it."
+        description="Let us know if you require any special accommodation"
       />
 
       {hasDisability && (

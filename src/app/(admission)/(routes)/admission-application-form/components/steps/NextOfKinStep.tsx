@@ -1,7 +1,7 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { FormInput, FormSelect, FormYesNo } from "../FormFields"
+import { FormInput, FormSelect, FormSwitch } from "../FormFields"
 import { RELATIONSHIPS } from "../../schema/admission-schema"
 
 const fadeInUp = {
@@ -60,16 +60,10 @@ export default function NextOfKinStep() {
         placeholder="Full contact address"
       />
 
-      {/*
-       * The one of the four that B204 preselects: Yes. The ruling says
-       * "for the first next of kin only", and this form collects
-       * exactly one — a flat set of next_of_kin_* fields with no
-       * repeating group — so there is no second one to tell it from.
-       */}
-      <FormYesNo
+      <FormSwitch
         name="is_next_of_kin_primary_contact"
-        label="Is this your main emergency contact?"
-        help="We'll call this person first in an emergency."
+        label="Primary contact?"
+        description="Mark this person as your primary emergency contact"
       />
 
       <div className="rounded-lg border bg-muted/30 p-4">

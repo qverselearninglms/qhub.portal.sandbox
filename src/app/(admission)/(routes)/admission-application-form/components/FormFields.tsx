@@ -2,6 +2,7 @@
 
 import { useFormContext, type FieldError } from "react-hook-form"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { Upload, X, FileIcon } from "lucide-react"
 import type { FormDefaultValues } from "../types/form-types"
@@ -65,47 +66,6 @@ const CONTROL = {
  *
  * `space-y-2` is gone from the root because the drawn geometry replaces it.
  */
-/**
- * THE DRAWN LABEL ROW — FieldRender.tsx:359-382.
- *
- * Exported because two controls on the program step are not form fields and so
- * cannot use FieldShell, but still carry a label and a required mark: the
- * resolved start term, which displays a session name rather than a form value,
- * and the study-mode card grid. Both hand-wrote their own label and asterisk,
- * one of them as a bare `<label>` without even Label's `leading-none`, which is
- * the drift B204 asked to have folded in.
- *
- * The required mark is the drawn one: `*` in `--neg` at the label's own size,
- * spaced by the row's `gap: 6` rather than a margin.
- */
-export function FieldLabelRow({
-  htmlFor,
-  label,
-  required,
-}: {
-  htmlFor?: string
-  label: string
-  required?: boolean
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "baseline",
-        gap: 6,
-        marginBottom: 7,
-      }}
-    >
-      <Label htmlFor={htmlFor} style={{ fontSize: 13.5, fontWeight: 500 }}>
-        {label}
-      </Label>
-      {required ? (
-        <span style={{ color: "var(--neg)", fontSize: 13.5 }}>*</span>
-      ) : null}
-    </div>
-  )
-}
-
 function FieldShell({
   name,
   label,
@@ -133,7 +93,21 @@ function FieldShell({
 }) {
   return (
     <div className={cn("qhub-admission-field", className)}>
-      <FieldLabelRow htmlFor={name} label={label} required={required} />
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 6,
+          marginBottom: 7,
+        }}
+      >
+        <Label htmlFor={name} style={{ fontSize: 13.5, fontWeight: 500 }}>
+          {label}
+        </Label>
+        {required ? (
+          <span style={{ color: "var(--neg)", fontSize: 13.5 }}>*</span>
+        ) : null}
+      </div>
       {children}
       {help ? (
         <div
@@ -212,17 +186,6 @@ interface FormSelectProps {
   required?: boolean
   className?: string
   disabled?: boolean
-  /**
-   * For a field the schema holds as a number — `programId` is the one.
-   *
-   * ProgramSelectionStep hand-rolled its own Label + Select + error line
-   * rather than use this component, directly above a real FormSelect, and
-   * this is why: an option's value is a string, and writing one into
-   * `z.number()` fails validation. B204 asked for that sibling folded in, so
-   * the conversion lives here once instead of being a second envelope that
-   * drifts from this one.
-   */
-  numeric?: boolean
 }
 
 export function FormSelect({
@@ -233,17 +196,13 @@ export function FormSelect({
   required,
   className,
   disabled,
-  numeric,
 }: FormSelectProps) {
   const {
     setValue,
     watch,
     formState: { errors },
   } = useFormContext<FormDefaultValues>()
-  const held = watch(name) as string | number | undefined
-  // A numeric field's 0 is not an answer here — the schema's `min(1)` says so
-  // — and neither is undefined, so both render as the placeholder.
-  const value = held === undefined || held === null ? "" : String(held)
+  const value = watch(name) as string
   const error = errors[name] as FieldError | undefined
 
   return (
@@ -269,17 +228,12 @@ export function FormSelect({
        */}
       <select
         id={name}
-        value={value}
+        value={value || ""}
         onChange={(event) =>
-          setValue(
-            name,
-            (numeric
-              ? event.target.value === ""
-                ? 0
-                : Number(event.target.value)
-              : event.target.value) as never,
-            { shouldValidate: true, shouldDirty: true }
-          )
+          setValue(name, event.target.value as never, {
+            shouldValidate: true,
+            shouldDirty: true,
+          })
         }
         disabled={disabled}
         aria-invalid={!!error}
@@ -315,91 +269,6 @@ export function FormSelect({
  * Used by pass 3 for the sittings question. The four boolean questions and the
  * review step's hand-rolled pair are B204's ask 5, still to be folded in.
  */
-/**
- * ONE DRAWN OPTION ROW, shared by both pairs.
- *
- * The treatment is FieldRender.tsx:156-209 — option buttons with a ring and a
- * dot, which is how the registration form draws a single choice. Lifted out of
- * FormRadioPair so the yes/no pair can be the same control with a boolean
- * value instead of a string one, rather than a second copy of the geometry
- * that could drift from it.
- *
- * `role="radiogroup"` and `aria-checked` are added over the drawn markup,
- * which uses bare buttons: a screen reader would otherwise hear a row of
- * unrelated buttons. The same reasoning that kept `aria-invalid` in pass 1 —
- * assistive semantics are not a visual decision.
- */
-function RadioOptionRow<T extends string | boolean>({
-  label,
-  options,
-  value,
-  disabled,
-  onPick,
-}: {
-  label: string
-  options: Array<{ value: T; label: string }>
-  value: T | null
-  disabled?: boolean
-  onPick: (value: T) => void
-}) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      style={{ display: "flex", gap: 8 }}
-    >
-      {options.map((option) => {
-        const on = value === option.value
-        return (
-          <button
-            key={String(option.value)}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onPick(option.value)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              background: on ? "var(--panel)" : "#fff",
-              border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
-              borderRadius: 11,
-              padding: "10px 13px",
-              fontSize: 13.5,
-              color: "var(--txt)",
-              cursor: disabled ? "default" : "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            <span
-              style={{
-                width: 14,
-                height: 14,
-                borderRadius: 999,
-                border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 999,
-                  background: on ? "var(--primary)" : "transparent",
-                }}
-              />
-            </span>
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 interface FormRadioPairProps {
   name: FieldName
   label: string
@@ -436,92 +305,122 @@ export function FormRadioPair({
       className={className}
       error={error}
     >
-      <RadioOptionRow
-        label={label}
-        options={options}
-        value={value || null}
-        disabled={disabled}
-        onPick={(picked) =>
-          setValue(name, picked as never, {
-            shouldValidate: true,
-            shouldDirty: true,
-          })
-        }
-      />
+      {/*
+       * `role="radiogroup"` and `aria-checked` are not in the drawn markup,
+       * which uses bare buttons. They are added because this replaces real
+       * radio semantics and a screen reader would otherwise hear a row of
+       * unrelated buttons — the same reasoning that kept `aria-invalid` in
+       * pass 1: assistive semantics are not a visual decision.
+       */}
+      <div
+        role="radiogroup"
+        aria-label={label}
+        style={{ display: "flex", gap: 8 }}
+      >
+        {options.map((option) => {
+          const on = value === option.value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled}
+              onClick={() =>
+                setValue(name, option.value as never, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: on ? "var(--panel)" : "#fff",
+                border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
+                borderRadius: 11,
+                padding: "10px 13px",
+                fontSize: 13.5,
+                color: "var(--txt)",
+                cursor: disabled ? "default" : "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              <span
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 999,
+                  border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: on ? "var(--primary)" : "transparent",
+                  }}
+                />
+              </span>
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
     </FieldShell>
   )
 }
 
-/**
- * A YES/NO QUESTION — B204 ask 5.
- *
- * These four were switches in a bordered card. The registration form draws no
- * switch at all: `controlKind()`'s comment says a yes/no is drawn as a radio
- * pair, and B204 confirmed all four become one, with no card and the former
- * `description` moved into the drawn help line.
- *
- * STORED AS `boolean | null`, null being unanswered, which is why this is its
- * own component rather than FormRadioPair with two string options: the API has
- * these as `['required', 'boolean']`, so what the form holds should be the
- * boolean it will send rather than a "yes" it has to translate on the way out.
- *
- * No preselection, so an unanswered question draws neither option filled and
- * the schema refuses it with "Choose Yes or No."
- */
-interface FormYesNoProps {
+// ─── FormSwitch ──────────────────────────────────────────────────────────────
+interface FormSwitchProps {
   name: FieldName
   label: string
-  help?: string
-  required?: boolean
+  description?: string
   className?: string
   disabled?: boolean
 }
 
-const YES_NO = [
-  { value: true, label: "Yes" },
-  { value: false, label: "No" },
-]
-
-export function FormYesNo({
+export function FormSwitch({
   name,
   label,
-  help,
-  required,
+  description,
   className,
   disabled,
-}: FormYesNoProps) {
-  const {
-    setValue,
-    watch,
-    formState: { errors },
-  } = useFormContext<FormDefaultValues>()
-  const value = watch(name) as boolean | null | undefined
-  const error = errors[name] as FieldError | undefined
+}: FormSwitchProps) {
+  const { setValue, watch } = useFormContext<FormDefaultValues>()
+  const value = watch(name) as boolean
 
   return (
-    <FieldShell
-      name={name}
-      label={label}
-      help={help}
-      required={required}
-      className={className}
-      error={error}
+    <div
+      className={cn(
+        "flex items-center justify-between rounded-lg border p-4",
+        className
+      )}
     >
-      <RadioOptionRow
-        label={label}
-        options={YES_NO}
-        // `?? null`, never `|| null`: `false` is a real answer and has to stay
-        // selected, which `||` would have discarded as unanswered.
-        value={value ?? null}
-        disabled={disabled}
-        onPick={(picked) =>
-          setValue(name, picked as never, {
+      <div className="space-y-0.5">
+        <Label htmlFor={name} className="text-base font-medium">
+          {label}
+        </Label>
+        {description && (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        )}
+      </div>
+      <Switch
+        id={name}
+        checked={value ?? false}
+        onCheckedChange={(checked) =>
+          setValue(name, checked as never, {
             shouldValidate: true,
             shouldDirty: true,
           })
         }
+        disabled={disabled}
       />
-    </FieldShell>
+    </div>
   )
 }
 
