@@ -3,7 +3,7 @@
 import { useFormContext, type FieldError } from "react-hook-form"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
-import { FileTile } from "@/modules/registration-form/components/FileTile"
+import { Upload, X, FileIcon } from "lucide-react"
 import type { FormDefaultValues } from "../types/form-types"
 import "./admission-field-tokens.css"
 
@@ -629,27 +629,8 @@ interface FormFileUploadProps {
   className?: string
   disabled?: boolean
   multiple?: boolean
-  help?: string
 }
 
-/**
- * THE DRAWN UPLOAD — B204: "the upload *is* drawn. It's the canvas."
- *
- * THE TILE ITSELF IS IMPORTED, not copied. Pass 1 copied the `CONTROL` object
- * out of `FieldRender` because it is a style object living in a different
- * token scope, and added a test that compares the two so they cannot drift.
- * A whole component with four states, a thumbnail and a drop target is not
- * worth keeping two of: this is the same `FileTile` the public form draws, so
- * there is one upload in the product and no drift test to maintain.
- *
- * WHAT STOOD HERE was a centred drop zone with an Upload icon, "Click to
- * upload or drag & drop" — copy that is in no design — and a flat row per
- * chosen file. None of it is the drawn tile.
- *
- * MULTIPLE IS COMPOSED RATHER THAN A SECOND COMPONENT, which is how B204
- * draws it: "One chosen tile per file, each with its own Remove. Below them,
- * the empty tile, with the button reading Add another file."
- */
 export function FormFileUpload({
   name,
   label,
@@ -659,7 +640,6 @@ export function FormFileUpload({
   className,
   disabled,
   multiple = false,
-  help,
 }: FormFileUploadProps) {
   const {
     setValue,
@@ -669,74 +649,131 @@ export function FormFileUpload({
   const value = watch(name)
   const error = errors[name] as FieldError | undefined
 
-  const held = multiple
-    ? Array.isArray(value)
-      ? (value as File[])
-      : []
-    : value instanceof File
-      ? [value as File]
-      : []
+  const currentFile = value instanceof File ? value : null
+  const currentFiles = Array.isArray(value) ? (value as File[]) : []
 
-  const write = (files: File[]) =>
-    setValue(
-      name,
-      (multiple
-        ? files.length === 0
-          ? undefined
-          : files
-        : (files[0] ?? undefined)) as never,
-      { shouldValidate: true, shouldDirty: true }
-    )
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files?.length) return
+
+    if (multiple) {
+      const fileArray = Array.from(files)
+      setValue(name, [...currentFiles, ...fileArray] as never, {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    } else {
+      setValue(name, files[0] as never, {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    }
+  }
+
+  const removeFile = (index?: number) => {
+    if (multiple && typeof index === "number") {
+      const updated = currentFiles.filter((_, i) => i !== index)
+      setValue(name, (updated.length > 0 ? updated : undefined) as never, {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    } else {
+      setValue(name, undefined as never, {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    }
+  }
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
 
   return (
-    <FieldShell
-      name={name}
-      label={label}
-      required={required}
-      className={className}
-      error={error}
-      help={help}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {held.map((file, index) => (
-          <FileTile
-            key={`${file.name}-${index}`}
-            chosen={file}
-            accept={accept}
-            acceptLine={null}
-            brand="var(--primary)"
-            registryShort={null}
-            invalid={!!error}
-            // One of several is removed and another added, so it carries no
-            // Replace of its own (B204).
-            showReplace={!multiple}
-            onPick={(picked) =>
-              write(held.map((each, at) => (at === index ? picked : each)))
-            }
-            onClear={() => write(held.filter((_, at) => at !== index))}
-          />
-        ))}
+    <div className={cn("space-y-2", className)}>
+      <Label>
+        {label}
+        {required && <span className="ml-1 text-destructive">*</span>}
+      </Label>
 
-        {/*
-         * The empty tile stays below the chosen ones while more may be added,
-         * and disappears once a single-file field holds its one.
-         */}
-        {multiple || held.length === 0 ? (
-          <FileTile
-            chosen={null}
-            accept={accept}
-            acceptLine={acceptLine(accept, maxMB)}
-            brand="var(--primary)"
-            registryShort={null}
-            invalid={!!error}
-            buttonLabel={held.length === 0 ? undefined : "Add another file"}
-            onPick={(picked) =>
-              disabled ? undefined : write([...held, picked])
-            }
-            onClear={() => write([])}
-          />
-        ) : null}
-      </div>
-    </FieldShell>
+      {/* Drop Area */}
+      <label
+        className={cn(
+          "flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors",
+          "hover:border-primary/50 hover:bg-primary/5",
+          disabled && "pointer-events-none opacity-50",
+          error && "border-destructive"
+        )}
+      >
+        <Upload className="mb-2 size-8 text-muted-foreground" />
+        <span className="text-sm font-medium text-muted-foreground">
+          Click to upload or drag & drop
+        </span>
+        <span className="mt-1 text-xs text-muted-foreground">
+          {acceptLine(accept, maxMB)}
+        </span>
+        <input
+          type="file"
+          className="hidden"
+          accept={accept}
+          multiple={multiple}
+          onChange={handleFileChange}
+          disabled={disabled}
+        />
+      </label>
+
+      {/* Single File Preview */}
+      {currentFile && !multiple && (
+        <div className="flex items-center gap-3 rounded-md border bg-muted/30 p-3">
+          <FileIcon className="size-5 shrink-0 text-primary" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{currentFile.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {formatFileSize(currentFile.size)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => removeFile()}
+            className="rounded-full p-1 hover:bg-destructive/10"
+          >
+            <X className="size-4 text-destructive" />
+          </button>
+        </div>
+      )}
+
+      {/* Multiple Files Preview */}
+      {multiple && currentFiles.length > 0 && (
+        <div className="space-y-2">
+          {currentFiles.map((file, index) => (
+            <div
+              key={`${file.name}-${index}`}
+              className="flex items-center gap-3 rounded-md border bg-muted/30 p-3"
+            >
+              <FileIcon className="size-5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{file.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatFileSize(file.size)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => removeFile(index)}
+                className="rounded-full p-1 hover:bg-destructive/10"
+              >
+                <X className="size-4 text-destructive" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error?.message && (
+        <p className="text-sm text-destructive">{error.message}</p>
+      )}
+    </div>
   )
 }

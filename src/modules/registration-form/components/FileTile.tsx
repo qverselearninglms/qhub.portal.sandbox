@@ -39,8 +39,6 @@ export function FileTile({
   invalid,
   onPick,
   onClear,
-  buttonLabel,
-  showReplace = true,
 }: {
   /** The file this field holds, or null for the empty tile. */
   chosen: File | null
@@ -58,17 +56,6 @@ export function FileTile({
   invalid: boolean
   onPick: (file: File) => void
   onClear: () => void
-  /**
-   * The empty tile's button. Defaults to the drawn "Choose file"; a field that
-   * already holds files reads "Add another file" (B204).
-   */
-  buttonLabel?: string
-  /**
-   * Whether a chosen tile offers Replace as well as Remove. One of several
-   * tiles does not: B204 gives each "its own Remove", and replacing one of a
-   * list is removing it and adding another.
-   */
-  showReplace?: boolean
 }) {
   const [draggingOver, setDraggingOver] = useState(false)
 
@@ -115,7 +102,7 @@ export function FileTile({
               cursor: "pointer",
             }}
           >
-            {buttonLabel ?? CHOOSE_FILE}
+            {CHOOSE_FILE}
             <input
               type="file"
               accept={accept}
@@ -165,30 +152,28 @@ export function FileTile({
               </div>
             )}
           </div>
-          {showReplace ? (
-            <label
-              style={{
-                fontSize: 12.5,
-                color: "var(--txt2)",
-                border: "1px solid var(--line-strong)",
-                borderRadius: 9,
-                padding: "7px 11px",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
+          <label
+            style={{
+              fontSize: 12.5,
+              color: "var(--txt2)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: 9,
+              padding: "7px 11px",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {REPLACE_FILE}
+            <input
+              type="file"
+              accept={accept}
+              onChange={(event) => {
+                const picked = event.target.files?.[0]
+                if (picked) onPick(picked)
               }}
-            >
-              {REPLACE_FILE}
-              <input
-                type="file"
-                accept={accept}
-                onChange={(event) => {
-                  const picked = event.target.files?.[0]
-                  if (picked) onPick(picked)
-                }}
-                style={{ display: "none" }}
-              />
-            </label>
-          ) : null}
+              style={{ display: "none" }}
+            />
+          </label>
           <button
             type="button"
             onClick={onClear}
