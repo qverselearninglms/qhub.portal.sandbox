@@ -58,8 +58,23 @@ export type RenderableField = {
   condition: null | { fieldId: number; op: string; value: string | null }
 }
 
-/** One answer, as the student's form holds it. */
-export type Answer = string | string[] | boolean | null | undefined
+/**
+ * One answer, as the student's form holds it.
+ *
+ * `File` IS ONE OF THEM, and that is the whole reason a form with a file field
+ * could be submitted at all. Before this the type stopped at `string`, so the
+ * only thing a file field could hold was its NAME — and the server turns a
+ * name into "nothing given" on purpose
+ * (`RegistrationFormAnswerValidator:166`: "a name cannot be measured against
+ * the largest-size rule or checked against the accepted types"). Every seeded
+ * form carries four required file fields, so every public form refused its own
+ * submission with "Upload this file" and no way to satisfy it.
+ *
+ * The name still travels in `answers` beside the file in `files` — the server
+ * takes both and lets the file win — so nothing that reads the name had to
+ * change. See `submitRegistration`.
+ */
+export type Answer = string | string[] | boolean | File | null | undefined
 
 /** Which control a type draws (canvas `Registration Form.dc.html:234`). */
 export type ControlKind =
@@ -212,6 +227,29 @@ export function acceptLine(field: RenderableField): string | null {
   }
 
   return `${accept.join(", ")} · up to ${megabytes} MB`
+}
+
+/**
+ * The same accepted types as the `accept` attribute of a file input.
+ *
+ * BUILT FROM THE SAME `field.accept` the refusal is measured against, so the
+ * picker offers exactly what `checkUpload` would allow. A label is an
+ * extension ("JPG", "PDF"), which becomes ".jpg" — the attribute's own
+ * extension form — rather than a MIME type, because a label like "DOC" has
+ * two of those and the check only ever compares extensions.
+ *
+ * Undefined when the field names no types: an empty `accept` attribute would
+ * offer nothing at all, where the absent one offers everything, and a field
+ * with no stated types accepts anything the server will take.
+ */
+export function acceptAttribute(field: RenderableField): string | undefined {
+  const accept = field.accept ?? []
+
+  if (accept.length === 0) {
+    return undefined
+  }
+
+  return accept.map((each) => `.${each.toLowerCase()}`).join(",")
 }
 
 /** One answer as the string every comparison is made on. */

@@ -56,6 +56,32 @@ export const CHOOSE_PROMPT = "Choose…"
 export const CHOOSE_FILE = "Choose file"
 export const REMOVE_FILE = "Remove"
 
+/** Swaps the chosen file for another one, keeping the field (canvas `:94`). */
+export const REPLACE_FILE = "Replace"
+
+/**
+ * Who can read what the student just attached (canvas `:94`).
+ *
+ * THE SCHOOL'S SHORT NAME, which is what the canvas interpolates (`f.short`).
+ * Called with it rather than holding a generic fallback: a line that said
+ * "the registry" of no school in particular would be a different promise from
+ * the drawn one, and the caller omits the line when it has no name to put in
+ * it rather than making one up.
+ */
+export const registryOnlyLine = (short: string): string =>
+  `Only ${short}'s registry can open it.`
+
+/**
+ * While the server is scanning what was sent (canvas `:94`, `f.scanOn`).
+ *
+ * NOT DRAWN BY THE PUBLIC FORM YET, and deliberately unused there: that form
+ * holds its files and sends them with the submission, so there is no window
+ * between choosing a file and submitting in which a scan could be running.
+ * The constant lives here because B204 ruled the words, and the surface that
+ * can show them is the one that uploads per field.
+ */
+export const CHECKING_FILE = "Checking your file…"
+
 export const BACK_LABEL = "Back"
 export const CONTINUE_LABEL = "Continue"
 

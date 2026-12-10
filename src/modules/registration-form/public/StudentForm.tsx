@@ -674,6 +674,7 @@ export function StudentForm({
               return (
                 <FieldWithRefusal
                   key={field.id}
+                  registryShort={form.short ?? null}
                   field={drawn?.field ?? field}
                   /*
                     A STALE HELD ANSWER IS DRAWN BLANK. A resumed draft can
@@ -799,6 +800,7 @@ function FieldWithRefusal({
   refusal,
   context,
   optionLabels,
+  registryShort,
 }: {
   field: RenderableField
   answer: Answer
@@ -807,6 +809,8 @@ function FieldWithRefusal({
   refusal: AnswerRefusal | undefined
   context: CheckContext
   optionLabels?: Record<string, string> | null
+  /** The school's short name, which the file tile's privacy line names. */
+  registryShort?: string | null
 }) {
   const said =
     refusal === undefined ? "" : answerRefusalSaid(refusal, field, context)
@@ -819,6 +823,10 @@ function FieldWithRefusal({
         brand={brand}
         onAnswer={onAnswer}
         optionLabels={optionLabels}
+        registryShort={registryShort}
+        // The tile's own border carries the refusal, so a refused upload is
+        // marked on the control and not only in the line beneath it.
+        invalid={said !== ""}
       />
       {said === "" ? null : (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
