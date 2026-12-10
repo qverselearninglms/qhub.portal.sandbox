@@ -41,6 +41,55 @@ describe("the shell stays, in its applicant variant", () => {
     expect(items[0].title).toBe("Application")
   })
 
+  it("does not read shadcn's --card for the drawn surfaces", () => {
+    /*
+     * THE BUG THIS LOCKS DOWN, found by looking at the page rather than at a
+     * test: pass 2 wrote `background: var(--card)`. The canvas's `--card` is
+     * the literal #FFFFFF; shadcn's is theme-aware. So in dark mode the card
+     * went dark while every text token in the sheet stayed light-only, and
+     * the current step's label rendered near-black on near-black — present in
+     * the DOM, invisible on screen.
+     */
+    for (const f of [
+      "src/app/(admission)/(routes)/admission-application-form/components/FormStepIndicator.tsx",
+      "src/app/(admission)/(routes)/admission-application-form/page.tsx",
+    ]) {
+      const src = rendered(f)
+      expect(src).toContain('background: "var(--surface-card)"')
+      expect(src).not.toContain('background: "var(--card)"')
+    }
+  })
+
+  it("carries the canvas's dark palette, scoped on .dark", () => {
+    /*
+     * `rendered`, NOT the raw file: the sheet's own comment quotes the WRONG
+     * selector in order to warn about it, so a raw read makes the negative
+     * below fail on the warning rather than on the code.
+     */
+    const css = rendered(`${A}/components/admission-field-tokens.css`)
+
+    // next-themes is attribute="class", so the signal is `.dark` on <html>.
+    // Scoping to `.qhub-admission-form[data-theme="dark"]` matches nothing.
+    expect(css).toContain(".dark .qhub-admission-form")
+    expect(css).not.toMatch(/\.qhub-admission-form\[data-theme/)
+
+    // Claude Design's values, from the builder canvas's [data-theme="dark"].
+    for (const [token, value] of [
+      ["--txt", "#eceff3"],
+      ["--txt2", "#b2bac4"],
+      ["--txt3", "#89929d"],
+      ["--txt4", "#6c7480"],
+      ["--line-strong", "rgba(255, 255, 255, 0.14)"],
+      ["--surface-card", "rgba(255, 255, 255, 0.045)"],
+    ] as const) {
+      expect(css).toContain(`${token}: ${value}`)
+    }
+
+    // --card and --accent stay undeclared: both collide with shadcn.
+    expect(css).not.toMatch(/^\s*--card:/m)
+    expect(css).not.toMatch(/^\s*--accent:/m)
+  })
+
   it("labels the bar an applicant ACTUALLY reads", () => {
     /*
      * THE ASSERTION ABOVE IS NOT ENOUGH, and on its own it was misleading.

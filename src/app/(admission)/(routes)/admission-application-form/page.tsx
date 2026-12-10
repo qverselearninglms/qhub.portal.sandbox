@@ -174,15 +174,19 @@ export default function AdmissionApplicationFormPage() {
            * THE DRAWN CARD — canvas `:73`: an 18px radius, the stylesheet's
            * own card shadow, and 22/22/18 padding.
            *
-           * `var(--card)` AND NOT A TOKEN OF OUR OWN. This is the one place
-           * pass 1's collision helps: `--card` already means "card
-           * background" in this app, which is why the field tokens must not
-           * redefine it — so the canvas's own `background: var(--card)` is
-           * read correctly here without adding anything.
+           * `--surface-card`, NOT shadcn's `--card`. Pass 2 read `--card`
+           * directly, reasoning that it already means "card background" in
+           * this app so the canvas's own `background: var(--card)` would come
+           * through. It did not: the canvas's `--card` is a literal #FFFFFF,
+           * while shadcn's is theme-aware — so the card went dark while every
+           * text token in admission-field-tokens.css stayed light-only, and
+           * the current step's label was near-black on near-black. That sheet
+           * now carries the canvas's value under a name nothing collides with,
+           * plus the dark palette from the builder canvas.
            */}
           <div
             style={{
-              background: "var(--card)",
+              background: "var(--surface-card)",
               borderRadius: 18,
               boxShadow: "var(--shadow-card)",
               marginTop: 14,

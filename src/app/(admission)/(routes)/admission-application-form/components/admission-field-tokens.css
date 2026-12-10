@@ -62,6 +62,23 @@
   --txt3: #6e7884;
   --txt4: #9aa3ad;
   --line-strong: #dce2e9;
+
+  /*
+   * THE CARD'S GROUND, UNDER A NAME THAT COLLIDES WITH NOTHING.
+   *
+   * Pass 2 wrote `background: var(--card)` on the stepper and the form card,
+   * reasoning that shadcn's `--card` already means "card background" so the
+   * canvas's own `background: var(--card)` would read correctly with nothing
+   * declared. That was wrong, and the comment above says why without my
+   * having read it: the canvas's `--card` is the LITERAL #FFFFFF, and this
+   * file deliberately does not declare `--card` because it collides. So the
+   * card took shadcn's THEME-AWARE value while every text token here stayed
+   * light-only — near-black `--txt` on a near-black card, i.e. the current
+   * step's label was invisible in dark mode.
+   *
+   * The value is the canvas's `--card`, under a name shadcn does not use.
+   */
+  --surface-card: #fff;
   /* The drawn radio pair's selected background — FieldRender.tsx:163. Added
    * for pass 3's sittings question. Collides with nothing: shadcn has no
    * `--panel`, so unlike `--card` and `--accent` it is safe to declare here. */
@@ -75,4 +92,52 @@
    */
   --shadow-card:
     0 1px 2px rgba(22, 34, 28, 0.06), 0 10px 26px rgba(22, 34, 28, 0.05);
+}
+
+/*
+ * ===================================================================
+ * DARK — Claude Design's values, from the builder canvas
+ * ===================================================================
+ * `Registration Form.dc.html`, which rules this form's light values, is
+ * LIGHT ONLY, and registration-form-tokens.css records that as the canvas's
+ * own decision rather than an omission: "A public page a school links
+ * students to from a letter has no theme toggle to read."
+ *
+ * THAT REASONING DOES NOT REACH THIS FORM. The admission form is behind
+ * sign-in, inside the portal chrome, and NavBar draws a theme toggle directly
+ * above it. A light-only palette there is not a decision; it is a surface
+ * that half-disappears when the applicant uses a control the page itself
+ * offers.
+ *
+ * So the dark values are lifted from the sibling that has them —
+ * `design/canvas/Registration Form Builder.dc.html`, block
+ * `[data-theme="dark"]` — which registration-form-tokens.css already names as
+ * the family's dark source. Not improvised: portal-tokens.css lifted the same
+ * four text values from the same place, and they match byte for byte.
+ *
+ * `--card` and `--accent` stay undeclared here for the collision reasons
+ * documented at the top; the canvas's dark `--card` is carried by
+ * `--surface-card` instead.
+ *
+ * SCOPED ON `.dark`, NOT `[data-theme]` ON THIS ELEMENT. next-themes is
+ * configured `attribute="class"` (theme-provider.tsx:12), so the signal is a
+ * `.dark` on <html>. portal-tokens.css:52 records the same trap: scoping to
+ * `.qhub-admission-form[data-theme="dark"]` would match nothing. The
+ * `[data-theme="dark"]` ancestor form is kept beside it so the sheet still
+ * works under a host that sets the attribute instead.
+ */
+.dark .qhub-admission-field,
+.dark .qhub-admission-form,
+[data-theme="dark"] .qhub-admission-field,
+[data-theme="dark"] .qhub-admission-form {
+  --txt: #eceff3;
+  --txt2: #b2bac4;
+  --txt3: #89929d;
+  --txt4: #6c7480;
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --panel: rgba(255, 255, 255, 0.045);
+  --neg: #e08464;
+  --surface-card: rgba(255, 255, 255, 0.045);
+  --shadow-card:
+    0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 30px rgba(0, 0, 0, 0.35);
 }
