@@ -54,5 +54,9 @@
   --txt3: #6e7884;
   --txt4: #9aa3ad;
   --line-strong: #dce2e9;
+  /* The drawn radio pair's selected background — FieldRender.tsx:163. Added
+   * for pass 3's sittings question. Collides with nothing: shadcn has no
+   * `--panel`, so unlike `--card` and `--accent` it is safe to declare here. */
+  --panel: #f5f7fa;
   --neg: #b4553c;
 }

@@ -432,8 +432,20 @@ export const STEP_FIELDS: Record<FormStep, string[]> = {
     "o_level",
     "other_documents",
   ],
-  [FormStep.QUALIFICATION_FIELDS]: ["combined_result", "awaiting_result"],
+  [FormStep.QUALIFICATION_FIELDS]: ["awaiting_result"],
+  /*
+   * `combined_result` moved here from QUALIFICATION_FIELDS with B204's pass 3,
+   * which puts the sittings question at the top of this step. This mapping is
+   * what routes a failed field to the step that can fix it, so it has to move
+   * with the control or the applicant gets an error on a step that no longer
+   * holds the field.
+   *
+   * Safe because the conditions are exact complements: the schema requires
+   * `combined_result` only under `if (!data.awaiting_result)`, and this step
+   * renders fields only when `awaiting_result` is false.
+   */
   [FormStep.EXAM_SITTING]: [
+    "combined_result",
     "first_sitting_type",
     "first_sitting_year",
     "first_sitting_exam_number",

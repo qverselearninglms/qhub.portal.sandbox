@@ -63,7 +63,8 @@ describe("the drawn control treatment", () => {
 describe("the token scope the fields carry", () => {
   const css = read(TOKENS)
 
-  it("defines the six tokens the treatment reads", () => {
+  it("defines every token the treatment reads", () => {
+    // `--panel` joined for pass 3's radio pair; it collides with no shadcn token.
     for (const token of [
       "--txt",
       "--txt2",
@@ -71,6 +72,7 @@ describe("the token scope the fields carry", () => {
       "--txt4",
       "--line-strong",
       "--neg",
+      "--panel",
     ]) {
       expect(css).toContain(`${token}:`)
     }

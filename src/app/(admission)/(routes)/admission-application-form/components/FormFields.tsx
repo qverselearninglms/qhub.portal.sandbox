@@ -69,6 +69,7 @@ const CONTROL = {
 function FieldShell({
   name,
   label,
+  help,
   required,
   className,
   error,
@@ -76,6 +77,15 @@ function FieldShell({
 }: {
   name: FieldName
   label: string
+  /**
+   * The drawn help line — FieldRender.tsx:386-397. 12px, `--txt3`, 6px above,
+   * line-height 1.5, and BELOW the control rather than under the label.
+   *
+   * B204 put the boolean questions' `description` here: the drawn radio pair
+   * has no description slot of its own, and this is where the canvas renders
+   * `f.helpOn`.
+   */
+  help?: string
   required?: boolean
   className?: string
   error?: FieldError
@@ -99,6 +109,18 @@ function FieldShell({
         ) : null}
       </div>
       {children}
+      {help ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt3)",
+            marginTop: 6,
+            lineHeight: 1.5,
+          }}
+        >
+          {help}
+        </div>
+      ) : null}
       {error?.message ? (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
           {error.message}
@@ -228,6 +250,131 @@ export function FormSelect({
   )
 }
 
+/*
+ * ===========================================================================
+ * THE DRAWN RADIO PAIR — FieldRender.tsx:156-209
+ * ===========================================================================
+ * The registration form draws a single-choice question as a row of option
+ * buttons with a ring-and-dot, never as a native radio and never as a switch.
+ * `controlKind()`'s comment says a yes/no question is drawn this way, which is
+ * why B204 ruled the four boolean questions onto it.
+ *
+ * THE ON-STATE COLOUR IS THE SCHOOL'S BRAND PRIMARY, per B204 ask 4 q2: the
+ * accent on this signed-in surface is the portal's, the one
+ * branding-style.tsx sets. In the registration form the same slot takes that
+ * form's `brand` prop, so `var(--primary)` is the equivalent here, NOT the
+ * register sheet's #1d5fbf — which B204 clarified is that canvas's default
+ * brand colour rather than a separate accent.
+ *
+ * Used by pass 3 for the sittings question. The four boolean questions and the
+ * review step's hand-rolled pair are B204's ask 5, still to be folded in.
+ */
+interface FormRadioPairProps {
+  name: FieldName
+  label: string
+  options: Array<{ value: string; label: string }>
+  help?: string
+  required?: boolean
+  className?: string
+  disabled?: boolean
+}
+
+export function FormRadioPair({
+  name,
+  label,
+  options,
+  help,
+  required,
+  className,
+  disabled,
+}: FormRadioPairProps) {
+  const {
+    setValue,
+    watch,
+    formState: { errors },
+  } = useFormContext<FormDefaultValues>()
+  const value = watch(name) as string
+  const error = errors[name] as FieldError | undefined
+
+  return (
+    <FieldShell
+      name={name}
+      label={label}
+      help={help}
+      required={required}
+      className={className}
+      error={error}
+    >
+      {/*
+       * `role="radiogroup"` and `aria-checked` are not in the drawn markup,
+       * which uses bare buttons. They are added because this replaces real
+       * radio semantics and a screen reader would otherwise hear a row of
+       * unrelated buttons — the same reasoning that kept `aria-invalid` in
+       * pass 1: assistive semantics are not a visual decision.
+       */}
+      <div
+        role="radiogroup"
+        aria-label={label}
+        style={{ display: "flex", gap: 8 }}
+      >
+        {options.map((option) => {
+          const on = value === option.value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled}
+              onClick={() =>
+                setValue(name, option.value as never, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                })
+              }
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                background: on ? "var(--panel)" : "#fff",
+                border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
+                borderRadius: 11,
+                padding: "10px 13px",
+                fontSize: 13.5,
+                color: "var(--txt)",
+                cursor: disabled ? "default" : "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              <span
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 999,
+                  border: `1px solid ${on ? "var(--primary)" : "var(--line-strong)"}`,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: on ? "var(--primary)" : "transparent",
+                  }}
+                />
+              </span>
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+    </FieldShell>
+  )
+}
+
 // ─── FormSwitch ──────────────────────────────────────────────────────────────
 interface FormSwitchProps {
   name: FieldName
@@ -329,11 +476,54 @@ export function FormTextarea({
   )
 }
 
+/**
+ * WHAT A FILE FIELD ACCEPTS, BUILT FROM THE FIELD ITSELF.
+ *
+ * The drawn format is `acceptLine()` in
+ * `registration-form/components/field-renderer.ts:206-215`:
+ * `${accept.join(", ")} · up to ${maxMB} MB`, with a middle dot.
+ *
+ * This replaces a hand-typed "Max 5MB • Images, PDF, DOC", which was wrong on
+ * the passport upload: that field narrows `accept` to three image types while
+ * the sentence still advertised PDF and DOC, so it promised formats the input
+ * rejected. B204 ruled the line is "always built from the field's own accept
+ * and max size, never typed by hand", which makes that class of drift
+ * unrepresentable rather than merely fixed.
+ */
+export function acceptLine(accept: string, maxMB: number): string {
+  const LABELS: Record<string, string> = {
+    "image/*": "Images",
+    "image/jpeg": "JPG",
+    "image/jpg": "JPG",
+    "image/png": "PNG",
+    "image/webp": "WEBP",
+    "application/pdf": "PDF",
+    ".pdf": "PDF",
+    ".doc": "DOC",
+    ".docx": "DOCX",
+  }
+
+  const seen: string[] = []
+  for (const raw of accept.split(",")) {
+    const token = raw.trim()
+    if (token === "") continue
+    // An unmapped token degrades to its own extension or subtype rather than
+    // being dropped: a silently shortened list would under-promise.
+    const shown =
+      LABELS[token.toLowerCase()] ??
+      token.replace(/^\./, "").replace(/^.*\//, "").toUpperCase()
+    if (!seen.includes(shown)) seen.push(shown)
+  }
+
+  return `${seen.join(", ")} · up to ${maxMB} MB`
+}
+
 // ─── FormFileUpload ──────────────────────────────────────────────────────────
 interface FormFileUploadProps {
   name: FieldName
   label: string
   accept?: string
+  maxMB?: number
   required?: boolean
   className?: string
   disabled?: boolean
@@ -344,6 +534,7 @@ export function FormFileUpload({
   name,
   label,
   accept = "image/*,.pdf,.doc,.docx",
+  maxMB = 5,
   required,
   className,
   disabled,
@@ -420,7 +611,7 @@ export function FormFileUpload({
           Click to upload or drag & drop
         </span>
         <span className="mt-1 text-xs text-muted-foreground">
-          Max 5MB • Images, PDF, DOC
+          {acceptLine(accept, maxMB)}
         </span>
         <input
           type="file"
