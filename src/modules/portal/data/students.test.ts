@@ -424,7 +424,10 @@ describe("the portal page's student roll", () => {
     // ways — 60 minutes idle and the 12-hour cap — and all three run the same
     // reset. Which is the point of this test rather than a complication of it:
     // there is one place the roll is reset, and every ending goes through it.
-    const signOutFrom = page.indexOf("const endPortalSession = () => {")
+    // Memoised since the onUnauthorized hook came to depend on its identity.
+    const signOutFrom = page.indexOf(
+      "const endPortalSession = useCallback(() => {"
+    )
     const signOutTo = page.indexOf('cardsDispatch({ type: "signOut" })')
 
     expect(switchTo).toBeGreaterThan(switchFrom)

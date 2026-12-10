@@ -319,9 +319,15 @@ describe("the portal page's wiring", () => {
    * was lifted out of the prop, and why every assertion below reads it here.
    */
   const teardown = (() => {
-    const start = code.indexOf("const endPortalSession = () => {")
+    // Memoised since the onUnauthorized hook came to depend on its identity:
+    // as a plain arrow the effect re-registered the hook every render, and a
+    // refusal arriving in that gap reached nothing. The BODY below is what
+    // these cases are about, and it did not change with the wrapper.
+    const start = code.indexOf("const endPortalSession = useCallback(() => {")
 
-    return start === -1 ? "" : code.slice(start, code.indexOf("\n  }", start))
+    return start === -1
+      ? ""
+      : code.slice(start, code.indexOf("\n  }, [", start))
   })()
 
   it("runs one teardown for a sign-out and for an expiry alike", () => {

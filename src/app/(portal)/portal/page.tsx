@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 
 import { errorMessage, serverWords } from "@/lib/api-error"
 import { Overview } from "@/modules/portal/components/Overview"
@@ -260,7 +260,12 @@ import {
   storeAuthTokens,
 } from "@/lib/auth/backendAuth"
 import { seedSessionDrafts } from "@/lib/session/drafts"
-import { clearSessionStart } from "@/lib/session/store"
+import apiClient from "@/lib/clients/apiClient"
+import {
+  clearSessionStart,
+  readSessionEnd,
+  writeSessionEnd,
+} from "@/lib/session/store"
 import { useSessionTimeout } from "@/lib/session/useSessionTimeout"
 import { staffEmailPlaceholder, useTenantChrome } from "@/lib/tenant/chrome"
 import { useTenant } from "@/lib/tenant/tenant-context"
@@ -1913,7 +1918,15 @@ export default function PortalPage() {
    * across a load, so the leftover bearer reaches no portal surface — and the
    * shared-origin question is one decision, not one this slice makes twice.
    */
-  const endPortalSession = () => {
+  /*
+   * STABLE IDENTITY, because the onUnauthorized effect below depends on it.
+   * As a plain arrow this was a new function every render, so the effect
+   * re-ran every render: it cleared the hook and re-registered it, and a
+   * refusal arriving in that window reached nothing. Every value it touches is
+   * already stable — the setters, `qc` and `cardsDispatch` — so there is no
+   * stale closure to introduce by memoising it.
+   */
+  const endPortalSession = useCallback(() => {
     setRole(null)
     setMe("")
     // With the name, the identity: whoever signs in next is somebody else until
@@ -1959,7 +1972,7 @@ export default function PortalPage() {
     // Lands on an empty sign-in card, as /learn does: not the address
     // typed before a forgot trip.
     cardsDispatch({ type: "signOut" })
-  }
+  }, [cardsDispatch, qc])
 
   /**
    * Which app's session the bearers in this tab belong to.
@@ -1993,6 +2006,60 @@ export default function PortalPage() {
    * thread or the fee it was typed against. Passing them up through here would
    * re-render the whole shell on every keystroke of a reply.
    */
+  /**
+   * THE SERVER'S REFUSAL, WHICH NOTHING ON THIS PAGE WAS READING.
+   *
+   * Every other link in this chain already existed. The effect below sets this
+   * tab's session app to "portal"; `noteRefusedRefresh` writes a session-end
+   * record for that app when a refresh is refused; `PortalSignIn` mounts
+   * `SessionEndedBanner` to explain it. Only the consumer was missing — so the
+   * record was written and never read, and the shell stayed signed-in with a
+   * dead bearer.
+   *
+   * What that looked like: the bell polls notifications every
+   * MESSAGES_POLL_MS from every screen, gated on `role !== null`. But `role`
+   * is state set once when a shell opens — it records that a session existed,
+   * not that a bearer is still good. So an expired session left this page
+   * asking an authenticated endpoint on a cadence forever, 401 every time,
+   * with no banner, no sign-in card and nothing in the interface to say why
+   * the screen had quietly stopped updating.
+   *
+   * `/learn` has had this handler since bundle 71; this is the same shape. Two
+   * deliberate differences: no drafts are gathered, because this page passes
+   * no `drafts` option either — its composers name their own against the
+   * thread or fee they were typed on — and the reason is left as the refusal
+   * wrote it, since `endPortalSession` does not take one.
+   *
+   * GUARDED ON THE RECORD EXISTING, which is the only honest signal that a
+   * refusal actually happened. A 401 on a request that never tried to refresh
+   * — a wrong password at sign-in, most often — leaves no record, and must not
+   * sign anybody out.
+   */
+  useEffect(() => {
+    if (role === null) return
+
+    apiClient.setHooks({
+      onUnauthorized: () => {
+        const refused = readSessionEnd("portal")
+        if (refused === null) return
+
+        // The refusal path cannot see which screen this tab is on: a request
+        // failing in the background has no view. This fills that in, so the
+        // sign-in card can return the registrar to where they were.
+        writeSessionEnd("portal", {
+          ...refused,
+          view,
+          where: portalScreenLabel(role, view),
+          ...(meId === "" ? {} : { account: meId }),
+        })
+
+        endPortalSession()
+      },
+    })
+
+    return () => apiClient.setHooks({ onUnauthorized: undefined })
+  }, [endPortalSession, meId, role, view])
+
   const sx = useSessionTimeout({
     app: "portal",
     authed: role !== null,
