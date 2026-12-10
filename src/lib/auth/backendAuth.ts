@@ -442,43 +442,6 @@ const noteRefusedRefresh = (error: unknown): void => {
   })
 }
 
-/**
- * A SESSION THAT CANNOT BE RENEWED, WHERE THE SERVER NEVER SAID SO.
- *
- * `noteRefusedRefresh` covers the case where /auth/refresh answered with a
- * refusal to read. Two other paths end a session just as finally and recorded
- * nothing at all:
- *
- *  - there is no refresh token to send, so the request is never made;
- *  - the response came back without an access token in it.
- *
- * Both left the shell signed-in with a bearer it could not renew. Nothing
- * consumed a record because none was written, so the session never ended, the
- * banner never appeared, and every polling read — the bell is one, on a timer
- * from every screen — answered 401 for as long as the tab stayed open.
- *
- * GUARDED ON AN ACCESS TOKEN HAVING EXISTED, which is what makes this a
- * SESSION ending rather than a request failing. Someone who was never signed
- * in has no access token, so a 401 on their behalf writes nothing and they are
- * shown no banner — the same distinction `noteRefusedRefresh`'s caller relies
- * on, and the reason a mistyped password at sign-in must not sign anybody out.
- *
- * "refresh" is the existing reason for exactly this: the session could not be
- * renewed. No new vocabulary.
- */
-const noteUnrenewableSession = (): void => {
-  const app = tabSessionApp
-  if (app === null || !apiClient.hasAuthToken() || readSessionEnd(app)) return
-
-  writeSessionEnd(app, {
-    view: null,
-    drafts: {},
-    at: Date.now(),
-    reason: "refresh",
-    where: null,
-  })
-}
-
 const refreshWithBackend = async (): Promise<string | null> => {
   if (refreshInFlight) {
     logRefreshDebug("join-in-flight")
@@ -490,11 +453,6 @@ const refreshWithBackend = async (): Promise<string | null> => {
     const refreshToken = getStoredRefreshToken()
     if (!refreshToken) {
       logRefreshDebug("missing-refresh-token")
-      // A bearer with nothing to renew it is a dead session, not a passing
-      // failure — and leaving the access token in place meant it was sent
-      // again on the next poll, and the next, each one answering 401.
-      noteUnrenewableSession()
-      clearStoredAuthTokens()
       return null
     }
 
@@ -510,10 +468,6 @@ const refreshWithBackend = async (): Promise<string | null> => {
 
       if (!nextAccessToken) {
         logRefreshDebug("empty-access-token-in-response")
-        // A 200 with no token in it refuses the session as surely as a 401
-        // does; it just does not throw, which is why this path recorded
-        // nothing and the shell stayed signed-in.
-        noteUnrenewableSession()
         clearStoredAuthTokens()
         return null
       }
