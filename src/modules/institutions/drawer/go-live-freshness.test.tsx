@@ -114,7 +114,7 @@ const mount = async () => {
       <QueryClientProvider client={client}>
         <GoLiveChecklistCard
           tenantId={41}
-          shortName="UNILAG"
+          schoolName="University of Lagos"
           onJump={() => {}}
         />
       </QueryClientProvider>

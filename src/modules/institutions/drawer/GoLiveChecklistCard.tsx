@@ -159,11 +159,34 @@ const MARKS: Record<ClauseState, { mark: string; tone: string }> = {
 
 export function GoLiveChecklistCard({
   tenantId,
-  shortName,
+  schoolName,
   onJump,
 }: {
   tenantId: number
-  shortName: string
+  /**
+   * WHAT TO CALL THIS SCHOOL in the six places this card names it.
+   *
+   * ===================================================================
+   * THE FULL NAME, NOT THE SHORT NAME — ASK 11
+   * ===================================================================
+   * This prop used to be `shortName`, and the call site filled it from
+   * `institution.shortName`, which the estate payload DERIVES from the
+   * school's name when nobody has confirmed one. So the console showed
+   * invented initials in the same voice it uses for a confirmed short name:
+   * "Mark KSU live" for a school that has never agreed to be KSU, in the
+   * dialog that hands its registry over.
+   *
+   * The fix is the full name, which is never wrong, where derived initials
+   * can be. Ask 11 also rules the condition for getting the short name back:
+   * a `shortNameConfirmed` boolean on the institution payload, which does not
+   * exist yet. Until it does, EVERY short name is treated as unconfirmed —
+   * that fails safe and it ships today. No speculative branch is written here
+   * for a field that cannot yet be true.
+   *
+   * Renamed because a prop called `shortName` holding a full name is the bug
+   * waiting to be put back by the next person to read the call site.
+   */
+  schoolName: string
   /**
    * B206 §1's jump. The DRAWER performs it, not this card: switching tab is
    * the drawer's state, and the same-tab jumps scroll a container this card
@@ -301,7 +324,7 @@ export function GoLiveChecklistCard({
     return (
       <Shell pill="LIVE" ready>
         <div style={{ fontSize: 14, fontWeight: 600, marginTop: 10 }}>
-          Live · managed by {shortName}&apos;s registry
+          Live · managed by {schoolName}&apos;s registry
         </div>
 
         {live.at !== null && (
@@ -420,9 +443,13 @@ export function GoLiveChecklistCard({
         })}
       </div>
 
+      {/*
+       * No name passed: since ask 11 the placeholder guesses no prefix, and
+       * that was this box's only use for one. A prop kept "in case" is how a
+       * school name finds its way back into a reference format.
+       */}
       <TestRegistrationBox
         tenantId={tenantId}
-        shortName={shortName}
         recorded={items.some(
           (item) => item.key === TEST_REGISTRATION && item.state === "done"
         )}
@@ -430,7 +457,7 @@ export function GoLiveChecklistCard({
 
       <MarkLive
         tenantId={tenantId}
-        shortName={shortName}
+        schoolName={schoolName}
         ready={ready}
         outstanding={total - done}
       />
@@ -460,11 +487,9 @@ export function GoLiveChecklistCard({
  */
 function TestRegistrationBox({
   tenantId,
-  shortName,
   recorded,
 }: {
   tenantId: number
-  shortName: string
   recorded: boolean
 }) {
   const queryClient = useQueryClient()
@@ -527,7 +552,16 @@ function TestRegistrationBox({
             <input
               value={reference}
               onChange={(event) => setReference(event.target.value)}
-              placeholder={`REG-${shortName}-00001`}
+              /*
+               * ASK 11, and ask 12's UI half with it: the placeholder guesses
+               * NO prefix. It used to interpolate a short name that may have
+               * been derived initials, so it advertised a reference format the
+               * registration form does not necessarily issue — a school whose
+               * form prefixes KSU would be shown REG-KASU-00001 to copy.
+               * The operator has the reference in front of them on the done
+               * screen; the console's job is to stop guessing at it.
+               */
+              placeholder="Reference from the done screen"
               aria-label="Test registration reference"
               style={{
                 flex: 1,
@@ -745,12 +779,12 @@ function Shell({
  */
 function MarkLive({
   tenantId,
-  shortName,
+  schoolName,
   ready,
   outstanding,
 }: {
   tenantId: number
-  shortName: string
+  schoolName: string
   ready: boolean
   outstanding: number
 }) {
@@ -792,7 +826,7 @@ function MarkLive({
         >
           {ready
             ? "Every row is met."
-            : `${outstanding} row${outstanding === 1 ? "" : "s"} to finish before ${shortName} can go live.`}
+            : `${outstanding} row${outstanding === 1 ? "" : "s"} to finish before ${schoolName} can go live.`}
         </span>
 
         <button
@@ -811,7 +845,7 @@ function MarkLive({
             whiteSpace: "nowrap",
           }}
         >
-          Mark {shortName} live
+          Mark {schoolName} live
         </button>
       </div>
 
@@ -837,7 +871,7 @@ function MarkLive({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={`Mark ${shortName} live?`}
+            aria-label={`Mark ${schoolName} live?`}
             style={{
               width: 440,
               maxWidth: "100%",
@@ -848,7 +882,7 @@ function MarkLive({
             }}
           >
             <div style={{ fontSize: 17, fontWeight: 600 }}>
-              Mark {shortName} live?
+              Mark {schoolName} live?
             </div>
 
             <div
@@ -859,7 +893,7 @@ function MarkLive({
                 lineHeight: 1.55,
               }}
             >
-              {shortName}&apos;s registry takes over the registration form and
+              {schoolName}&apos;s registry takes over the registration form and
               admission list. Here they become read-only. Payments, settlements
               and support stay with Qverse.
             </div>

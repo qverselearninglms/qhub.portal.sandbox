@@ -89,7 +89,7 @@ async function render(
   return renderToStaticMarkup(
     createElement(GoLiveChecklistCard, {
       tenantId: 7,
-      shortName: "KASU",
+      schoolName: "Kaduna State University",
       // This file renders to static markup and asserts strings; the jump is
       // exercised in go-live-jump-run.test.ts, which has a DOM.
       onJump: () => {},
@@ -386,8 +386,10 @@ describe("the go-live checklist card", () => {
   it("offers the verb, disabled, and says how many rows are left", async () => {
     const html = await render(AT_HEAD)
 
-    expect(html).toContain("Mark KASU live")
-    expect(html).toContain("1 row to finish before KASU can go live.")
+    expect(html).toContain("Mark Kaduna State University live")
+    expect(html).toContain(
+      "1 row to finish before Kaduna State University can go live."
+    )
 
     // Greyed and disabled, which is the canvas's own treatment: the reason
     // sits beside the control rather than inside a refusal.
@@ -429,10 +431,12 @@ describe("the go-live checklist card", () => {
     })
 
     expect(html).toContain("LIVE</span>")
-    expect(html).toContain("Live · managed by KASU&#x27;s registry")
+    expect(html).toContain(
+      "Live · managed by Kaduna State University&#x27;s registry"
+    )
     expect(html).toContain("Marked live 31 Oct 2026 · 18:42 by A. Rivera.")
 
-    expect(html).not.toContain("Mark KASU live")
+    expect(html).not.toContain("Mark Kaduna State University live")
     expect(html).not.toContain("Test registration</div>")
     expect(html).not.toContain("Contract published")
   })
@@ -447,7 +451,8 @@ describe("the go-live checklist card", () => {
     expect(html).toContain("Marked live 31 Oct 2026 · 18:42.")
 
     // Anchored on the sentence, not on " by ": the live heading itself reads
-    // "managed by KASU's registry", so the loose form matched that and failed.
+    // "managed by {the school}'s registry", so the loose form matched that and
+    // failed. Written without the name since ask 11 changed which name it is.
     expect(html).not.toContain("18:42 by")
   })
 
@@ -462,7 +467,7 @@ describe("the go-live checklist card", () => {
   it("treats an absent live field as not live", async () => {
     const html = await render(AT_HEAD)
 
-    expect(html).toContain("Mark KASU live")
+    expect(html).toContain("Mark Kaduna State University live")
     expect(html).not.toContain("Live · managed by")
   })
 
@@ -549,14 +554,26 @@ describe("the go-live checklist card", () => {
   })
 
   /**
-   * FIVE DIGITS, which is the whole of B148 §4. The canvas gated on four while
-   * production mints five, so a placeholder lifted as originally drawn would
-   * have shown an operator a shape their own done screen never produces.
+   * SUPERSEDED BY B207 ASK 11, and worth recording why rather than deleting.
+   *
+   * This case used to pin FIVE digits in the placeholder — B148 §4, because
+   * the canvas drew four while production mints five, and a four-digit
+   * placeholder showed an operator a shape their own done screen never
+   * produces. That reasoning was right about the digits and wrong about the
+   * premise underneath: the placeholder should not have been modelling a
+   * reference at all.
+   *
+   * The prefix was the real defect. It interpolated a short name that may be
+   * DERIVED initials, while the registration form issues its own prefix from
+   * a separate column that can differ — so the console confidently showed
+   * `REG-KASU-00001` to a school whose form mints `REG-KSU-00001`. No digit
+   * count fixes that. Ask 11 removes the guess: the operator has the
+   * reference in front of them, and the field says so.
    */
-  it("places five digits in the placeholder, which is what production mints", async () => {
+  it("guesses no reference format in the placeholder", async () => {
     const html = await render(withDetails("todo"))
 
-    expect(html).toContain("REG-KASU-00001")
-    expect(html).not.toContain("REG-KASU-0001")
+    expect(html).toContain("Reference from the done screen")
+    expect(html).not.toMatch(/REG-/)
   })
 })

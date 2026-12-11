@@ -104,9 +104,20 @@ export function OverviewTab({
         checklist's rows and the short-name field are the two widest things on
         this tab and were the two most squeezed.
       */}
+      {/*
+       * ASK 11: the FULL name, not `institution.shortName`.
+       *
+       * The estate payload derives a short name from the school's name when
+       * none is confirmed, so the old `institution.shortName ?? name` handed
+       * this card invented initials and the card rendered them exactly as it
+       * renders a confirmed one. When `shortNameConfirmed` lands on the
+       * payload, confirmed schools get their short name back here — and that
+       * is also the commit that clears the eight dead `?? institution.name`
+       * fallbacks, since `shortName` is never null.
+       */}
       <GoLiveChecklistCard
         tenantId={institution.id}
-        shortName={institution.shortName ?? institution.name}
+        schoolName={institution.name}
         onJump={onGoLiveJump}
       />
 
