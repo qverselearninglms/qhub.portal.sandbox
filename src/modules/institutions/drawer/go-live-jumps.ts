@@ -1,10 +1,17 @@
 import type { DrawerTab } from "@/modules/institutions/drawer/DrawerMenu"
+/*
+ * THE LEAF, NOT THE COMPONENTS. Importing these from the cards that render
+ * them put this module and `GoLiveChecklistCard` in a cycle — the card needs
+ * the table to draw a row's icon — and a cycle here resolves to `undefined`
+ * rather than throwing, so row 13's anchor silently vanished and its jump
+ * scrolled nowhere.
+ */
 import {
   GO_LIVE_ANCHOR,
   TEST_REGISTRATION_ANCHOR,
-} from "@/modules/institutions/drawer/GoLiveChecklistCard"
-import { SHORT_NAME_ANCHOR } from "@/modules/institutions/drawer/ShortNameCard"
-import { GATEWAY_READINESS_ANCHOR } from "@/modules/institutions/drawer/GatewayReadinessCard"
+  SHORT_NAME_ANCHOR,
+  GATEWAY_READINESS_ANCHOR,
+} from "@/modules/institutions/drawer/go-live-anchors"
 
 /**
  * B206 §1 — WHERE EACH GO-LIVE ROW IS FIXED.

@@ -73,11 +73,9 @@ type ShortName = {
 
 const MAX = 20
 
-/**
- * B206 row 2's target. The row is fixed on Overview, so the jump scrolls here
- * and focuses the input rather than switching tab.
- */
-export const SHORT_NAME_ANCHOR = "go-live-short-name"
+import { SHORT_NAME_ANCHOR } from "@/modules/institutions/drawer/go-live-anchors"
+
+export { SHORT_NAME_ANCHOR }
 
 export function ShortNameCard({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
@@ -141,6 +139,11 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
         border: "1px solid var(--line-strong)",
         background: "var(--card)",
         padding: "16px 18px",
+        // B207 ask 7's 16px, and ask 3's transition. The resting box-shadow is
+        // none — this card ships flat — and the jump restores whatever it
+        // finds rather than assuming that.
+        scrollMarginTop: 16,
+        transition: "box-shadow .3s",
       }}
     >
       <div

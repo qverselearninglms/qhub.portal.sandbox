@@ -53,12 +53,9 @@ import { useTenantGatewayConfig } from "@/modules/platform-gateway/hooks/use-pla
  * Reported rather than invented. Nothing else on the card is affected: the
  * pill, the header and all eleven rows are fully supported.
  */
-/**
- * B206 row 3's target on Payments. Declared even though this card is currently
- * the tab's first child: §3 asks for the named card, and a later card inserted
- * above it must not silently turn the jump into a scroll-to-top.
- */
-export const GATEWAY_READINESS_ANCHOR = "go-live-gateway-readiness"
+import { GATEWAY_READINESS_ANCHOR } from "@/modules/institutions/drawer/go-live-anchors"
+
+export { GATEWAY_READINESS_ANCHOR }
 
 export function GatewayReadinessCard({ tenantId }: { tenantId: number }) {
   const { data } = useTenantGatewayConfig(tenantId)
@@ -85,6 +82,10 @@ export function GatewayReadinessCard({ tenantId }: { tenantId: number }) {
         borderRadius: 20,
         boxShadow: "var(--shadow-card)",
         padding: "18px 22px",
+        // B207 ask 7: the anchored card scrolls to the top of the scroll
+        // container with 16px above it. No ring here — a cross-tab jump
+        // announces itself with the banner instead.
+        scrollMarginTop: 16,
       }}
     >
       <div

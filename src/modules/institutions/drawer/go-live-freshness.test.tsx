@@ -112,7 +112,11 @@ const mount = async () => {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <GoLiveChecklistCard tenantId={41} shortName="UNILAG" />
+        <GoLiveChecklistCard
+          tenantId={41}
+          shortName="UNILAG"
+          onJump={() => {}}
+        />
       </QueryClientProvider>
     )
   })

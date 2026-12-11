@@ -47,6 +47,16 @@ import { BillingTab } from "@/modules/institutions/drawer/BillingTab"
 import { ProgrammesScreen } from "@/modules/platform-programmes/components/ProgrammesScreen"
 import { SettlementsTab } from "@/modules/institutions/drawer/SettlementsTab"
 import { SETTLEMENT_TERMS_ANCHOR } from "@/modules/institutions/drawer/SettlementTermsCard"
+import type {
+  GoLiveClause,
+  GoLiveJump,
+} from "@/modules/institutions/drawer/go-live-jumps"
+import {
+  flashRing,
+  staysHere,
+  revealAndFocus,
+  whenPresent,
+} from "@/modules/institutions/drawer/go-live-jump-run"
 import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
@@ -111,11 +121,59 @@ export function InstitutionDrawer({
         ?.scrollIntoView({ block: "start" })
     }, 0)
   }
+
+  /*
+   * B206 §1's jump, performed HERE because both halves of it are the drawer's:
+   * the tab is this component's state, and the thing that scrolls is the body
+   * below, which the checklist card does not own.
+   *
+   * TWO SHAPES, and §4 is explicit that they are not the same gesture. A row
+   * fixed on Overview does not switch tab and gets no banner — it scrolls, the
+   * card is ringed and its input takes focus. A row fixed elsewhere switches
+   * tab, puts the body back to the top, and then scrolls its named card into
+   * view if it has one.
+   *
+   * THE SCROLL WAITS FOR THE ELEMENT, not for a number of milliseconds
+   * (B207 ask 7). Two of these destinations paint nothing until their own read
+   * resolves, so a fixed delay lands on an empty tab on a slow morning and on
+   * the right card on a fast one — the worst kind of bug to be told about.
+   */
+  const jumpToFix = (_clause: GoLiveClause, jump: GoLiveJump) => {
+    if (staysHere(jump) && jump.anchor !== undefined) {
+      const anchor = jump.anchor
+
+      whenPresent(document, anchor, revealAndFocus, window.setTimeout)
+      flashRing(document, anchor, window.setTimeout)
+      return
+    }
+
+    setTab(jump.tab)
+
+    const body = bodyRef.current
+
+    if (body !== null) body.scrollTop = 0
+
+    if (jump.anchor !== undefined) {
+      whenPresent(
+        document,
+        jump.anchor,
+        (el) => el.scrollIntoView({ block: "start" }),
+        window.setTimeout
+      )
+    }
+  }
   const [openingSession, setOpeningSession] = useState(false)
   const [escalating, setEscalating] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [session, setSession] = useState<SupportSession | null>(null)
   const [reason, setReason] = useState("")
+
+  /*
+   * The drawer body — the element that scrolls, and the one B206 §3 means by
+   * "the drawer body scrolls to the top". A ref rather than an id, because
+   * this component owns it and nothing outside needs to find it.
+   */
+  const bodyRef = useRef<HTMLDivElement | null>(null)
 
   // Read back once the offboarding confirm settles — the same ref the quota
   // confirm uses to carry its value out of the shared dialog.
@@ -584,6 +642,7 @@ export function InstitutionDrawer({
         <DrawerMenu tab={tab} onTab={setTab} tenantId={institution.id} />
 
         <div
+          ref={bodyRef}
           style={{
             flex: "1 1 auto",
             minWidth: 0,
@@ -595,6 +654,7 @@ export function InstitutionDrawer({
             <OverviewTab
               institution={institution}
               onAudit={() => setTab("audit")}
+              onGoLiveJump={jumpToFix}
             />
           )}
 

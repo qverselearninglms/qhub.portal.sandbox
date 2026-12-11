@@ -10,6 +10,30 @@ import { useState } from "react"
 
 import { serverWords } from "@/lib/api-error"
 import apiClient from "@/lib/clients/apiClient"
+import {
+  detailLine,
+  UNEVALUATABLE,
+} from "@/modules/institutions/drawer/go-live-detail"
+export { detailLine, UNEVALUATABLE }
+export {
+  GO_LIVE_ANCHOR,
+  TEST_REGISTRATION_ANCHOR,
+  TEST_REGISTRATION_RING,
+} from "@/modules/institutions/drawer/go-live-anchors"
+import {
+  GO_LIVE_ANCHOR,
+  TEST_REGISTRATION_ANCHOR,
+  TEST_REGISTRATION_RING,
+} from "@/modules/institutions/drawer/go-live-anchors"
+import {
+  jumpFor,
+  type GoLiveClause,
+  type GoLiveJump,
+} from "@/modules/institutions/drawer/go-live-jumps"
+import {
+  GLYPH_PATHS,
+  goLiveIcon,
+} from "@/modules/institutions/drawer/go-live-icon"
 
 /**
  * IS THIS SCHOOL READY TO GO LIVE? — the MI canvas's GO-LIVE card, pre-live
@@ -127,19 +151,6 @@ export type GoLive = {
  */
 const TEST_REGISTRATION = "test_registration_done"
 
-/**
- * WHERE B206's JUMPS LAND. Both are `id`s rather than refs because the jump is
- * issued from another component — in the cross-tab case from a tab that has not
- * rendered yet — so there is no ref to hold. `SETTLEMENT_TERMS_ANCHOR` is the
- * module's existing shape for exactly this and these follow it.
- *
- * `GO_LIVE_ANCHOR` is what "← Back to checklist" returns to (§3). The other two
- * are §4's same-tab targets: rows 2 and 13 are fixed on Overview, so they
- * scroll and focus rather than switching tab.
- */
-export const GO_LIVE_ANCHOR = "go-live-checklist"
-export const TEST_REGISTRATION_ANCHOR = "go-live-test-registration"
-
 const MARKS: Record<ClauseState, { mark: string; tone: string }> = {
   done: { mark: "✓", tone: "var(--accent)" },
   todo: { mark: "✕", tone: "var(--neg)" },
@@ -149,9 +160,17 @@ const MARKS: Record<ClauseState, { mark: string; tone: string }> = {
 export function GoLiveChecklistCard({
   tenantId,
   shortName,
+  onJump,
 }: {
   tenantId: number
   shortName: string
+  /**
+   * B206 §1's jump. The DRAWER performs it, not this card: switching tab is
+   * the drawer's state, and the same-tab jumps scroll a container this card
+   * does not own. Passed in rather than read from a context, the shape
+   * `onAudit` and `onSettlements` already use.
+   */
+  onJump: (clause: GoLiveClause, jump: GoLiveJump) => void
 }) {
   const read = useQuery({
     queryKey: ["institutions", tenantId, "go-live"],
@@ -359,28 +378,43 @@ export function GoLiveChecklistCard({
 
                 {/*
                  * B147 §5: a line UNDER the label, not a third column, because
-                 * the drawer is narrow. Shown on every row that is not met, and
-                 * always on the twelfth — whose done state is the only place
-                 * the recorded line appears. Hidden on the other met rows, so
-                 * the card stays quiet when things are fine.
+                 * the drawer is narrow.
+                 *
+                 * B207 asks 9 and 10 reduce this to one rule — PRINT THE
+                 * DETAIL WHEN THERE IS ONE, in every state. The server owns
+                 * the reason, and the two older carve-outs were both saying
+                 * that badly: row 13 kept its line when met because the
+                 * recorded reference appears nowhere else, and B206 §5 wanted
+                 * a fixed sentence on an unevaluatable row. Ask 9 settles the
+                 * second — the fixed sentence is only the FALLBACK for an
+                 * unavailable row whose detail is empty, never a replacement
+                 * for a reason the server gave.
                  */}
-                {item.detail !== null &&
-                  (item.state !== "done" || item.key === TEST_REGISTRATION) && (
-                    <div
-                      style={{
-                        fontSize: 11.5,
-                        color:
-                          item.state === "unavailable"
-                            ? "var(--txt4)"
-                            : "var(--txt3)",
-                        lineHeight: 1.45,
-                        marginTop: 1,
-                      }}
-                    >
-                      {item.detail}
-                    </div>
-                  )}
+                {detailLine(item) !== null && (
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color:
+                        item.state === "unavailable"
+                          ? "var(--txt4)"
+                          : "var(--txt3)",
+                      lineHeight: 1.45,
+                      marginTop: 1,
+                    }}
+                  >
+                    {detailLine(item)}
+                  </div>
+                )}
               </div>
+
+              {/*
+               * B206 §1: "Never render a dead icon." A clause with no target
+               * — today only `qverse_fees_have_an_account`, whose card does
+               * not exist in this console — renders its row with no button
+               * at all rather than one that opens a tab where the row cannot
+               * be fixed. B207 ask 1 ruled that over the alternatives.
+               */}
+              <JumpIcon item={item} onJump={onJump} />
             </div>
           )
         })}
@@ -452,7 +486,10 @@ function TestRegistrationBox({
   })
 
   return (
-    <div id={TEST_REGISTRATION_ANCHOR} style={{ marginTop: 12 }}>
+    <div
+      id={TEST_REGISTRATION_ANCHOR}
+      style={{ marginTop: 12, scrollMarginTop: 16 }}
+    >
       <div style={{ fontSize: 13, fontWeight: 600 }}>Test registration</div>
 
       {recorded ? (
@@ -475,7 +512,18 @@ function TestRegistrationBox({
             from the done screen.
           </div>
 
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <div
+            id={TEST_REGISTRATION_RING}
+            style={{
+              display: "flex",
+              gap: 8,
+              marginTop: 8,
+              // The input's own radius, per ask 4, so the ring follows the
+              // control rather than boxing a row that has no box.
+              borderRadius: 9,
+              transition: "box-shadow .3s",
+            }}
+          >
             <input
               value={reference}
               onChange={(event) => setReference(event.target.value)}
@@ -545,6 +593,67 @@ function TestRegistrationBox({
  * "Mark {short} live" button are one drawn unit and belong in one lift, and a
  * pill that reported LIVE beside no way to get there would be the worse half.
  */
+/**
+ * B206 §2's jump icon — a real `<button>`, keyboard reachable in row order,
+ * 26 x 26 with the canvas's 8px radius and 1px border.
+ *
+ * NOTHING AT ALL when the clause has no target, which is the whole of §1's
+ * "never render a dead icon" at the render site. An empty button of the right
+ * size would still be a tab stop and still look like an affordance.
+ */
+function JumpIcon({
+  item,
+  onJump,
+}: {
+  item: GoLiveItem
+  onJump: (clause: GoLiveClause, jump: GoLiveJump) => void
+}) {
+  const clause = { key: item.key, label: item.label }
+  const jump = jumpFor(clause)
+
+  if (jump === null) return null
+
+  const icon = goLiveIcon(clause, jump, item.state)
+
+  return (
+    <button
+      type="button"
+      onClick={() => onJump(clause, jump)}
+      aria-label={icon.label}
+      title={icon.tooltip}
+      style={{
+        flex: "none",
+        width: 26,
+        height: 26,
+        marginTop: -2,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 8,
+        border: `1px solid ${icon.borderColor}`,
+        background: icon.background,
+        color: icon.color,
+        cursor: "pointer",
+        padding: 0,
+      }}
+    >
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={GLYPH_PATHS[icon.glyph]} />
+      </svg>
+    </button>
+  )
+}
+
 function Shell({
   children,
   pill,

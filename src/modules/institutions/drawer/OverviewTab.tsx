@@ -41,6 +41,10 @@ import type { Institution } from "@/modules/institutions/types"
  * where the draft puts them.
  */
 import { GoLiveChecklistCard } from "@/modules/institutions/drawer/GoLiveChecklistCard"
+import type {
+  GoLiveClause,
+  GoLiveJump,
+} from "@/modules/institutions/drawer/go-live-jumps"
 import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
 import { DeploymentCard } from "@/modules/institutions/drawer/DeploymentCard"
 import {
@@ -52,6 +56,7 @@ import {
 export function OverviewTab({
   institution,
   onAudit,
+  onGoLiveJump,
 }: {
   institution: Institution
   /**
@@ -61,6 +66,11 @@ export function OverviewTab({
    * for the same reason the header's own owner row takes `setTab` directly.
    */
   onAudit: () => void
+  /**
+   * B206 §1's jump, owned by the drawer — the tab it switches and the body it
+   * scrolls are both the drawer's, so this tab only carries it through.
+   */
+  onGoLiveJump: (clause: GoLiveClause, jump: GoLiveJump) => void
 }) {
   const { data: detail } = useInstitutionObservability(institution.id)
   /* `.rows`: the read answers the log AND its size since B169 §3. */
@@ -97,6 +107,7 @@ export function OverviewTab({
       <GoLiveChecklistCard
         tenantId={institution.id}
         shortName={institution.shortName ?? institution.name}
+        onJump={onGoLiveJump}
       />
 
       <DeploymentCard

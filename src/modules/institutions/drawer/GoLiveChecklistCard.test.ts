@@ -87,7 +87,13 @@ async function render(
   const { GoLiveChecklistCard } = await import("./GoLiveChecklistCard")
 
   return renderToStaticMarkup(
-    createElement(GoLiveChecklistCard, { tenantId: 7, shortName: "KASU" })
+    createElement(GoLiveChecklistCard, {
+      tenantId: 7,
+      shortName: "KASU",
+      // This file renders to static markup and asserts strings; the jump is
+      // exercised in go-live-jump-run.test.ts, which has a DOM.
+      onJump: () => {},
+    })
   )
 }
 
@@ -191,12 +197,21 @@ describe("the go-live checklist card", () => {
     // the source form would silently find nothing and the ordering assertions
     // below would all compare -1 against -1 and pass.
     const esc = (label: string) => label.replace(/'/g, "&#x27;")
-    const at = (label: string) => html.indexOf(esc(label))
+
+    /*
+     * ARIA LABELS STRIPPED BEFORE COUNTING. Since B206 every row also carries
+     * a jump icon whose accessible name interpolates the clause — "Go to
+     * Payments to finish: {label}" — so each label legitimately appears twice
+     * in the markup. Counting raw would read that as the card rendering every
+     * row twice, which is the bug this case exists to catch.
+     */
+    const visible = html.replace(/aria-label="[^"]*"/g, "")
+    const at = (label: string) => visible.indexOf(esc(label))
 
     // Every clause present, exactly once, and counted from the fixture
     // rather than from a literal.
     for (const item of CLAUSES) {
-      expect(html.split(esc(item.label)).length - 1).toBe(1)
+      expect(visible.split(esc(item.label)).length - 1).toBe(1)
     }
 
     const order = CLAUSES.map((i) => at(i.label))
@@ -495,12 +510,19 @@ describe("the go-live checklist card", () => {
     expect(html).toContain("No settlement account is verified.")
   })
 
-  it("hides the detail on a met clause, so the card stays quiet", async () => {
+  it("prints a met clause's detail, because the server gave one", async () => {
+    /*
+     * CHANGED BY B207 ASKS 9 AND 10, deliberately. This case used to assert
+     * the opposite — that a met row hid its line "so the card stays quiet" —
+     * which cost the operator a reason the server had already written, and
+     * forced row 13 to be carved out by key to get its own line back.
+     *
+     * The rule is now one line: print the detail when there is one. Row 13's
+     * exception falls out of it rather than being written down.
+     */
     const html = await render(withDetails("todo"))
 
-    // The paired half of the assertion above: a card that printed every detail
-    // would satisfy that one and still be wrong here.
-    expect(html).not.toContain("Published v1 on 3 March.")
+    expect(html).toContain("Published v1 on 3 March.")
   })
 
   it("shows the twelfth clause's detail even when it is met", async () => {
