@@ -40,13 +40,34 @@ import { GATEWAY_READINESS_ANCHOR } from "@/modules/institutions/drawer/GatewayR
  * rewords a clause.
  *
  * That is not hypothetical on one row. `money_can_be_collected` answers with
- * TWO different labels: "Gateway credentials set and a settlement account
- * verified" normally, and "Manual collection configured" for a school that
- * collects its own fees — where the fix is naming a bursary account, not the
- * gateway card this row points at. §1 names only the first. The second
- * destination is an open ask; until it is answered this row routes to
- * Payments for both, which is right for the common case and wrong for a
- * self-collecting school.
+ * TWO different labels, and B207 ask 2 rules that they go to different places:
+ *
+ *   "Gateway credentials set and a settlement account verified"
+ *       → Payments, at the gateway readiness card
+ *   "Manual collection configured"
+ *       → Fee collection, top of the tab
+ *
+ * A self-collecting school names its bursary account in `FeeCollectionPanel`,
+ * embedded in the Fee collection tab — verified, since B207 marked that
+ * destination `⚠ verify`: the panel holds the bank name and account number
+ * that `SchoolCollectionSettings::bankIsNamed()` reads. Sending that school to
+ * the gateway card would be a route to a control it does not use.
+ *
+ * ===================================================================
+ * THE BRANCH MATCHES ON THE LABEL, WHICH IS A STOP-GAP
+ * ===================================================================
+ * B207: "Branch on a field the API gives you. Prefer a variant flag if the
+ * payload has one or can carry one cheaply (`detailKind`). Matching on the
+ * label string is acceptable only as a stop-gap, in one place, covered by a
+ * test."
+ *
+ * The payload carries no such flag today — `TenantGoLiveChecklist::item()`
+ * returns key, label, state and detail — so this is the stop-gap, and it is
+ * in ONE place: `MANUAL_COLLECTION` below, asserted against the server's
+ * literal. When `detailKind` lands, this branch reads it and the constant
+ * goes. Matching on the label is why the string is pinned in the suite: a
+ * reworded clause silently routes every self-collecting school back to the
+ * gateway card, and nothing else would notice.
  *
  * ===================================================================
  * A CLAUSE WITH NO ENTRY RENDERS WITHOUT AN ICON
@@ -61,6 +82,12 @@ import { GATEWAY_READINESS_ANCHOR } from "@/modules/institutions/drawer/GatewayR
  * would open a tab where the row cannot be fixed, under a banner promising it
  * can. Iconless until that card lands or design rules otherwise.
  */
+/** The part of a clause this table needs to route it. */
+export type GoLiveClause = {
+  key: string
+  label: string
+}
+
 export type GoLiveJump = {
   /** The drawer tab the icon opens. */
   tab: DrawerTab
@@ -77,17 +104,29 @@ export type GoLiveJump = {
   sameTab?: boolean
 }
 
-const JUMPS: Readonly<Record<string, GoLiveJump>> = {
+/**
+ * The server's label for a school that collects its own fees —
+ * `TenantGoLiveChecklist::moneyItem()`, the `schoolCollects()` arm.
+ */
+const MANUAL_COLLECTION = "Manual collection configured"
+
+/**
+ * A rule is either a fixed destination or a function of the clause, for the
+ * one row whose destination depends on which variant the server sent.
+ */
+type JumpRule = GoLiveJump | ((clause: GoLiveClause) => GoLiveJump)
+
+const JUMPS: Readonly<Record<string, JumpRule>> = {
   contract_published: { tab: "contract" },
   short_name_confirmed: {
     tab: "overview",
     anchor: SHORT_NAME_ANCHOR,
     sameTab: true,
   },
-  money_can_be_collected: {
-    tab: "payments",
-    anchor: GATEWAY_READINESS_ANCHOR,
-  },
+  money_can_be_collected: (clause) =>
+    clause.label === MANUAL_COLLECTION
+      ? { tab: "collect" }
+      : { tab: "payments", anchor: GATEWAY_READINESS_ANCHOR },
   bursary_contact: { tab: "settlements" },
   session_and_semesters: { tab: "calendar" },
   has_academic_structure: { tab: "programmes" },
@@ -103,9 +142,18 @@ const JUMPS: Readonly<Record<string, GoLiveJump>> = {
   },
 }
 
-/** Where this clause is fixed, or null for a clause with no target yet. */
-export function jumpFor(clauseKey: string): GoLiveJump | null {
-  return JUMPS[clauseKey] ?? null
+/**
+ * Where this clause is fixed, or null for a clause with no target yet.
+ *
+ * TAKES THE CLAUSE AND NOT ITS KEY, because row 3's destination depends on
+ * which of its two labels the server sent.
+ */
+export function jumpFor(clause: GoLiveClause): GoLiveJump | null {
+  const rule = JUMPS[clause.key]
+
+  if (rule === undefined) return null
+
+  return typeof rule === "function" ? rule(clause) : rule
 }
 
 /** Where "← Back to checklist" returns to (§3). */

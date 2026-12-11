@@ -42,9 +42,21 @@ const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 
 actEnv.IS_REACT_ACT_ENVIRONMENT = true
 
-const checklist = (shortNameDone: boolean): GoLive => ({
+/**
+ * THE ROW UNDER TEST IS FIXED ON ANOTHER TAB, deliberately.
+ *
+ * B207: "Verify §6 against a row fixed on another tab, not row 2." Row 2 is
+ * the short name, and `ShortNameCard` invalidates the `["institutions",
+ * tenantId]` prefix on save — so row 2 would tick itself with or without this
+ * card's freshness policy, and a test built on it passes against the bug.
+ *
+ * `bursary_contact` is fixed on Settlements, by a card that has never heard of
+ * this query. Nothing invalidates on its behalf. If the row ticks, it is
+ * because the checklist was re-read.
+ */
+const checklist = (bursaryDone: boolean): GoLive => ({
   ready: false,
-  done: shortNameDone ? 2 : 1,
+  done: bursaryDone ? 2 : 1,
   total: 12,
   items: [
     {
@@ -54,9 +66,9 @@ const checklist = (shortNameDone: boolean): GoLive => ({
       detail: null,
     },
     {
-      key: "short_name_confirmed",
-      label: "Short name confirmed",
-      state: shortNameDone ? "done" : "todo",
+      key: "bursary_contact",
+      label: "Bursary contact added",
+      state: bursaryDone ? "done" : "todo",
       detail: null,
     },
   ],
@@ -130,8 +142,8 @@ describe("B206 §6 · returning to Overview re-reads the checklist", () => {
 
     await unmount()
 
-    // The staff member fixed the row on another tab. No invalidation reaches
-    // this query — the writer lives on a tab that has never heard of it.
+    // The staff member named the bursary contact on Settlements. No
+    // invalidation reaches this query — that card has never heard of it.
     mocks.get.mockResolvedValue({ data: checklist(true) })
 
     await mount()
