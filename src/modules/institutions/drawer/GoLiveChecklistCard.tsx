@@ -15,7 +15,7 @@ import apiClient from "@/lib/clients/apiClient"
  * IS THIS SCHOOL READY TO GO LIVE? — the MI canvas's GO-LIVE card, pre-live
  * half (`b146/Marketing Intelligence.dc.html:2425-2435`).
  *
- * `GET /platform/tenants/{tenant}/go-live` has computed all twelve clauses
+ * `GET /platform/tenants/{tenant}/go-live` has computed the whole checklist
  * since it shipped and had NO consumer: grepping the portal for `/go-live`
  * returned only the import path of `go-live-strip`, which is §E1's two-row
  * strip on the registrar's Publish & share — a different card. So the one
@@ -86,7 +86,12 @@ type GoLiveItem = {
 /** When a school was marked live and by whom, or null while it is not. */
 type MarkedLive = { at: string | null; by: string | null }
 
-type GoLive = {
+/**
+ * The go-live read's wire shape. EXPORTED so a fixture can be checked against
+ * the real one: `GoLiveChecklistCard.test.ts` redeclares it locally, which
+ * compiles happily when the two drift apart.
+ */
+export type GoLive = {
   ready: boolean
   /*
    * OPTIONAL, not merely nullable. The api that serves this field shipped after
@@ -122,6 +127,19 @@ type GoLive = {
  */
 const TEST_REGISTRATION = "test_registration_done"
 
+/**
+ * WHERE B206's JUMPS LAND. Both are `id`s rather than refs because the jump is
+ * issued from another component — in the cross-tab case from a tab that has not
+ * rendered yet — so there is no ref to hold. `SETTLEMENT_TERMS_ANCHOR` is the
+ * module's existing shape for exactly this and these follow it.
+ *
+ * `GO_LIVE_ANCHOR` is what "← Back to checklist" returns to (§3). The other two
+ * are §4's same-tab targets: rows 2 and 13 are fixed on Overview, so they
+ * scroll and focus rather than switching tab.
+ */
+export const GO_LIVE_ANCHOR = "go-live-checklist"
+export const TEST_REGISTRATION_ANCHOR = "go-live-test-registration"
+
 const MARKS: Record<ClauseState, { mark: string; tone: string }> = {
   done: { mark: "✓", tone: "var(--accent)" },
   todo: { mark: "✕", tone: "var(--neg)" },
@@ -141,6 +159,33 @@ export function GoLiveChecklistCard({
       apiClient.get<{ data: GoLive }>(`/platform/tenants/${tenantId}/go-live`, {
         access_token: true,
       }),
+    /*
+     * B206 §6: "On returning to Overview, by the banner button or the drawer
+     * menu, re-read the checklist so a row fixed on the other tab shows ✓
+     * straight away."
+     *
+     * THE GLOBAL DEFAULT DEFEATS THAT. Providers.tsx sets `staleTime` to two
+     * minutes for every query, and a staff member who jumps to Payments,
+     * names a settlement account and comes back is well inside it — so the
+     * remount serves the cached answer and the row they just satisfied still
+     * reads ✕. The jump icon's whole promise is that the row ticks itself.
+     *
+     * INVALIDATION IS NOT ENOUGH ON ITS OWN. It covers the writers that know
+     * to call it — today that is the short-name confirm and this card's own
+     * mutations, which is two clauses of thirteen. Every other row is fixed
+     * on a tab that has never heard of this query. Per-query freshness is
+     * what covers the other eleven, and it is the half that cannot rot when
+     * a new writer is added on some other tab.
+     *
+     * ONE LEVER, NOT TWO. `staleTime: 0` achieves the same remount refetch and
+     * was written here first — but with both set, neither is load-bearing:
+     * removing either one on its own leaves the behaviour, and the suite,
+     * unchanged. Config no test can distinguish is config that rots, so this
+     * keeps the one that states the rule §6 actually gives ("re-read the
+     * checklist on returning to Overview") and does not depend on a staleness
+     * number set three files away in `Providers.tsx`.
+     */
+    refetchOnMount: "always",
   })
 
   /*
@@ -215,8 +260,14 @@ export function GoLiveChecklistCard({
   // `?? null` so an absent field reads as not-live rather than as an object.
   const live = checklist.live ?? null
 
-  // Guarded only against a zero total, which would render NaN%. The service
-  // always answers twelve; this card does not get to assume it.
+  // Guarded only against a zero total, which would render NaN%.
+  //
+  // THE SERVICE DOES NOT ANSWER A FIXED COUNT, which is why `total` is read
+  // rather than assumed: `qverse_fees_have_an_account` is spread in only for
+  // a school that charges a Qverse fee, so the live answer is twelve clauses
+  // for most schools and thirteen for those. B206 §7 puts it as a rule —
+  // "the checklist heading counts out of the API's clause total. Don't
+  // hard-code 12 or 13 anywhere."
   const pct = total > 0 ? Math.round((done / total) * 100) : 0
 
   /*
@@ -401,7 +452,7 @@ function TestRegistrationBox({
   })
 
   return (
-    <div style={{ marginTop: 12 }}>
+    <div id={TEST_REGISTRATION_ANCHOR} style={{ marginTop: 12 }}>
       <div style={{ fontSize: 13, fontWeight: 600 }}>Test registration</div>
 
       {recorded ? (
@@ -505,6 +556,7 @@ function Shell({
 }) {
   return (
     <section
+      id={GO_LIVE_ANCHOR}
       style={{
         background: "var(--card)",
         borderRadius: 18,

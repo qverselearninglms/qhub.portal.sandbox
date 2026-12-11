@@ -73,6 +73,12 @@ type ShortName = {
 
 const MAX = 20
 
+/**
+ * B206 row 2's target. The row is fixed on Overview, so the jump scrolls here
+ * and focuses the input rather than switching tab.
+ */
+export const SHORT_NAME_ANCHOR = "go-live-short-name"
+
 export function ShortNameCard({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<string | null>(null)
@@ -130,6 +136,7 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
 
   return (
     <section
+      id={SHORT_NAME_ANCHOR}
       style={{
         border: "1px solid var(--line-strong)",
         background: "var(--card)",

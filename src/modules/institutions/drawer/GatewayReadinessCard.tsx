@@ -53,6 +53,13 @@ import { useTenantGatewayConfig } from "@/modules/platform-gateway/hooks/use-pla
  * Reported rather than invented. Nothing else on the card is affected: the
  * pill, the header and all eleven rows are fully supported.
  */
+/**
+ * B206 row 3's target on Payments. Declared even though this card is currently
+ * the tab's first child: §3 asks for the named card, and a later card inserted
+ * above it must not silently turn the jump into a scroll-to-top.
+ */
+export const GATEWAY_READINESS_ANCHOR = "go-live-gateway-readiness"
+
 export function GatewayReadinessCard({ tenantId }: { tenantId: number }) {
   const { data } = useTenantGatewayConfig(tenantId)
 
@@ -72,6 +79,7 @@ export function GatewayReadinessCard({ tenantId }: { tenantId: number }) {
 
   return (
     <div
+      id={GATEWAY_READINESS_ANCHOR}
       style={{
         background: "var(--card)",
         borderRadius: 20,

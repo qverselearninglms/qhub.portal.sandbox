@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
- * `GET /platform/tenants/{t}/go-live` computed all twelve clauses and had no
+ * `GET /platform/tenants/{t}/go-live` computed the whole checklist and had no
  * consumer at all. These pin the four things that make the card trustworthy
  * rather than merely present, and each is asserted against its opposite —
  * a card that reads its figures off the response is indistinguishable, on a
@@ -99,8 +99,16 @@ function clause(
   return { key, label, state, detail: null }
 }
 
-/** The API's twelve, in `TenantGoLiveChecklist::$order` — not the ruling's. */
-const TWELVE: GoLive["items"] = [
+/**
+ * The API's clauses, in `TenantGoLiveChecklist::$order` — not the ruling's.
+ *
+ * NAMED FOR WHAT IT IS RATHER THAN FOR HOW MANY, per B206 §7: "Don't hard-code
+ * 12 or 13 anywhere." This fixture is a twelve-clause school — the ordinary
+ * case, where `qverse_fees_have_an_account` is absent because the school
+ * charges no Qverse fee — and a thirteen-clause one is a different fixture,
+ * not a different count of this one.
+ */
+const CLAUSES: GoLive["items"] = [
   clause("contract_published", "Contract published", "done"),
   clause("short_name_confirmed", "Short name confirmed", "done"),
   clause(
@@ -128,7 +136,7 @@ const TWELVE: GoLive["items"] = [
 ]
 
 /** HEAD today: eleven met, the twelfth permanently UNAVAILABLE. */
-const AT_HEAD: GoLive = { ready: false, done: 11, total: 12, items: TWELVE }
+const AT_HEAD: GoLive = { ready: false, done: 11, total: 12, items: CLAUSES }
 
 beforeEach(() => {
   refetch.mockClear()
@@ -155,7 +163,7 @@ describe("the go-live checklist card", () => {
       ready: true,
       done: 12,
       total: 12,
-      items: TWELVE.map((i) => ({ ...i, state: "done" as ClauseState })),
+      items: CLAUSES.map((i) => ({ ...i, state: "done" as ClauseState })),
     })
 
     expect(html).toContain("Ready to go live")
@@ -178,7 +186,7 @@ describe("the go-live checklist card", () => {
   it("renders the clauses in the order the server sent them", async () => {
     const html = await render(AT_HEAD)
 
-    // Two of the twelve labels carry an apostrophe, which React escapes on the
+    // Two of the labels carry an apostrophe, which React escapes on the
     // way out — so the labels are looked up in their RENDERED form. Matching
     // the source form would silently find nothing and the ordering assertions
     // below would all compare -1 against -1 and pass.
@@ -186,12 +194,12 @@ describe("the go-live checklist card", () => {
     const at = (label: string) => html.indexOf(esc(label))
 
     // Every clause present, exactly once, and counted from the fixture
-    // rather than from a literal twelve.
-    for (const item of TWELVE) {
+    // rather than from a literal.
+    for (const item of CLAUSES) {
       expect(html.split(esc(item.label)).length - 1).toBe(1)
     }
 
-    const order = TWELVE.map((i) => at(i.label))
+    const order = CLAUSES.map((i) => at(i.label))
     expect(order).toEqual([...order].sort((a, b) => a - b))
 
     /*
@@ -219,7 +227,7 @@ describe("the go-live checklist card", () => {
   it("prints the label the server sent, not the ruling's", async () => {
     const html = await render({
       ...AT_HEAD,
-      items: TWELVE.map((i) =>
+      items: CLAUSES.map((i) =>
         i.key === "money_can_be_collected"
           ? { ...i, label: "Manual collection configured" }
           : i
@@ -235,7 +243,7 @@ describe("the go-live checklist card", () => {
       ready: false,
       done: 2,
       total: 5,
-      items: TWELVE.slice(0, 5),
+      items: CLAUSES.slice(0, 5),
     })
 
     expect(html).toContain("2 of 5 ready")

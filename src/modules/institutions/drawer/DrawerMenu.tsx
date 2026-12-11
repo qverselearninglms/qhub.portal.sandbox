@@ -274,6 +274,26 @@ const ITEMS: Array<{
   },
 ]
 
+/**
+ * THE MENU'S OWN NAME FOR A TAB, for anything outside the menu that has to say
+ * where it is sending somebody.
+ *
+ * B206 needs the Area name three times per jump — §2's accessible name ("Go to
+ * {Area} to finish: {row}"), §2's tooltip ("Open {Area}") and §3's banner line
+ * ("Finish "{row}" here in {Area}.") — and the ruling's §1 table spells all
+ * seven to match these labels character for character. Spelling them a second
+ * time in the jump table is how "Fees & contract" becomes "Fees and contract"
+ * in one of the three places a year from now, so the table carries the tab key
+ * and reads the word from here.
+ *
+ * Falls back to the key, which is unreachable for every tab in `ITEMS` — but a
+ * `DrawerTab` added to the union without a menu row would otherwise render
+ * "Go to undefined to finish".
+ */
+export function tabLabel(tab: DrawerTab): string {
+  return ITEMS.find((i) => i.key === tab)?.label ?? tab
+}
+
 export function DrawerMenu({
   tab,
   onTab,
