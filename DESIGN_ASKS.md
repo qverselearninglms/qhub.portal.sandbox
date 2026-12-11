@@ -304,7 +304,14 @@ listed so the next pass is not surprised:
 
 ---
 
-## 6 · A school can be locked out of its own short name, and the locked state has no drawn way out
+## 10 · A school can be locked out of its own short name, and the locked state has no drawn way out
+
+> **Why this is §10 and not §6.** Asks 6–9 were filed and then reverted out of
+> this register — §6 was the yes/no radio pair (`4c960b2` reverted `91539f8`),
+> §7 the upload's three sourceless states (`bf04526` reverted `aca026a`), and
+> §§8–9 two things B204 describes that do not exist plus the account menu
+> (`64a61fe`). Reusing 6 would collide with whatever notes still refer to those,
+> so this one starts past them. 6–9 are burned, not available.
 
 **For:** Design · raised by a production defect fixed on 2026-12-11
 

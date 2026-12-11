@@ -73,7 +73,7 @@ import { shortNameRowState } from "./short-name-row-state"
  * The safe direction is still the screen offering less than the API allows,
  * never more, and that is still the drawing: the canvas's `Confirm` sits inside
  * `snEdit`, so no locked-state action exists to lift. Nothing was invented
- * here. The state is filed as `DESIGN_ASKS.md` §6, with its claims verified
+ * here. The state is filed as `DESIGN_ASKS.md` §10, with its claims verified
  * against the canvas and the service, rather than guessed at.
  */
 

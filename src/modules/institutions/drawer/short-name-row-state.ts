@@ -39,7 +39,7 @@
  *
  * NOT WIDENED TO THE LOCKED ROW. `locked` stays in the card and still replaces
  * this whole row, as drawn. A locked school that never confirmed a name has no
- * drawn way out; that is filed as `DESIGN_ASKS.md` §6 and is not decided here.
+ * drawn way out; that is filed as `DESIGN_ASKS.md` §10 and is not decided here.
  */
 
 /** MI:8081's shape rule, and `TenantShortName::isValid()`'s. */
