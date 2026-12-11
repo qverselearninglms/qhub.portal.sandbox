@@ -52,11 +52,18 @@ import type {
   GoLiveJump,
 } from "@/modules/institutions/drawer/go-live-jumps"
 import {
+  backToChecklist,
   flashRing,
   staysHere,
   revealAndFocus,
+  visibleBanner,
   whenPresent,
 } from "@/modules/institutions/drawer/go-live-jump-run"
+import {
+  GoLiveJumpBanner,
+  type GoLiveJumpOrigin,
+} from "@/modules/institutions/drawer/GoLiveJumpBanner"
+import { tabLabel } from "@/modules/institutions/drawer/DrawerMenu"
 import { FeesContractTab } from "@/modules/institutions/drawer/FeesContractTab"
 import { TicketsTab } from "@/modules/institutions/drawer/TicketsTab"
 import { BulkImportTab } from "@/modules/institutions/drawer/BulkImportTab"
@@ -138,7 +145,7 @@ export function InstitutionDrawer({
    * resolves, so a fixed delay lands on an empty tab on a slow morning and on
    * the right card on a fast one — the worst kind of bug to be told about.
    */
-  const jumpToFix = (_clause: GoLiveClause, jump: GoLiveJump) => {
+  const jumpToFix = (clause: GoLiveClause, jump: GoLiveJump) => {
     if (staysHere(jump) && jump.anchor !== undefined) {
       const anchor = jump.anchor
 
@@ -148,6 +155,12 @@ export function InstitutionDrawer({
     }
 
     setTab(jump.tab)
+
+    setJumpOrigin({
+      schoolId: institution.id,
+      row: clause.label,
+      area: tabLabel(jump.tab),
+    })
 
     const body = bodyRef.current
 
@@ -174,6 +187,34 @@ export function InstitutionDrawer({
    * this component owns it and nothing outside needs to find it.
    */
   const bodyRef = useRef<HTMLDivElement | null>(null)
+
+  /*
+   * B206 §3's banner, raised ONLY by a cross-tab jump — a row fixed on
+   * Overview never leaves, so there is nothing to explain and nowhere to go
+   * back to.
+   */
+  const [jumpOrigin, setJumpOrigin] = useState<GoLiveJumpOrigin | null>(null)
+
+  /*
+   * ASK 6's FOUR CLEARS, and where each one lives:
+   *
+   *   1. the Back button      — `clearJump`, below
+   *   2. a menu tab click     — `DrawerMenu`'s `onTab`, which wraps `setTab`
+   *                             rather than replacing it, since the jump's
+   *                             OWN `setTab` must not clear the banner it is
+   *                             raising in the same gesture
+   *   3. the drawer closing   — structural: the drawer is unmounted when it
+   *                             closes (`openId !== null &&` at its call
+   *                             site), so this state cannot outlive it
+   *   4. the school changing  — the guard below, NOT an effect: the drawer is
+   *                             reused across schools (no `key` on the
+   *                             loader), so a stale banner would otherwise
+   *                             hang over another school's tab naming a row
+   *                             that is not theirs
+   */
+  const banner = visibleBanner(jumpOrigin, institution.id)
+
+  const clearJump = () => setJumpOrigin(null)
 
   // Read back once the offboarding confirm settles — the same ref the quota
   // confirm uses to carry its value out of the shared dialog.
@@ -639,145 +680,185 @@ export function InstitutionDrawer({
       </header>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
-        <DrawerMenu tab={tab} onTab={setTab} tenantId={institution.id} />
+        <DrawerMenu
+          tab={tab}
+          onTab={(next) => {
+            // Clear 2. Wraps `setTab` rather than replacing it, so the jump's
+            // own tab switch keeps the banner it is raising.
+            clearJump()
+            setTab(next)
+          }}
+          tenantId={institution.id}
+        />
 
+        {/*
+         * ASK 6: the banner is OUTSIDE the scroll container and above it, as
+         * the first child of this column. Inside the body it would scroll
+         * away on the first flick — exactly when an operator dropped on an
+         * unfamiliar tab still needs it.
+         */}
         <div
-          ref={bodyRef}
           style={{
             flex: "1 1 auto",
             minWidth: 0,
-            overflowY: "auto",
-            padding: "20px 26px 30px",
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
           }}
         >
-          {tab === "overview" && (
-            <OverviewTab
-              institution={institution}
-              onAudit={() => setTab("audit")}
-              onGoLiveJump={jumpToFix}
+          {banner !== null && (
+            <GoLiveJumpBanner
+              origin={banner}
+              onBack={() => {
+                // Clear 1, and the only one that also moves the operator.
+                clearJump()
+                setTab("overview")
+                backToChecklist(document, window.setTimeout)
+              }}
             />
           )}
 
-          {tab === "students" && (
-            <PeopleTab
-              tenantId={institution.id}
-              kind="students"
-              shortName={institution.shortName ?? institution.name}
-            />
-          )}
-          {tab === "lecturers" && (
-            <PeopleTab
-              tenantId={institution.id}
-              kind="lecturers"
-              shortName={institution.shortName ?? institution.name}
-            />
-          )}
+          <div
+            ref={bodyRef}
+            style={{
+              flex: "1 1 auto",
+              minWidth: 0,
+              minHeight: 0,
+              overflowY: "auto",
+              padding: "20px 26px 30px",
+            }}
+          >
+            {tab === "overview" && (
+              <OverviewTab
+                institution={institution}
+                onAudit={() => setTab("audit")}
+                onGoLiveJump={jumpToFix}
+              />
+            )}
 
-          {tab === "features" && <FeatureFlagsTab tenantId={institution.id} />}
-          {tab === "maint" && <MaintenanceTab institution={institution} />}
+            {tab === "students" && (
+              <PeopleTab
+                tenantId={institution.id}
+                kind="students"
+                shortName={institution.shortName ?? institution.name}
+              />
+            )}
+            {tab === "lecturers" && (
+              <PeopleTab
+                tenantId={institution.id}
+                kind="lecturers"
+                shortName={institution.shortName ?? institution.name}
+              />
+            )}
 
-          {tab === "infra" && (
-            <InfrastructureTab
-              tenantId={institution.id}
-              institution={institution.name}
-              slug={institution.slug}
-            />
-          )}
+            {tab === "features" && (
+              <FeatureFlagsTab tenantId={institution.id} />
+            )}
+            {tab === "maint" && <MaintenanceTab institution={institution} />}
 
-          {/* The school AND its readable short name: the month rows read
+            {tab === "infra" && (
+              <InfrastructureTab
+                tenantId={institution.id}
+                institution={institution.name}
+                slug={institution.slug}
+              />
+            )}
+
+            {/* The school AND its readable short name: the month rows read
                 "₦x to KASU" and the by-school revenue table beside them
                 quotes the same name, so both take it from the one place the
                 console payload resolves it (TenantController::present). The
                 estate revenue half still crosses every school and still
                 takes no tenant — see the note at the top of SettlementsTab. */}
-          {/* The same component the console's own ACADEMICS view mounts
+            {/* The same component the console's own ACADEMICS view mounts
                 (src/app/(platform)/platform/programmes/page.tsx). It takes
                 only the school's id — the header and the picker are the
                 mounting surface's, and in here the drawer already supplies
                 both. */}
-          {tab === "programmes" && (
-            <ProgrammesScreen
-              tenantId={institution.id}
-              /* B144 §B1's link: "the Lecturers tab" is this drawer's. */
-              onOpenLecturers={() => setTab("lecturers")}
-            />
-          )}
+            {tab === "programmes" && (
+              <ProgrammesScreen
+                tenantId={institution.id}
+                /* B144 §B1's link: "the Lecturers tab" is this drawer's. */
+                onOpenLecturers={() => setTab("lecturers")}
+              />
+            )}
 
-          {/* B132 §3's two signposts, in the canvas's own order: Fee
+            {/* B132 §3's two signposts, in the canvas's own order: Fee
                 collection at 10, Website at 11. */}
-          {tab === "collect" && (
-            <FeeCollectionTab
-              tenantId={institution.id}
-              schoolShortName={institution.shortName ?? institution.name}
-            />
-          )}
+            {tab === "collect" && (
+              <FeeCollectionTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
+            )}
 
-          {tab === "site" && <WebsiteTab tenantId={institution.id} />}
+            {tab === "site" && <WebsiteTab tenantId={institution.id} />}
 
-          {tab === "regform" && <RegformTab tenantId={institution.id} />}
+            {tab === "regform" && <RegformTab tenantId={institution.id} />}
 
-          {tab === "stream" && (
-            <StreamingTab
-              tenantId={institution.id}
-              schoolShortName={institution.shortName ?? institution.name}
-            />
-          )}
+            {tab === "stream" && (
+              <StreamingTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
+            )}
 
-          {tab === "calendar" && (
-            <AcademicCalendarTab
-              tenantId={institution.id}
-              schoolShortName={institution.shortName ?? institution.name}
-            />
-          )}
+            {tab === "calendar" && (
+              <AcademicCalendarTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+              />
+            )}
 
-          {tab === "settlements" && (
-            <SettlementsTab
-              tenantId={institution.id}
-              shortName={institution.shortName}
-              schoolName={institution.name}
-              /* B132 §3's signpost row belongs here and only here — B94 §12
+            {tab === "settlements" && (
+              <SettlementsTab
+                tenantId={institution.id}
+                shortName={institution.shortName}
+                schoolName={institution.name}
+                /* B132 §3's signpost row belongs here and only here — B94 §12
                  puts "Open full screen ↗" on drawer tabs and nowhere else. */
-              inDrawer
-            />
-          )}
+                inDrawer
+              />
+            )}
 
-          {tab === "contract" && (
-            <FeesContractTab
-              tenantId={institution.id}
-              school={institution.name}
-              short={institution.shortName ?? institution.name}
-            />
-          )}
-          {tab === "payments" && (
-            <PaymentsTab
-              tenantId={institution.id}
-              schoolShortName={institution.shortName ?? institution.name}
-              onSettlements={openSettlementTerms}
-            />
-          )}
-          {tab === "media" && <MediaTab tenantId={institution.id} />}
-          {tab === "audit" && (
-            <AuditTab
-              tenantId={institution.id}
-              institution={institution.name}
-              owner={institution.deployedBy?.name ?? null}
-            />
-          )}
-          {tab === "billing" && <BillingTab tenantId={institution.id} />}
+            {tab === "contract" && (
+              <FeesContractTab
+                tenantId={institution.id}
+                school={institution.name}
+                short={institution.shortName ?? institution.name}
+              />
+            )}
+            {tab === "payments" && (
+              <PaymentsTab
+                tenantId={institution.id}
+                schoolShortName={institution.shortName ?? institution.name}
+                onSettlements={openSettlementTerms}
+              />
+            )}
+            {tab === "media" && <MediaTab tenantId={institution.id} />}
+            {tab === "audit" && (
+              <AuditTab
+                tenantId={institution.id}
+                institution={institution.name}
+                owner={institution.deployedBy?.name ?? null}
+              />
+            )}
+            {tab === "billing" && <BillingTab tenantId={institution.id} />}
 
-          {tab === "tickets" && (
-            <TicketsTab
-              tenantId={institution.id}
-              institution={institution.name}
-            />
-          )}
+            {tab === "tickets" && (
+              <TicketsTab
+                tenantId={institution.id}
+                institution={institution.name}
+              />
+            )}
 
-          {tab === "import" && (
-            <BulkImportTab
-              tenantId={institution.id}
-              institution={institution.name}
-            />
-          )}
+            {tab === "import" && (
+              <BulkImportTab
+                tenantId={institution.id}
+                institution={institution.name}
+              />
+            )}
+          </div>
         </div>
       </div>
 

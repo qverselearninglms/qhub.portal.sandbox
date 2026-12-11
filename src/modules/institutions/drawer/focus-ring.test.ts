@@ -294,9 +294,13 @@ describe("the tickets list's row, which the sheet does reach", () => {
       // 4px wider would be clipped by the body in the ring's own band — and
       // would put a horizontal scrollbar under the drawer as well. The
       // premise is read out of the drawer rather than asserted from memory.
+      // Anchored on the body's own ref, not on "the first style block after
+      // <DrawerMenu": B206 §3 put the go-live banner between the two, as the
+      // first child of a column wrapper, and the looser locator then read the
+      // WRAPPER's style and failed while the premise below was still true.
       const body = styleAfter(
         code(path.join(MODULE, "drawer/InstitutionDrawer.tsx")),
-        "<DrawerMenu"
+        "ref={bodyRef}"
       )
 
       expect(body).toContain('overflowY: "auto"')

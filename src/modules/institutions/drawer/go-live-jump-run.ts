@@ -139,6 +139,27 @@ export function backToChecklist(
   )
 }
 
+/**
+ * ASK 6's FOURTH CLEAR — the school changed under the banner.
+ *
+ * The drawer is REUSED across schools: its call site renders it under
+ * `openId !== null` with no `key`, so switching the open school does not
+ * remount it and does not reset its state. A banner raised for one school
+ * would therefore hang over another's tab, naming a row that is not theirs
+ * and offering a way back to a checklist that has moved on.
+ *
+ * A guard rather than an effect, so there is no frame in which the wrong
+ * banner is on screen, and nothing to clean up.
+ */
+export function visibleBanner<T extends { schoolId: number }>(
+  origin: T | null,
+  schoolId: number
+): T | null {
+  if (origin === null) return null
+
+  return origin.schoolId === schoolId ? origin : null
+}
+
 /** True when this jump stays on the tab the checklist is already on. */
 export function staysHere(jump: GoLiveJump): boolean {
   return jump.sameTab === true
