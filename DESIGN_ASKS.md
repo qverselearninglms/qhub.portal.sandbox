@@ -301,3 +301,124 @@ listed so the next pass is not surprised:
   their own `<label>` rather than using the primitives.
 - `ReviewStep.tsx:388-406` hand-rolls a second Switch-and-Label pair inside a
   card, which a FormSwitch change could never reach.
+
+---
+
+## 6 · A school can be locked out of its own short name, and the locked state has no drawn way out
+
+**For:** Design · raised by a production defect fixed on 2026-12-11
+
+A school's short name is the `KASU` in `RS-KASU-202610`. Once a remittance
+statement carries it, the API refuses to change it — B133 §4's lock, and the
+Identity card draws it as a replacement of the field by the name and a chip.
+
+The refusal used to compare the incoming name against the **stored** column,
+which is `NULL` until someone confirms one. So the _first ever_ confirmation
+read as a change and was refused — permanently, for any school that had already
+issued a statement. The backend now compares against the segment the school's
+existing references already carry, and stands the lock down entirely when that
+segment is unreachable. **The card was not touched**, because the state it needs
+to express is not drawn.
+
+### Four states are reachable; one has no drawing
+
+`locked` and the status marker are computed from _different_ server fields —
+`statementCount > 0` at `ShortNameCard.tsx:161`, `data.confirmed` at `:203-209`
+— so all four combinations exist:
+
+|             | editable | locked            |
+| ----------- | -------- | ----------------- |
+| ✓ Confirmed | drawn    | drawn             |
+| Suggested   | drawn    | **nothing drawn** |
+
+The fourth is a real school: it never confirmed a name, statements went out
+under the auto-derived one, and the card now shows `Suggested` beside a chip
+saying the name is locked — two labels that contradict each other, and no way
+to act on either. The API would accept the one name that resolves the state;
+the card offers no means to send it.
+
+### What it costs the school
+
+Nothing cosmetic. `short_name_confirmed_at` gates the Qverse Student ID issuer
+and the go-live checklist's Identity row, so the school cannot issue student
+IDs and cannot finish go-live. What its students see, verbatim
+(`qhub_backend_api/app/Modules/Campus/Support/CampusLock.php:148`):
+
+> Your school hasn't finished setting up Campus. There's nothing you need to do; it opens here when it's ready.
+
+Which is true of the student and, until this is drawn, true of the operator too.
+
+### What shipped in the meantime
+
+The backend only. The lock now reads the in-use segment, and
+`lockCanBeSatisfied()` stands it down when that segment is not a valid short
+name or is already held by another school — the two cases where the refusal
+admitted no value at all. Deployed, with the guard pinned in both directions by
+mutation. **No UI was invented**: the card renders exactly as before, so the
+rescue is reachable by API and not by operator.
+
+### Six claims this ask rests on, each verified against the files
+
+| claim                                                                                                            | verdict                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The locked row has **no** drawn action — the canvas's `Confirm` sits inside `snEdit`, i.e. unlocked-only         | **CONFIRMED** — `Marketing Intelligence.dc.html:2811` opens `snEdit`, `:2813` nests `snSugg` inside it, and `:8083` defines `snEdit: !(lockN > 0)`. The locked row at `:2810` holds a name span and the chip, nothing else               |
+| A one-press confirm of the suggestion **was** drawn for the unlocked state, and was not lifted                   | **CONFIRMED** — drawn at `:2813` with `snConfirm: () => set({ conf: derived, draft: null })`; the shipped card gates its only button on `dirty` (`ShortNameCard.tsx:279`), so the operator must retype the value the field already shows |
+| The console already has a voice for this field, which the card does not use                                      | **CONFIRMED** — `wizardAdmin.ts:532,535,538,543` export `"Suggested — check with the school"`, `"✓ Confirmed"`, `Use ${short}` and the help line; the card imports **none** of them (0 hits) and hand-writes its own                     |
+| The canvas draws an inline refusal slot under the field; the lift routed refusals to a toast instead             | **CONFIRMED** — `snErr` drawn at `:2818`, its three sentences composed at `:8081`; the card renders refusals through `sonner` (`ShortNameCard.tsx:137`)                                                                                  |
+| A shared typed-confirmation primitive exists, already used in this same drawer                                   | **CONFIRMED** — `platform-shared/ConfirmProvider.tsx:83` (`ready?: (value: string) => boolean`), `:97` `affirmativeReady`; used at `InfrastructureTab.tsx:307` and `InstitutionDrawer.tsx:1358`                                          |
+| The ruled companion line `"Registration references keep {old}: …"` is **already deferred**, not an open question | **CONFIRMED** — ruled at `b207/RULINGS_B207_B206_RECON_ANSWERS.md:134`, deferred at `DEFERRED_BACKLOG.md:6459`; ships nowhere (0 hits on two spellings, control returns 6). **Not re-raised here**                                       |
+
+One earlier reading of this gap claimed the locked-state action was already
+drawn and merely dropped in the lift. That was wrong, and it is corrected above
+— the first question below is genuinely new work, not a re-lift.
+
+### The questions
+
+**1 · Does the locked chip gain a way out, and what does it say?**
+The API now admits exactly one value: the segment the existing references
+already carry. So the affordance has no free text — it is a single named action
+on a single value. Nothing like it is drawn. The honest framing for the
+operator is that it changes nothing about the documents already sent and
+unblocks everything downstream, which is a strange sentence to put on a chip
+that currently says the opposite.
+
+**2 · Should the dropped one-press confirm come back to the unlocked state?**
+Independent of the above, and cheaper: today an operator who agrees with the
+suggestion has to delete a character and retype it before the button enables.
+The canvas drew `Suggested` + `Confirm` as a pair; the lift collapsed both into
+one `dirty`-gated `Save`. Restoring it is a re-lift of `:2813`, not a new
+treatment — confirm that is what you want and it needs no drawing.
+
+**3 · Which voice wins?** Two console surfaces set this same field and speak
+differently — the wizard says `"Suggested — check with the school"` and
+`Use KASU`; the card says `Suggested` and `Confirm`. Should the card adopt the
+wizard's constants, or are the two registers deliberate because the wizard is
+provisioning and the card is administration?
+
+**4 · Does the card reclaim the drawn refusal slot?** You drew an inline line
+under the field with three sentences, including the taken case. The lift kept a
+reworded shape sentence inline and sent taken and locked to a toast, so two
+refusals of the same field appear in two different places. The drawn slot is
+still there to lift.
+
+**5 · The chip does not pluralise** — at a count of one it reads
+`🔒 Locked — 1 statements use it`. Flagged in the code at
+`ShortNameCard.tsx:239-247` and still unanswered; it is now visible to any
+school in the state this ask is about, since one statement is enough to lock.
+
+**6 · Does the rescue need a confirmation step?** It has one real consequence:
+the school's future references diverge from the ones already sent
+(`RS-Y-202610` behind, `RS-YABATECH-202611` ahead). That is unavoidable for
+these schools and is why the guard shipped, but it is the kind of
+future-differs-from-past fact the console states elsewhere before an operator
+commits. If it warrants the typed-confirmation ladder, the primitive is already
+in this drawer (claim 5 above).
+
+### What the API would add, so the cost is visible
+
+The card cannot currently tell "locked, nothing to be done" from "locked, but
+the in-use segment is still confirmable" — nothing served distinguishes them.
+Two fields on the existing read close it: `lockApplies` (bool) and `inUse`
+(string), both computed from code that already exists. The cost is one extra
+central-database query on every card read, which today does none. Worth knowing
+before the treatment assumes the state is free to detect.

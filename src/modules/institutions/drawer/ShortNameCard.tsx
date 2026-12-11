@@ -45,13 +45,27 @@ import apiClient from "@/lib/clients/apiClient"
  * than the field being left open to type into and refused on submit — which
  * is what shipped, and meant an operator learnt the rule from a 409.
  *
- * IT IS STRICTER THAN THE SERVER, DELIBERATELY. The refusal is asked of a
- * CHANGE (`$short !== $stored`), so re-confirming the SAME name is still
- * accepted while locked. Hiding the field removes that too. The safe
- * direction — the screen offering less than the API allows, never more — and
- * it is the drawing. The service invites the other reading in as many words:
- * "If Design wants the field inert rather than merely unchangeable, this is
- * the one condition that changes." Asked, not assumed.
+ * IT IS STRICTER THAN THE SERVER, DELIBERATELY — and since 2026-12-11 it is
+ * stricter in a LARGER way than this paragraph used to claim, which is the
+ * paragraph above happening to this one. The refusal was asked of a change
+ * against the STORED column (`$short !== $stored`). That column is NULL until
+ * someone confirms a name, so the FIRST EVER confirmation read as a change and
+ * was refused for good once a statement had gone out. The server now compares
+ * against the segment the school's existing references already carry, and
+ * stands the lock down entirely when that segment is unreachable — invalid, or
+ * held by another school.
+ *
+ * So re-confirming the name in use is no longer merely "still accepted while
+ * locked": for one population it is the ONLY way out, and hiding the field
+ * removes it. A school that never confirmed a name, whose statements went out
+ * under the derived one, now reads `Suggested` beside a chip saying the name is
+ * locked — two labels that contradict each other, with no way to act on either.
+ *
+ * The safe direction is still the screen offering less than the API allows,
+ * never more, and that is still the drawing: the canvas's `Confirm` sits inside
+ * `snEdit`, so no locked-state action exists to lift. Nothing was invented
+ * here. The state is filed as `DESIGN_ASKS.md` §6, with its claims verified
+ * against the canvas and the service, rather than guessed at.
  */
 
 type ShortName = {
