@@ -4,11 +4,15 @@ import { describe, expect, it, vi } from "vitest"
 
 /**
  * The short name is the one identity field with money consequences: it prints
- * on every statement reference, receipt and report as `RS-KASU-202610`, and
- * until this card there was NO console control for it anywhere — the
- * provisioning wizard does not carry the field either. So a freshly onboarded
- * school kept the DERIVED initials (KSU for Kaduna State University, not
- * KASU) and an operator could not correct it.
+ * on every statement reference, receipt and report as `RS-KASU-202610`, so a
+ * freshly onboarded school that keeps the DERIVED initials (KSU for Kaduna
+ * State University, not KASU) carries them on every document it receives.
+ *
+ * "Until this card there was NO console control for it anywhere — the
+ * provisioning wizard does not carry the field either" stood here and is
+ * FALSE: `components/ProvisionInstitutionDialog.tsx:61,72,240,257` carries it,
+ * and `TenantController.php:149-150` maps it and stamps the confirmation on
+ * provision. This card is where it is CORRECTED, not the only place it is set.
  *
  * These pin the three things the card exists to make visible: that an
  * unconfirmed school is on a SUGGESTION rather than a decision, what the
@@ -80,6 +84,52 @@ describe("the short name card", () => {
     // is what statements WILL read until somebody changes it.
     expect(html).toContain("KSU")
     expect(html).toContain("Confirm")
+
+    /*
+     * AND IT IS PRESSABLE. The predicate is asserted in
+     * short-name-row-state.test.ts; this is the end-to-end half — that the
+     * rendered button is not disabled — because the defect was invisible at
+     * the predicate level: the action was drawn, labelled correctly, and dead.
+     * An operator who AGREED with the suggestion had to delete a character and
+     * retype it to the same string before it would fire.
+     */
+    expect(html).not.toContain("disabled")
+  })
+
+  /*
+   * The other side of the same gate: a confirmed row with nothing typed has
+   * nothing to submit, so the button must still be dead. Without this, a fix
+   * that simply dropped the gate would pass the case above.
+   */
+  it("leaves the action dead for a confirmed school with nothing typed", async () => {
+    const html = await render({
+      shortName: "KASU",
+      derived: "KSU",
+      confirmed: true,
+      confirmedAt: "2026-10-25T09:00:00Z",
+      statementCount: 0,
+    })
+
+    expect(html).toContain("Save")
+    expect(html).toContain("disabled")
+  })
+
+  /*
+   * A single-word school derives ONE capital, below the minimum of two — so
+   * there is nothing confirmable and pressing could only earn a 422. Measured
+   * on the real resolver: Yabatech → Y, Unilag → U.
+   */
+  it("leaves the action dead when the derived value is not a short name", async () => {
+    const html = await render({
+      shortName: null,
+      derived: "Y",
+      confirmed: false,
+      confirmedAt: null,
+      statementCount: 0,
+    })
+
+    expect(html).toContain("Suggested")
+    expect(html).toContain("disabled")
   })
 
   it("shows a confirmed school its own name and the save verb", async () => {

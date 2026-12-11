@@ -7,6 +7,8 @@ import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
 
+import { shortNameRowState } from "./short-name-row-state"
+
 /**
  * The short name, on the drawer's Overview tab — MI canvas, IDENTITY section.
  *
@@ -16,9 +18,16 @@ import apiClient from "@/lib/clients/apiClient"
  * `tenants.short_name` prints on every statement reference, receipt and
  * report: `RS-KASU-202610`. It had no console control at all, so a freshly
  * onboarded school kept the DERIVED initials — KSU for Kaduna State
- * University, not KASU — and an operator had no way to correct it. The
- * provisioning wizard does not carry the field either, so this is the only
- * place it can be set.
+ * University, not KASU — and an operator had no way to correct it.
+ *
+ * "The provisioning wizard does not carry the field either, so this is the
+ * only place it can be set" stood here and is FALSE as of this reading:
+ * `components/ProvisionInstitutionDialog.tsx:61,72,240,257` carries it through
+ * `shortNameState` and `shortNameUseLabel`, and `TenantController.php:149-150`
+ * maps it and stamps `short_name_confirmed_by` on provision. So this card is
+ * the only place it can be CORRECTED, not the only place it can be set — and
+ * the wizard, which ships `Use ${short}` as one press, was the surface getting
+ * this right while the card below demanded a retype.
  *
  * Each issued statement pins its own copy (`remittance_statements.short_name`),
  * so correcting it here never rewrites history — but it does decide every
@@ -161,11 +170,20 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
    * KSU. An operator who does nothing leaves the school on the derived
    * initials, so the card has to make the unconfirmed state visible.
    */
-  const stored = data.shortName ?? ""
-  const value = draft ?? stored ?? ""
-  const showing = value || data.derived
-  const dirty = draft !== null && draft.trim() !== stored
-  const valid = /^[A-Z0-9]{2,20}$/.test(value.trim())
+  /*
+   * The row's derived state is a pure function, in `short-name-row-state.ts`
+   * — `draft` lives in component state, so a test that renders this card to a
+   * string only ever sees `draft === null`, and the state that most needed
+   * pinning (a CLEARED field must not commit the derived name) is one a static
+   * render cannot reach. Why the arming predicate is NOT `dirty`, and the two
+   * ways a naive fix goes wrong, are recorded there with the canvas lines.
+   */
+  const { showing, dirty, candidate, valid, armed } = shortNameRowState({
+    shortName: data.shortName,
+    derived: data.derived,
+    confirmed: data.confirmed,
+    draft,
+  })
 
   /*
    * `snLocked` — MI:7577's `lockN > 0`. Read off the server's count, not
@@ -290,16 +308,16 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
 
           <button
             type="button"
-            disabled={!dirty || !valid || confirm.isPending}
-            onClick={() => confirm.mutate(value.trim())}
+            disabled={!armed || confirm.isPending}
+            onClick={() => confirm.mutate(candidate)}
             style={{
               border: "none",
               padding: "9px 16px",
               fontSize: 13,
               fontWeight: 600,
-              cursor: dirty && valid ? "pointer" : "default",
-              background: dirty && valid ? "var(--accent)" : "var(--panel)",
-              color: dirty && valid ? "#fff" : "var(--txt4)",
+              cursor: armed ? "pointer" : "default",
+              background: armed ? "var(--accent)" : "var(--panel)",
+              color: armed ? "#fff" : "var(--txt4)",
             }}
           >
             {data.confirmed ? "Save" : "Confirm"}

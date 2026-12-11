@@ -382,12 +382,20 @@ operator is that it changes nothing about the documents already sent and
 unblocks everything downstream, which is a strange sentence to put on a chip
 that currently says the opposite.
 
-**2 · Should the dropped one-press confirm come back to the unlocked state?**
-Independent of the above, and cheaper: today an operator who agrees with the
-suggestion has to delete a character and retype it before the button enables.
-The canvas drew `Suggested` + `Confirm` as a pair; the lift collapsed both into
-one `dirty`-gated `Save`. Restoring it is a re-lift of `:2813`, not a new
-treatment — confirm that is what you want and it needs no drawing.
+**2 · ~~Should the dropped one-press confirm come back?~~ SHIPPED 2026-12-11,
+no treatment needed — it was a re-lift of `:2813`.**
+An operator who agreed with the suggestion had to delete a character and retype
+it to the same string before the button would fire; the canvas drew `Suggested`
+
+- `Confirm` as a pair and the lift collapsed both into one `dirty`-gated
+  `Save`. The gate now arms on the drawn `snSugg` state as well, sending the
+  value the row is **displaying** — not `derived`, because a school can hold an
+  unconfirmed stored name and confirming `derived` would change what the operator
+  is looking at. **No visual changed**: the button keeps its shipped solid
+  treatment and the pills keep the placement this card chose, so question 3 below
+  is untouched. Predicate extracted to `short-name-row-state.ts` with 11 cases;
+  four mutants killed, including one that confirms `derived` and one that arms a
+  cleared field.
 
 **3 · Which voice wins?** Two console surfaces set this same field and speak
 differently — the wizard says `"Suggested — check with the school"` and
