@@ -45,6 +45,7 @@ import type {
   GoLiveClause,
   GoLiveJump,
 } from "@/modules/institutions/drawer/go-live-jumps"
+import { goLiveSchoolName } from "@/modules/institutions/drawer/go-live-school-name"
 import { ShortNameCard } from "@/modules/institutions/drawer/ShortNameCard"
 import { DeploymentCard } from "@/modules/institutions/drawer/DeploymentCard"
 import {
@@ -105,19 +106,18 @@ export function OverviewTab({
         this tab and were the two most squeezed.
       */}
       {/*
-       * ASK 11: the FULL name, not `institution.shortName`.
+       * ASK 11, now in full: the short name when a human confirmed it, the
+       * full name otherwise.
        *
-       * The estate payload derives a short name from the school's name when
-       * none is confirmed, so the old `institution.shortName ?? name` handed
-       * this card invented initials and the card rendered them exactly as it
-       * renders a confirmed one. When `shortNameConfirmed` lands on the
-       * payload, confirmed schools get their short name back here — and that
-       * is also the commit that clears the eight dead `?? institution.name`
-       * fallbacks, since `shortName` is never null.
+       * The first half of this shipped as "always the full name", because the
+       * payload carried no way to tell a confirmed short name from one the
+       * server derived from the capitals of the school's name. It carries one
+       * now. See `goLiveSchoolName` for why the check is `=== true` and why an
+       * absent flag has to mean unconfirmed.
        */}
       <GoLiveChecklistCard
         tenantId={institution.id}
-        schoolName={institution.name}
+        schoolName={goLiveSchoolName(institution)}
         onJump={onGoLiveJump}
       />
 

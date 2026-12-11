@@ -80,7 +80,7 @@ export default function PlatformRegistrationFormPage() {
           id: named.data.id,
           name: named.data.name,
           slug: named.data.slug,
-          shortName: named.data.shortName ?? named.data.name,
+          shortName: named.data.shortName,
         })
 
   return (

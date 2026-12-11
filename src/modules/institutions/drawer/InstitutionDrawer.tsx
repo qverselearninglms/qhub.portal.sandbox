@@ -679,6 +679,28 @@ export function InstitutionDrawer({
         </div>
       </header>
 
+      {/*
+       * NO `?? institution.name` ON THE SHORT NAMES BELOW — B207 ask 11's
+       * second half.
+       *
+       * Seven of these carried that fallback and not one of them could fire.
+       * `shortName` is `z.string()` on the institution schema because the
+       * SERVER already resolves it: stored short name, else the capitals of
+       * the school's name, else the name cut to twenty characters. The
+       * fallback was a second copy of a resolver that had already run, and it
+       * read as a guard against a null that cannot arrive.
+       *
+       * It also hid the real defect for a long time, because it looked like
+       * the place a missing name was handled — so the question "what if
+       * nobody confirmed this name?" appeared to be answered here. It was
+       * not: `shortNameConfirmed` answers it, and only the go-live card acts
+       * on it (ask 11 scopes the full-name rule to that card and "nowhere
+       * else"). The tabs below are unchanged: they take the resolved name,
+       * as they always did.
+       *
+       * `SettlementsTab` below never carried the fallback, which is the
+       * shape the other seven now match.
+       */}
       <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
         <DrawerMenu
           tab={tab}
@@ -740,14 +762,14 @@ export function InstitutionDrawer({
               <PeopleTab
                 tenantId={institution.id}
                 kind="students"
-                shortName={institution.shortName ?? institution.name}
+                shortName={institution.shortName}
               />
             )}
             {tab === "lecturers" && (
               <PeopleTab
                 tenantId={institution.id}
                 kind="lecturers"
-                shortName={institution.shortName ?? institution.name}
+                shortName={institution.shortName}
               />
             )}
 
@@ -788,7 +810,7 @@ export function InstitutionDrawer({
             {tab === "collect" && (
               <FeeCollectionTab
                 tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
+                schoolShortName={institution.shortName}
               />
             )}
 
@@ -799,14 +821,14 @@ export function InstitutionDrawer({
             {tab === "stream" && (
               <StreamingTab
                 tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
+                schoolShortName={institution.shortName}
               />
             )}
 
             {tab === "calendar" && (
               <AcademicCalendarTab
                 tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
+                schoolShortName={institution.shortName}
               />
             )}
 
@@ -825,13 +847,13 @@ export function InstitutionDrawer({
               <FeesContractTab
                 tenantId={institution.id}
                 school={institution.name}
-                short={institution.shortName ?? institution.name}
+                short={institution.shortName}
               />
             )}
             {tab === "payments" && (
               <PaymentsTab
                 tenantId={institution.id}
-                schoolShortName={institution.shortName ?? institution.name}
+                schoolShortName={institution.shortName}
                 onSettlements={openSettlementTerms}
               />
             )}

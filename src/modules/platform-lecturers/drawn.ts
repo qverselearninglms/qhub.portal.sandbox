@@ -72,9 +72,13 @@ export const SEND_INVITE = "Send invite"
 /**
  * `:339` — the line beside the button, with `{{ short }}` resolved.
  *
- * The drawer hands every other per-school card `shortName ?? name`, so this
- * takes the resolved string rather than repeating that fallback: a sentence
- * with a blank in the middle of it is worse than the school's full name.
+ * Takes the resolved string rather than resolving one here: a sentence with a
+ * blank in the middle of it is worse than the school's full name.
+ *
+ * This used to say the drawer hands every card `shortName ?? name`. It no
+ * longer does (B207 ask 11) — that fallback could never fire, because the API
+ * already resolves the name — but the reason this helper takes a string rather
+ * than an institution is the same either way.
  */
 export function addLecturerNote(shortName: string): string {
   return `After go-live, ${shortName} adds its own lecturers in its portal.`

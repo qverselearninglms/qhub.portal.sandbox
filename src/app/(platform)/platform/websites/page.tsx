@@ -86,7 +86,7 @@ export default function PlatformWebsitesPage() {
           // Never null from the server: it resolves `tenants.short_name`, else
           // the capitals of the name, else the name cut to twenty. The
           // fallback is for the TYPE, not for a case that occurs.
-          shortName: named.data.shortName ?? named.data.name,
+          shortName: named.data.shortName,
         })
 
   return (

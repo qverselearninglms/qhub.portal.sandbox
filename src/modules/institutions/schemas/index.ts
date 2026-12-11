@@ -128,6 +128,38 @@ export const institutionSchema = z.object({
    * make every consumer carry a fallback the resolver already is.
    */
   shortName: z.string(),
+  /**
+   * WHETHER A HUMAN EVER AGREED TO THAT NAME — B207 ask 11.
+   *
+   * The field above is RESOLVED, and the resolution is the problem: with no
+   * stored short name the server returns the capitals of the institution's
+   * name, so "Kaduna State University" arrives as KSU where the institution
+   * is KASU. Nothing in `shortName` alone distinguishes a name somebody
+   * confirmed from one the server invented, and the console was printing both
+   * in the same voice.
+   *
+   * ===================================================================
+   * `.nullish()` AND NOT `.default(false)`, WHICH IS THE OTHER HABIT HERE
+   * ===================================================================
+   * `.nullish()` is this file's convention for a field the API may not serve
+   * yet — `failedAt` and `currentStepStartedAt` both carry it, for a console
+   * deployed ahead of the API that serves it. This is that case.
+   *
+   * Three booleans in the same file use `.default(false)` instead, and for a
+   * schema that is parsed that would be the better shape. THIS ONE IS NOT
+   * PARSED: nothing in production calls `institutionSchema.parse`, the read is
+   * `apiClient.get<Institution>(...)` — an unchecked TypeScript cast — and all
+   * 264 `apiClient.get<T>` sites in this app are the same. zod here DERIVES
+   * the type; it does not guard the wire. So `.default(false)` would promise
+   * consumers a `boolean` and hand them `undefined` on any deploy where the
+   * console ships ahead of the API, and the two deploy separately.
+   *
+   * ABSENCE MEANS UNCONFIRMED. Read it with `=== true`, never as a bare
+   * truthy check — see `goLiveSchoolName`. That direction fails safe: a
+   * console talking to an API that has never heard of this field shows the
+   * full name, which is never wrong.
+   */
+  shortNameConfirmed: z.boolean().nullish(),
   status: institutionStatusSchema,
   /*
    * WHEN THE SCHOOL WAS MARKED LIVE, or null.

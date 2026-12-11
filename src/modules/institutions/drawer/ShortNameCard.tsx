@@ -74,6 +74,7 @@ type ShortName = {
 const MAX = 20
 
 import { SHORT_NAME_ANCHOR } from "@/modules/institutions/drawer/go-live-anchors"
+import { institutionKeys } from "@/modules/institutions/hooks/query-keys"
 
 export { SHORT_NAME_ANCHOR }
 
@@ -100,6 +101,33 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
       setDraft(null)
       queryClient.setQueryData(["institutions", tenantId, "short-name"], saved)
       queryClient.invalidateQueries({ queryKey: ["institutions", tenantId] })
+
+      /*
+       * AND THE INSTITUTION ITSELF — B207 ask 11 made this load-bearing.
+       *
+       * The line above looks like it covers everything under this tenant and
+       * does not: `institutionKeys.detail(id)` is
+       * `["institutions", "detail", id]`, so element 1 is the literal
+       * "detail" where the line above puts the tenant's id. The prefix
+       * therefore reaches the go-live checklist
+       * (`["institutions", tenantId, "go-live"]`) — which is exactly why row 2
+       * has always been the one row that ticks itself — and misses the
+       * institution.
+       *
+       * That cost nothing while the drawer read only `name` and `shortName`
+       * off the institution, since confirming a name changes neither. Ask 11
+       * put `shortNameConfirmed` there and made the go-live card's heading
+       * depend on it, so without this the operator confirms "KASU", watches
+       * row 2 tick to ✓, and reads "Mark Kaduna State University live" on the
+       * button beside it for the next two minutes.
+       *
+       * Measured against a real QueryClient in
+       * `short-name-invalidation.test.ts` rather than reasoned about, because
+       * the two keys look interchangeable.
+       */
+      queryClient.invalidateQueries({
+        queryKey: institutionKeys.detail(tenantId),
+      })
       toast.success(
         `Short name confirmed — references read RS-${saved.shortName}-YYYYMM.`
       )

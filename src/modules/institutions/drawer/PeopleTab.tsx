@@ -266,10 +266,16 @@ export function PeopleTab({
    * The school as §6d's note names it — "After go-live, {short} adds its own
    * lecturers in its portal."
    *
-   * RESOLVED BY THE DRAWER, which already hands every other per-school card
-   * `shortName ?? name`. A sentence with a blank in the middle of it is worse
-   * than the school's full name, and this tab has no second read to get one
-   * from.
+   * RESOLVED BY THE SERVER, and handed down by the drawer. It used to say
+   * "resolved by the drawer, which hands every other per-school card
+   * `shortName ?? name`" — that fallback is gone (B207 ask 11), because it
+   * could never fire: the API resolves a stored short name, else the capitals
+   * of the school's name, else the name cut to twenty, so `shortName` is
+   * never null and the drawer was re-resolving a resolved value.
+   *
+   * The sentence's requirement is unchanged: it needs a non-empty name,
+   * because a sentence with a blank in the middle of it is worse than the
+   * school's full name, and this tab has no second read to get one from.
    */
   shortName: string
 }) {
