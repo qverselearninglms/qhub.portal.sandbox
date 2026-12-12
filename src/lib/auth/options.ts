@@ -7,6 +7,7 @@ import {
   loginWithBackend,
 } from "@/lib/auth/backendAuth"
 import { clientIpFromHeaders } from "@/lib/auth/clientIp"
+import { permissionsRefreshPatch } from "@/lib/auth/permissions-refresh"
 import {
   loginWithPlatformBackend,
   PlatformLoginError,
@@ -125,11 +126,17 @@ export const authOptions: NextAuthOptions = {
           return null
         }
 
+        // Used for the sign-in request and then stamped onto the token: the
+        // permissions refresh in jwt() gets no request to read a host from,
+        // and the API base URL has to stay the one this institution's own
+        // sign-in was answered by.
+        const apiBaseUrl = resolveApiBaseUrl(host)
+
         try {
           const user = await loginWithBackend({
             identifier,
             password,
-            apiBaseUrl: resolveApiBaseUrl(host),
+            apiBaseUrl,
             // This server makes the request, so without the browser's address
             // the API's login throttle counts every sign-in here as one.
             clientIp: clientIpFromHeaders(req?.headers),
@@ -158,6 +165,7 @@ export const authOptions: NextAuthOptions = {
             lastName: user.lastName,
             avatar: user.avatar,
             permissions: user.permissions,
+            apiBaseUrl,
           }
         } catch (error) {
           // A throttled sign-in is not a wrong password. next-auth surfaces
@@ -200,12 +208,16 @@ export const authOptions: NextAuthOptions = {
           return null
         }
 
+        // As on the tenant provider: the refresh in jwt() cannot re-derive
+        // this, so the value that answered this sign-in rides on the token.
+        const apiBaseUrl = resolveApiBaseUrl(host)
+
         try {
           const user = await loginWithPlatformBackend({
             identifier,
             password,
             mfaCode: mfaCode || undefined,
-            apiBaseUrl: resolveApiBaseUrl(host),
+            apiBaseUrl,
             clientIp: clientIpFromHeaders(req?.headers),
           })
 
@@ -238,6 +250,7 @@ export const authOptions: NextAuthOptions = {
             // account looking unprivileged to its own UI.
             permissions: user.permissions,
             isPlatform: true,
+            apiBaseUrl,
           }
         } catch (error) {
           // Rethrown so the sign-in screen can tell the refusals apart: a code
@@ -272,6 +285,11 @@ export const authOptions: NextAuthOptions = {
         token.permissions = user.permissions
         token.isPlatform = user.isPlatform ?? false
         token.platformRole = user.platformRole ?? null
+        // Which institution's API answered this sign-in, and when the list
+        // above was read. authorize() has just read it, so the first re-read
+        // is a full interval away rather than on the very next session read.
+        token.apiBaseUrl = user.apiBaseUrl
+        token.permissionsCheckedAt = Date.now()
         return token
       }
 
@@ -279,6 +297,21 @@ export const authOptions: NextAuthOptions = {
       if (trigger === "update" && session) {
         if (session.accessToken) token.accessToken = session.accessToken
         if (session.refreshToken) token.refreshToken = session.refreshToken
+      }
+
+      // Permissions were read once, at sign-in, and nothing else ever moves
+      // them — so a grant an administrator makes today reaches its holder only
+      // when they next sign out and in. Re-read them here, on an interval,
+      // with the token's own bearer. permissions-refresh.ts carries why the
+      // read is server-side instead of being pushed through the `update`
+      // payload above, and why only `permissions` is allowed to change.
+      const refreshed = await permissionsRefreshPatch(token, Date.now())
+
+      if (refreshed) {
+        if (refreshed.permissions) {
+          token.permissions = refreshed.permissions
+        }
+        token.permissionsCheckedAt = refreshed.permissionsCheckedAt
       }
 
       return token

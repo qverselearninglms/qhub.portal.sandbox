@@ -45,6 +45,13 @@ declare module "next-auth" {
     avatar?: string | null
     isPlatform?: boolean
     platformRole?: string | null
+    /**
+     * Which institution's API answered this sign-in. Carried to the token so
+     * the permissions refresh in `jwt()` — which gets no request, and so no
+     * Host header — can re-read the same tenant's endpoint. Never put on the
+     * session: the client has no use for it.
+     */
+    apiBaseUrl?: string
   }
 }
 
@@ -63,5 +70,13 @@ declare module "next-auth/jwt" {
     permissions?: string[]
     isPlatform?: boolean
     platformRole?: string | null
+    /** @see User.apiBaseUrl */
+    apiBaseUrl?: string
+    /**
+     * When `permissions` was last read from the API, as epoch milliseconds.
+     * Absent on any session signed in before the refresh shipped, which
+     * `permissionsRefreshIsDue` treats as due.
+     */
+    permissionsCheckedAt?: number
   }
 }
