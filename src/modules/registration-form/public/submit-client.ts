@@ -60,7 +60,8 @@ type Fetcher = (
   init: {
     method: string
     headers: Record<string, string>
-    body: string
+    /* A form carrying files goes as `FormData`; every other one as JSON. */
+    body: string | FormData
   }
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
 
@@ -82,18 +83,89 @@ export type SubmitContext = {
  * A MAP GOES OUT AS AN OBJECT keyed by field id as a string, which is what
  * `values()` reads: it keeps any numeric key and drops the rest.
  *
- * FILES ARE NOT SENT YET. The endpoint takes a `files` array beside `answers`,
- * and where an unauthenticated student's uploads may live is unruled — both
- * document stores are foreign-keyed to a principal they have not got (S9B.11).
- * A file field's answer is its NAME at this point, which is what the drawn form
- * holds too.
+ * FILES GO AS MULTIPART, AND ONLY WHEN THERE ARE SOME. The endpoint reads
+ * `files` with `$request->file('files')`, keyed by field id, and overwrites
+ * that key's answer with the UploadedFile — so a file field's NAME still rides
+ * in `answers` (which is what the drawn form holds, and what the answer row
+ * keeps) while the bytes arrive beside it.
+ *
+ * WHY NOT MULTIPART ALWAYS. A multipart body is strings: a ticked consent box
+ * goes from `true` to `"true"` and a checkbox list needs `answers[id][]`
+ * bracket notation to arrive as an array. Both survive — `ticked()` is
+ * `FILTER_VALIDATE_BOOLEAN`, which takes `"true"`, and PHP builds the array
+ * from the brackets — but a form with no file fields has nothing to gain from
+ * the conversion and everything to lose if one of those coercions is ever
+ * tightened. So the JSON path stays exactly as it was and is still what most
+ * forms take.
  */
+/**
+ * The same submission as a multipart body, for a form that carries files.
+ *
+ * PHP BUILDS THE NESTING FROM THE NAMES, which is why every part is called
+ * `answers[<id>]` rather than sent as JSON in one part: `$request->input(
+ * 'answers')` then reads the array the framework assembled, exactly as it does
+ * on the JSON path. A list answer takes `answers[<id>][]` once per chosen
+ * option, which is how PHP is told it is a list and not a repeated scalar —
+ * without the brackets only the last option would arrive, and a student who
+ * ticked three boxes would have submitted one.
+ *
+ * A BLANK PART IS NOT A MISSING ONE, and that distinction matters: the
+ * validator reads blank as nothing given and refuses a required field, which
+ * is the same answer it gives for `null` on the JSON path. Omitting the part
+ * instead would make a cleared answer indistinguishable from a field the
+ * student never reached.
+ */
+function multipartBody({
+  version,
+  answers,
+  files,
+  code,
+}: {
+  version: number
+  answers: Record<string, Answer>
+  files: Map<number, File>
+  code: string | null
+}): FormData {
+  const form = new FormData()
+
+  form.append("version", String(version))
+
+  if (code !== null) {
+    form.append("code", code)
+  }
+
+  for (const [id, value] of Object.entries(answers)) {
+    if (Array.isArray(value)) {
+      for (const one of value) {
+        form.append(`answers[${id}][]`, String(one))
+      }
+
+      continue
+    }
+
+    if (value === null || value === undefined) {
+      form.append(`answers[${id}]`, "")
+
+      continue
+    }
+
+    form.append(`answers[${id}]`, String(value))
+  }
+
+  for (const [id, file] of files) {
+    form.append(`files[${id}]`, file, file.name)
+  }
+
+  return form
+}
+
 export async function submitRegistration(
   baseUrl: string,
   slug: string,
   body: {
     version: number
     answers: Map<number, Answer>
+    files?: Map<number, File>
     code: string | null
   },
   context: SubmitContext,
@@ -105,24 +177,39 @@ export async function submitRegistration(
     answers[String(id)] = value
   }
 
+  const files = body.files ?? new Map<number, File>()
+
   let response: Awaited<ReturnType<Fetcher>>
   let payload: unknown
 
   try {
     response = await fetcher(
       `${baseUrl}/registration-form/${encodeURIComponent(slug)}/submissions`,
-      {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          version: body.version,
-          answers,
-          ...(body.code === null ? {} : { code: body.code }),
-        }),
-      }
+      files.size === 0
+        ? {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              version: body.version,
+              answers,
+              ...(body.code === null ? {} : { code: body.code }),
+            }),
+          }
+        : {
+            method: "POST",
+            /* NO `Content-Type`: the boundary is the body's, and naming the
+               type here without it makes the parts unparseable. */
+            headers: { Accept: "application/json" },
+            body: multipartBody({
+              version: body.version,
+              answers,
+              files,
+              code: body.code,
+            }),
+          }
     )
 
     payload = await response.json()

@@ -84,7 +84,10 @@ export function StudentRegistration({
   /** The answers as the form last handed them over, for a re-quote. */
   const [answered, setAnswered] = useState<Map<number, Answer>>(new Map())
 
-  const submit = async (answers: Map<number, Answer>) => {
+  const submit = async (
+    answers: Map<number, Answer>,
+    files: Map<number, File>
+  ) => {
     setBusy(true)
     setBanner(null)
     setRefusals(undefined)
@@ -111,7 +114,7 @@ export function StudentRegistration({
     const outcome = await submitRegistration(
       resolveApiBaseUrl(),
       slug,
-      { version: form.version, answers, code },
+      { version: form.version, answers, files, code },
       { helpEmail: form.brand?.helpEmail ?? null }
     )
 
@@ -197,7 +200,7 @@ export function StudentRegistration({
     <StudentForm
       form={form}
       slug={slug}
-      onSubmit={(answers) => void submit(answers)}
+      onSubmit={(answers, files) => void submit(answers, files)}
       serverRefusals={refusals}
       banner={banner}
       busy={busy}

@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { FieldRender } from "@/modules/registration-form/components/FieldRender"
 import type { RenderableField } from "@/modules/registration-form/components/field-renderer"
 import { StudentForm } from "@/modules/registration-form/public/StudentForm"
 import type { ProgressStore } from "@/modules/registration-form/public/saved-progress"
@@ -1062,5 +1063,599 @@ describe("the programme question, as a student meets it", () => {
     choose("Faculty", "Education")
 
     expect(offered("Programme")).toHaveLength(3)
+  })
+})
+
+/**
+ * THE FILE FIELD, WHICH APPLICANTS COULD NOT ANSWER — B209 §4 ask 5.
+ *
+ * Four required file fields are seeded on every new school form, and until the
+ * renderer's upload was lifted the renderer drew a decorative chip with no
+ * input behind it. So the first assertion in this block is the one that
+ * matters most: there IS an input. Everything after it is the drawn behaviour
+ * around that input.
+ *
+ * THE IMAGE DECODE IS STUBBED, and it has to be: the pixel check needs a
+ * decoded image, and happy-dom's `Image` never decodes — it fires neither
+ * `onload` nor `onerror`, so the real one would leave every chosen photograph
+ * waiting forever and every assertion below failing for one reason. The stub
+ * reports dimensions through a fake timer so the check can be driven both
+ * ways, which is the only way to reach the pixel refusal at all.
+ */
+describe("choosing a file", () => {
+  const PHOTO = field({
+    id: 30,
+    type: "file",
+    label: "Passport photograph",
+    required: true,
+    accept: ["JPG", "PNG"],
+    maxMB: 1,
+  })
+
+  /** What the stubbed decode reports, or a failure to decode at all. */
+  let decodes: { width: number; height: number } | "fails"
+
+  beforeEach(() => {
+    decodes = { width: 800, height: 600 }
+
+    const urls = URL as unknown as Record<string, unknown>
+
+    urls.createObjectURL = () => "blob:photograph"
+    urls.revokeObjectURL = () => undefined
+
+    class Decoding {
+      naturalWidth = 0
+      naturalHeight = 0
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+
+      set src(_source: string) {
+        setTimeout(() => {
+          if (decodes === "fails") {
+            this.onerror?.()
+
+            return
+          }
+
+          this.naturalWidth = decodes.width
+          this.naturalHeight = decodes.height
+          this.onload?.()
+        }, 0)
+      }
+    }
+
+    vi.stubGlobal("Image", Decoding)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const withFile = (over: Partial<RenderableField> = {}) =>
+    form({
+      steps: [
+        {
+          id: 1,
+          position: 1,
+          title: "Documents",
+          description: null,
+          fields: [{ ...PHOTO, ...over }],
+        },
+      ],
+    })
+
+  const open = (over: Partial<RenderableField> = {}) => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={withFile(over)}
+          slug="kasu"
+          onSubmit={() => undefined}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+  }
+
+  const fileInputs = () =>
+    [...host.querySelectorAll('input[type="file"]')] as HTMLInputElement[]
+
+  const image = (name = "me.jpg", bytes = 200 * 1024, type = "image/jpeg") =>
+    new File([new Uint8Array(bytes)], name, { type })
+
+  /** Choose a file through the labelled control, then let the decode report. */
+  const pickFile = (label: string, file: File) => {
+    const input = fileInputs().find(
+      (each) => each.getAttribute("aria-label") === label
+    )
+
+    if (input === undefined) {
+      throw new Error(
+        `no file input labelled "${label}" — found ${fileInputs()
+          .map((each) => each.getAttribute("aria-label"))
+          .join(", ")}`
+      )
+    }
+
+    act(() => {
+      Object.defineProperty(input, "files", {
+        value: [file],
+        configurable: true,
+        writable: true,
+      })
+      input.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+  }
+
+  /** Let the drawn check finish, which is what reveals the preview tile. */
+  const settle = () => {
+    act(() => {
+      vi.advanceTimersByTime(2000)
+    })
+  }
+
+  const spanSaying = (text: string) => {
+    const found = [...host.querySelectorAll("span")].find(
+      (each) => each.textContent?.trim() === text
+    )
+
+    if (found === undefined) {
+      throw new Error(`no span saying "${text}"`)
+    }
+
+    return found as HTMLSpanElement
+  }
+
+  const CHOOSE = "Choose file — Passport photograph"
+  const REPLACE = "Replace — Passport photograph"
+
+  /*
+   * THE BUG, AS A TEST. On the shipped renderer before this lift there were
+   * ZERO file inputs anywhere in the applicant's page: `FieldRender` drew two
+   * spans and no control, so a required file field was a question a student
+   * could neither answer nor skip. If this assertion ever fails again, that is
+   * what has come back.
+   */
+  it("draws a real upload control, which the chip never was", () => {
+    open()
+
+    expect(fileInputs()).toHaveLength(1)
+    expect(host.textContent).toContain("Choose file")
+    expect(host.textContent).toContain("JPG, PNG · up to 1 MB")
+  })
+
+  it("takes the file's name as the answer", () => {
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+
+    expect(host.textContent).toContain("me.jpg")
+  })
+
+  it("says who can open it, naming the school", () => {
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+
+    expect(host.textContent).toContain("Only KASU's registry can open it.")
+  })
+
+  it("shows the size and the time it was chosen", () => {
+    open()
+    pickFile(CHOOSE, image("me.jpg", 200 * 1024))
+    settle()
+
+    expect(host.textContent).toContain("200 KB · uploaded")
+  })
+
+  /*
+   * THE CHECK IS DRAWN WHILE IT RUNS, with `role="status"` so a screen reader
+   * is told. Asserted before the scan timer is advanced, which is the only
+   * moment it exists.
+   */
+  it("says it is checking the file, and stops saying so", () => {
+    open()
+    pickFile(CHOOSE, image())
+
+    expect(host.textContent).toContain("Checking your file…")
+    expect(host.querySelector('[role="status"]')).not.toBeNull()
+
+    settle()
+
+    expect(host.textContent).not.toContain("Checking your file…")
+    expect(host.querySelector('[role="status"]')).toBeNull()
+  })
+
+  it("offers Replace and Remove once a file is chosen", () => {
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+
+    expect(host.textContent).toContain("Replace")
+    expect(host.textContent).toContain("Remove")
+    expect(host.textContent).not.toContain("Choose file")
+  })
+
+  it("swaps the file through Replace", () => {
+    open()
+    pickFile(CHOOSE, image("first.jpg"))
+    settle()
+    pickFile(REPLACE, image("second.jpg"))
+    settle()
+
+    expect(host.textContent).toContain("second.jpg")
+    expect(host.textContent).not.toContain("first.jpg")
+  })
+
+  it("takes the file back off through Remove", () => {
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+
+    act(() => {
+      spanSaying("Remove").click()
+    })
+
+    expect(host.textContent).not.toContain("me.jpg")
+    expect(host.textContent).toContain("Choose file")
+  })
+
+  /*
+   * A FILE THAT IS NOT AN IMAGE SKIPS THE DECODE ENTIRELY, which is the other
+   * half of the branch: the three cheap checks pass and the file is taken with
+   * no probe at all. Three of the four seeded file fields are scans.
+   */
+  it("takes a document with no decode to wait for", () => {
+    open({ accept: ["PDF"], maxMB: 2, label: "O-level result" })
+    pickFile(
+      "Choose file — O-level result",
+      new File([new Uint8Array(5000)], "olevel.pdf", {
+        type: "application/pdf",
+      })
+    )
+    settle()
+
+    expect(host.textContent).toContain("olevel.pdf")
+    expect(host.textContent).toContain("5 KB · uploaded")
+  })
+
+  /*
+   * MEASURED IN PIXELS, NOT MEGABYTES. A 200 KB JPEG can decode to a hundred
+   * megapixels, so the student has already satisfied the size check and needs
+   * telling what is actually wrong.
+   */
+  it("refuses an image too large to store, saying the dimensions", () => {
+    decodes = { width: 9000, height: 9000 }
+
+    open()
+    pickFile(CHOOSE, image())
+
+    expect(host.textContent).toContain(
+      "This image is too large to store (9000 × 9000 pixels). Take a smaller photo or a screenshot, and upload that."
+    )
+    expect(host.textContent).toContain("Choose file")
+  })
+
+  /*
+   * A FILE THIS PAGE CANNOT DECODE IS NOT REFUSED: the registry may still open
+   * it, and the server measures it again regardless. Refusing here would turn
+   * one browser's codec gap into a form nobody can submit.
+   */
+  it("takes an image it could not decode rather than refusing it", () => {
+    decodes = "fails"
+
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+
+    expect(host.textContent).toContain("me.jpg")
+    expect(host.textContent).not.toContain("too large to store")
+  })
+
+  /*
+   * A REFUSAL LEAVES THE PREVIOUS ANSWER ALONE. A student who picks a 30 MB
+   * scan by mistake keeps the good file they already chose — losing it would
+   * punish one bad pick with the work of redoing a good one.
+   */
+  it("refuses a type the field does not accept, in the drawn words", () => {
+    open()
+    pickFile(CHOOSE, image("scan.pdf", 500, "application/pdf"))
+
+    expect(host.textContent).toContain(
+      "That file type isn't accepted — use JPG, PNG"
+    )
+    expect(host.textContent).not.toContain("scan.pdf")
+    expect(host.textContent).toContain("Choose file")
+  })
+
+  it("refuses a file over the field's limit, in the drawn words", () => {
+    open()
+    pickFile(CHOOSE, image("huge.jpg", 2 * 1048576))
+
+    expect(host.textContent).toContain(
+      "That file is 2.0 MB — the limit is 1 MB"
+    )
+  })
+
+  it("keeps a good file when the next pick is refused", () => {
+    open()
+    pickFile(CHOOSE, image("good.jpg"))
+    settle()
+    pickFile(REPLACE, image("bad.pdf", 500, "application/pdf"))
+
+    expect(host.textContent).toContain("good.jpg")
+    expect(host.textContent).toContain(
+      "That file type isn't accepted — use JPG, PNG"
+    )
+  })
+
+  it("clears the refusal once an acceptable file is chosen", () => {
+    open()
+    pickFile(CHOOSE, image("bad.pdf", 500, "application/pdf"))
+
+    expect(host.textContent).toContain("That file type isn't accepted")
+
+    pickFile(CHOOSE, image("good.jpg"))
+    settle()
+
+    expect(host.textContent).not.toContain("That file type isn't accepted")
+    expect(host.textContent).toContain("good.jpg")
+  })
+
+  /*
+   * A REQUIRED FILE FIELD STILL REFUSES WHEN EMPTY, which is the behaviour the
+   * dead chip made unsatisfiable rather than absent.
+   */
+  it("holds Continue on a required file field with nothing chosen", () => {
+    open()
+    click("Continue")
+
+    expect(host.textContent).toContain("STEP 1 OF 2")
+  })
+
+  it("lets Continue through once a file is chosen", () => {
+    open()
+    pickFile(CHOOSE, image())
+    settle()
+    click("Continue")
+
+    expect(host.textContent).not.toContain("STEP 1 OF 2")
+  })
+
+  it("does not hold Continue on an optional file field", () => {
+    open({ required: false })
+    click("Continue")
+
+    expect(host.textContent).not.toContain("STEP 1 OF 2")
+  })
+
+  /*
+   * THE FILE'S OWN WORD COMES FIRST where both have something to say, which is
+   * the drawn order (`S.fileErr[f.id] || Q.check(...)`). Reached by pressing
+   * Continue on an empty required field — which draws "Upload this file" — and
+   * then picking a file of the wrong type. The student needs telling about the
+   * thing they just did, not re-told the rule they were already trying to meet.
+   */
+  it("says why the file was refused in preference to the standing rule", () => {
+    open()
+    click("Continue")
+
+    expect(host.textContent).toContain("Upload this file")
+
+    pickFile(CHOOSE, image("scan.pdf", 500, "application/pdf"))
+
+    expect(host.textContent).toContain(
+      "That file type isn't accepted — use JPG, PNG"
+    )
+    expect(host.textContent).not.toContain("Upload this file")
+  })
+
+  /* And once an acceptable file is chosen, neither has anything to say. */
+  it("says nothing at all once the field is answered", () => {
+    open()
+    click("Continue")
+    pickFile(CHOOSE, image())
+    settle()
+
+    expect(host.textContent).not.toContain("Upload this file")
+    expect(host.textContent).not.toContain("isn't accepted")
+  })
+
+  /*
+   * THE BUILDER'S PREVIEW KEEPS THE CHIP. Without the page's handlers the same
+   * component draws what a registrar arranging questions should see: the drawn
+   * shape, and nothing to upload into. This is why the surfaces had to be told
+   * apart rather than one replacing the other.
+   */
+  it("draws no input where no page lends it handlers", () => {
+    act(() => {
+      root.render(
+        <FieldRender
+          field={PHOTO}
+          answer=""
+          brand="#7A1F2B"
+          onAnswer={() => undefined}
+        />
+      )
+    })
+
+    expect(fileInputs()).toHaveLength(0)
+    expect(host.textContent).toContain("Choose file")
+    expect(host.textContent).toContain("JPG, PNG · up to 1 MB")
+  })
+})
+
+/**
+ * WHAT THE SUBMIT CARRIES — the bytes, which no answer can hold.
+ */
+describe("submitting a form with files", () => {
+  const PHOTO = field({
+    id: 30,
+    type: "file",
+    label: "O-level result",
+    required: true,
+    accept: ["PDF"],
+    maxMB: 2,
+  })
+
+  const sent: Array<{
+    answers: Map<number, unknown>
+    files: Map<number, File>
+  }> = []
+
+  const run = () => {
+    sent.length = 0
+
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form({
+            steps: [
+              {
+                id: 1,
+                position: 1,
+                title: "Documents",
+                description: null,
+                fields: [PHOTO],
+              },
+            ],
+          })}
+          slug="kasu"
+          onSubmit={(answers, files) => void sent.push({ answers, files })}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+  }
+
+  /* A PDF, so no decode stands between the pick and the answer. */
+  const scan = (name: string, bytes: number) =>
+    new File([new Uint8Array(bytes)], name, { type: "application/pdf" })
+
+  const pick = (label: string, file: File) => {
+    const input = [...host.querySelectorAll('input[type="file"]')].find(
+      (each) => each.getAttribute("aria-label") === label
+    ) as HTMLInputElement
+
+    act(() => {
+      Object.defineProperty(input, "files", {
+        value: [file],
+        configurable: true,
+        writable: true,
+      })
+      input.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  }
+
+  const tickConsent = () => {
+    const box = host.querySelector('[role="checkbox"]') as HTMLElement
+
+    act(() => box.click())
+  }
+
+  const settle = () => {
+    act(() => {
+      vi.advanceTimersByTime(2000)
+    })
+  }
+
+  it("hands the chosen file up beside the answers", () => {
+    run()
+    pick("Choose file — O-level result", scan("olevel.pdf", 1000))
+    settle()
+    click("Continue")
+    tickConsent()
+    click("Submit registration")
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].answers.get(30)).toBe("olevel.pdf")
+    expect(sent[0].files.get(30)?.name).toBe("olevel.pdf")
+    expect(sent[0].files.get(30)?.size).toBe(1000)
+  })
+
+  /*
+   * HELD WHILE A CHECK IS RUNNING. Submitting mid-check sends a file the form
+   * has not finished measuring; the server would refuse it and the student
+   * would be told nothing useful.
+   */
+  it("refuses to submit while a file is still being checked", () => {
+    run()
+    pick("Choose file — O-level result", scan("olevel.pdf", 1000))
+    settle()
+    click("Continue")
+    tickConsent()
+
+    /* Replace from the review, then submit before the check finishes. */
+    click("Edit")
+    pick("Replace — O-level result", scan("better.pdf", 900))
+    click("Continue")
+    click("Submit registration")
+
+    expect(sent).toHaveLength(0)
+    expect(host.textContent).toContain(
+      "Wait for your files to finish checking."
+    )
+  })
+
+  it("submits once the check has finished, and stops saying to wait", () => {
+    run()
+    pick("Choose file — O-level result", scan("olevel.pdf", 1000))
+    settle()
+    click("Continue")
+    tickConsent()
+    click("Edit")
+    pick("Replace — O-level result", scan("better.pdf", 900))
+    click("Continue")
+    click("Submit registration")
+
+    expect(sent).toHaveLength(0)
+
+    settle()
+
+    expect(host.textContent).not.toContain(
+      "Wait for your files to finish checking."
+    )
+
+    click("Submit registration")
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].files.get(30)?.name).toBe("better.pdf")
+  })
+
+  /*
+   * A FORM WITH NO FILE FIELD HANDS UP AN EMPTY MAP, which is what keeps the
+   * submit on its JSON path: `submit-client` switches to multipart only once
+   * there is something to send.
+   */
+  it("hands up no files where the form asks for none", () => {
+    sent.length = 0
+
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form()}
+          slug="kasu"
+          onSubmit={(answers, files) => void sent.push({ answers, files })}
+          store={memory()}
+          now={AT}
+        />
+      )
+    })
+
+    type("Matric number", "KASU/2026/10234")
+    click("Continue")
+    type("Surname", "Adeyemi")
+    click("Continue")
+    tickConsent()
+    click("Submit registration")
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].files.size).toBe(0)
   })
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 import {
   type Answer,
@@ -18,8 +18,37 @@ import {
   CHOOSE_FILE,
   CHOOSE_PROMPT,
   OPTIONAL_MARK,
+  REMOVE_FILE,
   REQUIRED_MARK,
 } from "@/modules/registration-form/components/preview-tab"
+// The upload's drawn copy and checks live beside the student form, which is
+// the only surface that performs one; this component reads the labels so both
+// surfaces spell them the same way.
+import {
+  FILE_SCANNING,
+  type FileMeta,
+  REPLACE_FILE,
+  fileMetaLine,
+  registryOnlyLine,
+} from "@/modules/registration-form/public/file-upload"
+
+/**
+ * What the student's page lends the file field so it can actually upload.
+ *
+ * Absent on the builder's preview, where there is nothing to upload into.
+ */
+export type FileUploadHandlers = {
+  /** A file the student chose. Checking and storing it is the page's job. */
+  onFile: (file: File) => void
+  /** Take the file off the answer. */
+  onClear: () => void
+  /** Whether this field's file is still being checked. */
+  scanning: boolean
+  /** Size and time, absent for a file restored from saved progress. */
+  meta: FileMeta | null
+  /** The school's short name, for the line saying who can open the file. */
+  short: string
+}
 
 const CONTROL = {
   width: "100%",
@@ -45,6 +74,18 @@ const CONTROL = {
  * `brand` IS THE FORM'S COLOUR, used for the chosen radio and the ticked box,
  * which is how the drawn form carries the school's colour into the controls.
  *
+ * `upload` IS WHAT TELLS THE TWO SURFACES APART, and the file field is the one
+ * type where they genuinely differ. The canvas draws a static "Choose file"
+ * chip in the BUILDER, because a registrar arranging questions uploads
+ * nothing, and a working input with Replace, Remove, a scanning state and a
+ * preview tile in the RENDERER (`Registration Form.dc.html:95-96`). This
+ * component serves both, so without handlers it draws the builder's chip and
+ * with them the renderer's upload (B209 §4 ask 5).
+ *
+ * Until those handlers existed the chip was what APPLICANTS got — an
+ * unanswerable question on four required fields seeded into every school's
+ * form. See `public/file-upload.ts` for what that cost.
+ *
  * `optionLabels` LETS AN OPTION BE CALLED SOMETHING OTHER THAN ITS VALUE,
  * which only the programme question needs: `Registration Form.dc.html:240`
  * maps each option to `{ v: o, label: lb }` and moves the degree to the end,
@@ -58,12 +99,14 @@ export function FieldRender({
   brand,
   onAnswer,
   optionLabels,
+  upload,
 }: {
   field: RenderableField
   answer: Answer
   brand: string
   onAnswer: (value: Answer) => void
   optionLabels?: Record<string, string> | null
+  upload?: FileUploadHandlers | null
 }) {
   const kind = controlKind(field.type)
   const value = typeof answer === "string" ? answer : ""
@@ -269,6 +312,88 @@ export function FieldRender({
     if (kind === "file") {
       const rules = acceptLine(field)
 
+      /* The builder's preview: a registrar arranging questions uploads
+         nothing, so the chip is drawn and no input sits behind it. */
+      if (!upload) {
+        return (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 13,
+                color: "var(--txt2)",
+                border: "1px solid var(--line-strong)",
+                borderRadius: 10,
+                padding: "9px 13px",
+                background: "#fff",
+              }}
+            >
+              {CHOOSE_FILE}
+            </span>
+            {rules === null ? null : (
+              <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+                {rules}
+              </span>
+            )}
+          </div>
+        )
+      }
+
+      /* The renderer's working upload, as drawn at Registration Form.dc.html
+         :95-96. The input is hidden inside its label on both buttons, which is
+         how the drawn form gets a styled control without a bare file input. */
+      const chooser = (label: string, drawn: CSSProperties) => (
+        <label style={{ cursor: "pointer", ...drawn }}>
+          {label}
+          <input
+            type="file"
+            aria-label={`${label} — ${field.label}`}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              /* Cleared so choosing the same file twice fires onChange again:
+                 after a refusal the student's obvious next move is to retry
+                 the file they just picked. */
+              event.target.value = ""
+              if (file) upload.onFile(file)
+            }}
+            style={{ display: "none" }}
+          />
+        </label>
+      )
+
+      if (value === "") {
+        return (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            {chooser(CHOOSE_FILE, {
+              fontSize: 13,
+              fontWeight: 500,
+              color: "#fff",
+              background: brand,
+              borderRadius: 10,
+              padding: "9px 14px",
+            })}
+            {rules === null ? null : (
+              <span style={{ fontSize: 12, color: "var(--txt3)" }}>
+                {rules}
+              </span>
+            )}
+          </div>
+        )
+      }
+
       return (
         <div
           style={{
@@ -278,21 +403,77 @@ export function FieldRender({
             flexWrap: "wrap",
           }}
         >
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div
+              style={{
+                fontSize: 13,
+                fontWeight: 500,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {value}
+            </div>
+            {upload.scanning ? (
+              <div
+                role="status"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  color: "var(--txt2)",
+                  marginTop: 2,
+                }}
+              >
+                <span
+                  style={{
+                    width: 11,
+                    height: 11,
+                    borderRadius: 99,
+                    border: "2px solid var(--line-strong)",
+                    borderTopColor: brand,
+                  }}
+                />
+                {FILE_SCANNING}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
+                ✓ {fileMetaLine(upload.meta)}
+              </div>
+            )}
+            <div style={{ fontSize: 11.5, color: "var(--txt4)", marginTop: 2 }}>
+              {registryOnlyLine(upload.short)}
+            </div>
+          </div>
+          {chooser(REPLACE_FILE, {
+            fontSize: 12.5,
+            color: "var(--txt2)",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 9,
+            padding: "7px 11px",
+            whiteSpace: "nowrap",
+          })}
           <span
+            role="button"
+            tabIndex={0}
+            aria-label={`${REMOVE_FILE} — ${field.label}`}
+            onClick={upload.onClear}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault()
+                upload.onClear()
+              }
+            }}
             style={{
-              fontSize: 13,
-              color: "var(--txt2)",
-              border: "1px solid var(--line-strong)",
-              borderRadius: 10,
-              padding: "9px 13px",
-              background: "#fff",
+              fontSize: 12.5,
+              color: "var(--txt3)",
+              cursor: "pointer",
             }}
           >
-            {CHOOSE_FILE}
+            {REMOVE_FILE}
           </span>
-          {rules === null ? null : (
-            <span style={{ fontSize: 12, color: "var(--txt3)" }}>{rules}</span>
-          )}
         </div>
       )
     }

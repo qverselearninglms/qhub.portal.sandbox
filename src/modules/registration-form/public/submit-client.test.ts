@@ -384,3 +384,243 @@ describe("a request that did not get an answer", () => {
     }
   })
 })
+
+/**
+ * THE FILES THEMSELVES — B209 §4 ask 5, "lift the renderer's" upload.
+ *
+ * The endpoint reads `files` with `$request->file('files')` keyed by field id
+ * and overwrites that key's answer with the UploadedFile, so these assertions
+ * are on the wire names as much as the contents: a part called anything else
+ * arrives as nothing, the server sees a file field with no file, and the
+ * student is refused for a required field they answered.
+ */
+describe("a registration that carries files", () => {
+  const scan = () =>
+    new File([new Uint8Array(1200)], "olevel.pdf", { type: "application/pdf" })
+
+  const sent = async (
+    over: Partial<Parameters<typeof submitRegistration>[2]>
+  ) => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitRegistration(BASE, "kasu", body(over), CTX, fetcher)
+
+    return fetcher.mock.calls[0][1]
+  }
+
+  /*
+   * THE JSON PATH IS UNTOUCHED, and this is the test that keeps it so. Most
+   * forms have no file field, and a multipart body would coerce their ticked
+   * consent to the string "true" for no gain at all.
+   */
+  it("still sends JSON where the form has no files", async () => {
+    const init = await sent({})
+
+    expect(typeof init.body).toBe("string")
+    expect(init.headers["Content-Type"]).toBe("application/json")
+    expect(JSON.parse(init.body as string)).toEqual({
+      version: 2,
+      answers: { "10": "KASU/2026/10234" },
+    })
+  })
+
+  it("sends JSON where a files map was handed in empty", async () => {
+    const init = await sent({ files: new Map() })
+
+    expect(typeof init.body).toBe("string")
+    expect(init.headers["Content-Type"]).toBe("application/json")
+  })
+
+  it("switches to multipart once there is a file", async () => {
+    const init = await sent({ files: new Map([[12, scan()]]) })
+
+    expect(init.body).toBeInstanceOf(FormData)
+  })
+
+  /*
+   * NO `Content-Type` OF OUR OWN. The boundary is part of the header and only
+   * the body knows it; naming the type here without the boundary makes every
+   * part unparseable, and the server sees a submission with no answers at all.
+   */
+  it("leaves the content type to the body, which carries the boundary", async () => {
+    const init = await sent({ files: new Map([[12, scan()]]) })
+
+    expect(init.headers["Content-Type"]).toBeUndefined()
+    expect(init.headers.Accept).toBe("application/json")
+  })
+
+  it("names each file part for its own field", async () => {
+    const one = scan()
+    const two = new File([new Uint8Array(10)], "photo.jpg", {
+      type: "image/jpeg",
+    })
+
+    const init = await sent({
+      files: new Map([
+        [12, one],
+        [13, two],
+      ]),
+    })
+    const form = init.body as FormData
+
+    /*
+     * BY NAME, SIZE AND TYPE, not by identity: `append` with a filename wraps
+     * the file in a fresh `File`, so the part is an equal file and not the
+     * same object. What has to survive is what the server reads off it.
+     */
+    const part = (key: string) => {
+      const found = form.get(key)
+
+      expect(found).toBeInstanceOf(File)
+
+      const file = found as File
+
+      return { name: file.name, size: file.size, type: file.type }
+    }
+
+    expect(part("files[12]")).toEqual({
+      name: "olevel.pdf",
+      size: 1200,
+      type: "application/pdf",
+    })
+    expect(part("files[13]")).toEqual({
+      name: "photo.jpg",
+      size: 10,
+      type: "image/jpeg",
+    })
+    expect(one.name).toBe("olevel.pdf")
+    expect(two.name).toBe("photo.jpg")
+  })
+
+  /*
+   * THE NAME STILL RIDES IN `answers`. The controller overwrites that key with
+   * the UploadedFile, so the file wins where both are present — but the answer
+   * row is what keeps the name, and a form sent without it would store a file
+   * nobody can label.
+   */
+  it("sends the file's name as the answer beside the bytes", async () => {
+    const init = await sent({
+      answers: new Map<number, Answer>([
+        [10, "KASU/2026/10234"],
+        [12, "olevel.pdf"],
+      ]),
+      files: new Map([[12, scan()]]),
+    })
+    const form = init.body as FormData
+
+    expect(form.get("answers[12]")).toBe("olevel.pdf")
+    expect(form.get("answers[10]")).toBe("KASU/2026/10234")
+  })
+
+  it("carries the version and the applied code across", async () => {
+    const init = await sent({ code: "EARLY25", files: new Map([[12, scan()]]) })
+    const form = init.body as FormData
+
+    expect(form.get("version")).toBe("2")
+    expect(form.get("code")).toBe("EARLY25")
+  })
+
+  it("sends no code part where none was applied", async () => {
+    const init = await sent({ code: null, files: new Map([[12, scan()]]) })
+
+    expect((init.body as FormData).has("code")).toBe(false)
+  })
+
+  /*
+   * BRACKETS ARE WHAT MAKE A LIST A LIST. Without them PHP keeps only the last
+   * value, so a student who ticked three boxes would have submitted one — and
+   * the shape check would then refuse a `checks` answer that is not an array.
+   */
+  it("sends a list answer as a list, one part per chosen option", async () => {
+    const init = await sent({
+      answers: new Map<number, Answer>([
+        [14, ["Mathematics", "English", "Biology"]],
+      ]),
+      files: new Map([[12, scan()]]),
+    })
+    const form = init.body as FormData
+
+    expect(form.getAll("answers[14][]")).toEqual([
+      "Mathematics",
+      "English",
+      "Biology",
+    ])
+    expect(form.has("answers[14]")).toBe(false)
+  })
+
+  it("sends an empty list as no parts rather than a blank one", async () => {
+    const init = await sent({
+      answers: new Map<number, Answer>([[14, []]]),
+      files: new Map([[12, scan()]]),
+    })
+    const form = init.body as FormData
+
+    expect(form.getAll("answers[14][]")).toEqual([])
+    expect(form.has("answers[14]")).toBe(false)
+  })
+
+  /*
+   * A TICKED BOX SURVIVES THE CONVERSION. `ticked()` is
+   * `FILTER_VALIDATE_BOOLEAN`, which reads "true" as true and "false" as
+   * false — so consent, which every form carries, still arrives.
+   */
+  it.each([
+    [true, "true"],
+    [false, "false"],
+  ])("sends a ticked box (%s) as %s", async (answer, wire) => {
+    const init = await sent({
+      answers: new Map<number, Answer>([[99, answer]]),
+      files: new Map([[12, scan()]]),
+    })
+
+    expect((init.body as FormData).get("answers[99]")).toBe(wire)
+  })
+
+  /*
+   * BLANK, NOT ABSENT. The validator reads blank as nothing given and refuses
+   * a required field — the same answer it gives for `null` on the JSON path.
+   * Omitting the part would make a cleared answer and an unreached field
+   * indistinguishable.
+   */
+  it("sends a cleared answer as a blank part", async () => {
+    const init = await sent({
+      answers: new Map<number, Answer>([[12, null]]),
+      files: new Map([[12, scan()]]),
+    })
+    const form = init.body as FormData
+
+    expect(form.has("answers[12]")).toBe(true)
+    expect(form.get("answers[12]")).toBe("")
+  })
+
+  it("hands back the receipt from a multipart submission", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await expect(
+      submitRegistration(
+        BASE,
+        "kasu",
+        body({ files: new Map([[12, scan()]]) }),
+        CTX,
+        fetcher
+      )
+    ).resolves.toEqual({ ok: true, receipt: RECEIPT })
+  })
+
+  it("posts to the same path as a submission with no files", async () => {
+    const fetcher = vi.fn().mockResolvedValue(created(RECEIPT))
+
+    await submitRegistration(
+      BASE,
+      "kasu",
+      body({ files: new Map([[12, scan()]]) }),
+      CTX,
+      fetcher
+    )
+
+    expect(fetcher.mock.calls[0][0]).toBe(
+      "https://kasu.qhub.localhost/api/registration-form/kasu/submissions"
+    )
+    expect(fetcher.mock.calls[0][1].method).toBe("POST")
+  })
+})
