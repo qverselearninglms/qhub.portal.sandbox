@@ -6,7 +6,24 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import apiClient from "@/lib/clients/apiClient"
+import { useConfirm } from "@/modules/platform-shared/ConfirmProvider"
 
+import {
+  SHORT_NAME_CONFIRMED_PILL,
+  SHORT_NAME_EMPTY,
+  SHORT_NAME_SHAPE,
+  SHORT_NAME_SUGGESTED_PILL,
+  shortNameUseLabel,
+} from "../wizardAdmin"
+import {
+  RESCUE_CHIP,
+  divergeBody,
+  divergeReady,
+  divergeTitle,
+  lockedChip,
+  rescueLine,
+  stoodDownLine,
+} from "./short-name-drawn"
 import { shortNameRowState } from "./short-name-row-state"
 
 /**
@@ -92,6 +109,31 @@ type ShortName = {
    * discarded it, so nothing on this screen could see it.
    */
   statementCount: number
+
+  /**
+   * WHETHER THE LOCK ACTUALLY BINDS — B208 ask 6, served by
+   * `TenantShortNameService::describe()`.
+   *
+   * NOT `statementCount > 0`, which is what this card used to test. That
+   * conflates two opposite rows: a school whose lock binds has no field at
+   * all, while a school whose lock STOOD DOWN — because the segment its
+   * statements carry is not a short name it can be given — keeps the ordinary
+   * field and gains a warning. The API decides which; the card reads it.
+   *
+   * The pair encodes three states, and the API commit says so: true is the
+   * locked row, false with statements is the stood-down row, false without is
+   * the ordinary one.
+   */
+  lockApplies: boolean
+
+  /**
+   * The segment the existing statements already carry, which the rescue row
+   * draws as its value and offers in one press ("Use {inUse}").
+   *
+   * Computed by the same expression the write re-checks, so the button cannot
+   * offer a value its own endpoint would refuse.
+   */
+  inUse: string
 }
 
 const MAX = 20
@@ -101,9 +143,36 @@ import { institutionKeys } from "@/modules/institutions/hooks/query-keys"
 
 export { SHORT_NAME_ANCHOR }
 
-export function ShortNameCard({ tenantId }: { tenantId: number }) {
+export function ShortNameCard({
+  tenantId,
+  school,
+}: {
+  tenantId: number
+  /**
+   * The school's name, for the rescue row's line and the typed confirmation's
+   * title — B208 ask 6 Q1 and Q6 both name it.
+   *
+   * TAKEN AS A PROP rather than read here: `OverviewTab` already has the
+   * institution and already composes this exact string for the go-live card
+   * (`goLiveSchoolName`), so a second read would be a second answer to the
+   * same question — and the two cards sit one above the other.
+   */
+  school: string
+}) {
   const queryClient = useQueryClient()
+  const confirmDialog = useConfirm()
   const [draft, setDraft] = useState<string | null>(null)
+
+  /*
+   * THE REFUSAL, DRAWN UNDER THE FIELD — B208 ask 6 Q4.
+   *
+   * It used to go to a toast. "A refusal is about the value in the field, so
+   * it belongs next to the field": a toast appears away from the control, is
+   * gone in a few seconds, and leaves the operator looking at an unchanged
+   * field with no reason beside it. Held in state so it survives until the
+   * next attempt, and cleared when one starts.
+   */
+  const [refused, setRefused] = useState("")
 
   const { data, isLoading } = useQuery({
     queryKey: ["institutions", tenantId, "short-name"],
@@ -155,9 +224,14 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
         `Short name confirmed — references read RS-${saved.shortName}-YYYYMM.`
       )
     },
-    // The server composes this one: its refusals name the other school that
-    // holds the name, which this screen cannot see.
-    onError: (error) => toast.error(writeFailure(error)),
+    onMutate: () => setRefused(""),
+    /*
+     * INLINE, NOT A TOAST — B208 ask 6 Q4. The server composes the sentence:
+     * its refusals name the other school that holds the name, which this
+     * screen cannot see, so `writeFailure` is still what renders it — only
+     * where it lands has changed.
+     */
+    onError: (error) => setRefused(writeFailure(error)),
   })
 
   if (isLoading || !data) {
@@ -178,19 +252,85 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
    * render cannot reach. Why the arming predicate is NOT `dirty`, and the two
    * ways a naive fix goes wrong, are recorded there with the canvas lines.
    */
-  const { showing, dirty, candidate, valid, armed } = shortNameRowState({
+  /*
+   * `dirty` AND `valid` ARE NO LONGER READ HERE. Both were only ever consumed
+   * as the pair `dirty && !valid`, spelled out three times — the border, the
+   * invalid flag and the refusal line — and the card got the pair wrong: a
+   * cleared field on a school with no stored name is not `dirty`, so it was
+   * refused silently. `showsShapeRefusal` is that decision made once, in the
+   * module that can be tested with a draft in hand.
+   */
+  const {
+    showing,
+    candidate,
+    armed,
+    row,
+    needsTypedConfirm,
+    showsShapeRefusal,
+  } = shortNameRowState({
     shortName: data.shortName,
     derived: data.derived,
     confirmed: data.confirmed,
     draft,
+    statementCount: data.statementCount,
+    lockApplies: data.lockApplies,
+    inUse: data.inUse,
   })
 
-  /*
-   * `snLocked` — MI:7577's `lockN > 0`. Read off the server's count, not
-   * off `confirmed`: a school can have confirmed a name and issued nothing
-   * yet, which is still editable, and the two facts are not the same.
+  /**
+   * PRESSING "USE {SHORT}" — and the one place that asks first.
+   *
+   * B208 ask 6 Q6 puts typed confirmation HERE AND NOWHERE ELSE on this card.
+   * The rescue row commits straight through, because the value it sends is the
+   * one the school's statements already carry: nothing diverges, so there is
+   * nothing to warn about. The stood-down row is the opposite — its school's
+   * future references stop matching the ones it has already sent — and that is
+   * the case worth stopping an operator over.
+   *
+   * THE SHARED DIALOG, not a second one hand-copied beside it: `ConfirmProvider`
+   * already holds the one confirm on this console, and its `field.ready` is the
+   * enforcement point that keeps the affirmative out of reach until the typed
+   * value matches.
    */
-  const locked = data.statementCount > 0
+  const commit = async (value: string) => {
+    if (!needsTypedConfirm) {
+      confirm.mutate(value)
+      return
+    }
+
+    const agreed = await confirmDialog({
+      title: divergeTitle(value, school),
+      body: divergeBody(data.statementCount, data.inUse, value),
+      label: shortNameUseLabel(value),
+      field: {
+        // Rendered as the input's aria-label only, so it carries the
+        // instruction itself rather than a shorter caption of it.
+        label: `Type ${value} to confirm`,
+        placeholder: value,
+        initial: "",
+        ready: (typed) => divergeReady(typed, value),
+        onChange: () => {},
+      },
+    })
+
+    if (agreed) confirm.mutate(value)
+  }
+
+  /*
+   * `snLocked` USED TO BE DERIVED HERE, as MI:7577's `lockN > 0`:
+   *
+   *   const locked = data.statementCount > 0
+   *
+   * ITS DELETION IS THE POINT OF B208 ASK 6. The old note argued it should be
+   * read off the server's count rather than off `confirmed`, "and the two
+   * facts are not the same" — right about that, and still one fact short. The
+   * count cannot tell a lock that BINDS from one that has STOOD DOWN because
+   * the segment its statements carry can never be granted, and those are now
+   * opposite rows: no field at all, versus the ordinary field plus a warning.
+   *
+   * `row` above reads the server's `lockApplies`, so the card stops deciding
+   * a question the API answers.
+   */
 
   return (
     <section
@@ -232,12 +372,21 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
           Short name
         </label>
 
+        {/*
+          THE WIZARD'S WORDS, NOT THIS CARD'S — B208 ask 6 Q3. "It's the same
+          field, the same operators and the same decision, so it gets one
+          voice." Imported rather than retyped, which is the ruling's own
+          instruction: two copies of a sentence drift, and the wizard's is the
+          one the canvas now draws.
+        */}
         {data.confirmed ? (
           <span style={{ fontSize: 12, color: "var(--accent)" }}>
-            ✓ Confirmed
+            {SHORT_NAME_CONFIRMED_PILL}
           </span>
         ) : (
-          <span style={{ fontSize: 12, color: "var(--txt4)" }}>Suggested</span>
+          <span style={{ fontSize: 12, color: "var(--txt4)" }}>
+            {SHORT_NAME_SUGGESTED_PILL}
+          </span>
         )}
       </div>
 
@@ -249,7 +398,21 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
         `snEdit` is `!(lockN > 0)`, so the two are alternatives. What shipped
         left the field open and let the operator find out from a 409.
       */}
-      {locked ? (
+      {/*
+        FOUR DRAWN ROWS — B208 ask 6's table. `row` is decided in
+        `short-name-row-state.ts`, not here: the card used to test
+        `statementCount > 0`, which cannot tell a lock that BINDS from one that
+        has stood down, and those are now opposite rows.
+      */}
+      {row === "locked" ? (
+        /*
+          MI:2515 — the locked row. The name as a mono 14px/600, and the chip
+          beside it at 12px `var(--txt3)`, in a flex row with the drawn 8px gap.
+
+          IT REPLACES THE FIELD rather than sitting beside it: the canvas's
+          `snEdit` is `!(lockN > 0)`, so the two are alternatives. What shipped
+          left the field open and let the operator find out from a 409.
+        */
         <div
           style={{
             display: "flex",
@@ -268,19 +431,67 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
             {showing}
           </span>
           <span style={{ fontSize: 12, color: "var(--txt3)" }}>
-            {/*
-              VERBATIM, PLURAL AND ALL. MI:2515 is a fixed
-              "{n} statements use it" — it does not pluralise, so at a count
-              of one the drawn string reads "1 statements use it". A
-              conditional "s" here was an invention, and it produced WORSE
-              grammar than the drawing ("1 statement use it", because "use"
-              would have to agree too). Left as drawn; the agreement is a
-              copy question for Design, not a thing to fix in passing.
-            */}
-            🔒 Locked — {data.statementCount} statements use it
+            {lockedChip(data.statementCount)}
           </span>
         </div>
+      ) : row === "rescue" ? (
+        /*
+          THE RESCUE ROW — B208 ask 6 Q1 (canvas: University of Nairobi).
+
+          THE DEFECT THIS ANSWERS: a school whose lock binds and that never
+          confirmed a name had the field replaced by a chip saying "Locked",
+          so there was nothing to press — permanently. Student IDs and go-live
+          stayed shut.
+
+          NO FIELD AND NO FREE TEXT, because `inUse` is the only value the API
+          will accept here, and ONE PRESS with no dialog, because confirming it
+          changes nothing for any document already sent.
+        */
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            paddingTop: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--mono, ui-monospace), monospace",
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {data.inUse}
+          </span>
+          <span style={{ fontSize: 12, color: "var(--warn)" }}>
+            {RESCUE_CHIP}
+          </span>
+          <button
+            type="button"
+            disabled={confirm.isPending}
+            onClick={() => void commit(data.inUse)}
+            style={{
+              border: "none",
+              padding: "9px 16px",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: confirm.isPending ? "default" : "pointer",
+              background: confirm.isPending ? "var(--panel)" : "var(--accent)",
+              color: confirm.isPending ? "var(--txt4)" : "#fff",
+            }}
+          >
+            {shortNameUseLabel(data.inUse)}
+          </button>
+        </div>
       ) : (
+        /*
+          THE ORDINARY EDITABLE ROW, which the STOOD-DOWN state also uses — the
+          difference there is the warn line below, not the control. B208: "the
+          ordinary editable row (Suggested — check with the school · Use
+          {derived} · Save)".
+        */
         <div
           style={{
             display: "flex",
@@ -294,9 +505,12 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
             value={showing}
             maxLength={MAX}
             onChange={(event) => setDraft(event.target.value.toUpperCase())}
+            aria-invalid={showsShapeRefusal ? true : undefined}
             style={{
               flex: "0 0 160px",
-              border: `1px solid ${dirty && !valid ? "var(--neg)" : "var(--line-strong)"}`,
+              // MI:8099 `snBrd` — the same predicate as the line below it, not
+              // a second copy of the condition that can drift from it.
+              border: `1px solid ${showsShapeRefusal ? "var(--neg)" : "var(--line-strong)"}`,
               background: "var(--panel)",
               color: "var(--txt)",
               padding: "8px 10px",
@@ -309,7 +523,7 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
           <button
             type="button"
             disabled={!armed || confirm.isPending}
-            onClick={() => confirm.mutate(candidate)}
+            onClick={() => void commit(candidate)}
             style={{
               border: "none",
               padding: "9px 16px",
@@ -320,33 +534,97 @@ export function ShortNameCard({ tenantId }: { tenantId: number }) {
               color: armed ? "#fff" : "var(--txt4)",
             }}
           >
-            {data.confirmed ? "Save" : "Confirm"}
+            {/*
+              "Use {short}", from the wizard's constants — B208 ask 6 Q3,
+              "replacing the canvas's 'Confirm'". What shipped here was a
+              hand-written Save/Confirm pair, which is the drift Q3 names.
+            */}
+            {shortNameUseLabel(candidate || data.derived)}
           </button>
         </div>
       )}
 
-      {!locked && dirty && !valid ? (
+      {/*
+        THE DRAWN REFUSAL LINE — B208 ask 6 Q4: "All three refusals render in
+        the drawn line under the field. None go to a toast."
+
+        THE SERVER'S SENTENCE COMES FIRST because it is the more specific one:
+        shape is the only refusal this screen can compose itself, and if the
+        write came back refused the operator needs to read why, not be told
+        again what a short name looks like.
+      */}
+      {refused ? (
+        <div
+          role="alert"
+          style={{ fontSize: 12, color: "var(--neg)", paddingTop: 8 }}
+        >
+          {refused}
+        </div>
+      ) : showsShapeRefusal ? (
         <div style={{ fontSize: 12, color: "var(--neg)", paddingTop: 8 }}>
-          Two to twenty capital letters or numbers.
+          {/*
+            THE CANVAS DRAWS TWO SHAPE MESSAGES, NOT ONE (MI:8097):
+            `!inp ? "Enter a short name." : !/^[A-Z0-9]{2,20}$/… ? "Use 2–20…"`.
+            A cleared field is told what is missing; a badly-typed one is told
+            what the shape is. The lift collapsed both into the shape line, so
+            clearing the box answered a question the operator had not asked.
+          */}
+          {candidate === "" ? SHORT_NAME_EMPTY : SHORT_NAME_SHAPE}
         </div>
       ) : null}
 
-      <div
-        style={{
-          fontSize: 12,
-          color: "var(--txt4)",
-          lineHeight: 1.6,
-          paddingTop: 10,
-        }}
-      >
-        Used on statement references, receipts and reports, e.g.{" "}
-        <span style={{ fontFamily: "var(--mono, ui-monospace), monospace" }}>
-          RS-{showing || "—"}-202610
-        </span>
-        . Set it before the first statement is issued: each statement keeps the
-        name it was issued under, so changing it later leaves a school with two
-        reference prefixes in its history.
-      </div>
+      {/*
+        WHAT SITS UNDER THE ROW, which is three different things.
+
+        On the STOOD-DOWN row the warn line REPLACES the help line, as ruled:
+        the help line's advice ("set it before the first statement is issued")
+        is advice this school can no longer take, so leaving both would tell it
+        to do something impossible directly above the sentence explaining why.
+
+        On the RESCUE row neither appears. The rescue line says what pressing
+        does, and the help line's warning about "two reference prefixes in its
+        history" is exactly what this press AVOIDS.
+      */}
+      {row === "stood-down" ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--warn)",
+            lineHeight: 1.6,
+            paddingTop: 10,
+          }}
+        >
+          {stoodDownLine(data.statementCount, data.inUse)}
+        </div>
+      ) : row === "rescue" ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt2)",
+            lineHeight: 1.6,
+            paddingTop: 10,
+          }}
+        >
+          {rescueLine(data.statementCount, data.inUse, school)}
+        </div>
+      ) : (
+        <div
+          style={{
+            fontSize: 12,
+            color: "var(--txt4)",
+            lineHeight: 1.6,
+            paddingTop: 10,
+          }}
+        >
+          Used on statement references, receipts and reports, e.g.{" "}
+          <span style={{ fontFamily: "var(--mono, ui-monospace), monospace" }}>
+            RS-{showing || "—"}-202610
+          </span>
+          . Set it before the first statement is issued: each statement keeps
+          the name it was issued under, so changing it later leaves a school
+          with two reference prefixes in its history.
+        </div>
+      )}
     </section>
   )
 }

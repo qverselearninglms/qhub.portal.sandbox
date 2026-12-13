@@ -50,7 +50,22 @@ type ShortName = {
   confirmed: boolean
   confirmedAt: string | null
   statementCount: number
+  lockApplies: boolean
+  inUse: string
 }
+
+/*
+ * THE SHARED CONFIRM, STUBBED — the house pattern (InstitutionDrawer.test.ts:41,
+ * HeldPaymentsCard.test.tsx:29). `useConfirm` throws outside its provider, and
+ * this suite renders the card to a string with no tree around it.
+ *
+ * It answers FALSE, so nothing here can press through the typed confirmation
+ * by accident; what the dialog is asked for is asserted on the pure copy in
+ * short-name-drawn.test.ts, and the predicate in short-name-row-state.test.ts.
+ */
+vi.mock("@/modules/platform-shared/ConfirmProvider", () => ({
+  useConfirm: () => vi.fn(async () => false),
+}))
 
 let answer: ShortName | undefined
 
@@ -64,7 +79,12 @@ async function render(state: ShortName | undefined): Promise<string> {
   answer = state
   const { ShortNameCard } = await import("./ShortNameCard")
 
-  return renderToStaticMarkup(createElement(ShortNameCard, { tenantId: 7 }))
+  return renderToStaticMarkup(
+    createElement(ShortNameCard, {
+      tenantId: 7,
+      school: "Kaduna State University",
+    })
+  )
 }
 
 describe("the short name card", () => {
@@ -75,6 +95,8 @@ describe("the short name card", () => {
       confirmed: false,
       confirmedAt: null,
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).toContain("Suggested")
@@ -83,7 +105,9 @@ describe("the short name card", () => {
     // The derived value is what the field and the preview show, because that
     // is what statements WILL read until somebody changes it.
     expect(html).toContain("KSU")
-    expect(html).toContain("Confirm")
+    // B208 ask 6 Q3: the wizard's verb, "Use {short}", replaces the canvas's
+    // "Confirm" — one voice for one field.
+    expect(html).toContain("Use KSU")
 
     /*
      * AND IT IS PRESSABLE. The predicate is asserted in
@@ -108,9 +132,11 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: "2026-10-25T09:00:00Z",
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
-    expect(html).toContain("Save")
+    expect(html).toContain("Use KASU")
     expect(html).toContain("disabled")
   })
 
@@ -126,6 +152,8 @@ describe("the short name card", () => {
       confirmed: false,
       confirmedAt: null,
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).toContain("Suggested")
@@ -139,11 +167,13 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: "2026-10-25T09:00:00Z",
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).toContain("✓ Confirmed")
     expect(html).toContain("KASU")
-    expect(html).toContain("Save")
+    expect(html).toContain("Use KASU")
 
     // The stored value wins over the derived one — this is the whole point of
     // the field, and showing KSU here would hide that it had been corrected.
@@ -163,6 +193,8 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: null,
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).toContain("RS-KASU-202610")
@@ -176,6 +208,8 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: null,
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).toContain("before the first statement is issued")
@@ -198,6 +232,8 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: null,
       statementCount: 0,
+      lockApplies: false,
+      inUse: "",
     })
 
     expect(html).not.toContain("Locked")
@@ -205,7 +241,7 @@ describe("the short name card", () => {
     // Still editable: a confirmed name with no statements behind it is not
     // locked, and `confirmed` is a different fact from `statementCount`.
     expect(html).toContain("<input")
-    expect(html).toContain("Save")
+    expect(html).toContain("Use KASU")
   })
 
   it("draws the chip, with the server's own count, once statements exist", async () => {
@@ -215,6 +251,8 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: null,
       statementCount: 4,
+      lockApplies: true,
+      inUse: "KSU",
     })
 
     expect(html).toContain("🔒 Locked — 4 statements use it")
@@ -233,30 +271,200 @@ describe("the short name card", () => {
       confirmed: true,
       confirmedAt: null,
       statementCount: 4,
+      lockApplies: true,
+      inUse: "KSU",
     })
 
     expect(html).not.toContain("<input")
-    expect(html).not.toContain("Save")
-    expect(html).not.toContain("Confirm</button>")
+    /*
+     * ASSERTED ON THE ABSENCE OF A BUTTON AT ALL, not on a label. The labels
+     * moved once already (B208 Q3 replaced Save/Confirm with "Use {short}"),
+     * and an assertion that names one goes quietly true when the next rename
+     * lands while the field it guards is still there to be refused.
+     */
+    expect(html).not.toContain("<button")
   })
 
   /*
-   * THE DRAWN STRING DOES NOT PLURALISE, AND THIS PINS THAT. MI:2515 is a
-   * fixed "{n} statements use it", so at one statement it reads
-   * "1 statements use it". A conditional "s" was tried here and removed: it
-   * is authored copy, and it produces worse grammar than the drawing, since
-   * "use" would have to agree as well. The agreement is Design's to settle.
+   * IT PLURALISES NOW, AND THE VERB AGREES — B208 ask 6 Q5.
+   *
+   * THIS TEST PINNED THE OPPOSITE, and its reasoning is worth keeping as a
+   * record of how the wrong answer looked right. It read: "A conditional 's'
+   * was tried here and removed: it is authored copy, and it produces worse
+   * grammar than the drawing, since 'use' would have to agree as well. The
+   * agreement is Design's to settle." Correct that a trailing "s" is not the
+   * fix, and wrong that the drawing therefore stands — "use" DOES have to
+   * agree, so the whole clause switches.
+   *
+   * It was not Design's to settle either; it was already settled. The
+   * standing rule is `RULINGS_B117.md` §1: "choose singular at n = 1 and
+   * plural otherwise", with §2 adding that the verb agrees with the count.
+   * `TenantShortName.php:140-147` had already applied it to THIS lock on the
+   * backend, so the two halves of one feature disagreed about grammar.
    */
-  it("carries the drawn string verbatim, plural even at one", async () => {
+  it("agrees with a single statement, verb included", async () => {
     const html = await render({
       shortName: "KASU",
       derived: "KSU",
       confirmed: true,
       confirmedAt: null,
       statementCount: 1,
+      lockApplies: true,
+      inUse: "KSU",
     })
 
-    expect(html).toContain("🔒 Locked — 1 statements use it")
+    expect(html).toContain("🔒 Locked — 1 statement uses it")
+    expect(html).not.toContain("1 statements use it")
+  })
+
+  /*
+   * THE RESCUE ROW — B208 ask 6 Q1.
+   *
+   * THE DEFECT IT ANSWERS: a school whose lock binds and that never confirmed
+   * a name had its field replaced by a chip reading "Locked", so there was
+   * nothing to press — permanently. Student IDs and go-live stayed shut on a
+   * school that had done nothing wrong.
+   */
+  describe("a school locked out of its own short name", () => {
+    /*
+     * `derived` AND `inUse` MUST DIFFER HERE, or this whole block proves
+     * nothing about which one the button offers. A mutation that swapped the
+     * rescue press to the derived name survived a fixture where both read
+     * "KSU". The canvas's own school is University of Nairobi, whose initials
+     * give UN while its statements went out as UON — the two are different by
+     * construction, which is the case that matters: the rescue row exists to
+     * offer the value the DOCUMENTS carry, not the one the name implies.
+     */
+    const nairobi = {
+      shortName: null,
+      derived: "UN",
+      confirmed: false,
+      confirmedAt: null,
+      statementCount: 3,
+      lockApplies: true,
+      inUse: "UON",
+    }
+
+    it("offers the segment its statements already carry", async () => {
+      const html = await render(nairobi)
+
+      expect(html).toContain("Use UON")
+      expect(html).toContain("In use · not confirmed")
+      expect(html).toContain(
+        "3 statements already carry UON. Using it changes nothing already sent"
+      )
+
+      // THE HALF THE FIXTURE EXISTS FOR: not the derived name. A school is
+      // rescued onto the segment its statements carry, or it is not rescued.
+      expect(html).not.toContain("Use UN<")
+      expect(html).not.toContain(">UN<")
+    })
+
+    /*
+     * AND THE LOCK LINE GOES. A chip saying "Locked" beside a button offering
+     * a way out contradicts it, which is the whole reason Q1 has the rescue
+     * chip REPLACE the lock line rather than join it.
+     */
+    it("drops the lock line it contradicts", async () => {
+      const html = await render(nairobi)
+
+      expect(html).not.toContain("🔒")
+      expect(html).not.toContain("Locked")
+    })
+
+    /*
+     * NO FIELD AND NO FREE TEXT: `inUse` is the only value the write will
+     * accept here, so a field would be a box whose every other value earns a
+     * 409.
+     */
+    it("takes the field away, since one value is admissible", async () => {
+      expect(await render(nairobi)).not.toContain("<input")
+    })
+
+    /*
+     * THE BUTTON IS LIVE. The defect was a row drawn correctly and dead; this
+     * is the half that a predicate-level assertion cannot see.
+     */
+    it("leaves the press reachable", async () => {
+      expect(await render(nairobi)).not.toContain("disabled")
+    })
+
+    /*
+     * THE HELP LINE GOES TOO. "Set it before the first statement is issued"
+     * is advice this school can no longer take, and its warning about "two
+     * reference prefixes" is exactly what this press AVOIDS.
+     */
+    it("drops the help line that no longer applies", async () => {
+      const html = await render(nairobi)
+
+      expect(html).not.toContain("Set it before the first statement is issued")
+      expect(html).not.toContain("two reference prefixes")
+    })
+  })
+
+  /*
+   * THE STOOD-DOWN ROW — B208 ask 6, "The stood-down state".
+   *
+   * Statements exist, but the segment they carry cannot be kept, so the lock
+   * has nothing to protect and stands down. The school gets the ORDINARY
+   * field back, plus the sentence explaining why its references will change.
+   */
+  describe("a school whose lock stood down", () => {
+    const addis = {
+      shortName: null,
+      derived: "Y",
+      confirmed: false,
+      confirmedAt: null,
+      statementCount: 4,
+      lockApplies: false,
+      inUse: "Y",
+    }
+
+    it("gives the field back", async () => {
+      const html = await render(addis)
+
+      expect(html).toContain("<input")
+      expect(html).not.toContain("🔒")
+      expect(html).not.toContain("In use · not confirmed")
+    })
+
+    it("says what went out and what will change", async () => {
+      const html = await render(addis)
+
+      expect(html).toContain("Statements went out as RS-Y-…")
+      expect(html).toContain("the 4 statements already sent stay as they are")
+    })
+
+    /*
+     * THE WARN LINE REPLACES THE HELP LINE rather than joining it: leaving
+     * both would tell this school to "set it before the first statement is
+     * issued" directly above the sentence explaining that four already went.
+     */
+    it("replaces the help line instead of contradicting it", async () => {
+      const html = await render(addis)
+
+      expect(html).not.toContain("Set it before the first statement is issued")
+    })
+
+    /*
+     * THE COUNT ALONE CANNOT TELL THESE TWO APART, which is why the card reads
+     * `lockApplies` instead of testing `statementCount > 0`. Both schools here
+     * have statements behind them and they draw opposite rows.
+     */
+    it("is not the rescue row, on the same non-zero count", async () => {
+      const stood = await render({ ...addis, statementCount: 3, inUse: "Y" })
+      const binds = await render({
+        ...addis,
+        statementCount: 3,
+        lockApplies: true,
+        inUse: "KSU",
+      })
+
+      expect(stood).toContain("<input")
+      expect(binds).not.toContain("<input")
+      expect(binds).toContain("In use · not confirmed")
+      expect(stood).not.toContain("In use · not confirmed")
+    })
   })
 
   it("renders nothing until the read answers", async () => {
