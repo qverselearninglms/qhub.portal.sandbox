@@ -2,15 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import { FieldRender } from "@/modules/registration-form/components/FieldRender"
+import {
+  FieldRender,
+  type FileUploadHandlers,
+} from "@/modules/registration-form/components/FieldRender"
 import {
   type ProgrammeFacets,
   isProgrammeField,
   programmeControl,
 } from "@/modules/registration-form/components/programme-control"
-import type {
-  Answer,
-  RenderableField,
+import {
+  type Answer,
+  type RenderableField,
+  controlKind,
 } from "@/modules/registration-form/components/field-renderer"
 
 import {
@@ -18,6 +22,16 @@ import {
   type CheckContext,
   answerRefusalSaid,
 } from "./answer-check"
+import {
+  FILES_STILL_SCANNING,
+  FILE_SCAN_MS,
+  type FileMeta,
+  fileRefusal,
+  fileSizeLabel,
+  imageRefusal,
+  otherFileBytes,
+  uploadedWhenLabel,
+} from "./file-upload"
 import { studentFormView } from "./public-form-state"
 import {
   type ProgressStore,
@@ -103,7 +117,7 @@ export function StudentForm({
    * is finished; the page that supplies this is what is not built yet, which
    * is why nothing mounts it at an address yet.
    */
-  onSubmit: (answers: Map<number, Answer>) => void
+  onSubmit: (answers: Map<number, Answer>, files: Map<number, File>) => void
   /**
    * Refusals the SUBMIT answered with, by field id.
    *
@@ -164,6 +178,45 @@ export function StudentForm({
    */
   const [corrected, setCorrected] = useState<Set<number>>(new Set())
   const [saved, setSaved] = useState("")
+
+  /*
+   * THE FILES THEMSELVES, which no answer can hold.
+   *
+   * A file field's ANSWER is the file's NAME — that is what the drawn form
+   * keeps (`setAns(f.id, file.name)`) and what the server stores on the answer
+   * row beside the file. The bytes have to live somewhere else, and they are
+   * deliberately NOT in saved progress: the store is `localStorage`, which
+   * holds strings, and a student who resumes a draft re-chooses their files.
+   * `fileMetaLine` draws "Uploaded earlier" for exactly that case.
+   *
+   * `bytes` is kept separately from the files themselves because the
+   * form-wide cap has to be measured against what the OTHER fields hold, and
+   * a Map lookup per keystroke is worse than a plain record of sizes.
+   */
+  const [files, setFiles] = useState<Map<number, File>>(new Map())
+  const [fileMeta, setFileMeta] = useState<Record<string, FileMeta>>({})
+  const [fileBytes, setFileBytes] = useState<Record<string, number>>({})
+  const [fileErrors, setFileErrors] = useState<Record<string, string>>({})
+  const [fileScanning, setFileScanning] = useState<Record<string, boolean>>({})
+
+  /** The form-level refusal drawn above the nav row on review (`:172`). */
+  const [held, setHeld] = useState("")
+
+  /*
+   * One timer per field, so replacing a file restarts only its own check.
+   * A ref and not state: nothing drawn reads the timer, and keeping it in
+   * state would re-render the form on every scan that starts.
+   */
+  const scanTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+
+  useEffect(
+    () => () => {
+      for (const timer of Object.values(scanTimers.current)) {
+        clearTimeout(timer)
+      }
+    },
+    []
+  )
 
   /*
    * THE STORE IS RESOLVED ONCE, through a lazy initialiser.
@@ -335,6 +388,133 @@ export function StudentForm({
     }
   }
 
+  /*
+   * A FILE THE STUDENT CHOSE.
+   *
+   * The checks run in the drawn order — type, this field's limit, then the
+   * form's total — and only one message is shown, which is why a refusal
+   * returns here instead of falling through. The answer is left untouched on a
+   * refusal, so a student who picks a 30 MB scan still has their previous good
+   * file; replacing it is their choice, not an accident of picking badly once.
+   */
+  const chooseFile = (field: RenderableField, file: File) => {
+    const refusal = fileRefusal({
+      field,
+      name: file.name,
+      bytes: file.size,
+      otherBytes: otherFileBytes(fileBytes, field.id),
+    })
+
+    if (refusal !== null) {
+      setFileErrors((prev) => ({ ...prev, [field.id]: refusal }))
+
+      return
+    }
+
+    const take = () => {
+      setFileErrors((prev) => ({ ...prev, [field.id]: "" }))
+      setFileBytes((prev) => ({ ...prev, [field.id]: file.size }))
+      setFiles((prev) => new Map(prev).set(field.id, file))
+      setFileMeta((prev) => ({
+        ...prev,
+        [field.id]: {
+          size: fileSizeLabel(file.size),
+          when: uploadedWhenLabel(new Date()),
+        },
+      }))
+      setFileScanning((prev) => ({ ...prev, [field.id]: true }))
+      answer(field.id, file.name)
+
+      clearTimeout(scanTimers.current[field.id])
+      scanTimers.current[field.id] = setTimeout(() => {
+        setFileScanning((prev) => ({ ...prev, [field.id]: false }))
+        /* Lifted from the canvas, which clears this message and only this
+           message when a check finishes — a student who was told to wait has
+           stopped needing to, while any other refusal still stands. */
+        setHeld((prev) => (prev === FILES_STILL_SCANNING ? "" : prev))
+      }, FILE_SCAN_MS)
+    }
+
+    /*
+     * The pixel check needs a DECODED image, so it cannot be one of the three
+     * above: it is asynchronous, and the canvas runs it in the same place —
+     * after the cheap checks pass, taking the file either way if the decode
+     * itself fails. Guarded on the browser APIs existing so a server render
+     * and a jsdom test take the straight path rather than throwing.
+     */
+    const decodable =
+      /^image\//.test(file.type) &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function" &&
+      typeof Image === "function"
+
+    if (!decodable) {
+      take()
+
+      return
+    }
+
+    const source = URL.createObjectURL(file)
+    const probe = new Image()
+
+    probe.onload = () => {
+      URL.revokeObjectURL(source)
+
+      const tooLarge = imageRefusal(probe.naturalWidth, probe.naturalHeight)
+
+      if (tooLarge !== null) {
+        setFileErrors((prev) => ({ ...prev, [field.id]: tooLarge }))
+
+        return
+      }
+
+      take()
+    }
+
+    probe.onerror = () => {
+      /* Not a refusal: a file this page cannot decode may still be one the
+         registry opens, and the server measures it again regardless. */
+      URL.revokeObjectURL(source)
+      take()
+    }
+
+    probe.src = source
+  }
+
+  const clearFile = (field: RenderableField) => {
+    clearTimeout(scanTimers.current[field.id])
+
+    setFileErrors((prev) => ({ ...prev, [field.id]: "" }))
+    setFileBytes((prev) => ({ ...prev, [field.id]: 0 }))
+    setFileScanning((prev) => ({ ...prev, [field.id]: false }))
+    setFiles((prev) => {
+      const next = new Map(prev)
+
+      next.delete(field.id)
+
+      return next
+    })
+    answer(field.id, "")
+  }
+
+  /** What the file field needs to upload, or nothing for every other type. */
+  const uploadFor = (field: RenderableField): FileUploadHandlers | null => {
+    if (controlKind(field.type) !== "file") {
+      return null
+    }
+
+    return {
+      onFile: (file) => chooseFile(field, file),
+      onClear: () => clearFile(field),
+      scanning: fileScanning[field.id] === true,
+      meta: fileMeta[field.id] ?? null,
+      short: form.short ?? "",
+    }
+  }
+
+  /** Whether any file is still being checked, which holds Continue. */
+  const stillScanning = Object.values(fileScanning).some((on) => on === true)
+
   const context: CheckContext = {
     matricPattern: form.settings.matricPattern,
     matricExample: form.settings.matricExample,
@@ -416,8 +596,22 @@ export function StudentForm({
       return
     }
 
+    /*
+     * HELD WHILE ANY FILE IS STILL BEING CHECKED, as drawn. Submitting mid-
+     * check would send a file the form has not finished measuring, and the
+     * server would answer with a refusal the student could have been spared.
+     * Checked across EVERY field, not just this step's: the files were chosen
+     * on an earlier step and the submit is what sends them.
+     */
+    if (onReview && stillScanning) {
+      setHeld(FILES_STILL_SCANNING)
+
+      return
+    }
+
     if (onReview) {
-      onSubmit(answers)
+      setHeld("")
+      onSubmit(answers, files)
 
       return
     }
@@ -690,9 +884,39 @@ export function StudentForm({
                   refusal={shown ? refusals.get(field.id) : undefined}
                   context={context}
                   optionLabels={drawn?.labels}
+                  upload={uploadFor(field)}
+                  /*
+                    Shown whether or not the step has been tried: a refused
+                    file and a file still checking are both answers to
+                    something the student just did, not a rule they have yet
+                    to meet.
+                  */
+                  fileSaid={
+                    fileErrors[field.id] ||
+                    (fileScanning[field.id] === true
+                      ? FILES_STILL_SCANNING
+                      : "")
+                  }
                 />
               )
             })}
+          </div>
+        )}
+
+        {/* The form-level refusal — canvas `:172`, drawn between the review
+            and the nav row. */}
+        {held === "" ? null : (
+          <div
+            style={{
+              background: "var(--neg-bg)",
+              color: "var(--neg)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12.5,
+              marginTop: 12,
+            }}
+          >
+            {held}
           </div>
         )}
 
@@ -799,6 +1023,8 @@ function FieldWithRefusal({
   refusal,
   context,
   optionLabels,
+  upload,
+  fileSaid,
 }: {
   field: RenderableField
   answer: Answer
@@ -807,9 +1033,22 @@ function FieldWithRefusal({
   refusal: AnswerRefusal | undefined
   context: CheckContext
   optionLabels?: Record<string, string> | null
+  upload?: FileUploadHandlers | null
+  fileSaid?: string
 }) {
+  /*
+   * THE FILE'S OWN WORD COMES FIRST, which is the drawn order:
+   * `S.fileErr[f.id] || Q.check(...)`. A rejected file leaves the previous
+   * answer in place, so the answer check may have nothing to say while the
+   * student still needs telling why the file they just picked was refused —
+   * and where both have something, the file is the thing they just did.
+   */
   const said =
-    refusal === undefined ? "" : answerRefusalSaid(refusal, field, context)
+    (fileSaid ?? "") !== ""
+      ? (fileSaid as string)
+      : refusal === undefined
+        ? ""
+        : answerRefusalSaid(refusal, field, context)
 
   return (
     <div>
@@ -819,6 +1058,7 @@ function FieldWithRefusal({
         brand={brand}
         onAnswer={onAnswer}
         optionLabels={optionLabels}
+        upload={upload}
       />
       {said === "" ? null : (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>
