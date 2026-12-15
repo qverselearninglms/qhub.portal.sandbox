@@ -18,25 +18,27 @@ import { handoutsApi } from "@/services/handoutsApi"
  * record, Qverse pays the lecturer, and the school is not a party to the sale.
  * `paidTo` arrives as a constant from the server for the same reason.
  *
- * === TWO DRAWN THINGS ARE NOT HERE, AND BOTH ARE FLAGGED ===
+ * === WHAT §9 DREW AND IS NOT HERE, ALL THREE NOW RESOLVED ===
  *
- * "A COPY WAS EMAILED TO {email}". §9 rules an email receipt sent on
- * confirmation, and it is not built: no handout receipt is drawn in
- * `QHub Emails.dc.html`, so building the card would mean improvising a
- * member-facing surface. Until it exists this heading must not claim a copy
- * was sent — a receipt that says an email went out when none did is the one
- * sentence on this dialog a student could act on and be wrong. The address is
- * still shown, as the address the copy will go to.
+ * "A COPY WAS EMAILED TO {email}" IS BACK, because it is now true. This
+ * carried the address without the claim for as long as no email went: §9
+ * ruled an email receipt on confirmation while `QHub Emails.dc.html` had no
+ * handout receipt in it, so the card was held rather than improvised, and a
+ * dialog promising a copy nobody sent would have been the one sentence here a
+ * student could act on and be wrong. B215 ruled the card buildable from the
+ * settlement statement's rows table, it ships as `HandoutReceiptMail`, and
+ * the sentence says what it was drawn saying.
  *
- * "PAID BY (METHOD)". Nothing in the estate captures how a student paid, so
- * the server does not send the row and this does not draw it. See the server's
- * `receipt()` for the full account. A defaulted "Card" on a receipt for a
- * payment made by USSD is worse than a row that is not there.
+ * "PAID BY (METHOD)" IS DROPPED, not pending — B215 §3. Nothing in the estate
+ * captures how a student paid: they choose on TransactPay's hosted page and
+ * nothing is echoed back. Design removed the row from the canvas and the
+ * picker from the pay sheet, and ruled the channel not worth an adapter call
+ * for one receipt row. A defaulted "Card" on a receipt for a payment made by
+ * USSD is worse than a row that is not there.
  *
- * "DOWNLOAD PDF" is also absent. There is no PDF generator in the estate
- * (`composer.json` carries none), and the alternative — printing this dialog —
- * needs print styling, which is a design decision rather than a lift. A button
- * that did nothing would be worse than no button.
+ * "DOWNLOAD PDF" IS DROPPED — B215 §3. There is no PDF generator in the
+ * estate and printing a dialog is not a receipt; the dialog plus the email is
+ * the record. Removed from the canvas, so this is no longer a gap.
  */
 export function HandoutReceipt({
   saleRef,
@@ -106,10 +108,20 @@ export function HandoutReceipt({
           </span>
         </div>
 
+        {/*
+         * THE DRAWN SUB-LINE, now that it is true. B214 §9 draws "Qverse
+         * Technologies · a copy was emailed to {email}", and this carried the
+         * address WITHOUT the claim for as long as no email went — the emails
+         * canvas had no handout receipt in it, so the card was held rather
+         * than improvised, and a dialog promising a copy nobody sent would
+         * have been the one lie on a document somebody disputes a payment
+         * with. B215 ruled the card buildable, it ships, and the sentence can
+         * say what it was drawn saying.
+         */}
         <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
           {data === undefined
             ? "Qverse Technologies"
-            : `Qverse Technologies · ${data.email}`}
+            : `Qverse Technologies · a copy was emailed to ${data.email}`}
         </div>
 
         <div style={{ marginTop: 14 }}>
