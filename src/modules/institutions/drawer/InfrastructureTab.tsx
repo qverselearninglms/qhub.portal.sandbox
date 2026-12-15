@@ -26,6 +26,7 @@ import type {
   Infrastructure,
 } from "@/modules/platform-infrastructure/types"
 import { CustomDomainCard } from "@/modules/institutions/drawer/CustomDomainCard"
+import { AdditionalAdminsCard } from "@/modules/institutions/drawer/AdditionalAdminsCard"
 import { PrimaryAdminCard } from "@/modules/institutions/drawer/OverviewTab"
 import { FileStorageCard } from "@/modules/institutions/drawer/FileStorageCard"
 import { SecretsCard } from "@/modules/institutions/drawer/SecretsCard"
@@ -700,6 +701,10 @@ export function InfrastructureTab({
             by somebody who opened Infrastructure.
           */}
       <PrimaryAdminCard tenantId={tenantId} />
+
+      {/* The school's other administrators, under its primary admin (ruled
+          2026-12-15: invited from the console only). */}
+      <AdditionalAdminsCard tenantId={tenantId} />
 
       <div
         style={{

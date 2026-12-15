@@ -121,6 +121,9 @@ export function configArea(
     case "TENANT_PRIMARY_ADMIN_INVITED":
     case "TENANT_PRIMARY_ADMIN_INVITE_RESENT":
     case "TENANT_PRIMARY_ADMIN_INVITE_REVOKED":
+    case "TENANT_ADMIN_INVITED":
+    case "TENANT_ADMIN_INVITE_RESENT":
+    case "TENANT_ADMIN_INVITE_REVOKED":
     case "tenant.go_live.marked":
     case "tenant.go_live.undone":
     case "tenant.go_live.test_registration_recorded":
