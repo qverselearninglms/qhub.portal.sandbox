@@ -58,6 +58,18 @@
    * `--good-bg`, so the two never meet; a surface that needs both should get
    * the pair ruled on rather than assume they match.
    */
+  /*
+   * B214: the pay sheet's Cancel and "Check now" buttons are drawn on
+   * `--field`, which this scope did not have either. Same silent failure as
+   * `--good` above: an undefined custom property leaves the button
+   * transparent against the sheet, so Cancel reads as a bare word.
+   *
+   * The canvas's own values, `#FFFFFF` light and `rgba(255,255,255,.06)`
+   * dark — a plain inset field on the light sheet and a lifted one on the
+   * dark, which is how the canvas's dark chrome treats every raised control.
+   */
+  --field: #ffffff;
+
   --good: #1f7a4d;
   --good-bg: #e6eef9;
   --series2: #e8853d;
@@ -110,6 +122,7 @@
   --accent-hover: #4381db;
   --accent-soft: rgba(88, 151, 242, 0.16);
   --accent-brd: rgba(88, 151, 242, 0.4);
+  --field: rgba(255, 255, 255, 0.06);
   --good: #5cc98a;
   --good-bg: rgba(88, 151, 242, 0.16);
   --series2: #f09a55;

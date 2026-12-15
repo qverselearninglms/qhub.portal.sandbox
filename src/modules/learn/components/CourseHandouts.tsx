@@ -1,7 +1,10 @@
 "use client"
 
 import { formatNaira } from "@/modules/fee-management/components/shared/currency-display"
-import type { WireCourseHandout } from "@/services/handoutsApi"
+import type {
+  WireCourseHandout,
+  WireHandoutAttempt,
+} from "@/services/handoutsApi"
 
 /**
  * The handouts section of a student's course page, lifted from the B213
@@ -64,6 +67,67 @@ export type CourseHandoutsProps = {
   handouts: WireCourseHandout[]
   onBuy: (handout: WireCourseHandout) => void
   onRead: (handout: WireCourseHandout) => void
+  /** "Check now" — ask the gateway about this one attempt. B214 §2. */
+  onCheck: (attempt: WireHandoutAttempt) => void
+  /**
+   * References whose check is in flight or inside the server's 30-second
+   * limit. B214 §2: while limited the button reads "Checked just now" rather
+   * than an error, because the student did nothing wrong and the sweep is
+   * asking anyway.
+   */
+  checking: ReadonlySet<string>
+}
+
+/**
+ * B214 §2/§3 — the sentence under CONFIRMING PAYMENT.
+ *
+ * THE MINUTES ARE MEASURED, NOT NAMED. The canvas reads "it shows here within
+ * 15 minutes … you can try again from {HH:MM + 15}", and the ruling is
+ * explicit that the real grace must be used instead of the 15. Both numbers
+ * are the same number, and it is the distance between the two timestamps the
+ * server sent — so this subtracts them rather than carrying a copy of the
+ * sweep's constant. A copy here would read correctly until somebody tuned the
+ * sweep, and then tell a student to come back at a time the server had stopped
+ * honouring.
+ *
+ * TIMES ARE RENDERED IN THE READER'S OWN ZONE. The server sends ISO-8601 with
+ * an offset, so `toLocaleTimeString` puts it on the clock the student is
+ * actually looking at — which is the one detail in this sentence they can
+ * check against their phone.
+ */
+function confirmingLine(attempt: WireHandoutAttempt): string {
+  const clock = (iso: string) =>
+    new Date(iso).toLocaleTimeString("en-NG", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+
+  /*
+   * A SHORTER SENTENCE WHEN THE SERVER SENT NO CLOCK. `openedAt` is written on
+   * create and nothing clears it, so this is unreachable today — but the
+   * alternative is a student reading "You started paying at Invalid Date",
+   * and a payment panel is the worst place to find that out.
+   */
+  if (attempt.openedAt === null || attempt.retryFrom === null) {
+    return `We are confirming your payment — ref ${attempt.ref}. If you paid, it shows here shortly, and we will email you.`
+  }
+
+  const minutes = Math.max(
+    1,
+    Math.round(
+      (new Date(attempt.retryFrom).getTime() -
+        new Date(attempt.openedAt).getTime()) /
+        60000
+    )
+  )
+
+  return (
+    `You started paying at ${clock(attempt.openedAt)} · ref ${attempt.ref}. ` +
+    `If you paid, it shows here within ${minutes} minutes, and we'll email you. ` +
+    `You don't need to stay on this page. If you didn't finish, you can try ` +
+    `again from ${clock(attempt.retryFrom)}.`
+  )
 }
 
 /**
@@ -110,6 +174,8 @@ export function CourseHandouts({
   handouts,
   onBuy,
   onRead,
+  onCheck,
+  checking,
 }: CourseHandoutsProps) {
   return (
     <>
@@ -131,112 +197,237 @@ export function CourseHandouts({
           it. You read it here, any time, with your name on every page.
         </div>
 
-        {handouts.map((handout) => (
-          <div
-            key={handout.id}
-            style={{
-              display: "flex",
-              // flex-start, not center: once the actions wrap to their own
-              // line the tile must stay level with the title rather than
-              // float against a two-line block.
-              alignItems: "flex-start",
-              gap: 14,
-              padding: "14px 0",
-              borderTop: "1px solid var(--line)",
-              marginTop: 10,
-              // B214 §8 — the phone rule IS this, and not a media query: the
-              // actions drop to their own line when the text column can no
-              // longer hold its floor width.
-              flexWrap: "wrap",
-            }}
-          >
-            <div
-              className="mono"
-              style={{
-                width: 42,
-                height: 52,
-                flex: "0 0 42px",
-                borderRadius: 7,
-                background: "var(--panel)",
-                border: "1px solid var(--line-strong)",
-                display: "flex",
-                alignItems: "flex-end",
-                justifyContent: "center",
-                paddingBottom: 6,
-                fontSize: 9,
-                fontWeight: 600,
-                color: "var(--txt2)",
-              }}
-            >
-              PDF
-            </div>
+        {handouts.map((handout) => {
+          /*
+           * HOISTED so the narrowing survives into the click handler.
+           * `handout.attempt` is a property of a mutable object as far as the
+           * compiler is concerned, so a `?.state === "INITIATED"` guard does
+           * not narrow it inside a closure — hence a local the guard can
+           * actually refine.
+           */
+          const attempt = handout.attempt
 
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 500 }}>
-                {handout.title}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}>
-                {subtitleOf(handout)}
-              </div>
-            </div>
-
-            {/*
-             * THE ACTIONS ARE THEIR OWN ROW, which is what wraps. B214 §8
-             * puts the tile and the text on one line on a phone and drops
-             * the buttons beneath; that only works if they are one flex
-             * child rather than three siblings of the text column.
-             */}
+          return (
             <div
+              key={handout.id}
               style={{
                 display: "flex",
-                alignItems: "center",
-                gap: 10,
-                paddingTop: 4,
+                // flex-start, not center: once the actions wrap to their own
+                // line the tile must stay level with the title rather than
+                // float against a two-line block.
+                alignItems: "flex-start",
+                gap: 14,
+                padding: "14px 0",
+                borderTop: "1px solid var(--line)",
+                marginTop: 10,
+                // B214 §8 — the phone rule IS this, and not a media query: the
+                // actions drop to their own line when the text column can no
+                // longer hold its floor width.
+                flexWrap: "wrap",
               }}
             >
-              {handout.bought ? (
-                <>
-                  <span style={{ fontSize: 12, color: "var(--good)" }}>
-                    ✓ Bought {boughtOn(handout.boughtAt)}
-                  </span>
+              <div
+                className="mono"
+                style={{
+                  width: 42,
+                  height: 52,
+                  flex: "0 0 42px",
+                  borderRadius: 7,
+                  background: "var(--panel)",
+                  border: "1px solid var(--line-strong)",
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  paddingBottom: 6,
+                  fontSize: 9,
+                  fontWeight: 600,
+                  color: "var(--txt2)",
+                }}
+              >
+                PDF
+              </div>
+
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                  {handout.title}
+                </div>
+                <div
+                  style={{ fontSize: 12, color: "var(--txt3)", marginTop: 2 }}
+                >
+                  {subtitleOf(handout)}
+                </div>
+
+                {/*
+                 * B214 §2 — CONFIRMING PAYMENT.
+                 *
+                 * The student has come back from the gateway, or closed the tab
+                 * mid-payment. Design's answer was that those two are the SAME
+                 * state: from the server's side they are one row and nothing can
+                 * tell them apart, so there is no separate "you abandoned this"
+                 * panel to draw.
+                 *
+                 * THE TIMES ARE THE SERVER'S; the sentence is assembled here from
+                 * them. The read sends `openedAt` and `retryFrom` rather than a
+                 * finished line, so the wording lives with the drawing — but the
+                 * grace between those two timestamps is never re-derived here.
+                 * See `confirmingLine()`.
+                 */}
+                {attempt?.state === "INITIATED" && (
+                  <div
+                    role="status"
+                    style={{
+                      marginTop: 8,
+                      background: "var(--warn-bg)",
+                      borderRadius: 10,
+                      padding: "9px 11px",
+                      fontSize: 12.5,
+                      color: "var(--txt2)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: 9.5,
+                        letterSpacing: ".07em",
+                        color: "var(--warn)",
+                        fontWeight: 600,
+                        marginBottom: 3,
+                      }}
+                    >
+                      CONFIRMING PAYMENT
+                    </div>
+                    {confirmingLine(attempt)}
+                  </div>
+                )}
+
+                {/*
+                 * B214 §2 — PAYMENT DIDN'T GO THROUGH. "Nothing was taken" is the
+                 * first thing it says, which is the point: a student whose card
+                 * was refused needs to know the money is still theirs before they
+                 * are asked to try again.
+                 */}
+                {attempt?.state === "FAILED" && (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: 8,
+                      background: "var(--neg-bg)",
+                      borderRadius: 10,
+                      padding: "9px 11px",
+                      fontSize: 12.5,
+                      color: "var(--txt2)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: 9.5,
+                        letterSpacing: ".07em",
+                        color: "var(--neg)",
+                        fontWeight: 600,
+                        marginBottom: 3,
+                      }}
+                    >
+                      PAYMENT DIDN&apos;T GO THROUGH
+                    </div>
+                    Nothing was taken. Ref {attempt.ref} if you contact support.
+                    You can try again now.
+                  </div>
+                )}
+              </div>
+
+              {/*
+               * THE ACTIONS ARE THEIR OWN ROW, which is what wraps. B214 §8
+               * puts the tile and the text on one line on a phone and drops
+               * the buttons beneath; that only works if they are one flex
+               * child rather than three siblings of the text column.
+               */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingTop: 4,
+                }}
+              >
+                {handout.bought ? (
+                  <>
+                    <span style={{ fontSize: 12, color: "var(--good)" }}>
+                      ✓ Bought {boughtOn(handout.boughtAt)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRead(handout)}
+                      style={{
+                        border: "1px solid var(--accent-brd)",
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                        borderRadius: 10,
+                        padding: "8px 14px",
+                        fontSize: 13,
+                        fontWeight: 500,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Read
+                    </button>
+                  </>
+                ) : attempt?.state === "INITIATED" ? (
+                  /*
+                   * NO BUY BUTTON WHILE A PAYMENT IS OPEN, which is the point of
+                   * §2: the money may already be in flight, and the server
+                   * refuses a second attempt anyway. Offering Buy here would be
+                   * a button whose only outcome is a refusal.
+                   */
                   <button
                     type="button"
-                    onClick={() => onRead(handout)}
+                    onClick={() => onCheck(attempt)}
+                    disabled={checking.has(attempt.ref)}
                     style={{
-                      border: "1px solid var(--accent-brd)",
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
+                      border: "1px solid var(--line-strong)",
+                      background: "var(--field)",
                       borderRadius: 10,
-                      padding: "8px 14px",
+                      padding: "8px 13px",
+                      fontSize: 13,
+                      cursor: checking.has(attempt.ref) ? "default" : "pointer",
+                    }}
+                  >
+                    {checking.has(attempt.ref)
+                      ? "Checked just now"
+                      : "Check now"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onBuy(handout)}
+                    style={{
+                      border: 0,
+                      background: "var(--accent)",
+                      color: "#fff",
+                      borderRadius: 10,
+                      padding: "9px 15px",
                       fontSize: 13,
                       fontWeight: 500,
                       cursor: "pointer",
                     }}
                   >
-                    Read
+                    {/*
+                     * "Try again" AFTER A REFUSAL, the price otherwise — `buyL`
+                     * in the canvas. A student whose card was just declined does
+                     * not need the price again; they need to know the button
+                     * still works.
+                     */}
+                    {handout.attempt?.state === "FAILED"
+                      ? "Try again"
+                      : `Buy · ${formatNaira(handout.priceMinor / 100)}`}
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onBuy(handout)}
-                  style={{
-                    border: 0,
-                    background: "var(--accent)",
-                    color: "#fff",
-                    borderRadius: 10,
-                    padding: "9px 15px",
-                    fontSize: 13,
-                    fontWeight: 500,
-                    cursor: "pointer",
-                  }}
-                >
-                  Buy · {formatNaira(handout.priceMinor / 100)}
-                </button>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
 
         {handouts.length === 0 && (
           <div
