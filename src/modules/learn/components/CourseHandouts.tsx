@@ -83,14 +83,19 @@ export type CourseHandoutsProps = {
 /**
  * B214 §2/§3 — the sentence under CONFIRMING PAYMENT.
  *
- * THE MINUTES ARE MEASURED, NOT NAMED. The canvas reads "it shows here within
- * 15 minutes … you can try again from {HH:MM + 15}", and the ruling is
- * explicit that the real grace must be used instead of the 15. Both numbers
- * are the same number, and it is the distance between the two timestamps the
- * server sent — so this subtracts them rather than carrying a copy of the
- * sweep's constant. A copy here would read correctly until somebody tuned the
- * sweep, and then tell a student to come back at a time the server had stopped
- * honouring.
+ * NO TIME IS PROMISED, and that is the point of B215 §4. This used to measure
+ * the grace off the two timestamps the server sent and tell the student "it
+ * shows here within {n} minutes … you can try again from {HH:MM}", which was
+ * the canvas's own shape with the real figure substituted for its hardcoded
+ * 15. Both halves are now gone.
+ *
+ * WHY THE TIME WENT. Naming a moment to retry is only honest if Buy comes
+ * back at that moment, and it does not: Buy returns when the ATTEMPT IS
+ * RESOLVED, by the sweep or by Check now, not when a clock passes. A student
+ * who paid at T, closed the tab and came back at T+15 to a live Buy button
+ * would be charged a second time for a handout that is never refunded. B215 §4
+ * confirmed that case and ruled Buy stays hidden until the attempt actually
+ * resolves — so the sentence stops implying otherwise.
  *
  * TIMES ARE RENDERED IN THE READER'S OWN ZONE. The server sends ISO-8601 with
  * an offset, so `toLocaleTimeString` puts it on the clock the student is
@@ -111,24 +116,15 @@ function confirmingLine(attempt: WireHandoutAttempt): string {
    * alternative is a student reading "You started paying at Invalid Date",
    * and a payment panel is the worst place to find that out.
    */
-  if (attempt.openedAt === null || attempt.retryFrom === null) {
+  if (attempt.openedAt === null) {
     return `We are confirming your payment — ref ${attempt.ref}. If you paid, it shows here shortly, and we will email you.`
   }
 
-  const minutes = Math.max(
-    1,
-    Math.round(
-      (new Date(attempt.retryFrom).getTime() -
-        new Date(attempt.openedAt).getTime()) /
-        60000
-    )
-  )
-
   return (
     `You started paying at ${clock(attempt.openedAt)} · ref ${attempt.ref}. ` +
-    `If you paid, it shows here within ${minutes} minutes, and we'll email you. ` +
-    `You don't need to stay on this page. If you didn't finish, you can try ` +
-    `again from ${clock(attempt.retryFrom)}.`
+    `If you paid, it shows here shortly, and we'll email you. ` +
+    `You don't need to stay on this page. If you didn't finish, this clears ` +
+    `once we've checked with the bank, and Buy comes back.`
   )
 }
 

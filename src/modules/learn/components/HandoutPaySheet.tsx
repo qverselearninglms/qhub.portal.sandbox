@@ -101,6 +101,13 @@ export function HandoutPaySheet({
          * THE REFUND POSITION, STATED BEFORE THE MONEY MOVES. Drawn copy, and
          * load-bearing: a handout sale is never refunded, so this is the only
          * place a student is told so while they can still cancel.
+         *
+         * THE METHOD SENTENCE REPLACES A PICKER. B215 §3 dropped the drawn
+         * card/transfer/USSD selector and the receipt's "Paid by" row, because
+         * nothing in the estate captures how a student paid — they choose on
+         * TransactPay's hosted page and nothing is echoed back. So the sheet
+         * SAYS where the choice happens instead of offering one it cannot
+         * honour, and the receipt omits the row rather than guessing it.
          */}
         <div
           style={{
@@ -110,7 +117,8 @@ export function HandoutPaySheet({
             lineHeight: 1.5,
           }}
         >
-          No refunds once you&apos;ve opened it. Your access never expires.
+          You choose card, transfer or USSD on the payment page. No refunds once
+          you&apos;ve opened it. Your access never expires.
         </div>
 
         {error !== null && (
