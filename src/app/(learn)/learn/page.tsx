@@ -2279,36 +2279,18 @@ export default function LearnPage() {
           The course page's own Lessons tab had no branch at all here, so it
           rendered its banner and then nothing — a blank tab, and the one
           Bundle 51's empty state is written for. */}
-      {overlay === null &&
-        onLessonsSurface(view, courseTab) &&
-        lesson === null &&
-        openModule === null &&
-        selectedWithContent !== null && (
-          <CourseHub
-            courses={courses.map((c) => ({
-              ...c,
-              percent: progress[String(c.offeringId)]?.percent ?? null,
-            }))}
-            selected={selectedWithContent}
-            onSelect={setCourseCode}
-            onOpenModule={(m) => setModuleTitle(m.title)}
-            onOpenItem={openItem}
-          />
-        )}
-
       {/*
        * B213 Part 4 item 1 — the handouts section of the course page.
        *
-       * ON THE LESSONS SURFACE, which is where a student lands when they open
-       * a course. The canvas's breadcrumb reads "Courses › CSC 301" and names
-       * no tab for web, while naming "Course › Materials" for the app — so the
-       * web drawing is the course page itself rather than one of its three
-       * tabs. That reading is a judgement on an under-specified point and is
-       * one predicate to change if Design rules otherwise.
+       * AT THE TOP OF THE LESSONS TAB, ABOVE WEEK 1 — B214 §6, which confirmed
+       * the guess this shipped on and then placed it precisely. Not Media
+       * (that tab is video), and not a tab of its own. It is rendered BEFORE
+       * CourseHub for that reason: the hub draws the weeks, so anything that
+       * sits above Week 1 has to precede it in the tree.
        *
        * NOT GATED ON THE SECTION BEING NON-EMPTY. The drawn surface has its
-       * own empty state ("Your lecturer hasn't put any handouts on sale for
-       * this course."), so hiding the card when the list is empty would
+       * own empty state ("No handouts are on sale for this course."), so
+       * hiding the card when the list is empty would
        * discard a sentence Design drew. It IS gated on the fetch having
        * answered: rendering the empty state while the request is in flight
        * tells a student there is nothing when nobody has looked yet.
@@ -2324,6 +2306,23 @@ export default function LearnPage() {
             handouts={handoutsQuery.data}
             onBuy={() => undefined}
             onRead={() => undefined}
+          />
+        )}
+
+      {overlay === null &&
+        onLessonsSurface(view, courseTab) &&
+        lesson === null &&
+        openModule === null &&
+        selectedWithContent !== null && (
+          <CourseHub
+            courses={courses.map((c) => ({
+              ...c,
+              percent: progress[String(c.offeringId)]?.percent ?? null,
+            }))}
+            selected={selectedWithContent}
+            onSelect={setCourseCode}
+            onOpenModule={(m) => setModuleTitle(m.title)}
+            onOpenItem={openItem}
           />
         )}
 
