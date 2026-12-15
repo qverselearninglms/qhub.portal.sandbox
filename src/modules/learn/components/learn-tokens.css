@@ -43,6 +43,22 @@
   --accent-hover: #174c99;
   --accent-soft: #e8effa;
   --accent-brd: #c9d9f0;
+  /*
+   * B213: the student handout list draws "✓ Bought 12 Nov" in `--good`, and
+   * this scope had only `--good-bg`. An undefined custom property is not an
+   * error — the text would simply have inherited its colour and the tick
+   * would have read as ordinary copy.
+   *
+   * THE VALUE IS THE CANVAS'S, not a choice made here: the B213 canvas sets
+   * `--good:#1F7A4D` light and `#5CC98A` dark, which is also what
+   * `registration-form-tokens.css` already carries for the same token.
+   *
+   * NOTE that this scope's `--good-bg` is BLUE, not the green pair the canvas
+   * uses — a pre-existing disagreement, left alone. Nothing here reads
+   * `--good-bg`, so the two never meet; a surface that needs both should get
+   * the pair ruled on rather than assume they match.
+   */
+  --good: #1f7a4d;
   --good-bg: #e6eef9;
   --series2: #e8853d;
   --neg: #b4553c;
@@ -94,6 +110,7 @@
   --accent-hover: #4381db;
   --accent-soft: rgba(88, 151, 242, 0.16);
   --accent-brd: rgba(88, 151, 242, 0.4);
+  --good: #5cc98a;
   --good-bg: rgba(88, 151, 242, 0.16);
   --series2: #f09a55;
   --neg: #e08464;

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
+
+import { handoutQueryOptions } from "@/services/handoutsApi"
 import { useRouter } from "next/navigation"
 
 import { errorCode, errorMessage, serverWords } from "@/lib/api-error"
@@ -130,6 +132,7 @@ import {
   CourseHeader,
   type CourseTab,
 } from "@/modules/learn/components/CourseHeader"
+import { CourseHandouts } from "@/modules/learn/components/CourseHandouts"
 import { CourseHub } from "@/modules/learn/components/CourseHub"
 import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
@@ -1042,6 +1045,21 @@ export default function LearnPage() {
   // `Course | undefined`, which is what the runtime actually has.
   const selected: Course | null =
     courses.find((c) => c.code === courseCode) ?? courses.at(0) ?? null
+
+  /*
+   * B213 Part 4 item 1 — the handouts on the open course.
+   *
+   * SCOPED TO THE OPEN COURSE and fetched only while one is open, which is
+   * what `enabled` carries. The sibling Media shelf above reads the whole
+   * institution's library and narrows client-side; that shape cannot be copied
+   * here, because which handouts a student may see is the server's decision
+   * (ON SALE for the registered, plus whatever they already own) and is not
+   * reproducible from a list of everything.
+   */
+  const handoutsQuery = useQuery({
+    ...handoutQueryOptions.forCourse(selected?.courseId ?? 0),
+    enabled: signedIn && view === "course" && selected !== null,
+  })
 
   /**
    * This course's content. Fetched per selected offering rather than for all
@@ -2275,6 +2293,37 @@ export default function LearnPage() {
             onSelect={setCourseCode}
             onOpenModule={(m) => setModuleTitle(m.title)}
             onOpenItem={openItem}
+          />
+        )}
+
+      {/*
+       * B213 Part 4 item 1 — the handouts section of the course page.
+       *
+       * ON THE LESSONS SURFACE, which is where a student lands when they open
+       * a course. The canvas's breadcrumb reads "Courses › CSC 301" and names
+       * no tab for web, while naming "Course › Materials" for the app — so the
+       * web drawing is the course page itself rather than one of its three
+       * tabs. That reading is a judgement on an under-specified point and is
+       * one predicate to change if Design rules otherwise.
+       *
+       * NOT GATED ON THE SECTION BEING NON-EMPTY. The drawn surface has its
+       * own empty state ("Your lecturer hasn't put any handouts on sale for
+       * this course."), so hiding the card when the list is empty would
+       * discard a sentence Design drew. It IS gated on the fetch having
+       * answered: rendering the empty state while the request is in flight
+       * tells a student there is nothing when nobody has looked yet.
+       */}
+      {overlay === null &&
+        onLessonsSurface(view, courseTab) &&
+        lesson === null &&
+        openModule === null &&
+        selected !== null &&
+        handoutsQuery.data !== undefined && (
+          <CourseHandouts
+            courseCode={selected.code}
+            handouts={handoutsQuery.data}
+            onBuy={() => undefined}
+            onRead={() => undefined}
           />
         )}
 
