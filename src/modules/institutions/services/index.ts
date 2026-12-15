@@ -112,3 +112,88 @@ export const primaryAdminService = {
       )
     ).data,
 }
+
+/**
+ * A school's administrators other than its primary admin — ruled 2026-12-15:
+ * invited from the console only, by QHub staff, inside one institution
+ * (TenantAdminInvitationService).
+ *
+ * Each row is the primary-admin row's shape (`accountStatus` plus an
+ * `invitation` block), so the card reuses that row's controls, tones and
+ * failure lines rather than a second set.
+ */
+export type AdditionalAdmin = {
+  id: number
+  name: string
+  email: string
+  accountStatus: PrimaryAdminAccountStatus | null
+  invitation: PrimaryAdminInvitation | null
+}
+
+export type InviteAdminPayload = {
+  firstName: string
+  lastName: string
+  email: string
+}
+
+/**
+ * What an invite or a resend answers with. `emailed` is false when the
+ * account and its link exist but the message did not queue — a failed send,
+ * not a failed invite.
+ */
+export type AdditionalAdminWrite = {
+  admin: AdditionalAdmin
+  emailed?: boolean
+}
+
+export const additionalAdminsPath = (tenantId: number) =>
+  `/platform/tenants/${tenantId}/admins`
+
+export const additionalAdminsKey = (tenantId: number) =>
+  ["platform-additional-admins", tenantId] as const
+
+export const additionalAdminsService = {
+  list: async (tenantId: number): Promise<AdditionalAdmin[]> =>
+    (
+      await apiClient.get<{ data: AdditionalAdmin[] }>(
+        additionalAdminsPath(tenantId),
+        AUTH
+      )
+    ).data,
+
+  invite: async (
+    tenantId: number,
+    payload: InviteAdminPayload
+  ): Promise<AdditionalAdminWrite> =>
+    (
+      await apiClient.post<{ data: AdditionalAdminWrite }, InviteAdminPayload>(
+        `${additionalAdminsPath(tenantId)}/invitations`,
+        payload,
+        AUTH
+      )
+    ).data,
+
+  /** Resend, and "Invite again" on a revoked row — the same call. */
+  resend: async (
+    tenantId: number,
+    adminId: number
+  ): Promise<AdditionalAdminWrite> =>
+    (
+      await apiClient.post<{ data: AdditionalAdminWrite }, undefined>(
+        `${additionalAdminsPath(tenantId)}/${adminId}/invitation/resend`,
+        undefined,
+        AUTH
+      )
+    ).data,
+
+  revoke: async (
+    tenantId: number,
+    adminId: number
+  ): Promise<AdditionalAdminWrite> =>
+    (
+      await apiClient.delete<{ data: AdditionalAdminWrite }>(
+        `${additionalAdminsPath(tenantId)}/${adminId}/invitation`,
+        AUTH
+      )
+    ).data,
+}
