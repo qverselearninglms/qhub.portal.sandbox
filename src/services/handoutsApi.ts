@@ -118,6 +118,83 @@ export const handoutsApi = {
         data: { ref: string; state: string; settled: boolean }
       }>(`/handouts/purchases/${ref}/settle`, {}, AUTH)
       .then((r) => r.data),
+
+  /**
+   * What the reader needs to open — B213 Part 2 / B214 §1.
+   *
+   * ADDRESSED BY THE SALE'S REFERENCE and not by a handout id, which is the
+   * server's own choice: `ref` is unique and opaque and names the buyer and
+   * the handout in one value, so the reader's URL carries no ids.
+   *
+   * `ready` IS NOT A LOADING FLAG. It is whether the server has rendered the
+   * pages at all; a bought handout whose PDF was replaced can be not-ready
+   * long after the sale. The reader draws its own state for that, separate
+   * from a page that failed to fetch.
+   */
+  reader: (saleRef: string) =>
+    apiClient
+      .get<{
+        data: {
+          ref: string
+          handoutId: number
+          title: string
+          lecturer: string
+          pages: number | null
+          ready: boolean
+          linkMinutes: number
+        }
+      }>(`/handouts/sales/${saleRef}`, AUTH)
+      .then((r) => r.data),
+
+  /**
+   * A signed link to ONE page.
+   *
+   * MINTED PER PAGE, not per handout, and that is the point of the design: the
+   * link is short-lived (`linkMinutes`) and names a single page, so a bought
+   * handout never becomes a shareable folder of images. It is why the reader
+   * has a real "Loading page n…" state.
+   *
+   * TWO REFUSALS THE SERVER KEEPS APART: 409 when the handout's pages are not
+   * written yet, 404 when that page is not in this handout. The caller must
+   * not retry either — neither improves by asking again, which is why the
+   * reader's query sets `retry: false` and offers a button instead.
+   */
+  pageLink: (saleRef: string, page: number) =>
+    apiClient
+      .get<{
+        data: { url: string; page: number; linkMinutes: number }
+      }>(`/handouts/sales/${saleRef}/pages/${page}/link`, AUTH)
+      .then((r) => r.data),
+
+  /**
+   * The receipt for one sale — B214 §9.
+   *
+   * ONE READ for the whole document, even though the shelf row already
+   * carries the amount, the title and the lecturer. A receipt is forwarded and
+   * quoted at support, so every field on it comes from one answer about one
+   * sale rather than from three places that could disagree.
+   *
+   * NO `paidBy` AND NO METHOD. Nothing in the estate captures how a student
+   * paid, so the server sends no such row — see its `receipt()` for why a
+   * defaulted "Card" would be worse than its absence.
+   */
+  receipt: (saleRef: string) =>
+    apiClient
+      .get<{
+        data: {
+          ref: string
+          paidAt: string | null
+          handout: string
+          courseCode: string
+          lecturer: string
+          student: string
+          matric: string
+          amountMinor: number
+          paidTo: string
+          email: string
+        }
+      }>(`/handouts/sales/${saleRef}/receipt`, AUTH)
+      .then((r) => r.data),
 }
 
 export const handoutQueryOptions = {

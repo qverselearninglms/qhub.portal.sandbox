@@ -327,3 +327,22 @@
   outline: 2px solid #1d5fbf;
   outline-offset: 2px;
 }
+
+/*
+ * THE READER'S LOADING SPINNER — B211's drawn "Loading page n…".
+ *
+ * DEFINED HERE RATHER THAN LEANING ON TAILWIND'S `spin`. Tailwind emits its
+ * own `@keyframes spin` only while some file still uses `animate-spin`; this
+ * module uses inline styles throughout and would have been referencing a
+ * keyframe owned by an unrelated page. An animation naming a keyframe that
+ * does not exist is not an error — the element simply sits still — so the
+ * spinner would have stopped silently the day that other usage was deleted.
+ *
+ * Named, not `spin`, so it cannot collide with Tailwind's or be deleted as a
+ * duplicate of it.
+ */
+@keyframes qhub-handout-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

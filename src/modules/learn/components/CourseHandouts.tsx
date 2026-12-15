@@ -69,6 +69,8 @@ export type CourseHandoutsProps = {
   onRead: (handout: WireCourseHandout) => void
   /** "Check now" — ask the gateway about this one attempt. B214 §2. */
   onCheck: (attempt: WireHandoutAttempt) => void
+  /** The Receipt link beside Read on a bought row. B214 §9. */
+  onReceipt: (handout: WireCourseHandout) => void
   /**
    * References whose check is in flight or inside the server's 30-second
    * limit. B214 §2: while limited the button reads "Checked just now" rather
@@ -175,6 +177,7 @@ export function CourseHandouts({
   onBuy,
   onRead,
   onCheck,
+  onReceipt,
   checking,
 }: CourseHandoutsProps) {
   return (
@@ -357,6 +360,28 @@ export function CourseHandouts({
                     <span style={{ fontSize: 12, color: "var(--good)" }}>
                       ✓ Bought {boughtOn(handout.boughtAt)}
                     </span>
+
+                    {/*
+                     * B214 §9 — A TEXT LINK, NOT A BUTTON, and before Read in
+                     * the canvas's own order. Reading is what a student came
+                     * for; the receipt is what they come back for once, so it
+                     * takes the quieter treatment of the two.
+                     */}
+                    <button
+                      type="button"
+                      onClick={() => onReceipt(handout)}
+                      style={{
+                        border: 0,
+                        background: "none",
+                        color: "var(--accent)",
+                        fontSize: 12.5,
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      Receipt
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => onRead(handout)}

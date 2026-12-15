@@ -135,6 +135,8 @@ import {
 } from "@/modules/learn/components/CourseHeader"
 import { CourseHandouts } from "@/modules/learn/components/CourseHandouts"
 import { HandoutPaySheet } from "@/modules/learn/components/HandoutPaySheet"
+import { HandoutReader } from "@/modules/learn/components/HandoutReader"
+import { HandoutReceipt } from "@/modules/learn/components/HandoutReceipt"
 import { CourseHub } from "@/modules/learn/components/CourseHub"
 import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
@@ -1090,6 +1092,19 @@ export default function LearnPage() {
    * nothing to deserve.
    */
   const [payFor, setPayFor] = useState<WireCourseHandout | null>(null)
+
+  /*
+   * THE OPEN READER, HELD AS A SALE REFERENCE rather than a handout.
+   *
+   * That is what the reader is addressed by — `GET /handouts/sales/{ref}` —
+   * and holding the row instead would mean a shelf refetch could swap the
+   * object under an open reader. A reference cannot go stale: it names one
+   * sale for good.
+   */
+  const [readingRef, setReadingRef] = useState<string | null>(null)
+
+  /** The open receipt, held by sale reference for the same reason. B214 §9. */
+  const [receiptRef, setReceiptRef] = useState<string | null>(null)
   const [payError, setPayError] = useState<string | null>(null)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
 
@@ -2386,10 +2401,21 @@ export default function LearnPage() {
               setPayError(null)
               setPayFor(handout)
             }}
-            onRead={() => undefined}
+            onRead={(handout) => {
+              /*
+               * `saleRef` IS NON-NULL WHENEVER `bought` IS, which is the
+               * server's own pairing — but the type is nullable and a Read
+               * button that silently did nothing would be worse than one that
+               * is simply not there.
+               */
+              if (handout.saleRef !== null) setReadingRef(handout.saleRef)
+            }}
             onCheck={(attempt) => {
               setChecking((prev) => new Set(prev).add(attempt.ref))
               checkAttempt.mutate(attempt.ref)
+            }}
+            onReceipt={(handout) => {
+              if (handout.saleRef !== null) setReceiptRef(handout.saleRef)
             }}
             checking={checking}
           />
@@ -2404,6 +2430,30 @@ export default function LearnPage() {
        * sheet and no cancel — the handout is already chosen by the time this
        * renders, and shutting it is the only way out either way.
        */}
+      {/*
+       * THE READER — B211 / B214 §1. Full-bleed, so like the pay sheet it is
+       * mounted on its own state and not under the lessons-surface guards:
+       * it covers the shell rather than sitting inside it.
+       */}
+      {readingRef !== null && selected !== null && (
+        <HandoutReader
+          saleRef={readingRef}
+          courseCode={selected.code}
+          onClose={() => setReadingRef(null)}
+        />
+      )}
+
+      {/*
+       * THE RECEIPT — B214 §9. z-index 62 in the canvas, above the reader's
+       * 60, because a student can open it from a row behind an open reader.
+       */}
+      {receiptRef !== null && (
+        <HandoutReceipt
+          saleRef={receiptRef}
+          onClose={() => setReceiptRef(null)}
+        />
+      )}
+
       {payFor !== null && (
         <HandoutPaySheet
           handout={payFor}
