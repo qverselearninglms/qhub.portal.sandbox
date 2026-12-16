@@ -117,7 +117,12 @@ function confirmingLine(attempt: WireHandoutAttempt): string {
    * and a payment panel is the worst place to find that out.
    */
   if (attempt.openedAt === null) {
-    return `We are confirming your payment — ref ${attempt.ref}. If you paid, it shows here shortly, and we will email you.`
+    return (
+      `We are confirming your payment — ref ${attempt.ref}. ` +
+      `If you paid, it shows here shortly, and we'll email you. ` +
+      `If you didn't finish, this clears once we've checked with the bank, ` +
+      `and Buy comes back.`
+    )
   }
 
   return (
