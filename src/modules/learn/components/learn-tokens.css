@@ -43,6 +43,34 @@
   --accent-hover: #174c99;
   --accent-soft: #e8effa;
   --accent-brd: #c9d9f0;
+  /*
+   * B213: the student handout list draws "✓ Bought 12 Nov" in `--good`, and
+   * this scope had only `--good-bg`. An undefined custom property is not an
+   * error — the text would simply have inherited its colour and the tick
+   * would have read as ordinary copy.
+   *
+   * THE VALUE IS THE CANVAS'S, not a choice made here: the B213 canvas sets
+   * `--good:#1F7A4D` light and `#5CC98A` dark, which is also what
+   * `registration-form-tokens.css` already carries for the same token.
+   *
+   * NOTE that this scope's `--good-bg` is BLUE, not the green pair the canvas
+   * uses — a pre-existing disagreement, left alone. Nothing here reads
+   * `--good-bg`, so the two never meet; a surface that needs both should get
+   * the pair ruled on rather than assume they match.
+   */
+  /*
+   * B214: the pay sheet's Cancel and "Check now" buttons are drawn on
+   * `--field`, which this scope did not have either. Same silent failure as
+   * `--good` above: an undefined custom property leaves the button
+   * transparent against the sheet, so Cancel reads as a bare word.
+   *
+   * The canvas's own values, `#FFFFFF` light and `rgba(255,255,255,.06)`
+   * dark — a plain inset field on the light sheet and a lifted one on the
+   * dark, which is how the canvas's dark chrome treats every raised control.
+   */
+  --field: #ffffff;
+
+  --good: #1f7a4d;
   --good-bg: #e6eef9;
   --series2: #e8853d;
   --neg: #b4553c;
@@ -94,6 +122,8 @@
   --accent-hover: #4381db;
   --accent-soft: rgba(88, 151, 242, 0.16);
   --accent-brd: rgba(88, 151, 242, 0.4);
+  --field: rgba(255, 255, 255, 0.06);
+  --good: #5cc98a;
   --good-bg: rgba(88, 151, 242, 0.16);
   --series2: #f09a55;
   --neg: #e08464;
@@ -296,4 +326,23 @@
 .learn-focus-ring:focus-visible {
   outline: 2px solid #1d5fbf;
   outline-offset: 2px;
+}
+
+/*
+ * THE READER'S LOADING SPINNER — B211's drawn "Loading page n…".
+ *
+ * DEFINED HERE RATHER THAN LEANING ON TAILWIND'S `spin`. Tailwind emits its
+ * own `@keyframes spin` only while some file still uses `animate-spin`; this
+ * module uses inline styles throughout and would have been referencing a
+ * keyframe owned by an unrelated page. An animation naming a keyframe that
+ * does not exist is not an error — the element simply sits still — so the
+ * spinner would have stopped silently the day that other usage was deleted.
+ *
+ * Named, not `spin`, so it cannot collide with Tailwind's or be deleted as a
+ * duplicate of it.
+ */
+@keyframes qhub-handout-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

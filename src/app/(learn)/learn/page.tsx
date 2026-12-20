@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
+
+import { handoutsApi, handoutQueryOptions } from "@/services/handoutsApi"
+import type { WireCourseHandout } from "@/services/handoutsApi"
 import { useRouter } from "next/navigation"
 
 import { errorCode, errorMessage, serverWords } from "@/lib/api-error"
@@ -130,6 +133,10 @@ import {
   CourseHeader,
   type CourseTab,
 } from "@/modules/learn/components/CourseHeader"
+import { CourseHandouts } from "@/modules/learn/components/CourseHandouts"
+import { HandoutPaySheet } from "@/modules/learn/components/HandoutPaySheet"
+import { HandoutReader } from "@/modules/learn/components/HandoutReader"
+import { HandoutReceipt } from "@/modules/learn/components/HandoutReceipt"
 import { CourseHub } from "@/modules/learn/components/CourseHub"
 import { LessonViewer } from "@/modules/learn/components/LessonViewer"
 import { ModuleOverview } from "@/modules/learn/components/ModuleOverview"
@@ -1042,6 +1049,110 @@ export default function LearnPage() {
   // `Course | undefined`, which is what the runtime actually has.
   const selected: Course | null =
     courses.find((c) => c.code === courseCode) ?? courses.at(0) ?? null
+
+  /*
+   * B213 Part 4 item 1 — the handouts on the open course.
+   *
+   * SCOPED TO THE OPEN COURSE and fetched only while one is open, which is
+   * what `enabled` carries. The sibling Media shelf above reads the whole
+   * institution's library and narrows client-side; that shape cannot be copied
+   * here, because which handouts a student may see is the server's decision
+   * (ON SALE for the registered, plus whatever they already own) and is not
+   * reproducible from a list of everything.
+   */
+  const CHECKED_JUST_NOW_MS = 30_000
+
+  /*
+   * HOW LONG "Checked just now" STAYS ON THE BUTTON.
+   *
+   * MIRRORS the server's own limit (B214 §2: one press every 30 seconds per
+   * attempt) and is COSMETIC ONLY — the server is the authority and answers
+   * 429 either way. If the two ever disagree the worst case is the button
+   * re-enabling a moment early and the next press being refused, which is
+   * already handled; it is not a second copy of a rule, because nothing here
+   * decides anything.
+   */
+  const handoutsQuery = useQuery({
+    ...handoutQueryOptions.forCourse(selected?.courseId ?? 0),
+    enabled: signedIn && view === "course" && selected !== null,
+  })
+
+  /*
+   * THE PAY SHEET'S STATE, and the two things around it.
+   *
+   * `payFor` is the handout whose sheet is open — null when it is shut. The
+   * sheet is a confirmation, so it holds no copy of the handout: it is handed
+   * the row and reads the price off it, which means a shelf that refetches
+   * while the sheet is open cannot leave the sheet quoting a stale amount.
+   *
+   * `checking` is the set of references whose "Check now" has been pressed.
+   * B214 §2 rate-limits that button to one press every 30 seconds per attempt
+   * SERVER-SIDE; this is only the button's own reading of that, so a student
+   * who presses twice sees "Checked just now" instead of an error they did
+   * nothing to deserve.
+   */
+  const [payFor, setPayFor] = useState<WireCourseHandout | null>(null)
+
+  /*
+   * THE OPEN READER, HELD AS A SALE REFERENCE rather than a handout.
+   *
+   * That is what the reader is addressed by — `GET /handouts/sales/{ref}` —
+   * and holding the row instead would mean a shelf refetch could swap the
+   * object under an open reader. A reference cannot go stale: it names one
+   * sale for good.
+   */
+  const [readingRef, setReadingRef] = useState<string | null>(null)
+
+  /** The open receipt, held by sale reference for the same reason. B214 §9. */
+  const [receiptRef, setReceiptRef] = useState<string | null>(null)
+  const [payError, setPayError] = useState<string | null>(null)
+  const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
+
+  const openCheckout = useMutation({
+    mutationFn: (handout: WireCourseHandout) =>
+      handoutsApi.openCheckout(handout.id, window.location.href),
+    onSuccess: (opened) => {
+      /*
+       * A FULL NAVIGATION, not a router push. The gateway is another origin,
+       * so Next's router cannot take the student there — and this is the one
+       * place in the flow where leaving the app is the correct outcome.
+       */
+      window.location.href = opened.authorizationUrl
+    },
+    onError: (error: unknown) => {
+      /*
+       * THE SERVER'S SENTENCE, SHOWN AS IT IS. A 422 here is one of the
+       * checkout's own refusals — not registered on the course, already
+       * bought, or a payment already open — and the last of those carries the
+       * reference the student needs. Rewording it would drop that.
+       */
+      setPayError(
+        errorMessage(error, "That did not go through. Please try again.")
+      )
+    },
+  })
+
+  const checkAttempt = useMutation({
+    mutationFn: (ref: string) => handoutsApi.check(ref),
+    onSettled: (_data, _error, ref) => {
+      /*
+       * REFETCHED EITHER WAY, success or 429. The server may have settled the
+       * attempt in the request, and the row has to stop saying "confirming" —
+       * and on a 429 the sweep has asked anyway, so the shelf may still have
+       * moved on.
+       */
+      void handoutsQuery.refetch()
+      window.setTimeout(
+        () =>
+          setChecking((prev) => {
+            const next = new Set(prev)
+            next.delete(ref)
+            return next
+          }),
+        CHECKED_JUST_NOW_MS
+      )
+    },
+  })
 
   /**
    * This course's content. Fetched per selected offering rather than for all
@@ -2261,6 +2372,101 @@ export default function LearnPage() {
           The course page's own Lessons tab had no branch at all here, so it
           rendered its banner and then nothing — a blank tab, and the one
           Bundle 51's empty state is written for. */}
+      {/*
+       * B213 Part 4 item 1 — the handouts section of the course page.
+       *
+       * AT THE TOP OF THE LESSONS TAB, ABOVE WEEK 1 — B214 §6, which confirmed
+       * the guess this shipped on and then placed it precisely. Not Media
+       * (that tab is video), and not a tab of its own. It is rendered BEFORE
+       * CourseHub for that reason: the hub draws the weeks, so anything that
+       * sits above Week 1 has to precede it in the tree.
+       *
+       * NOT GATED ON THE SECTION BEING NON-EMPTY. The drawn surface has its
+       * own empty state ("No handouts are on sale for this course."), so
+       * hiding the card when the list is empty would
+       * discard a sentence Design drew. It IS gated on the fetch having
+       * answered: rendering the empty state while the request is in flight
+       * tells a student there is nothing when nobody has looked yet.
+       */}
+      {overlay === null &&
+        onLessonsSurface(view, courseTab) &&
+        lesson === null &&
+        openModule === null &&
+        selected !== null &&
+        handoutsQuery.data !== undefined && (
+          <CourseHandouts
+            courseCode={selected.code}
+            handouts={handoutsQuery.data}
+            onBuy={(handout) => {
+              setPayError(null)
+              setPayFor(handout)
+            }}
+            onRead={(handout) => {
+              /*
+               * `saleRef` IS NON-NULL WHENEVER `bought` IS, which is the
+               * server's own pairing — but the type is nullable and a Read
+               * button that silently did nothing would be worse than one that
+               * is simply not there.
+               */
+              if (handout.saleRef !== null) setReadingRef(handout.saleRef)
+            }}
+            onCheck={(attempt) => {
+              setChecking((prev) => new Set(prev).add(attempt.ref))
+              checkAttempt.mutate(attempt.ref)
+            }}
+            onReceipt={(handout) => {
+              if (handout.saleRef !== null) setReceiptRef(handout.saleRef)
+            }}
+            checking={checking}
+          />
+        )}
+
+      {/*
+       * THE PAY SHEET — B214 §2.
+       *
+       * MOUNTED OUTSIDE THE SURFACE GUARDS ABOVE, on `payFor` alone. It is a
+       * fixed overlay, so nesting it under the lessons-surface predicates
+       * would mean a student who somehow changed tab mid-decision got no
+       * sheet and no cancel — the handout is already chosen by the time this
+       * renders, and shutting it is the only way out either way.
+       */}
+      {/*
+       * THE READER — B211 / B214 §1. Full-bleed, so like the pay sheet it is
+       * mounted on its own state and not under the lessons-surface guards:
+       * it covers the shell rather than sitting inside it.
+       */}
+      {readingRef !== null && selected !== null && (
+        <HandoutReader
+          saleRef={readingRef}
+          courseCode={selected.code}
+          onClose={() => setReadingRef(null)}
+        />
+      )}
+
+      {/*
+       * THE RECEIPT — B214 §9. z-index 62 in the canvas, above the reader's
+       * 60, because a student can open it from a row behind an open reader.
+       */}
+      {receiptRef !== null && (
+        <HandoutReceipt
+          saleRef={receiptRef}
+          onClose={() => setReceiptRef(null)}
+        />
+      )}
+
+      {payFor !== null && (
+        <HandoutPaySheet
+          handout={payFor}
+          busy={openCheckout.isPending}
+          error={payError}
+          onCancel={() => {
+            setPayFor(null)
+            setPayError(null)
+          }}
+          onPay={() => openCheckout.mutate(payFor)}
+        />
+      )}
+
       {overlay === null &&
         onLessonsSurface(view, courseTab) &&
         lesson === null &&
