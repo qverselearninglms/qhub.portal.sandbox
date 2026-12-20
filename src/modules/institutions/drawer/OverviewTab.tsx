@@ -128,7 +128,10 @@ export function OverviewTab({
         onFullHistory={onAudit}
       />
 
-      <ShortNameCard tenantId={institution.id} />
+      <ShortNameCard
+        tenantId={institution.id}
+        school={goLiveSchoolName(institution)}
+      />
 
       <OffboardingTracker tenantId={institution.id} />
 

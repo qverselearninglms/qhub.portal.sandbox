@@ -94,4 +94,35 @@ describe("confirming a short name and the institution read", () => {
 
     expect(source).toContain("institutionKeys.detail(tenantId)")
   })
+
+  /*
+   * THE REFUSAL DOES NOT GO TO A TOAST — B208 ask 6 Q4: "All three refusals
+   * (shape, taken, locked) render in the drawn line under the field. None go
+   * to a toast."
+   *
+   * READ OFF THE SOURCE for the same reason as the invalidation above: the
+   * refusal lands in a mutation's `onError` and is held in component state, so
+   * a static render only ever sees it empty. Comments are stripped first —
+   * `onError`'s docblock explains the move, and against the raw text this
+   * would pass on the explanation alone even if the call came back.
+   *
+   * SUCCESS IS STILL A TOAST, and deliberately: a refusal is about the value
+   * in the field and belongs beside it, while a success is about the write
+   * having landed. Q4 moved one, not both. Hence the assertion names
+   * `toast.error`, not `toast`.
+   */
+  it("renders the write's refusal in the drawn line, not a toast", () => {
+    const source = readFileSync(
+      path.join(__dirname, "ShortNameCard.tsx"),
+      "utf8"
+    )
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+
+    expect(source).not.toContain("toast.error")
+    expect(source).toContain("setRefused(writeFailure(error))")
+    // Positive control: the success toast is untouched, so the assertion above
+    // cannot be passing because `toast` went missing altogether.
+    expect(source).toContain("toast.success")
+  })
 })
