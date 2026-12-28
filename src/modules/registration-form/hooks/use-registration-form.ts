@@ -26,12 +26,15 @@ import type {
  * and the key has to say which one. `host.tsx` carries the whole argument,
  * including what went wrong without it.
  */
-export function useRegistrationFormDraft() {
+export function useRegistrationFormDraft(kind = "register") {
   const host = useRegistrationFormHost()
-  const service = useMemo(() => createRegistrationFormService(host), [host])
+  const service = useMemo(
+    () => createRegistrationFormService(host, kind),
+    [host, kind]
+  )
 
   return useQuery({
-    queryKey: registrationFormKeys.draft(host),
+    queryKey: registrationFormKeys.draft(host, kind),
     queryFn: () => service.draft(),
   })
 }

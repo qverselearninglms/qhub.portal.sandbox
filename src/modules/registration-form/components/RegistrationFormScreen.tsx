@@ -29,6 +29,9 @@ import {
   registrationPublishLabel,
   registrationStatusChip,
   registrationTabs,
+  FORM_KIND_TABS,
+  kindTabIsOn,
+  switchingToKind,
 } from "@/modules/registration-form/components/registration-form-shell"
 import {
   useAdmissionListCount,
@@ -110,6 +113,16 @@ export function RegistrationFormScreen({
   schoolIsLive?: boolean
 }) {
   const [tab, setTab] = useState<RegistrationTabKey>("build")
+
+  /*
+   * WHICH OF THE TWO FORMS IS OPEN — B209 §5, stage 2.
+   *
+   * ⚠ IT KEYS THE DRAFT QUERY, so switching re-reads rather than re-renders.
+   * The two are separate rows with their own steps and fields; without the
+   * kind in the key they would share one cache entry and the application's
+   * steps would appear under the registration tab.
+   */
+  const [kind, setKind] = useState("register")
   /** Which step the Build tab is editing — a stored id, or the review step. */
   const [stepId, setStepId] = useState<number | "review" | null>(null)
   /**
@@ -122,7 +135,7 @@ export function RegistrationFormScreen({
    */
   const [fieldId, setFieldId] = useState<number | null>(null)
 
-  const draft = useRegistrationFormDraft()
+  const draft = useRegistrationFormDraft(kind)
   const versions = useRegistrationFormVersions()
   const admits = useAdmissionListCount()
 
@@ -290,6 +303,72 @@ export function RegistrationFormScreen({
               {registrationPublishLabel(versions.data?.liveVersion ?? 0)}
             </button>
           </div>
+        </div>
+
+        {/*
+         * `:64` — the two-form switcher, above the tab strip. Each tab carries
+         * a label and a line saying who the form is for, because "Registration
+         * form" and "Admission application" are not self-explanatory to a
+         * registrar meeting the second one for the first time.
+         */}
+        <div
+          style={{
+            display: "flex",
+            gap: 2,
+            background: "var(--panel)",
+            borderRadius: 12,
+            padding: 3,
+            marginTop: 16,
+          }}
+          role="tablist"
+          aria-label="Which form"
+        >
+          {FORM_KIND_TABS.map((each) => {
+            const on = kindTabIsOn(each, kind)
+
+            return (
+              <button
+                key={each.kind}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => {
+                  const next = switchingToKind(each.kind)
+
+                  setKind(next.kind)
+                  setTab(next.tab)
+                  setStepId(next.stepId)
+                  setFieldId(next.fieldId)
+                }}
+                style={{
+                  flex: "1 1 220px",
+                  textAlign: "left",
+                  border: 0,
+                  borderRadius: 11,
+                  padding: "10px 14px",
+                  background: on ? "var(--card)" : "transparent",
+                  boxShadow: on ? "var(--shadow-nav)" : "none",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 13.5,
+                    fontWeight: on ? 600 : 500,
+                    color: on ? "var(--txt)" : "var(--txt3)",
+                  }}
+                >
+                  {each.label}
+                </div>
+                <div
+                  style={{ fontSize: 11.5, color: "var(--txt3)", marginTop: 2 }}
+                >
+                  {each.sub}
+                </div>
+              </button>
+            )
+          })}
         </div>
 
         {/* `:61-62` — the strip: a panel-coloured track, 2px gaps, 3px pad. */}

@@ -52,8 +52,25 @@ const AUTH = { access_token: true } as const
  * mount would make the console's last mount decide where the registry's
  * requests went.
  */
-export function createRegistrationFormService(host: RegistrationFormHost) {
+export function createRegistrationFormService(
+  host: RegistrationFormHost,
+  kind?: string
+) {
   const BASE = registrationFormBase(host)
+
+  /*
+   * WHICH OF THE TWO FORMS EVERY DRAFT CALL ACTS ON — B209 §5, stage 2.
+   *
+   * ⚠ IT GOES ON EVERY VERB, NOT ONLY THE READ. The server resolves the kind
+   * per request, so a read carrying `apply` and a write carrying nothing would
+   * edit the registration form while showing the application — the registrar
+   * would watch their change vanish and find it later on the wrong form.
+   *
+   * Omitted entirely for `register`, which keeps every existing URL byte-identical
+   * and leaves the server on the fallback it already had.
+   */
+  const ofKind = (path: string) =>
+    kind === undefined || kind === "register" ? path : `${path}?kind=${kind}`
 
   /*
    * THE ADMISSION LIST HAS ITS OWN BASE, because it is the one path family
@@ -86,7 +103,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
      */
     draft: (): Promise<RegistrationFormDraftRead> =>
       apiClient
-        .get<{ data: RegistrationFormDraftRead }>(`${BASE}/draft`, AUTH)
+        .get<{ data: RegistrationFormDraftRead }>(ofKind(`${BASE}/draft`), AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -113,7 +130,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: RegistrationFormWriteRead },
           { title: string }
-        >(`${BASE}/draft/steps`, { title }, AUTH)
+        >(ofKind(`${BASE}/draft/steps`), { title }, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -132,7 +149,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .patch<
           { data: RegistrationFormWriteRead },
           typeof patch
-        >(`${BASE}/draft/steps/${stepId}`, patch, AUTH)
+        >(ofKind(`${BASE}/draft/steps/${stepId}`), patch, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -152,7 +169,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .put<
           { data: RegistrationFormWriteRead },
           { stepIds: number[] }
-        >(`${BASE}/draft/steps/order`, { stepIds }, AUTH)
+        >(ofKind(`${BASE}/draft/steps/order`), { stepIds }, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -175,7 +192,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
       apiClient
         .delete<{
           data: RegistrationFormWriteRead
-        }>(`${BASE}/draft/steps/${stepId}`, AUTH)
+        }>(ofKind(`${BASE}/draft/steps/${stepId}`), AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -204,7 +221,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: RegistrationFormWriteRead },
           typeof body
-        >(`${BASE}/draft/steps/${stepId}/fields`, body, AUTH)
+        >(ofKind(`${BASE}/draft/steps/${stepId}/fields`), body, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -221,7 +238,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .put<
           { data: RegistrationFormWriteRead },
           { fieldIds: number[] }
-        >(`${BASE}/draft/steps/${stepId}/fields/order`, { fieldIds }, AUTH)
+        >(ofKind(`${BASE}/draft/steps/${stepId}/fields/order`), { fieldIds }, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -240,7 +257,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .patch<
           { data: RegistrationFormWriteRead },
           Record<string, unknown>
-        >(`${BASE}/draft/fields/${fieldId}`, patch, AUTH)
+        >(ofKind(`${BASE}/draft/fields/${fieldId}`), patch, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -269,7 +286,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: RegistrationFormWriteRead },
           { label: string }
-        >(`${BASE}/draft/fields/${fieldId}/duplicate`, { label }, AUTH)
+        >(ofKind(`${BASE}/draft/fields/${fieldId}/duplicate`), { label }, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -289,7 +306,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
       apiClient
         .delete<{
           data: RegistrationFormWriteRead
-        }>(`${BASE}/draft/fields/${fieldId}`, AUTH)
+        }>(ofKind(`${BASE}/draft/fields/${fieldId}`), AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -306,7 +323,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .put<
           { data: RegistrationFormWriteRead },
           { stepId: number }
-        >(`${BASE}/draft/fields/${fieldId}/step`, { stepId }, AUTH)
+        >(ofKind(`${BASE}/draft/fields/${fieldId}/step`), { stepId }, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -334,7 +351,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: RegistrationFormWriteRead },
           FormData
-        >(`${BASE}/draft/branding/logo`, body, { ...AUTH, headers: { Accept: "application/json" } })
+        >(ofKind(`${BASE}/draft/branding/logo`), body, { ...AUTH, headers: { Accept: "application/json" } })
         .then((answer) => answer.data)
     },
 
@@ -354,7 +371,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .patch<
           { data: RegistrationFormWriteRead },
           Record<string, unknown>
-        >(`${BASE}/draft/branding`, patch, AUTH)
+        >(ofKind(`${BASE}/draft/branding`), patch, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -378,7 +395,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .patch<
           { data: RegistrationFormWriteRead },
           Record<string, unknown>
-        >(`${BASE}/draft/settings`, patch, AUTH)
+        >(ofKind(`${BASE}/draft/settings`), patch, AUTH)
         .then((answer) => answer.data),
 
     /**
@@ -439,7 +456,7 @@ export function createRegistrationFormService(host: RegistrationFormHost) {
         .post<
           { data: RegistrationFormWriteRead },
           Record<string, never>
-        >(`${BASE}/draft/locked-fields/${key}/restore`, {}, AUTH)
+        >(ofKind(`${BASE}/draft/locked-fields/${key}/restore`), {}, AUTH)
         .then((answer) => answer.data),
 
     publishVersion: (): Promise<RegistrationVersionRow> =>
@@ -695,8 +712,17 @@ export const registrationFormService =
 export const registrationFormKeys = {
   all: (host: RegistrationFormHost) =>
     ["registration-form", registrationFormScope(host)] as const,
-  draft: (host: RegistrationFormHost) =>
-    [...registrationFormKeys.all(host), "draft"] as const,
+  /*
+   * ⚠ THE KIND IS PART OF THE KEY — B209 §5, stage 2. Without it the two forms
+   * share one cache entry, and switching tabs serves the other form's steps
+   * from cache while the request for the right one is still in flight. The
+   * registrar sees an application's fields under the registration tab.
+   *
+   * `register` is spelled explicitly rather than omitted, so the two keys are
+   * siblings of the same shape and neither is a prefix of the other.
+   */
+  draft: (host: RegistrationFormHost, kind = "register") =>
+    [...registrationFormKeys.all(host), "draft", kind] as const,
   versions: (host: RegistrationFormHost) =>
     [...registrationFormKeys.all(host), "versions"] as const,
   admissionListCount: (host: RegistrationFormHost) =>
