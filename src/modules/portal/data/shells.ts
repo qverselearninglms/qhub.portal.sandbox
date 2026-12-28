@@ -44,7 +44,7 @@ export const ADMIN_VIEW = "Admin view"
 /** IP39:2254 — the bell line each switch writes, keyed by the shell left behind. */
 const NOTICE_LEAVING_ADMIN =
   "Teaching view — you're seeing what you see as a lecturer; your admin rights are unchanged"
-const NOTICE_LEAVING_LECTURER = "Admin view — back to the institution shell"
+const NOTICE_LEAVING_LECTURER = "Admin view — back to the school shell"
 
 /**
  * Each shell's home, as the ruling has it. The API sends the same map on

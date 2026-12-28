@@ -55,7 +55,7 @@ describe("the drawn copy", () => {
       )
     )
     expect(codePoints(roleSwitchNotice("lect"))).toEqual(
-      codePoints("Admin view — back to the institution shell")
+      codePoints("Admin view — back to the school shell")
     )
   })
 })
@@ -77,7 +77,7 @@ describe("the pill, from the shell you are in", () => {
    */
   it("bells the arrival, not the departure", () => {
     expect(roleSwitchNotice("admin")).toContain("as a lecturer")
-    expect(roleSwitchNotice("lect")).toContain("institution shell")
+    expect(roleSwitchNotice("lect")).toContain("school shell")
   })
 })
 
@@ -247,7 +247,7 @@ describe("the pill, as the shell draws it", () => {
     // this matches the three tags rather than the shape of the expression —
     // which is what it was really asserting: that all of them are drawn here,
     // in this row, beside the pill.
-    expect(shell).toMatch(/"INSTITUTION ADMIN"/)
+    expect(shell).toMatch(/"SCHOOL ADMIN"/)
     expect(shell).toMatch(/"BURSARY"/)
     expect(shell).toMatch(/"LECTURER"/)
   })

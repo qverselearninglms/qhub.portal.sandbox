@@ -22,9 +22,22 @@ export const STAFF_EMAIL_PLACEHOLDER_FALLBACK = "you@your school's domain"
 /**
  * Bundle 62 ruling 6c (README38:1335-1337), wrap collapsed, by script: the
  * sign-in cards on a host that belongs to no school.
+ *
+ * B219 §34 REWRITES ITS SECOND SENTENCE, from "the address your institution
+ * gave you" to "your school". §34 is a total rule on this surface — "in the
+ * institution portal the word is 'school', everywhere a school reads it" —
+ * and this string is read by somebody trying to reach a school's portal, so
+ * it is inside that scope and not an exception to it.
+ *
+ * NOTED BECAUSE IT OVERWRITES A PREVIOUSLY RULED STRING rather than filling a
+ * gap. B62 6c is quoted verbatim in the bundle it shipped with, so anyone
+ * diffing this line against that bundle will find it changed; §34, dated
+ * later, is what changed it. The first sentence already said "school" and is
+ * untouched, which is itself the argument: the two halves of one sentence
+ * pair were naming the same thing two ways.
  */
 export const SCHOOL_NOT_FOUND =
-  "That address doesn't belong to a school on Qverse. Check the address your institution gave you."
+  "That address doesn't belong to a school on Qverse. Check the address your school gave you."
 
 /**
  * The initials on the white sign-in tiles: the accent, SA38:54. Bundle 62

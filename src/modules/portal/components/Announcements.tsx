@@ -394,7 +394,7 @@ export function Announcements({
             }}
           >
             {on.length === 0
-              ? "Pick at least one — nothing goes institution-wide by accident"
+              ? "Pick at least one — nothing goes school-wide by accident"
               : `Goes to ${on.join(", ")}${
                   byline === null ? "" : ` as ${byline}`
                 } · delivery is logged`}

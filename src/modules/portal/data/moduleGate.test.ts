@@ -168,7 +168,7 @@ describe("the card the Accommodation route answers with", () => {
 
   it("says the drawn sentence, word for word (IP:1504)", () => {
     expect(notice?.body).toBe(
-      "Qverse switches modules on when your institution asks for them. " +
+      "Qverse switches modules on when your school asks for them. " +
         "Raise a support ticket naming “Accommodation & hostels” — halls, " +
         "applications and allocation appear here as soon as it's on."
     )
@@ -191,7 +191,7 @@ describe("the card the Instalments route answers with", () => {
       "Instalment plans aren't enabled for University of Lagos"
     )
     expect(notice?.body).toBe(
-      "Qverse switches them on with Fee payments when your institution " +
+      "Qverse switches them on with Fee payments when your school " +
         "asks. Raise a support ticket naming “Installment plans”."
     )
   })

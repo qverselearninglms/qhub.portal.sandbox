@@ -453,7 +453,7 @@ export default function LearnPage() {
   // The three shelves a student reads. Every query waits on a session: nothing
   // about a student renders before they have signed in, and an unauthenticated
   // request would 401 rather than merely return nothing.
-  const institutionName = useInstitutionName("Your institution")
+  const institutionName = useInstitutionName("Your school")
   // The institution's own chrome for the sign-in card and the rail header,
   // from the tenant record. Called with the other hooks, above the early
   // returns below.
@@ -1856,7 +1856,7 @@ export default function LearnPage() {
             if (!roles.includes(UserRole.STUDENT)) {
               // The sign-in copy already says where staff go; this is the
               // same sentence at the moment it becomes relevant.
-              return "That account is not a student account. Staff sign in on the institution portal."
+              return "That account is not a student account. Staff sign in on the school portal."
             }
 
             // Without this the bearer never reaches apiClient and every

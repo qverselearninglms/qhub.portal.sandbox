@@ -2414,7 +2414,7 @@ export default function PortalPage() {
                   { label: "Engagement", ...ENGAGEMENT_TILE },
                 ]
           }
-          chartTitle={admin ? "Institution activity" : "My courses — activity"}
+          chartTitle={admin ? "School activity" : "My courses — activity"}
           // No measured series exists on either side yet, so neither draws
           // one. Bundle 34: real sign-ins and activity events when wired.
           chartSeed={null}

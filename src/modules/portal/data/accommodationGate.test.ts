@@ -97,7 +97,7 @@ describe("the heading is the server's sentence", () => {
 describe("the body and the action stay the client's", () => {
   it("keeps the drawn second paragraph, curly quotes and all", () => {
     expect(accommodationPortalGateNotice(DISABLED, SCHOOL)?.body).toBe(
-      "Qverse switches modules on when your institution asks for them. " +
+      "Qverse switches modules on when your school asks for them. " +
         "Raise a support ticket naming “Accommodation & hostels” — halls, " +
         "applications and allocation appear here as soon as it's on."
     )

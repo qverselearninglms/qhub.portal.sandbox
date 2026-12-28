@@ -35,7 +35,7 @@ export type HostRefusalCopy = {
 }
 
 const NOT_SET_UP: HostRefusalCopy = {
-  title: "Live classes are not set up for this institution yet.",
+  title: "Live classes are not set up for this school yet.",
   body: "The room needs SDK keys your Qverse operator holds — raise a ticket and teaching continues the moment they land. Nothing is wrong with your account or this class.",
   cta: { label: "Raise a ticket", to: "support" },
 }

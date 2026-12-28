@@ -29,7 +29,7 @@ import type { LiveClass } from "@/modules/portal/seed"
  * are rendered to a string.
  */
 
-const SET_UP_TITLE = "Live classes are not set up for this institution yet."
+const SET_UP_TITLE = "Live classes are not set up for this school yet."
 const ENDED_TITLE = "That class has ended."
 const HOST_TITLE = "Only the lecturer holding this class can host it."
 
@@ -130,7 +130,7 @@ describe("which panel a refusal earns (IP:2816-2818)", () => {
     expect(
       hostRefusalCopy({
         status: 503,
-        message: "Live classes are not set up for this institution yet.",
+        message: "Live classes are not set up for this school yet.",
       })
     ).toEqual({
       title: SET_UP_TITLE,

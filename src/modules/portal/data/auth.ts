@@ -20,7 +20,7 @@ export const SIGN_IN_MISMATCH =
 
 /** The inactive-account refusal, extracted from IP37:2222 by script. */
 export const SIGN_IN_INACTIVE =
-  "This account has been deactivated. If that's unexpected, contact your institution admin."
+  "This account has been deactivated. If that's unexpected, contact your school admin."
 
 /**
  * An invited account that has not set a password yet, extracted from IP39:2226

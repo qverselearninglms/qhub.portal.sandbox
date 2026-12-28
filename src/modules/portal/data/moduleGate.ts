@@ -126,7 +126,7 @@ export function portalModuleNotice(
     return {
       heading: `Accommodation isn't enabled for ${school}`,
       body:
-        "Qverse switches modules on when your institution asks for them. " +
+        "Qverse switches modules on when your school asks for them. " +
         "Raise a support ticket naming “Accommodation & hostels” — halls, " +
         "applications and allocation appear here as soon as it's on.",
       cta: {
@@ -143,7 +143,7 @@ export function portalModuleNotice(
     return {
       heading: `Instalment plans aren't enabled for ${school}`,
       body:
-        "Qverse switches them on with Fee payments when your institution " +
+        "Qverse switches them on with Fee payments when your school " +
         "asks. Raise a support ticket naming “Installment plans”.",
       cta: null,
     }

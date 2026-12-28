@@ -50,7 +50,7 @@ const STEP_DELAY_MS = 420
 /** The card's footer, IP37:85, extracted by script. */
 const FOOTER = {
   before:
-    "Accounts are created by your institution admin — there is no self-signup. ",
+    "Accounts are created by your school admin — there is no self-signup. ",
   link: "Forgot your password?",
   after: " A reset link goes to your work email.",
 } as const

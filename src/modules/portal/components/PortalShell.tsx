@@ -270,7 +270,7 @@ export function PortalShell({
               }}
             >
               {role === "admin"
-                ? "INSTITUTION ADMIN"
+                ? "SCHOOL ADMIN"
                 : role === "bursary"
                   ? "BURSARY"
                   : "LECTURER"}
@@ -649,7 +649,7 @@ export function PortalShell({
                   </div>
                   <div style={{ fontSize: 10.5, color: "var(--txt4)" }}>
                     {role === "admin"
-                      ? "Institution admin"
+                      ? "School admin"
                       : role === "bursary"
                         ? "Bursary"
                         : "Computer Science"}
