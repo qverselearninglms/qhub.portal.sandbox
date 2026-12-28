@@ -64,6 +64,11 @@ type Entry = readonly [path: string, replacement: Replacement, reason: string]
 const ENTRIES: readonly Entry[] = [
   // ─── admin ───────────────────────────────────────────────────────────────
   ["/admin", PORTAL, "the portal's Overview is the admin's drawn home"],
+  [
+    "/admin/account/settings",
+    KEEP,
+    "B219 §31's shared account Settings; this IS the drawn view",
+  ],
   ["/admin/dashboard", PORTAL, "the portal's Overview is the drawn dashboard"],
   [
     "/admin/academics/academic-structure",
@@ -208,6 +213,11 @@ const ENTRIES: readonly Entry[] = [
     "the drawn form builder lives here until the console's navigation has somewhere to put it",
   ],
   [
+    "/admin/settings",
+    KEEP,
+    "B219 §31's shared account Settings; this IS the drawn view",
+  ],
+  [
     "/admin/support",
     PORTAL,
     "the portal's Support view, and the ticket it raises",
@@ -346,6 +356,11 @@ const ENTRIES: readonly Entry[] = [
     "application review belongs to the admission app, which this table leaves alone",
   ],
   [
+    "/manager/settings",
+    KEEP,
+    "B219 §31's shared account Settings; this IS the drawn view",
+  ],
+  [
     "/manager/support",
     PORTAL,
     "the portal's Support view, and the ticket it raises",
@@ -434,6 +449,11 @@ const ENTRIES: readonly Entry[] = [
   ["/tutor/grading/book", PORTAL, "the portal's Grading"],
   ["/tutor/grading/submit", PORTAL, "the portal's Grading"],
   ["/tutor/notifications", PORTAL, "the portal's bell"],
+  [
+    "/tutor/settings",
+    KEEP,
+    "B219 §31's shared account Settings; this IS the drawn view",
+  ],
   [
     "/tutor/timetable",
     KEEP,

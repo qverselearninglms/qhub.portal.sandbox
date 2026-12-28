@@ -40,9 +40,8 @@ import { navConfig, type NavGroup, type NavItem } from "@/config/nav.config"
 
 /** Paths with a nav entry and no page. Each needs a page built or the entry removed. */
 const ACKNOWLEDGED_MISSING: readonly string[] = [
-  // Admin — settings and system pages the sidebar offers and nobody built.
-  "/admin/account/settings",
-  "/admin/settings",
+  // Admin — system pages the sidebar offers and nobody built. Both Settings
+  // entries are BUILT: B219 §31's shared account Settings serves them.
   "/admin/system/analytics",
   "/admin/system/config",
   // (Admissions' `/admission/application-form` was here. It is fixed, not
@@ -56,20 +55,24 @@ const ACKNOWLEDGED_MISSING: readonly string[] = [
   // `SuccessModal` returns there, and the form is a step reached from it. See
   // `role-landing.test.ts`, which sweeps `roleDashboardPath` the way this file
   // sweeps the nav.)
-  // Guest: the whole shell is navigated to and absent.
+  // Guest: the whole shell is navigated to and absent — which is why
+  // `/guest/settings` stays here while the other four Settings links are now
+  // served. §31 says "point the four dead links at it", and these are five:
+  // the guest area has no layout and no dashboard, so a Settings page inside
+  // it would render with no chrome and its "back to your dashboard" would
+  // point at the second dead path on this list. Building the guest SHELL is
+  // the work, and it is not §31's.
   "/guest/dashboard",
   "/guest/settings",
   // Manager.
   "/manager/analytics",
   "/manager/departments",
   "/manager/messages",
-  "/manager/settings",
   "/manager/students",
   // Student.
   "/student/profile",
   // Tutor.
   "/tutor/resources",
-  "/tutor/settings",
   "/tutor/timetable/calendar",
 ]
 
