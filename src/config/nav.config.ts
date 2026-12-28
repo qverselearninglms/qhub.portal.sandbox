@@ -694,6 +694,14 @@ const superAdminNav: NavGroup[] = [
         matchExactOnly: true,
         icon: Building2,
       },
+      {
+        // B219 §23 — the alumni office console. The add-on's own feature flag
+        // gates the API; this entry is what makes the screens reachable at all.
+        title: "Alumni office",
+        href: "/admin/alumni",
+        matchExactOnly: true,
+        icon: GraduationCap,
+      },
     ],
   },
   {

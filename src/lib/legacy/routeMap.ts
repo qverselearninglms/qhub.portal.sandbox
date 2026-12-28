@@ -195,6 +195,11 @@ const ENTRIES: readonly Entry[] = [
     KEEP,
     "kept with the rest of the legacy grades surface W4-LEG-1c repairs",
   ],
+  [
+    "/admin/alumni",
+    KEEP,
+    "the alumni office console is drawn in B222's Alumni Office canvas and built here — B219 §22/§23",
+  ],
   ["/admin/hostels", KEEP, "hostels have no drawn view"],
   [
     "/admin/notification",

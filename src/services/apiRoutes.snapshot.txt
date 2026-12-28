@@ -57,11 +57,28 @@
 # `routes/api/alumni_member.php` declares it and mounts on the same `alumni`
 # prefix first, so an office route there would be shadowed and office callers
 # would silently receive their own orders.
-
+#
+# ───────────────────────────────────────────────────────────────────────────
+# REPRINTED 2026-12-28, FOR B219 §22/§23's OFFICE ROUTES
+# ───────────────────────────────────────────────────────────────────────────
+# 1030 → 1038 lines: EIGHT ADDITIONS, ZERO REMOVALS, checked with a set
+# difference both ways before writing. The eight are the alumni office's event
+# verbs and the membership-tier switch.
+#
+# Worth recording WHY two of them read oddly. `GET api/v1/alumni/event-list` is
+# the office's events read, and `request-queue` (added in the last reprint) is
+# its requests read. The obvious `/events` and `/requests` are the GRADUATE's
+# own, declared in the member route file which mounts FIRST on the same prefix
+# — Laravel matches the first registration, so an office route on either path
+# is permanently shadowed and serves one officer their own orders. Verified
+# against `php artisan route:list`, which resolves `api/v1/alumni/events` to
+# AlumniEventController, not to the office's.
+#
 DELETE api/v1/academic/departments/{department}
 DELETE api/v1/academic/faculties/{faculty}
 DELETE api/v1/academic/programs/{program}
 DELETE api/v1/admissions/applications/{applicationId}/documents/{docId}
+DELETE api/v1/alumni/events/{event}
 DELETE api/v1/auth/biometric
 DELETE api/v1/auth/roles/{role}
 DELETE api/v1/auth/roles/{role}/permissions/{permission}
@@ -188,6 +205,7 @@ GET|HEAD api/v1/admissions/applications/{application}
 GET|HEAD api/v1/admissions/my
 GET|HEAD api/v1/admissions/{admission}
 GET|HEAD api/v1/alumni/directory
+GET|HEAD api/v1/alumni/event-list
 GET|HEAD api/v1/alumni/events
 GET|HEAD api/v1/alumni/jobs
 GET|HEAD api/v1/alumni/me
@@ -666,6 +684,10 @@ POST api/v1/alumni-claim/phone
 POST api/v1/alumni-claim/phone/confirm
 POST api/v1/alumni-claim/roll
 POST api/v1/alumni/checkout
+POST api/v1/alumni/events
+POST api/v1/alumni/events/{event}/cancel
+POST api/v1/alumni/events/{event}/publish
+POST api/v1/alumni/events/{event}/refunds/{refund}/paid
 POST api/v1/alumni/events/{event}/rsvp
 POST api/v1/alumni/members/{member}/nin-review/accept
 POST api/v1/alumni/members/{member}/nin-review/refuse
@@ -1042,8 +1064,10 @@ POST api/v1/users/students/roll/preview
 POST api/v1/users/students/roll/runs
 PUT api/v1/accommodation/cycles/{cycle}
 PUT api/v1/accommodation/me/application
+PUT api/v1/alumni/events/{event}
 PUT api/v1/alumni/settings/directory-default
 PUT api/v1/alumni/settings/request-fees
+PUT api/v1/alumni/settings/tiers/{tier}
 PUT api/v1/assessments/marking/{attempt}/{question}
 PUT api/v1/auth/me/office-hours
 PUT api/v1/course-registration/me/selection
