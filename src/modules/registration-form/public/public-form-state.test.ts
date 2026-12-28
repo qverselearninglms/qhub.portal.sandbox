@@ -256,3 +256,55 @@ describe("a date the formatter cannot read", () => {
     expect(view.kind === "notice" && view.body).not.toContain("Invalid")
   })
 })
+
+/**
+ * B209 §5 · WHAT AN APPLICANT IS TOLD INSTEAD.
+ *
+ * ⚠ THE CLOSED CARD IS THE ONE THAT MATTERS. "Late registration goes through
+ * the registry" sends an applicant to the wrong desk, for a late window their
+ * form does not have — an apply form has no late registration at all. The
+ * titles are the smaller half of the same ruling.
+ */
+describe("B209 · an application's notices", () => {
+  const applying = <T extends { kind?: string }>(form: T): T => ({
+    ...form,
+    kind: "apply",
+  })
+
+  it("says applications open, not registration", () => {
+    expect(studentFormView(applying(beforeOpening()))).toMatchObject({
+      title: "Applications open 1 Oct 2026",
+    })
+  })
+
+  it("says applications closed, not registration", () => {
+    expect(studentFormView(applying(closed()))).toMatchObject({
+      title: "Applications closed on 15 Nov 2026",
+    })
+  })
+
+  it("sends a late applicant to the admissions office", () => {
+    expect(studentFormView(applying(closed()))).toMatchObject({
+      body: "Contact the admissions office — admissions@kasu.edu.ng.",
+    })
+  })
+
+  /** No address means no clause, the same way the registry sentence drops it. */
+  it("drops the address when the school filled none in", () => {
+    expect(studentFormView(applying(closed({}, null)))).toMatchObject({
+      body: "Contact the admissions office.",
+    })
+  })
+
+  /** A register form keeps every sentence it had. */
+  it("leaves a registration's notices alone", () => {
+    expect(studentFormView(beforeOpening())).toMatchObject({
+      title: "Registration opens 1 Oct 2026",
+    })
+
+    expect(studentFormView(closed())).toMatchObject({
+      title: "Registration closed on 15 Nov 2026",
+      body: "Late registration goes through the registry — contact admissions@kasu.edu.ng.",
+    })
+  })
+})
