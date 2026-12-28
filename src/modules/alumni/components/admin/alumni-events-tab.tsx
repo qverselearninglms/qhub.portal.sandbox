@@ -2,6 +2,7 @@
 
 import type { UseQueryResult } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
+import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 
@@ -191,8 +192,21 @@ function EventList({
   )
 }
 
-function CancelledList({ rows }: { rows: AlumniOfficeEventRow[] }) {
+/*
+  EXPORTED FOR ITS TEST — B223 §3's two-press rule is behavioural, and a static
+  render cannot falsify a click handler. The panel still renders it directly;
+  nothing else imports it.
+*/
+export function CancelledList({ rows }: { rows: AlumniOfficeEventRow[] }) {
   const markRefunded = useMarkRefunded()
+
+  /*
+    WHICH REFUND IS MID-CONFIRM — B223 §3.
+    ONE id, not a set: the drawn state is a single row asking, and arming two
+    at once would leave a stale sentence sitting under a row the officer moved
+    on from. Pressing Mark refunded on a second row re-arms rather than stacks.
+  */
+  const [asking, setAsking] = useState<number | null>(null)
 
   if (rows.length === 0) {
     return null
@@ -226,33 +240,67 @@ function CancelledList({ rows }: { rows: AlumniOfficeEventRow[] }) {
                     key={refund.id}
                     className="flex items-center justify-between gap-3 text-sm"
                   >
+                    {/*
+                      "paid by {how}" IS THE DRAWN WORDING, not a bare middle
+                      dot: the canvas row reads `{who} · {amt} · paid by {how}`
+                      (Alumni Office.dc.html). Without the two words the method
+                      reads as another attribute of the person.
+                    */}
                     <span className="truncate text-muted-foreground">
                       {refund.name} · ₦{refund.amount.toLocaleString()}
-                      {refund.how === null ? "" : ` · ${refund.how}`}
+                      {refund.how === null ? "" : ` · paid by ${refund.how}`}
                     </span>
 
                     {refund.done ? (
                       <span className="shrink-0 text-xs text-muted-foreground">
                         Refunded
                       </span>
+                    ) : asking === refund.id ? (
+                      /*
+                        THE DRAWN CONFIRM — B223 §3, replacing a `title`
+                        tooltip.
+                        "Only mark it after the money has moved." is a CONFIRM,
+                        and the module shipped it as a hover tooltip: invisible
+                        on a touch screen, invisible to a keyboard, and it
+                        stopped nothing — one press recorded the refund.
+                        Design drew the swap, and this is it: the sentence in
+                        `--warn` at 12px, then Mark refunded as the PRIMARY and
+                        Not yet as plain text. Nothing is recorded until the
+                        second press.
+                      */
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="text-xs text-[var(--warn)]">
+                          Only mark it after the money has moved.
+                        </span>
+
+                        <Button
+                          size="sm"
+                          disabled={markRefunded.isPending}
+                          onClick={() => {
+                            setAsking(null)
+                            markRefunded.mutate({
+                              eventId: event.id,
+                              refundId: refund.id,
+                            })
+                          }}
+                        >
+                          Mark refunded
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setAsking(null)}
+                        >
+                          Not yet
+                        </Button>
+                      </span>
                     ) : (
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={markRefunded.isPending}
-                        onClick={() =>
-                          markRefunded.mutate({
-                            eventId: event.id,
-                            refundId: refund.id,
-                          })
-                        }
-                        /*
-                          THE DRAWN CONFIRM — "Only mark it after the money has
-                          moved." — belongs on this press. It is a dialog this
-                          module does not yet carry, and the title attribute is
-                          not that dialog: see the module's own note in the PR.
-                        */
-                        title="Only mark it after the money has moved."
+                        onClick={() => setAsking(refund.id)}
                       >
                         Mark refunded
                       </Button>
@@ -260,6 +308,19 @@ function CancelledList({ rows }: { rows: AlumniOfficeEventRow[] }) {
                   </li>
                 ))}
               </ul>
+            ) : null}
+
+            {/*
+              THE FREE EVENT SAYS WHY THERE IS NOTHING TO DO — B223 §3.
+              Without it the row is the bare word CANCELLED over blank space,
+              which reads as a list that failed to load rather than one with
+              nothing in it. Drawn at 12px in `--txt3` under the pill.
+            */}
+            {event.price === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                A free event, so there&apos;s nothing to refund. Everyone going
+                was told.
+              </p>
             ) : null}
           </div>
         ))}

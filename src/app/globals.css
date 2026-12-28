@@ -66,6 +66,23 @@
   --accent: oklch(0.96 0.002 17.2);
   --accent-foreground: oklch(0.214 0.009 43.1);
   --destructive: oklch(0.577 0.245 27.325);
+
+  /*
+   * B223 §3 — CAUTION, WHICH IS NOT THE SAME AS AN ERROR.
+   *
+   * The drawn confirm on Mark refunded ("Only mark it after the money has
+   * moved.") is `--warn` in the canvas, and `--destructive` would say the
+   * officer had done something wrong rather than that they are about to do
+   * something irreversible.
+   *
+   * THE VALUES ARE LIFTED, NOT CHOSEN. `--warn` already exists twice in this
+   * repo with exactly these light and dark values — platform-tokens.css:73/145
+   * and learn-tokens.css:50/101 — but both are module-scoped stylesheets, and
+   * the dashboard tree loads only this file. So a component under
+   * /admin/alumni reading var(--warn) got NOTHING: no colour, no error, just a
+   * sentence in the inherited text colour.
+   */
+  --warn: #8a6a22;
   --border: oklch(0.922 0.005 34.3);
   --input: oklch(0.922 0.005 34.3);
   --ring: oklch(0.635 0.236 37.6 / 40%);
@@ -111,6 +128,9 @@
   --accent: oklch(0.268 0.011 36.5);
   --accent-foreground: oklch(0.986 0.002 67.8);
   --destructive: oklch(0.704 0.191 22.216);
+
+  /* The dark value, from the same two stylesheets. */
+  --warn: #d3a84e;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.635 0.236 37.6 / 50%);
