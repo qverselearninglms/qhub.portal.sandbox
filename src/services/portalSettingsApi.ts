@@ -32,7 +32,40 @@ export type WireIntegrationCheck = {
 /** Authenticated — apiClient attaches the bearer only when asked. */
 const AUTH = { access_token: true } as const
 
+/**
+ * The school's primary contact — B219 §32.
+ *
+ * `name` MAY BE NULL ON ITS OWN while `email` is set: a school first booted
+ * from the CLI has an invited address and no recorded name yet, and the row
+ * reads as the address rather than as nothing.
+ *
+ * THE WHOLE OBJECT IS NULL when the school has no administrator recorded at
+ * all — one onboarded before D8a, or one whose every admin is gone. That is
+ * the only genuinely "not recorded" case.
+ */
+export type PrimaryContact = {
+  name: string | null
+  email: string
+}
+
 export const portalSettingsApi = {
+  /**
+   * GET /portal-settings/primary-contact — §32's row.
+   *
+   * ON THE ADMIN-ONLY API AND NOT ON /tenant/public, which is where the card's
+   * other three identity rows come from. That endpoint is unauthenticated by
+   * necessity, so that a sign-in page can draw the right institution before
+   * any session exists, and its contract is "only what a sign-in page
+   * legitimately shows a stranger". A named staff member and their work email
+   * is not that. §32 rules the row's contents, not its channel.
+   */
+  primaryContact: () =>
+    apiClient
+      .get<{
+        data: PrimaryContact | null
+      }>("/portal-settings/primary-contact", AUTH)
+      .then((r) => r.data ?? null),
+
   integrations: () =>
     apiClient
       .get<{
@@ -86,6 +119,10 @@ export const portalSettingsQueryOptions = {
   integrations: () => ({
     queryKey: ["portal-settings", "integrations"] as const,
     queryFn: () => portalSettingsApi.integrations(),
+  }),
+  primaryContact: () => ({
+    queryKey: ["portal-settings", "primary-contact"] as const,
+    queryFn: () => portalSettingsApi.primaryContact(),
   }),
   registry: () => ({
     queryKey: ["portal-settings", "registry"] as const,

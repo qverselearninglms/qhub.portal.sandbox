@@ -975,10 +975,37 @@ export function acceptedNotice(h: HeldRow, writtenOffMinor: number): string {
  * the rows D-36(7) sends to this action, and ruling 3's overpayment row is an
  * already-paid one. The same overstatement is in the confirm body above. The
  * answer is typed (`HeldPaymentRefunded`) but not read, because gating the
- * clause needs a line for the false case that no ruling draws; the gate is a
- * read of that field once there is one.
+ * clause needs a line for the false case that no ruling draws.
+ *
+ * THAT LINE NOW EXISTS — B222 §6: "Marked refunded. The invoice stays
+ * {paid / cancelled / waived}." So the answer IS read, through the `outcome`
+ * argument below, which is the gate this paragraph asked for. The reopening
+ * case keeps its existing sentence, as B222 says in as many words.
  */
-export function refundedNotice(h: HeldRow): string {
+export function refundedNotice(
+  h: HeldRow,
+  outcome?: { feeReopened: boolean; invoiceStatus: string }
+): string {
+  /*
+    B222 §6's FALSE CASE. The flat "the fee is open again" was an overstatement
+    this function's own docblock recorded and could not fix, because "gating
+    the clause needs a line for the false case that no ruling draws". B222
+    draws it.
+
+    THE OPERANDS WERE ALREADY ON THE WIRE. `feeReopened` and the matched
+    invoice's status both come back from the refund endpoint and are both
+    typed (`HeldPaymentRefunded`); the caller was discarding the answer. So
+    nothing is served for this — the gate is the read the docblock asked for.
+
+    THE OUTCOME IS OPTIONAL, because the accommodation charge flow records a
+    refund through a different endpoint that returns neither operand. Omitted,
+    the sentence is exactly what it was, so that caller keeps its wording
+    rather than being handed a verdict about an invoice nobody read.
+  */
+  if (outcome !== undefined && !outcome.feeReopened) {
+    return `${h.ref} marked refunded. The invoice stays ${outcome.invoiceStatus.toLowerCase()}.`
+  }
+
   return `${h.ref} marked refunded — the fee is open again · payer notified with the reason`
 }
 

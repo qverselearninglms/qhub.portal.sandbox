@@ -161,7 +161,10 @@ describe("institutionRows", () => {
   it("names no school on a host that resolved to none", () => {
     const rows = institutionRows(null)
 
+    // FOUR since B219 §32 added Primary contact. A host that resolved to no
+    // school has no contact to name either.
     expect(rows.map((r) => r.v)).toEqual([
+      NOT_RECORDED,
       NOT_RECORDED,
       NOT_RECORDED,
       NOT_RECORDED,
@@ -169,17 +172,60 @@ describe("institutionRows", () => {
   })
 
   /**
-   * Regulator and Primary contact are drawn on the canvas and withheld here:
-   * `regulator` is readable only by the platform console, and "Primary
-   * contact" has two candidate sources with no ruling between them. A row
-   * drawn as "—" would say nothing is recorded, which is false for a school
-   * that answered the wizard.
+   * Regulator alone is withheld now: it is readable only by the platform
+   * console, and a row drawn as "—" would say nothing is recorded, which is
+   * false for a school that answered the wizard.
+   *
+   * PRIMARY CONTACT IS NO LONGER WITHHELD — B219 §32 ruled between its two
+   * candidate sources in favour of the D8a primary admin.
    */
-  it("withholds the rows the tenant read cannot answer", () => {
+  it("draws the primary contact and still withholds the row the console owns", () => {
     const labels = institutionRows(tenant()).map((r) => r.k)
 
     expect(labels).not.toContain("Regulator")
-    expect(labels).not.toContain("Primary contact")
+    expect(labels).toContain("Primary contact")
+  })
+
+  /**
+   * §32's row, in the house "{name} · {email}" form.
+   */
+  it("names the primary admin and their work email", () => {
+    const rows = institutionRows(tenant(), {
+      name: "Ada Obi",
+      email: "ada@mak.ac.ug",
+    })
+
+    expect(valueOf(rows, "Primary contact")).toBe("Ada Obi · ada@mak.ac.ug")
+  })
+
+  /*
+   * A SCHOOL FIRST BOOTED FROM THE CLI has an invited address and no recorded
+   * name. The row reads as the address, never as " · ada@mak.ac.ug" — the
+   * empty slot is dropped, not padded.
+   */
+  it("reads as the address alone when no name is recorded", () => {
+    const rows = institutionRows(tenant(), {
+      name: null,
+      email: "ada@mak.ac.ug",
+    })
+
+    expect(valueOf(rows, "Primary contact")).toBe("ada@mak.ac.ug")
+    expect(valueOf(rows, "Primary contact")).not.toContain("·")
+  })
+
+  /*
+   * NULL AND undefined READ THE SAME, and both read "not recorded": null is a
+   * school with no administrator at all, undefined is a read still in flight
+   * or a reader the server refuses. None of the three has anything truer to
+   * say than that the row carries no value.
+   */
+  it("says nothing is recorded for a school with no administrator", () => {
+    expect(valueOf(institutionRows(tenant(), null), "Primary contact")).toBe(
+      NOT_RECORDED
+    )
+    expect(valueOf(institutionRows(tenant()), "Primary contact")).toBe(
+      NOT_RECORDED
+    )
   })
 })
 
@@ -428,6 +474,33 @@ describe("the page behind the screen", () => {
       "enabled: role !== null && settingsOpen && mayManageFeatures,"
     )
     expect(PAGE).toContain('perms.includes("features.manage")')
+  })
+
+  /*
+   * B219 §32 — WHERE THE PRIMARY CONTACT COMES FROM, AND WHO MAY ASK.
+   *
+   * NOT /tenant/public. The other three identity rows resolve from the public
+   * branding payload, which is unauthenticated so a sign-in page can draw the
+   * right institution before any session exists. A named staff member's work
+   * email is not what that endpoint is for, and §32 rules the row's contents,
+   * not its channel.
+   */
+  it("asks the admin-only API for the primary contact, not the public payload", () => {
+    expect(PAGE).toContain("portalSettingsQueryOptions.primaryContact()")
+    expect(SOURCE).not.toContain("tenant?.primaryContact")
+  })
+
+  /*
+   * BEHIND THE ADMIN GATE as well as the screen. Six roles open the Settings
+   * view in the admin shell; this is the only one of the reads that carries a
+   * person's work email, so five of them would 403 on every open.
+   */
+  it("asks for the primary contact only behind settings.manage", () => {
+    expect(PAGE).toContain(
+      "enabled: role !== null && settingsOpen && mayManageSettings,"
+    )
+    expect(PAGE).toContain('perms.includes("settings.manage")')
+    expect(BRANCH).toContain("primaryContact={primaryContactQuery.data}")
   })
 
   it("withholds the switch handler from a reader who may not write", () => {

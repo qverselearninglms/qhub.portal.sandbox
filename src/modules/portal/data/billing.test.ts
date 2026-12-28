@@ -634,6 +634,51 @@ describe("the receipts", () => {
     )
   })
 
+  /*
+   * B222 §6 — the false case. This toast used to claim a reopened fee on every
+   * refund, including the PAID, CANCELLED and WAIVED invoices D-36(7) sends
+   * here, where reopenFee() touches nothing.
+   */
+  it("says which status a closed invoice kept, instead of claiming it reopened", () => {
+    expect(
+      refundedNotice(row, { feeReopened: false, invoiceStatus: "PAID" })
+    ).toBe("PAY-12-2026-000418 marked refunded. The invoice stays paid.")
+    expect(
+      refundedNotice(row, { feeReopened: false, invoiceStatus: "CANCELLED" })
+    ).toBe("PAY-12-2026-000418 marked refunded. The invoice stays cancelled.")
+    expect(
+      refundedNotice(row, { feeReopened: false, invoiceStatus: "WAIVED" })
+    ).toBe("PAY-12-2026-000418 marked refunded. The invoice stays waived.")
+  })
+
+  /* "The reopening case keeps its existing toast" — B222 §6, in as many words. */
+  it("keeps the old line when the fee really did reopen", () => {
+    expect(
+      refundedNotice(row, { feeReopened: true, invoiceStatus: "PENDING" })
+    ).toBe(refundedNotice(row))
+  })
+
+  /*
+   * THE OPERAND IS feeReopened, NOT THE STATUS. A PENDING invoice that somehow
+   * did not reopen must still not be told it did — reading the status instead
+   * would make this branch guess at the server's own verdict.
+   */
+  it("trusts feeReopened over the status it reports", () => {
+    expect(
+      refundedNotice(row, { feeReopened: false, invoiceStatus: "PENDING" })
+    ).toContain("The invoice stays pending.")
+  })
+
+  /*
+   * NO OUTCOME, NO VERDICT. The accommodation charge flow records a refund
+   * through an endpoint that returns neither operand, so omitting it must
+   * leave the sentence exactly as it was rather than defaulting to either
+   * branch's claim.
+   */
+  it("is unchanged for a caller that has no answer to read", () => {
+    expect(refundedNotice(row)).not.toContain("The invoice stays")
+  })
+
   it("is the same line whatever the row's fee is called", () => {
     // README:1454 rules the line names no fee, so the fee type going is not a
     // sentence to repair: the toast never read it.
