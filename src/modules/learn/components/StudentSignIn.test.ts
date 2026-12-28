@@ -65,8 +65,13 @@ describe("the matric placeholder", () => {
    * were both left saying "institution portal" for another two bundles.
    */
   it("sends staff to the school portal, not the institution portal", () => {
-    expect(SOURCE).toContain("Staff sign in on the\n            school portal.")
-    expect(SOURCE).not.toMatch(/institution portal/i)
+    // WRAP-INDEPENDENT, because prettier owns the line breaks inside JSX text
+    // and moved this very sentence's break when the change was committed. The
+    // drawn sentence is the ruled thing; where it wraps is the formatter's.
+    const drawn = SOURCE.replace(/\s+/g, " ")
+
+    expect(drawn).toContain("Staff sign in on the school portal.")
+    expect(drawn).not.toMatch(/institution portal/i)
   })
 
   it("takes the shape the staff card's fallback already has", () => {
