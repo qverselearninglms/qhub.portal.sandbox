@@ -306,8 +306,8 @@ export function PortalSignIn({
               lineHeight: 1.5,
             }}
           >
-            The institution portal for registry staff and lecturers. Students
-            use the student app.
+            The school portal for registry staff and lecturers. Students use the
+            student app.
           </div>
 
           <Label>Work email</Label>

@@ -51,6 +51,24 @@ describe("the matric placeholder", () => {
     expect(SOURCE).toContain("Your matric number and portal password.")
   })
 
+  /*
+   * B219 §34, confirmed by B222 §3.2: "The institution portal" becomes "the
+   * school portal" as a product NAME, not only as a word — "One word,
+   * everywhere a school reads it."
+   *
+   * LOWER CASE, as the ruling writes it. It is the portal's name in a
+   * sentence, not a trademark.
+   *
+   * PINNED HERE BECAUSE THE SWEEP MISSED THIS LINE ONCE. A previous pass
+   * recorded that the product name "occurred exactly once" and changed the
+   * instance on the student Assessments screen; this card and the staff card
+   * were both left saying "institution portal" for another two bundles.
+   */
+  it("sends staff to the school portal, not the institution portal", () => {
+    expect(SOURCE).toContain("Staff sign in on the\n            school portal.")
+    expect(SOURCE).not.toMatch(/institution portal/i)
+  })
+
   it("takes the shape the staff card's fallback already has", () => {
     // "you@your school's domain" — the field's own vocabulary, no school in it.
     expect(STAFF_EMAIL_PLACEHOLDER_FALLBACK).not.toMatch(/unilag/i)
