@@ -75,6 +75,24 @@ export type PublicSettings = {
 /** What every published state carries, whatever the window says. */
 type Published = {
   version: number
+
+  /**
+   * Which of the two forms this is — B209 §1: "register" or "apply".
+   *
+   * ⚠ THE TWO DIFFER IN WHAT THEY DO, not only in wording. An apply form draws
+   * no fee box and raises no fees on submit — the fee, where a school charges
+   * one, is paid at the admission hub's Pay step before the form opens — where
+   * a register form submits into a payment step. A screen that guessed would
+   * either hide a fee a student owes or ask an applicant to pay twice.
+   *
+   * ON `Published` RATHER THAN THE OPEN STATE, because the server serves it
+   * with every published state, not only OPEN.
+   *
+   * Optional, and absent means "register": that is what every row in
+   * production carries today and what a response cached from before this
+   * deploy means.
+   */
+  kind?: string
   school: string | null
   short: string | null
   /**

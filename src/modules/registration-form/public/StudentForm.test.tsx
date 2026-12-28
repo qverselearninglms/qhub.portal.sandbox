@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { FieldRender } from "@/modules/registration-form/components/FieldRender"
 import type { RenderableField } from "@/modules/registration-form/components/field-renderer"
-import { StudentForm } from "@/modules/registration-form/public/StudentForm"
+import {
+  StudentForm,
+  submitLabel,
+} from "@/modules/registration-form/public/StudentForm"
 import type { ProgressStore } from "@/modules/registration-form/public/saved-progress"
 import { progressKey } from "@/modules/registration-form/public/saved-progress"
 import type {
@@ -1744,5 +1747,89 @@ describe("B209 · the subjects a results grid offers", () => {
     )
 
     expect(grades.length).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * B209 §1 · WHAT AN APPLY FORM DOES DIFFERENTLY.
+ *
+ * ⚠ THE TWO DIFFER IN BEHAVIOUR, NOT ONLY IN WORDING, which is why the fee
+ * case is here and not left to a copy test. An apply form raises no fees on
+ * submit — the fee, where a school charges one, is paid at the admission hub's
+ * Pay step before the form ever opens — so drawing the box would quote an
+ * applicant a second charge for something they have already paid.
+ */
+describe("B209 · an apply form against a register form", () => {
+  const FEES = <div data-testid="fees">Fees due now: ₦25,000</div>
+
+  const mountWithFees = (kind: string | undefined) => {
+    act(() => {
+      root.render(
+        <StudentForm
+          form={form({ kind })}
+          slug="kasu"
+          onSubmit={() => undefined}
+          store={memory()}
+          now={AT}
+          fees={FEES}
+        />
+      )
+    })
+  }
+
+  /*
+   * THE REQUIRED FIELDS MUST BE ANSWERED TO REACH REVIEW, and that is the
+   * whole reason this helper exists rather than two bare Continue clicks.
+   *
+   * ⚠ WITHOUT THE ANSWERS THE FORM NEVER LEAVES STEP 1, so "no fee box" would
+   * be true on BOTH kinds and the apply case would pass for a reason that has
+   * nothing to do with the kind. The register cases below are the positive
+   * control that catches exactly that.
+   */
+  const toReview = () => {
+    type("Matric number", "KASU/2026/10234")
+    click("Continue")
+    type("Surname", "Okafor")
+    click("Continue")
+  }
+
+  it("says 'Submit application' on an apply form", () => {
+    expect(submitLabel("apply")).toBe("Submit application")
+  })
+
+  it("says 'Submit registration' on a register form", () => {
+    expect(submitLabel("register")).toBe("Submit registration")
+  })
+
+  /**
+   * A FORM SERVED NO KIND IS A REGISTRATION FORM — what every row in
+   * production carries, and what a cached response from before the deploy
+   * means. Falling back the other way would drop the fee box from forms that
+   * charge one.
+   */
+  it("treats a kindless form as a registration form", () => {
+    expect(submitLabel(undefined)).toBe("Submit registration")
+  })
+
+  it("draws no fee box on an apply form", () => {
+    mountWithFees("apply")
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).toBeNull()
+  })
+
+  it("draws the fee box on a register form", () => {
+    mountWithFees("register")
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).not.toBeNull()
+  })
+
+  /** The same fallback, asserted where it actually matters. */
+  it("draws the fee box on a form served no kind", () => {
+    mountWithFees(undefined)
+    toReview()
+
+    expect(host.querySelector('[data-testid="fees"]')).not.toBeNull()
   })
 })

@@ -838,7 +838,16 @@ export function StudentForm({
             brand={brand}
             onAnswer={answer}
             context={context}
-            fees={fees}
+            /*
+             * NO FEE BOX ON AN APPLY FORM — `feesOn: !apply` (`:370`).
+             *
+             * ⚠ BEHAVIOUR, NOT WORDING. An apply form raises no fees on submit:
+             * the fee, where a school charges one, is paid at the admission
+             * hub's Pay step before the form ever opens. Drawing the box here
+             * would quote an applicant a second charge for something they have
+             * already paid.
+             */
+            fees={form.kind === "apply" ? null : fees}
           />
         ) : (
           <div
@@ -986,7 +995,7 @@ export function StudentForm({
               fontFamily: "inherit",
             }}
           >
-            {onReview ? SUBMIT_LABEL : "Continue"}
+            {onReview ? submitLabel(form.kind) : "Continue"}
           </button>
         </div>
 
@@ -1026,6 +1035,26 @@ export function StudentForm({
  * there is something to pay after submitting.
  */
 export const SUBMIT_LABEL = "Submit registration"
+
+/**
+ * An APPLY form's submit label — B209 §1.
+ *
+ * The canvas picks between three (`:375`): "Submit application" when the form
+ * is an apply form, then the register form's two. An apply form never reaches
+ * the other two, because it raises no fees on submit at all — the fee, where a
+ * school charges one, is paid at the admission hub before the form opens.
+ */
+export const APPLY_SUBMIT_LABEL = "Submit application"
+
+/**
+ * The label this form's submit button carries.
+ *
+ * ⚠ THE KIND DECIDES, NOT THE FEE QUOTE. An apply form has no quote to wait
+ * for, so it is the one case the form can answer immediately and correctly.
+ */
+export function submitLabel(kind: string | undefined): string {
+  return kind === "apply" ? APPLY_SUBMIT_LABEL : SUBMIT_LABEL
+}
 
 /** One field with the line that is drawn under it when it is refused. */
 function FieldWithRefusal({
