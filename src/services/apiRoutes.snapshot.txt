@@ -30,6 +30,34 @@
 # is configured" fallback for every scope, configured or not.
 # Regenerate it whenever routes change, from the API checkout:
 #   php artisan route:list --json | <take uri + methods, api/ only, sort>
+#
+# ───────────────────────────────────────────────────────────────────────────
+# RE-READ 2026-12-28, FOR B219 §20 — AND NOTHING HAD BEEN REMOVED
+# ───────────────────────────────────────────────────────────────────────────
+# The 2026-12-09 print listed 1009 routes; the API now serves 1034. The whole
+# delta is ADDITIONS — `comm -23 old new` is empty — so unlike the 2026-09-19
+# fixture this one was never asserting a route the API had dropped, and no
+# portal call can have been naming one.
+#
+# WHY IT WAS REPRINTED RATHER THAN APPENDED TO. The staleness was silent only
+# because no portal service calls alumni yet: `legacyRouteCoverage` checks each
+# service's paths against this file, so the moment B219 §23's alumni module
+# calls `PUT api/v1/alumni/settings/request-fees` — committed on the API since
+# 2026-12-28 and absent from the 12-09 print — the guard would have gone red
+# against a route that exists. Appending only the alumni lines would have left
+# the other twenty additions to do the same thing to whoever lands next.
+#
+# `_ignition/*` AND THE BARE `/` ARE LEFT OUT, as the earlier prints left them
+# out. Ignition is a development dependency and serves nothing in production, so
+# a fixture carrying its routes would let a service call one and pass the guard.
+#
+# The alumni routes this print adds: `GET api/v1/alumni/request-queue` and the
+# three verbs `POST api/v1/alumni/requests/{request}/{sent,ready,collected}`.
+# The queue is NOT at `/requests`, which belongs to the member's own read —
+# `routes/api/alumni_member.php` declares it and mounts on the same `alumni`
+# prefix first, so an office route there would be shadowed and office callers
+# would silently receive their own orders.
+
 DELETE api/v1/academic/departments/{department}
 DELETE api/v1/academic/faculties/{faculty}
 DELETE api/v1/academic/programs/{program}
@@ -76,6 +104,7 @@ DELETE api/v1/platform/settings/sessions/{session}
 DELETE api/v1/platform/support-sessions/{session}
 DELETE api/v1/platform/team/{platformUser}/invitation
 DELETE api/v1/platform/tenants/{tenant}/academic-calendar/sessions/{session}
+DELETE api/v1/platform/tenants/{tenant}/admins/{userId}/invitation
 DELETE api/v1/platform/tenants/{tenant}/bursary-contacts/{contact}
 DELETE api/v1/platform/tenants/{tenant}/discount-codes/{code}
 DELETE api/v1/platform/tenants/{tenant}/faculties/{faculty}
@@ -166,6 +195,7 @@ GET|HEAD api/v1/alumni/members
 GET|HEAD api/v1/alumni/members/{member}
 GET|HEAD api/v1/alumni/projects
 GET|HEAD api/v1/alumni/projects/{project}
+GET|HEAD api/v1/alumni/request-queue
 GET|HEAD api/v1/alumni/requests
 GET|HEAD api/v1/alumni/roll
 GET|HEAD api/v1/alumni/settings
@@ -190,6 +220,7 @@ GET|HEAD api/v1/auth/roles/{role}
 GET|HEAD api/v1/auth/users/{userId}/roles
 GET|HEAD api/v1/campus
 GET|HEAD api/v1/campus/activity
+GET|HEAD api/v1/campus/badges
 GET|HEAD api/v1/campus/blocks
 GET|HEAD api/v1/campus/chats
 GET|HEAD api/v1/campus/chats/{chat}/messages
@@ -213,6 +244,7 @@ GET|HEAD api/v1/campus/search
 GET|HEAD api/v1/campus/stories
 GET|HEAD api/v1/campus/stories/{story}
 GET|HEAD api/v1/campus/stories/{story}/viewers
+GET|HEAD api/v1/campus/trending
 GET|HEAD api/v1/clearance
 GET|HEAD api/v1/clearance/student/{studentId}
 GET|HEAD api/v1/clearance/student/{studentId}/status
@@ -284,6 +316,12 @@ GET|HEAD api/v1/fees/types/eligible-count
 GET|HEAD api/v1/fees/types/{feeType}
 GET|HEAD api/v1/fees/types/{feeType}/generation-status
 GET|HEAD api/v1/fees/types/{feeType}/rules
+GET|HEAD api/v1/handouts/courses/{course}
+GET|HEAD api/v1/handouts/pages/{ref}/{page}
+GET|HEAD api/v1/handouts/purchases/{ref}
+GET|HEAD api/v1/handouts/sales/{ref}
+GET|HEAD api/v1/handouts/sales/{ref}/pages/{page}/link
+GET|HEAD api/v1/handouts/sales/{ref}/receipt
 GET|HEAD api/v1/hostels
 GET|HEAD api/v1/hostels/allocations
 GET|HEAD api/v1/hostels/allocations/student/{studentId}
@@ -382,6 +420,7 @@ GET|HEAD api/v1/platform/tenants/{tenant}
 GET|HEAD api/v1/platform/tenants/{tenant}/academic-calendar
 GET|HEAD api/v1/platform/tenants/{tenant}/activity
 GET|HEAD api/v1/platform/tenants/{tenant}/adjustment-log
+GET|HEAD api/v1/platform/tenants/{tenant}/admins
 GET|HEAD api/v1/platform/tenants/{tenant}/admission-list
 GET|HEAD api/v1/platform/tenants/{tenant}/admission-list/uploads
 GET|HEAD api/v1/platform/tenants/{tenant}/analytics
@@ -437,6 +476,7 @@ GET|HEAD api/v1/platform/trends
 GET|HEAD api/v1/platform/upgrades
 GET|HEAD api/v1/portal-settings/features
 GET|HEAD api/v1/portal-settings/integrations
+GET|HEAD api/v1/portal-settings/primary-contact
 GET|HEAD api/v1/portal-settings/registry
 GET|HEAD api/v1/registration-form/{slug}
 GET|HEAD api/v1/registration-form/{slug}/track/{reference}
@@ -631,6 +671,9 @@ POST api/v1/alumni/members/{member}/nin-review/accept
 POST api/v1/alumni/members/{member}/nin-review/refuse
 POST api/v1/alumni/members/{member}/release
 POST api/v1/alumni/projects/{project}/gifts
+POST api/v1/alumni/requests/{request}/collected
+POST api/v1/alumni/requests/{request}/ready
+POST api/v1/alumni/requests/{request}/sent
 POST api/v1/alumni/roll/check
 POST api/v1/alumni/roll/import
 POST api/v1/assessments/authored
@@ -773,6 +816,9 @@ POST api/v1/fees/types/{feeType}/activate
 POST api/v1/fees/types/{feeType}/deactivate
 POST api/v1/fees/types/{feeType}/rules
 POST api/v1/fees/types/{feeType}/rules/{rule}/move-up
+POST api/v1/handouts
+POST api/v1/handouts/purchases/{ref}/settle
+POST api/v1/handouts/{handout}/purchase
 POST api/v1/hostels
 POST api/v1/hostels/allocations
 POST api/v1/hostels/blocks/{blockId}/rooms
@@ -880,6 +926,8 @@ POST api/v1/platform/tenants
 POST api/v1/platform/tenants/{tenant}/academic-calendar/sessions
 POST api/v1/platform/tenants/{tenant}/academic-calendar/sessions/{session}/approval
 POST api/v1/platform/tenants/{tenant}/academic-calendar/sessions/{session}/rejection
+POST api/v1/platform/tenants/{tenant}/admins/invitations
+POST api/v1/platform/tenants/{tenant}/admins/{userId}/invitation/resend
 POST api/v1/platform/tenants/{tenant}/admission-list/check
 POST api/v1/platform/tenants/{tenant}/admission-list/import
 POST api/v1/platform/tenants/{tenant}/archive
@@ -995,6 +1043,7 @@ POST api/v1/users/students/roll/runs
 PUT api/v1/accommodation/cycles/{cycle}
 PUT api/v1/accommodation/me/application
 PUT api/v1/alumni/settings/directory-default
+PUT api/v1/alumni/settings/request-fees
 PUT api/v1/assessments/marking/{attempt}/{question}
 PUT api/v1/auth/me/office-hours
 PUT api/v1/course-registration/me/selection
