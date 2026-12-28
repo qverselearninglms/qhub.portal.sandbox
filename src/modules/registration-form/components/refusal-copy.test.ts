@@ -92,6 +92,48 @@ const invalid = (keys: Record<string, string[]>) => ({
 })
 
 describe("refusalSentence", () => {
+  /**
+   * B219 §28 — THE PUBLISH REFUSAL.
+   *
+   * The count is the ENVELOPE's `blocks` length, not a number recomputed from
+   * the reader's own checklist, so these cases vary the array and not a
+   * count field: two sources for one figure is how the toast comes to
+   * disagree with the list on screen.
+   */
+  it("counts the blocking items and points at the drawn heading", () => {
+    expect(
+      refusalSentence(
+        refused("PUBLISH_BLOCKED", { blocks: ["fees", "consent", "steps"] }),
+        DRAFT
+      )
+    ).toBe(
+      "This form can't be published yet. Fix the 3 items under Before publishing."
+    )
+  })
+
+  it("says item, not items, for a single block", () => {
+    expect(
+      refusalSentence(refused("PUBLISH_BLOCKED", { blocks: ["fees"] }), DRAFT)
+    ).toBe(
+      "This form can't be published yet. Fix the 1 item under Before publishing."
+    )
+  })
+
+  /*
+   * A REFUSAL WITH NOTHING TO FIX FALLS BACK. "Fix the 0 items" would tell
+   * somebody to fix nothing while refusing their publish, which is worse than
+   * the generic line — so an empty or missing array is not worded.
+   */
+  it("falls back when the envelope carries no blocking list", () => {
+    expect(
+      refusalSentence(refused("PUBLISH_BLOCKED", { blocks: [] }), DRAFT)
+    ).toBe(REFUSAL_FALLBACK)
+
+    expect(refusalSentence(refused("PUBLISH_BLOCKED"), DRAFT)).toBe(
+      REFUSAL_FALLBACK
+    )
+  })
+
   it("names the field by the question it now asks, not its seeded default", () => {
     expect(
       refusalSentence(
