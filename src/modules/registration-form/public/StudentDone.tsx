@@ -25,6 +25,7 @@ import {
 export function StudentDone({
   receipt,
   session,
+  kind,
   short,
   email,
   afterSubmitMessage,
@@ -34,6 +35,15 @@ export function StudentDone({
 }: {
   receipt: SubmissionReceipt
   session: string | null
+
+  /**
+   * Which of the two forms was submitted — B209 §5.
+   *
+   * Optional, and absent means "register": that is what every row in
+   * production carries, and what a response cached from before the deploy
+   * means.
+   */
+  kind?: string
   short: string | null
   /** The student's own answer on the field locked to "email". */
   email: string | null
@@ -96,7 +106,7 @@ export function StudentDone({
             marginTop: 12,
           }}
         >
-          {doneTitle(receipt, session)}
+          {doneTitle(receipt, session, kind)}
         </div>
 
         {body === "" ? null : (

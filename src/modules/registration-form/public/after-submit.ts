@@ -124,8 +124,25 @@ export function statusPill(receipt: SubmissionReceipt): StatusPill {
  */
 export function doneTitle(
   receipt: SubmissionReceipt,
-  session: string | null
+  session: string | null,
+  kind?: string
 ): string {
+  /*
+   * AN APPLY FORM NEVER COMPLETES THE WAY A REGISTRATION DOES — B209 §5. The
+   * canvas draws "Application submitted" and stops there (`:393`), because
+   * there is nothing further for the applicant to do: no fees are raised on
+   * submit, so the "awaiting payment" half of this screen has no apply
+   * equivalent and the admissions office is the next actor.
+   *
+   * ⚠ SO THE KIND IS CHECKED BEFORE `isComplete`, not after. An apply
+   * submission carries no fees to settle, which makes its receipt look
+   * incomplete by the register form's measure — and "Registration received"
+   * on an application is simply the wrong noun.
+   */
+  if (kind === "apply") {
+    return "Application submitted"
+  }
+
   if (!isComplete(receipt)) {
     return "Registration received"
   }
