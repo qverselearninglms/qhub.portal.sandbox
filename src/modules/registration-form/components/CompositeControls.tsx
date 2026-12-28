@@ -174,7 +174,17 @@ export function ResultsGrid({
 }) {
   const sittings = sittingsOf(answer)
   const subjects = reference?.subjects ?? []
-  const grades = reference?.grades ?? GRADES
+  /*
+   * ⚠ AN EMPTY LIST FALLS BACK TOO, which `??` alone would not do — it answers
+   * for null and undefined, not for `[]`. A served-but-empty strip is exactly
+   * what a half-written or older payload carries, and it would leave every
+   * grade picker with nothing in it while the grid still drew normally.
+   *
+   * The subjects next to this deliberately have NO fallback: nine ranked
+   * grades are stable, so defaulting them can only help, where a stale copy of
+   * thirty-six subjects would offer one the server does not hold.
+   */
+  const grades = reference?.grades?.length ? reference.grades : GRADES
   const tally = resultsTally(field, sittings)
 
   /** Every change deep-copies first — see the note at the top of this file. */

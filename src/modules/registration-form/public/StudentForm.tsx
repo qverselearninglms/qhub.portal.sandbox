@@ -6,6 +6,7 @@ import {
   FieldRender,
   type FileUploadHandlers,
 } from "@/modules/registration-form/components/FieldRender"
+import type { ExamReference } from "@/modules/registration-form/components/composite-controls"
 import {
   type ProgrammeFacets,
   isProgrammeField,
@@ -896,6 +897,7 @@ export function StudentForm({
                   context={context}
                   optionLabels={drawn?.labels}
                   upload={uploadFor(field)}
+                  examReference={form.examReference}
                   /*
                     Shown whether or not the step has been tried: a refused
                     file and a file still checking are both answers to
@@ -1036,6 +1038,7 @@ function FieldWithRefusal({
   optionLabels,
   upload,
   fileSaid,
+  examReference,
 }: {
   field: RenderableField
   answer: Answer
@@ -1046,6 +1049,18 @@ function FieldWithRefusal({
   optionLabels?: Record<string, string> | null
   upload?: FileUploadHandlers | null
   fileSaid?: string
+
+  /*
+   * THE SUBJECTS AND GRADES A RESULTS GRID IS DRAWN FROM, served with the form
+   * and threaded down because `FieldRender` cannot invent them.
+   *
+   * ⚠ WITHOUT IT A GRID DRAWS AN EMPTY SUBJECT PICKER — every row offers
+   * nothing, the applicant cannot answer, and nothing on screen says why. The
+   * grades have a fallback in `composite-controls`; the thirty-six subjects
+   * cannot, because a wrong list is worse than a missing one: the server
+   * measures the answer against its own.
+   */
+  examReference?: ExamReference | null
 }) {
   /*
    * THE FILE'S OWN WORD COMES FIRST, which is the drawn order:
@@ -1070,6 +1085,7 @@ function FieldWithRefusal({
         onAnswer={onAnswer}
         optionLabels={optionLabels}
         upload={upload}
+        examReference={examReference}
       />
       {said === "" ? null : (
         <div style={{ fontSize: 12, color: "var(--neg)", marginTop: 6 }}>

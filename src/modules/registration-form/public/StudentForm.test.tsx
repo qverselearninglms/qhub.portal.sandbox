@@ -1659,3 +1659,90 @@ describe("submitting a form with files", () => {
     expect(sent[0].files.size).toBe(0)
   })
 })
+
+/**
+ * B209 §5 · A RESULTS GRID DRAWS ITS SUBJECTS.
+ *
+ * ⚠ THIS IS THE TEST THAT WOULD HAVE CAUGHT THE THREAD BEING MISSING. The grid
+ * renders either way; what breaks without `examReference` is only the contents
+ * of its subject pickers, so a form with a grid on it looks finished, shows
+ * thirty-six empty dropdowns, and refuses every answer with nothing on screen
+ * saying why. Nothing about that state throws, and no type complains — the
+ * prop is optional, because a response cached from before the deploy is real.
+ *
+ * So the assertion is on the OPTIONS, not on the grid being drawn.
+ */
+describe("B209 · the subjects a results grid offers", () => {
+  const GRID = field({
+    id: 30,
+    type: "results",
+    label: "O-level results",
+    exams: ["WAEC (WASSCE)"],
+    sittings: 1,
+    credit: "C6",
+    minCredits: 5,
+    mustSubjects: [],
+  })
+
+  const withGrid = (
+    reference: PublicFormOpen["examReference"]
+  ): Partial<PublicFormOpen> => ({
+    examReference: reference,
+    steps: [
+      {
+        id: 1,
+        position: 1,
+        title: "Results",
+        description: null,
+        fields: [GRID],
+      },
+    ],
+  })
+
+  const subjectPickers = () =>
+    [...host.querySelectorAll("select")].filter((each) =>
+      [...each.options].some((option) => option.value === "Mathematics")
+    )
+
+  it("offers the served subjects in every row", () => {
+    mount(
+      withGrid({
+        subjects: ["English Language", "Mathematics", "Biology"],
+        grades: ["A1", "B2", "C6", "F9"],
+      })
+    )
+
+    const pickers = subjectPickers()
+
+    expect(pickers.length).toBeGreaterThan(0)
+    expect([...pickers[0].options].map((option) => option.value)).toContain(
+      "Biology"
+    )
+  })
+
+  /**
+   * THE FAILURE THE THREAD PREVENTS, asserted directly: served nothing, the
+   * grid offers no subject at all. A grid in this state cannot be answered.
+   */
+  it("offers nothing when the lists were not served", () => {
+    mount(withGrid(null))
+
+    expect(subjectPickers()).toHaveLength(0)
+  })
+
+  /**
+   * THE GRADES FALL BACK and the subjects do not — the asymmetry is the whole
+   * design. Nine ranked grades are stable, so a missing strip would stop the
+   * grid dead for no reason; thirty-six subjects are not, and a stale copy
+   * would offer one the server does not hold.
+   */
+  it("still offers grades when none were served", () => {
+    mount(withGrid({ subjects: ["Mathematics"], grades: [] }))
+
+    const grades = [...host.querySelectorAll("select")].filter((each) =>
+      [...each.options].some((option) => option.value === "A1")
+    )
+
+    expect(grades.length).toBeGreaterThan(0)
+  })
+})

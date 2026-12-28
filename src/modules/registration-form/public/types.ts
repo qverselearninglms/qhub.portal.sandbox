@@ -165,6 +165,28 @@ export type PublicFormOpen = Published & {
    * real thing a browser can be holding.
    */
   programmeFacets?: Record<string, ProgrammeFacet>
+
+  /**
+   * The subjects and grades a results grid is drawn from — B209 §5.
+   *
+   * NULL WHEN THE FORM HAS NO GRID, which is a form telling you it has nothing
+   * to draw rather than a server that cannot. The key is served either way:
+   * absent means a server older than B209, and a client that has to tell those
+   * apart reads the key rather than its value.
+   *
+   * ⚠ THE SUBJECTS HAVE NO CLIENT-SIDE FALLBACK, deliberately. The grades do,
+   * because nine ranked grades are stable and a missing strip would stop the
+   * grid dead. Thirty-six subjects are not: a stale copy would offer one the
+   * server does not hold, which is chosen, submitted, and refused against a
+   * list the applicant was never shown.
+   *
+   * Optional for the same reason as `programmeFacets`: a response cached from
+   * before this deploy is a real thing a browser can be holding.
+   */
+  examReference?: {
+    subjects: string[]
+    grades: string[]
+  } | null
 }
 
 /** Published, but the window has not opened. */
