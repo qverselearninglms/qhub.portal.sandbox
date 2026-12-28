@@ -20,6 +20,41 @@ export const PROGRAMME_TYPE = "programme"
  * wanting to change what students can choose was sent to Fees & contract,
  * where programmes are not edited.
  */
+/**
+ * WHERE A CALENDAR-FED SELECT'S OPTIONS COME FROM — `Registration Form
+ * Builder.dc.html` `:589`'s `srcLine`, composed exactly as the canvas composes
+ * it.
+ *
+ * COMPOSED, NOT A FIXED SENTENCE, which is why this is a function and the two
+ * notes beside it are constants: the canvas interpolates the school's short
+ * name and the semesters it would show right now
+ * (`"Options come from " + short + "'s academic calendar: ... Right now: " +
+ * Q.startTerms(base).join(", ") + ". ..."`).
+ *
+ * THE "RIGHT NOW" IS THE USEFUL HALF. A registrar reading only "options come
+ * from the calendar" cannot tell whether the calendar HAS any — and an empty
+ * academic calendar is exactly the state in which this field renders nothing.
+ * Seeing the names back confirms the feed works before they publish.
+ *
+ * THE FALLBACK PAIR IS THE CANVAS'S OWN (`QVForm.startTerms`, regform.js:335,
+ * returns "First semester", "Second semester" when no calendar is loaded) —
+ * used here only when the server served no semesters, so the sentence reads
+ * rather than trailing off after "Right now: ".
+ */
+export function calendarOptionsNote(
+  school: string,
+  semesters: readonly string[]
+): string {
+  const names =
+    semesters.length > 0 ? semesters : ["First semester", "Second semester"]
+
+  return (
+    `Options come from ${school}'s academic calendar: the semesters of the ` +
+    `session people are applying for. Right now: ${names.join(", ")}. ` +
+    "Applications store the semester, not its name."
+  )
+}
+
 export const PROGRAMME_OPTIONS_NOTE =
   "Options come from Programmes · only Open programmes are listed · change them in Programmes."
 
@@ -194,9 +229,25 @@ export const MAX_MEGABYTES = [1, 2, 5, 10]
 export function optionsMode(
   field: RegistrationField,
   row: RegistrationPaletteRow | undefined
-): "none" | "programme" | "pinned" | "editable" {
+): "none" | "programme" | "pinned" | "calendar" | "editable" {
   if (!(row?.takesOptions ?? false)) {
     return "none"
+  }
+
+  /*
+   * FED BY THE SCHOOL'S CALENDAR — B223 §4, the canvas's `srcOn`.
+   *
+   * BEFORE THE PROGRAMME AND PINNED BRANCHES, because a calendar-fed field
+   * must not fall through to either: the pinned branch sends the registrar to
+   * Fees & contract, where semesters are not edited, and the editable branch
+   * would let them type options the server ignores. §4's panel is its own.
+   *
+   * ASKED OF `source` AND NOT OF THE LOCKED KEY, for the reason the branch
+   * below gives about the type: what fills a control is a fact about the
+   * control, while the locked key says whether it may be removed.
+   */
+  if ((field.source ?? null) === "semesters") {
+    return "calendar"
   }
 
   /*

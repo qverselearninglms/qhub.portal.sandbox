@@ -49,6 +49,12 @@ export type RenderableField = {
   locked: string | null
   placeholder?: string | null
   options?: string[]
+
+  /**
+   * Where the options come from, when not from the field — B223 §4.
+   * `"semesters"` is the academic calendar; absent is every other field.
+   */
+  source?: string | null
   minLength?: number | null
   maxLength?: number | null
   min?: string | null
@@ -351,4 +357,60 @@ export function visibleFields(
   return [...stepFields]
     .sort((a, b) => a.position - b.position)
     .filter((field) => isVisible(index, field.id, answers))
+}
+
+/**
+ * A select whose options come from the school's academic calendar — B223 §4.
+ *
+ * Mirrors `programmeControl`'s shape (a redrawn field plus the labels the
+ * control needs) because the two solve the same problem: a list the field does
+ * not hold.
+ *
+ * THE OPTION VALUE IS THE SEMESTER'S ID, AS A STRING, and the name is only
+ * what the applicant reads — §4: "Applications store the semester, not its
+ * name." A build that used the name as the value would orphan every
+ * application the moment a registrar fixed a typo in a semester.
+ *
+ * An empty or absent calendar leaves the field with no options, which draws
+ * the "Choose…" prompt alone. That is the honest state: §4's own builder panel
+ * is what tells the registrar their calendar is empty, and inventing a
+ * placeholder option here would let an applicant submit a semester that does
+ * not exist.
+ */
+export function calendarControl(
+  field: RenderableField,
+  semesters: ReadonlyArray<{ id: number; name: string }> | undefined
+): {
+  field: RenderableField
+  labels: Record<string, string> | null
+  /*
+   * ALWAYS FALSE, and carried anyway so this sits in the same union as
+   * `programmeControl` at the call site. A held answer cannot go stale here
+   * the way a programme's can: a semester the applicant chose keeps its id
+   * when it is renamed, which is the whole reason the id is the value.
+   */
+  stale: boolean
+} {
+  const rows = semesters ?? []
+
+  if (rows.length === 0) {
+    return { field: { ...field, options: [] }, labels: null, stale: false }
+  }
+
+  const labels: Record<string, string> = {}
+
+  for (const row of rows) {
+    labels[String(row.id)] = row.name
+  }
+
+  return {
+    field: { ...field, options: rows.map((row) => String(row.id)) },
+    labels,
+    stale: false,
+  }
+}
+
+/** Whether this field reads its options from the academic calendar. */
+export function isCalendarFed(field: RenderableField): boolean {
+  return (field.source ?? null) === "semesters"
 }

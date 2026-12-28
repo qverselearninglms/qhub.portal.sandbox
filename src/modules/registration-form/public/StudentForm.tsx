@@ -14,7 +14,9 @@ import {
 import {
   type Answer,
   type RenderableField,
+  calendarControl,
   controlKind,
+  isCalendarFed,
 } from "@/modules/registration-form/components/field-renderer"
 
 import {
@@ -863,7 +865,16 @@ export function StudentForm({
                     short: form.short ?? "",
                     slug,
                   })
-                : null
+                : /*
+                    AND A CALENDAR-FED SELECT IS REWRITTEN THE SAME WAY —
+                    B223 §4. The options are not in the field: they are the
+                    school's semesters, served beside the form, and the option
+                    VALUE is the semester's id because the application stores
+                    the semester rather than its name.
+                  */
+                  isCalendarFed(field)
+                  ? calendarControl(field, form.settings.semesters)
+                  : null
 
               return (
                 <FieldWithRefusal

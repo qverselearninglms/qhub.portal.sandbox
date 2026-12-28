@@ -58,6 +58,18 @@ export type PublicSettings = {
   closesOn: string | null
   /** How long the form stays open after closing — a form setting (B93 §2). */
   lateUntil: string | null
+
+  /**
+   * The school's semesters for this session — B223 §4.
+   *
+   * OPTIONAL, and absent is not the same as empty: the server sends the key
+   * only when a field on this form is fed by the calendar, and sends it as an
+   * empty list when the session matches no calendar row. Both draw the field
+   * with no options; neither may break the page.
+   *
+   * `{ id, name }` because the application stores the semester, not its name.
+   */
+  semesters?: Array<{ id: number; name: string }>
 }
 
 /** What every published state carries, whatever the window says. */

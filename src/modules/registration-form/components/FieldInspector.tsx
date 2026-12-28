@@ -24,6 +24,7 @@ import {
   acceptChips,
   boundToSend,
   boundToShow,
+  calendarOptionsNote,
   megabyteChips,
   newOptionLabel,
   numberBoundToSend,
@@ -281,6 +282,20 @@ function Panel({
       }
     )
 
+  /*
+    WHAT THE CALENDAR PANEL SAYS — B223 §4.
+
+    BOTH READ FROM THE DRAFT the inspector already holds, so the panel needs
+    no new prop and no fetch. `semesters` is served only when a field on the
+    form is fed by the calendar, which is exactly when this panel is drawn —
+    and an empty calendar falls back to the canvas's own pair inside
+    `calendarOptionsNote`, so the sentence always reads.
+  */
+  const school = draft?.short ?? draft?.school ?? "the school"
+  const semesterNames = (draft?.settings?.semesters ?? []).map(
+    (row) => row.name
+  )
+
   const note = lockedNote(field)
   const helpLabel = helpBoxLabel(field)
   const required = requiredToggle(field, row)
@@ -454,7 +469,34 @@ function Panel({
         <>
           <div style={{ ...LABEL, margin: "16px 0 6px" }}>Options</div>
 
-          {mode === "programme" ? (
+          {mode === "calendar" ? (
+            /*
+              FED BY THE SCHOOL'S CALENDAR — B223 §4.
+
+              NOTHING TO PRESS AND NOTHING TO TYPE, which is the whole change:
+              `f_start` used to carry year-embedded options of the
+              "2026/2027 · first semester" kind, which B219 §26 forbids, and
+              the registrar could edit them. §4's way out is that the options
+              come from the school's own academic calendar, so this panel
+              SAYS SO instead of offering a list.
+
+              Same shell as the programme panel above — the two are the same
+              kind of statement, "this list is not yours to edit, and here is
+              where it comes from."
+            */
+            <div
+              style={{
+                background: "var(--panel)",
+                borderRadius: 10,
+                padding: "9px 11px",
+                fontSize: 12,
+                color: "var(--txt2)",
+                lineHeight: 1.55,
+              }}
+            >
+              {calendarOptionsNote(school, semesterNames)}
+            </div>
+          ) : mode === "programme" ? (
             /*
               THE PROGRAMME FIELD'S OWN PANEL — `:145-149`, behind the
               canvas's `progOn: f.type === "programme"` (`:535`).

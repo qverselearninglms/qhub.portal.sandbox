@@ -65,6 +65,20 @@ export type RegistrationField = RegistrationFieldRules & {
   lockedBadge: string | null
   lockedReason: string | null
   optionsPinned: boolean
+
+  /**
+   * Where a select's options come from, when not from this form — B223 §4.
+   *
+   * `"semesters"` means the school's academic calendar fills it: the field
+   * carries no options of its own and the registrar cannot type any. `null` is
+   * every other field.
+   *
+   * NOT THE SAME AS `optionsPinned`, which is about the FEE CONTRACT's rule
+   * dimensions — faculty, level, programme type. Both mean "not the
+   * registrar's list", and they are different lists from different places, so
+   * the inspector draws a different sentence for each.
+   */
+  source?: string | null
   condition: null | {
     fieldId: number
     fieldLabel: string | null
@@ -130,6 +144,20 @@ export type RegistrationSettings = {
    * crashing on an undefined map.
    */
   feesOnSubmit?: string[]
+
+  /**
+   * The school's semesters for this session — B223 §4.
+   *
+   * Served ONLY when a field on the form is fed by the calendar, so a form
+   * without one pays no lookup; absent and empty therefore mean different
+   * things, and both render the field empty rather than breaking the page.
+   *
+   * `{ id, name }` BECAUSE THE APPLICATION STORES THE SEMESTER, not its name:
+   * the option's value is the id and the name is only what the applicant
+   * reads. §4 is explicit that a renamed semester must not orphan an
+   * application that chose it.
+   */
+  semesters?: Array<{ id: number; name: string }>
 }
 
 export type RegistrationDraft = {
