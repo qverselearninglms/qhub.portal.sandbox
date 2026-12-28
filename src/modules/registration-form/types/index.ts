@@ -118,6 +118,18 @@ export type RegistrationSettings = {
   oneSubmissionPerMatric: boolean
   indigeneState: string
   afterSubmitMessage: string
+  /**
+   * The NAMES of the fees raised on submit — B222 §9.
+   *
+   * Names only. The registrar has no applicant to price for, so the card that
+   * used to draw a contract line and amounts for a sample student now names
+   * the fees and sends the pricing to the applicant's own Review step.
+   *
+   * OPTIONAL, because a version published before the key existed has no entry
+   * at all and every reader must treat that as "none named" rather than
+   * crashing on an undefined map.
+   */
+  feesOnSubmit?: string[]
 }
 
 export type RegistrationDraft = {

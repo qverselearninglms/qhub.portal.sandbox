@@ -11,6 +11,7 @@ import {
   CLOSES_LABEL,
   FEES_NOTE,
   FEES_ON_SUBMIT,
+  FEES_PRICED_ON_REVIEW,
   INDIGENE_LABEL,
   LATE_LABEL,
   MATRIC_FORMAT_LABEL,
@@ -310,12 +311,45 @@ export function SettingsTab({
         <div style={NOTE}>{FEES_NOTE}</div>
 
         {/*
-          THE QUOTE IS NOT HERE. The contract line and the priced rows need an
-          endpoint that quotes the contract with no submission to quote
-          against, and who the sample student is has no production source and
-          no ruling. Both escalated. The indigene control below is the card's
-          own, and it is what the quote would be priced against.
+          B222 §9: THE NAMES, AND DELIBERATELY NO AMOUNTS.
+
+          The registrar has no applicant to price for. This card used to be
+          held open for a contract line and priced rows against a sample
+          student who had no production source; B222 removed both from the
+          builder canvas (`:303-305`) and sent the pricing to the applicant's
+          own Review, where the answers that price it exist.
+
+          NOTHING IS DRAWN WHEN NOTHING IS NAMED — not a heading over an empty
+          list, and not the sentence promising prices on Review. A school that
+          raises no fee on submit is a real state, and the sentence would
+          describe a step that prices nothing.
+
+          THE KEY IS OPTIONAL, because a version published before it existed
+          has no entry and `?? []` is the only reading of that which is not a
+          crash.
         */}
+        {(settings?.feesOnSubmit ?? []).length > 0 && (
+          <>
+            <div style={{ ...NOTE, marginTop: 10 }}>
+              {FEES_PRICED_ON_REVIEW}
+            </div>
+            {(settings?.feesOnSubmit ?? []).map((name) => (
+              <div
+                key={name}
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--line)",
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ flex: 1 }}>{name}</span>
+              </div>
+            ))}
+          </>
+        )}
+
         <div style={{ ...LABEL, marginTop: 14 }}>{INDIGENE_LABEL}</div>
         <select
           value={settings?.indigeneState ?? ""}
