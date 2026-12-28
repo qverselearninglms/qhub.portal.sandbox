@@ -48,6 +48,15 @@
   --neg-bg: #f9ebe6;
   --warn: #8a6a22;
   --warn-bg: #f6efdd;
+
+  /*
+   * B209's results tally turns this colour once the credit rule is met. The
+   * builder's preview draws the same control the applicant's form does, so the
+   * token has to exist in BOTH sheets — an undefined custom property is an
+   * error nowhere and simply renders the text with no colour at all.
+   */
+  --good: #1f7a4d;
+  --good-bg: #e5f3eb;
   --shadow-nav:
     0 1px 2px rgba(22, 34, 28, 0.06), 0 6px 18px rgba(22, 34, 28, 0.05);
   --shadow-card:
@@ -85,6 +94,10 @@
   --neg-bg: rgba(224, 132, 100, 0.14);
   --warn: #d3a84e;
   --warn-bg: rgba(211, 168, 78, 0.14);
+
+  /* The canvas's own dark pair, lifted so the tally reads on a dark card. */
+  --good: #5cc98a;
+  --good-bg: rgba(92, 201, 138, 0.14);
   --shadow-nav:
     0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.5);
   --shadow-card:

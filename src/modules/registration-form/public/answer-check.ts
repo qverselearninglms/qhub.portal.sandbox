@@ -359,7 +359,15 @@ function optionRefusal(
     return null
   }
 
-  const chosen = Array.isArray(value) ? value : [String(value).trim()]
+  /*
+   * THE OPTION CHECK IS FOR CHOICE CONTROLS, and only those answer with a list
+   * of strings. A group's or a grid's answer is a list of objects and has no
+   * option list to be measured against — `offered` is empty for both, so this
+   * returns above; the narrowing keeps that true by construction.
+   */
+  const chosen = Array.isArray(value)
+    ? value.filter((each): each is string => typeof each === "string")
+    : [String(value).trim()]
 
   return chosen.every((each) => offered.includes(each))
     ? null

@@ -94,7 +94,36 @@ export type RenderableField = {
 }
 
 /** One answer, as the student's form holds it. */
-export type Answer = string | string[] | boolean | null | undefined
+/**
+ * One sitting of an exam, as a results grid holds it.
+ *
+ * The keys are the canvas's own — `{ exam, year, no, rows: [{ s, g }] }` — and
+ * they are short because they are written to `registration_form_submissions.
+ * answers` on every keystroke of a draft save.
+ */
+export type ResultsSitting = {
+  exam: string
+  year: string
+  no: string
+  rows: { s: string; g: string }[]
+}
+
+/** One entry of a repeating group: the sub-question's id to its answer. */
+export type GroupEntry = Record<string, string>
+
+export type Answer =
+  | string
+  | string[]
+  | boolean
+  | null
+  | undefined
+  /*
+   * B209'S TWO COMPOSITE ANSWERS. Every other answer is a scalar or a list of
+   * strings; these are lists of OBJECTS, which is why both controls need their
+   * own kind rather than reusing `checks`.
+   */
+  | ResultsSitting[]
+  | GroupEntry[]
 
 /** Which control a type draws (canvas `Registration Form.dc.html:234`). */
 export type ControlKind =
@@ -107,6 +136,16 @@ export type ControlKind =
   | "file"
   | "note"
   | "consent"
+  /**
+   * B209's repeating group: a stack of entry cards, each holding the group's
+   * own sub-questions, with an add and a remove.
+   */
+  | "group"
+  /**
+   * B209's exam results grid: a sitting's exam, year and number, then its
+   * subject-and-grade rows.
+   */
+  | "results"
   | "unsupported"
 
 /**
@@ -170,6 +209,21 @@ export function controlKind(type: string): ControlKind {
 
   if (type === "consent") {
     return "consent"
+  }
+
+  /*
+   * B209'S TWO COMPOSITE TYPES. Both answer with a LIST rather than a scalar,
+   * and both draw other questions inside themselves — which is why each needs
+   * its own kind rather than reusing `checks`, the only other list-valued
+   * control. `checks` holds a list of chosen strings; these hold a list of
+   * objects.
+   */
+  if (type === "group") {
+    return "group"
+  }
+
+  if (type === "results") {
+    return "results"
   }
 
   return "unsupported"
@@ -288,7 +342,14 @@ function equals(value: Answer, wanted: string | null): boolean {
   const target = wanted ?? ""
 
   if (Array.isArray(value)) {
-    return value.some((entry) => text(entry) === target)
+    /*
+     * ONLY A LIST OF STRINGS CAN MATCH. B209's two composite answers are also
+     * lists, but of objects, and an entry card never equals an option — so
+     * they are filtered out rather than stringified into "[object Object]".
+     */
+    return value.some(
+      (entry) => typeof entry === "string" && text(entry) === target
+    )
   }
 
   return text(value) === target

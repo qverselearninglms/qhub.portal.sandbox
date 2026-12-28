@@ -15,6 +15,11 @@ import {
   showsRequired,
 } from "@/modules/registration-form/components/field-renderer"
 import {
+  RepeatingGroup,
+  ResultsGrid,
+} from "@/modules/registration-form/components/CompositeControls"
+import type { ExamReference } from "@/modules/registration-form/components/composite-controls"
+import {
   CHOOSE_FILE,
   CHOOSE_PROMPT,
   OPTIONAL_MARK,
@@ -100,6 +105,7 @@ export function FieldRender({
   onAnswer,
   optionLabels,
   upload,
+  examReference,
 }: {
   field: RenderableField
   answer: Answer
@@ -107,10 +113,23 @@ export function FieldRender({
   onAnswer: (value: Answer) => void
   optionLabels?: Record<string, string> | null
   upload?: FileUploadHandlers | null
+  /**
+   * The subject and grade lists a results grid is drawn from, as the payload
+   * sends them under `examReference`. Absent for every form that has no grid.
+   */
+  examReference?: ExamReference | null
 }) {
   const kind = controlKind(field.type)
   const value = typeof answer === "string" ? answer : ""
-  const chosen = Array.isArray(answer) ? answer : []
+  /*
+   * THE TICKED OPTIONS, which is a list of STRINGS. B209's group and grid
+   * answer with lists too, but of objects; narrowing here keeps `chosen`
+   * meaning what the checkbox list needs it to mean rather than widening every
+   * use of it.
+   */
+  const chosen = Array.isArray(answer)
+    ? answer.filter((entry): entry is string => typeof entry === "string")
+    : []
 
   /* A text block is its own card and carries no label above it. */
   if (kind === "note") {
@@ -522,6 +541,24 @@ export function FieldRender({
             {field.label}
           </span>
         </button>
+      )
+    }
+
+    if (kind === "results") {
+      return (
+        <ResultsGrid
+          field={field}
+          answer={answer}
+          brand={brand}
+          onAnswer={onAnswer}
+          reference={examReference ?? null}
+        />
+      )
+    }
+
+    if (kind === "group") {
+      return (
+        <RepeatingGroup field={field} answer={answer} onAnswer={onAnswer} />
       )
     }
 
