@@ -29,6 +29,16 @@ const CTX: CheckContext = {
   short: "KASU",
 }
 
+/**
+ * B94 §4's catch-all, written out rather than imported.
+ *
+ * The module keeps it private, and pinning the LITERAL is the stronger
+ * assertion anyway: comparing the constant against itself would pass however
+ * the sentence changed.
+ */
+const CATCH_ALL_SAID =
+  "This answer didn't go through. Check it and try again — your other answers are saved."
+
 const field = (over: Partial<RenderableField> = {}): RenderableField => ({
   id: 1,
   position: 1,
@@ -532,5 +542,261 @@ describe("what the student is told", () => {
         10
       )
     }
+  })
+})
+
+/**
+ * B209'S TWO NEW FIELD TYPES — THE SENTENCES, AGAINST THE CANVAS.
+ *
+ * ===================================================================
+ * THE SERVER SENDS NINE CODES; THESE ARE THE WORDS
+ * ===================================================================
+ * `RegistrationFormSubmissionRefusal` carries a code and its operands and
+ * never a sentence, so until these cases pass, a submission refused for a
+ * results grid shows B94 §4's one generic catch-all. Every string asserted
+ * below is `checkResults` or `checkGroup` in `regform.js:231-255`, character
+ * for character.
+ */
+describe("B209 · what a results grid says when it refuses", () => {
+  const grid = (over: Partial<RenderableField> = {}): RenderableField =>
+    field({
+      id: 7,
+      type: "results",
+      label: "O-level results",
+      exams: ["WAEC (WASSCE)", "NECO (SSCE)"],
+      sittings: 2,
+      credit: "C6",
+      ...over,
+    })
+
+  const said = (
+    refusal: AnswerRefusal,
+    over: Partial<RenderableField> = {}
+  ): string => answerRefusalSaid(refusal, grid(over), CTX)
+
+  /**
+   * ⚠ ONE SITTING DRAWS NO PREFIX, AND THE SENTENCE KEEPS ITS SMALL FIRST
+   * LETTER. The canvas builds `n + "choose the exam…"` where `n` is `""`
+   * unless there is more than one sitting, and paints the result raw
+   * (`Registration Form.dc.html:137`). It reads like an oversight; it is also
+   * what is drawn, and this file does not quietly correct drawn copy.
+   */
+  it("names the sitting only when there is more than one", () => {
+    expect(
+      said({ code: "RESULTS_SITTING_INCOMPLETE", sitting: 1, sittingCount: 1 })
+    ).toBe("choose the exam and year, and enter your exam number.")
+
+    expect(
+      said({ code: "RESULTS_SITTING_INCOMPLETE", sitting: 2, sittingCount: 2 })
+    ).toBe("Sitting 2: choose the exam and year, and enter your exam number.")
+  })
+
+  it("draws each per-sitting refusal as the canvas writes it", () => {
+    expect(
+      said({ code: "RESULTS_YEAR_IN_FUTURE", sitting: 1, sittingCount: 2 })
+    ).toBe("Sitting 1: the exam year can't be in the future.")
+
+    expect(
+      said({
+        code: "RESULTS_SITTING_HAS_NO_SUBJECTS",
+        sitting: 1,
+        sittingCount: 2,
+      })
+    ).toBe("Sitting 1: add at least one subject and grade.")
+
+    expect(
+      said({ code: "RESULTS_ROW_INCOMPLETE", sitting: 2, sittingCount: 2 })
+    ).toBe("Sitting 2: every subject needs a grade, and every grade a subject.")
+  })
+
+  it("names the subject that is listed twice", () => {
+    expect(
+      said({
+        code: "RESULTS_SUBJECT_LISTED_TWICE",
+        sitting: 1,
+        sittingCount: 1,
+        subject: "Mathematics",
+      })
+    ).toBe("Mathematics is listed twice.")
+  })
+
+  /**
+   * THE RAW LIMIT IS PRINTED AND THE COERCED ONE PLURALISES. The canvas
+   * compares against `(+f.sittings || 1)` but prints `f.sittings`, so a field
+   * set to 0 enforces a limit of one and still reads "0 sittings". Both
+   * numbers travel for exactly this reason.
+   */
+  it("prints the raw sittings limit and pluralises on the coerced one", () => {
+    expect(
+      said({ code: "RESULTS_TOO_MANY_SITTINGS", sittings: 1, allowed: 1 })
+    ).toBe("Use at most 1 sitting.")
+
+    expect(
+      said({ code: "RESULTS_TOO_MANY_SITTINGS", sittings: 2, allowed: 2 })
+    ).toBe("Use at most 2 sittings.")
+
+    expect(
+      said({ code: "RESULTS_TOO_MANY_SITTINGS", sittings: 0, allowed: 1 })
+    ).toBe("Use at most 0 sitting.")
+  })
+
+  /** "X, Y and Z" — no Oxford comma, which is the canvas's `andList`. */
+  it("lists the missing credits the way the canvas joins them", () => {
+    expect(
+      said({
+        code: "RESULTS_CREDIT_MISSING",
+        credit: "C6",
+        subjects: ["Mathematics"],
+      })
+    ).toBe("You need at least a C6 in Mathematics.")
+
+    expect(
+      said({
+        code: "RESULTS_CREDIT_MISSING",
+        credit: "C6",
+        subjects: ["English Language", "Mathematics"],
+      })
+    ).toBe("You need at least a C6 in English Language and Mathematics.")
+
+    expect(
+      said({
+        code: "RESULTS_CREDIT_MISSING",
+        credit: "C4",
+        subjects: ["English Language", "Mathematics", "Biology"],
+      })
+    ).toBe(
+      "You need at least a C4 in English Language, Mathematics and Biology."
+    )
+  })
+
+  it("prints both numbers when there are too few credits", () => {
+    expect(
+      said({ code: "RESULTS_TOO_FEW_CREDITS", credit: "C6", need: 5, have: 2 })
+    ).toBe(
+      "You need credits (C6 or better) in at least 5 subjects — you have 2."
+    )
+  })
+
+  /** No credit set means C6, as `f.credit || "C6"` does. */
+  it("falls back to C6 when the field names no credit", () => {
+    expect(
+      said(
+        { code: "RESULTS_CREDIT_MISSING", subjects: ["Mathematics"] },
+        { credit: null }
+      )
+    ).toBe("You need at least a C6 in Mathematics.")
+  })
+
+  /** An operand that never arrived must not compose a sentence with a hole. */
+  it("falls back to the catch-all when an operand is missing", () => {
+    expect(
+      said({
+        code: "RESULTS_SUBJECT_LISTED_TWICE",
+        sitting: 1,
+        sittingCount: 1,
+      })
+    ).toBe(CATCH_ALL_SAID)
+
+    expect(
+      said({ code: "RESULTS_CREDIT_MISSING", credit: "C6", subjects: [] })
+    ).toBe(CATCH_ALL_SAID)
+  })
+})
+
+describe("B209 · what a repeating group says when it refuses", () => {
+  const group = (over: Partial<RenderableField> = {}): RenderableField =>
+    field({
+      id: 9,
+      type: "group",
+      label: "Next of kin",
+      itemLabel: "Next of kin",
+      minItems: 1,
+      maxItems: 2,
+      subFields: [
+        field({ id: 101, type: "text", label: "Full name" }),
+        field({ id: 102, type: "phone", label: "Phone number" }),
+      ],
+      ...over,
+    })
+
+  const said = (
+    refusal: AnswerRefusal,
+    over: Partial<RenderableField> = {}
+  ): string => answerRefusalSaid(refusal, group(over), CTX)
+
+  /** The noun is lowercased MID-SENTENCE here, and the number appears twice. */
+  it("asks for the minimum in the canvas's words", () => {
+    expect(
+      said({ code: "GROUP_TOO_FEW_ENTRIES", min: 2, item: "Next of kin" })
+    ).toBe("Add at least 2 — next of kin details are needed for 2 people.")
+  })
+
+  /** `f.item || "entry"` — the default noun when the group names none. */
+  it("falls back to 'entry' when the group has no item noun", () => {
+    expect(said({ code: "GROUP_TOO_FEW_ENTRIES", min: 3 })).toBe(
+      "Add at least 3 — entry details are needed for 3 people."
+    )
+  })
+
+  /**
+   * ===================================================================
+   * A SUB-QUESTION'S REFUSAL ARRIVES UNDER ITS OWN CODE
+   * ===================================================================
+   * The server returns PHONE_FORMAT — the code a top-level phone field would
+   * answer with — wrapped in the group's operands. So this file must recurse
+   * on the inner code rather than carry nine more sentences, and it must read
+   * the inner sentence against the SUB-QUESTION: read against the group,
+   * REQUIRED would answer "Add at least one next of kin" inside one entry.
+   */
+  it("wraps the sub-question's own sentence, lowercasing its first letter", () => {
+    expect(
+      said({
+        code: "PHONE_FORMAT",
+        entry: 2,
+        entryCount: 2,
+        item: "Next of kin",
+        subFieldId: 102,
+        subFieldLabel: "Phone number",
+      })
+    ).toBe(
+      "Next of kin 2 · Phone number: enter a Nigerian mobile number, e.g. 0803 123 4567"
+    )
+  })
+
+  /** One entry draws no entry prefix, but still names the question. */
+  it("drops the entry prefix when there is only one entry", () => {
+    expect(
+      said({
+        code: "PHONE_FORMAT",
+        entry: 1,
+        entryCount: 1,
+        item: "Next of kin",
+        subFieldId: 102,
+        subFieldLabel: "Phone number",
+      })
+    ).toBe("Phone number: enter a Nigerian mobile number, e.g. 0803 123 4567")
+  })
+
+  /**
+   * REQUIRED INSIDE A GROUP READS AGAINST THE SUB-QUESTION. This is the case
+   * that proves the recursion looks the sub-question up rather than reusing
+   * the group: "this is required", not "Add at least one next of kin".
+   */
+  it("reads a blank required sub-question against that question", () => {
+    expect(
+      said({
+        code: "REQUIRED",
+        entry: 1,
+        entryCount: 1,
+        item: "Next of kin",
+        subFieldId: 101,
+        subFieldLabel: "Full name",
+      })
+    ).toBe("Full name: this is required")
+  })
+
+  /** An unknown code with no sub-question wrapping still reaches the catch-all. */
+  it("falls back to the catch-all for a code it does not know", () => {
+    expect(said({ code: "SOMETHING_NEW" })).toBe(CATCH_ALL_SAID)
   })
 })

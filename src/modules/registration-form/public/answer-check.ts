@@ -77,6 +77,18 @@ export type RefusalCode =
   | "OPTION_NOT_OFFERED"
   | "DATE_EXPECTED"
   | "ANSWER_SHAPE_UNEXPECTED"
+  // B209's repeating group and exam results grid. One code per drawn
+  // sentence, because the sentences are the spec and the server sends only
+  // the code and its operands.
+  | "RESULTS_SITTING_INCOMPLETE"
+  | "RESULTS_YEAR_IN_FUTURE"
+  | "RESULTS_SITTING_HAS_NO_SUBJECTS"
+  | "RESULTS_ROW_INCOMPLETE"
+  | "RESULTS_SUBJECT_LISTED_TWICE"
+  | "RESULTS_TOO_MANY_SITTINGS"
+  | "RESULTS_CREDIT_MISSING"
+  | "RESULTS_TOO_FEW_CREDITS"
+  | "GROUP_TOO_FEW_ENTRIES"
 
 /** A refusal, with the operands the two that carry them carry. */
 export type AnswerRefusal = {
@@ -86,6 +98,37 @@ export type AnswerRefusal = {
   /** `ADMISSION_RECORD_DISAGREES` only. */
   lockedKey?: string
   recordValue?: string
+  /**
+   * B209'S PREFIXES. The five per-sitting refusals and the sub-question ones
+   * are PREFIXED only when there is more than one sitting or entry — the
+   * canvas writes `S0.length > 1 ? "Sitting " + (i + 1) + ": " : ""` — so both
+   * the index and the count travel, and this file decides whether to draw it.
+   */
+  sitting?: number
+  sittingCount?: number
+  entry?: number
+  entryCount?: number
+  /** The group's item noun, which its sentences lowercase. */
+  item?: string
+  /** `GROUP_TOO_FEW_ENTRIES` only. */
+  min?: number
+  /** The sub-question a group's inner refusal belongs to. */
+  subFieldId?: number
+  subFieldLabel?: string
+  /** `RESULTS_SUBJECT_LISTED_TWICE` only. */
+  subject?: string
+  /**
+   * `RESULTS_TOO_MANY_SITTINGS` carries BOTH: the source compares against the
+   * coerced limit and PRINTS the raw value, so a field set to 0 enforces a
+   * limit of one and still reads "0 sittings".
+   */
+  sittings?: number | string | null
+  allowed?: number
+  /** The two credit refusals. */
+  credit?: string
+  subjects?: string[]
+  need?: number
+  have?: number
 }
 
 /** What the sentences need that is not on the field itself. */
@@ -428,6 +471,20 @@ function said(
   field: RenderableField,
   context: CheckContext
 ): string | null {
+  /*
+   * ⚠ THE SUB-QUESTION WRAP IS TESTED BEFORE THE SWITCH, NOT IN ITS DEFAULT.
+   * A sub-question's refusal arrives under its OWN code — PHONE_FORMAT for a
+   * phone inside a group — so it matches that code's own case and returns the
+   * bare sentence long before any default branch could wrap it. The wrapping
+   * is a property of the ENVELOPE, not of the code, so it is decided here.
+   *
+   * `subFieldSaid` recurses with `subFieldLabel` cleared, which is what stops
+   * this from looping.
+   */
+  if (refusal.subFieldLabel !== undefined) {
+    return subFieldSaid(refusal, field, context)
+  }
+
   switch (refusal.code) {
     case "REQUIRED":
       /*
@@ -527,7 +584,201 @@ function said(
     case "ANSWER_SHAPE_UNEXPECTED":
       return "We couldn't read this answer. Clear it and enter it again."
 
+    /*
+     * ===================================================================
+     * B209 · THE RESULTS GRID
+     * ===================================================================
+     * Five of these are per-sitting and carry the drawn prefix; the last
+     * three are about the answer as a whole and carry none. `sittingSaid`
+     * applies the prefix, so the sentences below read exactly as the canvas
+     * writes them after the prefix — lower case, because they continue it.
+     */
+    case "RESULTS_SITTING_INCOMPLETE":
+      return sittingSaid(
+        refusal,
+        "choose the exam and year, and enter your exam number."
+      )
+
+    case "RESULTS_YEAR_IN_FUTURE":
+      return sittingSaid(refusal, "the exam year can't be in the future.")
+
+    case "RESULTS_SITTING_HAS_NO_SUBJECTS":
+      return sittingSaid(refusal, "add at least one subject and grade.")
+
+    case "RESULTS_ROW_INCOMPLETE":
+      return sittingSaid(
+        refusal,
+        "every subject needs a grade, and every grade a subject."
+      )
+
+    case "RESULTS_SUBJECT_LISTED_TWICE": {
+      const subject = operand(refusal.subject)
+
+      return subject === null
+        ? null
+        : sittingSaid(refusal, `${subject} is listed twice.`)
+    }
+
+    case "RESULTS_TOO_MANY_SITTINGS": {
+      /*
+       * THE RAW VALUE IS PRINTED AND THE COERCED ONE PLURALISES, which is the
+       * source's own split: `"Use at most " + f.sittings + " sitting" +
+       * (+f.sittings === 1 ? "" : "s")`.
+       */
+      const printed = operand(refusal.sittings)
+      const allowed = Number(refusal.allowed ?? 0)
+
+      return printed === null
+        ? null
+        : `Use at most ${printed} sitting${allowed === 1 ? "" : "s"}.`
+    }
+
+    case "RESULTS_CREDIT_MISSING": {
+      const subjects = refusal.subjects ?? []
+
+      return subjects.length === 0
+        ? null
+        : `You need at least a ${refusal.credit ?? DEFAULT_CREDIT} in ${andList(subjects)}.`
+    }
+
+    case "RESULTS_TOO_FEW_CREDITS": {
+      const need = operand(refusal.need)
+      const have = operand(refusal.have)
+
+      return need === null || have === null
+        ? null
+        : `You need credits (${refusal.credit ?? DEFAULT_CREDIT} or better) in at least ${need} subjects — you have ${have}.`
+    }
+
+    /*
+     * ===================================================================
+     * B209 · THE REPEATING GROUP
+     * ===================================================================
+     */
+    case "GROUP_TOO_FEW_ENTRIES": {
+      const min = operand(refusal.min)
+      const noun = itemNoun(refusal)
+
+      /*
+       * THE SENTENCE NAMES THE NUMBER TWICE and the noun once, lowercased:
+       * "Add at least 2 — next of kin details are needed for 2 people."
+       */
+      return min === null
+        ? null
+        : `Add at least ${min} — ${noun.toLowerCase()} details are needed for ${min} people.`
+    }
+
     default:
       return null
   }
+}
+
+/** `C6` — `ExamResults::DEFAULT_CREDIT`, and the canvas's `f.credit || "C6"`. */
+const DEFAULT_CREDIT = "C6"
+
+/** The group's item noun, which defaults the way the canvas does. */
+function itemNoun(refusal: AnswerRefusal): string {
+  const given = String(refusal.item ?? "").trim()
+
+  return given === "" ? "entry" : given
+}
+
+/**
+ * "X, Y and Z" — the canvas's `andList`, which uses no Oxford comma and
+ * returns "" for an empty list.
+ */
+function andList(items: string[]): string {
+  if (items.length <= 1) {
+    return items.join("")
+  }
+
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+}
+
+/**
+ * A per-sitting sentence, prefixed ONLY when there is more than one sitting.
+ *
+ * `S0.length > 1 ? "Sitting " + (i + 1) + ": " : ""` — and the count is the
+ * RAW list's, so a blank first sitting still counts. One sitting reads
+ * "choose the exam and year…" with no prefix at all, which is why the
+ * sentences are stored lower case.
+ */
+function sittingSaid(refusal: AnswerRefusal, tail: string): string {
+  const count = Number(refusal.sittingCount ?? 0)
+  const index = Number(refusal.sitting ?? 0)
+
+  /*
+   * ⚠ UNPREFIXED, THE SENTENCE KEEPS ITS LOWER-CASE FIRST LETTER, because
+   * that is what the canvas draws. `Registration Form.dc.html:137` paints
+   * `{{ f.err }}` straight into a div with no text-transform, so a single
+   * sitting really does read "choose the exam and year…" with a small c.
+   *
+   * It looks like an oversight in the drawn artefact, and capitalising it
+   * here would be the obvious fix — but changing the case of drawn copy is
+   * still changing drawn copy, and it would put this file out of step with
+   * the canvas for a reason nobody recorded. Raised as a design ask instead.
+   */
+  if (count <= 1 || index < 1) {
+    return tail
+  }
+
+  return `Sitting ${index}: ${tail}`
+}
+
+/**
+ * A sub-question's own refusal, wrapped as the canvas wraps it:
+ * `(items.length > 1 ? it + " " + (i + 1) + " · " : "") + sf.label + ": " +
+ * e.charAt(0).toLowerCase() + e.slice(1)`.
+ *
+ * ⚠ THE INNER SENTENCE IS LOWERCASED AT ITS FIRST LETTER, because it now
+ * follows a colon. "Enter a Nigerian mobile number" becomes
+ * "Next of kin 2 · Phone number: enter a Nigerian mobile number".
+ */
+function subFieldSaid(
+  refusal: AnswerRefusal,
+  field: RenderableField,
+  context: CheckContext
+): string | null {
+  /*
+   * THE INNER REFUSAL IS READ AGAINST THE SUB-QUESTION, not the group — a
+   * phone format sentence does not depend on the group's own type, but
+   * REQUIRED does, and reading it against the group would answer
+   * "Add at least one next of kin" inside its own entry.
+   */
+  const subField = (field.subFields ?? []).find(
+    (candidate) => candidate.id === refusal.subFieldId
+  )
+
+  const inner = said(
+    { ...refusal, subFieldLabel: undefined },
+    subField ?? field,
+    context
+  )
+
+  if (inner === null) {
+    return null
+  }
+
+  const label = operand(refusal.subFieldLabel)
+
+  if (label === null) {
+    return inner
+  }
+
+  const count = Number(refusal.entryCount ?? 0)
+  const index = Number(refusal.entry ?? 0)
+  /*
+   * THE ITEM NOUN KEEPS ITS OWN CASE HERE, unlike in GROUP_TOO_FEW_ENTRIES
+   * which lowercases it mid-sentence. The canvas writes `it + " " + (i + 1) +
+   * " · "` with no transform, so a group labelled "Next of kin" reads
+   * "Next of kin 2 · Phone number: enter a Nigerian mobile number".
+   */
+  const prefix =
+    count > 1 && index >= 1 ? `${itemNoun(refusal)} ${index} · ` : ""
+
+  return `${prefix}${label}: ${lowercaseFirst(inner)}`
+}
+
+function lowercaseFirst(text: string): string {
+  return text === "" ? text : text.charAt(0).toLowerCase() + text.slice(1)
 }

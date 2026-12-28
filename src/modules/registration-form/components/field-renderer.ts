@@ -61,6 +61,35 @@ export type RenderableField = {
   max?: string | null
   accept?: string[]
   maxMB?: number | null
+
+  /*
+   * B209'S REPEATING GROUP. `itemLabel`/`minItems`/`maxItems` and not
+   * `item`/`min`/`max`: the canvas's model uses the latter, but `min` and
+   * `max` are ALREADY TAKEN above by the number bounds, and one key meaning
+   * two things by type is how a field changed from number to group carries a
+   * stale "12.5" into an entry count.
+   */
+  itemLabel?: string | null
+  minItems?: number | null
+  maxItems?: number | null
+
+  /**
+   * The group's sub-questions, served nested and shaped exactly like a
+   * question — which is what lets one renderer draw both and one checker
+   * check both.
+   */
+  subFields?: RenderableField[]
+
+  /*
+   * B209'S RESULTS GRID. `exams` is NOT a closed set: the inspector draws the
+   * four known exams as chips AND a free "add" box, so a registrar-authored
+   * name is a value this field can hold.
+   */
+  exams?: string[]
+  sittings?: number | null
+  credit?: string | null
+  minCredits?: number | null
+  mustSubjects?: string[]
   condition: null | { fieldId: number; op: string; value: string | null }
 }
 
