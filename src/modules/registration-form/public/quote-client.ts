@@ -63,6 +63,30 @@ export type Quote = {
    * colour under the fees.
    */
   assumed: boolean
+  /**
+   * WHAT THE QUOTE WAS PRICED BY — B219 §30.
+   *
+   * §30's line reads "From {school}'s fee contract v{n} · for a {state}
+   * indigene, {faculty}, {level}:", and this is where those three come from.
+   * NOT from the answers this client posted: the form is BUILT, so which
+   * question is "faculty" is the school's own configuration, resolved
+   * server-side through the locked-field ids. A client that picked an answer
+   * by guessing its meaning would name the wrong one on any form whose fields
+   * were arranged differently.
+   *
+   * These are also the values AFTER the server dropped any answer a later
+   * answer hid, so the line describes the quote rather than the form.
+   *
+   * NULL on an unquotable answer, and each field nullable within it: a form
+   * that asks no faculty question prices without one. §30's "the card is
+   * hidden until those answers exist" is decided by looking at these.
+   */
+  pricedFor: {
+    state: string | null
+    faculty: string | null
+    level: string | null
+    programmeType: string | null
+  } | null
   fees: QuotedFee[]
   /**
    * The payments these fees add up to, grouped and numbered by the server.
