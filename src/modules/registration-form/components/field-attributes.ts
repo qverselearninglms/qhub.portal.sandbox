@@ -396,3 +396,190 @@ export function megabyteChips(maxMB: number | null | undefined): Chip[] {
     on: maxMB === mb,
   }))
 }
+
+/*
+ * ===================================================================
+ * B209 · THE TWO NEW INSPECTOR PANELS
+ * ===================================================================
+ * `Registration Form Builder.dc.html:597-614`. The clamps are the builder's
+ * own and they are the reason the server's rules bound these columns the way
+ * they do: a value outside them is a hand-made write, not a registrar's.
+ */
+
+/** The sittings strip — two chips with nothing between them. */
+export const SITTINGS_CHOICES: { value: number; label: string }[] = [
+  { value: 1, label: "One sitting" },
+  { value: 2, label: "Up to two" },
+]
+
+/** The credit strip. A fourth credit is a design change, not a value. */
+export const CREDIT_CHOICES = ["C6", "C4", "B3"]
+
+/** The chip for a credit reads "C6 or better", never the bare grade. */
+export function creditChipLabel(credit: string): string {
+  return `${credit} or better`
+}
+
+export const ANOTHER_EXAM_PLACEHOLDER = "Another exam, e.g. A-Level (JUPEB)"
+
+export const ADD_REQUIRED_SUBJECT = "Add a required subject…"
+
+/** What the inspector says when the last exam would be removed. */
+export const KEEP_ONE_EXAM = "Keep at least one exam"
+
+/** `Math.min(9, Math.max(0, …))` — the credits-needed box. */
+export function clampCreditsNeeded(typed: string): number {
+  const digits = Number(typed.replace(/[^0-9]/g, "")) || 0
+
+  return Math.min(9, Math.max(0, digits))
+}
+
+/** `Math.min(10, Math.max(0, …))` — a group's minimum. */
+export function clampMinItems(typed: string): number {
+  const digits = Number(typed.replace(/[^0-9]/g, "")) || 0
+
+  return Math.min(10, Math.max(0, digits))
+}
+
+/**
+ * `Math.min(10, Math.max(1, …))` — a group's maximum.
+ *
+ * ⚠ THE FLOOR IS ONE, NOT ZERO, which is the only asymmetry between the two
+ * boxes: a group that allows no entries is a group that cannot be answered.
+ */
+export function clampMaxItems(typed: string): number {
+  const digits = Number(typed.replace(/[^0-9]/g, "")) || 1
+
+  return Math.min(10, Math.max(1, digits))
+}
+
+/**
+ * The exam chips: the four known exams, then any the registrar typed.
+ *
+ * ⚠ A REGISTRAR-AUTHORED EXAM KEEPS ITS CHIP. `EXAMS.concat(ex.filter(not in
+ * EXAMS))` — so a name added through the free box appears beside the known
+ * four and can be unticked again, rather than vanishing from the strip the
+ * moment it is saved.
+ */
+export function examChips(
+  catalogue: string[],
+  chosen: string[]
+): { label: string; on: boolean }[] {
+  const authored = chosen.filter((exam) => !catalogue.includes(exam))
+
+  return [...catalogue, ...authored].map((exam) => ({
+    label: exam,
+    on: chosen.includes(exam),
+  }))
+}
+
+/**
+ * Ticking an exam off, which REFUSES to empty the list.
+ *
+ * Returns null when the change would leave no exam at all — the caller says
+ * KEEP_ONE_EXAM instead of writing it.
+ */
+export function examsAfterToggling(
+  chosen: string[],
+  exam: string
+): string[] | null {
+  const next = chosen.includes(exam)
+    ? chosen.filter((each) => each !== exam)
+    : [...chosen, exam]
+
+  return next.length === 0 ? null : next
+}
+
+/**
+ * The sentence under the grid's panel, which reads the rule back to the
+ * registrar in words.
+ *
+ * "Applicants need C6 or better in at least 5 subjects, including English
+ * Language and Mathematics. Their best grade in each subject counts, across
+ * both sittings."
+ */
+export function resultsRuleLine(field: {
+  minCredits?: number | null
+  credit?: string | null
+  mustSubjects?: string[]
+  sittings?: number | null
+}): string {
+  const need = Number(field.minCredits ?? 0) || 0
+  const credit = field.credit ?? "C6"
+  const must = field.mustSubjects ?? []
+
+  const head =
+    need > 0
+      ? `Applicants need ${credit} or better in at least ${need} subjects`
+      : "No minimum number of credits"
+
+  const including = must.length === 0 ? "" : `, including ${andJoin(must)}`
+
+  const across =
+    (Number(field.sittings ?? 0) || 1) > 1
+      ? "both sittings."
+      : "the one sitting."
+
+  return `${head}${including}. Their best grade in each subject counts, across ${across}`
+}
+
+/**
+ * The sentence under the group's panel.
+ *
+ * ⚠ "entries" PLURALISES ON THE MAXIMUM AND THE NOUN DOES NOT, which reads
+ * oddly — "up to 2 next of kin entries" — and is what the canvas writes:
+ * `(+f.max || 1) === 1 ? "" : " entries"`. The noun is the registrar's own
+ * word and cannot be pluralised mechanically, so the canvas adds a countable
+ * one after it rather than guessing a plural.
+ */
+export function groupRuleLine(field: {
+  minItems?: number | null
+  maxItems?: number | null
+  itemLabel?: string | null
+}): string {
+  const min = Number(field.minItems ?? 0) || 0
+  const max = Number(field.maxItems ?? 0) || 1
+  const noun = (field.itemLabel ?? "").trim() || "entry"
+
+  const floor = min > 0 ? `at least ${min} and ` : ""
+  const plural = max === 1 ? "" : " entries"
+
+  return `Applicants add ${floor}up to ${max} ${noun.toLowerCase()}${plural}. Each one asks the questions below.`
+}
+
+/** "X, Y and Z" — the builder's own join, with no Oxford comma. */
+function andJoin(items: string[]): string {
+  if (items.length <= 1) {
+    return items.join("")
+  }
+
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+}
+
+/** A new sub-question, as "+ Add a question" creates one. */
+export const NEW_SUB_QUESTION_LABEL = "New question"
+
+/**
+ * The options a sub-question gets when it BECOMES a dropdown.
+ *
+ * `if (type === "select" && !options.length) options = ["Option 1",
+ * "Option 2"]` — seeded, because an empty dropdown is a publish block the
+ * registrar did not ask for by changing a type.
+ */
+export const SEEDED_SUB_OPTIONS = ["Option 1", "Option 2"]
+
+/** Whether a sub-question can move up: everything but the first. */
+export function canMoveSubUp(index: number): boolean {
+  return index > 0
+}
+
+/**
+ * Whether a sub-question can be removed.
+ *
+ * ⚠ THE LAST ONE CANNOT BE. `rmOn: sub.length > 1` — a group with no
+ * questions is the GROUP_ASKS_NOTHING publish block, so the builder keeps it
+ * out of that state rather than letting the registrar walk into it.
+ */
+export function canRemoveSub(count: number): boolean {
+  return count > 1
+}

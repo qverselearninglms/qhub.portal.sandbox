@@ -217,6 +217,19 @@ export type RegistrationPaletteRow = {
   takesRequired: boolean
   takesCondition: boolean
   canBeConditionSource: boolean
+
+  /*
+   * B209'S TWO COMPOSITE TYPES, each flag answering a different question the
+   * inspector asks. `repeats` is "does it hold a list of entries", which
+   * decides the item noun and the entry bounds; `holdsSubFields` is "does it
+   * hold questions of its own", which decides the sub-question editor; and
+   * `takesExams` is the grid's five attributes. They are separate because a
+   * grid repeats WITHOUT holding sub-questions — its rows are subjects, not
+   * questions a registrar wrote.
+   */
+  repeats: boolean
+  holdsSubFields: boolean
+  takesExams: boolean
 }
 
 /**

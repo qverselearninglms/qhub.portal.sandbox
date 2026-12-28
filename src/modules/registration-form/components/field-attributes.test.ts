@@ -14,7 +14,22 @@ import {
   PINNED_OPTIONS_NOTE,
   acceptChips,
   boundToSend,
+  ANOTHER_EXAM_PLACEHOLDER,
+  CREDIT_CHOICES,
+  KEEP_ONE_EXAM,
+  SEEDED_SUB_OPTIONS,
+  SITTINGS_CHOICES,
   boundToShow,
+  canMoveSubUp,
+  canRemoveSub,
+  clampCreditsNeeded,
+  clampMaxItems,
+  clampMinItems,
+  creditChipLabel,
+  examChips,
+  examsAfterToggling,
+  groupRuleLine,
+  resultsRuleLine,
   megabyteChips,
   newOptionLabel,
   numberBoundToSend,
@@ -59,6 +74,9 @@ const row = (
   takesRequired: true,
   takesCondition: true,
   canBeConditionSource: true,
+  repeats: false,
+  holdsSubFields: false,
+  takesExams: false,
   ...over,
 })
 
@@ -329,6 +347,9 @@ describe("the bounds rows' gates", () => {
     takesRequired: true,
     takesCondition: true,
     canBeConditionSource: true,
+    repeats: false,
+    holdsSubFields: false,
+    takesExams: false,
   } as RegistrationPaletteRow
 
   const numberRow = {
@@ -564,5 +585,187 @@ describe("the inspector draws the branch these rules describe", () => {
   it("read the component it is asserting about", () => {
     expect(CODE.length).toBeGreaterThan(1000)
     expect(CODE).toContain("export function FieldInspector")
+  })
+})
+
+/**
+ * B209'S TWO INSPECTOR PANELS — the clamps and the read-back sentences.
+ *
+ * The clamps matter twice over: they are what the registrar's keyboard is held
+ * to, AND they are the argument for the server's bounds on these columns. A
+ * value outside them can only arrive from a hand-made write, which is why
+ * `RegistrationFormRules` can refuse it outright rather than coercing it.
+ */
+describe("B209 · the clamps the builder holds a registrar to", () => {
+  it("holds the credits needed between nought and nine", () => {
+    expect(clampCreditsNeeded("5")).toBe(5)
+    expect(clampCreditsNeeded("0")).toBe(0)
+    expect(clampCreditsNeeded("12")).toBe(9)
+    expect(clampCreditsNeeded("-3")).toBe(3)
+  })
+
+  /** Non-digits are stripped before the clamp, not rejected. */
+  it("keeps only the digits of what was typed", () => {
+    expect(clampCreditsNeeded("5 subjects")).toBe(5)
+    expect(clampCreditsNeeded("abc")).toBe(0)
+    expect(clampCreditsNeeded("")).toBe(0)
+  })
+
+  it("holds a group's minimum between nought and ten", () => {
+    expect(clampMinItems("0")).toBe(0)
+    expect(clampMinItems("10")).toBe(10)
+    expect(clampMinItems("99")).toBe(10)
+  })
+
+  /**
+   * ⚠ THE MAXIMUM'S FLOOR IS ONE, NOT NOUGHT — the only asymmetry between the
+   * two boxes. A group allowing no entries cannot be answered at all.
+   */
+  it("holds a group's maximum between one and ten", () => {
+    expect(clampMaxItems("0")).toBe(1)
+    expect(clampMaxItems("")).toBe(1)
+    expect(clampMaxItems("4")).toBe(4)
+    expect(clampMaxItems("99")).toBe(10)
+  })
+})
+
+describe("B209 · the exam chips", () => {
+  const CATALOGUE = ["WAEC (WASSCE)", "NECO (SSCE)", "NABTEB", "GCE"]
+
+  it("ticks the exams the field holds", () => {
+    const chips = examChips(CATALOGUE, ["NECO (SSCE)"])
+
+    expect(chips.map((chip) => chip.label)).toEqual(CATALOGUE)
+    expect(chips.filter((chip) => chip.on).map((chip) => chip.label)).toEqual([
+      "NECO (SSCE)",
+    ])
+  })
+
+  /**
+   * ⚠ AN EXAM THE REGISTRAR TYPED KEEPS ITS CHIP, beside the known four. The
+   * free box is how a school adds "A Level (JUPEB)", and a chip that vanished
+   * on save could never be unticked again.
+   */
+  it("keeps a chip for an exam the catalogue does not hold", () => {
+    const chips = examChips(CATALOGUE, ["WAEC (WASSCE)", "A Level (JUPEB)"])
+
+    expect(chips).toHaveLength(5)
+    expect(chips[4]).toEqual({ label: "A Level (JUPEB)", on: true })
+  })
+
+  it("adds and removes an exam", () => {
+    expect(examsAfterToggling(["WAEC (WASSCE)"], "NABTEB")).toEqual([
+      "WAEC (WASSCE)",
+      "NABTEB",
+    ])
+
+    expect(examsAfterToggling(["WAEC (WASSCE)", "NABTEB"], "NABTEB")).toEqual([
+      "WAEC (WASSCE)",
+    ])
+  })
+
+  /** The last one cannot go — the caller says KEEP_ONE_EXAM instead. */
+  it("refuses to empty the list", () => {
+    expect(examsAfterToggling(["WAEC (WASSCE)"], "WAEC (WASSCE)")).toBeNull()
+    expect(KEEP_ONE_EXAM).toBe("Keep at least one exam")
+  })
+
+  it("reads a credit chip as 'or better'", () => {
+    expect(creditChipLabel("C6")).toBe("C6 or better")
+    expect(CREDIT_CHOICES).toEqual(["C6", "C4", "B3"])
+    expect(SITTINGS_CHOICES.map((choice) => choice.label)).toEqual([
+      "One sitting",
+      "Up to two",
+    ])
+  })
+})
+
+describe("B209 · the sentence each panel reads back", () => {
+  it("says the grid's rule in words", () => {
+    expect(
+      resultsRuleLine({
+        minCredits: 5,
+        credit: "C6",
+        mustSubjects: ["English Language", "Mathematics"],
+        sittings: 2,
+      })
+    ).toBe(
+      "Applicants need C6 or better in at least 5 subjects, including English Language and Mathematics. Their best grade in each subject counts, across both sittings."
+    )
+  })
+
+  it("says so when the grid asks for no minimum", () => {
+    expect(
+      resultsRuleLine({
+        minCredits: 0,
+        credit: "C6",
+        mustSubjects: [],
+        sittings: 1,
+      })
+    ).toBe(
+      "No minimum number of credits. Their best grade in each subject counts, across the one sitting."
+    )
+  })
+
+  it("names a single required subject without a conjunction", () => {
+    expect(
+      resultsRuleLine({
+        minCredits: 1,
+        credit: "C4",
+        mustSubjects: ["Mathematics"],
+        sittings: 1,
+      })
+    ).toBe(
+      "Applicants need C4 or better in at least 1 subjects, including Mathematics. Their best grade in each subject counts, across the one sitting."
+    )
+  })
+
+  /**
+   * ⚠ "entries" PLURALISES ON THE MAXIMUM WHILE THE NOUN DOES NOT, which reads
+   * oddly and is what the canvas writes. The noun is the registrar's own word,
+   * so the canvas adds a countable one after it rather than guessing a plural.
+   */
+  it("says the group's rule, with the canvas's own awkward plural", () => {
+    expect(
+      groupRuleLine({ minItems: 1, maxItems: 2, itemLabel: "Next of kin" })
+    ).toBe(
+      "Applicants add at least 1 and up to 2 next of kin entries. Each one asks the questions below."
+    )
+  })
+
+  it("drops the floor when the group asks for no minimum", () => {
+    expect(
+      groupRuleLine({ minItems: 0, maxItems: 1, itemLabel: "Next of kin" })
+    ).toBe(
+      "Applicants add up to 1 next of kin. Each one asks the questions below."
+    )
+  })
+
+  it("falls back to 'entry' when the group names no noun", () => {
+    expect(groupRuleLine({ minItems: 0, maxItems: 1, itemLabel: null })).toBe(
+      "Applicants add up to 1 entry. Each one asks the questions below."
+    )
+  })
+})
+
+describe("B209 · editing a group's sub-questions", () => {
+  /** A group with no questions is a publish block, so the last one stays. */
+  it("refuses to remove the last question", () => {
+    expect(canRemoveSub(1)).toBe(false)
+    expect(canRemoveSub(2)).toBe(true)
+  })
+
+  it("moves every question up but the first", () => {
+    expect(canMoveSubUp(0)).toBe(false)
+    expect(canMoveSubUp(1)).toBe(true)
+  })
+
+  /**
+   * A DROPDOWN IS SEEDED WITH TWO OPTIONS when a question becomes one — an
+   * empty dropdown is a publish block the registrar did not ask for by
+   * changing a type.
+   */
+  it("seeds two options for a new dropdown", () => {
+    expect(SEEDED_SUB_OPTIONS).toEqual(["Option 1", "Option 2"])
   })
 })
