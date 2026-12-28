@@ -583,3 +583,70 @@ export function canMoveSubUp(index: number): boolean {
 export function canRemoveSub(count: number): boolean {
   return count > 1
 }
+
+/**
+ * THE SIX TYPES A SUB-QUESTION MAY TAKE, with the labels the builder draws.
+ *
+ * `regform.js:23`. A shorter list than the palette's seventeen by design: a
+ * question inside a group cannot itself be a group, a grid, a file upload, or
+ * any of the locked types — so nesting has exactly one level and the server's
+ * `SUB_FIELD_TYPES` holds the same six.
+ */
+export const SUB_QUESTION_TYPES: { value: string; label: string }[] = [
+  { value: "text", label: "Short answer" },
+  { value: "phone", label: "Phone" },
+  { value: "email", label: "Email" },
+  { value: "select", label: "Dropdown" },
+  { value: "date", label: "Date" },
+  { value: "number", label: "Number" },
+]
+
+/** "Required" or "Optional", as the sub-question's own toggle reads. */
+export function subQuestionToggleLabel(required: boolean): string {
+  return required ? "Required" : "Optional"
+}
+
+/**
+ * The sub-questions after a type change, SEEDING a new dropdown's options.
+ *
+ * Returns a fresh array — the caller writes the whole list, so nothing here
+ * mutates what React is holding.
+ */
+export function subFieldsAfterTypeChange(
+  subFields: { type: string; options?: string[] | null }[],
+  index: number,
+  type: string
+): { type: string; options?: string[] | null }[] {
+  return subFields.map((each, at) => {
+    if (at !== index) {
+      return each
+    }
+
+    const keepsOptions = type === "select"
+    const hasOptions = (each.options ?? []).length > 0
+
+    return {
+      ...each,
+      type,
+      options: keepsOptions
+        ? hasOptions
+          ? each.options
+          : SEEDED_SUB_OPTIONS
+        : null,
+    }
+  })
+}
+
+/** The sub-questions with the one at `index` swapped with the one above it. */
+export function subFieldsAfterMovingUp<T>(subFields: T[], index: number): T[] {
+  if (index <= 0) {
+    return subFields
+  }
+
+  const next = [...subFields]
+  const above = next[index - 1]
+  next[index - 1] = next[index]
+  next[index] = above
+
+  return next
+}

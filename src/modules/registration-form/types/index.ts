@@ -85,6 +85,27 @@ export type RegistrationField = RegistrationFieldRules & {
     op: string
     value: string | null
   }
+
+  /*
+   * B209'S TWO COMPOSITE TYPES. All optional, because a response cached from
+   * before this deploy is a real thing a browser can be holding — the same
+   * reason `programmeFacets` is optional on the draft.
+   *
+   * `subFields` holds a group's own questions. They are RegistrationFields
+   * themselves, which is what lets the inspector and the renderer reuse every
+   * control they already have for a plain field — but they carry no step and
+   * never appear in a step's own `fields`.
+   */
+  itemLabel?: string | null
+  minItems?: number | null
+  maxItems?: number | null
+  subFields?: RegistrationField[]
+
+  exams?: string[]
+  sittings?: number | null
+  credit?: string | null
+  minCredits?: number | null
+  mustSubjects?: string[]
 }
 
 /**
@@ -189,6 +210,22 @@ export type RegistrationDraft = {
     string,
     { faculty: string | null; type: string | null }
   >
+
+  /*
+   * THE LISTS B209'S TWO PANELS ARE BUILT FROM, served beside the palette.
+   *
+   * ⚠ WITHOUT THEM NEITHER PANEL HAS A SOURCE and a grid cannot be configured
+   * at all: the palette says a type "takesExams", not which exams. Holding a
+   * copy here instead would be a second list to disagree with the server's —
+   * and since the server measures the required subjects against its own, a
+   * subject offered here but absent there would be chosen, saved, and then
+   * refused on publish.
+   *
+   * No grades: the builder sets the credit from a closed strip of three and
+   * never shows a grade. The applicant's form draws those, from the public
+   * payload's own `examReference`.
+   */
+  examReference?: { exams: string[]; subjects: string[] }
 }
 
 /**

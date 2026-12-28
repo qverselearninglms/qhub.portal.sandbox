@@ -9,6 +9,26 @@ import {
   PROGRAMME_APPLICANTS_NOTE,
   PROGRAMME_OPTIONS_NOTE,
   programmeList,
+  ADD_REQUIRED_SUBJECT,
+  NEW_SUB_QUESTION_LABEL,
+  SUB_QUESTION_TYPES,
+  canMoveSubUp,
+  canRemoveSub,
+  subFieldsAfterMovingUp,
+  subFieldsAfterTypeChange,
+  subQuestionToggleLabel,
+  ANOTHER_EXAM_PLACEHOLDER,
+  CREDIT_CHOICES,
+  KEEP_ONE_EXAM,
+  SITTINGS_CHOICES,
+  clampCreditsNeeded,
+  clampMaxItems,
+  clampMinItems,
+  creditChipLabel,
+  examChips,
+  examsAfterToggling,
+  groupRuleLine,
+  resultsRuleLine,
 } from "./field-attributes"
 import {
   type Confirm,
@@ -123,6 +143,197 @@ const SELECT = {
   color: "var(--txt)",
 } as const
 
+/**
+ * THE QUESTIONS INSIDE A REPEATING GROUP — `Registration Form Builder.dc.html`
+ * lines 607-614.
+ *
+ * ⚠ EVERY CONTROL WRITES THE WHOLE LIST, which is why there is no per-question
+ * route to keep in step with this one: the server's `writeSubFields` takes the
+ * array and reconciles it, keeping a row whose `id` is sent so that answers
+ * already submitted against it are not orphaned. So a rename keeps the id and
+ * an omission deletes the row.
+ */
+function SubQuestionEditor({
+  field,
+  mayWrite,
+  onWrite,
+}: {
+  field: RegistrationField
+  mayWrite: boolean
+  onWrite: (subFields: RegistrationField[]) => void
+}) {
+  const subFields = field.subFields ?? []
+
+  /*
+   * Deep-copied before every edit. These rows are nested objects inside the
+   * draft react-query holds, and writing through them would mutate cache a
+   * later render still reads.
+   */
+  const edited = () =>
+    JSON.parse(JSON.stringify(subFields)) as RegistrationField[]
+
+  return (
+    <>
+      {subFields.map((subField, index) => (
+        <div
+          key={subField.id}
+          style={{
+            background: "var(--panel)",
+            borderRadius: 10,
+            padding: "10px 12px",
+            marginBottom: 6,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input
+              defaultValue={subField.label}
+              disabled={!mayWrite}
+              aria-label={`Question ${index + 1}`}
+              onBlur={(event) => {
+                if (event.target.value === subField.label) {
+                  return
+                }
+
+                const next = edited()
+                next[index].label = event.target.value
+                onWrite(next)
+              }}
+              style={{ ...BOX, flex: 1, minWidth: 0 }}
+            />
+
+            {canMoveSubUp(index) ? (
+              <button
+                type="button"
+                disabled={!mayWrite}
+                aria-label={`Move ${subField.label || "this question"} up`}
+                onClick={() => onWrite(subFieldsAfterMovingUp(edited(), index))}
+                style={ICON_BUTTON}
+              >
+                ↑
+              </button>
+            ) : null}
+
+            {/*
+             * THE LAST QUESTION HAS NO REMOVE BUTTON. A group that asks
+             * nothing is the GROUP_ASKS_NOTHING publish block, so the builder
+             * keeps the registrar out of that state rather than letting them
+             * walk into it and meet a refusal at publish.
+             */}
+            {canRemoveSub(subFields.length) ? (
+              <button
+                type="button"
+                disabled={!mayWrite}
+                aria-label={`Remove ${subField.label || "this question"}`}
+                onClick={() =>
+                  onWrite(edited().filter((_, at) => at !== index))
+                }
+                style={ICON_BUTTON}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <select
+              value={subField.type}
+              disabled={!mayWrite}
+              aria-label={`What ${subField.label || "this question"} asks for`}
+              onChange={(event) =>
+                onWrite(
+                  subFieldsAfterTypeChange(
+                    edited(),
+                    index,
+                    event.target.value
+                  ) as RegistrationField[]
+                )
+              }
+              style={{ ...BOX, flex: 1, minWidth: 0 }}
+            >
+              {SUB_QUESTION_TYPES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={!mayWrite}
+              aria-pressed={subField.required}
+              onClick={() => {
+                const next = edited()
+                next[index].required = !next[index].required
+                onWrite(next)
+              }}
+              style={CHIP(subField.required)}
+            >
+              {subQuestionToggleLabel(subField.required)}
+            </button>
+          </div>
+
+          {subField.type === "select" ? (
+            <input
+              defaultValue={(subField.options ?? []).join(", ")}
+              disabled={!mayWrite}
+              aria-label={`Options for ${subField.label || "this question"}`}
+              onBlur={(event) => {
+                const next = edited()
+                next[index].options = event.target.value
+                  .split(",")
+                  .map((option) => option.trim())
+                  .filter(Boolean)
+                onWrite(next)
+              }}
+              style={{ ...BOX, width: "100%" }}
+            />
+          ) : null}
+        </div>
+      ))}
+
+      <button
+        type="button"
+        disabled={!mayWrite}
+        onClick={() => {
+          const next = edited()
+          next.push({
+            id: -(next.length + 1),
+            label: NEW_SUB_QUESTION_LABEL,
+            type: "text",
+            required: false,
+          } as RegistrationField)
+          onWrite(next)
+        }}
+        style={{
+          background: "none",
+          border: 0,
+          fontSize: 12,
+          fontWeight: 500,
+          color: "var(--accent)",
+          cursor: "pointer",
+          padding: "4px 0",
+          textAlign: "left",
+        }}
+      >
+        + Add a question
+      </button>
+    </>
+  )
+}
+
+const ICON_BUTTON = {
+  background: "none",
+  border: 0,
+  color: "var(--txt3)",
+  cursor: "pointer",
+  fontSize: 14,
+  lineHeight: 1,
+  padding: "4px 6px",
+} as const
+
 const CHIP = (on: boolean) =>
   ({
     fontSize: 12,
@@ -235,6 +446,23 @@ function Panel({
   const [help, setHelp] = useState(field.help ?? "")
   const [placeholder, setPlaceholder] = useState(field.placeholder ?? "")
   const [options, setOptions] = useState<string[]>(field.options ?? [])
+
+  /*
+   * B209'S DRAFTED BOXES. The chips and the two selects commit on change and
+   * hold nothing, for the reason the condition's selects do — a choice from a
+   * closed list is complete the moment it is made. These four are typed, so
+   * they draft and commit on blur.
+   *
+   * `examToAdd` is the exception that holds nothing on the server at all: it
+   * is the free box's own buffer, cleared the moment its value becomes a chip.
+   */
+  const [examToAdd, setExamToAdd] = useState("")
+  const [creditsNeeded, setCreditsNeeded] = useState(
+    String(field.minCredits ?? 0)
+  )
+  const [itemLabel, setItemLabel] = useState(field.itemLabel ?? "")
+  const [minItems, setMinItems] = useState(String(field.minItems ?? 0))
+  const [maxItems, setMaxItems] = useState(String(field.maxItems ?? 1))
   const [minLength, setMinLength] = useState(boundToShow(field.minLength))
   const [maxLength, setMaxLength] = useState(boundToShow(field.maxLength))
   const [min, setMin] = useState(field.min ?? "")
@@ -805,6 +1033,331 @@ function Panel({
             ))}
           </div>
           <FieldRefusal refusal={refusal} at="maxMB" />
+        </>
+      ) : null}
+
+      {/*
+       * ===================================================================
+       * B209 · THE RESULTS GRID'S PANEL
+       * ===================================================================
+       * `Registration Form Builder.dc.html:597-605`. The chips COMMIT ON
+       * PRESS and hold no draft state, for the reason the condition's selects
+       * do: a choice from a closed list is complete the moment it is made.
+       * Only the two typed boxes are drafted and committed on blur.
+       */}
+      {(row?.takesExams ?? false) ? (
+        <>
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>Exams offered</div>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            {examChips(
+              draft?.examReference?.exams ?? [],
+              field.exams ?? []
+            ).map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                disabled={!mayWrite}
+                aria-pressed={chip.on}
+                onClick={() => {
+                  const next = examsAfterToggling(field.exams ?? [], chip.label)
+
+                  /*
+                   * THE LAST EXAM CANNOT GO. `exams` is `array|min:1` on the
+                   * server, and this is the builder's own refusal rather
+                   * than a 422 — the same shape the accepted-files strip
+                   * already uses.
+                   */
+                  if (next === null) {
+                    setRefusal({ at: "exams", said: KEEP_ONE_EXAM })
+
+                    return
+                  }
+
+                  commit({ exams: next }, "exams")
+                }}
+                style={CHIP(chip.on)}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          {/*
+           * THE FREE BOX, which is why `exams` is NOT allow-listed against the
+           * catalogue on the server: a registrar-authored name is a value this
+           * screen produces.
+           */}
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <input
+              value={examToAdd}
+              disabled={!mayWrite}
+              placeholder={ANOTHER_EXAM_PLACEHOLDER}
+              onChange={(event) => setExamToAdd(event.target.value)}
+              style={{ ...BOX, flex: 1, minWidth: 0 }}
+            />
+            <button
+              type="button"
+              disabled={!mayWrite}
+              onClick={() => {
+                const typed = examToAdd.trim()
+
+                if (typed === "") {
+                  return
+                }
+
+                if (!(field.exams ?? []).includes(typed)) {
+                  commit({ exams: [...(field.exams ?? []), typed] }, "exams")
+                }
+
+                setExamToAdd("")
+              }}
+              style={{
+                background: "none",
+                border: 0,
+                fontSize: 12,
+                fontWeight: 500,
+                color: "var(--accent)",
+                cursor: "pointer",
+                alignSelf: "center",
+              }}
+            >
+              Add
+            </button>
+          </div>
+          <FieldRefusal refusal={refusal} at="exams" />
+
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>Sittings</div>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            {SITTINGS_CHOICES.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                disabled={!mayWrite}
+                aria-pressed={(field.sittings ?? 1) === choice.value}
+                onClick={() => commit({ sittings: choice.value }, "sittings")}
+                style={CHIP((field.sittings ?? 1) === choice.value)}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>Credit</div>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            {CREDIT_CHOICES.map((credit) => (
+              <button
+                key={credit}
+                type="button"
+                disabled={!mayWrite}
+                aria-pressed={(field.credit ?? "C6") === credit}
+                onClick={() => commit({ credit }, "credit")}
+                style={CHIP((field.credit ?? "C6") === credit)}
+              >
+                {creditChipLabel(credit)}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>Credits needed</div>
+          <input
+            value={creditsNeeded}
+            disabled={!mayWrite}
+            inputMode="numeric"
+            onChange={(event) => setCreditsNeeded(event.target.value)}
+            onBlur={() =>
+              commit(
+                { minCredits: clampCreditsNeeded(creditsNeeded) },
+                "minCredits",
+                () => setCreditsNeeded(String(field.minCredits ?? 0))
+              )
+            }
+            style={{ ...BOX, width: 80 }}
+          />
+          <FieldRefusal refusal={refusal} at="minCredits" />
+
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>
+            Required subjects
+          </div>
+          {(field.mustSubjects ?? []).map((subject) => (
+            <div
+              key={subject}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 12.5,
+                padding: "3px 0",
+              }}
+            >
+              <span>{subject}</span>
+              <button
+                type="button"
+                disabled={!mayWrite}
+                aria-label={`Stop requiring ${subject}`}
+                onClick={() =>
+                  commit(
+                    {
+                      mustSubjects: (field.mustSubjects ?? []).filter(
+                        (each) => each !== subject
+                      ),
+                    },
+                    "mustSubjects"
+                  )
+                }
+                style={{
+                  marginLeft: "auto",
+                  background: "none",
+                  border: 0,
+                  color: "var(--txt3)",
+                  cursor: "pointer",
+                  fontSize: 14,
+                  lineHeight: 1,
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <select
+            value=""
+            disabled={!mayWrite}
+            aria-label="Add a required subject"
+            onChange={(event) => {
+              if (event.target.value === "") {
+                return
+              }
+
+              commit(
+                {
+                  mustSubjects: [
+                    ...(field.mustSubjects ?? []),
+                    event.target.value,
+                  ],
+                },
+                "mustSubjects"
+              )
+            }}
+            style={{ ...BOX, width: "100%", marginTop: 4 }}
+          >
+            <option value="">{ADD_REQUIRED_SUBJECT}</option>
+            {(draft?.examReference?.subjects ?? [])
+              .filter(
+                (subject) => !(field.mustSubjects ?? []).includes(subject)
+              )
+              .map((subject) => (
+                <option key={subject} value={subject}>
+                  {subject}
+                </option>
+              ))}
+          </select>
+          <FieldRefusal refusal={refusal} at="mustSubjects" />
+
+          {/* The rule, read back to the registrar in words. */}
+          <div
+            style={{
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+              color: "var(--txt2)",
+              lineHeight: 1.55,
+              marginTop: 12,
+            }}
+          >
+            {resultsRuleLine(field)}
+          </div>
+        </>
+      ) : null}
+
+      {/*
+       * ===================================================================
+       * B209 · THE REPEATING GROUP'S PANEL
+       * ===================================================================
+       * `Registration Form Builder.dc.html:607-614`. The sub-question list is
+       * written by REPLACING the whole array, which is how every control on
+       * this panel edits it — so there is no per-question route to keep in
+       * step with this one.
+       */}
+      {(row?.repeats ?? false) ? (
+        <>
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>
+            What each one is called
+          </div>
+          <input
+            value={itemLabel}
+            disabled={!mayWrite}
+            onChange={(event) => setItemLabel(event.target.value)}
+            onBlur={() =>
+              commit({ itemLabel }, "itemLabel", () =>
+                setItemLabel(field.itemLabel ?? "")
+              )
+            }
+            style={{ ...BOX, width: "100%" }}
+          />
+          <FieldRefusal refusal={refusal} at="itemLabel" />
+
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            <div>
+              <div style={{ ...LABEL, marginBottom: 6 }}>At least</div>
+              <input
+                value={minItems}
+                disabled={!mayWrite}
+                inputMode="numeric"
+                onChange={(event) => setMinItems(event.target.value)}
+                onBlur={() =>
+                  commit(
+                    { minItems: clampMinItems(minItems) },
+                    "minItems",
+                    () => setMinItems(String(field.minItems ?? 0))
+                  )
+                }
+                style={{ ...BOX, width: 72 }}
+              />
+            </div>
+            <div>
+              <div style={{ ...LABEL, marginBottom: 6 }}>At most</div>
+              <input
+                value={maxItems}
+                disabled={!mayWrite}
+                inputMode="numeric"
+                onChange={(event) => setMaxItems(event.target.value)}
+                onBlur={() =>
+                  commit(
+                    { maxItems: clampMaxItems(maxItems) },
+                    "maxItems",
+                    () => setMaxItems(String(field.maxItems ?? 1))
+                  )
+                }
+                style={{ ...BOX, width: 72 }}
+              />
+            </div>
+          </div>
+          <FieldRefusal refusal={refusal} at="minItems" />
+          <FieldRefusal refusal={refusal} at="maxItems" />
+
+          <div style={{ ...LABEL, margin: "14px 0 6px" }}>
+            Questions inside it
+          </div>
+          <SubQuestionEditor
+            field={field}
+            mayWrite={mayWrite}
+            onWrite={(subFields) => commit({ subFields }, "subFields")}
+          />
+          <FieldRefusal refusal={refusal} at="subFields" />
+
+          <div
+            style={{
+              background: "var(--panel)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+              color: "var(--txt2)",
+              lineHeight: 1.55,
+              marginTop: 12,
+            }}
+          >
+            {groupRuleLine(field)}
+          </div>
         </>
       ) : null}
 

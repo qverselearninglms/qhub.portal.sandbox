@@ -19,7 +19,11 @@ import {
   KEEP_ONE_EXAM,
   SEEDED_SUB_OPTIONS,
   SITTINGS_CHOICES,
+  SUB_QUESTION_TYPES,
   boundToShow,
+  subFieldsAfterMovingUp,
+  subFieldsAfterTypeChange,
+  subQuestionToggleLabel,
   canMoveSubUp,
   canRemoveSub,
   clampCreditsNeeded,
@@ -767,5 +771,98 @@ describe("B209 · editing a group's sub-questions", () => {
    */
   it("seeds two options for a new dropdown", () => {
     expect(SEEDED_SUB_OPTIONS).toEqual(["Option 1", "Option 2"])
+  })
+})
+
+describe("B209 · the six types a sub-question may take", () => {
+  /**
+   * NESTING HAS EXACTLY ONE LEVEL. A question inside a group cannot itself be
+   * a group, a grid, a file upload or a locked type — which is why this list
+   * is six where the palette is seventeen, and why the server's
+   * SUB_FIELD_TYPES holds the same six.
+   */
+  it("offers six types, not the palette's seventeen", () => {
+    expect(SUB_QUESTION_TYPES.map((choice) => choice.value)).toEqual([
+      "text",
+      "phone",
+      "email",
+      "select",
+      "date",
+      "number",
+    ])
+  })
+
+  it("names each one as the builder draws it", () => {
+    expect(SUB_QUESTION_TYPES[0].label).toBe("Short answer")
+    expect(SUB_QUESTION_TYPES[3].label).toBe("Dropdown")
+  })
+
+  it("reads a sub-question's toggle as Required or Optional", () => {
+    expect(subQuestionToggleLabel(true)).toBe("Required")
+    expect(subQuestionToggleLabel(false)).toBe("Optional")
+  })
+})
+
+describe("B209 · changing a sub-question's type", () => {
+  const rows = () => [
+    { type: "text", options: null },
+    { type: "text", options: null },
+  ]
+
+  it("seeds two options when a question becomes a dropdown", () => {
+    const next = subFieldsAfterTypeChange(rows(), 1, "select")
+
+    expect(next[1]).toEqual({
+      type: "select",
+      options: ["Option 1", "Option 2"],
+    })
+  })
+
+  /** Options the registrar already wrote are not overwritten by the seed. */
+  it("keeps options a dropdown already has", () => {
+    const next = subFieldsAfterTypeChange(
+      [{ type: "select", options: ["Yes", "No"] }],
+      0,
+      "select"
+    )
+
+    expect(next[0].options).toEqual(["Yes", "No"])
+  })
+
+  /** Only a dropdown has options, so every other type clears them. */
+  it("clears the options when a dropdown becomes something else", () => {
+    const next = subFieldsAfterTypeChange(
+      [{ type: "select", options: ["Yes", "No"] }],
+      0,
+      "date"
+    )
+
+    expect(next[0]).toEqual({ type: "date", options: null })
+  })
+
+  it("leaves the other questions alone", () => {
+    const before = rows()
+    const next = subFieldsAfterTypeChange(before, 1, "phone")
+
+    expect(next[0]).toEqual({ type: "text", options: null })
+    expect(before[1].type).toBe("text")
+  })
+})
+
+describe("B209 · reordering a group's questions", () => {
+  it("swaps a question with the one above it", () => {
+    expect(subFieldsAfterMovingUp(["a", "b", "c"], 1)).toEqual(["b", "a", "c"])
+  })
+
+  /** The first cannot move, and asking is not an error. */
+  it("leaves the first question where it is", () => {
+    expect(subFieldsAfterMovingUp(["a", "b"], 0)).toEqual(["a", "b"])
+  })
+
+  it("does not write through the array it was given", () => {
+    const before = ["a", "b"]
+    subFieldsAfterMovingUp(before, 1)
+
+    expect(before).toEqual(["a", "b"])
   })
 })
