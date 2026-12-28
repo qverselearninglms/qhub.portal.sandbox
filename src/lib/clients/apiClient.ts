@@ -275,6 +275,24 @@ export class ApiClient {
     return this.pickAuthToken() !== null
   }
 
+  /**
+   * The bearer a request sent with `{ access_token: true }` would carry.
+   *
+   * ⚠ FOR THE FEW CALLERS THAT CANNOT GO THROUGH THIS CLIENT. The admission
+   * application posts through `submit-client`, which the public registration
+   * form shares with it so that one refusal — a per-field line, a form-wide
+   * banner, "we couldn't reach the registry" — is worded once rather than
+   * twice. That module takes a `fetch`, not this client, so it needs the token
+   * itself.
+   *
+   * Same resolution as `hasAuthToken()` and as the request path, for that
+   * method's own reason: "is there a token" and "which token gets sent" can
+   * never drift apart. Prefer `{ access_token: true }` wherever it will do.
+   */
+  authToken(): string | null {
+    return this.pickAuthToken()
+  }
+
   // internal: pick token from memory then storages
   private pickAuthToken(): string | null {
     if (this.memoryToken) return this.memoryToken

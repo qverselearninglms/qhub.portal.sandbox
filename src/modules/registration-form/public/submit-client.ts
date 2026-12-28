@@ -171,6 +171,41 @@ export async function submitRegistration(
   context: SubmitContext,
   fetcher: Fetcher = fetch
 ): Promise<SubmitOutcome> {
+  return postAnswers(
+    `${baseUrl}/registration-form/${encodeURIComponent(slug)}/submissions`,
+    body,
+    context,
+    fetcher,
+    {}
+  )
+}
+
+/**
+ * THE ANSWERS, POSTED — shared by the registration form and the admission
+ * application, which differ only in where they post and who they post as.
+ *
+ * ⚠ EXTRACTED RATHER THAN COPIED, because every branch below is a sentence
+ * somebody reads. `ANSWERS_NEED_FIXING` paints the per-field lines, a named
+ * code paints the form-wide banner, and anything else paints "we couldn't
+ * reach the registry" — and an application that duplicated this would drift
+ * into saying something different about the same refusal.
+ *
+ * @param headers Extra request headers. The application sends the applicant's
+ *   bearer token here; the public registration form sends none at all, which
+ *   is the whole difference between the two callers.
+ */
+async function postAnswers(
+  url: string,
+  body: {
+    version: number
+    answers: Map<number, Answer>
+    files?: Map<number, File>
+    code: string | null
+  },
+  context: SubmitContext,
+  fetcher: Fetcher,
+  headers: Record<string, string>
+): Promise<SubmitOutcome> {
   const answers: Record<string, Answer> = {}
 
   for (const [id, value] of body.answers) {
@@ -184,13 +219,14 @@ export async function submitRegistration(
 
   try {
     response = await fetcher(
-      `${baseUrl}/registration-form/${encodeURIComponent(slug)}/submissions`,
+      url,
       files.size === 0
         ? {
             method: "POST",
             headers: {
               Accept: "application/json",
               "Content-Type": "application/json",
+              ...headers,
             },
             body: JSON.stringify({
               version: body.version,
@@ -202,7 +238,7 @@ export async function submitRegistration(
             method: "POST",
             /* NO `Content-Type`: the boundary is the body's, and naming the
                type here without it makes the parts unparseable. */
-            headers: { Accept: "application/json" },
+            headers: { Accept: "application/json", ...headers },
             body: multipartBody({
               version: body.version,
               answers,
@@ -258,6 +294,47 @@ export async function submitRegistration(
     kind: "form",
     said: formRefusalSaid(code, error, context),
   }
+}
+
+/**
+ * THE ADMISSION APPLICATION, SUBMITTED — B209 §5, stage 4.
+ *
+ * ===================================================================
+ * ⚠ NO DISCOUNT CODE, AND THAT IS NOT AN OMISSION
+ * ===================================================================
+ * `code: null`, always. An application raises no fees — the renderer draws no
+ * fee box on `kind === "apply"` — so there is no price for a code to come off.
+ * Sending one would also spend the discount-code check's rate budget, which
+ * the quote endpoint shares: thirty tries per ten minutes per tenant-and-IP,
+ * and an applicant has no use for any of them.
+ *
+ * ===================================================================
+ * POSTED AS THE APPLICANT, NOT ANONYMOUSLY
+ * ===================================================================
+ * B213 §1A: "the application never answers a public address". The server knows
+ * who is applying from the token rather than from a matric number typed into
+ * the form, which is why an application has no matric field (§1B drops it from
+ * the locked set) and why this takes a token where `submitRegistration` takes
+ * a slug.
+ */
+export async function submitApplication(
+  baseUrl: string,
+  token: string,
+  body: {
+    version: number
+    answers: Map<number, Answer>
+    files?: Map<number, File>
+  },
+  context: SubmitContext,
+  fetcher: Fetcher = fetch
+): Promise<SubmitOutcome> {
+  return postAnswers(
+    `${baseUrl}/applications/form`,
+    { ...body, code: null },
+    context,
+    fetcher,
+    { Authorization: `Bearer ${token}` }
+  )
 }
 
 /**
