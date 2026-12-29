@@ -142,7 +142,30 @@ export type RegistrationBrand = {
 }
 
 export type RegistrationSettings = {
+  /**
+   * The session's NAME, as the registrar reads it.
+   *
+   * ⚠ NO LONGER THE ONE THE FORM IS FOR — `sessionId` is, since B224 ask 4.
+   * This stays as the readable copy (and as what a form published before the
+   * column existed carries), exactly as `semesters` keeps a name beside each
+   * id. Written by the SERVER from the chosen row, never sent from here: a
+   * client that posted the pair could put a name on one session's id.
+   */
   session: string
+
+  /**
+   * The academic session this form is for — B224 ask 4.
+   *
+   * THIS IS WHAT AN APPLICATION IS FILED UNDER. `admission_applications`
+   * has a real `session_id` with a foreign key, and before this the form
+   * carried only a typed string — so a session with a typo in it resolved to
+   * nothing and the semesters dropdown came back empty with no sign of why.
+   *
+   * NULLABLE, because a form built before b224 has none and publishing it is
+   * now gated on choosing one. Null is "not chosen yet", which the publish
+   * card says out loud rather than this tab guessing at.
+   */
+  sessionId?: number | null
   opensOn: string | null
   closesOn: string | null
   lateUntil: string | null
@@ -179,6 +202,22 @@ export type RegistrationSettings = {
    * application that chose it.
    */
   semesters?: Array<{ id: number; name: string }>
+
+  /**
+   * THE SCHOOL'S ACADEMIC SESSIONS, for the Session select — B224 ask 4.2.
+   *
+   * ⚠ SERVED WITH THE DRAFT RATHER THAN FETCHED, for the reason `semesters` is:
+   * this form answers on TWO hosts, the school's own portal and the platform
+   * console, and `/academic-calendar/sessions` is the portal's route alone. A
+   * client fetching it directly would work for a registrar and 404 for a Qverse
+   * operator standing the school up — which is the reading B143 §5 forbids,
+   * since a 404 here draws as an empty list and an empty list reads as "this
+   * school has no sessions".
+   *
+   * OPTIONAL, because a version published before the key existed has none; see
+   * `sessionOptions`, which treats absent as "keep the one the form has".
+   */
+  sessions?: Array<{ id: number; name: string }>
 }
 
 export type RegistrationDraft = {

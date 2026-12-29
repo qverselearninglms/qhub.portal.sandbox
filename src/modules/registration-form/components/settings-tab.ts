@@ -222,3 +222,55 @@ export const NOT_CLEARABLE = [
   "matricPattern",
   "afterSubmitMessage",
 ] as const
+
+/**
+ * B224 ask 4.2's own sentence, for a form with no session chosen yet.
+ *
+ * ⚠ IT IS A PROMPT, NOT A BLANK. The publish card refuses a form in this state
+ * with "Choose the session this form is for." — so the control must say what
+ * the gate will say, or a registrar reads the refusal and cannot see what it
+ * is about.
+ */
+export const SESSION_UNCHOSEN = "Choose a session"
+
+/**
+ * The options the Session select draws — B224 ask 4.2.
+ *
+ * ===================================================================
+ * ⚠ THE CHOSEN SESSION IS ALWAYS AMONG THEM
+ * ===================================================================
+ * Three states make a `<select>` lose its value silently, and each one shows
+ * the registrar a form with no session over a form that has one:
+ *
+ *  - THE LIST IS NOT THERE. A version published before b224 carries no
+ *    `sessions` key at all, and absent must render as "the one it has", not as
+ *    "none".
+ *  - THE LIST IS SHORT. A school with a long history could outrun whatever cap
+ *    the read applies — dropping its oldest, including the one an old form
+ *    names.
+ *  - THE ROW IS GONE. `registration_forms.session_id` is `nullOnDelete`, so a
+ *    deleted session nulls the column rather than deleting the form; while
+ *    that read is still cached, the id is a session the list does not have.
+ *
+ * So the form's own session is prepended when the list does not already carry
+ * it, under the name the settings carry — which is the readable copy the
+ * server writes beside the id for exactly this.
+ */
+export function sessionOptions(
+  settings:
+    | {
+        session?: string
+        sessionId?: number | null
+        sessions?: Array<{ id: number; name: string }>
+      }
+    | undefined
+): Array<{ id: number; name: string }> {
+  const list = settings?.sessions ?? []
+  const chosen = settings?.sessionId
+
+  if (chosen == null || list.some((session) => session.id === chosen)) {
+    return list
+  }
+
+  return [{ id: chosen, name: settings?.session || String(chosen) }, ...list]
+}

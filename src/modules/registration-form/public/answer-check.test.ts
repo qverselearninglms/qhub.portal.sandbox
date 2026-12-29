@@ -795,6 +795,34 @@ describe("B209 · what a repeating group says when it refuses", () => {
     ).toBe("Full name: this is required")
   })
 
+  /* ───────── B224's three, each ruled verbatim ───────── */
+
+  /**
+   * ⚠ ASSERTED AGAINST THE CATCH-ALL, NOT ONLY AGAINST THE STRING. A code with
+   * no `case` falls through to "This answer didn't go through", which is a
+   * passing-looking sentence for a refusal the applicant can see nothing wrong
+   * with — so each of these also asserts it is NOT that.
+   */
+  it("says B224's three sentences, and none of them falls to the catch-all", () => {
+    for (const [code, sentence] of [
+      [
+        "SECOND_CHOICE_SAME_AS_FIRST",
+        "Choose a different programme from your first choice.",
+      ],
+      [
+        "MODE_OF_STUDY_NOT_OFFERED",
+        "That mode of study isn't one this school offers.",
+      ],
+      [
+        "START_TERM_NOT_IN_SESSION",
+        "That start term isn't one of this session's semesters.",
+      ],
+    ] as const) {
+      expect(said({ code })).toBe(sentence)
+      expect(said({ code })).not.toBe(CATCH_ALL_SAID)
+    }
+  })
+
   /** An unknown code with no sub-question wrapping still reaches the catch-all. */
   it("falls back to the catch-all for a code it does not know", () => {
     expect(said({ code: "SOMETHING_NEW" })).toBe(CATCH_ALL_SAID)

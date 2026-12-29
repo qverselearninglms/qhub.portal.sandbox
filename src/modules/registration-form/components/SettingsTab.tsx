@@ -18,6 +18,7 @@ import {
   MESSAGE_LABEL,
   OPENS_LABEL,
   SESSION_LABEL,
+  SESSION_UNCHOSEN,
   WHEN_ITS_OPEN,
   WINDOW_NOTE,
   dateError,
@@ -25,6 +26,7 @@ import {
   lateNote,
   matricNote,
   matricPatternToSend,
+  sessionOptions,
   settingsToggles,
 } from "@/modules/registration-form/components/settings-tab"
 import { useUpdateSettings } from "@/modules/registration-form/hooks/use-registration-form"
@@ -90,7 +92,6 @@ export function SettingsTab({
   const save = useUpdateSettings()
   const settings = draft?.settings
 
-  const [session, setSession] = useState(settings?.session ?? "")
   const [pattern, setPattern] = useState(settings?.matricPattern ?? "")
   const [message, setMessage] = useState(settings?.afterSubmitMessage ?? "")
 
@@ -124,16 +125,38 @@ export function SettingsTab({
         >
           <div>
             <div style={LABEL}>{SESSION_LABEL}</div>
-            <input
-              value={session}
-              onChange={(event) => setSession(event.target.value)}
-              onBlur={() =>
-                session !== (settings?.session ?? "") && commit({ session })
+            <select
+              value={settings?.sessionId ?? ""}
+              onChange={(event) =>
+                /*
+                 * ON CHANGE, NOT ON BLUR. This tab's settled split is that a
+                 * value chosen from a closed control is complete the moment it
+                 * is chosen — the blur commit above it existed only because a
+                 * PATCH per keystroke would write every half-typed session
+                 * string, and there are no keystrokes any more.
+                 */
+                commit({ sessionId: Number(event.target.value) })
               }
               disabled={!mayWrite}
               aria-label={SESSION_LABEL}
               style={BOX}
-            />
+            >
+              {/*
+                THE EMPTY OPTION IS DRAWN ONLY WHILE NOTHING IS CHOSEN, so a
+                form that has a session cannot be set back to none by a stray
+                click — the publish gate's own sentence is the way out of that
+                state, not a blank row in the list.
+              */}
+              {settings?.sessionId == null && (
+                <option value="">{SESSION_UNCHOSEN}</option>
+              )}
+
+              {sessionOptions(settings).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

@@ -97,6 +97,19 @@ export type RefusalCode =
    * answer, and not in `checkAnswer`, which is handed one.
    */
   | "SECOND_CHOICE_SAME_AS_FIRST"
+  /*
+   * B224 asks 3 and 4 — the two the SERVER raises and this form cannot. Both
+   * are refusals on a LOCKED question whose options the applicant picked from,
+   * so the drawn form cannot produce either: they arrive when something posted
+   * an answer the form never offered, or when a registrar changed the form's
+   * session between the applicant loading it and submitting.
+   *
+   * They are here for the same reason every server-only code is — a refusal
+   * with no sentence falls to the catch-all, which says "This answer didn't go
+   * through" about an answer the applicant cannot see anything wrong with.
+   */
+  | "MODE_OF_STUDY_NOT_OFFERED"
+  | "START_TERM_NOT_IN_SESSION"
 
 /** A refusal, with the operands the two that carry them carry. */
 export type AnswerRefusal = {
@@ -692,6 +705,14 @@ function said(
      */
     case "SECOND_CHOICE_SAME_AS_FIRST":
       return "Choose a different programme from your first choice."
+
+    /* B224 ask 3's own sentence, for the mode that refuses loudly. */
+    case "MODE_OF_STUDY_NOT_OFFERED":
+      return "That mode of study isn't one this school offers."
+
+    /* B224 ask 4.3's own sentence. */
+    case "START_TERM_NOT_IN_SESSION":
+      return "That start term isn't one of this session's semesters."
 
     default:
       return null
