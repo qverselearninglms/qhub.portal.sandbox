@@ -19,6 +19,21 @@ import { studentFormView } from "@/modules/registration-form/public/public-form-
  * §1A ruled: `/admission/apply`, inside the signed-in shell.
  *
  * ===================================================================
+ * ⚠ `admission` IS A REAL SEGMENT HERE, AND ITS SIBLINGS HAVE NONE
+ * ===================================================================
+ * `(admission)` and `(routes)` are both PARENTHESISED, so they contribute
+ * nothing to the URL: this file at `(admission)/(routes)/apply/` would have
+ * answered `/apply`, not `/admission/apply`, and the first draft of it did.
+ * `nav.config.ts:867-876` records the same mistake being made once before —
+ * "that path has never been a route … the old value 404'd from this nav item".
+ *
+ * So the directory carries a real `admission` segment. That makes this the one
+ * route in the area with a prefix: its siblings answer `/process-admission` and
+ * `/admission-application-form` flat. That asymmetry is deliberate — §1A names
+ * this address — and is noted here so nobody reads the extra directory as a
+ * stray and flattens it back.
+ *
+ * ===================================================================
  * ⚠ INSIDE THE PORTAL, NOT AT A PUBLIC ADDRESS
  * ===================================================================
  * §1A: "the application never answers a public address". It sits in the
