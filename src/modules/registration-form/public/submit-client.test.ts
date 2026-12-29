@@ -646,7 +646,9 @@ describe("B209 · submitting an admission application", () => {
 
     await submitApplication(BASE, "tok-123", applied(), CTX, fetcher)
 
-    expect(fetcher.mock.calls[0][0]).toBe(`${BASE}/applications/form`)
+    expect(fetcher.mock.calls[0][0]).toBe(
+      `${BASE}/admissions/applications/form`
+    )
 
     /*
      * NOTHING NAMES THE SCHOOL IN THE PATH — the host does, as it does for
@@ -655,7 +657,7 @@ describe("B209 · submitting an admission application", () => {
      * the URL would be satisfied by the host label it already carries.
      */
     expect(String(fetcher.mock.calls[0][0]).slice(BASE.length)).toBe(
-      "/applications/form"
+      "/admissions/applications/form"
     )
   })
 

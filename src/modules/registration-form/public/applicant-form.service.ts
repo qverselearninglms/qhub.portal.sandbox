@@ -44,7 +44,7 @@ const AUTH = { access_token: true } as const
  */
 export async function fetchApplicantForm(): Promise<PublicForm> {
   const answer = await apiClient.get<{ data: PublicForm }>(
-    "/applications/form",
+    "/admissions/applications/form",
     AUTH
   )
 

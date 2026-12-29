@@ -329,7 +329,7 @@ export async function submitApplication(
   fetcher: Fetcher = fetch
 ): Promise<SubmitOutcome> {
   return postAnswers(
-    `${baseUrl}/applications/form`,
+    `${baseUrl}/admissions/applications/form`,
     { ...body, code: null },
     context,
     fetcher,
