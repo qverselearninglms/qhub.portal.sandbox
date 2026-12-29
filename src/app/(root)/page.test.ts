@@ -12,6 +12,7 @@ import type { ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ADMISSION_HUB_PATH } from "@/config/nav.config"
 import type { TenantBranding } from "@/lib/tenant/types"
 import { OFFLINE_WITHHELD } from "@/modules/public-site/drawn"
 import type { PublicSite, PublicSiteSection } from "@/modules/public-site/types"
@@ -299,20 +300,60 @@ describe("the template university site", () => {
     expect(dangling).toEqual([])
   })
 
-  it("sends the Apply controls at the application form that ships", () => {
-    // Repointed, not merely emptied: two in NavBar (desktop and mobile) and
-    // one in InfoBar, all at the live route on the same surface.
-    const form = "/admission-application-form"
+  /*
+   * THE THREE PUBLIC APPLY CONTROLS SEND A READER AT THE HUB — B209 §5
+   * stage 5. Two in NavBar (desktop and mobile) and one in InfoBar.
+   *
+   * ⚠ THEY NO LONGER HOLD A PATH LITERAL, so `linkTargets` cannot see them:
+   * all three take `ADMISSION_HUB_PATH` from `nav.config`. That is the point
+   * of the constant — the reasoning lives in one docblock instead of three —
+   * and it is why this case counts the identifier and checks the literals are
+   * GONE, rather than counting a string.
+   */
+  const HUB_REF = "ADMISSION_HUB_PATH"
+
+  /** How many times a file names the hub constant as a link target. */
+  const hubRefs = (file: string): number =>
+    (
+      readFileSync(join(SRC, file), "utf8").match(
+        new RegExp(`href=\\{[^}]*\\b${HUB_REF}\\b`, "g")
+      ) ?? []
+    ).length
+
+  it("sends the Apply controls at the hub, not at either application form", () => {
+    /*
+     * REPOINTED, NOT MERELY EMPTIED. A control that lost its href would also
+     * stop naming a form, so the count is asserted before the absence.
+     */
+    expect(hubRefs(NAVBAR)).toBe(2)
+    expect(hubRefs(INFOBAR)).toBe(1)
+
+    /* And neither bar names either form any more. */
+    const forms = ["/admission-application-form", "/admission/apply"]
 
     expect(
-      linkTargets(NAVBAR).filter((target) => target === form)
-    ).toHaveLength(2)
-    expect(
-      linkTargets(INFOBAR).filter((target) => target === form)
-    ).toHaveLength(1)
+      [NAVBAR, INFOBAR].flatMap((file) =>
+        linkTargets(file)
+          .filter((target) => forms.includes(target))
+          .map((target) => `${file} → ${target}`)
+      )
+    ).toEqual([])
+  })
+
+  it("sends them at a route that exists", () => {
+    /*
+     * THE CALIBRATION. `/process-admission` is one flat segment because
+     * `(admission)` and `(routes)` are both parenthesised route groups — the
+     * trap `nav.config.ts:867-876` records being hit once before — so the
+     * directory is looked for under both of them and not under an
+     * `admission` segment.
+     */
+    expect(ADMISSION_HUB_PATH).toBe("/process-admission")
 
     expect(
-      existsSync(join(SRC, "app", "(admission)", "(routes)", form.slice(1)))
+      existsSync(
+        join(SRC, "app", "(admission)", "(routes)", ADMISSION_HUB_PATH.slice(1))
+      )
     ).toBe(true)
   })
 })

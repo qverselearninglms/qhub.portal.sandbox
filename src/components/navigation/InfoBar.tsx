@@ -10,6 +10,7 @@ import {
   SUPPORT_PHONE,
   UNIVERSITY_NAME,
 } from "@/config/global.config"
+import { ADMISSION_HUB_PATH } from "@/config/nav.config"
 import { useInstitutionName } from "@/lib/tenant/tenant-context"
 
 const Divider = ({ className }: { className?: string }) => (
@@ -97,8 +98,12 @@ export default function InfoBar() {
 
             <Divider className="hidden sm:block" />
 
+            {/*
+             * THE HUB, NOT THE FORM — see ADMISSION_HUB_PATH. The third of the
+             * three public Apply controls, and the only one outside NavBar.
+             */}
             <BarLink
-              href="/admission-application-form"
+              href={ADMISSION_HUB_PATH}
               className="hidden sm:inline-flex"
             >
               Apply now

@@ -9,7 +9,11 @@ import { ArrowRight, LogOut, Menu, X } from "lucide-react"
 import ThemeToggle from "../ThemeToggle"
 import Logo from "@/components/branding/Logo"
 import { useTenantChrome } from "@/lib/tenant/chrome"
-import { roleDashboardPath, UserRole } from "@/config/nav.config"
+import {
+  ADMISSION_HUB_PATH,
+  roleDashboardPath,
+  UserRole,
+} from "@/config/nav.config"
 import { cn } from "@/lib/utils"
 
 /**
@@ -147,9 +151,13 @@ export default function NavBar() {
                 "shadow-sm shadow-primary/25 transition-all duration-200",
                 "hover:-translate-y-px hover:shadow-md hover:shadow-primary/35"
               )}
-              href={
-                isAuthenticated ? dashboardHref : "/admission-application-form"
-              }
+              /*
+               * THE HUB, NOT THE FORM — see ADMISSION_HUB_PATH, which carries
+               * the reasoning: this control draws for a signed-out reader, so
+               * it cannot read the stage-5 switch, and the hub's own button
+               * reads it after sign-in instead.
+               */
+              href={isAuthenticated ? dashboardHref : ADMISSION_HUB_PATH}
             >
               {isAuthenticated ? "Dashboard" : "Apply Now"}
               <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -229,11 +237,8 @@ export default function NavBar() {
 
               <div className="mt-3 flex items-center gap-2 border-t border-border pt-4">
                 <Link
-                  href={
-                    isAuthenticated
-                      ? dashboardHref
-                      : "/admission-application-form"
-                  }
+                  /* The desktop CTA's target, same reasoning. */
+                  href={isAuthenticated ? dashboardHref : ADMISSION_HUB_PATH}
                   onClick={closeMenu}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-xs font-bold tracking-[0.08em] text-primary-foreground uppercase"
                 >
