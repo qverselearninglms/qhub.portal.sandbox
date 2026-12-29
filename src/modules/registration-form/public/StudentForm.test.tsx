@@ -1067,6 +1067,96 @@ describe("the programme question, as a student meets it", () => {
 
     expect(offered("Programme")).toHaveLength(3)
   })
+
+  /**
+   * THE SECOND CHOICE IS CLEARED TOO — B224 ask 5.
+   *
+   * ===================================================================
+   * THE DEFECT THIS CASE EXISTS FOR
+   * ===================================================================
+   * The handler asked `fields.find(isProgrammeField)` — the FIRST programme
+   * question and no other. That was right while an application had one. B224
+   * ask 5 makes the second choice a programme picker with the same filtering,
+   * so a faculty change now invalidates two answers and the handler cleared
+   * one.
+   *
+   * ⚠ WHY THE STORE AND NOT THE DOM. Render blanks a stale select whether or
+   * not the handler cleared it, so an on-screen assertion passes with the
+   * `find` still in place. The stored answer is the thing only the handler
+   * writes — and it is what a resumed draft is rebuilt from and what submit
+   * sends, so a stale name surviving there is a programme the applicant never
+   * chose being submitted under a faculty that does not offer it.
+   */
+  it("clears every programme answer the new faculty no longer offers", () => {
+    const store = memory()
+
+    const SECOND = field({
+      id: 32,
+      type: "programme",
+      label: "Second choice programme",
+      required: false,
+      options: [
+        "B.Sc. Microbiology",
+        "B.Sc. Computer Science",
+        "Certificate in Education",
+      ],
+    })
+
+    mount(
+      {
+        programmeFacets: FACETS,
+        steps: [
+          {
+            id: 1,
+            position: 1,
+            title: "Course of study",
+            description: null,
+            fields: [FACULTY],
+          },
+          {
+            id: 2,
+            position: 2,
+            title: "Programme",
+            description: null,
+            fields: [PROGRAMME, SECOND],
+          },
+        ],
+      },
+      store
+    )
+
+    choose("Faculty", "Science")
+    click("Continue")
+    choose("Programme", "B.Sc. Microbiology")
+    choose("Second choice programme", "B.Sc. Computer Science")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    const kept = store.getItem(progressKey("kasu"))
+
+    expect(kept, "a vacuous pass if neither answer was stored").toContain(
+      "B.Sc. Microbiology"
+    )
+    expect(kept).toContain("B.Sc. Computer Science")
+
+    /* Back to faculty, where BOTH programme questions are unmounted. */
+    click("Back")
+    choose("Faculty", "Education")
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    const after = store.getItem(progressKey("kasu"))
+
+    expect(after).not.toContain("B.Sc. Microbiology")
+    expect(
+      after,
+      "the second choice is the one a `find` leaves behind"
+    ).not.toContain("B.Sc. Computer Science")
+  })
 })
 
 /**

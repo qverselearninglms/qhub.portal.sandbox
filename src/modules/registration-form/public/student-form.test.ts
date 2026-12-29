@@ -294,6 +294,202 @@ describe("the gate on a step", () => {
   it("has nothing to check on a review step for a form with no consent box", () => {
     expect(stepRefusals(STEPS, 2, answers(), null, CTX).size).toBe(0)
   })
+
+  /* ───────── B224 ask 5 · the second choice programme ───────── */
+
+  /**
+   * THE RULING'S OWN SENTENCE: "Refused when it equals the first choice."
+   *
+   * ⚠ THE DISCRIMINATING PART IS WHICH FIELD CARRIES THE REFUSAL. The two
+   * answers are equal symmetrically, so a build that refused both — or refused
+   * the first — passes "a match is refused" and still tells the applicant to
+   * change the answer the sentence tells them to keep.
+   */
+  describe("the second choice programme", () => {
+    const programmeSteps = (
+      first: string,
+      second: string,
+      secondRequired = false
+    ): { steps: PublicStep[]; answers: Map<number, Answer> } => ({
+      steps: [
+        {
+          ...STEPS[0],
+          title: "Programme choice",
+          fields: [
+            field({
+              id: 30,
+              position: 1,
+              type: "programme",
+              label: "First choice programme",
+              locked: "programme",
+              options: ["Microbiology", "Law"],
+            }),
+            field({
+              id: 31,
+              position: 2,
+              type: "programme",
+              label: "Second choice programme",
+              required: secondRequired,
+              options: ["Microbiology", "Law"],
+            }),
+          ],
+        },
+      ],
+      answers: answers([
+        [30, first],
+        [31, second],
+      ]),
+    })
+
+    it("refuses a second choice that equals the first, and only that field", () => {
+      const { steps, answers: given } = programmeSteps(
+        "Microbiology",
+        "Microbiology"
+      )
+
+      const refusals = stepRefusals(steps, 0, given, null, CTX)
+
+      expect([...refusals.keys()]).toEqual([31])
+      expect(refusals.get(31)).toEqual({ code: "SECOND_CHOICE_SAME_AS_FIRST" })
+    })
+
+    it("accepts a different second choice", () => {
+      const { steps, answers: given } = programmeSteps("Microbiology", "Law")
+
+      expect(stepRefusals(steps, 0, given, null, CTX).size).toBe(0)
+    })
+
+    /**
+     * IT IS OPTIONAL, so an unanswered second choice is not a match with an
+     * unanswered first — which would refuse every applicant who has answered
+     * neither question yet.
+     */
+    it("does not refuse two unanswered programme questions as a match", () => {
+      const { steps, answers: given } = programmeSteps("", "")
+
+      const refusals = stepRefusals(steps, 0, given, null, CTX)
+
+      /*
+       * THE FIRST CHOICE IS REQUIRED, so it is refused — by its own rule, not
+       * by this one. What must not happen is the OPTIONAL second choice being
+       * refused for matching an empty first choice, which is every applicant
+       * who has answered neither question yet.
+       */
+      expect(refusals.get(30)).toEqual({ code: "REQUIRED" })
+      expect(refusals.has(31)).toBe(false)
+    })
+
+    it("does not refuse a blank second choice under an answered first", () => {
+      const { steps, answers: given } = programmeSteps("Microbiology", "")
+
+      expect(stepRefusals(steps, 0, given, null, CTX).size).toBe(0)
+    })
+
+    /**
+     * AND A THIRD PICKER A REGISTRAR ADDED IS JUDGED THE SAME WAY. Nothing in
+     * the rule is about there being exactly two.
+     */
+    it("refuses any further programme question that matches the first", () => {
+      const steps: PublicStep[] = [
+        {
+          ...STEPS[0],
+          fields: [
+            field({
+              id: 30,
+              position: 1,
+              type: "programme",
+              locked: "programme",
+              label: "First choice programme",
+              options: ["Microbiology", "Law"],
+            }),
+            field({
+              id: 31,
+              position: 2,
+              type: "programme",
+              required: false,
+              label: "Second choice programme",
+              options: ["Microbiology", "Law"],
+            }),
+            field({
+              id: 32,
+              position: 3,
+              type: "programme",
+              required: false,
+              label: "Third choice programme",
+              options: ["Microbiology", "Law"],
+            }),
+          ],
+        },
+      ]
+
+      const given = answers([
+        [30, "Law"],
+        [31, "Microbiology"],
+        [32, "Law"],
+      ])
+
+      const refusals = stepRefusals(steps, 0, given, null, CTX)
+
+      expect([...refusals.keys()]).toEqual([32])
+    })
+
+    /**
+     * A FIELD'S OWN REFUSAL WINS. A required-but-empty picker is REQUIRED
+     * before it is anything else.
+     */
+    it("leaves REQUIRED in place on an empty required second choice", () => {
+      const { steps, answers: given } = programmeSteps("Microbiology", "", true)
+
+      expect(stepRefusals(steps, 0, given, null, CTX).get(31)).toEqual({
+        code: "REQUIRED",
+      })
+    })
+
+    /**
+     * THE FIRST CHOICE IS SOUGHT ACROSS EVERY STEP. A registrar may move
+     * either question, and a refusal that stopped applying because of a drag
+     * is worse than none.
+     */
+    it("finds the first choice on an earlier step", () => {
+      const steps: PublicStep[] = [
+        {
+          ...STEPS[0],
+          fields: [
+            field({
+              id: 30,
+              position: 1,
+              type: "programme",
+              label: "First choice programme",
+              locked: "programme",
+              options: ["Microbiology", "Law"],
+            }),
+          ],
+        },
+        {
+          ...STEPS[1],
+          fields: [
+            field({
+              id: 31,
+              position: 1,
+              type: "programme",
+              label: "Second choice programme",
+              required: false,
+              options: ["Microbiology", "Law"],
+            }),
+          ],
+        },
+      ]
+
+      const given = answers([
+        [30, "Law"],
+        [31, "Law"],
+      ])
+
+      expect(stepRefusals(steps, 1, given, null, CTX).get(31)).toEqual({
+        code: "SECOND_CHOICE_SAME_AS_FIRST",
+      })
+    })
+  })
 })
 
 describe("the banner above a step that is not ready", () => {

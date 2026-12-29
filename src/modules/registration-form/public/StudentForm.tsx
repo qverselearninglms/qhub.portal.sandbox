@@ -364,11 +364,23 @@ export function StudentForm({
       THE FIELD ITSELF IS SKIPPED. Setting the programme makes its own answer
       current by definition, and re-deriving it from `next` would clear a
       choice the student just made if the facets happened to be absent.
+
+      ⚠ EVERY PROGRAMME QUESTION, NOT THE FIRST ONE — B224 ask 5. This was
+      `fields.find(isProgrammeField)`, which was right while an application
+      asked for one programme. It now asks for two: the second choice is a
+      programme picker with the same faculty and programme-type filtering. A
+      `find` would have cleared the first choice's stale answer and left the
+      second choice holding a programme its new faculty does not offer — which
+      the select then draws blank while the stored answer stays put, so the
+      student sees an empty control that is somehow already answered.
     */
     const fields = allFields(steps)
-    const programme = fields.find(isProgrammeField)
 
-    if (programme !== undefined && programme.id !== field) {
+    fields.filter(isProgrammeField).forEach((programme) => {
+      if (programme.id === field) {
+        return
+      }
+
       const after = programmeControl({
         field: programme,
         fields,
@@ -381,7 +393,7 @@ export function StudentForm({
       if (after.stale) {
         next.set(programme.id, "")
       }
-    }
+    })
 
     setAnswers(next)
     keep(next, step)

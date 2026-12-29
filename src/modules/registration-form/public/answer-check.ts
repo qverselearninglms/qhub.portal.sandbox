@@ -89,6 +89,14 @@ export type RefusalCode =
   | "RESULTS_CREDIT_MISSING"
   | "RESULTS_TOO_FEW_CREDITS"
   | "GROUP_TOO_FEW_ENTRIES"
+  /*
+   * B224 ask 5 — the second choice programme. THE ONLY CROSS-FIELD CODE in
+   * this union: every other one is a verdict on one answer against its own
+   * field's rules, and this one is a verdict on two answers against each
+   * other. That is why it is raised in `stepRefusals`, which holds every
+   * answer, and not in `checkAnswer`, which is handed one.
+   */
+  | "SECOND_CHOICE_SAME_AS_FIRST"
 
 /** A refusal, with the operands the two that carry them carry. */
 export type AnswerRefusal = {
@@ -675,6 +683,15 @@ function said(
         ? null
         : `Add at least ${min} — ${noun.toLowerCase()} details are needed for ${min} people.`
     }
+
+    /*
+     * B224 ask 5, VERBATIM. The ruling gives this sentence in quotation marks
+     * and it takes no operand — naming the programme would read "Choose a
+     * different programme from Microbiology", which says what was chosen
+     * rather than what to do about it.
+     */
+    case "SECOND_CHOICE_SAME_AS_FIRST":
+      return "Choose a different programme from your first choice."
 
     default:
       return null
